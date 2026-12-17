@@ -172,6 +172,16 @@ name = "luminovia-push"
 path = "src/bin/luminovia-push.rs"
 required-features = ["finance-db"]
 
+[[bin]]
+name = "luminovia-updater"
+path = "src/bin/luminovia-updater.rs"
+required-features = ["finance-db"]
+
+[[bin]]
+name = "luminovia-ops"
+path = "src/bin/luminovia-ops.rs"
+required-features = ["finance-db"]
+
 [[example]]
 name = "catalogue_inventory"
 required-features = ["finance-db"]

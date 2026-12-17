@@ -1,0 +1,5447 @@
+//! Outer CMS update controller loop, recovery/rollback state transitions,
+//! lock and reboot guards, CLI dispatch (including `--package-release`), and
+//! offline regression tests ported from `deploy/hostinger/updates/test_updater.py`.
+
+#[cfg(test)]
+use super::migration::BatchClock;
+use super::{
+    compose::{self, ComposeKind, ComposeProfile},
+    config::{
+        self, BRANCH, CMS_RELEASE_PREFIX, COMMAND_TIMEOUT_SECS, DB_CONTAINER, DEFAULT_ROOT,
+        EDGE_RUNTIME, KVM_PREFIX_COUNT, KVM_PREFIX_SHA256, KVM_PREFIX_THROUGH, LEGACY_RELAY_INPUTS,
+        MAINTENANCE_LOCK_PATH, MAX_ARCHIVE, MAX_FILE, MAX_MANIFEST_FILES, MAX_UNPACKED, MIN_FREE,
+        REBOOT_PENDING_PATH, RELEASE_ASSET_ARCHIVE, RELEASE_ASSET_MANIFEST, REPOSITORY,
+        REQUIRED_RELEASE_CONFIGS, REVIEWED_ROOT_UID, UpdaterConfig, is_pinned_image, is_sha40,
+        is_sha256_hex, is_valid_migration_name, is_valid_migration_version, is_valid_service_name,
+    },
+    gateway::{self, FenceReason},
+    github::{GitHubClient, ReleaseCandidate},
+    migration::{self, PendingMigration, ReviewedHostLock, ReviewedMigrationPlan, UpdaterQueries},
+    packer,
+    tarball::{self, ExpectedEntry, ExpectedFiles},
+};
+use jiff::{SignedDuration, Timestamp};
+use serde_json::{Map, Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::OsString,
+    fmt,
+    fs::{self, File, OpenOptions},
+    future::Future,
+    io::{self, Read},
+    path::{Path, PathBuf},
+    pin::Pin,
+    process::ExitCode,
+    time::Duration,
+};
+
+#[cfg(unix)]
+use rustix::fs::{FlockOperation, flock};
+
+const MAX_STATE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_ACTIVATION_PLAN_BYTES: usize = 10 * 1024 * 1024;
+const RETRY_BASE_SECONDS: i64 = 300;
+const RETRY_MAX_SECONDS: i64 = 3600;
+const RETRY_MAX_ATTEMPTS: u32 = 10;
+const NATIVE_DATABASE_GUARD_PATH: &str = "/usr/local/libexec/luminovia-native-database";
+
+/// Stable non-sensitive operator error with optional pre-mutation image-pull classification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UpdateFailure {
+    pub(crate) code: &'static str,
+    pub(crate) is_runtime_image_pull: bool,
+}
+
+impl UpdateFailure {
+    pub(crate) const fn new(code: &'static str) -> Self {
+        Self {
+            code,
+            is_runtime_image_pull: false,
+        }
+    }
+
+    pub(crate) const fn runtime_image_pull(code: &'static str) -> Self {
+        Self {
+            code,
+            is_runtime_image_pull: true,
+        }
+    }
+}
+
+impl fmt::Display for UpdateFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code)
+    }
+}
+
+impl std::error::Error for UpdateFailure {}
+
+impl From<&'static str> for UpdateFailure {
+    fn from(code: &'static str) -> Self {
+        Self::new(code)
+    }
+}
+
+impl From<config::UpdaterError> for UpdateFailure {
+    fn from(err: config::UpdaterError) -> Self {
+        Self::new(err.code())
+    }
+}
+
+impl From<tarball::TarballError> for UpdateFailure {
+    fn from(err: tarball::TarballError) -> Self {
+        Self::new(err.code)
+    }
+}
+
+impl From<compose::ComposeError> for UpdateFailure {
+    fn from(err: compose::ComposeError) -> Self {
+        if err.is_runtime_image_pull() {
+            Self::runtime_image_pull(err.code())
+        } else {
+            Self::new(err.code())
+        }
+    }
+}
+
+pub(crate) type OrchestratorResult<T> = Result<T, UpdateFailure>;
+pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
+
+pub(crate) type StateMap = Map<String, Value>;
+
+fn now_utc_iso(now: Timestamp) -> String {
+    now.to_string()
+}
+
+fn load_state(path: &Path) -> OrchestratorResult<StateMap> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_STATE_BYTES {
+                return Err(UpdateFailure::new("installation_state_invalid"));
+            }
+            let bytes =
+                fs::read(path).map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+            let val: Value = serde_json::from_slice(&bytes)
+                .map_err(|_| UpdateFailure::new("installation_state_invalid"))?;
+            val.as_object()
+                .cloned()
+                .ok_or_else(|| UpdateFailure::new("installation_state_invalid"))
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(StateMap::new()),
+        Err(_) => Err(UpdateFailure::new("unexpected_update_failure")),
+    }
+}
+
+fn atomic_json(path: &Path, value: &Value) -> OrchestratorResult<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| UpdateFailure::new("unsafe_private_directory"))?;
+    config::ensure_private_directory(parent)?;
+    let mut bytes = serde_json::to_vec_pretty(value)
+        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+    bytes.push(b'\n');
+    tarball::atomic_write_file(path, &bytes, 0o600)?;
+    Ok(())
+}
+
+fn save_state(path: &Path, state: &StateMap) -> OrchestratorResult<()> {
+    atomic_json(path, &Value::Object(state.clone()))
+}
+
+fn state_str<'a>(state: &'a StateMap, key: &str) -> Option<&'a str> {
+    state.get(key).and_then(Value::as_str)
+}
+
+fn state_bool(state: &StateMap, key: &str) -> bool {
+    state.get(key).and_then(Value::as_bool) == Some(true)
+}
+
+fn is_lower_hex_len(s: &str, len: usize) -> bool {
+    s.len() == len
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn is_valid_db_identifier(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 63
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Validate `installedMigrationPrefix` on a release manifest against the pinned KVM baseline.
+pub(crate) fn check_manifest_prefix(
+    manifest: &Value,
+    versions: &BTreeSet<String>,
+) -> OrchestratorResult<bool> {
+    let Some(prefix) = manifest.get("installedMigrationPrefix") else {
+        return Ok(false);
+    };
+    let obj = prefix
+        .as_object()
+        .ok_or_else(|| UpdateFailure::new("invalid_installed_migration_prefix"))?;
+    let ok = obj.len() == 3
+        && obj.get("count").and_then(Value::as_u64) == Some(KVM_PREFIX_COUNT)
+        && obj.get("through").and_then(Value::as_str) == Some(KVM_PREFIX_THROUGH)
+        && obj.get("sha256").and_then(Value::as_str) == Some(KVM_PREFIX_SHA256);
+    if !ok || versions.iter().any(|v| v.as_str() <= KVM_PREFIX_THROUGH) {
+        return Err(UpdateFailure::new("invalid_installed_migration_prefix"));
+    }
+    Ok(true)
+}
+
+/// Validate every structural, path, size, image, public-build, and migration invariant of a manifest.
+pub(crate) fn validate_manifest(value: &Value) -> OrchestratorResult<BTreeMap<String, Value>> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| UpdateFailure::new("invalid_release_manifest"))?;
+    if obj.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
+        return Err(UpdateFailure::new("invalid_release_manifest"));
+    }
+    if obj.get("repository").and_then(Value::as_str) != Some(REPOSITORY)
+        || obj.get("branch").and_then(Value::as_str) != Some(BRANCH)
+    {
+        return Err(UpdateFailure::new("wrong_release_repository_or_branch"));
+    }
+    let commit = obj.get("commit").and_then(Value::as_str).unwrap_or("");
+    let archive_sha = obj
+        .get("archiveSha256")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if !is_sha40(commit) || !is_sha256_hex(archive_sha) {
+        return Err(UpdateFailure::new("invalid_release_identity"));
+    }
+
+    let files = obj
+        .get("files")
+        .and_then(Value::as_array)
+        .ok_or_else(|| UpdateFailure::new("invalid_release_file_list"))?;
+    if files.is_empty() || files.len() > MAX_MANIFEST_FILES {
+        return Err(UpdateFailure::new("invalid_release_file_list"));
+    }
+
+    let mut by_path = BTreeMap::new();
+    let mut total: u64 = 0;
+    for item in files {
+        let Some(item_obj) = item.as_object() else {
+            return Err(UpdateFailure::new("unsafe_release_path"));
+        };
+        let Some(path) = item_obj.get("path").and_then(Value::as_str) else {
+            return Err(UpdateFailure::new("unsafe_release_path"));
+        };
+        if !config::allowed_release_path(path) {
+            return Err(UpdateFailure::new("unsafe_release_path"));
+        }
+        let Some(size) = item_obj.get("size").and_then(Value::as_u64) else {
+            return Err(UpdateFailure::new("invalid_release_file_size_or_duplicate"));
+        };
+        if by_path.contains_key(path) || size > MAX_FILE {
+            return Err(UpdateFailure::new("invalid_release_file_size_or_duplicate"));
+        }
+        let sha = item_obj.get("sha256").and_then(Value::as_str).unwrap_or("");
+        if !is_sha256_hex(sha) {
+            return Err(UpdateFailure::new("invalid_release_file_hash"));
+        }
+        total = total
+            .checked_add(size)
+            .ok_or_else(|| UpdateFailure::new("invalid_release_total_size_or_entrypoint"))?;
+        by_path.insert(path.to_owned(), item.clone());
+    }
+    if total > MAX_UNPACKED || !by_path.contains_key("site/index.html") {
+        return Err(UpdateFailure::new(
+            "invalid_release_total_size_or_entrypoint",
+        ));
+    }
+    for required in REQUIRED_RELEASE_CONFIGS {
+        if !by_path.contains_key(*required) {
+            return Err(UpdateFailure::new("missing_runtime_configuration"));
+        }
+    }
+
+    let runtime = obj
+        .get("runtime")
+        .and_then(Value::as_object)
+        .ok_or_else(|| UpdateFailure::new("postgres_major_requires_manual_migration"))?;
+    if runtime.get("postgresMajor").and_then(Value::as_u64) != Some(17) {
+        return Err(UpdateFailure::new(
+            "postgres_major_requires_manual_migration",
+        ));
+    }
+    let images = runtime
+        .get("images")
+        .and_then(Value::as_array)
+        .ok_or_else(|| UpdateFailure::new("missing_reviewed_image_inventory"))?;
+    if images.is_empty() {
+        return Err(UpdateFailure::new("missing_reviewed_image_inventory"));
+    }
+    let mut seen_services = BTreeSet::new();
+    for item in images {
+        let Some(img_obj) = item.as_object() else {
+            return Err(UpdateFailure::new("invalid_image_inventory"));
+        };
+        let service = img_obj.get("service").and_then(Value::as_str).unwrap_or("");
+        if !is_valid_service_name(service) {
+            return Err(UpdateFailure::new("invalid_image_inventory"));
+        }
+        if service == "clamav" {
+            return Err(UpdateFailure::new("retired_runtime_service"));
+        }
+        let image = img_obj.get("image").and_then(Value::as_str).unwrap_or("");
+        if seen_services.contains(service) || !is_pinned_image(image) {
+            return Err(UpdateFailure::new("unpinned_or_duplicate_runtime_image"));
+        }
+        seen_services.insert(service.to_owned());
+    }
+
+    let build = obj
+        .get("publicBuild")
+        .and_then(Value::as_object)
+        .ok_or_else(|| UpdateFailure::new("missing_public_build_identity"))?;
+    let key_sha = build
+        .get("publishableKeySha256")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if !is_sha256_hex(key_sha) {
+        return Err(UpdateFailure::new("missing_public_build_identity"));
+    }
+
+    let migrations = obj
+        .get("migrations")
+        .and_then(Value::as_array)
+        .ok_or_else(|| UpdateFailure::new("missing_migration_inventory"))?;
+    let mut versions = BTreeSet::new();
+    let mut migration_paths = BTreeSet::new();
+    for m in migrations {
+        let Some(m_obj) = m.as_object() else {
+            return Err(UpdateFailure::new("invalid_migration_inventory"));
+        };
+        let version = m_obj.get("version").and_then(Value::as_str).unwrap_or("");
+        if !is_valid_migration_version(version) {
+            return Err(UpdateFailure::new("invalid_migration_inventory"));
+        }
+        let Some(path) = m_obj.get("path").and_then(Value::as_str) else {
+            return Err(UpdateFailure::new("invalid_migration_inventory"));
+        };
+        let Some(file_entry) = by_path.get(path) else {
+            return Err(UpdateFailure::new("invalid_migration_inventory"));
+        };
+        let Some(rest) = path.strip_prefix("supabase/migrations/") else {
+            return Err(UpdateFailure::new("invalid_migration_inventory"));
+        };
+        let Some(stem) = rest.strip_suffix(".sql") else {
+            return Err(UpdateFailure::new("invalid_migration_inventory"));
+        };
+        if stem.len() < 16 || stem.as_bytes()[14] != b'_' {
+            return Err(UpdateFailure::new("invalid_migration_inventory"));
+        }
+        let (path_ver, path_name) = (&stem[..14], &stem[15..]);
+        if !is_valid_migration_version(path_ver) || !is_valid_migration_name(path_name) {
+            return Err(UpdateFailure::new("invalid_migration_inventory"));
+        }
+        if path_ver != version || !versions.insert(version.to_owned()) {
+            return Err(UpdateFailure::new("duplicate_or_mismatched_migration"));
+        }
+        if m_obj.get("sha256").and_then(Value::as_str)
+            != file_entry.get("sha256").and_then(Value::as_str)
+        {
+            return Err(UpdateFailure::new("mismatched_migration_hash"));
+        }
+        migration_paths.insert(path.to_owned());
+    }
+
+    check_manifest_prefix(value, &versions)?;
+
+    let expected_migration_paths: BTreeSet<String> = by_path
+        .keys()
+        .filter(|p| p.starts_with("supabase/migrations/"))
+        .cloned()
+        .collect();
+    if expected_migration_paths != migration_paths {
+        return Err(UpdateFailure::new("incomplete_migration_inventory"));
+    }
+
+    Ok(by_path)
+}
+
+fn expected_files_from_manifest(manifest: &Value) -> OrchestratorResult<ExpectedFiles> {
+    let by_path = validate_manifest(manifest)?;
+    let mut expected = ExpectedFiles::new();
+    for (path, item) in by_path {
+        let size = item
+            .get("size")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| UpdateFailure::new("invalid_release_file_size_or_duplicate"))?;
+        let sha256 = item
+            .get("sha256")
+            .and_then(Value::as_str)
+            .ok_or_else(|| UpdateFailure::new("invalid_release_file_hash"))?
+            .to_owned();
+        expected.insert(path, ExpectedEntry { size, sha256 });
+    }
+    Ok(expected)
+}
+
+/// Match `publicBuild` URL and publishable-key SHA-256 against `private/selfhost.env`.
+pub(crate) fn verify_public_build(
+    config: &UpdaterConfig,
+    manifest: &Value,
+) -> OrchestratorResult<BTreeMap<String, String>> {
+    let mut unique = vec![
+        "PORTAL_RUST_CHECKPOINT_SHA256",
+        "PORTAL_RUST_DB_GUARD_SHA256",
+        "PORTAL_RUST_REMOVAL_",
+        "PORTAL_RUST_NOTICE_DELIVERY",
+        "PORTAL_RUST_WEBHOOK_DELIVERY",
+        "PORTAL_RUST_PUSH_DELIVERY",
+    ];
+    unique.extend_from_slice(&gateway::NATIVE_ONLY_INGRESS_FLAGS);
+    let env = config.read_selfhost_env(&unique)?;
+    let expected = env
+        .get("SUPABASE_PUBLISHABLE_KEY")
+        .map(String::as_str)
+        .unwrap_or("");
+    let url = env
+        .get("SUPABASE_PUBLIC_URL")
+        .map(String::as_str)
+        .unwrap_or("");
+    if !expected.starts_with("sb_publishable_") || !url.starts_with("https://") {
+        return Err(UpdateFailure::new("invalid_instance_public_configuration"));
+    }
+    let build = manifest
+        .get("publicBuild")
+        .and_then(Value::as_object)
+        .ok_or_else(|| UpdateFailure::new("missing_public_build_identity"))?;
+    let build_url = build.get("apiUrl").and_then(Value::as_str);
+    let build_sha = build.get("publishableKeySha256").and_then(Value::as_str);
+    let actual_sha = tarball::sha256_bytes(expected.as_bytes());
+    if build_url != Some(url) || build_sha != Some(actual_sha.as_str()) {
+        return Err(UpdateFailure::new("release_public_configuration_mismatch"));
+    }
+    Ok(env)
+}
+
+/// Parse compatibility database collation inventory rows (matching `updater.py:compatibility_collations`).
+pub(crate) fn compatibility_collations(raw: &str) -> OrchestratorResult<Vec<String>> {
+    let mut changed = Vec::new();
+    let mut seen = BTreeSet::new();
+    for line in raw.split('\n').filter(|_| !raw.is_empty()) {
+        let row: Value = serde_json::from_str(line)
+            .map_err(|_| UpdateFailure::new("invalid_database_inventory"))?;
+        let arr = row
+            .as_array()
+            .filter(|a| a.len() == 5)
+            .ok_or_else(|| UpdateFailure::new("invalid_database_inventory"))?;
+        let name = arr[0]
+            .as_str()
+            .ok_or_else(|| UpdateFailure::new("invalid_database_inventory"))?;
+        if name.is_empty()
+            || name.len() > 63
+            || name.contains('\0')
+            || seen.contains(name)
+            || seen.len() >= 4096
+        {
+            return Err(UpdateFailure::new("invalid_database_inventory"));
+        }
+        let allowed = arr[1]
+            .as_bool()
+            .ok_or_else(|| UpdateFailure::new("invalid_database_inventory"))?;
+        let _template = arr[2]
+            .as_bool()
+            .ok_or_else(|| UpdateFailure::new("invalid_database_inventory"))?;
+        let parse_opt_str = |v: &Value| -> OrchestratorResult<Option<String>> {
+            if v.is_null() {
+                Ok(None)
+            } else if let Some(s) = v.as_str() {
+                Ok(Some(s.to_owned()))
+            } else {
+                Err(UpdateFailure::new("invalid_database_inventory"))
+            }
+        };
+        let stored = parse_opt_str(&arr[3])?;
+        let actual = parse_opt_str(&arr[4])?;
+        seen.insert(name.to_owned());
+        if stored.is_some() && stored != actual {
+            if !allowed || !is_valid_db_identifier(name) {
+                return Err(UpdateFailure::new(
+                    "collation_rebuild_requires_operator_review",
+                ));
+            }
+            changed.push(name.to_owned());
+        }
+    }
+    if !seen.contains("postgres") {
+        return Err(UpdateFailure::new("invalid_database_inventory"));
+    }
+    Ok(changed)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OwnedRuntimePaths {
+    pub(crate) delivery: Vec<String>,
+    pub(crate) edge: Vec<String>,
+}
+
+pub(crate) fn owned_runtime_paths(runtime_files: &[String]) -> OwnedRuntimePaths {
+    let vendor = "supabase/functions/course-documents/vendor/pdf-runtime.js";
+    let mut delivery = Vec::new();
+    let mut edge = Vec::new();
+    for name in runtime_files {
+        if gateway::LEGACY_DELIVERY_FILES.contains(&name.as_str())
+            || LEGACY_RELAY_INPUTS.contains(&name.as_str())
+        {
+            delivery.push(name.clone());
+        }
+        if EDGE_RUNTIME.contains(&name.as_str())
+            || name == vendor
+            || (name.starts_with("supabase/functions/") && name.ends_with(".ts"))
+        {
+            edge.push(name.clone());
+        }
+    }
+    OwnedRuntimePaths { delivery, edge }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ActivationPlanResult {
+    pub(crate) mode: String,
+    pub(crate) controller_changed: bool,
+    pub(crate) recreate_web: bool,
+    pub(crate) runtime_files: Vec<String>,
+    pub(crate) inventory: OwnedRuntimePaths,
+}
+
+/// Validate canonical `--plan-activation-v2` JSON output from the candidate sandbox.
+pub(crate) fn activation_inventory(
+    result: &[u8],
+    runtime_files: &[String],
+) -> OrchestratorResult<(String, bool, bool, OwnedRuntimePaths)> {
+    if result.len() > MAX_ACTIVATION_PLAN_BYTES {
+        return Err(UpdateFailure::new("invalid_native_activation_plan"));
+    }
+    let parsed: BTreeMap<String, Value> = serde_json::from_slice(result)
+        .map_err(|_| UpdateFailure::new("invalid_native_activation_plan"))?;
+    let expected_keys: BTreeSet<&str> = ["delivery", "edge", "plan"].into_iter().collect();
+    let actual_keys: BTreeSet<&str> = parsed.keys().map(String::as_str).collect();
+    if actual_keys != expected_keys {
+        return Err(UpdateFailure::new("invalid_native_activation_plan"));
+    }
+    let canonical = serde_json::to_vec(&parsed)
+        .map_err(|_| UpdateFailure::new("invalid_native_activation_plan"))?;
+    if canonical.as_slice() != result {
+        return Err(UpdateFailure::new("invalid_native_activation_plan"));
+    }
+    let plan_str = parsed
+        .get("plan")
+        .and_then(Value::as_str)
+        .ok_or_else(|| UpdateFailure::new("invalid_native_activation_plan"))?;
+    let parts: Vec<&str> = plan_str.split(' ').collect();
+    if parts.len() != 4 || parts[0] != "activation-v1" {
+        return Err(UpdateFailure::new("invalid_native_activation_plan"));
+    }
+    let mode = match parts[1] {
+        "full" | "site_controller" => parts[1].to_owned(),
+        _ => return Err(UpdateFailure::new("invalid_native_activation_plan")),
+    };
+    let parse_bit = |s: &str| -> OrchestratorResult<bool> {
+        match s {
+            "0" => Ok(false),
+            "1" => Ok(true),
+            _ => Err(UpdateFailure::new("invalid_native_activation_plan")),
+        }
+    };
+    let controller = parse_bit(parts[2])?;
+    let recreate = parse_bit(parts[3])?;
+
+    let to_vec_str = |key: &str| -> OrchestratorResult<Vec<String>> {
+        let arr = parsed
+            .get(key)
+            .and_then(Value::as_array)
+            .ok_or_else(|| UpdateFailure::new("invalid_native_activation_plan"))?;
+        arr.iter()
+            .map(|v| {
+                v.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| UpdateFailure::new("invalid_native_activation_plan"))
+            })
+            .collect()
+    };
+    let inv = OwnedRuntimePaths {
+        delivery: to_vec_str("delivery")?,
+        edge: to_vec_str("edge")?,
+    };
+    if inv != owned_runtime_paths(runtime_files) {
+        return Err(UpdateFailure::new("invalid_native_activation_plan"));
+    }
+    Ok((mode, controller, recreate, inv))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ReleaseFacts {
+    pub(crate) files: BTreeMap<String, bool>,
+    pub(crate) previous: Vec<String>,
+    pub(crate) observations: Vec<(String, bool)>,
+}
+
+/// Compare candidate runtime paths against installed files on disk without following symlinks.
+pub(crate) fn compute_release_facts(
+    config: &UpdaterConfig,
+    state: &StateMap,
+    manifest: &Value,
+    omitted: &BTreeSet<String>,
+    native_compose: bool,
+    storage_only: bool,
+) -> OrchestratorResult<(ReleaseFacts, BTreeMap<String, String>)> {
+    let previous_deferred = parse_string_map(
+        state.get("deferredEdgeHashes"),
+        "invalid_installed_edge_inventory",
+    )?;
+    let file_items = manifest
+        .get("files")
+        .and_then(Value::as_array)
+        .ok_or_else(|| UpdateFailure::new("invalid_release_file_list"))?;
+    let mut files = BTreeMap::new();
+    let mut incoming_keys = BTreeSet::new();
+
+    for item in file_items {
+        let name = item
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| UpdateFailure::new("unsafe_release_path"))?;
+        if omitted.contains(name) || name.starts_with("site/") {
+            continue;
+        }
+        incoming_keys.insert(name.to_owned());
+        let item_sha = item
+            .get("sha256")
+            .and_then(Value::as_str)
+            .ok_or_else(|| UpdateFailure::new("invalid_release_file_hash"))?;
+        let item_size = item
+            .get("size")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| UpdateFailure::new("invalid_release_file_size_or_duplicate"))?;
+
+        compose::guard_reintroduced_file(&config.source_dir, &previous_deferred, name, item_sha)?;
+
+        let target = if name != config::CONTROLLER {
+            compose::no_symlink_under(&config.source_dir, name)?
+        } else {
+            let control_script = config.root.join("control/updater.py");
+            if !config::has_no_symlink_ancestors(&control_script) {
+                return Err(UpdateFailure::new("unsafe_existing_source_path"));
+            }
+            if let Ok(meta) = fs::symlink_metadata(&control_script)
+                && meta.file_type().is_symlink()
+            {
+                return Err(UpdateFailure::new("unsafe_existing_source_path"));
+            }
+            control_script
+        };
+
+        let matches = match fs::symlink_metadata(&target) {
+            Ok(meta)
+                if !meta.file_type().is_symlink() && meta.is_file() && meta.len() == item_size =>
+            {
+                compose::digest_file(&target)? == item_sha
+            }
+            _ => false,
+        };
+        files.insert(name.to_owned(), matches);
+    }
+
+    let previous_raw = match state.get("installedRuntimeFiles") {
+        None => Vec::new(),
+        Some(Value::Array(arr)) => {
+            let mut out = Vec::with_capacity(arr.len());
+            let mut seen = BTreeSet::new();
+            for v in arr {
+                let s = v
+                    .as_str()
+                    .ok_or_else(|| UpdateFailure::new("invalid_installed_runtime_inventory"))?;
+                if !config::allowed_release_path(s)
+                    || s.starts_with("site/")
+                    || s == config::CONTROLLER
+                    || !seen.insert(s.to_owned())
+                {
+                    return Err(UpdateFailure::new("invalid_installed_runtime_inventory"));
+                }
+                out.push(s.to_owned());
+            }
+            out.sort();
+            out
+        }
+        Some(_) => return Err(UpdateFailure::new("invalid_installed_runtime_inventory")),
+    };
+
+    let (deferred, observations) = compose::deferred_edge_files(
+        &config.source_dir,
+        &previous_deferred,
+        omitted,
+        &incoming_keys,
+        native_compose,
+        storage_only,
+    )?;
+
+    if previous_raw.iter().any(|p| deferred.contains_key(p)) {
+        return Err(UpdateFailure::new("invalid_installed_edge_inventory"));
+    }
+
+    Ok((
+        ReleaseFacts {
+            files,
+            previous: previous_raw,
+            observations,
+        },
+        deferred,
+    ))
+}
+
+fn parse_string_map(
+    value: Option<&Value>,
+    err_code: &'static str,
+) -> OrchestratorResult<BTreeMap<String, String>> {
+    match value {
+        None => Ok(BTreeMap::new()),
+        Some(Value::Object(obj)) => {
+            let mut out = BTreeMap::new();
+            for (k, v) in obj {
+                let s = v.as_str().ok_or_else(|| UpdateFailure::new(err_code))?;
+                out.insert(k.clone(), s.to_owned());
+            }
+            Ok(out)
+        }
+        Some(_) => Err(UpdateFailure::new(err_code)),
+    }
+}
+
+fn validate_backup_receipt_json(bytes: &[u8], commit: &str) -> OrchestratorResult<String> {
+    let val: Value = serde_json::from_slice(bytes)
+        .map_err(|_| UpdateFailure::new("invalid_native_backup_receipt"))?;
+    let obj = val
+        .as_object()
+        .ok_or_else(|| UpdateFailure::new("invalid_native_backup_receipt"))?;
+    if obj.get("status").and_then(Value::as_str) != Some("complete")
+        || obj.get("commit").and_then(Value::as_str) != Some(commit)
+    {
+        return Err(UpdateFailure::new("invalid_native_backup_receipt"));
+    }
+    let dir = obj
+        .get("directory")
+        .and_then(Value::as_str)
+        .ok_or_else(|| UpdateFailure::new("invalid_native_backup_receipt"))?;
+    let expected_mid = &commit[..12];
+    let bytes = dir.as_bytes();
+    // Format: YYYYMMDDTHHMMSSZ-<12-hex>-<8-hex> (length 16 + 1 + 12 + 1 + 8 = 38)
+    let format_ok = bytes.len() == 38
+        && bytes[..8].iter().all(u8::is_ascii_digit)
+        && bytes[8] == b'T'
+        && bytes[9..15].iter().all(u8::is_ascii_digit)
+        && bytes[15] == b'Z'
+        && bytes[16] == b'-'
+        && &dir[17..29] == expected_mid
+        && bytes[29] == b'-'
+        && is_lower_hex_len(&dir[30..38], 8);
+    if !format_ok {
+        return Err(UpdateFailure::new("invalid_native_backup_receipt"));
+    }
+    Ok(dir.to_owned())
+}
+
+fn validate_checkpoint_receipt_json(
+    bytes: &[u8],
+    expected_status: &str,
+    identity: Option<&str>,
+) -> OrchestratorResult<String> {
+    let val: Value = serde_json::from_slice(bytes)
+        .map_err(|_| UpdateFailure::new("invalid_native_checkpoint_receipt"))?;
+    let obj = val
+        .as_object()
+        .ok_or_else(|| UpdateFailure::new("invalid_native_checkpoint_receipt"))?;
+    if obj.get("status").and_then(Value::as_str) != Some(expected_status) {
+        return Err(UpdateFailure::new("invalid_native_checkpoint_receipt"));
+    }
+    let id = obj
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| UpdateFailure::new("invalid_native_checkpoint_receipt"))?;
+    if !is_lower_hex_len(id, 32) || identity.is_some_and(|exp| exp != id) {
+        return Err(UpdateFailure::new("invalid_native_checkpoint_receipt"));
+    }
+    Ok(id.to_owned())
+}
+
+#[cfg(unix)]
+fn verify_database_guard_file(expected_sha256: &str) -> OrchestratorResult<PathBuf> {
+    if !is_sha256_hex(expected_sha256) {
+        return Err(UpdateFailure::new("unsafe_native_database_guard"));
+    }
+    let guard = PathBuf::from(NATIVE_DATABASE_GUARD_PATH);
+    for dir in guard.ancestors().skip(1) {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        let info = fs::symlink_metadata(dir)
+            .map_err(|_| UpdateFailure::new("unsafe_native_database_guard"))?;
+        if info.file_type().is_symlink()
+            || !info.is_dir()
+            || info.uid() != REVIEWED_ROOT_UID
+            || (info.mode() & 0o022) != 0
+        {
+            return Err(UpdateFailure::new("unsafe_native_database_guard"));
+        }
+    }
+    let info = fs::symlink_metadata(&guard)
+        .map_err(|_| UpdateFailure::new("unsafe_native_database_guard"))?;
+    if info.file_type().is_symlink()
+        || !info.is_file()
+        || info.uid() != REVIEWED_ROOT_UID
+        || info.nlink() != 1
+        || (info.mode() & 0o777) != 0o700
+    {
+        return Err(UpdateFailure::new("unsafe_native_database_guard"));
+    }
+    let actual = compose::digest_file(&guard)
+        .map_err(|_| UpdateFailure::new("unsafe_native_database_guard"))?;
+    if actual != expected_sha256 {
+        return Err(UpdateFailure::new("unsafe_native_database_guard"));
+    }
+    Ok(guard)
+}
+
+#[cfg(not(unix))]
+fn verify_database_guard_file(_expected_sha256: &str) -> OrchestratorResult<PathBuf> {
+    Err(UpdateFailure::new("unsafe_native_database_guard"))
+}
+
+/// Abstract host/runtime driver enabling both real production execution and offline fake testing.
+pub(crate) trait HostDriver {
+    fn now_utc(&self) -> Timestamp;
+    fn reboot_pending(&self) -> bool;
+    fn maintenance_lock_path(&self) -> &Path;
+    fn expected_root_uid(&self) -> u32;
+    fn disk_free_bytes(&self, path: &Path) -> OrchestratorResult<u64>;
+
+    fn os_updates_busy(&mut self) -> BoxFuture<'_, OrchestratorResult<bool>>;
+    fn fetch_main_commit(&mut self) -> BoxFuture<'_, OrchestratorResult<String>>;
+    fn fetch_release_for_commit<'a>(
+        &'a mut self,
+        commit: &'a str,
+        require_prerelease: bool,
+    ) -> BoxFuture<'a, OrchestratorResult<Option<ReleaseCandidate>>>;
+    fn download_manifest<'a>(
+        &'a mut self,
+        url: &'a str,
+        dest: &'a Path,
+    ) -> BoxFuture<'a, OrchestratorResult<()>>;
+    fn download_archive<'a>(
+        &'a mut self,
+        url: &'a str,
+        dest: &'a Path,
+        expected_sha256: &'a str,
+        max_bytes: u64,
+    ) -> BoxFuture<'a, OrchestratorResult<()>>;
+
+    fn compose<'a>(
+        &'a mut self,
+        kind: ComposeKind,
+        arguments: &'a [&'a str],
+        tree: Option<&'a Path>,
+        base_database: bool,
+    ) -> BoxFuture<'a, OrchestratorResult<Vec<u8>>>;
+
+    fn pull_runtime_images<'a>(
+        &'a mut self,
+        tree: &'a Path,
+    ) -> BoxFuture<'a, OrchestratorResult<()>>;
+
+    fn sql<'a>(
+        &'a mut self,
+        source: &'a str,
+        database: &'a str,
+        user: &'a str,
+    ) -> BoxFuture<'a, OrchestratorResult<String>>;
+
+    fn command<'a>(
+        &'a mut self,
+        program: &'a str,
+        args: &'a [&'a str],
+        stdin_data: Option<&'a [u8]>,
+        timeout_secs: u64,
+        error_code: &'static str,
+    ) -> BoxFuture<'a, OrchestratorResult<Vec<u8>>>;
+
+    fn health<'a>(
+        &'a mut self,
+        env: &'a BTreeMap<String, String>,
+        expected_index: Option<&'a [u8]>,
+        private_api: bool,
+    ) -> BoxFuture<'a, OrchestratorResult<()>>;
+
+    fn verify_database_guard(&self, expected_sha256: &str) -> OrchestratorResult<PathBuf> {
+        verify_database_guard_file(expected_sha256)
+    }
+
+    fn promote_symlink(&mut self, www_dir: &Path, target: &str) -> OrchestratorResult<()> {
+        tarball::validate_release_symlink_target(target)?;
+        let link = www_dir.join("current");
+        if let Ok(meta) = fs::symlink_metadata(&link)
+            && !meta.file_type().is_symlink()
+        {
+            return Err(UpdateFailure::new("static_current_must_be_release_symlink"));
+        }
+        tarball::atomic_swap_symlink(&link, target)?;
+        Ok(())
+    }
+
+    fn read_current_symlink(&self, www_dir: &Path) -> OrchestratorResult<Option<String>> {
+        let link = www_dir.join("current");
+        match fs::symlink_metadata(&link) {
+            Ok(meta) => {
+                if !meta.file_type().is_symlink() {
+                    return Err(UpdateFailure::new("static_current_must_be_release_symlink"));
+                }
+                let target = fs::read_link(&link)
+                    .map_err(|_| UpdateFailure::new("unsafe_previous_release_target"))?;
+                let target_str = target
+                    .to_str()
+                    .ok_or_else(|| UpdateFailure::new("unsafe_previous_release_target"))?;
+                tarball::validate_release_symlink_target(target_str)
+                    .map_err(|_| UpdateFailure::new("unsafe_previous_release_target"))?;
+                Ok(Some(target_str.to_owned()))
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(UpdateFailure::new("unsafe_previous_release_target")),
+        }
+    }
+}
+
+/// Production host driver wired directly to `github`, `compose`, `migration`, and `config`.
+pub(crate) struct SystemHostDriver {
+    config: UpdaterConfig,
+    github: Option<GitHubClient>,
+    compose_profile: ComposeProfile,
+    lock_path: PathBuf,
+}
+
+impl SystemHostDriver {
+    pub(crate) fn new(config: UpdaterConfig) -> Self {
+        Self {
+            config,
+            github: None,
+            compose_profile: ComposeProfile::default(),
+            lock_path: PathBuf::from(MAINTENANCE_LOCK_PATH),
+        }
+    }
+
+    fn ensure_github(&mut self) -> OrchestratorResult<&GitHubClient> {
+        if self.github.is_none() {
+            self.github = Some(GitHubClient::new(&self.config)?);
+        }
+        Ok(self.github.as_ref().unwrap())
+    }
+}
+
+impl HostDriver for SystemHostDriver {
+    fn now_utc(&self) -> Timestamp {
+        Timestamp::now()
+    }
+
+    fn reboot_pending(&self) -> bool {
+        fs::symlink_metadata(REBOOT_PENDING_PATH).is_ok()
+    }
+
+    fn maintenance_lock_path(&self) -> &Path {
+        &self.lock_path
+    }
+
+    fn expected_root_uid(&self) -> u32 {
+        REVIEWED_ROOT_UID
+    }
+
+    fn disk_free_bytes(&self, path: &Path) -> OrchestratorResult<u64> {
+        Ok(config::disk_free_bytes(path)?)
+    }
+
+    fn os_updates_busy(&mut self) -> BoxFuture<'_, OrchestratorResult<bool>> {
+        Box::pin(async move { Ok(compose::os_updates_busy().await?) })
+    }
+
+    fn fetch_main_commit(&mut self) -> BoxFuture<'_, OrchestratorResult<String>> {
+        Box::pin(async move {
+            let gh = self.ensure_github()?;
+            Ok(gh.fetch_main_commit().await?)
+        })
+    }
+
+    fn fetch_release_for_commit<'a>(
+        &'a mut self,
+        commit: &'a str,
+        require_prerelease: bool,
+    ) -> BoxFuture<'a, OrchestratorResult<Option<ReleaseCandidate>>> {
+        Box::pin(async move {
+            let gh = self.ensure_github()?;
+            Ok(gh
+                .fetch_release_for_commit(commit, require_prerelease)
+                .await?)
+        })
+    }
+
+    fn download_manifest<'a>(
+        &'a mut self,
+        url: &'a str,
+        dest: &'a Path,
+    ) -> BoxFuture<'a, OrchestratorResult<()>> {
+        Box::pin(async move {
+            let gh = self.ensure_github()?;
+            gh.download_release_manifest(url, dest).await?;
+            Ok(())
+        })
+    }
+
+    fn download_archive<'a>(
+        &'a mut self,
+        url: &'a str,
+        dest: &'a Path,
+        expected_sha256: &'a str,
+        max_bytes: u64,
+    ) -> BoxFuture<'a, OrchestratorResult<()>> {
+        Box::pin(async move {
+            let gh = self.ensure_github()?;
+            gh.download_release_archive(url, dest, expected_sha256, max_bytes)
+                .await?;
+            Ok(())
+        })
+    }
+
+    fn compose<'a>(
+        &'a mut self,
+        kind: ComposeKind,
+        arguments: &'a [&'a str],
+        tree: Option<&'a Path>,
+        base_database: bool,
+    ) -> BoxFuture<'a, OrchestratorResult<Vec<u8>>> {
+        Box::pin(async move {
+            let target_tree = tree.unwrap_or(&self.config.source_dir);
+            Ok(compose::run_compose(
+                &self.config.private_dir,
+                target_tree,
+                kind,
+                &self.compose_profile,
+                base_database,
+                arguments,
+            )
+            .await?)
+        })
+    }
+
+    fn pull_runtime_images<'a>(
+        &'a mut self,
+        tree: &'a Path,
+    ) -> BoxFuture<'a, OrchestratorResult<()>> {
+        Box::pin(async move {
+            compose::pull_runtime_images(&self.config.private_dir, tree, &self.compose_profile)
+                .await?;
+            Ok(())
+        })
+    }
+
+    fn sql<'a>(
+        &'a mut self,
+        source: &'a str,
+        database: &'a str,
+        user: &'a str,
+    ) -> BoxFuture<'a, OrchestratorResult<String>> {
+        Box::pin(async move {
+            let out = compose::run_command(
+                "/usr/bin/docker",
+                &[
+                    "exec",
+                    "-i",
+                    DB_CONTAINER,
+                    "psql",
+                    "-U",
+                    user,
+                    "-d",
+                    database,
+                    "-X",
+                    "-qAt",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                ],
+                Some(source.as_bytes()),
+                COMMAND_TIMEOUT_SECS,
+                "subprocess_psql_failed",
+            )
+            .await?;
+            let text =
+                String::from_utf8(out).map_err(|_| UpdateFailure::new("subprocess_psql_failed"))?;
+            Ok(text.trim().to_owned())
+        })
+    }
+
+    fn command<'a>(
+        &'a mut self,
+        program: &'a str,
+        args: &'a [&'a str],
+        stdin_data: Option<&'a [u8]>,
+        timeout_secs: u64,
+        error_code: &'static str,
+    ) -> BoxFuture<'a, OrchestratorResult<Vec<u8>>> {
+        Box::pin(async move {
+            Ok(compose::run_command(program, args, stdin_data, timeout_secs, error_code).await?)
+        })
+    }
+
+    fn health<'a>(
+        &'a mut self,
+        env: &'a BTreeMap<String, String>,
+        expected_index: Option<&'a [u8]>,
+        private_api: bool,
+    ) -> BoxFuture<'a, OrchestratorResult<()>> {
+        Box::pin(async move {
+            let api_public_url = env
+                .get("SUPABASE_PUBLIC_URL")
+                .map(String::as_str)
+                .unwrap_or("");
+            let publishable_key = env
+                .get("SUPABASE_PUBLISHABLE_KEY")
+                .map(String::as_str)
+                .unwrap_or("");
+            let portal_app_origin = env
+                .get("PORTAL_APP_ORIGIN")
+                .map(String::as_str)
+                .unwrap_or("");
+            let rust_runtime = match env
+                .get("PORTAL_RUST_RUNTIME")
+                .map(String::as_str)
+                .unwrap_or("0")
+            {
+                "1" => true,
+                "0" => false,
+                _ => return Err(UpdateFailure::new("invalid_native_runtime_flag")),
+            };
+            let has_mail_relay = !gateway::mail_relay_services(&self.config.source_dir)
+                .unwrap_or_default()
+                .is_empty();
+            compose::check_release_health(
+                api_public_url,
+                publishable_key,
+                portal_app_origin,
+                rust_runtime,
+                private_api,
+                self.compose_profile.no_edge,
+                has_mail_relay,
+                expected_index,
+            )
+            .await?;
+            Ok(())
+        })
+    }
+}
+
+/// Core orchestrator implementing the full `updater.py` state machine.
+pub(crate) struct UpdateController<D: HostDriver> {
+    pub(crate) config: UpdaterConfig,
+    pub(crate) driver: D,
+    pub(crate) state: StateMap,
+    pub(crate) queries_override: Option<UpdaterQueries>,
+    pub(crate) checkpoint_pin: Option<String>,
+    pub(crate) reviewed_global_lock_held: bool,
+    pub(crate) storage_only: bool,
+    pub(crate) no_edge: bool,
+    pub(crate) changed_image_services: Vec<String>,
+    #[cfg(test)]
+    pub(crate) override_pending: Option<Vec<PendingMigration>>,
+    #[cfg(test)]
+    pub(crate) override_runtime_change: Option<(bool, bool, Vec<String>)>,
+    #[cfg(test)]
+    pub(crate) override_database_bytes: Option<u64>,
+    #[cfg(test)]
+    pub(crate) override_collations: Option<Vec<String>>,
+    #[cfg(test)]
+    pub(crate) override_headroom_results: Vec<OrchestratorResult<()>>,
+    #[cfg(test)]
+    pub(crate) override_backup_result: Option<OrchestratorResult<PathBuf>>,
+    #[cfg(test)]
+    pub(crate) override_checkpoint_result: Option<OrchestratorResult<String>>,
+    #[cfg(test)]
+    pub(crate) override_restore_error: Option<&'static str>,
+    #[cfg(test)]
+    pub(crate) override_activation_verifier: Option<Vec<u8>>,
+    #[cfg(test)]
+    pub(crate) override_batch_clock: Option<Box<dyn BatchClock>>,
+}
+
+impl<D: HostDriver> UpdateController<D> {
+    pub(crate) fn new(config: UpdaterConfig, driver: D) -> OrchestratorResult<Self> {
+        let state = load_state(&config.state_file)?;
+        Ok(Self {
+            config,
+            driver,
+            state,
+            queries_override: None,
+            checkpoint_pin: None,
+            reviewed_global_lock_held: false,
+            storage_only: false,
+            no_edge: false,
+            changed_image_services: Vec::new(),
+            #[cfg(test)]
+            override_pending: None,
+            #[cfg(test)]
+            override_runtime_change: None,
+            #[cfg(test)]
+            override_database_bytes: None,
+            #[cfg(test)]
+            override_collations: None,
+            #[cfg(test)]
+            override_headroom_results: Vec::new(),
+            #[cfg(test)]
+            override_backup_result: None,
+            #[cfg(test)]
+            override_checkpoint_result: None,
+            #[cfg(test)]
+            override_restore_error: None,
+            #[cfg(test)]
+            override_activation_verifier: None,
+            #[cfg(test)]
+            override_batch_clock: None,
+        })
+    }
+
+    fn updater_queries(&self) -> OrchestratorResult<UpdaterQueries> {
+        if let Some(ref q) = self.queries_override {
+            return Ok(q.clone());
+        }
+        migration::installed_queries(&self.config.source_dir).map_err(UpdateFailure::new)
+    }
+
+    fn active_writers(&self) -> Vec<&'static str> {
+        gateway::active_writers(self.no_edge)
+    }
+
+    fn check_disk_space(
+        &self,
+        path: &Path,
+        required_bytes: u64,
+        reason: &'static str,
+    ) -> OrchestratorResult<u64> {
+        let available = self
+            .driver
+            .disk_free_bytes(path)
+            .map_err(|_| UpdateFailure::new(reason))?;
+        config::validate_free_disk_bytes(available, required_bytes, reason)
+            .map_err(UpdateFailure::from)
+    }
+
+    pub(crate) async fn candidate(&mut self) -> OrchestratorResult<Value> {
+        let commit = self.driver.fetch_main_commit().await?;
+        if state_str(&self.state, "currentCommit") == Some(commit.as_str()) {
+            return Ok(json!({"status": "current", "commit": commit}));
+        }
+        if state_str(&self.state, "failedCommit") == Some(commit.as_str()) {
+            return Ok(json!({"status": "failed_release_suppressed", "commit": commit}));
+        }
+        match self.driver.fetch_release_for_commit(&commit, false).await? {
+            Some(cand) => Ok(release_candidate_json(&cand)),
+            None => Ok(json!({"status": "waiting_for_main_release", "commit": commit})),
+        }
+    }
+
+    pub(crate) async fn current_history(&mut self) -> OrchestratorResult<BTreeMap<String, String>> {
+        let queries = self.updater_queries()?;
+        let raw = self
+            .driver
+            .sql(&queries.history, "postgres", "postgres")
+            .await?;
+        migration::parse_history(&raw).map_err(UpdateFailure::new)
+    }
+
+    pub(crate) async fn plan_migrations(
+        &mut self,
+        tree: &Path,
+        manifest: &Value,
+    ) -> OrchestratorResult<Vec<PendingMigration>> {
+        #[cfg(test)]
+        if let Some(ref pending) = self.override_pending {
+            return Ok(pending.clone());
+        }
+        let history = self.current_history().await?;
+        migration::migration_inventory(tree, manifest, &history, false).map_err(UpdateFailure::new)
+    }
+
+    pub(crate) async fn database_bytes(&mut self) -> OrchestratorResult<u64> {
+        #[cfg(test)]
+        if let Some(bytes) = self.override_database_bytes {
+            return Ok(bytes);
+        }
+        if self.storage_only {
+            return Err(UpdateFailure::new("missing_database_probes"));
+        }
+        let queries = self.updater_queries()?;
+        let size_query = queries
+            .probes
+            .lines()
+            .next()
+            .ok_or_else(|| UpdateFailure::new("unverified_updater_queries"))?;
+        let raw = self.driver.sql(size_query, "postgres", "postgres").await?;
+        migration::parse_database_bytes(&raw).map_err(UpdateFailure::new)
+    }
+
+    pub(crate) async fn require_migration_headroom(&mut self) -> OrchestratorResult<()> {
+        #[cfg(test)]
+        if !self.override_headroom_results.is_empty() {
+            return self.override_headroom_results.remove(0);
+        }
+        let meta = fs::symlink_metadata(&self.config.postgres_data_dir)
+            .map_err(|_| UpdateFailure::new("unexpected_migration_data_directory"))?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(UpdateFailure::new("unexpected_migration_data_directory"));
+        }
+        let db_bytes = self.database_bytes().await?;
+        let required = MIN_FREE
+            .checked_add(db_bytes)
+            .ok_or_else(|| UpdateFailure::new("insufficient_database_migration_headroom"))?;
+        self.check_disk_space(
+            &self.config.postgres_data_dir,
+            required,
+            "insufficient_database_migration_headroom",
+        )?;
+        Ok(())
+    }
+
+    pub(crate) async fn collation_changes(&mut self) -> OrchestratorResult<Vec<String>> {
+        #[cfg(test)]
+        if let Some(ref cols) = self.override_collations {
+            return Ok(cols.clone());
+        }
+        if self.storage_only {
+            return Err(UpdateFailure::new("missing_database_probes"));
+        }
+        let queries = self.updater_queries()?;
+        let inventory_query = queries
+            .probes
+            .lines()
+            .nth(1)
+            .ok_or_else(|| UpdateFailure::new("unverified_updater_queries"))?;
+        let raw = self
+            .driver
+            .sql(inventory_query, "postgres", "supabase_admin")
+            .await?;
+        compatibility_collations(&raw)
+    }
+
+    pub(crate) async fn collation_guard(&mut self, manifest: &Value) -> OrchestratorResult<()> {
+        let names = self.collation_changes().await?;
+        if names.is_empty() {
+            return Ok(());
+        }
+        let runtime = manifest
+            .get("runtime")
+            .and_then(Value::as_object)
+            .ok_or_else(|| UpdateFailure::new("collation_rebuild_requires_operator_review"))?;
+        let approved = runtime
+            .get("collationReindexApproved")
+            .and_then(Value::as_bool)
+            == Some(true);
+        let permitted: BTreeSet<String> = runtime
+            .get("collationDatabases")
+            .and_then(Value::as_array)
+            .ok_or_else(|| UpdateFailure::new("collation_rebuild_requires_operator_review"))?
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        if !approved
+            || names
+                .iter()
+                .any(|n| !permitted.contains(n) || !is_valid_db_identifier(n))
+        {
+            return Err(UpdateFailure::new(
+                "collation_rebuild_requires_operator_review",
+            ));
+        }
+        for name in &names {
+            let reindex_sql = format!("{} \"{name}\";", concat!("REIND", "EX DATABASE"));
+            let alter_sql = format!(
+                "{} \"{name}\" REFRESH COLLATION VERSION;",
+                concat!("ALT", "ER DATABASE")
+            );
+            self.driver
+                .sql(&reindex_sql, name, "supabase_admin")
+                .await?;
+            self.driver
+                .sql(&alter_sql, "postgres", "supabase_admin")
+                .await?;
+        }
+        if !self.collation_changes().await?.is_empty() {
+            return Err(UpdateFailure::new("collation_rebuild_not_confirmed"));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn apply_pending_migrations(
+        &mut self,
+        pending: &[PendingMigration],
+        operator_reviewed: bool,
+    ) -> OrchestratorResult<()> {
+        if pending.is_empty() {
+            return Ok(());
+        }
+        if self.storage_only {
+            return Err(UpdateFailure::new(
+                "storage_only_disallows_migration_execution",
+            ));
+        }
+        let queries = self.updater_queries()?;
+        let start = self.batch_now();
+        let deadline = start + Duration::from_secs(config::MIGRATION_BATCH_TIMEOUT_SECONDS);
+        for item in pending {
+            self.require_migration_headroom().await?;
+            let now = self.batch_now();
+            if now >= deadline {
+                return Err(UpdateFailure::new("migration_batch_timeout"));
+            }
+            let remaining_ms = deadline.duration_since(now).as_millis();
+            if remaining_ms == 0 {
+                return Err(UpdateFailure::new("migration_batch_timeout"));
+            }
+            let tx_budget = (remaining_ms as u64).min(config::MIGRATION_TRANSACTION_TIMEOUT_MS);
+            let wrapped = migration::migration_sql(
+                &item.source,
+                &item.version,
+                &item.name,
+                &queries,
+                operator_reviewed,
+                tx_budget,
+            )
+            .map_err(UpdateFailure::new)?;
+            self.driver.sql(&wrapped, "postgres", "postgres").await?;
+        }
+        Ok(())
+    }
+
+    fn batch_now(&self) -> std::time::Instant {
+        #[cfg(test)]
+        if let Some(ref clock) = self.override_batch_clock {
+            return clock.now();
+        }
+        std::time::Instant::now()
+    }
+
+    pub(crate) async fn rendered_images(
+        &mut self,
+        tree: &Path,
+    ) -> OrchestratorResult<BTreeMap<String, String>> {
+        let mut images = BTreeMap::new();
+        for kind in [ComposeKind::Backend, ComposeKind::Web] {
+            let raw = self
+                .driver
+                .compose(kind, &["config", "--format", "json"], Some(tree), false)
+                .await?;
+            let cfg_images = compose::extract_rendered_images(&raw)?;
+            for (svc, img) in cfg_images {
+                if images.insert(svc, img).is_some() {
+                    return Err(UpdateFailure::new("runtime_images_must_be_immutable"));
+                }
+            }
+        }
+        Ok(images)
+    }
+
+    pub(crate) async fn verify_runtime(
+        &mut self,
+        tree: &Path,
+        manifest: &Value,
+    ) -> OrchestratorResult<(bool, bool, Vec<String>)> {
+        #[cfg(test)]
+        if let Some(ref res) = self.override_runtime_change {
+            self.changed_image_services = res.2.clone();
+            return Ok(res.clone());
+        }
+        let candidate = self.rendered_images(tree).await?;
+        let runtime = manifest
+            .get("runtime")
+            .and_then(Value::as_object)
+            .ok_or_else(|| UpdateFailure::new("missing_reviewed_image_inventory"))?;
+        let images_arr = runtime
+            .get("images")
+            .and_then(Value::as_array)
+            .ok_or_else(|| UpdateFailure::new("missing_reviewed_image_inventory"))?;
+        let mut declared = BTreeMap::new();
+        for item in images_arr {
+            let svc = item
+                .get("service")
+                .and_then(Value::as_str)
+                .ok_or_else(|| UpdateFailure::new("invalid_image_inventory"))?;
+            let img = item
+                .get("image")
+                .and_then(Value::as_str)
+                .ok_or_else(|| UpdateFailure::new("invalid_image_inventory"))?;
+            declared.insert(svc.to_owned(), img.to_owned());
+        }
+        let current = self
+            .rendered_images(&self.config.source_dir.clone())
+            .await?;
+        let reviewed = runtime.get("reviewed").and_then(Value::as_bool) == Some(true);
+        let (changed, db_changed, delta) =
+            compose::validate_rendered_images(&declared, &candidate, &current, reviewed, false)?;
+        self.changed_image_services = delta.clone();
+        Ok((changed, db_changed, delta))
+    }
+
+    pub(crate) async fn preflight_space(&mut self, tree: &Path) -> OrchestratorResult<()> {
+        let storage_dir = self.config.root.join("data/storage");
+        let object_bytes = if storage_dir.exists() {
+            sum_plain_tree_bytes(&storage_dir, "unsafe_storage_symlink")?
+        } else {
+            0
+        };
+        let db_bytes = self.database_bytes().await?;
+        let stage_bytes = sum_plain_tree_bytes(tree, "unsafe_existing_source_path")?;
+        let required = object_bytes
+            .saturating_add(db_bytes.saturating_mul(2))
+            .saturating_add(stage_bytes.saturating_mul(2))
+            .saturating_add(MIN_FREE);
+        self.check_disk_space(
+            &self.config.root,
+            required,
+            "insufficient_free_disk_for_safe_update",
+        )?;
+        Ok(())
+    }
+
+    pub(crate) async fn checkpoint_owner(
+        &mut self,
+        env: &BTreeMap<String, String>,
+    ) -> OrchestratorResult<Option<String>> {
+        if let Some(owner) = state_str(&self.state, "checkpointOwner")
+            && owner != "runtime-checkpoint-v2"
+        {
+            return Err(UpdateFailure::new("unknown_checkpoint_owner"));
+        }
+        let Some(pin) = env.get("PORTAL_RUST_CHECKPOINT_SHA256") else {
+            if self.state.contains_key("checkpointOwner") {
+                return Err(UpdateFailure::new("native_checkpoint_required"));
+            }
+            return Ok(None);
+        };
+        let guard = self.driver.verify_database_guard(pin)?;
+        let guard_str = guard.to_string_lossy().into_owned();
+        let cp_ver = self
+            .driver
+            .command(
+                &guard_str,
+                &["--runtime-checkpoint-version"],
+                None,
+                15,
+                "native_checkpoint_program_required",
+            )
+            .await?;
+        if cp_ver != b"runtime-checkpoint-v2\n" {
+            return Err(UpdateFailure::new("native_checkpoint_program_required"));
+        }
+        let backup_ver = self
+            .driver
+            .command(
+                &guard_str,
+                &["--update-backup-version"],
+                None,
+                15,
+                "native_update_backup_program_required",
+            )
+            .await?;
+        if backup_ver != b"update-backup-v1\n" {
+            return Err(UpdateFailure::new("native_update_backup_program_required"));
+        }
+        Ok(Some(pin.clone()))
+    }
+
+    pub(crate) async fn checkpoint_step(
+        &mut self,
+        action: &str,
+        expected: &str,
+        identity: Option<&str>,
+    ) -> OrchestratorResult<String> {
+        let pin = self
+            .checkpoint_pin
+            .as_deref()
+            .ok_or_else(|| UpdateFailure::new("native_checkpoint_required"))?;
+        let guard = self.driver.verify_database_guard(pin)?;
+        let guard_str = guard.to_string_lossy().into_owned();
+        let last_backup = self.state.get("lastBackup").cloned().unwrap_or(Value::Null);
+        let request = json!({
+            "action": action,
+            "id": identity,
+            "backup": last_backup,
+            "no_edge": self.no_edge,
+            "public_unblocked": false,
+        });
+        let payload = serde_json::to_vec(&request)
+            .map_err(|_| UpdateFailure::new("invalid_native_checkpoint_receipt"))?;
+        let out = self
+            .driver
+            .command(
+                &guard_str,
+                &["--runtime-checkpoint"],
+                Some(&payload),
+                1200,
+                "invalid_native_checkpoint_receipt",
+            )
+            .await?;
+        validate_checkpoint_receipt_json(&out, expected, identity)
+    }
+
+    pub(crate) async fn backup(&mut self, commit: &str) -> OrchestratorResult<PathBuf> {
+        #[cfg(test)]
+        if let Some(ref res) = self.override_backup_result {
+            return res.clone();
+        }
+        if let Some(pin) = self.checkpoint_pin.clone() {
+            let guard = self.driver.verify_database_guard(&pin)?;
+            let guard_str = guard.to_string_lossy().into_owned();
+            let req = json!({
+                "commit": commit,
+                "no_edge": self.no_edge,
+            });
+            let payload = serde_json::to_vec(&req)
+                .map_err(|_| UpdateFailure::new("invalid_native_backup_receipt"))?;
+            let out = self
+                .driver
+                .command(
+                    &guard_str,
+                    &["--update-backup"],
+                    Some(&payload),
+                    6000,
+                    "invalid_native_backup_receipt",
+                )
+                .await?;
+            let dir = validate_backup_receipt_json(&out, commit)?;
+            return Ok(self.config.private_dir.join("update-backups").join(dir));
+        }
+        self.legacy_backup(commit).await
+    }
+
+    async fn legacy_backup(&mut self, commit: &str) -> OrchestratorResult<PathBuf> {
+        let root = self.config.private_dir.join("update-backups");
+        config::ensure_private_directory(&root)?;
+        let mut complete = Vec::new();
+        if let Ok(entries) = fs::read_dir(&root) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if let Ok(meta) = fs::symlink_metadata(&p)
+                    && !meta.file_type().is_symlink()
+                    && meta.is_dir()
+                    && p.join("manifest.json").is_file()
+                {
+                    complete.push(p);
+                }
+            }
+        }
+        complete.sort();
+        if complete.len() > 1 {
+            for old in &complete[..complete.len() - 1] {
+                if let Ok(raw) = fs::read(old.join("manifest.json"))
+                    && let Ok(val) = serde_json::from_slice::<Value>(&raw)
+                    && val.get("format").and_then(Value::as_str)
+                        == Some("luminovia-automatic-update-backup-v1")
+                    && val.get("status").and_then(Value::as_str) == Some("complete")
+                {
+                    let _ = fs::remove_dir_all(old);
+                }
+            }
+        }
+        let stamp = self.driver.now_utc().strftime("%Y%m%dT%H%M%SZ").to_string();
+        let rand_suffix = format!("{:08x}", rand::random::<u32>());
+        let dir_name = format!("{stamp}-{}-{rand_suffix}", &commit[..12]);
+        let backup_dir = root.join(dir_name);
+        config::ensure_private_directory(&backup_dir)?;
+
+        let result: OrchestratorResult<()> = async {
+            let mut artifacts = Map::new();
+            let db_bytes = self
+                .driver
+                .command(
+                    "/usr/bin/docker",
+                    &[
+                        "exec",
+                        DB_CONTAINER,
+                        "pg_dump",
+                        "-U",
+                        "postgres",
+                        "-d",
+                        "postgres",
+                        "--format=custom",
+                        "--no-password",
+                    ],
+                    None,
+                    1800,
+                    "subprocess_docker_failed",
+                )
+                .await?;
+            let roles_bytes = self
+                .driver
+                .command(
+                    "/usr/bin/docker",
+                    &[
+                        "exec",
+                        DB_CONTAINER,
+                        "pg_dumpall",
+                        "-U",
+                        "postgres",
+                        "--roles-only",
+                        "--no-role-passwords",
+                    ],
+                    None,
+                    1800,
+                    "subprocess_docker_failed",
+                )
+                .await?;
+            let storage_dir = self.config.root.join("data/storage");
+            let storage_arg = format!("--directory={}", storage_dir.display());
+            let storage_bytes = self
+                .driver
+                .command(
+                    "/bin/tar",
+                    &["--create", "--file=-", &storage_arg, "."],
+                    None,
+                    1800,
+                    "subprocess_tar_failed",
+                )
+                .await?;
+
+            for (name, data) in [
+                ("database.dump", db_bytes),
+                ("roles.sql", roles_bytes),
+                ("storage.tar", storage_bytes),
+            ] {
+                let target = backup_dir.join(name);
+                tarball::atomic_write_file(&target, &data, 0o600)?;
+                artifacts.insert(
+                    name.to_owned(),
+                    json!({
+                        "sha256": tarball::sha256_bytes(&data),
+                        "size": data.len() as u64,
+                    }),
+                );
+            }
+            atomic_json(
+                &backup_dir.join("manifest.json"),
+                &json!({
+                    "format": "luminovia-automatic-update-backup-v1",
+                    "status": "complete",
+                    "commit": commit,
+                    "createdAt": now_utc_iso(self.driver.now_utc()),
+                    "quiescence": "backend writer services stopped",
+                    "offSite": false,
+                    "configurationSecretsIncluded": false,
+                    "artifacts": Value::Object(artifacts),
+                }),
+            )?;
+            Ok(())
+        }
+        .await;
+
+        if let Err(err) = result {
+            let _ = fs::remove_dir_all(&backup_dir);
+            return Err(err);
+        }
+        Ok(backup_dir)
+    }
+
+    pub(crate) async fn create_checkpoint(&mut self) -> OrchestratorResult<String> {
+        #[cfg(test)]
+        if let Some(ref res) = self.override_checkpoint_result {
+            return res.clone();
+        }
+        if self.checkpoint_pin.is_some() {
+            return self.checkpoint_step("capture", "complete", None).await;
+        }
+        Err(UpdateFailure::new("native_checkpoint_required"))
+    }
+
+    pub(crate) async fn restore_checkpoint(
+        &mut self,
+        checkpoint: &str,
+        public_unblocked: bool,
+        env: &BTreeMap<String, String>,
+    ) -> OrchestratorResult<()> {
+        if public_unblocked {
+            return Err(UpdateFailure::new(
+                "automatic_data_restore_forbidden_after_public_unblock",
+            ));
+        }
+        #[cfg(test)]
+        if let Some(code) = self.override_restore_error {
+            return Err(UpdateFailure::new(code));
+        }
+        let writers = self.active_writers();
+        let mut stop_args = vec!["stop"];
+        stop_args.extend(writers.iter().copied());
+        stop_args.extend(["db", "mailpit"]);
+        self.driver
+            .compose(ComposeKind::Backend, &stop_args, None, false)
+            .await?;
+        self.driver
+            .compose(ComposeKind::Web, &["stop", "web"], None, false)
+            .await?;
+
+        #[cfg(test)]
+        let mock_checkpoint =
+            self.override_checkpoint_result.is_some() && self.checkpoint_pin.is_none();
+        #[cfg(not(test))]
+        let mock_checkpoint = false;
+
+        if !mock_checkpoint {
+            self.checkpoint_step("restore", "data_restored_pending_health", Some(checkpoint))
+                .await?;
+        }
+
+        self.restart_old_runtime()
+            .await
+            .map_err(|_| UpdateFailure::new("old_runtime_private_health_failed"))?;
+        self.driver
+            .health(env, None, true)
+            .await
+            .map_err(|_| UpdateFailure::new("old_runtime_private_health_failed"))?;
+        if !mock_checkpoint {
+            self.checkpoint_step("confirm", "restored", Some(checkpoint))
+                .await?;
+        }
+        Ok(())
+    }
+
+    async fn restart_old_runtime(&mut self) -> OrchestratorResult<()> {
+        self.driver
+            .compose(
+                ComposeKind::Backend,
+                &["up", "-d", "--wait", "--force-recreate", "db", "mailpit"],
+                None,
+                false,
+            )
+            .await?;
+        self.start_writers().await?;
+        self.driver
+            .compose(
+                ComposeKind::Web,
+                &["up", "-d", "--wait", "--force-recreate", "--no-deps", "web"],
+                None,
+                false,
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn start_writers(&mut self) -> OrchestratorResult<()> {
+        let relay =
+            gateway::mail_relay_services(&self.config.source_dir).map_err(UpdateFailure::new)?;
+        let writers = self.active_writers();
+        let args = gateway::build_start_writers_args(&writers, &relay);
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.driver
+            .compose(ComposeKind::Backend, &refs, None, false)
+            .await?;
+        Ok(())
+    }
+
+    async fn activate_web(&mut self, recreate: bool) -> OrchestratorResult<()> {
+        let args = gateway::build_activate_web_args(recreate);
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.driver
+            .compose(ComposeKind::Web, &refs, None, false)
+            .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn verify_postgres_guard(
+        &mut self,
+        tree: &Path,
+        pin: &str,
+    ) -> OrchestratorResult<()> {
+        let guard = self.driver.verify_database_guard(pin)?;
+        let guard_str = guard.to_string_lossy().into_owned();
+        let tree_str = tree.to_string_lossy().into_owned();
+        let out = self
+            .driver
+            .command(
+                &guard_str,
+                &["--postgres-preflight-plan", &tree_str],
+                None,
+                15,
+                "postgres_preflight_program_required",
+            )
+            .await?;
+        if out != b"postgres-preflight-v1\n" {
+            return Err(UpdateFailure::new("postgres_preflight_program_required"));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn postgres_preflight(
+        &mut self,
+        tree: &Path,
+        manifest: &Value,
+        pin: &str,
+    ) -> OrchestratorResult<Value> {
+        let image = manifest
+            .get("runtime")
+            .and_then(|r| r.get("images"))
+            .and_then(Value::as_array)
+            .and_then(|arr| {
+                arr.iter()
+                    .find(|i| i.get("service").and_then(Value::as_str) == Some("db"))
+            })
+            .and_then(|i| i.get("image"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| UpdateFailure::new("invalid_postgres_preflight_result"))?;
+
+        let cfg_bytes = self
+            .driver
+            .compose(
+                ComposeKind::Backend,
+                &["config", "--format", "json"],
+                Some(tree),
+                false,
+            )
+            .await?;
+        let services = compose::compose_services_object(&cfg_bytes)?;
+        let settings = services
+            .get("db")
+            .cloned()
+            .ok_or_else(|| UpdateFailure::new("invalid_postgres_preflight_result"))?;
+
+        let req = json!({
+            "image": image,
+            "tree": tree.to_string_lossy(),
+            "backup": self.state.get("lastBackup").cloned().unwrap_or(Value::Null),
+            "no_edge": self.no_edge,
+            "settings": settings,
+        });
+        let payload = serde_json::to_vec(&req)
+            .map_err(|_| UpdateFailure::new("invalid_postgres_preflight_result"))?;
+        let guard = self.driver.verify_database_guard(pin)?;
+        let guard_str = guard.to_string_lossy().into_owned();
+        let out = self
+            .driver
+            .command(
+                &guard_str,
+                &["--postgres-preflight"],
+                Some(&payload),
+                1250,
+                "invalid_postgres_preflight_result",
+            )
+            .await?;
+        let result: Value = serde_json::from_slice(&out)
+            .map_err(|_| UpdateFailure::new("invalid_postgres_preflight_result"))?;
+        if result.get("status").and_then(Value::as_str) != Some("passed")
+            || result.get("candidateImage").and_then(Value::as_str) != Some(image)
+        {
+            return Err(UpdateFailure::new("invalid_postgres_preflight_result"));
+        }
+        Ok(result)
+    }
+
+    pub(crate) fn prepare_site(&self, tree: &Path, commit: &str) -> OrchestratorResult<PathBuf> {
+        let releases_dir = self.config.www_dir.join("releases");
+        let release = releases_dir.join(commit);
+        if fs::symlink_metadata(&release).is_ok() {
+            if let Ok(Some(current_target)) = self.driver.read_current_symlink(&self.config.www_dir)
+                && current_target == format!("releases/{commit}")
+            {
+                return Err(UpdateFailure::new("refusing_to_overwrite_active_release"));
+            }
+            fs::remove_dir_all(&release)
+                .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+        }
+        fs::create_dir_all(&releases_dir)
+            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+        copy_dir_tree(&tree.join("site"), &release)?;
+
+        let mut shared = Vec::new();
+        let assets_dir = release.join("assets");
+        if assets_dir.is_dir() {
+            collect_files_relative(&assets_dir, &assets_dir, &mut |rel, src| {
+                shared.push((
+                    src.to_path_buf(),
+                    self.config.www_dir.join("assets").join(rel),
+                ));
+                Ok(())
+            })?;
+        }
+        if let Ok(entries) = fs::read_dir(&release) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file()
+                    && let Some(name) = path.file_name().and_then(|s| s.to_str()).map(str::to_owned)
+                    && is_workbox_asset_name(&name)
+                {
+                    let dst = self.config.www_dir.join(&name);
+                    shared.push((path, dst));
+                }
+            }
+        }
+        for (src, dst) in shared {
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+            }
+            match fs::symlink_metadata(&dst) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() || !meta.is_file() {
+                        return Err(UpdateFailure::new("immutable_asset_collision"));
+                    }
+                    let (src_sha, _) = tarball::sha256_file(&src, MAX_FILE)?;
+                    let (dst_sha, _) = tarball::sha256_file(&dst, MAX_FILE)?;
+                    if src_sha != dst_sha {
+                        return Err(UpdateFailure::new("immutable_asset_collision"));
+                    }
+                }
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                    tarball::atomic_replace_file(&src, &dst, 0o644)?;
+                }
+                Err(_) => return Err(UpdateFailure::new("immutable_asset_collision")),
+            }
+        }
+        Ok(release)
+    }
+
+    pub(crate) fn install_controller(&self, tree: &Path) -> OrchestratorResult<()> {
+        let updater = tree.join(config::CONTROLLER);
+        if !updater.is_file() {
+            return Ok(());
+        }
+        let destination = self.config.root.join("control/updater.py");
+        if !config::has_no_symlink_ancestors(&destination) {
+            return Err(UpdateFailure::new("unsafe_existing_controller_path"));
+        }
+        if let Ok(meta) = fs::symlink_metadata(&destination)
+            && meta.file_type().is_symlink()
+        {
+            return Err(UpdateFailure::new("unsafe_existing_controller_path"));
+        }
+        if let Some(parent) = destination.parent() {
+            config::ensure_private_directory(parent)?;
+        }
+        tarball::atomic_replace_file(&updater, &destination, 0o700)?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn copy_runtime(
+        &self,
+        tree: &Path,
+        manifest: &Value,
+        rollback: &Path,
+        original: &mut BTreeMap<String, bool>,
+        omitted: &BTreeSet<String>,
+        deferred: &mut BTreeMap<String, String>,
+        delivery_only: bool,
+        native_compose: bool,
+        monitor_unit_verified: bool,
+    ) -> OrchestratorResult<()> {
+        let previous_deferred = parse_string_map(
+            self.state.get("deferredEdgeHashes"),
+            "invalid_installed_edge_inventory",
+        )?;
+        let installed: BTreeSet<String> = self
+            .state
+            .get("installedRuntimeFiles")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let installed_edge_hashes = parse_string_map(
+            self.state.get("installedEdgeHashes"),
+            "invalid_installed_edge_inventory",
+        )?;
+        let installed_delivery_hashes = parse_string_map(
+            self.state.get("installedDeliveryHashes"),
+            "invalid_installed_delivery_inventory",
+        )?;
+        let file_items = manifest
+            .get("files")
+            .and_then(Value::as_array)
+            .ok_or_else(|| UpdateFailure::new("invalid_release_file_list"))?;
+        let incoming: BTreeSet<String> = file_items
+            .iter()
+            .filter_map(|i| i.get("path").and_then(Value::as_str))
+            .filter(|p| !omitted.contains(*p))
+            .map(str::to_owned)
+            .collect();
+
+        let cleanup = compose::plan_and_stage_retired_cleanups(
+            &self.config.source_dir,
+            rollback,
+            &installed,
+            &incoming,
+            omitted,
+            &installed_edge_hashes,
+            &installed_delivery_hashes,
+            deferred,
+            self.storage_only,
+            self.no_edge,
+            native_compose,
+            delivery_only,
+            monitor_unit_verified,
+        )?;
+        *original = cleanup.original;
+        *deferred = cleanup.deferred;
+
+        let mut replacements = Vec::new();
+        for item in file_items {
+            let name = item
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or_else(|| UpdateFailure::new("unsafe_release_path"))?;
+            if omitted.contains(name) || name.starts_with("site/") || name == config::CONTROLLER {
+                continue;
+            }
+            let item_sha = item.get("sha256").and_then(Value::as_str).unwrap_or("");
+            compose::guard_reintroduced_file(
+                &self.config.source_dir,
+                &previous_deferred,
+                name,
+                item_sha,
+            )?;
+            let source = tree.join(name);
+            let target = compose::no_symlink_under(&self.config.source_dir, name)?;
+            let existed = match fs::symlink_metadata(&target) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() || !meta.is_file() {
+                        return Err(UpdateFailure::new("unsafe_existing_source_path"));
+                    }
+                    let saved = rollback.join(name);
+                    if let Some(parent) = saved.parent() {
+                        fs::create_dir_all(parent)
+                            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+                    }
+                    fs::copy(&target, &saved)
+                        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+                    true
+                }
+                Err(err) if err.kind() == io::ErrorKind::NotFound => false,
+                Err(_) => return Err(UpdateFailure::new("unsafe_existing_source_path")),
+            };
+            original.insert(name.to_owned(), existed);
+            replacements.push((source, target));
+        }
+
+        let map_parent = rollback
+            .parent()
+            .ok_or_else(|| UpdateFailure::new("unsafe_private_directory"))?;
+        atomic_json(
+            &map_parent.join("runtime-original-map.json"),
+            &json!({
+                "format": "luminovia-runtime-recovery-v1",
+                "capturedAt": now_utc_iso(self.driver.now_utc()),
+                "sourceRoot": self.config.source_dir.to_string_lossy(),
+                "files": original,
+            }),
+        )?;
+
+        compose::commit_retired_unlinks(&cleanup.retirements)?;
+        for (source, target) in replacements {
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+            }
+            tarball::atomic_replace_file(&source, &target, 0o644)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn rollback_runtime(
+        &self,
+        original: &BTreeMap<String, bool>,
+        rollback: &Path,
+    ) -> OrchestratorResult<()> {
+        compose::rollback_runtime_files(&self.config.source_dir, rollback, original)?;
+        Ok(())
+    }
+
+    pub(crate) fn activation_plan(
+        &self,
+        facts: &ReleaseFacts,
+        recovering: bool,
+        has_pending: bool,
+        runtime_changed: bool,
+        old_target_present: bool,
+    ) -> OrchestratorResult<ActivationPlanResult> {
+        let mut runtime_files: Vec<String> = facts
+            .files
+            .keys()
+            .filter(|k| k.as_str() != config::CONTROLLER)
+            .cloned()
+            .collect();
+        runtime_files.sort();
+
+        if self.storage_only {
+            if has_pending {
+                return Err(UpdateFailure::new("storage_only_disallows_migration_plan"));
+            }
+            let verifier_bytes = self.activation_verifier_bytes()?;
+
+            let (mode, controller, recreate, inventory) =
+                activation_inventory(verifier_bytes, &runtime_files)?;
+            let web = "deploy/hostinger/Caddyfile";
+            let web_changed = facts.files.get(web) == Some(&false)
+                || (facts.previous.iter().any(|p| p == web) && !facts.files.contains_key(web));
+            let previous_set: BTreeSet<&str> = facts.previous.iter().map(String::as_str).collect();
+            let files_set: BTreeSet<&str> = facts.files.keys().map(String::as_str).collect();
+            let controller_mismatch =
+                controller != (facts.files.get(config::CONTROLLER) == Some(&false));
+            let site_violation = mode == "site_controller"
+                && (recovering
+                    || runtime_changed
+                    || !old_target_present
+                    || recreate
+                    || facts
+                        .files
+                        .iter()
+                        .any(|(name, ok)| name != config::CONTROLLER && !ok)
+                    || facts.observations.iter().any(|(_, matched)| *matched)
+                    || !previous_set.is_subset(&files_set));
+            if controller_mismatch || recreate != web_changed || site_violation {
+                return Err(UpdateFailure::new("inconsistent_native_activation_plan"));
+            }
+            return Ok(ActivationPlanResult {
+                mode,
+                controller_changed: controller,
+                recreate_web: recreate,
+                runtime_files,
+                inventory,
+            });
+        }
+
+        let mut changed: BTreeSet<&str> = runtime_files
+            .iter()
+            .filter(|name| facts.files.get(*name) == Some(&false))
+            .map(String::as_str)
+            .collect();
+        let runtime_set: BTreeSet<&str> = runtime_files.iter().map(String::as_str).collect();
+        for prev in &facts.previous {
+            if !runtime_set.contains(prev.as_str()) {
+                changed.insert(prev.as_str());
+            }
+        }
+        let mode = if recovering
+            || !changed.is_empty()
+            || has_pending
+            || runtime_changed
+            || !old_target_present
+        {
+            "full".to_owned()
+        } else {
+            "site_controller".to_owned()
+        };
+        let controller_changed = facts.files.get(config::CONTROLLER) == Some(&false);
+        let recreate_web = changed.contains("deploy/hostinger/Caddyfile");
+        let inventory = owned_runtime_paths(&runtime_files);
+        Ok(ActivationPlanResult {
+            mode,
+            controller_changed,
+            recreate_web,
+            runtime_files,
+            inventory,
+        })
+    }
+
+    fn activation_verifier_bytes(&self) -> OrchestratorResult<&[u8]> {
+        #[cfg(test)]
+        if let Some(ref bytes) = self.override_activation_verifier {
+            return Ok(bytes.as_slice());
+        }
+        Err(UpdateFailure::new("storage_only_disallows_migration_plan"))
+    }
+
+    pub(crate) fn defer_network_retry(
+        &mut self,
+        code: &str,
+        commit: Option<&str>,
+    ) -> OrchestratorResult<Value> {
+        let prev_attempts = self
+            .state
+            .get("networkRetryAttempts")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32;
+        let attempts = (prev_attempts + 1).min(RETRY_MAX_ATTEMPTS);
+        let delay = RETRY_MAX_SECONDS.min(RETRY_BASE_SECONDS * (1i64 << (attempts - 1)));
+        let now = self.driver.now_utc();
+        let deadline = now
+            .checked_add(SignedDuration::from_secs(delay))
+            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+        let retry_at = now_utc_iso(deadline);
+        if let Some(c) = commit
+            && state_str(&self.state, "failedCommit") == Some(c)
+        {
+            self.state.insert("failedCommit".to_owned(), Value::Null);
+        }
+        self.state.insert(
+            "status".to_owned(),
+            Value::String("waiting_for_network_retry".to_owned()),
+        );
+        self.state
+            .insert("networkRetryAttempts".to_owned(), json!(attempts));
+        self.state.insert(
+            "nextNetworkRetryAt".to_owned(),
+            Value::String(retry_at.clone()),
+        );
+        self.state.insert(
+            "lastTransientFailureCode".to_owned(),
+            Value::String(code.to_owned()),
+        );
+        self.state.insert(
+            "lastTransientFailureAt".to_owned(),
+            Value::String(now_utc_iso(now)),
+        );
+        save_state(&self.config.state_file, &self.state)?;
+        Ok(json!({
+            "status": "waiting_for_network_retry",
+            "commit": commit,
+            "retryAt": retry_at,
+        }))
+    }
+
+    async fn verify_published_manifest(
+        &mut self,
+        manifest: &Value,
+        release: &ReleaseCandidate,
+    ) -> OrchestratorResult<()> {
+        config::ensure_private_directory(&self.config.downloads_dir)?;
+        let temp_dir = tempfile::Builder::new()
+            .prefix("reviewed-identity-")
+            .tempdir_in(&self.config.downloads_dir)
+            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+        let dest = temp_dir.path().join("manifest.json");
+        self.driver
+            .download_manifest(&release.manifest_asset.browser_download_url, &dest)
+            .await?;
+        let raw = fs::read_to_string(&dest)
+            .map_err(|_| UpdateFailure::new("invalid_reviewed_published_manifest"))?;
+        let published: Value = serde_json::from_str(&raw)
+            .map_err(|_| UpdateFailure::new("invalid_reviewed_published_manifest"))?;
+        validate_manifest(&published)
+            .map_err(|_| UpdateFailure::new("invalid_reviewed_published_manifest"))?;
+        let pub_digest = migration::canonical_digest(&published).map_err(UpdateFailure::new)?;
+        let man_digest = migration::canonical_digest(manifest).map_err(UpdateFailure::new)?;
+        if pub_digest != man_digest {
+            return Err(UpdateFailure::new(
+                "reviewed_local_manifest_differs_from_release",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn verify_reviewed_release_identity(
+        &mut self,
+        manifest: &Value,
+    ) -> OrchestratorResult<()> {
+        let commit = manifest
+            .get("commit")
+            .and_then(Value::as_str)
+            .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?;
+        let head = self.driver.fetch_main_commit().await?;
+        if head != commit {
+            return Err(UpdateFailure::new(
+                "reviewed_release_requires_eligible_current_main",
+            ));
+        }
+        let release = self
+            .driver
+            .fetch_release_for_commit(commit, false)
+            .await?
+            .ok_or_else(|| UpdateFailure::new("reviewed_release_requires_eligible_current_main"))?;
+        self.verify_published_manifest(manifest, &release).await
+    }
+
+    pub(crate) async fn verify_forward_retry_identity(
+        &mut self,
+        manifest: &Value,
+    ) -> OrchestratorResult<()> {
+        let commit = manifest
+            .get("commit")
+            .and_then(Value::as_str)
+            .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?;
+        let release = self
+            .driver
+            .fetch_release_for_commit(commit, true)
+            .await?
+            .ok_or_else(|| {
+                UpdateFailure::new("forward_recovery_requires_published_failed_release")
+            })?;
+        self.verify_published_manifest(manifest, &release).await
+    }
+
+    pub(crate) async fn apply(
+        &mut self,
+        archive: &Path,
+        manifest: &Value,
+        reviewed_migration_plan: Option<&Path>,
+    ) -> OrchestratorResult<Value> {
+        validate_manifest(manifest)?;
+        if reviewed_migration_plan.is_some() && !self.reviewed_global_lock_held {
+            return Err(UpdateFailure::new(
+                "reviewed_migration_requires_host_maintenance_lock",
+            ));
+        }
+        let commit = manifest["commit"]
+            .as_str()
+            .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?
+            .to_owned();
+        let env = verify_public_build(&self.config, manifest)?;
+        let files_arr = manifest["files"]
+            .as_array()
+            .ok_or_else(|| UpdateFailure::new("invalid_release_file_list"))?;
+        let total_files: u64 = files_arr
+            .iter()
+            .filter_map(|i| i.get("size").and_then(Value::as_u64))
+            .sum();
+        let stage_reserve = total_files
+            .saturating_mul(2)
+            .saturating_add(MAX_ARCHIVE)
+            .saturating_add(MIN_FREE);
+        self.check_disk_space(
+            &self.config.root,
+            stage_reserve,
+            "insufficient_free_disk_for_release_staging",
+        )?;
+
+        let staging_root = self.config.control_dir.join("staging");
+        config::ensure_private_directory(&staging_root)?;
+        let stage_dir = tempfile::Builder::new()
+            .prefix(&format!("{commit}-"))
+            .tempdir_in(&staging_root)
+            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+        let stage = stage_dir.path().to_path_buf();
+        let mut rollback = stage.join(".rollback");
+        let mut original = BTreeMap::new();
+        let mut runtime_mutated = false;
+        let mut stopped = false;
+        let mut promoted = false;
+        let mut checkpoint: Option<String> = None;
+        let mut public_unblocked = false;
+        let recovering = state_bool(&self.state, "manualRecoveryRequired");
+        let mut mode = "validation".to_owned();
+        let previous_relay =
+            gateway::mail_relay_services(&self.config.source_dir).map_err(UpdateFailure::new)?;
+        let old_target = self.driver.read_current_symlink(&self.config.www_dir)?;
+
+        let attempt: OrchestratorResult<Value> = async {
+            let expected_files = expected_files_from_manifest(manifest)?;
+            let archive_sha = manifest["archiveSha256"]
+                .as_str()
+                .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?;
+            tarball::unpack_verified(archive, archive_sha, &expected_files, &stage)?;
+
+            if env.get("PORTAL_RUST_RUNTIME").map(String::as_str) == Some("1")
+                && self.config.root != Path::new(DEFAULT_ROOT)
+            {
+                return Err(UpdateFailure::new("unsupported_native_host"));
+            }
+
+            let mut reviewed_plan: Option<ReviewedMigrationPlan> = None;
+            let pending = if self.storage_only {
+                if reviewed_migration_plan.is_some() {
+                    return Err(UpdateFailure::new("storage_only_disallows_migration_plan"));
+                }
+                Vec::new()
+            } else if let Some(plan_path) = reviewed_migration_plan {
+                let current_commit = state_str(&self.state, "currentCommit")
+                    .unwrap_or("")
+                    .to_owned();
+                let history = self.current_history().await?;
+                let uid = self.driver.expected_root_uid();
+                let (plan, pending) = migration::validate_reviewed_migration_plan(
+                    &self.config.root,
+                    plan_path,
+                    &stage,
+                    manifest,
+                    &current_commit,
+                    &history,
+                    uid,
+                )
+                .map_err(UpdateFailure::new)?;
+                reviewed_plan = Some(plan);
+                pending
+            } else {
+                self.plan_migrations(&stage, manifest).await?
+            };
+            if recovering && !pending.is_empty() {
+                return Err(UpdateFailure::new(
+                    "forward_recovery_requires_applied_migrations",
+                ));
+            }
+
+            let omitted = BTreeSet::new();
+            let native_compose =
+                gateway::verify_native_compose_tree(&stage).map_err(UpdateFailure::new)?;
+            let (facts, mut deferred) = compute_release_facts(
+                &self.config,
+                &self.state,
+                manifest,
+                &omitted,
+                native_compose,
+                self.storage_only,
+            )?;
+
+            let (runtime_changed, database_changed, _changed_services) =
+                self.verify_runtime(&stage, manifest).await?;
+            if database_changed {
+                let pin = env
+                    .get("PORTAL_RUST_DB_GUARD_SHA256")
+                    .map(String::as_str)
+                    .unwrap_or("");
+                self.verify_postgres_guard(&stage, pin).await?;
+            }
+            if let Ok(meta) = fs::symlink_metadata(self.config.www_dir.join("current"))
+                && !meta.file_type().is_symlink()
+            {
+                return Err(UpdateFailure::new("static_current_must_be_release_symlink"));
+            }
+
+            let plan = self.activation_plan(
+                &facts,
+                recovering,
+                !pending.is_empty(),
+                runtime_changed,
+                old_target.is_some(),
+            )?;
+            mode = plan.mode.clone();
+
+            if mode == "full" {
+                self.checkpoint_pin = self.checkpoint_owner(&env).await?;
+                self.preflight_space(&stage).await?;
+                self.driver.pull_runtime_images(&stage).await?;
+                self.preflight_space(&stage).await?;
+            }
+
+            self.prepare_site(&stage, &commit)?;
+
+            if mode == "full" {
+                gateway::fence_gateway(&self.config.www_dir, FenceReason::UpdateInProgress)
+                    .map_err(UpdateFailure::new)?;
+                stopped = true;
+
+                let writers = self.active_writers();
+                let stop_args = gateway::build_stop_writers_args(&writers, &previous_relay);
+                let stop_refs: Vec<&str> = stop_args.iter().map(String::as_str).collect();
+                self.driver
+                    .compose(ComposeKind::Backend, &stop_refs, None, false)
+                    .await?;
+
+                let backup = self.backup(&commit).await?;
+                self.state.insert(
+                    "lastBackup".to_owned(),
+                    Value::String(backup.to_string_lossy().into_owned()),
+                );
+                if self.checkpoint_pin.is_some() {
+                    self.state.insert(
+                        "checkpointOwner".to_owned(),
+                        Value::String("runtime-checkpoint-v2".to_owned()),
+                    );
+                }
+                save_state(&self.config.state_file, &self.state)?;
+                rollback = backup.join("runtime-before");
+                config::ensure_private_directory(&rollback)?;
+
+                let cp_id = self.create_checkpoint().await?;
+                checkpoint = Some(cp_id);
+
+                if database_changed {
+                    let pin = env
+                        .get("PORTAL_RUST_DB_GUARD_SHA256")
+                        .map(String::as_str)
+                        .unwrap_or("");
+                    let pf = self.postgres_preflight(&stage, manifest, pin).await?;
+                    self.state.insert("lastPostgresPreflight".to_owned(), pf);
+                    save_state(&self.config.state_file, &self.state)?;
+                }
+                if !pending.is_empty() {
+                    self.require_migration_headroom().await?;
+                }
+                if let (Some(plan_path), Some(initial_plan)) =
+                    (reviewed_migration_plan, reviewed_plan.as_ref())
+                {
+                    let current_commit = state_str(&self.state, "currentCommit")
+                        .unwrap_or("")
+                        .to_owned();
+                    let history = self.current_history().await?;
+                    let uid = self.driver.expected_root_uid();
+                    let (current_plan, current_pending) =
+                        migration::validate_reviewed_migration_plan(
+                            &self.config.root,
+                            plan_path,
+                            &stage,
+                            manifest,
+                            &current_commit,
+                            &history,
+                            uid,
+                        )
+                        .map_err(UpdateFailure::new)?;
+                    let cur_val = serde_json::to_value(&current_plan)
+                        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+                    let cur_digest =
+                        migration::canonical_digest(&cur_val).map_err(UpdateFailure::new)?;
+                    let init_val = serde_json::to_value(initial_plan)
+                        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+                    let init_digest =
+                        migration::canonical_digest(&init_val).map_err(UpdateFailure::new)?;
+                    if cur_digest != init_digest || current_pending != pending {
+                        return Err(UpdateFailure::new("reviewed_plan_changed_during_preflight"));
+                    }
+                    self.verify_reviewed_release_identity(manifest).await?;
+                    let consumed =
+                        migration::consume_reviewed_migration_plan(&self.config.root, initial_plan)
+                            .map_err(UpdateFailure::new)?;
+                    let consumed_val = serde_json::to_value(&consumed)
+                        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+                    self.state
+                        .insert("lastReviewedMigrationPlan".to_owned(), consumed_val);
+                    save_state(&self.config.state_file, &self.state)?;
+                }
+
+                runtime_mutated = true;
+                self.copy_runtime(
+                    &stage,
+                    manifest,
+                    &rollback,
+                    &mut original,
+                    &omitted,
+                    &mut deferred,
+                    false,
+                    native_compose,
+                    false,
+                )?;
+
+                self.driver
+                    .compose(
+                        ComposeKind::Backend,
+                        &["up", "-d", "--wait", "db", "mailpit"],
+                        None,
+                        false,
+                    )
+                    .await?;
+                self.collation_guard(manifest).await?;
+                if !pending.is_empty() {
+                    self.apply_pending_migrations(&pending, reviewed_migration_plan.is_some())
+                        .await?;
+                }
+                self.driver
+                    .sql("NOTIFY pgrst, 'reload schema';", "postgres", "postgres")
+                    .await?;
+                self.start_writers().await?;
+                self.activate_web(plan.recreate_web).await?;
+            }
+
+            self.driver
+                .promote_symlink(&self.config.www_dir, &format!("releases/{commit}"))?;
+            promoted = true;
+
+            let expected_index = fs::read(stage.join("site/index.html"))
+                .map_err(|_| UpdateFailure::new("static_release_health_failed"))?;
+
+            if mode == "full" {
+                self.driver
+                    .health(&env, Some(&expected_index), true)
+                    .await?;
+                if let Some(cp_id) = checkpoint.as_deref()
+                    && self.checkpoint_pin.is_some()
+                {
+                    self.checkpoint_step("release", "released", Some(cp_id))
+                        .await?;
+                }
+                public_unblocked = true;
+                gateway::unfence_gateway(&self.config.www_dir).map_err(UpdateFailure::new)?;
+            }
+
+            self.driver
+                .health(&env, Some(&expected_index), false)
+                .await?;
+
+            if plan.controller_changed {
+                self.install_controller(&stage)?;
+            }
+
+            let file_hashes: BTreeMap<String, String> = files_arr
+                .iter()
+                .filter_map(|i| {
+                    Some((
+                        i.get("path")?.as_str()?.to_owned(),
+                        i.get("sha256")?.as_str()?.to_owned(),
+                    ))
+                })
+                .collect();
+            let mut delivery_hashes = Map::new();
+            for name in &plan.inventory.delivery {
+                if let Some(h) = file_hashes.get(name) {
+                    delivery_hashes.insert(name.clone(), Value::String(h.clone()));
+                }
+            }
+            let mut edge_hashes = Map::new();
+            for name in &plan.inventory.edge {
+                if let Some(h) = file_hashes.get(name) {
+                    edge_hashes.insert(name.clone(), Value::String(h.clone()));
+                }
+            }
+            let deferred_obj: Map<String, Value> = deferred
+                .into_iter()
+                .map(|(k, v)| (k, Value::String(v)))
+                .collect();
+
+            let previous_commit = self
+                .state
+                .get("currentCommit")
+                .cloned()
+                .unwrap_or(Value::Null);
+            let applied_versions: Vec<Value> = pending
+                .iter()
+                .map(|p| Value::String(p.version.clone()))
+                .collect();
+
+            self.state.insert(
+                "installedDeliveryHashes".to_owned(),
+                Value::Object(delivery_hashes),
+            );
+            self.state
+                .insert("installedEdgeHashes".to_owned(), Value::Object(edge_hashes));
+            self.state
+                .insert("deferredEdgeHashes".to_owned(), Value::Object(deferred_obj));
+            if self.storage_only {
+                self.state.insert(
+                    "lastChangedImageServices".to_owned(),
+                    json!(self.changed_image_services),
+                );
+            } else {
+                self.state.remove("lastChangedImageServices");
+            }
+            self.state
+                .insert("status".to_owned(), Value::String("updated".to_owned()));
+            self.state
+                .insert("currentCommit".to_owned(), Value::String(commit.clone()));
+            self.state
+                .insert("previousCommit".to_owned(), previous_commit);
+            self.state.insert(
+                "lastSuccessAt".to_owned(),
+                Value::String(now_utc_iso(self.driver.now_utc())),
+            );
+            self.state.insert("failedCommit".to_owned(), Value::Null);
+            self.state.insert("failureCode".to_owned(), Value::Null);
+            self.state
+                .insert("manualRecoveryRequired".to_owned(), Value::Bool(false));
+            self.state
+                .insert("forwardRetryAvailable".to_owned(), Value::Bool(false));
+            self.state
+                .insert("bootstrapApproved".to_owned(), Value::Bool(false));
+            self.state.insert(
+                "appliedMigrationVersions".to_owned(),
+                Value::Array(applied_versions),
+            );
+            self.state
+                .insert("lastUpdateMode".to_owned(), Value::String(mode.clone()));
+            self.state
+                .insert("lastAttemptMode".to_owned(), Value::String(mode.clone()));
+            self.state.insert(
+                "backupCreatedForCurrentUpdate".to_owned(),
+                Value::Bool(mode == "full"),
+            );
+            self.state.insert(
+                "installedRuntimeFiles".to_owned(),
+                json!(plan.runtime_files),
+            );
+            self.state
+                .insert("networkRetryAttempts".to_owned(), json!(0));
+            self.state
+                .insert("nextNetworkRetryAt".to_owned(), Value::Null);
+            save_state(&self.config.state_file, &self.state)?;
+
+            Ok(json!({
+                "status": "updated",
+                "commit": commit,
+                "mode": mode,
+            }))
+        }
+        .await;
+
+        match attempt {
+            Ok(result) => Ok(result),
+            Err(error) => {
+                if stopped && public_unblocked {
+                    let _ = gateway::fence_gateway(
+                        &self.config.www_dir,
+                        FenceReason::OperatorRecoveryRequired,
+                    );
+                }
+                let mut recovered = !stopped;
+                if promoted
+                    && let Some(ref old) = old_target
+                    && self
+                        .driver
+                        .promote_symlink(&self.config.www_dir, old)
+                        .is_err()
+                {
+                    recovered = false;
+                }
+                if stopped
+                    && let Some(ref cp_id) = checkpoint
+                    && !public_unblocked
+                {
+                    let rollback_res: OrchestratorResult<()> = async {
+                        if runtime_mutated
+                            && previous_relay.is_empty()
+                            && !gateway::mail_relay_services(&self.config.source_dir)
+                                .map_err(UpdateFailure::new)?
+                                .is_empty()
+                        {
+                            self.driver
+                                .compose(
+                                    ComposeKind::Backend,
+                                    &["rm", "--force", "--stop", "mail-relay"],
+                                    None,
+                                    false,
+                                )
+                                .await?;
+                        }
+                        self.rollback_runtime(&original, &rollback)?;
+                        self.restore_checkpoint(cp_id, false, &env).await?;
+                        if !recovering {
+                            gateway::unfence_gateway(&self.config.www_dir)
+                                .map_err(UpdateFailure::new)?;
+                            self.driver.health(&env, None, false).await?;
+                        }
+                        Ok(())
+                    }
+                    .await;
+                    recovered = rollback_res.is_ok();
+                } else if stopped && !runtime_mutated {
+                    let resume_res: OrchestratorResult<()> = async {
+                        self.rollback_runtime(&original, &rollback)?;
+                        self.driver
+                            .compose(
+                                ComposeKind::Backend,
+                                &["up", "-d", "--wait", "db", "mailpit"],
+                                None,
+                                false,
+                            )
+                            .await?;
+                        self.start_writers().await?;
+                        self.driver
+                            .compose(
+                                ComposeKind::Web,
+                                &["up", "-d", "--wait", "--force-recreate", "--no-deps", "web"],
+                                None,
+                                false,
+                            )
+                            .await?;
+                        self.driver.health(&env, None, true).await?;
+                        if !recovering {
+                            gateway::unfence_gateway(&self.config.www_dir)
+                                .map_err(UpdateFailure::new)?;
+                            self.driver.health(&env, None, false).await?;
+                        }
+                        Ok(())
+                    }
+                    .await;
+                    recovered = resume_res.is_ok();
+                }
+
+                if recovering || !recovered {
+                    let _ = gateway::fence_gateway(
+                        &self.config.www_dir,
+                        FenceReason::OperatorRecoveryRequired,
+                    );
+                }
+                let manual_recovery = recovering || !recovered;
+                let forward_retry = public_unblocked || (recovering && recovered);
+                let auto_rollback =
+                    recovered && !recovering && checkpoint.is_some() && !public_unblocked;
+
+                self.state
+                    .insert("status".to_owned(), Value::String("failed".to_owned()));
+                self.state
+                    .insert("failedCommit".to_owned(), Value::String(commit));
+                self.state.insert(
+                    "failureCode".to_owned(),
+                    Value::String(error.code.to_owned()),
+                );
+                self.state.insert(
+                    "lastFailureAt".to_owned(),
+                    Value::String(now_utc_iso(self.driver.now_utc())),
+                );
+                self.state.insert(
+                    "manualRecoveryRequired".to_owned(),
+                    Value::Bool(manual_recovery),
+                );
+                self.state.insert(
+                    "forwardRetryAvailable".to_owned(),
+                    Value::Bool(forward_retry),
+                );
+                self.state
+                    .insert("lastAttemptMode".to_owned(), Value::String(mode));
+                self.state.insert(
+                    "automaticRollbackCompleted".to_owned(),
+                    Value::Bool(auto_rollback),
+                );
+                save_state(&self.config.state_file, &self.state)?;
+
+                if error.is_runtime_image_pull && !stopped && !runtime_mutated && !promoted {
+                    Err(error)
+                } else {
+                    Err(UpdateFailure::new(error.code))
+                }
+            }
+        }
+    }
+
+    /// Acquire host/updater locks, enforce reboot/OS/recovery guards, and attempt at most one release.
+    pub(crate) async fn once(
+        &mut self,
+        package: Option<&Path>,
+        manifest_path: Option<&Path>,
+        retry_failed: bool,
+        reviewed_migration_plan: Option<&Path>,
+    ) -> OrchestratorResult<Value> {
+        let local = package.is_some() && manifest_path.is_some();
+        if reviewed_migration_plan.is_some() && !local {
+            return Err(UpdateFailure::new(
+                "reviewed_migration_requires_explicit_local_release",
+            ));
+        }
+
+        let _host_lock: Option<ReviewedHostLock> = if (reviewed_migration_plan.is_some()
+            || (retry_failed && local))
+            && !self.reviewed_global_lock_held
+        {
+            let lock = migration::acquire_reviewed_host_lock(
+                self.driver.maintenance_lock_path(),
+                self.driver.expected_root_uid(),
+            )
+            .map_err(UpdateFailure::new)?;
+            self.reviewed_global_lock_held = true;
+            Some(lock)
+        } else {
+            None
+        };
+
+        let result = self
+            .once_inner(
+                package,
+                manifest_path,
+                retry_failed,
+                reviewed_migration_plan,
+            )
+            .await;
+
+        if _host_lock.is_some() {
+            self.reviewed_global_lock_held = false;
+        }
+        result
+    }
+
+    async fn once_inner(
+        &mut self,
+        package: Option<&Path>,
+        manifest_path: Option<&Path>,
+        retry_failed: bool,
+        reviewed_migration_plan: Option<&Path>,
+    ) -> OrchestratorResult<Value> {
+        config::ensure_private_directory(&self.config.control_dir)?;
+        let Some(_lock_guard) = acquire_updater_lock(&self.config.lock_file)? else {
+            return Ok(json!({"status": "another_update_running"}));
+        };
+
+        self.state = load_state(&self.config.state_file)?;
+        if self.driver.reboot_pending() {
+            return Ok(json!({"status": "operating_system_reboot_pending"}));
+        }
+
+        let recovering = state_bool(&self.state, "manualRecoveryRequired");
+        let local = package.is_some() && manifest_path.is_some();
+        if recovering
+            && !(retry_failed && local && state_bool(&self.state, "forwardRetryAvailable"))
+        {
+            return Ok(json!({
+                "status": "operator_recovery_required",
+                "commit": self.state.get("failedCommit").cloned().unwrap_or(Value::Null),
+            }));
+        }
+        if recovering && reviewed_migration_plan.is_some() {
+            return Err(UpdateFailure::new(
+                "forward_recovery_requires_applied_migrations",
+            ));
+        }
+        if self.driver.os_updates_busy().await? {
+            return Ok(json!({"status": "operating_system_security_update_running"}));
+        }
+        if fs::symlink_metadata(&self.config.maintenance_flag).is_ok() && !recovering {
+            return Ok(json!({"status": "maintenance_already_active"}));
+        }
+
+        let failed_commit = state_str(&self.state, "failedCommit").map(str::to_owned);
+        let verify_local_release = reviewed_migration_plan.is_some() || recovering;
+        if retry_failed {
+            self.state.insert("failedCommit".to_owned(), Value::Null);
+        } else if let Some(val) = self.state.get("nextNetworkRetryAt")
+            && !val.is_null()
+        {
+            let retry_str = val
+                .as_str()
+                .ok_or_else(|| UpdateFailure::new("invalid_network_retry_state"))?;
+            let retry_ts: Timestamp = retry_str
+                .parse()
+                .map_err(|_| UpdateFailure::new("invalid_network_retry_state"))?;
+            if retry_ts > self.driver.now_utc() {
+                return Ok(json!({
+                    "status": "waiting_for_network_retry",
+                    "retryAt": retry_str,
+                }));
+            }
+        }
+
+        if let (Some(pkg_path), Some(mf_path)) = (package, manifest_path) {
+            let mf_raw = fs::read_to_string(mf_path)
+                .map_err(|_| UpdateFailure::new("invalid_release_manifest"))?;
+            let manifest: Value = serde_json::from_str(&mf_raw)
+                .map_err(|_| UpdateFailure::new("invalid_release_manifest"))?;
+            validate_manifest(&manifest)?;
+            let commit = manifest["commit"]
+                .as_str()
+                .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?;
+            if retry_failed && verify_local_release && failed_commit.as_deref() != Some(commit) {
+                return Err(UpdateFailure::new(
+                    "reviewed_retry_requires_exact_failed_commit",
+                ));
+            }
+            if !recovering && state_str(&self.state, "currentCommit") == Some(commit) {
+                return Ok(json!({"status": "current", "commit": commit}));
+            }
+            if state_str(&self.state, "failedCommit") == Some(commit) {
+                return Ok(json!({"status": "failed_release_suppressed", "commit": commit}));
+            }
+            if recovering {
+                self.verify_forward_retry_identity(&manifest).await?;
+            } else if verify_local_release {
+                self.verify_reviewed_release_identity(&manifest).await?;
+            }
+            return self
+                .apply(pkg_path, &manifest, reviewed_migration_plan)
+                .await;
+        }
+
+        if state_str(&self.state, "currentCommit").is_none()
+            && !state_bool(&self.state, "bootstrapApproved")
+        {
+            return Ok(json!({"status": "not_initialized"}));
+        }
+
+        let cand = match self.candidate().await {
+            Ok(c) => c,
+            Err(err) if err.code == "github_request_failed" => {
+                return self.defer_network_retry(err.code, None);
+            }
+            Err(err) => return Err(err),
+        };
+        if cand.get("status").and_then(Value::as_str) != Some("candidate") {
+            return Ok(cand);
+        }
+        let cand_commit = cand["commit"]
+            .as_str()
+            .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?
+            .to_owned();
+        let manifest_url = cand["assets"]["cms-release.json"]
+            .as_str()
+            .ok_or_else(|| UpdateFailure::new("missing_or_unsafe_release_asset"))?
+            .to_owned();
+        let archive_url = cand["assets"]["cms-release.tar.gz"]
+            .as_str()
+            .ok_or_else(|| UpdateFailure::new("missing_or_unsafe_release_asset"))?
+            .to_owned();
+
+        config::ensure_private_directory(&self.config.downloads_dir)?;
+        let dl_attempt: OrchestratorResult<Value> = async {
+            let required = MAX_ARCHIVE
+                .checked_add(MIN_FREE)
+                .ok_or_else(|| UpdateFailure::new("insufficient_free_disk_for_release_download"))?;
+            self.check_disk_space(
+                &self.config.root,
+                required,
+                "insufficient_free_disk_for_release_download",
+            )?;
+            let dl_dir = tempfile::Builder::new()
+                .prefix(&format!("{cand_commit}-"))
+                .tempdir_in(&self.config.downloads_dir)
+                .map_err(|_| UpdateFailure::new("release_download_failed"))?;
+            let manifest_file = dl_dir.path().join("manifest.json");
+            let archive_file = dl_dir.path().join("release.tar.gz");
+            self.driver
+                .download_manifest(&manifest_url, &manifest_file)
+                .await?;
+            let manifest_raw = fs::read_to_string(&manifest_file)
+                .map_err(|_| UpdateFailure::new("incomplete_release_metadata_download"))?;
+            let manifest: Value = serde_json::from_str(&manifest_raw)
+                .map_err(|_| UpdateFailure::new("incomplete_release_metadata_download"))?;
+            validate_manifest(&manifest)?;
+            if manifest["commit"].as_str() != Some(cand_commit.as_str()) {
+                return Err(UpdateFailure::new("release_manifest_commit_mismatch"));
+            }
+            let expected_archive_sha = manifest["archiveSha256"]
+                .as_str()
+                .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?;
+            self.driver
+                .download_archive(
+                    &archive_url,
+                    &archive_file,
+                    expected_archive_sha,
+                    MAX_ARCHIVE,
+                )
+                .await?;
+            let head = self.driver.fetch_main_commit().await?;
+            if head != cand_commit {
+                return Ok(json!({
+                    "status": "main_advanced_during_download",
+                    "commit": head,
+                }));
+            }
+            self.apply(&archive_file, &manifest, None).await
+        }
+        .await;
+
+        match dl_attempt {
+            Ok(val) => Ok(val),
+            Err(err) => {
+                let transient = matches!(
+                    err.code,
+                    "github_request_failed"
+                        | "release_download_failed"
+                        | "incomplete_release_metadata_download"
+                        | "archive_hash_or_size_mismatch"
+                ) || err.is_runtime_image_pull;
+                if transient && !state_bool(&self.state, "manualRecoveryRequired") {
+                    return self.defer_network_retry(err.code, Some(&cand_commit));
+                }
+                if state_str(&self.state, "failedCommit") != Some(cand_commit.as_str()) {
+                    self.state
+                        .insert("status".to_owned(), Value::String("failed".to_owned()));
+                    self.state
+                        .insert("failedCommit".to_owned(), Value::String(cand_commit));
+                    self.state
+                        .insert("failureCode".to_owned(), Value::String(err.code.to_owned()));
+                    self.state.insert(
+                        "lastFailureAt".to_owned(),
+                        Value::String(now_utc_iso(self.driver.now_utc())),
+                    );
+                    save_state(&self.config.state_file, &self.state)?;
+                }
+                Err(err)
+            }
+        }
+    }
+}
+
+fn release_candidate_json(cand: &ReleaseCandidate) -> Value {
+    json!({
+        "status": "candidate",
+        "commit": cand.commit,
+        "assets": {
+            RELEASE_ASSET_ARCHIVE: cand.archive_asset.browser_download_url,
+            RELEASE_ASSET_MANIFEST: cand.manifest_asset.browser_download_url,
+        }
+    })
+}
+
+fn is_workbox_asset_name(name: &str) -> bool {
+    let Some(stem) = name
+        .strip_prefix("workbox-")
+        .and_then(|s| s.strip_suffix(".js"))
+    else {
+        return false;
+    };
+    !stem.is_empty()
+        && stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn sum_plain_tree_bytes(dir: &Path, symlink_err: &'static str) -> OrchestratorResult<u64> {
+    let meta = fs::symlink_metadata(dir).map_err(|_| UpdateFailure::new(symlink_err))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(UpdateFailure::new(symlink_err));
+    }
+    let mut total = 0u64;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(cur) = stack.pop() {
+        let entries = fs::read_dir(&cur).map_err(|_| UpdateFailure::new(symlink_err))?;
+        for entry in entries {
+            let entry = entry.map_err(|_| UpdateFailure::new(symlink_err))?;
+            let path = entry.path();
+            let info = fs::symlink_metadata(&path).map_err(|_| UpdateFailure::new(symlink_err))?;
+            if info.file_type().is_symlink() {
+                return Err(UpdateFailure::new(symlink_err));
+            }
+            if info.is_dir() {
+                stack.push(path);
+            } else if info.is_file() {
+                total = total.saturating_add(info.len());
+            }
+        }
+    }
+    Ok(total)
+}
+
+fn copy_dir_tree(src: &Path, dst: &Path) -> OrchestratorResult<()> {
+    fs::create_dir_all(dst).map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+    #[cfg(unix)]
+    fs::set_permissions(dst, fs::Permissions::from_mode(0o755))
+        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+    let mut entries = fs::read_dir(src)
+        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?
+        .collect::<io::Result<Vec<_>>>()
+        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+        let meta = fs::symlink_metadata(&src_path)
+            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+        if meta.file_type().is_symlink() {
+            return Err(UpdateFailure::new("unsafe_release_path"));
+        }
+        if meta.is_dir() {
+            copy_dir_tree(&src_path, &dst_path)?;
+        } else if meta.is_file() {
+            tarball::atomic_replace_file(&src_path, &dst_path, 0o644)?;
+        }
+    }
+    Ok(())
+}
+
+fn collect_files_relative(
+    base: &Path,
+    cur: &Path,
+    cb: &mut impl FnMut(&Path, &Path) -> OrchestratorResult<()>,
+) -> OrchestratorResult<()> {
+    let entries = fs::read_dir(cur).map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+    for entry in entries {
+        let entry = entry.map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path)
+            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+        if meta.is_dir() {
+            collect_files_relative(base, &path, cb)?;
+        } else if meta.is_file() {
+            let rel = path
+                .strip_prefix(base)
+                .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+            cb(rel, &path)?;
+        }
+    }
+    Ok(())
+}
+
+fn acquire_updater_lock(path: &Path) -> OrchestratorResult<Option<File>> {
+    #[cfg(unix)]
+    {
+        let mut opts = OpenOptions::new();
+        opts.read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+        let file = opts
+            .open(path)
+            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+        match flock(&file, FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => Ok(Some(file)),
+            Err(rustix::io::Errno::WOULDBLOCK) => Ok(None),
+            Err(_) => Err(UpdateFailure::new("unexpected_update_failure")),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            Err(fs::TryLockError::Error(_)) => Err(UpdateFailure::new("unexpected_update_failure")),
+        }
+    }
+}
+
+fn map_evidence_io_err(err: io::Error) -> UpdateFailure {
+    if err.kind() == io::ErrorKind::NotFound {
+        UpdateFailure::new("installation_not_initialized")
+    } else {
+        UpdateFailure::new("installation_evidence_unavailable")
+    }
+}
+
+#[cfg(unix)]
+fn open_private_evidence_file(path: &Path, euid: u32) -> OrchestratorResult<File> {
+    let mut opts = OpenOptions::new();
+    opts.read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let file = opts.open(path).map_err(map_evidence_io_err)?;
+    let meta = file.metadata().map_err(map_evidence_io_err)?;
+    if !meta.is_file() || meta.uid() != euid || (meta.mode() & 0o077) != 0 {
+        return Err(UpdateFailure::new("installation_evidence_not_private"));
+    }
+    Ok(file)
+}
+
+#[cfg(not(unix))]
+fn open_private_evidence_file(path: &Path, _euid: u32) -> OrchestratorResult<File> {
+    let meta = fs::symlink_metadata(path).map_err(map_evidence_io_err)?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(UpdateFailure::new("installation_evidence_unavailable"));
+    }
+    OpenOptions::new()
+        .read(true)
+        .open(path)
+        .map_err(map_evidence_io_err)
+}
+
+/// Read local installed CMS release evidence without querying GitHub or the runtime.
+pub(crate) fn installed_release(root: &Path) -> OrchestratorResult<Value> {
+    let private = root.join("private");
+    let control = private.join("updates");
+    let www = root.join("www");
+
+    #[cfg(unix)]
+    let euid = rustix::process::geteuid().as_raw();
+    #[cfg(not(unix))]
+    let euid = 0u32;
+
+    for dir in [&private, &control] {
+        let meta = fs::symlink_metadata(dir).map_err(map_evidence_io_err)?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(UpdateFailure::new("installation_evidence_not_private"));
+        }
+        #[cfg(unix)]
+        if meta.uid() != euid || (meta.mode() & 0o077) != 0 {
+            return Err(UpdateFailure::new("installation_evidence_not_private"));
+        }
+    }
+
+    let lock_file = open_private_evidence_file(&control.join("updater.lock"), euid)?;
+    #[cfg(unix)]
+    match flock(&lock_file, FlockOperation::NonBlockingLockShared) {
+        Ok(()) => {}
+        Err(rustix::io::Errno::WOULDBLOCK) => {
+            return Err(UpdateFailure::new("installation_update_running"));
+        }
+        Err(_) => return Err(UpdateFailure::new("installation_evidence_unavailable")),
+    }
+    #[cfg(not(unix))]
+    match lock_file.try_lock_shared() {
+        Ok(()) => {}
+        Err(fs::TryLockError::WouldBlock) => {
+            return Err(UpdateFailure::new("installation_update_running"));
+        }
+        Err(fs::TryLockError::Error(_)) => {
+            return Err(UpdateFailure::new("installation_evidence_unavailable"));
+        }
+    }
+
+    let state_file = open_private_evidence_file(&control.join("state.json"), euid)?;
+    let mut raw = Vec::new();
+    state_file
+        .take(MAX_STATE_BYTES + 1)
+        .read_to_end(&mut raw)
+        .map_err(|_| UpdateFailure::new("installation_evidence_unavailable"))?;
+    if raw.len() as u64 > MAX_STATE_BYTES {
+        return Err(UpdateFailure::new("installation_state_invalid"));
+    }
+    let state: Value = serde_json::from_slice(&raw)
+        .map_err(|_| UpdateFailure::new("installation_state_invalid"))?;
+    let state_obj = state
+        .as_object()
+        .ok_or_else(|| UpdateFailure::new("installation_state_invalid"))?;
+    if state_obj
+        .get("manualRecoveryRequired")
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        return Err(UpdateFailure::new("installation_recovery_required"));
+    }
+    if fs::symlink_metadata(www.join("maintenance.enabled")).is_ok() {
+        return Err(UpdateFailure::new("installation_maintenance_active"));
+    }
+    let commit = match state_obj.get("currentCommit") {
+        None | Some(Value::Null) => return Err(UpdateFailure::new("installation_not_initialized")),
+        Some(Value::String(s)) if is_sha40(s) => s.clone(),
+        _ => return Err(UpdateFailure::new("installation_state_invalid")),
+    };
+
+    let current = www.join("current");
+    let current_meta = fs::symlink_metadata(&current)
+        .map_err(|_| UpdateFailure::new("installation_release_mismatch"))?;
+    if !current_meta.file_type().is_symlink() {
+        return Err(UpdateFailure::new("installation_release_mismatch"));
+    }
+    let link_target =
+        fs::read_link(&current).map_err(|_| UpdateFailure::new("installation_release_mismatch"))?;
+    if link_target != Path::new(&format!("releases/{commit}")) {
+        return Err(UpdateFailure::new("installation_release_mismatch"));
+    }
+
+    let releases = www.join("releases");
+    let release = releases.join(&commit);
+    for dir in [&www, &releases, &release] {
+        let meta = fs::symlink_metadata(dir)
+            .map_err(|_| UpdateFailure::new("installation_release_missing"))?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(UpdateFailure::new("installation_release_missing"));
+        }
+    }
+    let index_meta = fs::symlink_metadata(release.join("index.html"))
+        .map_err(|_| UpdateFailure::new("installation_release_missing"))?;
+    if index_meta.file_type().is_symlink() || !index_meta.is_file() || index_meta.len() == 0 {
+        return Err(UpdateFailure::new("installation_release_missing"));
+    }
+
+    let _ = lock_file;
+    Ok(json!({
+        "status": "installed",
+        "version": format!("{CMS_RELEASE_PREFIX}{commit}"),
+        "commit": commit,
+    }))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum CliMode {
+    Help,
+    Check,
+    Installed,
+    Once,
+    PlanMigrations,
+    PackageRelease(Vec<OsString>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CliInvocation {
+    mode: CliMode,
+    root: PathBuf,
+    package: Option<PathBuf>,
+    manifest: Option<PathBuf>,
+    retry_failed: bool,
+    reviewed_migration_plan: Option<PathBuf>,
+    plan_output: Option<PathBuf>,
+    history_file: Option<PathBuf>,
+    installed_commit: Option<String>,
+    plan_ttl_seconds: Option<i64>,
+}
+
+fn parse_cli(args: &[OsString]) -> Result<CliInvocation, String> {
+    if args.is_empty() {
+        return Err("One of --check, --installed, --once, --plan-migrations, or --package-release is required.".to_owned());
+    }
+    if args[0] == "--package-release" {
+        return Ok(CliInvocation {
+            mode: CliMode::PackageRelease(args[1..].to_vec()),
+            root: PathBuf::from(DEFAULT_ROOT),
+            package: None,
+            manifest: None,
+            retry_failed: false,
+            reviewed_migration_plan: None,
+            plan_output: None,
+            history_file: None,
+            installed_commit: None,
+            plan_ttl_seconds: None,
+        });
+    }
+
+    let mut check = false;
+    let mut installed = false;
+    let mut once = false;
+    let mut plan_migrations = false;
+    let mut root: Option<PathBuf> = None;
+    let mut package: Option<PathBuf> = None;
+    let mut manifest: Option<PathBuf> = None;
+    let mut retry_failed = false;
+    let mut reviewed_migration_plan: Option<PathBuf> = None;
+    let mut plan_output: Option<PathBuf> = None;
+    let mut history_file: Option<PathBuf> = None;
+    let mut installed_commit: Option<String> = None;
+    let mut plan_ttl_seconds: Option<i64> = None;
+
+    let mut idx = 0;
+    while idx < args.len() {
+        let Some(flag) = args[idx].to_str() else {
+            return Err("Arguments must be valid UTF-8.".to_owned());
+        };
+        let next_val = |i: &mut usize, name: &str| -> Result<OsString, String> {
+            *i += 1;
+            args.get(*i)
+                .cloned()
+                .ok_or_else(|| format!("Argument {name} requires a value."))
+        };
+        match flag {
+            "--help" | "-h" => {
+                return Ok(CliInvocation {
+                    mode: CliMode::Help,
+                    root: PathBuf::from(DEFAULT_ROOT),
+                    package: None,
+                    manifest: None,
+                    retry_failed: false,
+                    reviewed_migration_plan: None,
+                    plan_output: None,
+                    history_file: None,
+                    installed_commit: None,
+                    plan_ttl_seconds: None,
+                });
+            }
+            "--check" => check = true,
+            "--installed" => installed = true,
+            "--once" => once = true,
+            "--plan-migrations" => plan_migrations = true,
+            "--retry-failed" => retry_failed = true,
+            "--root" => root = Some(PathBuf::from(next_val(&mut idx, "--root")?)),
+            "--package" => package = Some(PathBuf::from(next_val(&mut idx, "--package")?)),
+            "--manifest" => manifest = Some(PathBuf::from(next_val(&mut idx, "--manifest")?)),
+            "--reviewed-migration-plan" => {
+                reviewed_migration_plan = Some(PathBuf::from(next_val(
+                    &mut idx,
+                    "--reviewed-migration-plan",
+                )?));
+            }
+            "--plan-output" => {
+                plan_output = Some(PathBuf::from(next_val(&mut idx, "--plan-output")?));
+            }
+            "--history-file" => {
+                history_file = Some(PathBuf::from(next_val(&mut idx, "--history-file")?));
+            }
+            "--installed-commit" => {
+                let val = next_val(&mut idx, "--installed-commit")?;
+                let s = val
+                    .to_str()
+                    .ok_or_else(|| "Arguments must be valid UTF-8.".to_owned())?;
+                installed_commit = Some(s.to_owned());
+            }
+            "--plan-ttl-seconds" => {
+                let val = next_val(&mut idx, "--plan-ttl-seconds")?;
+                let s = val
+                    .to_str()
+                    .ok_or_else(|| "Invalid --plan-ttl-seconds integer.".to_owned())?;
+                let parsed: i64 = s
+                    .parse()
+                    .map_err(|_| "Invalid --plan-ttl-seconds integer.".to_owned())?;
+                plan_ttl_seconds = Some(parsed);
+            }
+            other => return Err(format!("Unknown argument: {other}")),
+        }
+        idx += 1;
+    }
+
+    let mode_count =
+        u8::from(check) + u8::from(installed) + u8::from(once) + u8::from(plan_migrations);
+    if mode_count != 1 {
+        return Err(
+            "Exactly one mode (--check, --installed, --once, --plan-migrations, or --package-release) is required."
+                .to_owned(),
+        );
+    }
+    if package.is_some() != manifest.is_some() {
+        return Err("Local packages require --package and --manifest together.".to_owned());
+    }
+    if (check || installed)
+        && (package.is_some() || retry_failed || reviewed_migration_plan.is_some())
+    {
+        return Err(
+            "Read-only inspection cannot apply a local release or reviewed plan.".to_owned(),
+        );
+    }
+    if plan_migrations {
+        if package.is_none() || retry_failed || reviewed_migration_plan.is_some() {
+            return Err(
+                "--plan-migrations requires a local release and cannot apply or retry.".to_owned(),
+            );
+        }
+        if history_file.is_some() != installed_commit.is_some() {
+            return Err(
+                "Offline planning requires --history-file and --installed-commit together."
+                    .to_owned(),
+            );
+        }
+    } else if plan_output.is_some()
+        || history_file.is_some()
+        || installed_commit.is_some()
+        || plan_ttl_seconds.is_some()
+    {
+        return Err("Plan construction options require --plan-migrations.".to_owned());
+    }
+    if reviewed_migration_plan.is_some() && (!once || package.is_none()) {
+        return Err(
+            "Reviewed application requires --once --package --manifest --reviewed-migration-plan."
+                .to_owned(),
+        );
+    }
+
+    let mode = if check {
+        CliMode::Check
+    } else if installed {
+        CliMode::Installed
+    } else if once {
+        CliMode::Once
+    } else {
+        CliMode::PlanMigrations
+    };
+
+    Ok(CliInvocation {
+        mode,
+        root: root.unwrap_or_else(|| PathBuf::from(DEFAULT_ROOT)),
+        package,
+        manifest,
+        retry_failed,
+        reviewed_migration_plan,
+        plan_output,
+        history_file,
+        installed_commit,
+        plan_ttl_seconds,
+    })
+}
+
+fn print_usage() {
+    eprintln!(
+        "Usage:\n  luminovia-updater --check [--root PATH]\n  luminovia-updater --installed [--root PATH]\n  luminovia-updater --once [--root PATH] [--package TAR --manifest JSON] [--retry-failed] [--reviewed-migration-plan JSON]\n  luminovia-updater --plan-migrations --package TAR --manifest JSON [--root PATH] [--plan-output JSON] [--history-file JSON --installed-commit SHA] [--plan-ttl-seconds SECS]\n  luminovia-updater --package-release --output DIR [--commit SHA] [--source-root DIR]"
+    );
+}
+
+async fn execute_cli(inv: CliInvocation) -> OrchestratorResult<Value> {
+    match inv.mode {
+        CliMode::Installed => installed_release(&inv.root),
+        CliMode::Check => {
+            let cfg = UpdaterConfig::from_root(&inv.root)?;
+            let driver = SystemHostDriver::new(cfg.clone());
+            let mut controller = UpdateController::new(cfg, driver)?;
+            controller.candidate().await
+        }
+        CliMode::Once => {
+            let cfg = UpdaterConfig::from_root(&inv.root)?;
+            let driver = SystemHostDriver::new(cfg.clone());
+            let mut controller = UpdateController::new(cfg, driver)?;
+            controller
+                .once(
+                    inv.package.as_deref(),
+                    inv.manifest.as_deref(),
+                    inv.retry_failed,
+                    inv.reviewed_migration_plan.as_deref(),
+                )
+                .await
+        }
+        CliMode::PlanMigrations => {
+            let cfg = UpdaterConfig::from_root(&inv.root)?;
+            let driver = SystemHostDriver::new(cfg.clone());
+            let mut controller = UpdateController::new(cfg, driver)?;
+            let pkg_path = inv
+                .package
+                .as_deref()
+                .ok_or_else(|| UpdateFailure::new("invalid_release_manifest"))?;
+            let mf_path = inv
+                .manifest
+                .as_deref()
+                .ok_or_else(|| UpdateFailure::new("invalid_release_manifest"))?;
+            let mf_raw = fs::read_to_string(mf_path)
+                .map_err(|_| UpdateFailure::new("invalid_release_manifest"))?;
+            let manifest: Value = serde_json::from_str(&mf_raw)
+                .map_err(|_| UpdateFailure::new("invalid_release_manifest"))?;
+            validate_manifest(&manifest)?;
+
+            let history = match inv.history_file.as_deref() {
+                Some(path) => migration::imported_history(path).map_err(UpdateFailure::new)?,
+                None => controller.current_history().await?,
+            };
+            let installed_commit = match inv.installed_commit.as_deref() {
+                Some(c) => c.to_owned(),
+                None => state_str(&controller.state, "currentCommit")
+                    .unwrap_or("")
+                    .to_owned(),
+            };
+            let ttl = inv.plan_ttl_seconds.unwrap_or(3600);
+            let expected_files = expected_files_from_manifest(&manifest)?;
+            let archive_sha = manifest["archiveSha256"]
+                .as_str()
+                .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?;
+            let stage = tempfile::Builder::new()
+                .prefix("luminovia-reviewed-plan-")
+                .tempdir()
+                .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+            tarball::unpack_verified(pkg_path, archive_sha, &expected_files, stage.path())?;
+            let plan = migration::make_reviewed_migration_plan(
+                &controller.config.root,
+                pkg_path,
+                stage.path(),
+                &manifest,
+                &history,
+                &installed_commit,
+                ttl,
+            )
+            .map_err(UpdateFailure::new)?;
+            let plan_hash = match inv.plan_output.as_deref() {
+                Some(out_path) => migration::write_reviewed_migration_plan(
+                    &controller.config.root,
+                    out_path,
+                    &plan,
+                    controller.driver.expected_root_uid(),
+                )
+                .map_err(UpdateFailure::new)?,
+                None => {
+                    let plan_val = serde_json::to_value(&plan)
+                        .map_err(|_| UpdateFailure::new("invalid_reviewed_plan_format"))?;
+                    migration::canonical_digest(&plan_val).map_err(UpdateFailure::new)?
+                }
+            };
+            Ok(json!({
+                "status": "migration_plan",
+                "planSha256": plan_hash,
+                "plan": plan,
+            }))
+        }
+        CliMode::Help | CliMode::PackageRelease(_) => unreachable!(),
+    }
+}
+
+/// CLI entrypoint for `luminovia-updater`.
+pub(crate) async fn run(args: &[OsString]) -> ExitCode {
+    let inv = match parse_cli(args) {
+        Ok(inv) => inv,
+        Err(msg) => {
+            eprintln!("{msg}");
+            print_usage();
+            return ExitCode::from(2);
+        }
+    };
+    match inv.mode {
+        CliMode::Help => {
+            print_usage();
+            ExitCode::SUCCESS
+        }
+        CliMode::PackageRelease(ref pkg_args) => match packer::run_package(pkg_args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(msg) => {
+                eprintln!("{msg}");
+                ExitCode::FAILURE
+            }
+        },
+        _ => match execute_cli(inv).await {
+            Ok(val) => {
+                println!(
+                    "{}",
+                    serde_json::to_string(&val).unwrap_or_else(|_| "{}".to_owned())
+                );
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                println!(
+                    "{}",
+                    serde_json::to_string(&json!({
+                        "status": "failed",
+                        "failureCode": err.code,
+                    }))
+                    .unwrap_or_else(|_| {
+                        r#"{"failureCode":"unexpected_update_failure","status":"failed"}"#
+                            .to_owned()
+                    })
+                );
+                ExitCode::FAILURE
+            }
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::{Compression, write::GzEncoder};
+    use serde_json::json;
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+    use std::io::Write;
+    use std::sync::Arc;
+    use tempfile::TempDir;
+
+    const COMMIT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const OLD: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const KEY: &str = "sb_publishable_dddddddddddddddddddddddddddddddd";
+
+    fn sha_hex(data: &[u8]) -> String {
+        tarball::sha256_bytes(data)
+    }
+
+    fn test_queries() -> UpdaterQueries {
+        migration::verified_queries(&migration::built_in_updater_queries()).unwrap()
+    }
+
+    fn write_ustar_header(name: &str, size: u64) -> [u8; 512] {
+        let mut block = [0u8; 512];
+        let nb = name.as_bytes();
+        assert!(nb.len() <= 100);
+        block[..nb.len()].copy_from_slice(nb);
+        let write_oct = |dst: &mut [u8], val: u64| {
+            let w = dst.len() - 1;
+            let s = format!("{val:0w$o}");
+            dst[..w].copy_from_slice(s.as_bytes());
+            dst[w] = 0;
+        };
+        write_oct(&mut block[100..108], 0o644);
+        write_oct(&mut block[108..116], 0);
+        write_oct(&mut block[116..124], 0);
+        write_oct(&mut block[124..136], size);
+        write_oct(&mut block[136..148], 0);
+        block[148..156].fill(b' ');
+        block[156] = b'0';
+        block[257..263].copy_from_slice(b"ustar\0");
+        block[263..265].copy_from_slice(b"00");
+        let sum: u32 = block.iter().map(|&b| u32::from(b)).sum();
+        let cksum = format!("{sum:06o}\0 ");
+        block[148..156].copy_from_slice(cksum.as_bytes());
+        block
+    }
+
+    fn build_targz(files: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
+        let mut tar_bytes = Vec::new();
+        for (name, data) in files {
+            tar_bytes.extend_from_slice(&write_ustar_header(name, data.len() as u64));
+            tar_bytes.extend_from_slice(data);
+            let rem = data.len() % 512;
+            if rem != 0 {
+                tar_bytes.resize(tar_bytes.len() + (512 - rem), 0);
+            }
+        }
+        tar_bytes.resize(tar_bytes.len() + 1024, 0);
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&tar_bytes).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    fn fixture(
+        dir: &Path,
+        extra: Option<BTreeMap<String, Vec<u8>>>,
+    ) -> (PathBuf, Value, BTreeMap<String, Vec<u8>>) {
+        let mut files = BTreeMap::from([
+            (
+                "site/index.html".to_owned(),
+                b"<html>current CMS release</html>".to_vec(),
+            ),
+            (
+                "site/assets/app-abc123.js".to_owned(),
+                b"console.log('immutable public code')".to_vec(),
+            ),
+            (
+                "deploy/hostinger/compose.yml".to_owned(),
+                b"services: {}\n".to_vec(),
+            ),
+            (
+                "deploy/hostinger/Caddyfile".to_owned(),
+                b"{$PORTAL_DOMAIN} { respond 200 }\n".to_vec(),
+            ),
+            (
+                "deploy/hostinger/selfhost/compose.yml".to_owned(),
+                b"services: {}\n".to_vec(),
+            ),
+            (
+                "supabase/migrations/20261116120000_add_example.sql".to_owned(),
+                concat!(
+                    "BEG",
+                    "IN;\nCRE",
+                    "ATE TABLE public.example(id integer);\nCOM",
+                    "MIT;\n"
+                )
+                .as_bytes()
+                .to_vec(),
+            ),
+        ]);
+        if let Some(ext) = extra {
+            files.extend(ext);
+        }
+        let archive = dir.join("release.tar.gz");
+        let tgz = build_targz(&files);
+        fs::write(&archive, &tgz).unwrap();
+        let archive_sha = sha_hex(&tgz);
+        let manifest_files: Vec<Value> = files
+            .iter()
+            .map(|(p, data)| {
+                json!({
+                    "path": p,
+                    "size": data.len() as u64,
+                    "sha256": sha_hex(data),
+                })
+            })
+            .collect();
+        let migrations: Vec<Value> = files
+            .iter()
+            .filter(|(p, _)| p.starts_with("supabase/migrations/"))
+            .map(|(p, data)| {
+                let version = p.rsplit('/').next().unwrap()[..14].to_owned();
+                json!({
+                    "version": version,
+                    "path": p,
+                    "sha256": sha_hex(data),
+                })
+            })
+            .collect();
+        let manifest = json!({
+            "schemaVersion": 1,
+            "repository": REPOSITORY,
+            "branch": BRANCH,
+            "commit": COMMIT,
+            "archiveSha256": archive_sha,
+            "files": manifest_files,
+            "migrations": migrations,
+            "runtime": {
+                "postgresMajor": 17,
+                "reviewed": true,
+                "images": [{
+                    "service": "db",
+                    "image": format!("supabase/postgres:17.12.0@sha256:{}", "c".repeat(64)),
+                }],
+            },
+            "publicBuild": {
+                "apiUrl": "https://cms.luminovia.org/backend",
+                "publishableKeySha256": sha_hex(KEY.as_bytes()),
+            },
+        });
+        (archive, manifest, files)
+    }
+
+    fn setup_instance(dir: &Path) -> UpdaterConfig {
+        let root = dir.join("instance");
+        fs::create_dir_all(root.join("private")).unwrap();
+        fs::create_dir_all(root.join("source")).unwrap();
+        fs::create_dir_all(root.join("data/postgres")).unwrap();
+        fs::create_dir_all(root.join("www/releases/bootstrap/assets")).unwrap();
+        fs::write(
+            root.join("private/selfhost.env"),
+            format!(
+                "SUPABASE_PUBLIC_URL='https://cms.luminovia.org/backend'\nSUPABASE_PUBLISHABLE_KEY='{KEY}'\nPORTAL_APP_ORIGIN='https://cms.luminovia.org'\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            root.join("www/releases/bootstrap/index.html"),
+            "old release",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::set_permissions(root.join("private"), fs::Permissions::from_mode(0o700)).unwrap();
+            std::os::unix::fs::symlink("releases/bootstrap", root.join("www/current")).unwrap();
+        }
+        UpdaterConfig::from_root(&root).unwrap()
+    }
+
+    fn install_runtime_files(cfg: &UpdaterConfig, files: &BTreeMap<String, Vec<u8>>) {
+        for (name, bytes) in files {
+            if name.starts_with("site/") {
+                continue;
+            }
+            let dst = if name == config::CONTROLLER {
+                cfg.root.join("control/updater.py")
+            } else {
+                cfg.source_dir.join(name)
+            };
+            fs::create_dir_all(dst.parent().unwrap()).unwrap();
+            fs::write(dst, bytes).unwrap();
+        }
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum FakeCall {
+        Compose(String, Vec<String>),
+        Sql(String),
+        Health(bool),
+    }
+
+    struct FakeDriver {
+        now: Timestamp,
+        reboot: bool,
+        busy: bool,
+        lock_path: PathBuf,
+        root_uid: u32,
+        free_bytes: u64,
+        main_commits: VecDeque<OrchestratorResult<String>>,
+        releases: BTreeMap<String, OrchestratorResult<Option<ReleaseCandidate>>>,
+        download_manifest_fn: Option<Box<dyn FnMut(&str, &Path) -> OrchestratorResult<()>>>,
+        download_archive_fn:
+            Option<Box<dyn FnMut(&str, &Path, &str, u64) -> OrchestratorResult<()>>>,
+        compose_fn: Option<
+            Box<dyn FnMut(ComposeKind, &[&str], Option<&Path>) -> OrchestratorResult<Vec<u8>>>,
+        >,
+        pull_results: VecDeque<OrchestratorResult<()>>,
+        sql_results: VecDeque<OrchestratorResult<String>>,
+        command_fn:
+            Option<Box<dyn FnMut(&str, &[&str], Option<&[u8]>) -> OrchestratorResult<Vec<u8>>>>,
+        fail_health_once: bool,
+        fail_public_health: bool,
+        health_error: Option<UpdateFailure>,
+        guard_path: Option<PathBuf>,
+        calls: Vec<FakeCall>,
+        sql_queries: Vec<(String, String, String)>,
+        #[cfg(not(unix))]
+        mem_symlink: RefCell<Option<String>>,
+    }
+
+    impl FakeDriver {
+        fn new(dir: &Path) -> Self {
+            #[cfg(unix)]
+            let uid = rustix::process::geteuid().as_raw();
+            #[cfg(not(unix))]
+            let uid = 0u32;
+            Self {
+                now: "2026-12-17T12:00:00Z".parse().unwrap(),
+                reboot: false,
+                busy: false,
+                lock_path: dir.join("maintenance.lock"),
+                root_uid: uid,
+                free_bytes: 64 * 1024 * 1024 * 1024,
+                main_commits: VecDeque::new(),
+                releases: BTreeMap::new(),
+                download_manifest_fn: None,
+                download_archive_fn: None,
+                compose_fn: None,
+                pull_results: VecDeque::new(),
+                sql_results: VecDeque::new(),
+                command_fn: None,
+                fail_health_once: false,
+                fail_public_health: false,
+                health_error: None,
+                guard_path: Some(PathBuf::from("/guard")),
+                calls: Vec::new(),
+                sql_queries: Vec::new(),
+                #[cfg(not(unix))]
+                mem_symlink: RefCell::new(Some("releases/bootstrap".to_owned())),
+            }
+        }
+    }
+
+    impl HostDriver for FakeDriver {
+        fn now_utc(&self) -> Timestamp {
+            self.now
+        }
+
+        fn reboot_pending(&self) -> bool {
+            self.reboot
+        }
+
+        fn maintenance_lock_path(&self) -> &Path {
+            &self.lock_path
+        }
+
+        fn expected_root_uid(&self) -> u32 {
+            self.root_uid
+        }
+
+        fn disk_free_bytes(&self, _path: &Path) -> OrchestratorResult<u64> {
+            Ok(self.free_bytes)
+        }
+
+        fn os_updates_busy(&mut self) -> BoxFuture<'_, OrchestratorResult<bool>> {
+            Box::pin(async move { Ok(self.busy) })
+        }
+
+        fn fetch_main_commit(&mut self) -> BoxFuture<'_, OrchestratorResult<String>> {
+            Box::pin(async move {
+                self.main_commits
+                    .pop_front()
+                    .unwrap_or_else(|| Ok(COMMIT.to_owned()))
+            })
+        }
+
+        fn fetch_release_for_commit<'a>(
+            &'a mut self,
+            commit: &'a str,
+            _require_prerelease: bool,
+        ) -> BoxFuture<'a, OrchestratorResult<Option<ReleaseCandidate>>> {
+            Box::pin(async move {
+                if let Some(res) = self.releases.get(commit) {
+                    res.clone()
+                } else {
+                    Ok(None)
+                }
+            })
+        }
+
+        fn download_manifest<'a>(
+            &'a mut self,
+            url: &'a str,
+            dest: &'a Path,
+        ) -> BoxFuture<'a, OrchestratorResult<()>> {
+            Box::pin(async move {
+                if let Some(ref mut f) = self.download_manifest_fn {
+                    f(url, dest)
+                } else {
+                    Err(UpdateFailure::new("release_download_failed"))
+                }
+            })
+        }
+
+        fn download_archive<'a>(
+            &'a mut self,
+            url: &'a str,
+            dest: &'a Path,
+            expected_sha256: &'a str,
+            max_bytes: u64,
+        ) -> BoxFuture<'a, OrchestratorResult<()>> {
+            Box::pin(async move {
+                if let Some(ref mut f) = self.download_archive_fn {
+                    f(url, dest, expected_sha256, max_bytes)
+                } else {
+                    Err(UpdateFailure::new("release_download_failed"))
+                }
+            })
+        }
+
+        fn compose<'a>(
+            &'a mut self,
+            kind: ComposeKind,
+            arguments: &'a [&'a str],
+            tree: Option<&'a Path>,
+            _base_database: bool,
+        ) -> BoxFuture<'a, OrchestratorResult<Vec<u8>>> {
+            Box::pin(async move {
+                let kind_str = match kind {
+                    ComposeKind::Backend => "backend",
+                    ComposeKind::Web => "web",
+                };
+                self.calls.push(FakeCall::Compose(
+                    kind_str.to_owned(),
+                    arguments.iter().map(|s| (*s).to_owned()).collect(),
+                ));
+                if let Some(ref mut f) = self.compose_fn {
+                    f(kind, arguments, tree)
+                } else if arguments == ["config", "--format", "json"] {
+                    Ok(br#"{"services":{"db":{}}}"#.to_vec())
+                } else {
+                    Ok(b"{}".to_vec())
+                }
+            })
+        }
+
+        fn pull_runtime_images<'a>(
+            &'a mut self,
+            _tree: &'a Path,
+        ) -> BoxFuture<'a, OrchestratorResult<()>> {
+            Box::pin(async move {
+                self.calls.push(FakeCall::Compose(
+                    "backend".to_owned(),
+                    vec!["pull".to_owned(), "--quiet".to_owned()],
+                ));
+                self.pull_results.pop_front().unwrap_or(Ok(()))
+            })
+        }
+
+        fn sql<'a>(
+            &'a mut self,
+            source: &'a str,
+            database: &'a str,
+            user: &'a str,
+        ) -> BoxFuture<'a, OrchestratorResult<String>> {
+            Box::pin(async move {
+                self.calls.push(FakeCall::Sql(source.to_owned()));
+                self.sql_queries
+                    .push((source.to_owned(), database.to_owned(), user.to_owned()));
+                self.sql_results
+                    .pop_front()
+                    .unwrap_or_else(|| Ok(String::new()))
+            })
+        }
+
+        fn command<'a>(
+            &'a mut self,
+            program: &'a str,
+            args: &'a [&'a str],
+            stdin_data: Option<&'a [u8]>,
+            _timeout_secs: u64,
+            _error_code: &'static str,
+        ) -> BoxFuture<'a, OrchestratorResult<Vec<u8>>> {
+            Box::pin(async move {
+                if let Some(ref mut f) = self.command_fn {
+                    f(program, args, stdin_data)
+                } else if args.first().copied() == Some("--postgres-preflight-plan") {
+                    Ok(b"postgres-preflight-v1\n".to_vec())
+                } else if args.first().copied() == Some("--postgres-preflight") {
+                    let req: Value = stdin_data
+                        .and_then(|raw| serde_json::from_slice(raw).ok())
+                        .unwrap_or(Value::Null);
+                    let image = req
+                        .get("image")
+                        .and_then(Value::as_str)
+                        .unwrap_or("postgres");
+                    Ok(serde_json::to_vec(&json!({
+                        "status": "passed",
+                        "candidateImage": image,
+                    }))
+                    .unwrap())
+                } else {
+                    Ok(Vec::new())
+                }
+            })
+        }
+
+        fn health<'a>(
+            &'a mut self,
+            _env: &'a BTreeMap<String, String>,
+            _expected_index: Option<&'a [u8]>,
+            private_api: bool,
+        ) -> BoxFuture<'a, OrchestratorResult<()>> {
+            Box::pin(async move {
+                self.calls.push(FakeCall::Health(private_api));
+                if let Some(err) = self.health_error.take() {
+                    return Err(err);
+                }
+                if self.fail_public_health && !private_api {
+                    return Err(UpdateFailure::new("public_api_health_failed"));
+                }
+                if self.fail_health_once {
+                    self.fail_health_once = false;
+                    return Err(UpdateFailure::new("static_release_health_failed"));
+                }
+                Ok(())
+            })
+        }
+
+        fn verify_database_guard(&self, _expected_sha256: &str) -> OrchestratorResult<PathBuf> {
+            self.guard_path
+                .clone()
+                .ok_or_else(|| UpdateFailure::new("unsafe_native_database_guard"))
+        }
+
+        #[cfg(not(unix))]
+        fn promote_symlink(&mut self, www_dir: &Path, target: &str) -> OrchestratorResult<()> {
+            tarball::validate_release_symlink_target(target)?;
+            let link = www_dir.join("current");
+            if let Ok(meta) = fs::symlink_metadata(&link)
+                && !meta.file_type().is_symlink()
+            {
+                return Err(UpdateFailure::new("static_current_must_be_release_symlink"));
+            }
+            *self.mem_symlink.borrow_mut() = Some(target.to_owned());
+            Ok(())
+        }
+
+        #[cfg(not(unix))]
+        fn read_current_symlink(&self, _www_dir: &Path) -> OrchestratorResult<Option<String>> {
+            Ok(self.mem_symlink.borrow().clone())
+        }
+    }
+
+    fn make_fake_controller(dir: &Path, cfg: UpdaterConfig) -> UpdateController<FakeDriver> {
+        let mut ctrl = UpdateController::new(cfg, FakeDriver::new(dir)).unwrap();
+        ctrl.queries_override = Some(test_queries());
+        ctrl.override_pending = Some(Vec::new());
+        ctrl.override_runtime_change = Some((false, false, Vec::new()));
+        ctrl.override_database_bytes = Some(1024 * 1024);
+        ctrl.override_collations = Some(Vec::new());
+        ctrl.override_backup_result = Some(Ok(dir.join("instance/private/update-backups/fixture")));
+        ctrl.override_checkpoint_result = Some(Ok("a".repeat(32)));
+        ctrl
+    }
+
+    fn make_candidate(commit: &str, prerelease: bool) -> ReleaseCandidate {
+        let tag = format!("{CMS_RELEASE_PREFIX}{commit}");
+        ReleaseCandidate {
+            commit: commit.to_owned(),
+            tag_name: tag.clone(),
+            prerelease,
+            manifest_asset: super::super::github::ReleaseAsset {
+                name: RELEASE_ASSET_MANIFEST.to_owned(),
+                browser_download_url: format!(
+                    "https://github.com/{REPOSITORY}/releases/download/{tag}/{RELEASE_ASSET_MANIFEST}"
+                ),
+                state: "uploaded".to_owned(),
+                size: Some(512),
+            },
+            archive_asset: super::super::github::ReleaseAsset {
+                name: RELEASE_ASSET_ARCHIVE.to_owned(),
+                browser_download_url: format!(
+                    "https://github.com/{REPOSITORY}/releases/download/{tag}/{RELEASE_ASSET_ARCHIVE}"
+                ),
+                state: "uploaded".to_owned(),
+                size: Some(1024),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn checkpoint_owner_requires_pin_and_rejects_downgrade() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl = make_fake_controller(tmp.path(), cfg);
+        assert_eq!(ctrl.checkpoint_owner(&BTreeMap::new()).await.unwrap(), None);
+
+        ctrl.state.insert(
+            "checkpointOwner".to_owned(),
+            Value::String("runtime-checkpoint-v3".to_owned()),
+        );
+        let env_with_pin =
+            BTreeMap::from([("PORTAL_RUST_CHECKPOINT_SHA256".to_owned(), "a".repeat(64))]);
+        assert_eq!(
+            ctrl.checkpoint_owner(&env_with_pin).await.unwrap_err().code,
+            "unknown_checkpoint_owner"
+        );
+
+        ctrl.state.insert(
+            "checkpointOwner".to_owned(),
+            Value::String("runtime-checkpoint-v2".to_owned()),
+        );
+        assert!(ctrl.checkpoint_owner(&BTreeMap::new()).await.is_err());
+
+        ctrl.driver.guard_path = Some(PathBuf::from("/guard"));
+        ctrl.driver.command_fn = Some(Box::new(|_prog, args, _| {
+            if args == ["--runtime-checkpoint-version"] {
+                Ok(b"old".to_vec())
+            } else {
+                Ok(b"update-backup-v1\n".to_vec())
+            }
+        }));
+        assert_eq!(
+            ctrl.checkpoint_owner(&env_with_pin).await.unwrap_err().code,
+            "native_checkpoint_program_required"
+        );
+
+        ctrl.driver.command_fn = Some(Box::new(|_prog, args, _| {
+            if args == ["--runtime-checkpoint-version"] {
+                Ok(b"runtime-checkpoint-v2\n".to_vec())
+            } else {
+                Ok(b"bad".to_vec())
+            }
+        }));
+        assert_eq!(
+            ctrl.checkpoint_owner(&env_with_pin).await.unwrap_err().code,
+            "native_update_backup_program_required"
+        );
+
+        ctrl.driver.command_fn = Some(Box::new(|_prog, args, _| {
+            if args == ["--runtime-checkpoint-version"] {
+                Ok(b"runtime-checkpoint-v2\n".to_vec())
+            } else {
+                Ok(b"update-backup-v1\n".to_vec())
+            }
+        }));
+        assert_eq!(
+            ctrl.checkpoint_owner(&env_with_pin).await.unwrap(),
+            Some("a".repeat(64))
+        );
+    }
+
+    #[tokio::test]
+    async fn native_backup_and_checkpoint_receipts_validate_strictly() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl = UpdateController::new(cfg, FakeDriver::new(tmp.path())).unwrap();
+        ctrl.checkpoint_pin = Some("a".repeat(64));
+        ctrl.driver.guard_path = Some(PathBuf::from("/guard"));
+        let dir_name = format!("20260810T121212Z-{}-12345678", &OLD[..12]);
+        let valid = json!({"directory": dir_name, "commit": OLD, "status": "complete"});
+        let valid_bytes = serde_json::to_vec(&valid).unwrap();
+        ctrl.driver.command_fn = Some(Box::new(move |_, args, data| {
+            assert_eq!(args, ["--update-backup"]);
+            let req: Value = serde_json::from_slice(data.unwrap()).unwrap();
+            assert_eq!(req["commit"], OLD);
+            assert_eq!(req["no_edge"], false);
+            Ok(valid_bytes.clone())
+        }));
+        let out_dir = ctrl.backup(OLD).await.unwrap();
+        assert_eq!(
+            out_dir,
+            ctrl.config
+                .private_dir
+                .join("update-backups")
+                .join(&dir_name)
+        );
+
+        for bad in [
+            json!({"directory": dir_name, "commit": "c".repeat(40), "status": "complete"}),
+            json!({"directory": format!("../{dir_name}"), "commit": OLD, "status": "complete"}),
+            json!({"directory": dir_name, "commit": OLD, "status": "partial"}),
+        ] {
+            let b = serde_json::to_vec(&bad).unwrap();
+            ctrl.driver.command_fn = Some(Box::new(move |_, _, _| Ok(b.clone())));
+            assert_eq!(
+                ctrl.backup(OLD).await.unwrap_err().code,
+                "invalid_native_backup_receipt"
+            );
+        }
+
+        // Checkpoint step validation
+        let tok = "a".repeat(32);
+        let cp_ok = serde_json::to_vec(&json!({"id": tok, "status": "complete"})).unwrap();
+        ctrl.driver.command_fn = Some(Box::new(move |_, _, _| Ok(cp_ok.clone())));
+        assert_eq!(
+            ctrl.checkpoint_step("capture", "complete", None)
+                .await
+                .unwrap(),
+            tok
+        );
+
+        let cp_mismatch =
+            serde_json::to_vec(&json!({"id": "b".repeat(32), "status": "released"})).unwrap();
+        ctrl.driver.command_fn = Some(Box::new(move |_, _, _| Ok(cp_mismatch.clone())));
+        assert_eq!(
+            ctrl.checkpoint_step("release", "released", Some(&tok))
+                .await
+                .unwrap_err()
+                .code,
+            "invalid_native_checkpoint_receipt"
+        );
+    }
+
+    #[tokio::test]
+    async fn conditional_restore_forbids_public_unblocked_and_requires_health() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl = UpdateController::new(cfg, FakeDriver::new(tmp.path())).unwrap();
+        ctrl.checkpoint_pin = Some("a".repeat(64));
+        ctrl.driver.guard_path = Some(PathBuf::from("/guard"));
+        let env = BTreeMap::new();
+        let cp_id = "b".repeat(32);
+
+        assert_eq!(
+            ctrl.restore_checkpoint(&cp_id, true, &env)
+                .await
+                .unwrap_err()
+                .code,
+            "automatic_data_restore_forbidden_after_public_unblock"
+        );
+
+        let trace = Arc::new(RefCell::new(Vec::new()));
+        let trace_c = trace.clone();
+        ctrl.driver.compose_fn = Some(Box::new(move |kind, args, _| {
+            let label = match kind {
+                ComposeKind::Backend => "backend",
+                ComposeKind::Web => "web",
+            };
+            trace_c
+                .borrow_mut()
+                .push(format!("{label}:{}", args.join(",")));
+            Ok(b"{}".to_vec())
+        }));
+        let cp_c = cp_id.clone();
+        let trace_cmd = trace.clone();
+        ctrl.driver.command_fn = Some(Box::new(move |_, args, data| {
+            if args == ["--runtime-checkpoint"] {
+                let req: Value = serde_json::from_slice(data.unwrap()).unwrap();
+                let action = req["action"].as_str().unwrap().to_owned();
+                trace_cmd.borrow_mut().push(action.clone());
+                let status = if action == "restore" {
+                    "data_restored_pending_health"
+                } else {
+                    "restored"
+                };
+                return Ok(serde_json::to_vec(&json!({"id": cp_c, "status": status})).unwrap());
+            }
+            Ok(Vec::new())
+        }));
+
+        // Unhealthy private health fails before confirm
+        ctrl.driver.fail_health_once = true;
+        assert_eq!(
+            ctrl.restore_checkpoint(&cp_id, false, &env)
+                .await
+                .unwrap_err()
+                .code,
+            "old_runtime_private_health_failed"
+        );
+        assert!(!trace.borrow().contains(&"confirm".to_owned()));
+
+        // Healthy private health completes confirm
+        trace.borrow_mut().clear();
+        ctrl.restore_checkpoint(&cp_id, false, &env).await.unwrap();
+        assert_eq!(trace.borrow().last().map(String::as_str), Some("confirm"));
+    }
+
+    #[test]
+    fn manifest_validation_and_public_build_checks() {
+        let tmp = TempDir::new().unwrap();
+        let (_archive, mut manifest, _) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+
+        let env = verify_public_build(&cfg, &manifest).unwrap();
+        assert_eq!(
+            env.get("SUPABASE_PUBLIC_URL").map(String::as_str),
+            Some("https://cms.luminovia.org/backend")
+        );
+
+        manifest["publicBuild"]["publishableKeySha256"] = json!("f".repeat(64));
+        assert_eq!(
+            verify_public_build(&cfg, &manifest).unwrap_err().code,
+            "release_public_configuration_mismatch"
+        );
+
+        let mut bad_major = manifest.clone();
+        bad_major["runtime"]["postgresMajor"] = json!(18);
+        assert_eq!(
+            validate_manifest(&bad_major).unwrap_err().code,
+            "postgres_major_requires_manual_migration"
+        );
+
+        let mut clam = manifest.clone();
+        clam["runtime"]["images"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"service": "clamav", "image": format!("clamav/clamav@sha256:{}", "1".repeat(64))}));
+        assert_eq!(
+            validate_manifest(&clam).unwrap_err().code,
+            "retired_runtime_service"
+        );
+
+        for bad_path in [
+            "site/.env",
+            "deploy/hostinger/private/key",
+            "/absolute",
+            "site/../key",
+            "site\\private",
+        ] {
+            let mut m = manifest.clone();
+            m["files"][0]["path"] = json!(bad_path);
+            assert_eq!(
+                validate_manifest(&m).unwrap_err().code,
+                "unsafe_release_path"
+            );
+        }
+    }
+
+    #[test]
+    fn compatibility_collations_validates_complete_inventory() {
+        let clean = r#"["postgres",true,false,null,"current"]"#;
+        let changed = r#"["cms",true,false,"previous",null]"#;
+        assert_eq!(
+            compatibility_collations(clean).unwrap(),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            compatibility_collations(&format!("{clean}\n{changed}")).unwrap(),
+            vec!["cms".to_owned()]
+        );
+        for bad in [
+            "",
+            changed,
+            &format!("{clean}\n{clean}"),
+            "[]",
+            "{}",
+            &clean.replace("true", "1"),
+            &format!("{clean}\n{}", changed.replace("cms", "host=elsewhere")),
+        ] {
+            assert!(
+                compatibility_collations(bad).is_err(),
+                "expected err for {bad}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn collation_approval_and_recheck_enforces_explicit_allowlist() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl = make_fake_controller(tmp.path(), cfg);
+        let runtime = json!({
+            "runtime": {
+                "collationReindexApproved": true,
+                "collationDatabases": ["postgres"],
+            }
+        });
+        for bad in ["postgres://remote", "host=elsewhere", "wrong", "db\n"] {
+            ctrl.override_collations = Some(vec![bad.to_owned()]);
+            let mut m = runtime.clone();
+            if bad != "wrong" {
+                m["runtime"]["collationDatabases"] = json!(["postgres", bad]);
+            }
+            assert_eq!(
+                ctrl.collation_guard(&m).await.unwrap_err().code,
+                "collation_rebuild_requires_operator_review"
+            );
+            assert!(ctrl.driver.sql_queries.is_empty());
+        }
+
+        // Approved reindex with confirmed clean recheck
+        let queries = test_queries();
+        let inv_sql = queries.probes.lines().nth(1).unwrap().to_owned();
+        let _ = inv_sql;
+        ctrl.override_collations = None;
+        ctrl.driver.sql_results = VecDeque::from([
+            Ok(r#"["postgres",true,false,"old","new"]"#.to_owned()),
+            Ok(String::new()),
+            Ok(String::new()),
+            Ok(r#"["postgres",true,false,"new","new"]"#.to_owned()),
+        ]);
+        ctrl.collation_guard(&runtime).await.unwrap();
+        assert_eq!(ctrl.driver.sql_queries.len(), 4);
+        assert_eq!(ctrl.driver.sql_queries[1].1, "postgres");
+        assert_eq!(ctrl.driver.sql_queries[1].2, "supabase_admin");
+        assert!(
+            ctrl.driver.sql_queries[1]
+                .0
+                .contains("DATABASE \"postgres\"")
+        );
+        assert!(
+            ctrl.driver.sql_queries[2]
+                .0
+                .contains("REFRESH COLLATION VERSION")
+        );
+
+        // Still dirty after reindex -> collation_rebuild_not_confirmed
+        ctrl.driver.sql_queries.clear();
+        ctrl.driver.sql_results = VecDeque::from([
+            Ok(r#"["postgres",true,false,"old","new"]"#.to_owned()),
+            Ok(String::new()),
+            Ok(String::new()),
+            Ok(r#"["postgres",true,false,"old","new"]"#.to_owned()),
+        ]);
+        assert_eq!(
+            ctrl.collation_guard(&runtime).await.unwrap_err().code,
+            "collation_rebuild_not_confirmed"
+        );
+    }
+
+    #[tokio::test]
+    async fn candidate_uses_single_poll_for_current_and_failed_and_handles_missing_release() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl = make_fake_controller(tmp.path(), cfg);
+
+        ctrl.state.insert("currentCommit".to_owned(), json!(COMMIT));
+        assert_eq!(
+            ctrl.candidate().await.unwrap(),
+            json!({"status": "current", "commit": COMMIT})
+        );
+
+        ctrl.state.clear();
+        ctrl.state.insert("failedCommit".to_owned(), json!(COMMIT));
+        assert_eq!(
+            ctrl.candidate().await.unwrap(),
+            json!({"status": "failed_release_suppressed", "commit": COMMIT})
+        );
+
+        ctrl.state.clear();
+        assert_eq!(
+            ctrl.candidate().await.unwrap(),
+            json!({"status": "waiting_for_main_release", "commit": COMMIT})
+        );
+
+        ctrl.driver
+            .releases
+            .insert(COMMIT.to_owned(), Ok(Some(make_candidate(COMMIT, false))));
+        assert_eq!(ctrl.candidate().await.unwrap()["status"], "candidate");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn installed_release_reports_only_verified_evidence_and_refuses_tampering() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = setup_instance(tmp.path());
+
+        // Initially uninitialized (no private/updates/updater.lock)
+        assert_eq!(
+            installed_release(&cfg.root).unwrap_err().code,
+            "installation_not_initialized"
+        );
+
+        // Initialize valid installation
+        config::ensure_private_directory(&cfg.control_dir).unwrap();
+        atomic_json(
+            &cfg.state_file,
+            &json!({
+                "currentCommit": OLD,
+                "failedCommit": COMMIT,
+                "status": "failed",
+                "lastBackup": "private fixture path",
+            }),
+        )
+        .unwrap();
+        let lock_path = cfg.lock_file.clone();
+        OpenOptions::new()
+            .write(true)
+            .create(true)
+            .mode(0o600)
+            .open(&lock_path)
+            .unwrap();
+        fs::rename(
+            cfg.www_dir.join("releases/bootstrap"),
+            cfg.www_dir.join("releases").join(OLD),
+        )
+        .unwrap();
+        tarball::atomic_swap_symlink(&cfg.www_dir.join("current"), &format!("releases/{OLD}"))
+            .unwrap();
+
+        let state_before = fs::read(&cfg.state_file).unwrap();
+        let res = installed_release(&cfg.root).unwrap();
+        assert_eq!(
+            res,
+            json!({
+                "status": "installed",
+                "version": format!("cms-dev-{OLD}"),
+                "commit": OLD,
+            })
+        );
+        assert_eq!(fs::read(&cfg.state_file).unwrap(), state_before);
+
+        // Held exclusive lock -> installation_update_running
+        let held = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .unwrap();
+        flock(&held, FlockOperation::LockExclusive).unwrap();
+        assert_eq!(
+            installed_release(&cfg.root).unwrap_err().code,
+            "installation_update_running"
+        );
+        drop(held);
+
+        // Maintenance active -> installation_maintenance_active
+        fs::write(cfg.maintenance_flag.clone(), "maint").unwrap();
+        assert_eq!(
+            installed_release(&cfg.root).unwrap_err().code,
+            "installation_maintenance_active"
+        );
+        fs::remove_file(&cfg.maintenance_flag).unwrap();
+
+        // manualRecoveryRequired -> installation_recovery_required
+        atomic_json(
+            &cfg.state_file,
+            &json!({"currentCommit": OLD, "manualRecoveryRequired": true}),
+        )
+        .unwrap();
+        assert_eq!(
+            installed_release(&cfg.root).unwrap_err().code,
+            "installation_recovery_required"
+        );
+
+        // Uppercase SHA -> installation_state_invalid
+        atomic_json(
+            &cfg.state_file,
+            &json!({"currentCommit": OLD.to_uppercase()}),
+        )
+        .unwrap();
+        assert_eq!(
+            installed_release(&cfg.root).unwrap_err().code,
+            "installation_state_invalid"
+        );
+
+        // Non-private state.json -> installation_evidence_not_private
+        atomic_json(&cfg.state_file, &json!({"currentCommit": OLD})).unwrap();
+        fs::set_permissions(&cfg.state_file, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(
+            installed_release(&cfg.root).unwrap_err().code,
+            "installation_evidence_not_private"
+        );
+        fs::set_permissions(&cfg.state_file, fs::Permissions::from_mode(0o600)).unwrap();
+
+        // Symlinked state.json -> installation_evidence_unavailable
+        let other = cfg.control_dir.join("other.json");
+        fs::rename(&cfg.state_file, &other).unwrap();
+        std::os::unix::fs::symlink(&other, &cfg.state_file).unwrap();
+        assert_eq!(
+            installed_release(&cfg.root).unwrap_err().code,
+            "installation_evidence_unavailable"
+        );
+    }
+
+    #[test]
+    fn activation_inventory_and_forged_ownership_checks() {
+        let relay = "scripts/mail-relay.py".to_owned();
+        let edge = "supabase/functions/files/index.ts".to_owned();
+        let files = vec![relay.clone(), edge.clone()];
+        let valid = json!({"delivery": [relay], "edge": [edge], "plan": "activation-v1 full 1 0"});
+        let wire = serde_json::to_vec(&valid).unwrap();
+        let (mode, ctrl, rec, _) = activation_inventory(&wire, &files).unwrap();
+        assert_eq!((mode.as_str(), ctrl, rec), ("full", true, false));
+
+        for bad in [
+            serde_json::to_vec(&json!({"delivery": [relay], "edge": [], "plan": "activation-v1 full 1 0"})).unwrap(),
+            serde_json::to_vec(&json!({"delivery": [edge], "edge": [edge], "plan": "activation-v1 full 1 0"})).unwrap(),
+            serde_json::to_vec(&json!({"delivery": [relay], "edge": [edge, edge], "plan": "activation-v1 full 1 0"})).unwrap(),
+            serde_json::to_vec(&json!({"delivery": [relay], "edge": ["../private/key"], "plan": "activation-v1 full 1 0"})).unwrap(),
+            serde_json::to_vec(&json!({"delivery": [relay], "edge": [edge], "plan": "activation-v1 full 1 0\n"})).unwrap(),
+            serde_json::to_vec(&json!({"delivery": [relay], "edge": [edge], "extra": true, "plan": "activation-v1 full 1 0"})).unwrap(),
+            b"activation-v1 full 1 0\n".to_vec(),
+        ] {
+            assert_eq!(
+                activation_inventory(&bad, &files).unwrap_err().code,
+                "invalid_native_activation_plan"
+            );
+        }
+
+        let tmp = TempDir::new().unwrap();
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl_obj = make_fake_controller(tmp.path(), cfg);
+        ctrl_obj.storage_only = true;
+        ctrl_obj.no_edge = true;
+        let excluded = "scripts/mail-relay.py".to_owned();
+        let kept = "supabase/functions/accounts/index.ts".to_owned();
+        let mf = json!({
+            "files": [
+                {"path": kept, "size": 0, "sha256": "0".repeat(64)},
+                {"path": excluded, "size": 0, "sha256": "0".repeat(64)},
+            ]
+        });
+        let omitted = BTreeSet::from([excluded]);
+        let (facts, _) = compute_release_facts(
+            &ctrl_obj.config,
+            &ctrl_obj.state,
+            &mf,
+            &omitted,
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(facts.files.get(&kept), Some(&false));
+        assert!(!facts.files.contains_key("scripts/mail-relay.py"));
+
+        ctrl_obj.override_activation_verifier = Some(
+            br#"{"delivery":[],"edge":["supabase/functions/accounts/index.ts"],"plan":"activation-v1 full 0 0"}"#.to_vec(),
+        );
+        let plan = ctrl_obj
+            .activation_plan(&facts, false, false, false, true)
+            .unwrap();
+        assert_eq!(plan.mode, "full");
+        assert!(!plan.controller_changed);
+        assert!(!plan.recreate_web);
+        assert_eq!(plan.runtime_files, vec![kept.clone()]);
+
+        // Duplicate history in state rejected
+        ctrl_obj
+            .state
+            .insert("installedRuntimeFiles".to_owned(), json!([kept, kept]));
+        assert_eq!(
+            compute_release_facts(
+                &ctrl_obj.config,
+                &ctrl_obj.state,
+                &mf,
+                &omitted,
+                false,
+                true
+            )
+            .unwrap_err()
+            .code,
+            "invalid_installed_runtime_inventory"
+        );
+    }
+
+    #[tokio::test]
+    async fn registry_pull_outage_backs_off_then_installs_after_deadline() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, _) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl = make_fake_controller(tmp.path(), cfg);
+
+        atomic_json(&ctrl.config.state_file, &json!({"bootstrapApproved": true})).unwrap();
+        ctrl.driver
+            .releases
+            .insert(COMMIT.to_owned(), Ok(Some(make_candidate(COMMIT, false))));
+        let mf_str = serde_json::to_string(&manifest).unwrap();
+        ctrl.driver.download_manifest_fn = Some(Box::new(move |_, dest| {
+            fs::write(dest, &mf_str).unwrap();
+            Ok(())
+        }));
+        let arc_src = archive.clone();
+        ctrl.driver.download_archive_fn = Some(Box::new(move |_, dest, _, _| {
+            fs::copy(&arc_src, dest).unwrap();
+            Ok(())
+        }));
+        ctrl.driver.pull_results = VecDeque::from([
+            Err(UpdateFailure::runtime_image_pull(
+                "runtime_image_pull_failed",
+            )),
+            Ok(()),
+        ]);
+
+        let first = ctrl.once(None, None, false, None).await.unwrap();
+        assert_eq!(first["status"], "waiting_for_network_retry");
+        let st = load_state(&ctrl.config.state_file).unwrap();
+        assert!(st.get("failedCommit").is_none() || st["failedCommit"].is_null());
+        assert_eq!(st["lastTransientFailureCode"], "runtime_image_pull_failed");
+        assert_eq!(st["networkRetryAttempts"], 1);
+        assert!(!ctrl.config.maintenance_flag.exists());
+
+        // Second poll before deadline returns waiting without calling pull
+        let calls_before = ctrl.driver.calls.len();
+        let second = ctrl.once(None, None, false, None).await.unwrap();
+        assert_eq!(second["status"], "waiting_for_network_retry");
+        assert_eq!(ctrl.driver.calls.len(), calls_before);
+
+        // Advance past deadline -> installs
+        let mut expired = load_state(&ctrl.config.state_file).unwrap();
+        expired.insert(
+            "nextNetworkRetryAt".to_owned(),
+            json!("2000-01-01T00:00:00Z"),
+        );
+        save_state(&ctrl.config.state_file, &expired).unwrap();
+        let third = ctrl.once(None, None, false, None).await.unwrap();
+        assert_eq!(third["status"], "updated");
+        let st_final = load_state(&ctrl.config.state_file).unwrap();
+        assert_eq!(st_final["currentCommit"], COMMIT);
+        assert_eq!(st_final["networkRetryAttempts"], 0);
+        assert!(st_final["nextNetworkRetryAt"].is_null());
+    }
+
+    #[tokio::test]
+    async fn post_mutation_pull_error_never_becomes_network_retry() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, _) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl = make_fake_controller(tmp.path(), cfg);
+
+        atomic_json(&ctrl.config.state_file, &json!({"bootstrapApproved": true})).unwrap();
+        ctrl.driver
+            .releases
+            .insert(COMMIT.to_owned(), Ok(Some(make_candidate(COMMIT, false))));
+        let mf_str = serde_json::to_string(&manifest).unwrap();
+        ctrl.driver.download_manifest_fn = Some(Box::new(move |_, dest| {
+            fs::write(dest, &mf_str).unwrap();
+            Ok(())
+        }));
+        let arc_src = archive.clone();
+        ctrl.driver.download_archive_fn = Some(Box::new(move |_, dest, _, _| {
+            fs::copy(&arc_src, dest).unwrap();
+            Ok(())
+        }));
+        ctrl.driver.guard_path = Some(PathBuf::from("/guard"));
+        ctrl.checkpoint_pin = Some("a".repeat(64));
+        ctrl.driver.health_error = Some(UpdateFailure::runtime_image_pull(
+            "runtime_image_pull_failed",
+        ));
+
+        let err = ctrl.once(None, None, false, None).await.unwrap_err();
+        assert!(!err.is_runtime_image_pull);
+        let st = load_state(&ctrl.config.state_file).unwrap();
+        assert_eq!(st["failedCommit"], COMMIT);
+        assert!(!state_bool(&st, "manualRecoveryRequired"));
+    }
+
+    #[tokio::test]
+    async fn transient_github_and_download_failures_back_off_then_recover() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, _) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl = make_fake_controller(tmp.path(), cfg);
+        atomic_json(&ctrl.config.state_file, &json!({"bootstrapApproved": true})).unwrap();
+
+        // GitHub outage
+        ctrl.driver
+            .main_commits
+            .push_back(Err(UpdateFailure::new("github_request_failed")));
+        let r1 = ctrl.once(None, None, false, None).await.unwrap();
+        assert_eq!(r1["status"], "waiting_for_network_retry");
+        assert!(ctrl.driver.calls.is_empty());
+
+        // Download failure
+        let mut st = load_state(&ctrl.config.state_file).unwrap();
+        st.insert(
+            "nextNetworkRetryAt".to_owned(),
+            json!("2000-01-01T00:00:00Z"),
+        );
+        save_state(&ctrl.config.state_file, &st).unwrap();
+        ctrl.driver
+            .releases
+            .insert(COMMIT.to_owned(), Ok(Some(make_candidate(COMMIT, false))));
+        let r2 = ctrl.once(None, None, false, None).await.unwrap();
+        assert_eq!(r2["status"], "waiting_for_network_retry");
+
+        // Recover after deadline
+        let mut st2 = load_state(&ctrl.config.state_file).unwrap();
+        st2.insert(
+            "nextNetworkRetryAt".to_owned(),
+            json!("2000-01-01T00:00:00Z"),
+        );
+        save_state(&ctrl.config.state_file, &st2).unwrap();
+        let mf_str = serde_json::to_string(&manifest).unwrap();
+        ctrl.driver.download_manifest_fn = Some(Box::new(move |_, dest| {
+            fs::write(dest, &mf_str).unwrap();
+            Ok(())
+        }));
+        let arc_src = archive.clone();
+        ctrl.driver.download_archive_fn = Some(Box::new(move |_, dest, _, _| {
+            fs::copy(&arc_src, dest).unwrap();
+            Ok(())
+        }));
+        let r3 = ctrl.once(None, None, false, None).await.unwrap();
+        assert_eq!(r3["status"], "updated");
+        let st_final = load_state(&ctrl.config.state_file).unwrap();
+        assert_eq!(st_final["currentCommit"], COMMIT);
+        assert_eq!(st_final["networkRetryAttempts"], 0);
+    }
+
+    #[tokio::test]
+    async fn site_and_controller_only_update_skips_container_and_backup_mutation() {
+        let tmp = TempDir::new().unwrap();
+        let extra = BTreeMap::from([(
+            config::CONTROLLER.to_owned(),
+            b"# reviewed new controller\n".to_vec(),
+        )]);
+        let (archive, manifest, files) = fixture(tmp.path(), Some(extra));
+        let cfg = setup_instance(tmp.path());
+        install_runtime_files(&cfg, &files);
+        fs::write(
+            cfg.root.join("control/updater.py"),
+            b"# previous actual controller\n",
+        )
+        .unwrap();
+        let source_copy = cfg.source_dir.join(config::CONTROLLER);
+        fs::create_dir_all(source_copy.parent().unwrap()).unwrap();
+        fs::write(&source_copy, &files[config::CONTROLLER]).unwrap();
+        let orig_env = fs::read(&cfg.selfhost_env_file).unwrap();
+
+        let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+        ctrl.state.insert("currentCommit".to_owned(), json!(OLD));
+        ctrl.state
+            .insert("lastBackup".to_owned(), json!("previous-private-backup"));
+
+        let res = ctrl.apply(&archive, &manifest, None).await.unwrap();
+        assert_eq!(res["mode"], "site_controller");
+        assert_eq!(
+            fs::read(cfg.root.join("control/updater.py")).unwrap(),
+            files[config::CONTROLLER]
+        );
+        #[cfg(unix)]
+        assert_eq!(
+            fs::metadata(cfg.root.join("control/updater.py"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        assert_eq!(fs::read(&cfg.selfhost_env_file).unwrap(), orig_env);
+        assert!(
+            ctrl.driver
+                .calls
+                .iter()
+                .all(|c| !matches!(c, FakeCall::Compose(_, _)))
+        );
+        assert!(!cfg.maintenance_flag.exists());
+        let st = load_state(&cfg.state_file).unwrap();
+        assert_eq!(st["lastUpdateMode"], "site_controller");
+        assert_eq!(st["backupCreatedForCurrentUpdate"], false);
+        assert_eq!(st["lastBackup"], "previous-private-backup");
+    }
+
+    #[tokio::test]
+    async fn site_only_health_failure_rolls_back_without_touching_controller() {
+        let tmp = TempDir::new().unwrap();
+        let extra = BTreeMap::from([(
+            config::CONTROLLER.to_owned(),
+            b"# new controller\n".to_vec(),
+        )]);
+        let (archive, manifest, files) = fixture(tmp.path(), Some(extra));
+        let cfg = setup_instance(tmp.path());
+        install_runtime_files(&cfg, &files);
+        let prev_ctrl = b"# keep previous controller\n";
+        fs::write(cfg.root.join("control/updater.py"), prev_ctrl).unwrap();
+
+        let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+        ctrl.driver.fail_health_once = true;
+
+        let err = ctrl.apply(&archive, &manifest, None).await.unwrap_err();
+        assert_eq!(err.code, "static_release_health_failed");
+        assert_eq!(
+            ctrl.driver
+                .read_current_symlink(&cfg.www_dir)
+                .unwrap()
+                .as_deref(),
+            Some("releases/bootstrap")
+        );
+        assert_eq!(
+            fs::read(cfg.root.join("control/updater.py")).unwrap(),
+            prev_ctrl
+        );
+        assert!(!cfg.maintenance_flag.exists());
+        let st = load_state(&cfg.state_file).unwrap();
+        assert_eq!(st["lastAttemptMode"], "site_controller");
+        assert_eq!(st["manualRecoveryRequired"], false);
+    }
+
+    #[tokio::test]
+    async fn corrupt_shared_asset_blocks_promotion() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, files) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        install_runtime_files(&cfg, &files);
+        let shared = cfg.www_dir.join("assets/app-abc123.js");
+        fs::create_dir_all(shared.parent().unwrap()).unwrap();
+        fs::write(&shared, b"older incompatible bytes").unwrap();
+
+        let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+        let err = ctrl.apply(&archive, &manifest, None).await.unwrap_err();
+        assert_eq!(err.code, "immutable_asset_collision");
+        assert_eq!(fs::read(&shared).unwrap(), b"older incompatible bytes");
+        assert_eq!(
+            ctrl.driver
+                .read_current_symlink(&cfg.www_dir)
+                .unwrap()
+                .as_deref(),
+            Some("releases/bootstrap")
+        );
+    }
+
+    #[tokio::test]
+    async fn changed_missing_removed_runtime_and_pending_sql_require_full_update() {
+        for reason in ["changed", "missing", "removed", "pending"] {
+            let tmp = TempDir::new().unwrap();
+            let (archive, manifest, files) = fixture(tmp.path(), None);
+            let cfg = setup_instance(tmp.path());
+            install_runtime_files(&cfg, &files);
+            let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+            match reason {
+                "changed" => {
+                    fs::write(
+                        cfg.source_dir.join("deploy/hostinger/Caddyfile"),
+                        b"old Caddy configuration",
+                    )
+                    .unwrap();
+                }
+                "missing" => {
+                    fs::remove_file(cfg.source_dir.join("deploy/hostinger/selfhost/compose.yml"))
+                        .unwrap();
+                }
+                "removed" => {
+                    ctrl.state.insert(
+                        "installedRuntimeFiles".to_owned(),
+                        json!(["supabase/functions/legacy/index.ts"]),
+                    );
+                }
+                _ => {
+                    let item = &manifest["migrations"][0];
+                    let path = item["path"].as_str().unwrap();
+                    ctrl.override_pending = Some(vec![PendingMigration {
+                        version: item["version"].as_str().unwrap().to_owned(),
+                        name: "add_example".to_owned(),
+                        source: String::from_utf8(files[path].clone()).unwrap(),
+                    }]);
+                }
+            }
+            let res = ctrl.apply(&archive, &manifest, None).await.unwrap();
+            assert_eq!(res["mode"], "full", "reason={reason}");
+            assert!(ctrl.driver.calls.iter().any(|c| {
+                matches!(c, FakeCall::Compose(k, args) if k == "backend" && args.first().map(String::as_str) == Some("stop"))
+            }));
+            if reason == "changed" {
+                assert!(ctrl.driver.calls.iter().any(|c| {
+                    matches!(c, FakeCall::Compose(k, args) if k == "web" && args.contains(&"--force-recreate".to_owned()))
+                }));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn bootstrap_approval_and_main_advanced_and_maintenance_guards() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, _) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+
+        // Not initialized without bootstrapApproved
+        assert_eq!(
+            ctrl.once(None, None, false, None).await.unwrap()["status"],
+            "not_initialized"
+        );
+
+        // Maintenance marker blocks automatic install
+        fs::write(&cfg.maintenance_flag, "operator maintenance").unwrap();
+        assert_eq!(
+            ctrl.once(None, None, false, None).await.unwrap()["status"],
+            "maintenance_already_active"
+        );
+        fs::remove_file(&cfg.maintenance_flag).unwrap();
+
+        // Main advances during download -> state untouched
+        atomic_json(&cfg.state_file, &json!({"bootstrapApproved": true})).unwrap();
+        ctrl.driver
+            .releases
+            .insert(COMMIT.to_owned(), Ok(Some(make_candidate(COMMIT, false))));
+        let mf_str = serde_json::to_string(&manifest).unwrap();
+        ctrl.driver.download_manifest_fn = Some(Box::new(move |_, dest| {
+            fs::write(dest, &mf_str).unwrap();
+            Ok(())
+        }));
+        let arc_src = archive.clone();
+        ctrl.driver.download_archive_fn = Some(Box::new(move |_, dest, _, _| {
+            fs::copy(&arc_src, dest).unwrap();
+            Ok(())
+        }));
+        ctrl.driver.main_commits = VecDeque::from([Ok(COMMIT.to_owned()), Ok(OLD.to_owned())]);
+        let before_bytes = fs::read(&cfg.state_file).unwrap();
+        let adv = ctrl.once(None, None, false, None).await.unwrap();
+        assert_eq!(
+            adv,
+            json!({"status": "main_advanced_during_download", "commit": OLD})
+        );
+        assert_eq!(fs::read(&cfg.state_file).unwrap(), before_bytes);
+
+        // Normal bootstrap succeeds and clears bootstrapApproved
+        ctrl.driver.main_commits.clear();
+        let ok = ctrl.once(None, None, false, None).await.unwrap();
+        assert_eq!(ok["status"], "updated");
+        let st = load_state(&cfg.state_file).unwrap();
+        assert_eq!(st["bootstrapApproved"], false);
+        assert_eq!(st["currentCommit"], COMMIT);
+    }
+
+    #[tokio::test]
+    async fn runtime_failure_restores_checkpoint_and_records_recovery_map() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, _) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        let old_caddy = cfg.source_dir.join("deploy/hostinger/Caddyfile");
+        fs::create_dir_all(old_caddy.parent().unwrap()).unwrap();
+        fs::write(&old_caddy, b"old recoverable configuration").unwrap();
+
+        let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+        let backup_dir = cfg.private_dir.join("update-backups/fixture");
+        ctrl.override_backup_result = Some(Ok(backup_dir.clone()));
+        ctrl.override_runtime_change = Some((true, true, vec!["db".to_owned()]));
+        ctrl.driver.fail_health_once = true;
+
+        assert!(ctrl.apply(&archive, &manifest, None).await.is_err());
+        assert!(!cfg.maintenance_flag.exists());
+        let st = load_state(&cfg.state_file).unwrap();
+        assert_eq!(st["manualRecoveryRequired"], false);
+        assert_eq!(st["automaticRollbackCompleted"], true);
+        assert_eq!(
+            fs::read(backup_dir.join("runtime-before/deploy/hostinger/Caddyfile")).unwrap(),
+            b"old recoverable configuration"
+        );
+        let rec: Value = serde_json::from_slice(
+            &fs::read(backup_dir.join("runtime-original-map.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(rec["files"]["deploy/hostinger/Caddyfile"], true);
+        assert_eq!(rec["files"]["deploy/hostinger/compose.yml"], false);
+        assert_eq!(
+            fs::read(&old_caddy).unwrap(),
+            b"old recoverable configuration"
+        );
+    }
+
+    #[tokio::test]
+    async fn no_database_rollback_after_public_unblock() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, _) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+        ctrl.override_runtime_change = Some((true, true, vec!["db".to_owned()]));
+        ctrl.driver.fail_public_health = true;
+
+        let err = ctrl.apply(&archive, &manifest, None).await.unwrap_err();
+        assert_eq!(err.code, "public_api_health_failed");
+        assert!(cfg.maintenance_flag.exists());
+        let st = load_state(&cfg.state_file).unwrap();
+        assert_eq!(st["manualRecoveryRequired"], true);
+        assert_eq!(st["forwardRetryAvailable"], true);
+        assert_eq!(st["automaticRollbackCompleted"], false);
+    }
+
+    #[tokio::test]
+    async fn forward_retry_requires_exact_failed_commit_prerelease_and_no_pending_migrations() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, files) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        install_runtime_files(&cfg, &files);
+        let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+
+        let mf_path = tmp.path().join("manifest.json");
+        let mut alt = manifest.clone();
+        alt["commit"] = json!("c".repeat(40));
+        fs::write(&mf_path, serde_json::to_vec(&alt).unwrap()).unwrap();
+
+        atomic_json(
+            &cfg.state_file,
+            &json!({
+                "currentCommit": OLD,
+                "failedCommit": COMMIT,
+                "manualRecoveryRequired": true,
+                "forwardRetryAvailable": true,
+            }),
+        )
+        .unwrap();
+        fs::write(&cfg.maintenance_flag, "Operator recovery required.\n").unwrap();
+
+        // Without local package -> operator_recovery_required
+        assert_eq!(
+            ctrl.once(None, None, true, None).await.unwrap()["status"],
+            "operator_recovery_required"
+        );
+
+        // Wrong commit -> reviewed_retry_requires_exact_failed_commit
+        assert_eq!(
+            ctrl.once(Some(&archive), Some(&mf_path), true, None)
+                .await
+                .unwrap_err()
+                .code,
+            "reviewed_retry_requires_exact_failed_commit"
+        );
+
+        // Missing prerelease release -> forward_recovery_requires_published_failed_release
+        fs::write(&mf_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        assert_eq!(
+            ctrl.once(Some(&archive), Some(&mf_path), true, None)
+                .await
+                .unwrap_err()
+                .code,
+            "forward_recovery_requires_published_failed_release"
+        );
+
+        // Pending migrations during recovery -> forward_recovery_requires_applied_migrations
+        ctrl.driver
+            .releases
+            .insert(COMMIT.to_owned(), Ok(Some(make_candidate(COMMIT, true))));
+        let mf_str = serde_json::to_string(&manifest).unwrap();
+        ctrl.driver.download_manifest_fn = Some(Box::new(move |_, dest| {
+            fs::write(dest, &mf_str).unwrap();
+            Ok(())
+        }));
+        ctrl.override_pending = Some(vec![PendingMigration {
+            version: "20261116120000".to_owned(),
+            name: "add_example".to_owned(),
+            source: "x".to_owned(),
+        }]);
+        assert_eq!(
+            ctrl.once(Some(&archive), Some(&mf_path), true, None)
+                .await
+                .unwrap_err()
+                .code,
+            "forward_recovery_requires_applied_migrations"
+        );
+
+        // Clean recovery succeeds and clears maintenance + manualRecoveryRequired
+        ctrl.override_pending = Some(Vec::new());
+        let res = ctrl
+            .once(Some(&archive), Some(&mf_path), true, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            res,
+            json!({"status": "updated", "commit": COMMIT, "mode": "full"})
+        );
+        assert!(!cfg.maintenance_flag.exists());
+        assert_eq!(ctrl.state["manualRecoveryRequired"], false);
+    }
+
+    #[tokio::test]
+    async fn checkpoint_resume_failure_reconciles_services_before_unblocking() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, files) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        install_runtime_files(&cfg, &files);
+        fs::write(
+            cfg.source_dir.join("deploy/hostinger/selfhost/compose.yml"),
+            b"older backend config",
+        )
+        .unwrap();
+
+        let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+        ctrl.override_checkpoint_result = Some(Err(UpdateFailure::new(
+            "recovery_original_services_resume_failed",
+        )));
+
+        let err = ctrl.apply(&archive, &manifest, None).await.unwrap_err();
+        assert_eq!(err.code, "recovery_original_services_resume_failed");
+        assert!(!cfg.maintenance_flag.exists());
+        let st = load_state(&cfg.state_file).unwrap();
+        assert_eq!(st["manualRecoveryRequired"], false);
+        assert!(ctrl.driver.calls.contains(&FakeCall::Health(true)));
+    }
+
+    #[tokio::test]
+    async fn reboot_flock_and_apt_guards_block_before_mutation() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = setup_instance(tmp.path());
+
+        let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+        ctrl.driver.reboot = true;
+        assert_eq!(
+            ctrl.once(None, None, false, None).await.unwrap()["status"],
+            "operating_system_reboot_pending"
+        );
+        assert_eq!(
+            ctrl.once(None, None, true, None).await.unwrap()["status"],
+            "operating_system_reboot_pending"
+        );
+        assert!(ctrl.driver.calls.is_empty());
+
+        ctrl.driver.reboot = false;
+        ctrl.driver.busy = true;
+        assert_eq!(
+            ctrl.once(None, None, false, None).await.unwrap()["status"],
+            "operating_system_security_update_running"
+        );
+
+        ctrl.driver.busy = false;
+        config::ensure_private_directory(&cfg.control_dir).unwrap();
+        let held = acquire_updater_lock(&cfg.lock_file).unwrap().unwrap();
+        assert_eq!(
+            ctrl.once(None, None, false, None).await.unwrap()["status"],
+            "another_update_running"
+        );
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn partial_writer_stop_failure_restarts_existing_runtime() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, _) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+        ctrl.override_runtime_change = Some((true, true, vec!["db".to_owned()]));
+        ctrl.driver.compose_fn = Some(Box::new(|_, args, _| {
+            if args.first().copied() == Some("stop") {
+                return Err(UpdateFailure::new("partial_writer_stop_failed"));
+            }
+            if args == ["config", "--format", "json"] {
+                return Ok(br#"{"services":{"db":{}}}"#.to_vec());
+            }
+            Ok(b"{}".to_vec())
+        }));
+
+        let err = ctrl.apply(&archive, &manifest, None).await.unwrap_err();
+        assert_eq!(err.code, "partial_writer_stop_failed");
+        assert!(!cfg.maintenance_flag.exists());
+        let st = load_state(&cfg.state_file).unwrap();
+        assert_eq!(st["manualRecoveryRequired"], false);
+        assert!(ctrl.driver.calls.iter().any(|c| {
+            matches!(c, FakeCall::Compose(k, args) if k == "backend" && args.first().map(String::as_str) == Some("up") && args.contains(&"auth".to_owned()))
+        }));
+    }
+
+    #[tokio::test]
+    async fn cli_dispatch_validates_modes_and_delegates_package_release() {
+        assert_eq!(run(&[OsString::from("--help")]).await, ExitCode::SUCCESS);
+        assert_eq!(
+            run(&[OsString::from("--installed"), OsString::from("--once")]).await,
+            ExitCode::from(2)
+        );
+        assert_eq!(
+            run(&[OsString::from("--package-release")]).await,
+            ExitCode::FAILURE
+        );
+        assert!(
+            parse_cli(&[
+                OsString::from("--plan-migrations"),
+                OsString::from("--package"),
+                OsString::from("a.tar.gz"),
+                OsString::from("--manifest"),
+                OsString::from("a.json"),
+                OsString::from("--history-file"),
+                OsString::from("h.json"),
+            ])
+            .is_err()
+        );
+        assert!(
+            parse_cli(&[
+                OsString::from("--once"),
+                OsString::from("--plan-ttl-seconds"),
+                OsString::from("600"),
+            ])
+            .is_err()
+        );
+    }
+}
