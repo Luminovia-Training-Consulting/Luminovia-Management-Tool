@@ -708,6 +708,25 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed receipt recipients and mail diagnostics
+
+The reader builds two recipient views, ten administrative oversight views
+and three command gates with SeaQuery. The teacher recipient is linked
+to a specific claim, including repayment events linked via a correction.
+An active manager must have finance permission. Mail diagnostics expose
+the address only for active users with confirmed email. The transport
+projection reports credential presence without returning secret IDs.
+
+PostgreSQL 17 matched 285 results across 19 synthetic scenarios against
+532f01f1. Each build passed twelve rolled-back notification insert probes.
+No messages were delivered externally. The five existing invoice hook
+checks now use typed catalogue probes. Reinstallation with a changed
+writer name matched for known, disabled, absent and modified hooks.
+The offline trigger DDL remains isolated in receipts/hooks.rs until the
+remaining callers are verified. The scanner also flags literal assertions
+in three oversight test modules, increasing the file count despite the
+removal of inline application queries.
+
 ### Typed invoice series and submissions
 
 Nine invoice series views, six submission and review views and seventeen
@@ -1862,7 +1881,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 680 files for review. The scanner matches in
+The current scan flagged 682 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
