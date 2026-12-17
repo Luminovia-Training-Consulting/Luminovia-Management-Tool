@@ -710,13 +710,21 @@ restricted contacts. No installed data was involved.
 
 ### Calendar and training blocks
 
-The calendar and training block installers build 25 projections and 30
+The calendar and training block installers build 26 projections and 30
 command definitions with SeaQuery. An authorized course can have a hidden
 template. Subscription digests remain restricted to the owner's command
 connection. Original imports and internal documents require both management
-conditions. Offer eligibility is materialized once per offer and still uses
-the database statement clock for publication deadlines. This is a typed
-installer change. The database still evaluates these access conditions.
+conditions. The API reads scoped facts from
+`block_offer_facts` and uses one Rust timestamp for the block. Rust checks
+moderated assignment restrictions, existing confirmations, company access,
+invitations, publication windows, start times and qualifications. A started
+session or contradictory access decisions make the block unavailable.
+Database access controls still govern source visibility, including the
+caller's own unblocked jobs. Install the reader before the API. Only older
+clients use `block_offer_slots` with its database eligibility decision.
+Each view requires its own approved statement. The API never retries the
+old query. A local PostgreSQL 17 comparison checked the Rust audience rule
+against the previous decision in twelve states, including revoked invitations.
 
 A local PostgreSQL 17 comparison against `e934c1b` checked metadata and
 grants on 58 views in both writer configurations and 55 route and role

@@ -23,6 +23,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("block_internal_links", facts::block_internal_links()),
     built_view!("block_links", facts::block_links()),
     built_view!("block_answers", facts::block_answers()),
+    built_view!("block_offer_facts", windows::block_offer_facts()),
+    // Older readers still expect the computed column during a rolling update.
     built_view!("block_offer_slots", windows::block_offer_slots()),
     built_view!("block_prior_windows", windows::block_prior_windows()),
 ];

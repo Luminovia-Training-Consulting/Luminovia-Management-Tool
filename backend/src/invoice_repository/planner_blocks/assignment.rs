@@ -1,5 +1,7 @@
 use super::*;
+mod offer;
 mod wire_read_dao;
+use offer::Access;
 pub(in crate::invoice_repository) use wire_read_dao::signatures;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,46 +19,21 @@ pub(super) struct Confirm {
     p_reason: String,
 }
 pub(super) async fn eligibility(db: &mut PgConnection, key: &str) -> Result<&'static str> {
+    Ok(decision(db, key).await?.label())
+}
+
+async fn decision(db: &mut PgConnection, key: &str) -> Result<Access> {
     let now = Timestamp::now();
     let mut slots = wire_read_dao::eligibility(db, key, None);
-    let mut offer = None;
+    let mut outcome = None;
     while let Some(row) = std::future::poll_fn(|cx| slots.as_mut().poll_next(cx)).await {
-        let row = row?;
-        if row
-            .try_get::<Option<&str>, _>("starts_at")?
-            .map(stamp)
-            .transpose()?
-            .is_some_and(|start| start <= now)
-        {
-            return Ok("unavailable");
+        let access = offer::access(&row?, now)?;
+        if access == Access::Unavailable || outcome.is_some_and(|prior| prior != access) {
+            return Ok(Access::Unavailable);
         }
-        offer = Some(row);
+        outcome = Some(access);
     }
-    let Some(row) = offer else {
-        return Ok("unavailable");
-    };
-    let past = |index: usize| -> Result<bool> {
-        Ok(row
-            .try_get::<Option<&str>, _>(index)?
-            .map(stamp)
-            .transpose()?
-            .is_some_and(|t| t <= now))
-    };
-    if row.try_get::<&str, _>(0)? != "published"
-        || !row.try_get::<bool, _>(1)?
-        || past(2)?
-        || !row.try_get::<bool, _>(4)?
-    {
-        return Ok("unavailable");
-    }
-    if row.try_get::<bool, _>(5)? {
-        return Ok("interest");
-    }
-    Ok(match row.try_get::<Option<&str>, _>(6)? {
-        Some("completed") => "self_claim",
-        Some("qualified") => "reserve",
-        _ => "interest",
-    })
+    Ok(outcome.unwrap_or(Access::Unavailable))
 }
 async fn in_progress(db: &mut PgConnection, key: &str) -> Result<bool> {
     let now = Timestamp::now();
@@ -98,8 +75,8 @@ pub(super) async fn respond(db: &mut PgConnection, p: Response) -> Result<Value>
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let access = eligibility(db, &key).await?;
-    if access == "unavailable" || desired == "reserved" && access != "reserve" {
+    let access = decision(db, &key).await?;
+    if access == Access::Unavailable || desired == "reserved" && access != Access::Reserve {
         return Err(DENIED);
     }
     if desired == "reserved" && in_progress(db, &key).await? {
@@ -157,9 +134,9 @@ pub(super) async fn confirm(db: &mut PgConnection, p: Confirm) -> Result<Value> 
     if version != p.p_version {
         return Err(STALE);
     }
-    match eligibility(db, &key).await? {
-        "self_claim" => (),
-        "reserve" => {
+    match decision(db, &key).await? {
+        Access::SelfClaim => (),
+        Access::Reserve => {
             wire_read_dao::reserved(&mut *db, &key, &person)
                 .await?
                 .ok_or(DENIED)?;

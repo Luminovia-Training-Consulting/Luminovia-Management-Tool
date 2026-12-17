@@ -90,6 +90,33 @@ pub(super) async fn respond(
         != 0)
 }
 
+fn offer_facts(key: &str) -> sea_query::SelectStatement {
+    use crate::invoice_repository::builder::text;
+    Query::select()
+        .columns([
+            "status",
+            "authorized_publication",
+            "provisional",
+            "qualification",
+            "own",
+            "unblocked",
+            "restricted",
+            "confirmed",
+            "company_internal",
+            "own_lecturers_only",
+            "company_teacher",
+            "invited",
+        ])
+        .expr_as(text("plan_state"), "plan_state")
+        .expr_as(text("audience"), "audience")
+        .expr_as(text("claim_deadline"), "claim_deadline")
+        .expr_as(text("starts_at"), "starts_at")
+        .expr_as(text("selection_ends_at"), "selection_ends_at")
+        .from(("private", "block_offer_facts"))
+        .and_where(Expr::col("job_id").eq(uuid(key)))
+        .take()
+}
+
 fn windows(key: &str, now: Option<String>) -> sea_query::SelectStatement {
     use crate::invoice_repository::builder::text;
     let mut q = Query::select();
@@ -115,17 +142,25 @@ pub(super) fn eligibility<'a>(
     key: &str,
     now: Option<String>,
 ) -> futures_core::stream::BoxStream<'a, Result<PgRow, sqlx::Error>> {
-    let (sql, args) = statement(&windows(key, now));
+    let query = if now.is_some() {
+        windows(key, now)
+    } else {
+        offer_facts(key)
+    };
+    let (sql, args) = statement(&query);
     sqlx::query_with(sql, args).fetch(db)
 }
 pub(in crate::invoice_repository) fn signatures(view: &str) -> &'static [&'static str] {
     use std::sync::LazyLock;
+    static FACT: LazyLock<String> = LazyLock::new(|| statement(&offer_facts("")).0.0);
+    static FACTS: LazyLock<[&str; 1]> = LazyLock::new(|| [&FACT]);
     static OFFER: LazyLock<String> = LazyLock::new(|| statement(&windows("", None)).0.0);
     static PRIOR: LazyLock<String> =
         LazyLock::new(|| statement(&windows("", Some(String::new()))).0.0);
     static OFFERS: LazyLock<[&str; 1]> = LazyLock::new(|| [&OFFER]);
     static PRIORS: LazyLock<[&str; 1]> = LazyLock::new(|| [&PRIOR]);
     match view {
+        "block_offer_facts" => &*FACTS,
         "block_offer_slots" => &*OFFERS,
         "block_prior_windows" => &*PRIORS,
         _ => &[],

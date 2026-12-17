@@ -190,7 +190,9 @@ reservation deadline and any active assignment for the same module. Final
 admission uses the earliest start and the actor's latest end after acquiring
 the lecturer and job locks. The job context stays private to the writer.
 Refresh the reader and writer together before restarting the API to install
-`block_offer_slots`, `block_prior_windows` and `claim_rule_windows`.
+`block_offer_facts`, `block_prior_windows` and `claim_rule_windows`.
+The API evaluates the facts in Rust. Keep the separately guarded
+`block_offer_slots` until every previous API process has stopped.
 The corresponding legacy views are eligible for `--retire-aggregates`
 after the refresh.
 

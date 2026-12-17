@@ -31,17 +31,20 @@ fn selected_teacher() -> SelectStatement {
         .take()
 }
 
-fn publication_hold() -> Expr {
-    let open = Expr::from(Func::cust("pg_catalog.statement_timestamp"))
-        .lt(Expr::col(("plan", "selection_ends_at")));
-    let invitation = Query::select()
+fn invitation() -> SelectStatement {
+    Query::select()
         .expr(1)
         .from_as(("private", "job_publication_invitees"), "v")
         .and_where(Expr::col(("v", "job_id")).equals(("j", "id")))
         .and_where(Expr::col(("v", "lecturer_id")).equals(("focus", "teacher_id")))
         .and_where(Expr::col(("v", "cancelled_at")).is_null())
-        .and_where(open.clone())
-        .take();
+        .take()
+}
+
+fn publication_hold() -> Expr {
+    let open = Expr::from(Func::cust("pg_catalog.statement_timestamp"))
+        .lt(Expr::col(("plan", "selection_ends_at")));
+    let invitation = invitation().and_where(open.clone()).take();
     let audience = Expr::col(("plan", "audience"));
     Expr::exists(
         Query::select()
@@ -60,50 +63,69 @@ fn publication_hold() -> Expr {
     )
 }
 
+fn unblocked() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "reader_unblocked_jobs"))
+            .and_where(Expr::col("id").equals(("j", "id")))
+            .take(),
+    )
+}
+
+fn restricted() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "allocation_restrictions"))
+            .take(),
+    )
+}
+
+fn confirmed() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "job_claims"), "c")
+            .and_where(Expr::col(("c", "job_id")).equals(("j", "id")))
+            .and_where(Expr::col(("c", "lecturer_id")).equals(("focus", "teacher_id")))
+            .and_where(Expr::col(("c", "status")).eq("confirmed"))
+            .take(),
+    )
+}
+
+fn company_teacher() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "company_lecturers"), "cp")
+            .join_as(
+                InnerJoin,
+                ("public", "profiles"),
+                "p",
+                Expr::col(("p", "id")).equals(("cp", "lecturer_id")),
+            )
+            .and_where(Expr::col(("p", "active")))
+            .and_where(lecturer(("p", "id")))
+            .and_where(Expr::col(("cp", "organisation_id")).equals(("run", "organisation_id")))
+            .and_where(Expr::col(("cp", "lecturer_id")).equals(("focus", "teacher_id")))
+            .take(),
+    )
+}
+
+fn own() -> Expr {
+    Expr::col(("focus", "teacher_id")).equals(("a", "id"))
+}
+
 fn eligibility() -> Expr {
-    let own = Query::select()
-        .expr(1)
-        .from(("private", "reader_unblocked_jobs"))
-        .and_where(Expr::col("id").equals(("j", "id")))
-        .take();
-    let restricted = Query::select()
-        .expr(1)
-        .from(("private", "allocation_restrictions"))
-        .take();
-    let confirmed = Query::select()
-        .expr(1)
-        .from_as(("public", "job_claims"), "c")
-        .and_where(Expr::col(("c", "job_id")).equals(("j", "id")))
-        .and_where(Expr::col(("c", "lecturer_id")).equals(("focus", "teacher_id")))
-        .and_where(Expr::col(("c", "status")).eq("confirmed"))
-        .take();
-    let company_teacher = Query::select()
-        .expr(1)
-        .from_as(("private", "company_lecturers"), "cp")
-        .join_as(
-            InnerJoin,
-            ("public", "profiles"),
-            "p",
-            Expr::col(("p", "id")).equals(("cp", "lecturer_id")),
-        )
-        .and_where(Expr::col(("p", "active")))
-        .and_where(lecturer(("p", "id")))
-        .and_where(Expr::col(("cp", "organisation_id")).equals(("run", "organisation_id")))
-        .and_where(Expr::col(("cp", "lecturer_id")).equals(("focus", "teacher_id")))
-        .take();
     let audience = Expr::col(("j", "company_internal"))
         .or(Expr::col(("run", "own_lecturers_only")))
         .not()
-        .or(Expr::exists(company_teacher));
-    let eligible = Expr::exists(restricted)
+        .or(company_teacher());
+    let eligible = restricted()
         .not()
-        .and(Expr::exists(confirmed).or(audience.and(publication_hold().not())));
-    Expr::case(
-        Expr::col(("focus", "teacher_id")).equals(("a", "id")),
-        Expr::exists(own),
-    )
-    .finally(eligible)
-    .into()
+        .and(confirmed().or(audience.and(publication_hold().not())));
+    Expr::case(own(), unblocked()).finally(eligible).into()
 }
 
 fn target() -> SelectStatement {
@@ -118,17 +140,8 @@ fn target() -> SelectStatement {
         .take()
 }
 
-pub(super) fn block_offer_slots() -> SelectStatement {
-    let offer = target()
-        .expr_as(Expr::col(("j", "id")), "job_id")
-        .columns([
-            ("j", "status"),
-            ("b", "authorized_publication"),
-            ("j", "claim_deadline"),
-            ("b", "provisional"),
-        ])
-        .expr_as(Expr::col(("q", "state")), "qualification")
-        .expr_as(eligibility(), "allowed")
+fn offer_scope() -> SelectStatement {
+    target()
         .join_as(
             InnerJoin,
             ("public", "jobs"),
@@ -155,6 +168,20 @@ pub(super) fn block_offer_slots() -> SelectStatement {
         .and_where(
             Expr::col(("a", "manager")).or(Expr::col(("a", "teacher")).and(visible("j", "id"))),
         )
+        .take()
+}
+
+pub(super) fn block_offer_slots() -> SelectStatement {
+    let offer = offer_scope()
+        .expr_as(Expr::col(("j", "id")), "job_id")
+        .columns([
+            ("j", "status"),
+            ("b", "authorized_publication"),
+            ("j", "claim_deadline"),
+            ("b", "provisional"),
+        ])
+        .expr_as(Expr::col(("q", "state")), "qualification")
+        .expr_as(eligibility(), "allowed")
         .take();
     // Resolve eligibility once, even when the offer has many sessions.
     let cte = CommonTableExpression::new()
@@ -172,6 +199,69 @@ pub(super) fn block_offer_slots() -> SelectStatement {
             ("o", "qualification"),
             ("o", "allowed"),
             ("s", "starts_at"),
+        ])
+        .from_as("offer", "o")
+        .join_as(
+            LeftJoin,
+            ("public", "job_sessions"),
+            "s",
+            Expr::col(("s", "job_id")).equals(("o", "job_id")),
+        )
+        .with_cte(WithClause::new().cte(cte).to_owned())
+        .take()
+}
+
+pub(super) fn block_offer_facts() -> SelectStatement {
+    let offer = offer_scope()
+        .expr_as(Expr::col(("j", "id")), "job_id")
+        .columns([
+            ("j", "status"),
+            ("b", "authorized_publication"),
+            ("j", "claim_deadline"),
+            ("b", "provisional"),
+        ])
+        .expr_as(Expr::col(("q", "state")), "qualification")
+        .expr_as(own(), "own")
+        .expr_as(unblocked(), "unblocked")
+        .expr_as(restricted(), "restricted")
+        .expr_as(confirmed(), "confirmed")
+        .columns([("j", "company_internal"), ("run", "own_lecturers_only")])
+        .expr_as(company_teacher(), "company_teacher")
+        .expr_as(Expr::col(("plan", "state")), "plan_state")
+        .columns([("plan", "audience"), ("plan", "selection_ends_at")])
+        .expr_as(Expr::exists(invitation()), "invited")
+        .join_as(
+            LeftJoin,
+            ("private", "job_publication_plans"),
+            "plan",
+            Expr::col(("plan", "job_id")).equals(("j", "id")),
+        )
+        .take();
+    let cte = CommonTableExpression::new()
+        .table_name("offer")
+        .materialized(true)
+        .query(offer)
+        .to_owned();
+    Query::select()
+        .columns([
+            ("o", "job_id"),
+            ("o", "status"),
+            ("o", "authorized_publication"),
+            ("o", "claim_deadline"),
+            ("s", "starts_at"),
+            ("o", "provisional"),
+            ("o", "qualification"),
+            ("o", "own"),
+            ("o", "unblocked"),
+            ("o", "restricted"),
+            ("o", "confirmed"),
+            ("o", "company_internal"),
+            ("o", "own_lecturers_only"),
+            ("o", "company_teacher"),
+            ("o", "plan_state"),
+            ("o", "audience"),
+            ("o", "selection_ends_at"),
+            ("o", "invited"),
         ])
         .from_as("offer", "o")
         .join_as(
@@ -282,4 +372,21 @@ fn offer_scope_preserves_selected_teacher_and_separate_window_boundaries() {
     assert!(prior.contains(r#"FALSE AS "assigned", "s"."starts_at" AS "boundary""#));
     assert!(prior.contains(r#"TRUE AS "assigned", "s"."ends_at" AS "boundary""#));
     assert!(prior.contains(r#""s"."released_at" IS NULL"#));
+}
+
+#[test]
+fn offer_facts_keep_focus_and_project_publication_without_deciding_it() {
+    use sea_query::PostgresQueryBuilder;
+    let facts = block_offer_facts().to_string(PostgresQueryBuilder);
+    assert!(facts.contains("MATERIALIZED"));
+    assert!(facts.contains(r#"FROM "offer" AS "o" LEFT JOIN "public"."job_sessions""#));
+    assert!(facts.contains(r#"LEFT JOIN "private"."job_publication_plans" AS "plan""#));
+    assert!(facts.contains(r#"LEFT JOIN "public"."job_sessions" AS "s""#));
+    assert!(facts.contains(r#""focus"."teacher_id" IS NOT NULL"#));
+    assert!(facts.contains(r#""v"."lecturer_id" = "focus"."teacher_id""#));
+    assert!(facts.contains(r#""v"."cancelled_at" IS NULL"#));
+    assert!(facts.contains(r#""plan"."state" AS "plan_state""#));
+    assert!(facts.contains(r#""plan"."selection_ends_at""#));
+    assert!(!facts.contains("statement_timestamp"));
+    assert!(!facts.contains(r#"AS "allowed""#));
 }
