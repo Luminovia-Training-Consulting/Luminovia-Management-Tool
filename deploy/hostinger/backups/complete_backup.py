@@ -259,7 +259,7 @@ def encrypt_command(arguments, path, recipient, *, age="age", reserve=MIN_FREE):
 
 
 # Check the trusted manifest before reading or copying the declared ciphertext files.
-def read_backup_manifest(path, *, expected_manifest_sha256=None):
+def read_backup_manifest(path):
     path = Path(path)
     if path.is_symlink() or not path.is_dir():
         raise BackupError("unsafe_backup_set")
@@ -271,8 +271,6 @@ def read_backup_manifest(path, *, expected_manifest_sha256=None):
         manifest_bytes = stream.read(MAX_MANIFEST_BYTES + 1)
     if len(manifest_bytes) > MAX_MANIFEST_BYTES:
         raise BackupError("backup_manifest_too_large")
-    if expected_manifest_sha256 is not None and hashlib.sha256(manifest_bytes).hexdigest() != expected_manifest_sha256:
-        raise BackupError("manifest_pin_mismatch")
     try:
         manifest = json.loads(manifest_bytes)
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -310,61 +308,14 @@ def verify_ciphertext_part(stream, item):
 
 
 # Check every ciphertext file's bytes, length and permissions against the validated manifest.
-def verify_complete(path, *, expected_manifest_sha256=None):
+def verify_complete(path):
     """Ciphertext integrity only. No private identity is present on the VPS."""
     path = Path(path)
-    manifest = read_backup_manifest(path, expected_manifest_sha256=expected_manifest_sha256)
+    manifest = read_backup_manifest(path)
     for name, item in manifest["parts"].items():
         with open_private_file(path / name) as stream:
             verify_ciphertext_part(stream, item)
     return manifest
-
-# Require zoned, ordered completion evidence; a replica is fresh only when its pinned set is recent now.
-def replica_freshness(manifest, *, max_age_hours=26, now=None):
-    if not isinstance(max_age_hours, int) or not 1 <= max_age_hours <= 48:
-        raise BackupError("invalid_backup_freshness_limit")
-
-    def parse_timestamp(value):
-        if not isinstance(value, str):
-            raise BackupError("invalid_replica_freshness_evidence")
-        try:
-            parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
-        except ValueError as error:
-            raise BackupError("invalid_replica_freshness_evidence") from error
-        if parsed.tzinfo is None or parsed.utcoffset() is None:
-            raise BackupError("invalid_replica_freshness_evidence")
-        return parsed.astimezone(dt.timezone.utc)
-
-    started = parse_timestamp(manifest.get("startedAt"))
-    completed = parse_timestamp(manifest.get("completedAt"))
-    measured_at = now or dt.datetime.now(dt.timezone.utc)
-    if measured_at.tzinfo is None or measured_at.utcoffset() is None:
-        raise BackupError("invalid_replica_clock")
-    measured_at = measured_at.astimezone(dt.timezone.utc)
-    if started > completed or completed > measured_at:
-        raise BackupError("replica_backup_future_dated_or_unordered")
-    age_seconds = int((measured_at - completed).total_seconds())
-    if age_seconds > max_age_hours * 3600:
-        raise BackupError("replica_backup_stale")
-    return {
-        "verifiedAt": measured_at.isoformat(),
-        "backupCompletedAt": completed.isoformat(),
-        "backupAgeSeconds": age_seconds,
-        "maxAgeHours": max_age_hours,
-    }
-
-
-def verify_replica(path, *, manifest_sha256, max_age_hours=26, now=None):
-    if not isinstance(manifest_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", manifest_sha256):
-        raise BackupError("invalid_manifest_pin")
-    manifest = verify_complete(path, expected_manifest_sha256=manifest_sha256)
-    return {
-        "status": "replica_ciphertext_verified",
-        "manifestSha256": manifest_sha256,
-        **replica_freshness(manifest, max_age_hours=max_age_hours, now=now),
-        "decryptionPerformed": False,
-    }
-
 
 def backup_set_candidates(destination):
     return sorted(path for path in Path(destination).iterdir()
@@ -940,25 +891,13 @@ def main():
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--run", action="store_true")
     action.add_argument("--verify-ciphertext", type=Path)
-    action.add_argument("--verify-replica", type=Path)
     action.add_argument("--check-fresh", action="store_true")
     action.add_argument("--ensure-fresh", action="store_true")
     parser.add_argument("--max-age-hours", type=int, default=26)
-    parser.add_argument("--manifest-sha256")
     args = parser.parse_args()
     if not 1 <= args.max_age_hours <= 48:
         raise BackupError("invalid_backup_freshness_limit")
     os.umask(0o077)
-    if args.manifest_sha256 is not None and args.verify_replica is None:
-        raise BackupError("manifest_pin_requires_replica_mode")
-    if args.verify_replica is not None:
-        if args.manifest_sha256 is None:
-            raise BackupError("replica_manifest_pin_required")
-        return verify_replica(
-            args.verify_replica,
-            manifest_sha256=args.manifest_sha256,
-            max_age_hours=args.max_age_hours,
-        )
     if args.verify_ciphertext:
         verify_complete(args.verify_ciphertext)
         return {"status": "ciphertext_verified", "decryptionPerformed": False}

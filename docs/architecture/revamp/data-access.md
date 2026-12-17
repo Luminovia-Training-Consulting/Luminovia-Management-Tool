@@ -2296,7 +2296,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 624 files for review. In `extension_restore/globals.rs`
+The current scan flagged 623 files for review. The previous scan also matched the Python replica CLI test that has since moved to Rust. In `extension_restore/globals.rs`
 the matches identify exact role declarations in a private `pg_dumpall` stream
 and exercise the parser in tests. The isolated operator replays that external
 archive only in the verified, disconnected restore container. PostgreSQL utility

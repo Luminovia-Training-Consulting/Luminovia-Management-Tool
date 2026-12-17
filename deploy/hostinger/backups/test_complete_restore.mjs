@@ -91,9 +91,9 @@ try {
     const replicas = resolve(temporary, "independent-reader", "replicas");
     const pin = resolve(temporary, "authorised-source-pin.json");
     const config = resolve(temporary, "reader.json");
-    const reader = resolve(here, "recovery_reader.py");
+    const reader = migrationPlanner();
     await mkdir(replicas, {recursive: true, mode: 0o700});
-    const receipt = await collectCommand("python3", [reader, "pin", "--backup", generated.backup]);
+    const receipt = await collectCommand(reader, ["recovery-reader", "pin", "--backup", generated.backup]);
     await writeFile(pin, receipt, {mode: 0o600});
     await writeFile(config, JSON.stringify({
         source: dirname(generated.backup),
@@ -103,13 +103,12 @@ try {
         ...(age !== "age" && {age: resolve(age)}),
         maxAgeHours: 48,
     }), {mode: 0o600});
-    const replicated = JSON.parse(await collectCommand("python3", [reader, "replicate", "--config", config]));
+    const replicated = JSON.parse(await collectCommand(reader, ["recovery-reader", "replicate", "--config", config]));
     assert.equal(replicated.manifestSha256, sourceManifestSha256);
     const replica = resolve(replicas, replicated.backup);
     const replicaEvidence = JSON.parse(
-        await collectCommand("python3", [
-            resolve(here, "complete_backup.py"),
-            "--verify-replica",
+        await collectCommand(reader, [
+            "recovery-reader", "verify", "--backup",
             replica,
             "--manifest-sha256",
             sourceManifestSha256,
@@ -182,7 +181,7 @@ try {
     const replacementStat = await lstat(report);
     assert.equal(replacementStat.mode & 0o777, 0o600);
     await rm(pin);
-    const drilled = JSON.parse(await collectCommand("python3", [reader, "drill", "--config", config]));
+    const drilled = JSON.parse(await collectCommand(reader, ["recovery-reader", "drill", "--config", config]));
     assert.equal(drilled.status, "isolated_restore_verified");
     assert.equal(drilled.manifestSha256, sourceManifestSha256);
     const drillReport = resolve(replicas, "verified-restore.json");

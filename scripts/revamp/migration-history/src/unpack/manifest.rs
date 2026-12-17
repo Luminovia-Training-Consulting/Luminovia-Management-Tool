@@ -19,13 +19,11 @@ fn error(message: &'static str) -> io::Error {
     io::Error::other(message)
 }
 
-fn sha256_text(value: &Value) -> bool {
-    value.as_str().is_some_and(|text| {
-        text.len() == 64
-            && text
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
-    })
+pub(super) fn valid_hash(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
 fn part_name(name: &str) -> bool {
@@ -42,11 +40,7 @@ fn part_metadata(value: &Value) -> Option<(u64, &str)> {
     let object = value.as_object()?;
     let bytes = object.get("bytes")?.as_u64().filter(|bytes| *bytes >= 22)?;
     let sha256 = object.get("sha256")?.as_str()?;
-    (sha256.len() == 64
-        && sha256
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f')))
-    .then_some((bytes, sha256))
+    valid_hash(sha256).then_some((bytes, sha256))
 }
 
 fn private_backup_directory(backup: &Path) -> io::Result<()> {
@@ -79,7 +73,10 @@ pub(super) fn read(backup: &Path, pin: Option<&str>) -> io::Result<Value> {
         return Err(error("backup manifest too large"));
     }
     if pin.is_some_and(|expected| migration_history::sha256(contents.as_bytes()) != expected) {
-        return Err(error("backup manifest pin mismatch"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "backup manifest pin mismatch",
+        ));
     }
     let manifest: Value = serde_json::from_str(&contents).map_err(|_| error(INVALID))?;
     let object = manifest.as_object().ok_or_else(|| error(INVALID))?;
@@ -138,7 +135,7 @@ pub(super) fn open(backup: &Path, name: &str, part: &Value) -> io::Result<File> 
     }
     file.seek(SeekFrom::Start(0))?;
     let mut hash = Sha256::new();
-    let mut buffer = [0u8; 1024 * 1024];
+    let mut buffer = vec![0u8; 128 * 1024];
     let mut read_bytes = 0u64;
     loop {
         let remaining = expected_bytes.saturating_sub(read_bytes).saturating_add(1);
@@ -218,7 +215,9 @@ pub(super) fn validate(manifest: &Value, catalog: &Value) -> io::Result<u64> {
                 return Err(error("encrypted catalog checksum differs"));
             }
         }
-        if !sha256_text(&metadata["plaintextSha256"]) || !metadata["plaintextBytes"].is_u64() {
+        if !metadata["plaintextSha256"].as_str().is_some_and(valid_hash)
+            || !metadata["plaintextBytes"].is_u64()
+        {
             return Err(error(INVALID));
         }
         if name != "files.tar.gz.age" {

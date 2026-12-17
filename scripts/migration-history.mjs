@@ -20,6 +20,16 @@ export function buildEnvironment() {
 let planner;
 export function migrationPlanner() {
   if (planner) return planner;
+  // The installed recovery unit has a read-only checkout and no build cache.
+  // Never obtain an executable path from backup metadata or the environment.
+  if (process.env.LUMINOVIA_INSTALLED_READER === "1") {
+    const binary = "/opt/luminovia-recovery/bin/migration-history";
+    const stat = lstatSync(binary);
+    if (!stat.isFile() || stat.uid !== 0 || (stat.mode & 0o022) || !(stat.mode & 0o100))
+      throw new Error("unsafe_installed_recovery_planner");
+    planner = binary;
+    return planner;
+  }
   const env = buildEnvironment();
   const crate = join(checkout, "scripts/revamp/migration-history");
   const target = join(crate, "target");

@@ -145,8 +145,8 @@ A local VPS recovery set is not off-site retention. A manually downloaded deskto
 An authorised reader can check a fully copied encrypted set without a decryption key or any write operation:
 
 ```bash
-python3 deploy/hostinger/backups/complete_backup.py \
-  --verify-replica /srv/authorised-reader/complete-backups/SET_ID \
+/opt/luminovia-recovery/bin/migration-history recovery-reader verify \
+  --backup /srv/authorised-reader/complete-backups/SET_ID \
   --manifest-sha256 TRUSTED_SOURCE_MANIFEST_SHA256 \
   --max-age-hours 26
 ```
@@ -157,12 +157,23 @@ This proves only that the observed directory matches the trusted manifest and pa
 
 ### Scheduled copy and native restore on an independent reader
 
-Provision a separate reader with a reviewed checkout at `/opt/luminovia-recovery/source`, Linux, Python 3, the repository's Node version, `age`, Docker and enough private space for ciphertext, decrypted scratch and the isolated PostgreSQL volume. Restrict its storage and administrative credentials to the reader. A second directory, volume or container on the portal VPS does not satisfy this requirement. Replication only reads the configured source and pin. The native drill needs the separately held age identity and runs a networkless PostgreSQL container without host ports. The VPS does not receive the private age identity.
+Provision a separate reader with a reviewed checkout at `/opt/luminovia-recovery/source`, Linux, the installed Rust planner, the repository's Node version, `age`, Docker and enough private space for ciphertext, decrypted scratch and the isolated PostgreSQL volume. Restrict its storage and administrative credentials to the reader. A second directory, volume or container on the portal VPS does not satisfy this requirement. Replication only reads the configured source and pin. The native drill needs the separately held age identity and runs a networkless PostgreSQL container without host ports. The VPS does not receive the private age identity.
+
+Build from the reviewed checkout and install the matching planner on both
+the source pin issuer and the reader. Install the binary and the matching
+unit before restarting a scheduled reader. Keep the installation directories
+root-owned and writable only by root. The installed drill uses this same
+binary from its read-only checkout. Only the drill still requires Node and Docker.
+
+```bash
+cargo +1.100.1 build --release --locked --manifest-path scripts/revamp/migration-history/Cargo.toml --bin migration-history
+install -D -o root -g root -m 0755 scripts/revamp/migration-history/target/release/migration-history /opt/luminovia-recovery/bin/migration-history
+```
 
 Expose completed source sets to the reader over an authenticated read-only mount or copy them into a trusted staging root using an authenticated transport. Expose only completed directories. Preserve private permissions and map the owner to the reader service account, root with the shipped units. Supply the set ID and SHA-256 from the source through a separately authenticated channel. The pin must be written atomically to the reader's input path only when the corresponding completed source is available. Treat publishing the pin as a trusted write on the reader. An authorised source operator can produce the JSON as follows.
 
 ```bash
-python3 /opt/luminovia-portal/source/deploy/hostinger/backups/recovery_reader.py \
+/opt/luminovia-recovery/bin/migration-history recovery-reader \
   pin --backup /var/backups/luminovia-complete/SET_ID
 ```
 
@@ -196,7 +207,7 @@ The weekly drill checks freshness of the last recorded pinned replica and passes
 For a current read-only check on the reader use the following command and alert on its nonzero exit code. This check covers the last accepted pinned ciphertext, while restore monitoring needs the age and status of the drill result separately.
 
 ```bash
-python3 /opt/luminovia-recovery/source/deploy/hostinger/backups/recovery_reader.py \
+/opt/luminovia-recovery/bin/migration-history recovery-reader \
   check-fresh --config /etc/luminovia-recovery/reader.json
 ```
 

@@ -3,6 +3,8 @@
 mod age;
 mod archive;
 mod manifest;
+#[cfg(target_os = "linux")]
+pub(crate) mod reader;
 
 use crate::private_file;
 use serde::Deserialize;

@@ -148,8 +148,8 @@ TMPDIR=/dev/shm/terra-c-operational-tmp \
   deploy/hostinger/backups/postgres_recovery_witness.test.mjs
 TMPDIR=/dev/shm/terra-c-operational-tmp \
   python3 deploy/hostinger/backups/test_complete_backup.py
-TMPDIR=/dev/shm/terra-c-operational-tmp \
-  python3 deploy/hostinger/backups/test_recovery_reader.py
+# Current replacement for the historical Python reader suite
+cargo test --locked --manifest-path scripts/revamp/migration-history/Cargo.toml --bin migration-history unpack::reader
 ```
 
 Outcomes: Node 4/4 passed; Python backup 38 tests ran, 30 passed and 8 skipped;
