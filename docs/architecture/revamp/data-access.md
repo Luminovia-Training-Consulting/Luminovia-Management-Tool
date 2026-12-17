@@ -708,6 +708,22 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed inbox and replacement links
+
+Two inbox identity and ownership views, thirteen general link views and
+five replacement views now use typed builders. Read-state and installation
+lock commands use typed predicates. Marketplace eligibility and receipt
+visibility remain separate. The CV check requires the current clean
+personal document version. Busy slots include unreleased assignments,
+personal events and explicit unavailability.
+
+PostgreSQL 17 compared the generated views with f0a2cb0f on 18 scenarios
+and three routes. All 1,134 results from 21 readable views matched.
+The internal contacts relation remained inaccessible directly. Synthetic
+updates through the writer changed only the two owned notifications.
+The reader changed none. The fixture rolled back both operations.
+This covers link visibility and read state, not a live replacement claim.
+
 ### Typed receipt recipients and mail diagnostics
 
 The reader builds two recipient views, ten administrative oversight views
@@ -1881,7 +1897,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 682 files for review. The scanner matches in
+The current scan flagged 679 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
