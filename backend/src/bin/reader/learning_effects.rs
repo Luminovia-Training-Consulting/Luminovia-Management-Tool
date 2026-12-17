@@ -3,73 +3,28 @@
 use super::commands::Commands;
 use std::io::{self, Write};
 
-pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
-    c.install(
-        "learning_effect_",
-        WIKI_COPY_SCOPE,
-        &[
-            ("previous_attachments", "page_id,revision,version_id,added_by", "private.wiki_revision_attachments",
-             "page_id=nullif(current_setting('luminovia.wiki_target',true),'')::uuid
-              and revision=nullif(current_setting('luminovia.wiki_effect_previous',true),'')::integer",
-             "select"),
-            ("previous_templates", "page_id,revision,template_id", "private.wiki_revision_course_templates",
-             "page_id=nullif(current_setting('luminovia.wiki_target',true),'')::uuid
-              and revision=nullif(current_setting('luminovia.wiki_effect_previous',true),'')::integer",
-             "select"),
-            ("wiki_attachments", "page_id,revision,version_id,added_by", "private.wiki_revision_attachments",
-             "revision=nullif(current_setting('luminovia.wiki_effect_version',true),'')::integer
-              and exists(select from private.learning_effect_previous_attachments a
-               where a.page_id=wiki_revision_attachments.page_id and a.version_id=wiki_revision_attachments.version_id
-               and a.added_by=wiki_revision_attachments.added_by)",
-             "insert"),
-            ("wiki_templates", "page_id,revision,template_id", "private.wiki_revision_course_templates",
-             "revision=nullif(current_setting('luminovia.wiki_effect_version',true),'')::integer
-              and exists(select from private.learning_effect_previous_templates a
-               where a.page_id=wiki_revision_course_templates.page_id and a.template_id=wiki_revision_course_templates.template_id)",
-             "insert"),
-        ],
-    )?;
-    c.install(
-        "learning_effect_",
-        ACCEPTED_QUIZ_SCOPE,
-        &[("accepted_quiz_draft","run_id,quiz_version,user_id","private.course_quiz_answer_drafts",
-         "run_id=nullif(current_setting('luminovia.quiz_effect_run',true),'')::uuid
-          and quiz_version=nullif(current_setting('luminovia.quiz_effect_version',true),'')::integer and user_id=auth.uid()",
-         "select,delete")],
-    )?;
-    c.install(
-        "learning_effect_",
-        SUPERSEDED_QUIZ_SCOPE,
-        &[("superseded_quiz_drafts","run_id,quiz_version","private.course_quiz_answer_drafts",
-         "run_id=nullif(current_setting('luminovia.quiz_effect_run',true),'')::uuid
-          and quiz_version<nullif(current_setting('luminovia.quiz_effect_version',true),'')::integer",
-         "select,delete")],
+#[path = "learning_effects/accepted.rs"]
+mod accepted;
+#[path = "learning_effects/superseded.rs"]
+mod superseded;
+#[path = "learning_effects/wiki.rs"]
+mod wiki;
+
+fn quiz_version() -> sea_query::Expr {
+    use sea_query::{Expr, ExprTrait, Func};
+    Expr::from(
+        Func::cust("nullif")
+            .arg(crate::commands::setting("luminovia.quiz_effect_version"))
+            .arg(""),
     )
+    .cast_as("integer")
 }
 
-const WIKI_COPY_SCOPE: &str = r#"current_setting('request.path',true)='/rpc/save_wiki_page'
- and current_setting('luminovia.wiki_revision_effect',true)='rust-v1'
- and exists(select from private.wiki_author_page p join public.wiki_revisions v on v.page_id=p.id
- and v.editor_id=auth.uid() and v.version=nullif(current_setting('luminovia.wiki_effect_version',true),'')::integer
- where p.current_version=nullif(current_setting('luminovia.wiki_effect_previous',true),'')::integer
- and p.id=nullif(current_setting('luminovia.wiki_target',true),'')::uuid and v.version=p.current_version+1)"#;
-
-const ACCEPTED_QUIZ_SCOPE: &str = r#"current_setting('request.path',true) in ('/rpc/course_workspace_action','/rpc/academy_learning_action')
- and current_setting('luminovia.quiz_draft_effect',true)='accepted-v1'
- and exists(select from private.ws_writer w join private.course_quiz_attempts a on a.run_id=w.id and a.user_id=auth.uid()
- where w.learner and w.premium and w.operation='quiz_attempt'
- and w.id=nullif(current_setting('luminovia.quiz_effect_run',true),'')::uuid
- and a.quiz_version=nullif(current_setting('luminovia.quiz_effect_version',true),'')::integer
- and a.request_id=nullif(current_setting('luminovia.quiz_effect_request',true),'')::uuid)"#;
-
-const SUPERSEDED_QUIZ_SCOPE: &str = r#"current_setting('luminovia.quiz_draft_effect',true)='superseded-v1'
- and exists(select from private.course_quizzes q join private.course_quiz_versions v on (v.run_id,v.version)=(q.run_id,q.version)
- where q.run_id=nullif(current_setting('luminovia.quiz_effect_run',true),'')::uuid
- and q.version=nullif(current_setting('luminovia.quiz_effect_version',true),'')::integer
- and ((current_setting('request.path',true) in ('/rpc/course_workspace_action','/rpc/academy_learning_action')
- and exists(select from private.ws_writer w where w.id=q.run_id and w.staff and w.premium and w.operation='quiz_config'))
- or (current_setting('request.path',true)='/rpc/course_question_bank_action'
- and exists(select from private.assessment_course c where c.id=q.run_id and c.staff and c.writable))))"#;
+pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    wiki::commands(c)?;
+    accepted::commands(c)?;
+    superseded::commands(c)
+}
 
 struct Hook {
     table: &'static str,
@@ -185,4 +140,31 @@ comment on trigger {name} on {table} is 'Luminovia Rust learning effects v1';"#
         )?;
     }
     Ok(())
+}
+
+#[test]
+fn effect_commands_bind_exact_wiki_revision_and_quiz_attempt() {
+    let mut buffer = Vec::new();
+    commands(&mut Commands::new(&mut buffer, Some("learning_fixture"))).unwrap();
+    let sql = String::from_utf8(buffer).unwrap();
+    let view = |name| {
+        sql.split_once(&format!(
+            "create or replace view private.learning_effect_{name} "
+        ))
+        .unwrap()
+        .1
+        .split_once(';')
+        .unwrap()
+        .0
+    };
+    let attachments = view("wiki_attachments");
+    assert!(attachments.contains(r#""a"."added_by" = "wiki_revision_attachments"."added_by""#));
+    assert!(attachments.contains("luminovia.wiki_effect_previous"));
+    let accepted = view("accepted_quiz_draft");
+    assert!(accepted.contains("'accepted-v1'"));
+    assert!(accepted.contains("luminovia.quiz_effect_request"));
+    assert!(accepted.contains(r#""user_id" = auth.uid()"#));
+    let superseded = view("superseded_quiz_drafts");
+    assert!(superseded.contains("/rpc/course_question_bank_action"));
+    assert!(superseded.contains(r#""quiz_version" < "#));
 }

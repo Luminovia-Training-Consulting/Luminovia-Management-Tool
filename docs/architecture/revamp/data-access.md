@@ -708,6 +708,21 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Upload status, course reminders and learning effects
+
+Four projections and seven command definitions now use typed builders.
+Portfolio and contract status share document/version pins and deletion and
+fence checks. A client role requires membership even with both management
+grants. Completion branding uses the licensed release. Reminder delivery
+respects the responsible account and its preferences. Wiki revision copies
+and quiz draft cleanup bind the exact revision or accepted attempt.
+
+A local PostgreSQL 17 fixture compared 12 views including the dependent
+contract view with and without a writer. Metadata and grants matched, as did
+35 row comparisons. Rolled-back writes exercised wiki links and quiz draft
+deletes, including a wrong-route attempt. The reader suite passed 137 tests
+and the DAO audit suite passed 12. Legacy trigger guards remain in place.
+
 ### Learning notification recipients and hook checks
 
 Rust builds the four learning notice views and the notification write gate
@@ -1463,7 +1478,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 688 files for review. The scanner matches in
+The current scan flagged 687 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

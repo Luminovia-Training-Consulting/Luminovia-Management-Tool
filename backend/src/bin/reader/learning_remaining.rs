@@ -2,39 +2,42 @@
 use super::{Projection, commands::Commands};
 use std::io::{self, Write};
 
+#[path = "learning_remaining/branding.rs"]
+mod branding;
+#[path = "learning_remaining/readiness.rs"]
+mod readiness;
+
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
+    built_view!(
         "learning_completion_brand_facts",
-        r#"select b.name override_name,b.short_name override_short_name,b.theme_color override_theme_color,
- r.name release_name,r.short_name release_short_name,r.theme_color release_theme_color
- from private.ws_writer a cross join private.installation_identity i
- join private.installation_verified_licence l on l.installation_id=i.installation_id
- join private.academy_course_access s on s.installation_id=i.installation_id and s.release_commit=l.terms->>'release_commit'
- cross join private.academy_public_branding b
- left join private.academy_pdf_release_brand r on r.installation_id=i.installation_id and r.release_commit=s.release_commit
- where current_setting('request.path',true)='/rpc/academy_learning_action'
- and a.operation='completion_issue' and a.learner and a.writable and a.premium and a.actor=auth.uid()
- and i.singleton and i.edition<>'internal' and b.singleton and l.starts_at<=statement_timestamp() and statement_timestamp()<l.expires_at"#,
+        branding::learning_completion_brand_facts()
     ),
-    Projection::new(
+    built_view!(
         "learning_readiness_recipient",
-        r#"select t.id,t.responsible_user_id user_id from private.start_actor a
- join private.start_allowed c on c.id=a.target
- join private.course_readiness_tasks t on t.course_run_id=c.id
- join public.profiles p on p.id=t.responsible_user_id and p.active
- left join private.notification_preferences pref on pref.user_id=p.id
- where current_setting('request.path',true)='/rpc/save_readiness_task' and a.manager and a.internal
- and t.id=nullif(current_setting('luminovia.readiness_notice_task',true),'')::uuid
- and t.archived_at is null and t.completed_at is null and coalesce(pref.reminders,true)"#,
+        readiness::learning_readiness_recipient()
     ),
 ];
 
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
-    c.install("learning_","current_setting('request.path',true)='/rpc/save_readiness_task'",&[
-        ("readiness_notice","user_id,kind,resource_id,created_at,read_at","public.notifications",
-        "kind='readiness_task' and (user_id,resource_id) in(select user_id,id from private.learning_readiness_recipient)",
-        "select,insert(user_id,kind,resource_id),update(created_at,read_at)"),
-    ])
+    use crate::commands::path;
+    use sea_query::{Expr, ExprTrait, Query};
+    let recipients = Query::select()
+        .columns(["user_id", "id"])
+        .from(("private", "learning_readiness_recipient"))
+        .take();
+    let recipient =
+        Expr::tuple([Expr::col("user_id"), Expr::col("resource_id")]).in_subquery(recipients);
+    c.install_built(
+        "learning_",
+        path().eq("/rpc/save_readiness_task"),
+        &[(
+            "readiness_notice",
+            "user_id,kind,resource_id,created_at,read_at",
+            "public.notifications",
+            Expr::col("kind").eq("readiness_task").and(recipient),
+            "select,insert(user_id,kind,resource_id),update(created_at,read_at)",
+        )],
+    )
 }
 
 struct Hook {
