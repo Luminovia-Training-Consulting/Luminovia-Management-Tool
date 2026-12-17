@@ -46,7 +46,7 @@ pub(super) fn installation(login: &str) -> SelectStatement {
             Expr::col(("i", "installation_id"))
                 .eq(setting_uuid("luminovia.file_worker_installation")),
         )
-        .and_where(super::worker_session(login))
+        .and_where(crate::worker_login::worker_session(login))
         .take()
 }
 

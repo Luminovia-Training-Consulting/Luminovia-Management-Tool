@@ -1,30 +1,76 @@
+//! Newly inserted reminders stay visible to their creating transaction only.
+use super::{install, reminders::refresh};
+use sea_query::{Expr, ExprTrait, Func, Query};
 use std::io::{self, Write};
 
-/// Restrict reminder insertion and receipt reads to the current native refresh
-/// operation. The caller supplies the single compiled service login identity.
 pub(super) fn views(out: &mut impl Write, login: &str) -> io::Result<()> {
+    let kinds = Expr::col("kind").is_in([
+        "task_due",
+        "session_reminder",
+        "qualification_expiring",
+        "contract_expiring",
+    ]);
+    let operation = refresh(&["refresh_email", "refresh_push"]);
+    let recipients = |table: &'static str| {
+        Expr::col("user_id").in_subquery(
+            Query::select()
+                .column("user_id")
+                .from(("private", table))
+                .take(),
+        )
+    };
+    let insert = Query::select()
+        .columns(["user_id", "kind", "resource_id", "id", "created_at"])
+        .from(("public", "notifications"))
+        .and_where(kinds.clone())
+        .and_where(recipients("relay_reminder_email").or(recipients("relay_reminder_push")))
+        .and_where(operation.clone())
+        .take();
+    install(
+        out,
+        "reminder_insert",
+        insert,
+        "insert(user_id,kind,resource_id),select(id)",
+    )?;
     writeln!(
         out,
-        r#"
-create or replace view private.relay_reminder_insert with (security_barrier=true) as
- select user_id,kind,resource_id,id,created_at from public.notifications
- where kind in ('task_due','session_reminder','qualification_expiring','contract_expiring')
- and (user_id in(select user_id from private.relay_reminder_email)
-   or user_id in(select user_id from private.relay_reminder_push))
- and exists(select from private.relay_scope where internal and operation in ('refresh_email','refresh_push'))
- with local check option;
-revoke all on private.relay_reminder_insert from public,anon,authenticated,service_role;
-grant insert(user_id,kind,resource_id),select(id) on private.relay_reminder_insert to service_role;
-comment on view private.relay_reminder_insert is 'Luminovia Rust reminders v1 {login}';
+        "comment on view private.relay_reminder_insert is 'Luminovia Rust reminders v1 {login}';"
+    )?;
+    let xid = Expr::from(Func::cust("pg_catalog.pg_current_xact_id_if_assigned")).cast_as("xid");
+    let due = Query::select()
+        .columns(["id", "user_id", "created_at"])
+        .from(("public", "notifications"))
+        .and_where(Expr::col("xmin").eq(xid))
+        .and_where(Expr::col("created_at").eq(Func::cust("pg_catalog.transaction_timestamp")))
+        .and_where(
+            Expr::custom_keyword("SESSION_USER").eq(Expr::val(login.to_owned()).cast_as("name")),
+        )
+        .and_where(
+            Expr::custom_keyword("CURRENT_USER").eq(Expr::val("service_role").cast_as("name")),
+        )
+        .and_where(operation)
+        .and_where(kinds)
+        .take();
+    install(out, "due_rows", due, "select")
+}
 
-create or replace view private.relay_due_rows with (security_barrier=true) as
- select id,user_id,created_at from public.notifications
- where xmin=pg_current_xact_id_if_assigned()::xid and created_at=transaction_timestamp()
- and session_user='{login}'::name and current_user='service_role'::name
- and exists(select from private.relay_scope where internal and operation in ('refresh_email','refresh_push'))
- and kind in ('task_due','session_reminder','qualification_expiring','contract_expiring');
-revoke all on private.relay_due_rows from public,anon,authenticated,service_role;
-grant select on private.relay_due_rows to service_role;
-"#
-    )
+#[test]
+fn reminder_deliveries_are_scoped_to_the_current_transaction_and_device() {
+    let mut buffer = Vec::new();
+    views(&mut buffer, "fixture_worker").unwrap();
+    super::reminder_outbox::views(&mut buffer).unwrap();
+    let sql = String::from_utf8(buffer).unwrap();
+    for guard in [
+        "pg_current_xact_id_if_assigned",
+        "transaction_timestamp",
+        "SESSION_USER",
+        "fixture_worker",
+        "refresh_email",
+        "refresh_push",
+        r#""n"."created_at" = "o"."occurrence_at""#,
+        r#""d"."consent_generation" = "o"."subscription_generation""#,
+    ] {
+        assert!(sql.contains(guard), "missing reminder guard {guard}");
+    }
+    assert_eq!(sql.matches("with local check option").count(), 3);
 }

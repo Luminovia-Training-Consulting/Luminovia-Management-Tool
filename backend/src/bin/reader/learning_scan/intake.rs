@@ -17,7 +17,7 @@ fn upload(login: &str) -> SelectStatement {
             "v",
             Expr::col(("v", "document_id")).equals(("d", "id")),
         )
-        .and_where(crate::file_worker::worker_session(login))
+        .and_where(crate::worker_login::worker_session(login))
         .and_where(Expr::col(("i", "singleton")))
         .take()
 }

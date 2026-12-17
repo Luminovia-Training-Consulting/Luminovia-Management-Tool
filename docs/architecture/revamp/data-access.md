@@ -708,6 +708,24 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Mail and push relay
+
+All 26 relay projections for transport tests, credentials, queue access,
+preparation, recipients, reminder delivery and channel consent use typed
+SeaQuery statements. A shared installer applies the security barrier,
+write checks and column grants. Reminder receipts remain scoped to the
+creating top-level transaction. A savepoint wrapping the insert assigns
+a subtransaction ID and must not be used for that step.
+
+Local PostgreSQL 17 fixtures matched the previous installer on metadata,
+privileges and 66 result comparisons. Fourteen reminder writes covered
+recipient, occurrence and consent generation checks. Two sessions verified
+that a locked delivery is skipped and available again after rollback.
+Only the matching token could finish it. No external messages were sent.
+The files and billing installers emitted identical output. Reader tests
+passed 147 cases and the DAO audit suite passed 12. This does not establish
+live relay delivery, production queue ownership or removal of audit triggers.
+
 ### Billing uploads and service account checks
 
 Rust builds three billing upload reads, the user receipt reservation and
@@ -1543,7 +1561,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 685 files for review. The scanner matches in
+The current scan flagged 680 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

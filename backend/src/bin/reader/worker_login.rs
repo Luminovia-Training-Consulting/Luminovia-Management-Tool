@@ -1,6 +1,40 @@
 //! Installation preflight for dedicated logins that must explicitly SET ROLE.
 use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
 
+use std::io;
+pub(super) fn worker_session(login: &str) -> Expr {
+    Expr::custom_keyword("SESSION_USER")
+        .eq(Expr::val(login.to_owned()).cast_as("name"))
+        .and(Expr::custom_keyword("CURRENT_USER").eq("service_role"))
+        .and(crate::commands::setting("role").eq("service_role"))
+}
+
+pub(super) fn validate_login(login: &str) -> io::Result<()> {
+    if login.is_empty()
+        || login.len() > 63
+        || !login.starts_with(|c: char| c.is_ascii_lowercase())
+        || !login
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+        || matches!(
+            login,
+            "anon"
+                | "postgres"
+                | "supabase_admin"
+                | "authenticated"
+                | "authenticator"
+                | "service_role"
+        )
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid file worker login",
+        ));
+    }
+
+    Ok(())
+}
+
 fn eligible(login: &str) -> SelectStatement {
     let forbidden = Query::select()
         .expr(1)

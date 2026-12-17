@@ -36,7 +36,7 @@ fn existence_query(
 }
 
 pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()> {
-    crate::file_worker::validate_login(login)?;
+    crate::worker_login::validate_login(login)?;
     let uploader = intake::uploader(login).to_string(sea_query::PostgresQueryBuilder);
     writeln!(out,"create or replace view private.scan_worker_uploader with (security_barrier=true) as {uploader};
  revoke all on private.scan_worker_uploader from public,anon,authenticated,service_role;

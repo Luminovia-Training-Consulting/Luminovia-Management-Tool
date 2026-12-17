@@ -1,6 +1,6 @@
 //! Offline worker provisioning only. Use a dedicated NOINHERIT login
 //! that can SET ROLE service_role, never an HTTP reader or writer login.
-use crate::file_worker::validate_login;
+use crate::worker_login::validate_login;
 use sea_query::PostgresQueryBuilder;
 use std::io::{self, Write};
 
