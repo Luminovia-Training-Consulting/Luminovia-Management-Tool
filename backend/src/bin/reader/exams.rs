@@ -81,7 +81,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and exists(select from private.company_participant_memberships m where m.user_id=p.id and m.organisation_id=c.organisation_id and m.status='active') eligible) active
  where c.manager or c.teacher or (c.client and t.published_at is not null and r.score is not null and active.eligible)"#,
     ),
-    built_view!("timed_student_versions", crate::exam_papers::versions(crate::exam_papers::Scope::Learner)),
+    built_view!(
+        "timed_student_versions",
+        crate::exam_papers::versions(crate::exam_papers::Scope::Learner)
+    ),
     // A separate storage guard prevents draft metadata from being disclosed
     // outside a live paper. This intermediate has no direct reader grant.
     Projection::new(
@@ -130,7 +133,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))
  or (exists(select from private.reader_roles where role='admin') and exists(select from private.reader_grants where permission='jobs.manage')))))"#,
     ),
-    built_view!("timed_paper_versions", crate::exam_papers::versions(crate::exam_papers::Scope::Preparation)),
+    built_view!(
+        "timed_paper_versions",
+        crate::exam_papers::versions(crate::exam_papers::Scope::Preparation)
+    ),
     Projection::new(
         "timed_owned_pdf",
         r#"select x.version_id from private.timed_writer c join private.course_exam_documents x
@@ -140,33 +146,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  or (x.audience='students' and c.client and not exists(select from private.reader_roles where role in ('management','lecturer','senior_lecturer'))))"#,
     ),
     // The installer appends the optional website attachment registry exclusion.
-    Projection::new(
-        "timed_exam_source",
-        r#"select s.required,s.allow_untimed_papers untimed,
- exists(select from private.course_timed_exams t where t.run_id=c.id) scheduled,
- v.sha256 ~ '^[0-9a-f]{64}$' and nullif(btrim(v.scanner_version),'') is not null scanned,
- exists(select from private.support_attachments x where x.document_id=d.id)
- or exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
- or exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id) registered,
- exists(select from private.course_resources r join public.document_versions u on u.id=r.version_id
- where u.document_id=d.id and r.removed_at is null) resource,
- exists(select from private.academy_course_material_intake x where x.version_id=v.id and (x.run_id<>c.id or x.purpose in ('exam_staff','attendance_evidence'))) other_intake,
- exists(select from private.course_exam_documents x join public.document_versions u on u.id=x.version_id
- where u.document_id=d.id and x.run_id<>c.id) other_exam,
- exists(select from private.academy_course_material_intake x where x.version_id=v.id and x.run_id=c.id and x.purpose='exam_staff') key_intake,
- exists(select from private.academy_course_material_intake x join public.document_versions u on u.id=x.version_id
- where u.document_id=d.id and (x.purpose<>'exam_staff' or x.run_id<>c.id))
- or exists(select from private.course_exam_documents x join public.document_versions u on u.id=x.version_id
- where u.document_id=d.id and x.audience<>'exam_staff') key_conflict,
- exists(select from private.course_exam_documents x join public.document_versions u on u.id=x.version_id
- where u.document_id=d.id and x.audience<>'students') student_conflict
- from private.timed_writer c join public.document_versions v on v.id=c.version_key
- join public.documents d on d.id=v.document_id left join private.course_exam_settings s on s.run_id=c.id
- where c.route='/rpc/share_course_exam_pdf' and v.status='clean' and v.sha256 is not null and v.mime_type='application/pdf'
- and d.deleted_at is null and d.kind='material' and not exists(select from private.learning_file_fences f where f.id=d.id)
- and ((d.scope='personal' and d.owner_id=auth.uid() and (c.internal or (d.uploaded_by=auth.uid() and v.uploaded_by=auth.uid())))
- or (c.internal and d.scope in ('job_before','job_after') and exists(select from public.jobs j where j.id=d.job_id and j.course_run_id=c.id)))"#,
-    ),
+    built_view!("timed_exam_source", timed_exam_source()),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install("timed_lock_","exists(select from private.timed_writer) or exists(select from private.timed_preparation_v2)",&[
@@ -235,4 +215,160 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  or (c.route='/rpc/remove_course_exam_pdf' and c.paper_key=course_exam_documents.id and (c.internal or course_exam_documents.created_by=auth.uid()))))"#,
  "select,insert(run_id,version_id,audience,created_by),update(removed_at)")
  ])
+}
+
+fn timed_exam_source() -> sea_query::SelectStatement {
+    use crate::commands::uid;
+    use sea_query::{Expr, ExprTrait, Func, JoinType, Query, extension::postgres::PgBinOper};
+
+    let direct = |table, filter| {
+        Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from_as(("private", table), "x")
+                .and_where(filter)
+                .take(),
+        )
+    };
+    let document_link = |table, filter| {
+        Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from_as(("private", table), "x")
+                .join_as(
+                    JoinType::InnerJoin,
+                    ("public", "document_versions"),
+                    "u",
+                    Expr::col(("u", "id")).equals(("x", "version_id")),
+                )
+                .and_where(Expr::col(("u", "document_id")).equals(("d", "id")))
+                .and_where(filter)
+                .take(),
+        )
+    };
+    let run_differs = || Expr::col(("x", "run_id")).ne(Expr::col(("c", "id")));
+    let intake_version = || Expr::col(("x", "version_id")).equals(("v", "id"));
+    let document_id = || Expr::col(("x", "document_id")).equals(("d", "id"));
+    let scanned = Expr::col(("v", "sha256"))
+        .binary(PgBinOper::Regex, "^[0-9a-f]{64}$")
+        .and(
+            Expr::from(
+                Func::cust("NULLIF")
+                    .arg(Func::cust("pg_catalog.btrim").arg(Expr::col(("v", "scanner_version"))))
+                    .arg(""),
+            )
+            .is_not_null(),
+        );
+    let registered = direct("support_attachments", document_id())
+        .or(direct("accounting_customer_invoices", document_id()))
+        .or(direct("accounting_customer_credit_notes", document_id()));
+    let job = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("public", "jobs"), "j")
+            .and_where(Expr::col(("j", "id")).equals(("d", "job_id")))
+            .and_where(Expr::col(("j", "course_run_id")).equals(("c", "id")))
+            .take(),
+    );
+    let internal = || Expr::col(("c", "internal"));
+    let personal = Expr::col(("d", "scope"))
+        .eq("personal")
+        .and(Expr::col(("d", "owner_id")).eq(uid()))
+        .and(
+            internal().or(Expr::col(("d", "uploaded_by"))
+                .eq(uid())
+                .and(Expr::col(("v", "uploaded_by")).eq(uid()))),
+        );
+    let job_file = internal()
+        .and(Expr::col(("d", "scope")).is_in(["job_before", "job_after"]))
+        .and(job);
+
+    Query::select()
+        .column(("s", "required"))
+        .expr_as(Expr::col(("s", "allow_untimed_papers")), "untimed")
+        .expr_as(
+            direct(
+                "course_timed_exams",
+                Expr::col(("x", "run_id")).equals(("c", "id")),
+            ),
+            "scheduled",
+        )
+        .expr_as(scanned, "scanned")
+        .expr_as(registered, "registered")
+        .expr_as(
+            document_link("course_resources", Expr::col(("x", "removed_at")).is_null()),
+            "resource",
+        )
+        .expr_as(
+            direct(
+                "academy_course_material_intake",
+                intake_version().and(
+                    run_differs()
+                        .or(Expr::col(("x", "purpose"))
+                            .is_in(["exam_staff", "attendance_evidence"])),
+                ),
+            ),
+            "other_intake",
+        )
+        .expr_as(
+            document_link("course_exam_documents", run_differs()),
+            "other_exam",
+        )
+        .expr_as(
+            direct(
+                "academy_course_material_intake",
+                intake_version()
+                    .and(Expr::col(("x", "run_id")).equals(("c", "id")))
+                    .and(Expr::col(("x", "purpose")).eq("exam_staff")),
+            ),
+            "key_intake",
+        )
+        .expr_as(
+            document_link(
+                "academy_course_material_intake",
+                Expr::col(("x", "purpose"))
+                    .ne("exam_staff")
+                    .or(run_differs()),
+            )
+            .or(document_link(
+                "course_exam_documents",
+                Expr::col(("x", "audience")).ne("exam_staff"),
+            )),
+            "key_conflict",
+        )
+        .expr_as(
+            document_link(
+                "course_exam_documents",
+                Expr::col(("x", "audience")).ne("students"),
+            ),
+            "student_conflict",
+        )
+        .from_as(("private", "timed_writer"), "c")
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id")).equals(("c", "version_key")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "documents"),
+            "d",
+            Expr::col(("d", "id")).equals(("v", "document_id")),
+        )
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "course_exam_settings"),
+            "s",
+            Expr::col(("s", "run_id")).equals(("c", "id")),
+        )
+        .and_where(Expr::col(("c", "route")).eq("/rpc/share_course_exam_pdf"))
+        .and_where(Expr::col(("v", "status")).eq("clean"))
+        .and_where(Expr::col(("v", "sha256")).is_not_null())
+        .and_where(Expr::col(("v", "mime_type")).eq("application/pdf"))
+        .and_where(Expr::col(("d", "deleted_at")).is_null())
+        .and_where(Expr::col(("d", "kind")).eq("material"))
+        .and_where(crate::file_receipts::unfenced())
+        .and_where(personal.or(job_file))
+        .take()
 }

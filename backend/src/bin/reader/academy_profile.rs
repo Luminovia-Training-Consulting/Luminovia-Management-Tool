@@ -1,6 +1,7 @@
 //! Scoped account settings and white-label facts. Licence and actor checks
 //! are independent of identifiers provided through the HTTP API.
 use super::{Projection, commands::Commands};
+use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
@@ -35,27 +36,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
        join public.jobs j on j.id=c.job_id and j.course_run_id=r.id
        where i.course_id=r.id and i.instructor_id=a.id and i.released_at is null)))"#,
     ),
-    Projection::new(
-        "academy_exam_candidates",
-        r#"select v.id,v.original_name name,v.version,v.created_at from private.academy_exam_target a
- join public.document_versions v on v.uploaded_by=a.actor_id
- join public.documents d on d.id=v.document_id
- where v.status='clean' and v.sha256 ~ '^[0-9a-f]{64}$' and nullif(btrim(v.scanner_version),'') is not null
- and v.mime_type='application/pdf' and d.scope='personal' and d.kind='material' and d.deleted_at is null
- and d.owner_id=a.actor_id and d.uploaded_by=a.actor_id
- and not exists(select from private.learning_file_fences f where f.id=d.id)
- and not exists(select from private.support_attachments x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
- and not exists(select from private.academy_course_material_intake x where x.version_id=v.id
-   and (x.run_id<>a.id or x.purpose in ('exam_staff','attendance_evidence')))
- and not exists(select from private.course_resources r join public.document_versions q on q.id=r.version_id
-   where q.document_id=d.id and r.removed_at is null)
- and not exists(select from private.course_exam_documents e join public.document_versions q on q.id=e.version_id
-   where q.document_id=d.id and (e.run_id<>a.id or e.audience<>'students'))
- and not exists(select from private.course_exam_documents e
-   where e.run_id=a.id and e.version_id=v.id and e.removed_at is null)"#,
-    ),
+    built_view!("academy_exam_candidates", academy_exam_candidates()),
     Projection::new(
         "academy_support_actor",
         r#"select a.id,i.installation_id,i.edition,lower(u.email) email,
@@ -138,6 +119,130 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.academy_customer_subject o"#,
     ),
 ];
+
+fn academy_exam_candidates() -> SelectStatement {
+    let anti = |schema: &'static str, table: &'static str, alias: &'static str, predicate: Expr| {
+        Expr::not(Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from_as((schema, table), alias)
+                .and_where(predicate)
+                .take(),
+        ))
+    };
+    let intake = anti(
+        "private",
+        "academy_course_material_intake",
+        "x",
+        Expr::col(("x", "version_id")).equals(("v", "id")).and(
+            Expr::col(("x", "run_id"))
+                .ne(Expr::col(("a", "id")))
+                .or(Expr::col(("x", "purpose")).is_in(["exam_staff", "attendance_evidence"])),
+        ),
+    );
+    let resource = Expr::not(Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "course_resources"), "r")
+            .join_as(
+                JoinType::InnerJoin,
+                ("public", "document_versions"),
+                "q",
+                Expr::col(("q", "id")).equals(("r", "version_id")),
+            )
+            .and_where(Expr::col(("q", "document_id")).equals(("d", "id")))
+            .and_where(Expr::col(("r", "removed_at")).is_null())
+            .take(),
+    ));
+    let exam = Expr::not(Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "course_exam_documents"), "e")
+            .join_as(
+                JoinType::InnerJoin,
+                ("public", "document_versions"),
+                "q",
+                Expr::col(("q", "id")).equals(("e", "version_id")),
+            )
+            .and_where(Expr::col(("q", "document_id")).equals(("d", "id")))
+            .and_where(
+                Expr::col(("e", "run_id"))
+                    .ne(Expr::col(("a", "id")))
+                    .or(Expr::col(("e", "audience")).ne("students")),
+            )
+            .take(),
+    ));
+    let current_exam = anti(
+        "private",
+        "course_exam_documents",
+        "e",
+        Expr::col(("e", "run_id"))
+            .equals(("a", "id"))
+            .and(Expr::col(("e", "version_id")).equals(("v", "id")))
+            .and(Expr::col(("e", "removed_at")).is_null()),
+    );
+    let scanner = Expr::from(
+        sea_query::Func::cust("pg_catalog.btrim").arg(Expr::col(("v", "scanner_version"))),
+    );
+    Query::select()
+        .columns([("v", "id")])
+        .expr_as(Expr::col(("v", "original_name")), "name")
+        .columns([("v", "version"), ("v", "created_at")])
+        .from_as(("private", "academy_exam_target"), "a")
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "uploaded_by")).equals(("a", "actor_id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "documents"),
+            "d",
+            Expr::col(("d", "id")).equals(("v", "document_id")),
+        )
+        .and_where(Expr::col(("v", "status")).eq("clean"))
+        .and_where(Expr::col(("v", "sha256")).binary(
+            sea_query::extension::postgres::PgBinOper::Regex,
+            "^[0-9a-f]{64}$",
+        ))
+        .and_where(Expr::from(sea_query::Func::cust("NULLIF").arg(scanner).arg("")).is_not_null())
+        .and_where(Expr::col(("v", "mime_type")).eq("application/pdf"))
+        .and_where(Expr::col(("d", "scope")).eq("personal"))
+        .and_where(Expr::col(("d", "kind")).eq("material"))
+        .and_where(Expr::col(("d", "deleted_at")).is_null())
+        .and_where(Expr::col(("d", "owner_id")).equals(("a", "actor_id")))
+        .and_where(Expr::col(("d", "uploaded_by")).equals(("a", "actor_id")))
+        .and_where(anti(
+            "private",
+            "learning_file_fences",
+            "f",
+            Expr::col(("f", "id")).equals(("d", "id")),
+        ))
+        .and_where(anti(
+            "private",
+            "support_attachments",
+            "x",
+            Expr::col(("x", "document_id")).equals(("d", "id")),
+        ))
+        .and_where(anti(
+            "private",
+            "accounting_customer_invoices",
+            "x",
+            Expr::col(("x", "document_id")).equals(("d", "id")),
+        ))
+        .and_where(anti(
+            "private",
+            "accounting_customer_credit_notes",
+            "x",
+            Expr::col(("x", "document_id")).equals(("d", "id")),
+        ))
+        .and_where(intake)
+        .and_where(resource)
+        .and_where(exam)
+        .and_where(current_exam)
+        .take()
+}
 
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install(

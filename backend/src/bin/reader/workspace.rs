@@ -233,34 +233,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and newer.participant_id=auth.uid() and newer.revision>allowance.revision)
  and c.learner and c.premium and allowance.extra_minutes>0 and t.starts_at<=statement_timestamp()"#,
     ),
-    Projection::new(
-        "ws_exam_files",
-        r#"select e.id,v.original_name name,v.id version_id,v.version,e.audience,e.created_at,
- coalesce((c.staff or c.client) and c.writable and e.created_by=auth.uid() and d.owner_id=auth.uid(),false) can_remove
- from private.reader_ws_detail c join private.course_exam_documents e on e.run_id=c.id and e.removed_at is null
- join public.document_versions v on v.id=e.version_id and v.status='clean' and v.sha256 is not null and v.mime_type='application/pdf'
- join public.documents d on d.id=v.document_id and d.deleted_at is null
- left join private.course_exam_settings settings on settings.run_id=c.id
- left join private.course_timed_exams t on t.run_id=c.id
- where c.premium and (e.audience='students' or c.staff)
- and (c.staff or c.client or (settings.required and (t.run_id is null or (t.published_at is null and statement_timestamp()>=t.starts_at
- and (statement_timestamp()<t.ends_at or exists(select from private.ws_exam_window win
- where win.id=c.id and win.actor=auth.uid() and win.version=t.version
- and win::text=current_setting('luminovia.exam_window_key',true)
- and statement_timestamp()<nullif(current_setting('luminovia.exam_window_end',true),'')::timestamptz))))
- and not exists(select from public.document_versions newer join private.course_exam_documents x on x.version_id=newer.id
- where newer.document_id=d.id and newer.version>v.version and x.run_id=c.id and x.audience='students')))
- and (c.internal or (v.sha256 ~ '^[0-9a-f]{64}$' and nullif(btrim(v.scanner_version),'') is not null
- and not exists(select from private.learning_file_fences f where f.id=d.id)
- and not exists(select from private.support_attachments x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
- and ((e.audience='students' and settings.required and not exists(select from private.course_exam_documents x where x.version_id=v.id and x.audience='exam_staff'))
- or (e.audience='exam_staff' and d.kind='material' and not exists(select from private.academy_course_material_intake x
- join public.document_versions u on u.id=x.version_id where u.document_id=d.id and (x.purpose<>'exam_staff' or x.run_id<>c.id))
- and not exists(select from private.course_resources x join public.document_versions u on u.id=x.version_id where u.document_id=d.id and x.removed_at is null)
- and not exists(select from private.course_exam_documents x join public.document_versions u on u.id=x.version_id where u.document_id=d.id and (x.audience<>'exam_staff' or x.run_id<>c.id))))))"#,
-    ),
+    built_view!("ws_exam_files", ws_exam_files()),
     Projection::new(
         "reader_ws_quiz",
         r#"select q.run_id,q.version,v.questions,v.published,v.pass_percent,v.max_attempts,c.staff,c.learner,p.draw_count
@@ -376,4 +349,182 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
 ("policies","run_id,version,scheme,bands,created_by","private.course_gradebook_policies","run_id in(select id from private.ws_writer where staff)","select,insert"),
 ("grades","run_id,user_id,revision,attempt_id,quiz_version,source_score,source_passed,policy_version,grade_percent,grade_label,correction_reason,created_by","private.course_gradebook_revisions","exists(select from private.ws_writer w where w.staff and w.subject=course_gradebook_revisions.user_id and w.id=course_gradebook_revisions.run_id)","select,insert")
 ])
+}
+
+fn ws_exam_files() -> sea_query::SelectStatement {
+    use crate::commands::{setting, uid};
+    use sea_query::{Expr, ExprTrait, Func, JoinType, Query};
+
+    let now = || Expr::from(Func::cust("pg_catalog.statement_timestamp"));
+    let end = Expr::from(
+        Func::cust("NULLIF")
+            .arg(setting("luminovia.exam_window_end"))
+            .arg(""),
+    )
+    .cast_as("timestamptz");
+    let permitted = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "ws_exam_window"), "win")
+            .and_where(Expr::col(("win", "id")).equals(("c", "id")))
+            .and_where(Expr::col(("win", "actor")).eq(uid()))
+            .and_where(Expr::col(("win", "version")).equals(("t", "version")))
+            .and_where(
+                Expr::col("win")
+                    .cast_as("text")
+                    .eq(setting("luminovia.exam_window_key")),
+            )
+            .and_where(now().lt(end.clone()))
+            .take(),
+    );
+    let time = Expr::col(("t", "run_id"))
+        .is_null()
+        .or(Expr::col(("t", "published_at"))
+            .is_null()
+            .and(now().gte(Expr::col(("t", "starts_at"))))
+            .and(now().lt(Expr::col(("t", "ends_at"))).or(permitted)));
+    let newer = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("public", "document_versions"), "newer")
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "course_exam_documents"),
+                "x",
+                Expr::col(("x", "version_id")).equals(("newer", "id")),
+            )
+            .and_where(Expr::col(("newer", "document_id")).equals(("d", "id")))
+            .and_where(Expr::col(("newer", "version")).gt(Expr::col(("v", "version"))))
+            .and_where(Expr::col(("x", "run_id")).equals(("c", "id")))
+            .and_where(Expr::col(("x", "audience")).eq("students"))
+            .take(),
+    );
+
+    let staff = Expr::col(("c", "staff"));
+    let actor = staff.clone().or(Expr::col(("c", "client")));
+    let remove = actor
+        .clone()
+        .and(Expr::col(("c", "writable")))
+        .and(Expr::col(("e", "created_by")).eq(uid()))
+        .and(Expr::col(("d", "owner_id")).eq(uid()));
+    Query::select()
+        .column(("e", "id"))
+        .expr_as(Expr::col(("v", "original_name")), "name")
+        .expr_as(Expr::col(("v", "id")), "version_id")
+        .columns([("v", "version"), ("e", "audience"), ("e", "created_at")])
+        .expr_as(Func::coalesce([remove, Expr::val(false)]), "can_remove")
+        .from_as(("private", "reader_ws_detail"), "c")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "course_exam_documents"),
+            "e",
+            Expr::col(("e", "run_id"))
+                .equals(("c", "id"))
+                .and(Expr::col(("e", "removed_at")).is_null()),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id"))
+                .equals(("e", "version_id"))
+                .and(Expr::col(("v", "status")).eq("clean"))
+                .and(Expr::col(("v", "sha256")).is_not_null())
+                .and(Expr::col(("v", "mime_type")).eq("application/pdf")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "documents"),
+            "d",
+            Expr::col(("d", "id"))
+                .equals(("v", "document_id"))
+                .and(Expr::col(("d", "deleted_at")).is_null()),
+        )
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "course_exam_settings"),
+            "settings",
+            Expr::col(("settings", "run_id")).equals(("c", "id")),
+        )
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "course_timed_exams"),
+            "t",
+            Expr::col(("t", "run_id")).equals(("c", "id")),
+        )
+        .and_where(Expr::col(("c", "premium")))
+        .and_where(Expr::col(("e", "audience")).eq("students").or(staff))
+        .and_where(
+            actor.or(Expr::col(("settings", "required"))
+                .and(time)
+                .and(newer.not())),
+        )
+        .and_where(Expr::col(("c", "internal")).or(workspace_exam_external()))
+        .take()
+}
+fn workspace_exam_external() -> sea_query::Expr {
+    use sea_query::{Expr, ExprTrait, Func, JoinType, Query, extension::postgres::PgBinOper};
+    let document_link = |table, filter| {
+        Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from_as(("private", table), "x")
+                .join_as(
+                    JoinType::InnerJoin,
+                    ("public", "document_versions"),
+                    "u",
+                    Expr::col(("u", "id")).equals(("x", "version_id")),
+                )
+                .and_where(Expr::col(("u", "document_id")).equals(("d", "id")))
+                .and_where(filter)
+                .take(),
+        )
+    };
+    let direct = |table| {
+        Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from_as(("private", table), "x")
+                .and_where(Expr::col(("x", "document_id")).equals(("d", "id")))
+                .take(),
+        )
+    };
+    let version_staff = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "course_exam_documents"), "x")
+            .and_where(Expr::col(("x", "version_id")).equals(("v", "id")))
+            .and_where(Expr::col(("x", "audience")).eq("exam_staff"))
+            .take(),
+    );
+    let wrong = |field| {
+        Expr::col(("x", field))
+            .ne("exam_staff")
+            .or(Expr::col(("x", "run_id")).ne(Expr::col(("c", "id"))))
+    };
+    let student = Expr::col(("e", "audience"))
+        .eq("students")
+        .and(Expr::col(("settings", "required")))
+        .and(version_staff.not());
+    let staff = Expr::col(("e", "audience"))
+        .eq("exam_staff")
+        .and(Expr::col(("d", "kind")).eq("material"))
+        .and(document_link("academy_course_material_intake", wrong("purpose")).not())
+        .and(document_link("course_resources", Expr::col(("x", "removed_at")).is_null()).not())
+        .and(document_link("course_exam_documents", wrong("audience")).not());
+    Expr::col(("v", "sha256"))
+        .binary(PgBinOper::Regex, "^[0-9a-f]{64}$")
+        .and(
+            Expr::from(
+                Func::cust("NULLIF")
+                    .arg(Func::cust("pg_catalog.btrim").arg(Expr::col(("v", "scanner_version"))))
+                    .arg(""),
+            )
+            .is_not_null(),
+        )
+        .and(crate::file_receipts::unfenced())
+        .and(direct("support_attachments").not())
+        .and(direct("accounting_customer_invoices").not())
+        .and(direct("accounting_customer_credit_notes").not())
+        .and(student.or(staff))
 }

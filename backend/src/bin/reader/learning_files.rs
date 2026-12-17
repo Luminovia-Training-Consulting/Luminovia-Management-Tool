@@ -1,6 +1,48 @@
 //! Course file visibility is independent of knowing a version or resource ID.
 //! Intermediate document and course facts are only consumed through narrower views.
 use super::{Projection, commands::Commands};
+use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
+
+fn learning_file_documents() -> SelectStatement {
+    let invoice = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from(("private", "company_invoice_intakes"))
+            .and_where(Expr::col("document_id").equals(("d", "id")))
+            .take(),
+    );
+    Query::select()
+        .columns([
+            ("d", "id"),
+            ("d", "owner_id"),
+            ("d", "kind"),
+            ("d", "uploaded_by"),
+            ("d", "scope"),
+            ("d", "deleted_at"),
+            ("d", "status"),
+            ("d", "current_version_id"),
+            ("d", "original_name"),
+        ])
+        .expr_as(crate::file_receipts::unfenced(), "unfenced")
+        .expr_as(
+            Expr::col(("d", "message_only")).not().and(invoice.not()),
+            "restorable",
+        )
+        .from_as(("public", "documents"), "d")
+        .join_as(
+            JoinType::CrossJoin,
+            ("private", "reader_installation"),
+            "i",
+            Expr::val(true),
+        )
+        .and_where(crate::file_receipts::outside_support_and_billing())
+        .and_where(
+            Expr::col(("i", "edition"))
+                .eq("internal")
+                .or(crate::outline_dao::outside_exam_and_attendance()),
+        )
+        .take()
+}
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "learning_file_fences",
@@ -12,20 +54,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  on fence.path=dv.object_path and fence.bucket in ('portal-clean','portal-quarantine') where dv.document_id=d.id)"#,
     ),
     // The installer appends the optional website attachment registry exclusion.
-    Projection::new(
-        "learning_file_documents",
-        r#"select d.id,d.owner_id,d.kind,d.uploaded_by,d.scope,d.deleted_at,d.status,d.current_version_id,d.original_name,
- not exists(select from private.learning_file_fences f where f.id=d.id) unfenced,
- not d.message_only and not exists(select from private.company_invoice_intakes x where x.document_id=d.id) restorable
- from public.documents d cross join private.reader_installation i
- where not exists(select from private.support_attachments x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
- and not exists(select from private.company_invoice_intakes x where x.document_id=d.id and x.status='pending')
- and (i.edition='internal' or (not exists(select from private.course_exam_documents e join public.document_versions v on v.id=e.version_id where v.document_id=d.id)
- and not exists(select from private.academy_course_material_intake x join public.document_versions v on v.id=x.version_id
- where v.document_id=d.id and x.purpose in ('student_exam','exam_staff','attendance_evidence'))))"#,
-    ),
+    built_view!("learning_file_documents", learning_file_documents()),
     Projection::new(
         "learning_file_personal",
         r#"select d.id,d.original_name,d.deleted_at,d.restorable from private.learning_file_documents d

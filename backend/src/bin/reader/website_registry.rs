@@ -1,6 +1,5 @@
 //! Optional website relations used during reader installation.
-use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query, QueryBuilder};
-use std::sync::LazyLock;
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
 
 pub(super) fn empty_enquiries() -> String {
     Query::select()
@@ -42,19 +41,11 @@ pub(super) fn attachment_guard() -> Expr {
     .not()
 }
 
-/// Only legacy literal projections still need the rendered suffix.
-pub(super) fn excluding_attachments(rows: &str) -> String {
-    static GUARD: LazyLock<String> = LazyLock::new(|| {
-        let mut predicate = String::new();
-        PostgresQueryBuilder.prepare_expr(&attachment_guard(), &mut predicate);
-        predicate
-    });
-    format!("{rows} AND {}", GUARD.as_str())
-}
-
 #[test]
 fn attachment_exclusion_is_correlated_to_the_current_document() {
-    let predicate = excluding_attachments("");
+    let predicate = Query::select()
+        .expr(attachment_guard())
+        .to_string(PostgresQueryBuilder);
     assert!(predicate.contains("NOT EXISTS"));
     assert!(predicate.contains(r#""private"."website_enquiry_attachments""#));
     assert!(predicate.contains(r#""document_id" = "d"."id""#));
@@ -82,4 +73,23 @@ fn guarded_projection_filters_both_branches_before_limiting_rows() {
     );
     assert!(guarded.ends_with("LIMIT 1"));
     assert!(!view.rows().contains("website_enquiry_attachments"));
+}
+
+/// A protected view must never silently install an unguarded literal.
+pub(super) fn validate(views: &[&super::Projection]) -> std::io::Result<()> {
+    for view in views {
+        if protects(view.name) && view.excluding_attachments().is_none() {
+            return Err(std::io::Error::other(format!(
+                "missing attachment exclusion for {}",
+                view.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn rejects_unprotected_document_projections() {
+    let literal = super::Projection::new("filing_shared", "");
+    assert!(validate(&[&literal]).is_err());
 }

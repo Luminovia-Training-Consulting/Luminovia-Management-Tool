@@ -34,6 +34,25 @@ pub(super) fn installed() -> Expr {
     ))
 }
 
+/// Personal learning materials must not expose support or billing documents.
+pub(super) fn outside_support_and_billing() -> Expr {
+    let linked = |table: &'static str| {
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", table), "x")
+            .and_where(Expr::col(("x", "document_id")).equals(("d", "id")))
+            .take()
+    };
+    let pending = linked("company_invoice_intakes")
+        .and_where(Expr::col(("x", "status")).eq("pending"))
+        .take();
+    Expr::exists(pending)
+        .not()
+        .and(Expr::exists(linked("support_attachments")).not())
+        .and(Expr::exists(linked("accounting_customer_invoices")).not())
+        .and(Expr::exists(linked("accounting_customer_credit_notes")).not())
+}
+
 pub(super) fn unfenced() -> Expr {
     Expr::exists(
         Query::select()

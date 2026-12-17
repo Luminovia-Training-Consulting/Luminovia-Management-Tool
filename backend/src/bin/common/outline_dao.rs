@@ -78,8 +78,7 @@ pub(crate) fn storage_fence() -> Expr {
     )
 }
 
-pub(crate) fn training_outlines(scope: Scope) -> SelectStatement {
-    let internal = exists("installation_identity", Expr::col("edition").eq("internal"));
+pub(crate) fn outside_exam_and_attendance() -> Expr {
     let exam = exam_reference("course_exam_documents", None);
     let intake = exam_reference(
         "academy_course_material_intake",
@@ -90,6 +89,11 @@ pub(crate) fn training_outlines(scope: Scope) -> SelectStatement {
         ])),
     );
 
+    exam.not().and(intake.not())
+}
+
+pub(crate) fn training_outlines(scope: Scope) -> SelectStatement {
+    let internal = exists("installation_identity", Expr::col("edition").eq("internal"));
     let mut query = scope.run();
     query
         .column(("t", "lecturer_id"))
@@ -139,7 +143,7 @@ pub(crate) fn training_outlines(scope: Scope) -> SelectStatement {
     ] {
         query.and_where(exists(table, Expr::col("document_id").equals(("d", "id"))).not());
     }
-    query.and_where(internal.or(exam.not().and(intake.not())));
+    query.and_where(internal.or(outside_exam_and_attendance()));
     query
 }
 

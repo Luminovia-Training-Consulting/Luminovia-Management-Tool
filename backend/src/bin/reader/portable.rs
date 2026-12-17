@@ -1,4 +1,64 @@
 use super::Projection;
+use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
+
+fn portable_clean_files() -> SelectStatement {
+    let staff = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from(("private", "exchange_scope"))
+            .and_where(Expr::col("staff"))
+            .take(),
+    );
+    let platform = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from(("private", "platform_lms_settings"))
+            .and_where(Expr::col("singleton"))
+            .and_where(Expr::col("enabled"))
+            .take(),
+    );
+    let attendance = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "course_attendance_evidence"), "e")
+            .and_where(Expr::col(("e", "version_id")).equals(("v", "id")))
+            .take(),
+    );
+    let exam = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "course_exam_documents"), "e")
+            .and_where(Expr::col(("e", "version_id")).equals(("v", "id")))
+            .take(),
+    );
+    Query::select()
+        .columns([
+            ("d", "id"),
+            ("d", "current_version_id"),
+            ("d", "job_id"),
+            ("d", "scope"),
+        ])
+        .expr_as(Expr::col(("v", "id")), "version_id")
+        .columns([("v", "original_name"), ("v", "sha256"), ("v", "size_bytes")])
+        .from_as(("public", "documents"), "d")
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "document_id")).equals(("d", "id")),
+        )
+        .and_where(staff)
+        .and_where(platform)
+        .and_where(Expr::col(("d", "kind")).eq("material"))
+        .and_where(Expr::col(("d", "deleted_at")).is_null())
+        .and_where(Expr::col(("v", "status")).eq("clean"))
+        .and_where(attendance.not())
+        .and_where(exam.not())
+        .and_where(crate::file_receipts::outside_support_and_billing())
+        .and_where(crate::outline_dao::deletion_operation().not())
+        .and_where(crate::outline_dao::storage_fence().not())
+        .take()
+}
 // Explicit portable fields. In particular, never select credentials, meeting
 // links, arbitrary venue details, audit bodies or settlement history.
 pub(super) const PROJECTIONS: &[Projection] = &[
@@ -60,24 +120,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  union all select null::uuid,l.job_id,t.id,t.kind,t.label_de,t.label_en from public.job_requirements l
  join public.topics t on t.id=l.topic_id where exists(select from private.exchange_scope where staff and jobs)"#,
     ),
-    Projection::new(
-        "portable_clean_files",
-        r#"select d.id,d.current_version_id,d.job_id,d.scope,v.id as version_id,v.original_name,v.sha256,v.size_bytes
- from public.documents d join public.document_versions v on v.document_id=d.id
- where exists(select from private.exchange_scope where staff) and exists(select from private.platform_lms_settings where singleton and enabled)
- and d.kind='material' and d.deleted_at is null and v.status='clean'
- and not exists(select from private.course_attendance_evidence e where e.version_id=v.id)
- and not exists(select from private.course_exam_documents e where e.version_id=v.id)
- and not exists(select from private.company_invoice_intakes x where x.document_id=d.id and x.status='pending')
- and not exists(select from private.support_attachments x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
- and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id)
- or (op.status<>'completed' and ((op.kind='account' and op.target_id in (d.owner_id,d.uploaded_by))
- or (op.kind='job' and op.target_id=d.job_id) or (op.kind='chat_room' and op.target_id=d.room_id))))
- and not exists(select from public.document_versions dv join private.deletion_storage_fences fence
- on fence.path=dv.object_path and fence.bucket in ('portal-clean','portal-quarantine') where dv.document_id=d.id)"#,
-    ),
+    built_view!("portable_clean_files", portable_clean_files()),
     Projection::new(
         "portable_course_files",
         r#"select r.id,r.run_id,r.category,r.audience,f.original_name,f.sha256,f.size_bytes

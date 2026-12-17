@@ -646,9 +646,17 @@ The reader now builds all fifteen file access projections and five lock
 and audit definitions with SeaQuery. Request documents retain a left join
 so an unavailable version yields no metadata. The material and readiness
 projections share the pending deletion check with separate lists of
-protected identifiers. Typed projections add the optional website attachment
-exclusion to the statement before rendering. Literal projections still
-use the legacy suffix until they are ported.
+protected identifiers. All 16 projections subject to the optional website
+attachment exclusion now add the predicate before rendering. The installer
+rejects a protected projection without a guarded variant. The SQL suffix
+adapter has been removed.
+
+Local PostgreSQL 17 comparisons against `cc6f18c` covered the thirteen
+new builders and the refactored evidence view across 27 synthetic states
+with and without the registry. Row sets, ordered columns, view options
+and grants matched. A requested pending revision retained its own status.
+Access through a shared teaching block exposed only the current revision.
+The tests used synthetic registry rows and did not connect to KVM 1.
 
 Local PostgreSQL 17 verification against `dde6c12` compared 21 views
 including the journal across twelve requests and thirteen synthetic
@@ -791,8 +799,8 @@ Typed SeaQuery builders now supply 13 management and readiness inputs in
 The alert worker and reader share the outline eligibility checks and
 delivery-slot join. The reader still applies its conditional website
 attachment guard when the optional registry exists. A subsequent change replaced the final nine readiness
-projections, bringing all 21 to typed builders. Installation now renders
-the optional website attachment exclusion once for 16 projections and
+projections, bringing all 21 to typed builders. Installation now caches
+the guarded and unguarded variants for 16 projections and
 uses a typed empty UUID result when enquiries are unavailable. The 12 readiness
 write groups now build their route and row predicates with SeaQuery.
 The offline installer renders a group predicate once and reuses a buffer

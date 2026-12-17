@@ -51,24 +51,7 @@ pub(crate) const LEARNING: &[Projection] = &[
  from private.notice_runs r left join private.course_text_exam_reviews g on g.run_id=r.id
  and g.learner_id=auth.uid() and g.released_at is not null where r.learner"#,
     ),
-    Projection::new(
-        "notice_course_files",
-        r#"select f.id,f.run_id,f.audience,f.category from private.course_resources f
- join private.notice_runs r on r.id=f.run_id join public.document_versions v on v.id=f.version_id
- join public.documents d on d.id=v.document_id and d.deleted_at is null and d.kind='material' and v.status='clean'
- where f.removed_at is null and (r.manager or r.teacher or f.audience='all' or (r.client and f.audience='client') or (r.learner and f.audience='participants'))
- and not exists(select from private.course_attendance_evidence e where e.version_id=v.id or e.resource_id=f.id)
- and not exists(select from private.course_exam_documents e join public.document_versions ev on ev.id=e.version_id where ev.document_id=d.id)
- and not exists(select from private.academy_course_material_intake a join public.document_versions av on av.id=a.version_id
- where av.document_id=d.id and a.purpose in ('student_exam','exam_staff','attendance_evidence'))
- and not exists(select from private.company_invoice_intakes x where x.document_id=d.id and x.status='pending')
- and not exists(select from private.support_attachments x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
- and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id)
- or (op.status<>'completed' and op.target_id in (d.owner_id,d.uploaded_by,d.job_id,d.room_id,f.id)))
- and not exists(select from private.deletion_storage_fences fence where fence.path=v.object_path and fence.bucket in ('portal-clean','portal-quarantine'))"#,
-    ),
+    built_view!("notice_course_files", notice_course_files()),
     Projection::new(
         "notice_course_events",
         r#"select 'attendance' as source,s.id,s.course_run_id as run_id,null::uuid as related,null::boolean as flag,null::text as title
@@ -95,3 +78,86 @@ pub(crate) const LEARNING: &[Projection] = &[
  join public.course_templates t on t.id=r.template_id where exists(select from private.reader_grants where permission='courses.manage')"#,
     ),
 ];
+
+fn notice_course_files() -> sea_query::SelectStatement {
+    use sea_query::{Expr, ExprTrait, JoinType::InnerJoin, Query};
+    let audience = Expr::col(("r", "manager"))
+        .or(Expr::col(("r", "teacher")))
+        .or(Expr::col(("f", "audience")).eq("all"))
+        .or(Expr::col(("r", "client")).and(Expr::col(("f", "audience")).eq("client")))
+        .or(Expr::col(("r", "learner")).and(Expr::col(("f", "audience")).eq("participants")));
+    let attendance = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", "course_attendance_evidence"), "e")
+        .and_where(
+            Expr::col(("e", "version_id"))
+                .equals(("v", "id"))
+                .or(Expr::col(("e", "resource_id")).equals(("f", "id"))),
+        )
+        .take();
+    let deleting = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", "deletion_operations"), "op")
+        .and_where(
+            Expr::col(("op", "kind"))
+                .eq("document")
+                .and(Expr::col(("op", "target_id")).equals(("d", "id")))
+                .or(Expr::col(("op", "status")).ne("completed").and(
+                    Expr::col(("op", "target_id")).is_in(
+                        [
+                            ("d", "owner_id"),
+                            ("d", "uploaded_by"),
+                            ("d", "job_id"),
+                            ("d", "room_id"),
+                            ("f", "id"),
+                        ]
+                        .map(Expr::col),
+                    ),
+                )),
+        )
+        .take();
+    let storage = Query::select()
+        .expr(Expr::val(1))
+        .from(("private", "deletion_storage_fences"))
+        .and_where(Expr::col("path").equals(("v", "object_path")))
+        .and_where(Expr::col("bucket").is_in(["portal-clean", "portal-quarantine"]))
+        .take();
+    Query::select()
+        .columns([
+            ("f", "id"),
+            ("f", "run_id"),
+            ("f", "audience"),
+            ("f", "category"),
+        ])
+        .from_as(("private", "course_resources"), "f")
+        .join_as(
+            InnerJoin,
+            ("private", "notice_runs"),
+            "r",
+            Expr::col(("r", "id")).equals(("f", "run_id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id")).equals(("f", "version_id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "documents"),
+            "d",
+            Expr::col(("d", "id"))
+                .equals(("v", "document_id"))
+                .and(Expr::col(("d", "deleted_at")).is_null())
+                .and(Expr::col(("d", "kind")).eq("material"))
+                .and(Expr::col(("v", "status")).eq("clean")),
+        )
+        .and_where(Expr::col(("f", "removed_at")).is_null())
+        .and_where(audience)
+        .and_where(Expr::exists(attendance).not())
+        .and_where(crate::outline_dao::outside_exam_and_attendance())
+        .and_where(crate::file_receipts::outside_support_and_billing())
+        .and_where(Expr::exists(deleting).not())
+        .and_where(Expr::exists(storage).not())
+        .take()
+}

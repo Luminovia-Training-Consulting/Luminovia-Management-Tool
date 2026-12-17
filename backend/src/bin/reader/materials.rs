@@ -100,29 +100,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "select s.id,s.title,v.version,v.content from private.materials_source_scope s
  join private.course_content_revisions v on v.course_run_id=s.id",
     ),
-    Projection::new(
-        "materials_resources",
-        r#"select x.id,x.run_id,x.version_id from private.course_resources x
- join public.document_versions v on v.id=x.version_id join public.documents d on d.id=v.document_id
- join private.reader_materials_scope c on c.id=x.run_id and (c.teacher or c.manager or c.learner)
- where (x.run_id in(select id from private.materials_course) or x.run_id in(select id from private.materials_source_scope))
- and x.removed_at is null and x.category='material' and x.audience in ('all','participants')
- and v.status='clean' and v.sha256 ~ '^[0-9a-f]{64}$' and d.deleted_at is null
- and (c.premium or (d.kind='material' and not exists(select from private.course_attendance_evidence e where e.resource_id=x.id or e.version_id=v.id)
- and not exists(select from private.course_exam_documents e where e.version_id=v.id)))
- and not exists(select from private.company_invoice_intakes a where a.document_id=d.id and a.status='pending')
- and not exists(select from private.support_attachments a where a.document_id=d.id)
- and not exists(select from private.accounting_customer_invoices a where a.document_id=d.id)
- and not exists(select from private.accounting_customer_credit_notes a where a.document_id=d.id)
- and (c.edition='internal' or (not exists(select from private.course_exam_documents a join public.document_versions dv on dv.id=a.version_id where dv.document_id=d.id)
- and not exists(select from private.academy_course_material_intake a join public.document_versions dv on dv.id=a.version_id
- where dv.document_id=d.id and a.purpose in ('student_exam','exam_staff','attendance_evidence'))))
- and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id)
- or (op.status<>'completed' and ((op.kind='account' and op.target_id in(d.owner_id,d.uploaded_by))
- or (op.kind='job' and op.target_id=d.job_id) or (op.kind='chat_room' and op.target_id=d.room_id))))
- and not exists(select from public.document_versions dv join private.deletion_storage_fences fence
- on fence.path=dv.object_path and fence.bucket in ('portal-clean','portal-quarantine') where dv.document_id=d.id)"#,
-    ),
+    built_view!("materials_resources", materials_resources()),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install("materials_lock_","current_setting('request.path',true) in ('/rpc/course_content_action','/rpc/course_h5p_action',
@@ -160,4 +138,89 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  "current_setting('request.path',true)='/rpc/save_course_scorm_runtime' and user_id=auth.uid() and version_id in(select version_id from private.materials_scorm where playback='runtime' and published_at is not null and withdrawn_at is null)
  and exists(select from private.materials_course where learner and premium and writable)","select,insert,update(revision,cmi,session_id,session_elapsed_cs,total_elapsed_cs)"),
  ])
+}
+
+// Shared by the course materials and welcome-resource projections.
+// Both callers bind resources as x, versions as v, documents as d, and context as c.
+pub(super) fn material_file_filters() -> sea_query::Expr {
+    use sea_query::{Expr, ExprTrait, extension::postgres::PgBinOper};
+    let allowed = Expr::col(("c", "edition"))
+        .eq("internal")
+        .or(crate::outline_dao::outside_exam_and_attendance());
+    Expr::col(("x", "removed_at"))
+        .is_null()
+        .and(Expr::col(("x", "category")).eq("material"))
+        .and(Expr::col(("x", "audience")).is_in(["all", "participants"]))
+        .and(Expr::col(("v", "status")).eq("clean"))
+        .and(Expr::col(("v", "sha256")).binary(PgBinOper::Regex, "^[0-9a-f]{64}$"))
+        .and(Expr::col(("d", "deleted_at")).is_null())
+        .and(crate::file_receipts::outside_support_and_billing())
+        .and(allowed)
+        .and(crate::outline_dao::deletion_operation().not())
+        .and(crate::outline_dao::storage_fence().not())
+}
+
+fn materials_resources() -> sea_query::SelectStatement {
+    use sea_query::{Expr, ExprTrait, JoinType, Query};
+
+    let scoped_run = |relation| {
+        Expr::col(("x", "run_id")).in_subquery(
+            Query::select()
+                .column("id")
+                .from(("private", relation))
+                .take(),
+        )
+    };
+    let evidence = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "course_attendance_evidence"), "e")
+            .and_where(
+                Expr::col(("e", "resource_id"))
+                    .equals(("x", "id"))
+                    .or(Expr::col(("e", "version_id")).equals(("v", "id"))),
+            )
+            .take(),
+    );
+    let exam = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "course_exam_documents"), "e")
+            .and_where(Expr::col(("e", "version_id")).equals(("v", "id")))
+            .take(),
+    );
+    Query::select()
+        .columns([("x", "id"), ("x", "run_id"), ("x", "version_id")])
+        .from_as(("private", "course_resources"), "x")
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id")).equals(("x", "version_id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "documents"),
+            "d",
+            Expr::col(("d", "id")).equals(("v", "document_id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "reader_materials_scope"),
+            "c",
+            Expr::col(("c", "id")).equals(("x", "run_id")).and(
+                Expr::col(("c", "teacher"))
+                    .or(Expr::col(("c", "manager")))
+                    .or(Expr::col(("c", "learner"))),
+            ),
+        )
+        .and_where(scoped_run("materials_course").or(scoped_run("materials_source_scope")))
+        .and_where(material_file_filters())
+        .and_where(
+            Expr::col(("c", "premium")).or(Expr::col(("d", "kind"))
+                .eq("material")
+                .and(evidence.not())
+                .and(exam.not())),
+        )
+        .take()
 }

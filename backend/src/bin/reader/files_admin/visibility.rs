@@ -1,0 +1,412 @@
+//! Registry-specific rules take precedence over personal and job ownership.
+use crate::{file_receipts::unfenced, reader_scope::grant};
+use sea_query::{
+    Expr, ExprTrait,
+    JoinType::{CrossJoin, InnerJoin},
+    Query, SelectStatement, UnionType,
+};
+
+fn actor(field: &'static str) -> Expr {
+    Expr::col(("a", field))
+}
+fn doc(field: &'static str) -> Expr {
+    Expr::col(("d", field))
+}
+fn linked(table: &'static str) -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from(("private", table))
+            .and_where(Expr::col("document_id").eq(doc("id")))
+            .take(),
+    )
+}
+fn listed(value: Expr, table: &'static str, column: &'static str) -> Expr {
+    value.in_subquery(
+        Query::select()
+            .column(column)
+            .from(("private", table))
+            .take(),
+    )
+}
+
+pub(super) fn book_documents() -> SelectStatement {
+    let invoice = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", "book_invoices"), "i")
+        .and_where(Expr::col(("i", "document_version_id")).equals(("v", "id")))
+        .and_where(Expr::col(("i", "user_id")).eq(doc("owner_id")))
+        .take();
+    Query::select()
+        .columns([("v", "id"), ("v", "document_id")])
+        .from_as(("public", "document_versions"), "v")
+        .join_as(
+            InnerJoin,
+            ("public", "documents"),
+            "d",
+            doc("id")
+                .equals(("v", "document_id"))
+                .and(doc("deleted_at").is_null())
+                .and(doc("kind").eq("invoice"))
+                .and(doc("scope").eq("personal")),
+        )
+        .and_where(Expr::exists(invoice))
+        .and_where(unfenced())
+        .and_where(linked("support_attachments").not())
+        .and_where(linked("accounting_customer_invoices").not())
+        .and_where(linked("accounting_customer_credit_notes").not())
+        .and_where(linked("company_invoice_intakes").not())
+        .take()
+}
+
+fn intake_access() -> Expr {
+    let management = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from(("private", "reader_roles"))
+            .and_where(Expr::col("role").eq("management"))
+            .take(),
+    );
+    let permitted = actor("gross")
+        .or(actor("jobs")
+            .and(management)
+            .and(grant("organisations.manage")))
+        .or(listed(
+            Expr::col(("x", "organisation_id")),
+            "dashboard_memberships",
+            "organisation_id",
+        ));
+    let intake = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", "company_invoice_intakes"), "x")
+        .join_as(
+            InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id"))
+                .equals(("x", "document_version_id"))
+                .and(Expr::col(("v", "document_id")).equals(("x", "document_id"))),
+        )
+        .and_where(Expr::col(("x", "document_id")).eq(doc("id")))
+        .and_where(Expr::col(("x", "status")).is_in(["pending", "approved"]))
+        .and_where(Expr::col(("v", "status")).eq("clean"))
+        .and_where(doc("current_version_id").equals(("v", "id")))
+        .and_where(permitted)
+        .take();
+    doc("status").eq("clean").and(Expr::exists(intake))
+}
+
+fn support_access() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "support_attachments"), "x")
+            .join_as(
+                InnerJoin,
+                ("private", "support_tickets"),
+                "t",
+                Expr::col(("t", "id")).equals(("x", "ticket_id")),
+            )
+            .and_where(Expr::col(("x", "document_id")).eq(doc("id")))
+            .and_where(
+                actor("support").or(Expr::col(("x", "internal"))
+                    .not()
+                    .and(Expr::col(("t", "requester_id")).eq(actor("id")))),
+            )
+            .take(),
+    )
+}
+
+fn job_access() -> Expr {
+    let confirmed = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("public", "job_claims"), "c")
+        .and_where(Expr::col(("c", "job_id")).eq(doc("job_id")))
+        .and_where(Expr::col(("c", "lecturer_id")).eq(actor("id")))
+        .and_where(Expr::col(("c", "status")).eq("confirmed"))
+        .take();
+    let published = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("public", "jobs"), "j")
+        .and_where(Expr::col(("j", "id")).eq(doc("job_id")))
+        .and_where(Expr::col(("j", "status")).eq("published"))
+        .take();
+    actor("jobs").or(Expr::exists(confirmed)).or(doc("scope")
+        .eq("job_before")
+        .and(actor("teacher"))
+        .and(Expr::exists(published)))
+}
+
+fn standard_access() -> Expr {
+    let personal = doc("owner_id")
+        .eq(actor("id"))
+        .or(doc("kind").eq("cv").and(actor("users")))
+        .or(doc("kind").eq("contract").and(grant("contracts.read")))
+        .or(doc("kind").eq("invoice").and(grant("finance.manage")));
+    let room = listed(doc("room_id"), "reader_task_rooms", "id");
+    let scope: Expr = Expr::case(linked("support_attachments"), support_access())
+        .case(doc("scope").eq("room"), room.clone())
+        .case(doc("scope").eq("personal"), personal)
+        .finally(job_access())
+        .into();
+    let message = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("public", "messages"), "m")
+        .and_where(Expr::col(("m", "document_id")).eq(doc("id")))
+        .and_where(Expr::col(("m", "room_id")).eq(doc("room_id")))
+        .and_where(Expr::col(("m", "deleted_at")).is_null())
+        .take();
+    let chat = doc("scope")
+        .eq("room")
+        .and(doc("kind").eq("chat"))
+        .and(room)
+        .and(doc("owner_id").eq(actor("id")).or(Expr::exists(message)));
+    let contract = doc("scope")
+        .ne("personal")
+        .or(doc("kind").ne("contract"))
+        .or(doc("owner_id").eq(actor("id")))
+        .or(doc("uploaded_by")
+            .eq(actor("id"))
+            .and(grant("contracts.manage")));
+    doc("scope")
+        .is_not_in(["job_before", "job_after"])
+        .or(actor("jobs"))
+        .or(actor("teacher"))
+        .and(contract)
+        .and(doc("message_only").not().or(chat))
+        .and(scope)
+}
+
+fn visibility() -> Expr {
+    let invoice = doc("status").eq("clean").and(doc("kind").eq("invoice"));
+    let customer = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", "accounting_customer_invoices"), "i")
+        .and_where(Expr::col(("i", "document_id")).eq(doc("id")))
+        .and_where(actor("gross").or(listed(
+            Expr::col(("i", "organisation_id")),
+            "dashboard_memberships",
+            "organisation_id",
+        )))
+        .take();
+    let hidden_job = doc("kind")
+        .eq("material")
+        .and(doc("scope").is_in(["job_before", "job_after"]))
+        .and(
+            Expr::exists(
+                Query::select()
+                    .expr(Expr::val(1))
+                    .from(("private", "reader_visible_jobs"))
+                    .and_where(Expr::col("id").eq(doc("job_id")))
+                    .take(),
+            )
+            .not(),
+        );
+    let certificate = doc("scope")
+        .eq("personal")
+        .and(doc("kind").eq("certificate"))
+        .and(doc("uploaded_by").eq(actor("id")))
+        .and(listed(doc("owner_id"), "filing_certificate_targets", "id"));
+    Expr::case(
+        linked("accounting_customer_credit_notes"),
+        actor("gross").and(invoice.clone()),
+    )
+    .case(linked("company_invoice_intakes"), intake_access())
+    .case(
+        linked("accounting_customer_invoices"),
+        invoice.and(Expr::exists(customer)),
+    )
+    .case(hidden_job, false)
+    .case(certificate, true)
+    .finally(standard_access())
+    .into()
+}
+
+pub(super) fn filing_visible() -> SelectStatement {
+    let all = actor("route").is_in([
+        "/rpc/document_index",
+        "/rpc/document_discovery",
+        "/rpc/unified_search",
+        "/rpc/export_chat_archive",
+        "/rpc/read_chat_archive",
+    ]);
+    let selected = actor("route")
+        .is_in([
+            "/rpc/rename_document",
+            "/rpc/save_document_organisation",
+            "/rpc/file_delivery_metadata",
+        ])
+        .and(doc("id").eq(actor("target")));
+    Query::select()
+        .columns(
+            [
+                "id",
+                "owner_id",
+                "uploaded_by",
+                "scope",
+                "kind",
+                "room_id",
+                "job_id",
+                "original_name",
+                "mime_type",
+                "size_bytes",
+                "status",
+                "current_version_id",
+                "created_at",
+                "deleted_at",
+                "client_id",
+                "message_only",
+            ]
+            .map(|c| ("d", c)),
+        )
+        .from_as(("private", "filing_actor"), "a")
+        .join_as(CrossJoin, ("public", "documents"), "d", Expr::val(true))
+        .and_where(
+            actor("internal")
+                .or(actor("route").is_in(["/rpc/file_delivery_metadata", "/rpc/document_index"])),
+        )
+        .and_where(all.or(selected))
+        .and_where(doc("deleted_at").is_null())
+        .and_where(doc("kind").is_in([
+            "material",
+            "chat",
+            "cv",
+            "certificate",
+            "contract",
+            "invoice",
+            "avatar",
+        ]))
+        .and_where(unfenced())
+        .and_where(visibility())
+        .take()
+}
+
+fn matching_link(table: &'static str) -> SelectStatement {
+    Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", table), "l")
+        .and_where(Expr::col(("l", "document_version_id")).equals(("cur", "id")))
+        .and_where(Expr::col(("l", "sha256")).equals(("cur", "sha256")))
+        .take()
+}
+
+pub(super) fn filing_shared() -> SelectStatement {
+    let links = matching_link("training_block_document_links");
+    let management = actor("jobs").and(grant("courses.manage")).and(
+        Expr::exists(matching_link("training_block_internal_documents"))
+            .or(Expr::exists(links.clone())),
+    );
+    let mut released = links;
+    released
+        .join_as(
+            InnerJoin,
+            ("private", "reader_visible_jobs"),
+            "j",
+            Expr::col(("j", "id")).equals(("l", "job_id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "job_claims"),
+            "c",
+            Expr::col(("c", "job_id"))
+                .equals(("l", "job_id"))
+                .and(Expr::col(("c", "lecturer_id")).eq(actor("id")))
+                .and(Expr::col(("c", "status")).eq("confirmed")),
+        )
+        .and_where(Expr::col(("l", "release_to_lecturers")));
+    let current = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("public", "document_versions"), "cur")
+        .and_where(Expr::col(("cur", "id")).eq(doc("current_version_id")))
+        .and_where(Expr::col(("cur", "document_id")).eq(doc("id")))
+        .and_where(Expr::col(("cur", "status")).eq("clean"))
+        .and_where(management.or(actor("teacher").and(Expr::exists(released))))
+        .take();
+    Query::select()
+        .column(("d", "id"))
+        .from_as(("private", "filing_actor"), "a")
+        .join_as(CrossJoin, ("public", "documents"), "d", Expr::val(true))
+        .and_where(
+            actor("route").eq("/rpc/document_index").or(actor("route")
+                .eq("/rpc/file_delivery_metadata")
+                .and(actor("target").eq(doc("id")))),
+        )
+        .and_where(doc("deleted_at").is_null())
+        .and_where(unfenced())
+        .and_where(actor("internal"))
+        .and_where(doc("scope").eq("personal"))
+        .and_where(doc("kind").eq("material"))
+        .and_where(doc("status").eq("clean"))
+        .and_where(Expr::exists(current))
+        .take()
+}
+
+// A requested revision supplies its own status, digest and storage path.
+pub(super) fn filing_delivery() -> SelectStatement {
+    let fields = ["id", "original_name", "mime_type", "size_bytes", "status"];
+    let revision = Query::select()
+        .columns(fields.map(|c| ("v", c)))
+        .columns([("v", "object_path"), ("v", "sha256")])
+        .from_as(("public", "document_versions"), "v")
+        .and_where(Expr::col(("v", "document_id")).eq(doc("id")))
+        .and_where(Expr::col(("v", "id")).eq(actor("version_key")))
+        .take();
+    let item = Query::select()
+        .columns(fields.map(|c| ("d", c)))
+        .expr_as(Expr::val(None::<String>).cast_as("text"), "object_path")
+        .expr_as(Expr::val(None::<String>).cast_as("text"), "sha256")
+        .and_where(actor("version_key").is_null())
+        .union(UnionType::All, revision)
+        .take();
+    let visible = |table: &'static str| {
+        Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from(("private", table))
+                .and_where(Expr::col("id").eq(doc("id")))
+                .take(),
+        )
+    };
+    let shared = visible("filing_shared").and(
+        actor("version_key")
+            .is_null()
+            .or(actor("version_key").eq(doc("current_version_id"))),
+    );
+    Query::select()
+        .column(("item", "id"))
+        .columns(
+            [
+                "owner_id",
+                "scope",
+                "kind",
+                "room_id",
+                "job_id",
+                "current_version_id",
+            ]
+            .map(|c| ("d", c)),
+        )
+        .columns(
+            [
+                "original_name",
+                "mime_type",
+                "size_bytes",
+                "status",
+                "object_path",
+                "sha256",
+            ]
+            .map(|c| ("item", c)),
+        )
+        .from_as(("private", "filing_actor"), "a")
+        .join_as(
+            InnerJoin,
+            ("public", "documents"),
+            "d",
+            doc("id").eq(actor("target")),
+        )
+        .join_lateral(InnerJoin, item, "item", Expr::val(true))
+        .and_where(actor("route").eq("/rpc/file_delivery_metadata"))
+        .and_where(doc("deleted_at").is_null())
+        .and_where(unfenced())
+        .and_where(visible("filing_visible").or(shared))
+        .take()
+}

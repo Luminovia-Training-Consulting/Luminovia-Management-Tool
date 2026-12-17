@@ -6,18 +6,10 @@ use super::{
 };
 use crate::file_receipts;
 use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
+#[path = "files_admin/visibility.rs"]
+mod visibility;
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "book_documents",
-        r#"select v.id,v.document_id from public.document_versions v
- join public.documents d on d.id=v.document_id and d.deleted_at is null and d.kind='invoice' and d.scope='personal'
- where exists(select from private.book_invoices i where i.document_version_id=v.id and i.user_id=d.owner_id)
- and not exists(select from private.learning_file_fences f where f.id=d.id)
- and not exists(select from private.support_attachments x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
- and not exists(select from private.company_invoice_intakes x where x.document_id=d.id)"#,
-    ),
+    built_view!("book_documents", visibility::book_documents()),
     Projection::new(
         "filing_actor",
         r#"select a.id,i.edition='internal' internal,current_setting('request.path',true) route,
@@ -48,62 +40,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and not exists(select from public.user_roles where user_id=p.id and role in ('admin','management'))))"#,
     ),
     // Installer also excludes the optional website attachment registry.
-    Projection::new(
-        "filing_visible",
-        r#"select d.id,d.owner_id,d.uploaded_by,d.scope,d.kind,d.room_id,d.job_id,d.original_name,
- d.mime_type,d.size_bytes,d.status,d.current_version_id,d.created_at,d.deleted_at,d.client_id,d.message_only
- from private.filing_actor a cross join public.documents d
- where (a.internal or a.route in ('/rpc/file_delivery_metadata','/rpc/document_index')) and (a.route in ('/rpc/document_index','/rpc/document_discovery','/rpc/unified_search','/rpc/export_chat_archive','/rpc/read_chat_archive') or (a.route in ('/rpc/rename_document','/rpc/save_document_organisation','/rpc/file_delivery_metadata') and d.id=a.target))
- and d.deleted_at is null and d.kind in ('material','chat','cv','certificate','contract','invoice','avatar')
- and not exists(select from private.learning_file_fences f where f.id=d.id)
- and case
- when exists(select from private.accounting_customer_credit_notes n where n.document_id=d.id) then
- a.gross and d.status='clean' and d.kind='invoice'
- when exists(select from private.company_invoice_intakes x where x.document_id=d.id) then
- d.status='clean' and exists(select from private.company_invoice_intakes x
- join public.document_versions v on v.id=x.document_version_id and v.document_id=x.document_id
- where x.document_id=d.id and x.status in ('pending','approved') and v.status='clean' and d.current_version_id=v.id
- and (a.gross or (a.jobs and exists(select from private.reader_roles where role='management')
- and exists(select from private.reader_grants where permission='organisations.manage'))
- or x.organisation_id in(select organisation_id from private.dashboard_memberships)))
- when exists(select from private.accounting_customer_invoices i where i.document_id=d.id) then
- d.status='clean' and d.kind='invoice' and exists(select from private.accounting_customer_invoices i
- where i.document_id=d.id and (a.gross or i.organisation_id in(select organisation_id from private.dashboard_memberships)))
- when d.kind='material' and d.scope in ('job_before','job_after') and not exists(select from private.reader_visible_jobs j where j.id=d.job_id) then false
- when d.scope='personal' and d.kind='certificate' and d.uploaded_by=a.id and d.owner_id in(select id from private.filing_certificate_targets) then true
- else (d.scope not in ('job_before','job_after') or a.jobs or a.teacher)
- and (d.scope<>'personal' or d.kind<>'contract' or d.owner_id=a.id
- or (d.uploaded_by=a.id and exists(select from private.reader_grants where permission='contracts.manage')))
- and (not d.message_only or (d.scope='room' and d.kind='chat' and d.room_id in(select id from private.reader_task_rooms)
- and (d.owner_id=a.id or exists(select from public.messages m where m.document_id=d.id and m.room_id=d.room_id and m.deleted_at is null))))
- and case
- when exists(select from private.support_attachments x where x.document_id=d.id) then
- exists(select from private.support_attachments x join private.support_tickets t on t.id=x.ticket_id
- where x.document_id=d.id and (a.support or (not x.internal and t.requester_id=a.id)))
- when d.scope='room' then d.room_id in(select id from private.reader_task_rooms)
- when d.scope='personal' then d.owner_id=a.id or (d.kind='cv' and a.users)
- or (d.kind='contract' and exists(select from private.reader_grants where permission='contracts.read'))
- or (d.kind='invoice' and exists(select from private.reader_grants where permission='finance.manage'))
- else a.jobs or exists(select from public.job_claims c where c.job_id=d.job_id and c.lecturer_id=a.id and c.status='confirmed')
- or (d.scope='job_before' and a.teacher and exists(select from public.jobs j where j.id=d.job_id and j.status='published'))
- end end"#,
-    ),
-    Projection::new(
-        "filing_shared",
-        r#"select d.id from private.filing_actor a cross join public.documents d
- where (a.route='/rpc/document_index' or (a.route='/rpc/file_delivery_metadata' and a.target=d.id))
- and d.deleted_at is null and not exists(select from private.learning_file_fences f where f.id=d.id)
- and (a.internal and d.scope='personal' and d.kind='material' and d.status='clean'
- and exists(select from public.document_versions cur where cur.id=d.current_version_id and cur.document_id=d.id
- and cur.status='clean'
- and ((a.jobs and exists(select from private.reader_grants where permission='courses.manage')
- and (exists(select from private.training_block_internal_documents n where n.document_version_id=cur.id and n.sha256=cur.sha256)
- or exists(select from private.training_block_document_links l where l.document_version_id=cur.id and l.sha256=cur.sha256)))
- or (a.teacher and exists(select from private.training_block_document_links l
- join private.reader_visible_jobs j on j.id=l.job_id
- join public.job_claims c on c.job_id=l.job_id and c.lecturer_id=a.id and c.status='confirmed'
- where l.document_version_id=cur.id and l.sha256=cur.sha256 and l.release_to_lecturers)))))"#,
-    ),
+    built_view!("filing_visible", visibility::filing_visible()),
+    built_view!("filing_shared", visibility::filing_shared()),
     Projection::new(
         "filing_catalog",
         r#"select d.id,d.owner_id,d.uploaded_by,d.scope,d.kind,d.room_id,d.job_id,d.original_name,
@@ -120,25 +58,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.filing_catalog d join public.document_versions v on v.document_id=d.id
  where not d.current_only or v.id=d.current_version_id"#,
     ),
-    Projection::new(
-        "filing_delivery",
-        // Preserve the existing view columns. A version request can only
-        // supply that version's facts, never inherit a newer clean status.
-        r#"select item.id,d.owner_id,d.scope,d.kind,d.room_id,d.job_id,d.current_version_id,
- item.original_name,item.mime_type,item.size_bytes,item.status,item.object_path,item.sha256
- from private.filing_actor a join public.documents d on d.id=a.target
- cross join lateral (
-   select d.id,d.original_name,d.mime_type,d.size_bytes,d.status,null::text object_path,null::text sha256
-   where a.version_key is null
-   union all
-   select v.id,v.original_name,v.mime_type,v.size_bytes,v.status,v.object_path,v.sha256
-   from public.document_versions v where v.document_id=d.id and v.id=a.version_key
- ) item
- where a.route='/rpc/file_delivery_metadata'
- and d.deleted_at is null and not exists(select from private.learning_file_fences f where f.id=d.id)
- and (exists(select from private.filing_visible x where x.id=d.id)
- or (exists(select from private.filing_shared x where x.id=d.id) and (a.version_key is null or a.version_key=d.current_version_id)))"#,
-    ),
+    built_view!("filing_delivery", visibility::filing_delivery()),
     Projection::new(
         "filing_search",
         r#"select d.*,o.tags personal_tags,o.folder personal_folder,o.version personal_version
@@ -171,16 +91,6 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 ];
 
 fn filing_evidence() -> SelectStatement {
-    let not_exists =
-        |schema: &'static str, table: &'static str, alias: &'static str, column: &'static str| {
-            Expr::not(Expr::exists(
-                Query::select()
-                    .expr(Expr::val(1))
-                    .from_as((schema, table), alias)
-                    .and_where(Expr::col((alias, column)).equals(("d", "id")))
-                    .take(),
-            ))
-        };
     let intake = Query::select()
         .expr(Expr::val(1))
         .from_as(("private", "academy_course_material_intake"), "x")
@@ -223,32 +133,7 @@ fn filing_evidence() -> SelectStatement {
         .and_where(Expr::col(("d", "mime_type")).eq("application/pdf"))
         .and_where(Expr::col(("v", "mime_type")).eq("application/pdf"))
         .and_where(file_receipts::unfenced())
-        .and_where(not_exists(
-            "private",
-            "support_attachments",
-            "x",
-            "document_id",
-        ))
-        .and_where(not_exists(
-            "private",
-            "accounting_customer_invoices",
-            "x",
-            "document_id",
-        ))
-        .and_where(not_exists(
-            "private",
-            "accounting_customer_credit_notes",
-            "x",
-            "document_id",
-        ))
-        .and_where(Expr::not(Expr::exists(
-            Query::select()
-                .expr(Expr::val(1))
-                .from_as(("private", "company_invoice_intakes"), "x")
-                .and_where(Expr::col(("x", "document_id")).equals(("d", "id")))
-                .and_where(Expr::col(("x", "status")).eq("pending"))
-                .take(),
-        )))
+        .and_where(file_receipts::outside_support_and_billing())
         .and_where(
             Expr::col(("c", "internal"))
                 .eq(true)

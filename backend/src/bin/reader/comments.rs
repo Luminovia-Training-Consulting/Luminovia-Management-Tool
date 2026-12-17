@@ -105,23 +105,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and c.ends_at=nullif(current_setting('luminovia.comment_end',true),'')::timestamptz
  and c.time_zone=current_setting('luminovia.comment_zone',true)"#,
     ),
-    Projection::new(
-        "comment_teaching_outline",
-        r#"select v.id version_id,v.original_name name,v.mime_type,v.size_bytes,v.sha256
- from private.comment_teaching_staff s join private.course_teaching_outlines o
-   on o.course_run_id=s.id and o.lecturer_id=s.lecturer_id
- join public.document_versions v on v.id=o.version_id and v.uploaded_by=o.lecturer_id
- join public.documents d on d.id=v.document_id
- where current_setting('request.path',true)='/rpc/course_teaching_outline_access'
- and v.id=nullif(current_setting('luminovia.comment_teaching_version',true),'')::uuid
- and d.scope='personal' and d.kind='material' and d.owner_id=o.lecturer_id and d.uploaded_by=o.lecturer_id
- and d.deleted_at is null and v.status='clean' and v.sha256 ~ '^[0-9a-f]{64}$'
- and not exists(select from private.learning_file_fences f where f.id=d.id)
- and not exists(select from private.support_attachments x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
- and not exists(select from private.company_invoice_intakes x where x.document_id=d.id and x.status='pending')"#,
-    ),
+    built_view!("comment_teaching_outline", comment_teaching_outline()),
 ];
 
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
@@ -183,4 +167,49 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
            "select,insert(run_id,lecturer_id,exam_version),update(exam_version,prepared_at)"),
        ],
     )
+}
+
+fn comment_teaching_outline() -> sea_query::SelectStatement {
+    use crate::commands::{path, setting_uuid};
+    use sea_query::{Expr, ExprTrait, JoinType, Query, extension::postgres::PgBinOper};
+
+    Query::select()
+        .expr_as(Expr::col(("v", "id")), "version_id")
+        .expr_as(Expr::col(("v", "original_name")), "name")
+        .columns([("v", "mime_type"), ("v", "size_bytes"), ("v", "sha256")])
+        .from_as(("private", "comment_teaching_staff"), "s")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "course_teaching_outlines"),
+            "o",
+            Expr::col(("o", "course_run_id"))
+                .equals(("s", "id"))
+                .and(Expr::col(("o", "lecturer_id")).equals(("s", "lecturer_id"))),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "id"))
+                .equals(("o", "version_id"))
+                .and(Expr::col(("v", "uploaded_by")).equals(("o", "lecturer_id"))),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "documents"),
+            "d",
+            Expr::col(("d", "id")).equals(("v", "document_id")),
+        )
+        .and_where(path().eq("/rpc/course_teaching_outline_access"))
+        .and_where(Expr::col(("v", "id")).eq(setting_uuid("luminovia.comment_teaching_version")))
+        .and_where(Expr::col(("d", "scope")).eq("personal"))
+        .and_where(Expr::col(("d", "kind")).eq("material"))
+        .and_where(Expr::col(("d", "owner_id")).equals(("o", "lecturer_id")))
+        .and_where(Expr::col(("d", "uploaded_by")).equals(("o", "lecturer_id")))
+        .and_where(Expr::col(("d", "deleted_at")).is_null())
+        .and_where(Expr::col(("v", "status")).eq("clean"))
+        .and_where(Expr::col(("v", "sha256")).binary(PgBinOper::Regex, "^[0-9a-f]{64}$"))
+        .and_where(crate::file_receipts::unfenced())
+        .and_where(crate::file_receipts::outside_support_and_billing())
+        .take()
 }

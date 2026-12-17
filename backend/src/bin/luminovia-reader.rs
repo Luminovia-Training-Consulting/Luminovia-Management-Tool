@@ -416,11 +416,10 @@ impl Projection {
             ProjectionRows::Built(query) => &query.base,
         }
     }
-    fn excluding_attachments(&self) -> Option<std::borrow::Cow<'static, str>> {
+    fn excluding_attachments(&self) -> Option<&'static str> {
         match self.source {
-            ProjectionRows::Built(query) => query.guarded.as_deref().map(Into::into),
-            ProjectionRows::Literal(rows) => website_registry::protects(self.name)
-                .then(|| website_registry::excluding_attachments(rows).into()),
+            ProjectionRows::Built(query) => query.guarded.as_deref(),
+            ProjectionRows::Literal(_) => None,
         }
     }
     fn emit(&self, out: &mut impl Write, login: &str) -> io::Result<()> {
@@ -1020,6 +1019,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
         learning_history::PROJECTIONS,
     ];
     let ordered = ordering::ordered(groups)?;
+    website_registry::validate(&ordered)?;
     projection_refresh::close_previous_shapes(&mut out, writer.is_some())?;
     projection_refresh::alert_papers(&mut out)?;
     for &view in &ordered {
@@ -1064,7 +1064,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
                 r"select to_regclass('private.website_enquiry_attachments') is not null as website_registry \gset
 \if :website_registry"
             )?;
-            view.emit_rows(&mut out, &login, &guarded)?;
+            view.emit_rows(&mut out, &login, guarded)?;
             writeln!(out, r"\else")?;
             view.emit(&mut out, &login)?;
             writeln!(out, r"\endif")?;
