@@ -640,6 +640,29 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Portable course data and assignment changes
+
+The portable export uses typed projections for all ten views. Run and session
+delivery share the venue lookup. The built-in JSON key check preserves a
+present but unresolved venue ID without exporting the location details or
+meeting URL. Current job attachments and pinned course resources use distinct
+version rules. Both depend on the existing clean-file and deletion fences.
+
+The 15 decision, release and handover views and 22 command definitions use
+typed builders. Claim visibility and the write target share the replacement
+and substitution predicates. The write target also checks the request route,
+actor and requested claim. Withdrawal updates retain the lecturer check.
+
+PostgreSQL 17 synthetic fixtures compared 50 distinct views against 67f538b.
+Results matched in both directions across 28 scenarios in each writer
+configuration, including unrelated requests, missing invitations, inactive
+venues, disabled premium access and pending deletion. The comparison also
+checked output columns, types, view options and grants. With no website
+registry installed, an authenticated update changed exactly the eligible
+withdrawal and changed zero rows without an invitation, without a teacher
+role or on an unrelated route. The local writer login was substituted in
+the fixture. Live data and production roles still require verification.
+
 ### Course imports, pricing and commission
 
 Typed SeaQuery expressions now define the 12 import and 14 pricing read
@@ -1011,7 +1034,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 716 files for review. The scanner matches in
+The current scan flagged 715 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

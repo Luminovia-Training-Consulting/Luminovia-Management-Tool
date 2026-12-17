@@ -59,7 +59,7 @@ fn scope() -> SelectStatement {
         .take()
 }
 
-fn staff_jobs() -> Expr {
+pub(super) fn staff_jobs() -> Expr {
     Expr::exists(
         Query::select()
             .expr(Expr::val(1))

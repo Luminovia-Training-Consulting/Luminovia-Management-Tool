@@ -1,14 +1,23 @@
-use super::Projection;
+use super::{Projection, exchange::staff_jobs};
 use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
+use sea_query::{
+    Func,
+    JoinType::{InnerJoin, LeftJoin},
+    UnionType,
+    extension::postgres::PgBinOper,
+};
 
-fn portable_clean_files() -> SelectStatement {
-    let staff = Expr::exists(
+fn staff() -> Expr {
+    Expr::exists(
         Query::select()
             .expr(Expr::val(1))
             .from(("private", "exchange_scope"))
             .and_where(Expr::col("staff"))
             .take(),
-    );
+    )
+}
+
+fn portable_clean_files() -> SelectStatement {
     let platform = Expr::exists(
         Query::select()
             .expr(Expr::val(1))
@@ -47,7 +56,7 @@ fn portable_clean_files() -> SelectStatement {
             "v",
             Expr::col(("v", "document_id")).equals(("d", "id")),
         )
-        .and_where(staff)
+        .and_where(staff())
         .and_where(platform)
         .and_where(Expr::col(("d", "kind")).eq("material"))
         .and_where(Expr::col(("d", "deleted_at")).is_null())
@@ -62,83 +71,409 @@ fn portable_clean_files() -> SelectStatement {
 // Explicit portable fields. In particular, never select credentials, meeting
 // links, arbitrary venue details, audit bodies or settlement history.
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "portable_templates",
-        r#"select t.id,t.title,t.description,t.syllabus,t.prerequisites,t.exam_required,o.name,
- b.amount,b.currency,b.rate_unit from public.course_templates t left join public.organisations o on o.id=t.owner_organisation_id
- left join private.course_template_planning_budgets b on b.template_id=t.id
- where exists(select from private.exchange_scope where staff)"#,
-    ),
-    Projection::new(
-        "portable_runs",
-        r#"select r.id,r.template_id,r.venue,r.delivery_type,r.time_zone,r.teaching_language,e.required,
- o.name,d.overrides_enabled,d.defaults->>'mode' as mode,d.defaults->>'meeting_platform' as platform,
- d.defaults ? 'venue_id' as has_venue,v.details->>'name' as venue_name
- from public.course_runs r left join public.organisations o on o.id=r.organisation_id
- left join private.course_exam_settings e on e.run_id=r.id
- left join private.training_course_delivery d on d.course_run_id=r.id
- left join private.training_venues v on v.id::text=d.defaults->>'venue_id' and v.organisation_id=r.organisation_id and v.archived_at is null
- where exists(select from private.exchange_scope where staff)"#,
-    ),
-    Projection::new(
-        "portable_course_slots",
-        r#"select s.id,s.course_run_id,s.starts_at,s.ends_at,
- d.config->>'mode' as mode,d.config->>'meeting_platform' as platform,d.config ? 'venue_id' as has_venue,v.details->>'name' as venue_name
- from public.course_sessions s join public.course_runs r on r.id=s.course_run_id
- left join private.training_session_delivery d on d.course_session_id=s.id
- left join private.training_venues v on v.id::text=d.config->>'venue_id' and v.organisation_id=r.organisation_id and v.archived_at is null
- where exists(select from private.exchange_scope where staff)"#,
-    ),
-    Projection::new(
-        "portable_jobs",
-        r#"select j.id,j.course_run_id,j.title,j.description,j.customer_name,j.delivery_type,j.time_zone,j.location,
- j.terms,j.requires_contract,j.claim_deadline,j.status,j.currency,j.rate_unit,j.amount,j.total_amount,j.company_internal,r.own_lecturers_only,
- exists(select from private.job_lifecycle_requests lr where lr.result=j.id and lr.payload->>'action'='create_capacity_job') as capacity_source,
- exists(select from public.audit_events a where a.resource_id=j.id and a.action in ('job.created.draft','job.created.published')) as standalone,
- exists(select from private.job_commission_offers o where o.job_id=j.id) as quoted,
- exists(select from private.job_commission_offers o where o.job_id=j.id and o.training_components is not null) as has_components
- from public.jobs j left join public.course_runs r on r.id=j.course_run_id where exists(select from private.exchange_scope where staff and jobs)"#,
-    ),
-    Projection::new(
-        "portable_claims",
-        r#"select c.id,c.job_id,t.display_name,
- exists(select from public.audit_events a where a.resource_id=c.id and a.action='course.json.staffing_recorded') as recorded
- from public.job_claims c left join private.exchange_teachers t on t.id=c.lecturer_id
- where c.status='confirmed' and exists(select from private.exchange_scope where staff and jobs)"#,
-    ),
-    Projection::new(
-        "portable_intervals",
-        r#"select s.job_id as job_id,null::uuid as claim_id,s.id,s.starts_at,s.ends_at
- from public.job_sessions s where exists(select from private.exchange_scope where staff and jobs)
- union all select null::uuid,s.claim_id,s.id,s.starts_at,s.ends_at from public.assignment_sessions s
- join private.portable_claims c on c.id=s.claim_id where s.released_at is null"#,
-    ),
-    Projection::new(
-        "portable_topics",
-        r#"select l.template_id,null::uuid as job_id,t.id,t.kind,t.label_de,t.label_en
- from public.course_template_topics l join public.topics t on t.id=l.topic_id where exists(select from private.exchange_scope where staff)
- union all select null::uuid,l.job_id,t.id,t.kind,t.label_de,t.label_en from public.job_requirements l
- join public.topics t on t.id=l.topic_id where exists(select from private.exchange_scope where staff and jobs)"#,
-    ),
+    built_view!("portable_templates", templates()),
+    built_view!("portable_runs", delivery(false)),
+    built_view!("portable_course_slots", delivery(true)),
+    built_view!("portable_jobs", jobs()),
+    built_view!("portable_claims", claims()),
+    built_view!("portable_intervals", intervals()),
+    built_view!("portable_topics", topics()),
     built_view!("portable_clean_files", portable_clean_files()),
-    Projection::new(
-        "portable_course_files",
-        r#"select r.id,r.run_id,r.category,r.audience,f.original_name,f.sha256,f.size_bytes
- from private.course_resources r join private.portable_clean_files f on f.version_id=r.version_id
- join public.course_runs c on c.id=r.run_id and c.archived_at is null
- join public.organisations o on o.id=c.organisation_id and o.archived_at is null
- where r.removed_at is null and (r.category='material' or (r.category='report' and exists(
- select from private.company_premium_settings p where p.organisation_id=o.id and p.enabled and p.activation)))
- and not exists(select from private.course_attendance_evidence e where e.resource_id=r.id)
- and not exists(select from private.deletion_operations op where op.status<>'completed' and
- op.target_id in (r.created_by,r.run_id,c.template_id,c.organisation_id,r.id))"#,
-    ),
-    Projection::new(
-        "portable_job_files",
-        r#"select f.id,f.job_id,f.version_id,f.scope,f.original_name,f.sha256,f.size_bytes
- from private.portable_clean_files f join private.reader_visible_jobs j on j.id=f.job_id
- where f.scope in ('job_before','job_after') and f.current_version_id=f.version_id
- and exists(select from private.exchange_scope where staff and jobs)
- and not exists(select from private.company_invoice_intakes x where x.document_id=f.id)"#,
-    ),
+    built_view!("portable_course_files", course_files()),
+    built_view!("portable_job_files", job_files()),
 ];
+
+fn templates() -> SelectStatement {
+    Query::select()
+        .columns(
+            [
+                "id",
+                "title",
+                "description",
+                "syllabus",
+                "prerequisites",
+                "exam_required",
+            ]
+            .map(|c| ("t", c)),
+        )
+        .column(("o", "name"))
+        .columns([("b", "amount"), ("b", "currency"), ("b", "rate_unit")])
+        .from_as(("public", "course_templates"), "t")
+        .join_as(
+            LeftJoin,
+            ("public", "organisations"),
+            "o",
+            Expr::col(("o", "id")).equals(("t", "owner_organisation_id")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "course_template_planning_budgets"),
+            "b",
+            Expr::col(("b", "template_id")).equals(("t", "id")),
+        )
+        .and_where(staff())
+        .take()
+}
+
+fn text(field: (&'static str, &'static str), key: &'static str) -> Expr {
+    Expr::col(field).binary(PgBinOper::CastJsonField, key)
+}
+
+// Preserve the distinction between an absent venue and a present but unresolved venue.
+fn delivery(session: bool) -> SelectStatement {
+    let mut q = Query::select();
+    let config = if session {
+        q.columns(["id", "course_run_id", "starts_at", "ends_at"].map(|k| ("s", k)))
+            .from_as(("public", "course_sessions"), "s")
+            .join_as(
+                InnerJoin,
+                ("public", "course_runs"),
+                "r",
+                Expr::col(("r", "id")).equals(("s", "course_run_id")),
+            )
+            .join_as(
+                LeftJoin,
+                ("private", "training_session_delivery"),
+                "d",
+                Expr::col(("d", "course_session_id")).equals(("s", "id")),
+            );
+        ("d", "config")
+    } else {
+        q.columns(
+            [
+                "id",
+                "template_id",
+                "venue",
+                "delivery_type",
+                "time_zone",
+                "teaching_language",
+            ]
+            .map(|k| ("r", k)),
+        )
+        .columns([("e", "required"), ("o", "name"), ("d", "overrides_enabled")])
+        .from_as(("public", "course_runs"), "r")
+        .join_as(
+            LeftJoin,
+            ("public", "organisations"),
+            "o",
+            Expr::col(("o", "id")).equals(("r", "organisation_id")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "course_exam_settings"),
+            "e",
+            Expr::col(("e", "run_id")).equals(("r", "id")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "training_course_delivery"),
+            "d",
+            Expr::col(("d", "course_run_id")).equals(("r", "id")),
+        );
+        ("d", "defaults")
+    };
+    q.expr_as(text(config, "mode"), "mode")
+        .expr_as(text(config, "meeting_platform"), "platform")
+        .expr_as(
+            Func::cust("jsonb_exists")
+                .arg(Expr::col(config))
+                .arg("venue_id"),
+            "has_venue",
+        )
+        .expr_as(text(("v", "details"), "name"), "venue_name")
+        .join_as(
+            LeftJoin,
+            ("private", "training_venues"),
+            "v",
+            Expr::col(("v", "id"))
+                .cast_as("text")
+                .eq(text(config, "venue_id"))
+                .and(Expr::col(("v", "organisation_id")).equals(("r", "organisation_id")))
+                .and(Expr::col(("v", "archived_at")).is_null()),
+        )
+        .and_where(staff())
+        .take()
+}
+
+fn jobs() -> SelectStatement {
+    let capacity = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", "job_lifecycle_requests"), "lr")
+        .and_where(Expr::col(("lr", "result")).equals(("j", "id")))
+        .and_where(text(("lr", "payload"), "action").eq("create_capacity_job"))
+        .take();
+    let standalone = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("public", "audit_events"), "a")
+        .and_where(Expr::col(("a", "resource_id")).equals(("j", "id")))
+        .and_where(Expr::col(("a", "action")).is_in(["job.created.draft", "job.created.published"]))
+        .take();
+    let mut offer = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", "job_commission_offers"), "o")
+        .and_where(Expr::col(("o", "job_id")).equals(("j", "id")))
+        .take();
+    Query::select()
+        .columns(
+            [
+                "id",
+                "course_run_id",
+                "title",
+                "description",
+                "customer_name",
+                "delivery_type",
+                "time_zone",
+                "location",
+                "terms",
+                "requires_contract",
+                "claim_deadline",
+                "status",
+                "currency",
+                "rate_unit",
+                "amount",
+                "total_amount",
+                "company_internal",
+            ]
+            .map(|k| ("j", k)),
+        )
+        .column(("r", "own_lecturers_only"))
+        .expr_as(Expr::exists(capacity), "capacity_source")
+        .expr_as(Expr::exists(standalone), "standalone")
+        .expr_as(Expr::exists(offer.clone()), "quoted")
+        .expr_as(
+            Expr::exists(
+                offer
+                    .and_where(Expr::col(("o", "training_components")).is_not_null())
+                    .take(),
+            ),
+            "has_components",
+        )
+        .from_as(("public", "jobs"), "j")
+        .join_as(
+            LeftJoin,
+            ("public", "course_runs"),
+            "r",
+            Expr::col(("r", "id")).equals(("j", "course_run_id")),
+        )
+        .and_where(staff_jobs())
+        .take()
+}
+
+fn claims() -> SelectStatement {
+    let recorded = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("public", "audit_events"), "a")
+        .and_where(Expr::col(("a", "resource_id")).equals(("c", "id")))
+        .and_where(Expr::col(("a", "action")).eq("course.json.staffing_recorded"))
+        .take();
+    Query::select()
+        .columns([("c", "id"), ("c", "job_id"), ("t", "display_name")])
+        .expr_as(Expr::exists(recorded), "recorded")
+        .from_as(("public", "job_claims"), "c")
+        .join_as(
+            LeftJoin,
+            ("private", "exchange_teachers"),
+            "t",
+            Expr::col(("t", "id")).equals(("c", "lecturer_id")),
+        )
+        .and_where(Expr::col(("c", "status")).eq("confirmed"))
+        .and_where(staff_jobs())
+        .take()
+}
+
+fn null_id() -> Expr {
+    Expr::val(None::<String>).cast_as("uuid")
+}
+fn intervals() -> SelectStatement {
+    let fields = [("s", "id"), ("s", "starts_at"), ("s", "ends_at")];
+    let assigned = Query::select()
+        .expr(null_id())
+        .column(("s", "claim_id"))
+        .columns(fields)
+        .from_as(("public", "assignment_sessions"), "s")
+        .join_as(
+            InnerJoin,
+            ("private", "portable_claims"),
+            "c",
+            Expr::col(("c", "id")).equals(("s", "claim_id")),
+        )
+        .and_where(Expr::col(("s", "released_at")).is_null())
+        .take();
+    Query::select()
+        .column(("s", "job_id"))
+        .expr_as(null_id(), "claim_id")
+        .columns(fields)
+        .from_as(("public", "job_sessions"), "s")
+        .and_where(staff_jobs())
+        .union(UnionType::All, assigned)
+        .take()
+}
+fn topics() -> SelectStatement {
+    let fields = [
+        ("t", "id"),
+        ("t", "kind"),
+        ("t", "label_de"),
+        ("t", "label_en"),
+    ];
+    let linked = Expr::col(("t", "id")).equals(("l", "topic_id"));
+    let required = Query::select()
+        .expr(null_id())
+        .column(("l", "job_id"))
+        .columns(fields)
+        .from_as(("public", "job_requirements"), "l")
+        .join_as(InnerJoin, ("public", "topics"), "t", linked.clone())
+        .and_where(staff_jobs())
+        .take();
+    Query::select()
+        .column(("l", "template_id"))
+        .expr_as(null_id(), "job_id")
+        .columns(fields)
+        .from_as(("public", "course_template_topics"), "l")
+        .join_as(InnerJoin, ("public", "topics"), "t", linked)
+        .and_where(staff())
+        .union(UnionType::All, required)
+        .take()
+}
+fn course_files() -> SelectStatement {
+    let premium = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", "company_premium_settings"), "p")
+        .and_where(Expr::col(("p", "organisation_id")).equals(("o", "id")))
+        .and_where(Expr::col(("p", "enabled")))
+        .and_where(Expr::col(("p", "activation")))
+        .take();
+    let evidence = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", "course_attendance_evidence"), "e")
+        .and_where(Expr::col(("e", "resource_id")).equals(("r", "id")))
+        .take();
+    let deleting = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", "deletion_operations"), "op")
+        .and_where(Expr::col(("op", "status")).ne("completed"))
+        .and_where(
+            Expr::col(("op", "target_id")).is_in(
+                [
+                    ("r", "created_by"),
+                    ("r", "run_id"),
+                    ("c", "template_id"),
+                    ("c", "organisation_id"),
+                    ("r", "id"),
+                ]
+                .map(Expr::col),
+            ),
+        )
+        .take();
+    Query::select()
+        .columns([
+            ("r", "id"),
+            ("r", "run_id"),
+            ("r", "category"),
+            ("r", "audience"),
+            ("f", "original_name"),
+            ("f", "sha256"),
+            ("f", "size_bytes"),
+        ])
+        .from_as(("private", "course_resources"), "r")
+        .join_as(
+            InnerJoin,
+            ("private", "portable_clean_files"),
+            "f",
+            Expr::col(("f", "version_id")).equals(("r", "version_id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "course_runs"),
+            "c",
+            Expr::col(("c", "id"))
+                .equals(("r", "run_id"))
+                .and(Expr::col(("c", "archived_at")).is_null()),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "organisations"),
+            "o",
+            Expr::col(("o", "id"))
+                .equals(("c", "organisation_id"))
+                .and(Expr::col(("o", "archived_at")).is_null()),
+        )
+        .and_where(Expr::col(("r", "removed_at")).is_null())
+        .and_where(
+            Expr::col(("r", "category"))
+                .eq("material")
+                .or(Expr::col(("r", "category"))
+                    .eq("report")
+                    .and(Expr::exists(premium))),
+        )
+        .and_where(Expr::exists(evidence).not())
+        .and_where(Expr::exists(deleting).not())
+        .take()
+}
+fn job_files() -> SelectStatement {
+    let invoice = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("private", "company_invoice_intakes"), "x")
+        .and_where(Expr::col(("x", "document_id")).equals(("f", "id")))
+        .take();
+    Query::select()
+        .columns(
+            [
+                "id",
+                "job_id",
+                "version_id",
+                "scope",
+                "original_name",
+                "sha256",
+                "size_bytes",
+            ]
+            .map(|k| ("f", k)),
+        )
+        .from_as(("private", "portable_clean_files"), "f")
+        .join_as(
+            InnerJoin,
+            ("private", "reader_visible_jobs"),
+            "j",
+            Expr::col(("j", "id")).equals(("f", "job_id")),
+        )
+        .and_where(Expr::col(("f", "scope")).is_in(["job_before", "job_after"]))
+        .and_where(Expr::col(("f", "current_version_id")).equals(("f", "version_id")))
+        .and_where(staff_jobs())
+        .and_where(Expr::exists(invoice).not())
+        .take()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_query::PostgresQueryBuilder;
+    #[test]
+    fn venue_fields_are_scoped_for_runs_and_overrides() {
+        for session in [true, false] {
+            let sql = delivery(session).to_string(PostgresQueryBuilder);
+            for fragment in [
+                r#""v"."organisation_id" = "r"."organisation_id""#,
+                r#""v"."archived_at" IS NULL"#,
+                "'venue_id'",
+                "'name'",
+            ] {
+                assert!(sql.contains(fragment), "{sql}");
+            }
+            assert!(!sql.contains("meeting_url"));
+        }
+    }
+    #[test]
+    fn exports_exclude_attendance_and_invoices() {
+        let course = course_files().to_string(PostgresQueryBuilder);
+        for term in [
+            "course_attendance_evidence",
+            "deletion_operations",
+            "company_premium_settings",
+            "activation",
+        ] {
+            assert!(course.contains(term));
+        }
+        let job = job_files().to_string(PostgresQueryBuilder);
+        assert!(job.contains("company_invoice_intakes"));
+        assert!(job.contains(r#""f"."current_version_id" = "f"."version_id""#));
+    }
+}
