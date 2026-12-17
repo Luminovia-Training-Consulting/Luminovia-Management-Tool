@@ -27,18 +27,16 @@ mod other;
 mod remaining;
 pub(super) use other::install as install_other;
 pub(super) use remaining::install as install_remaining;
-pub(super) const PROJECTIONS: &[Projection] = &[Projection::new(
-    "deletion_company_jobs",
-    r#"select j.id,j.title,j.created_at,o.id organisation_id,o.name organisation_name
- from public.jobs j join private.reader_job_owners w on w.job_id=j.id
- join private.dashboard_memberships m on m.organisation_id=w.organisation_id
- join public.organisations o on o.id=m.organisation_id
- where current_setting('request.path',true)='/rpc/company_jobs_for_deletion'"#,
-)];
+#[path = "deletion_review/company.rs"]
+mod company;
+#[path = "deletion_review/locks.rs"]
+pub(super) mod locks;
+pub(super) const PROJECTIONS: &[Projection] =
+    &[Projection::built("deletion_company_jobs", &company::JOBS)];
 // Provision only a separately configured service identity. Do not grant
 // table-level UPDATE for relation locks. The installer owns the non-updatable
 // lock views. Confirmation verifies the actual locks before recording fences.
-fn validate(login: &str) -> std::io::Result<()> {
+pub(super) fn validate(login: &str) -> std::io::Result<()> {
     if login.is_empty()
         || login.len() > 63
         || !login
@@ -55,13 +53,11 @@ fn validate(login: &str) -> std::io::Result<()> {
 }
 pub(super) fn install(out: &mut impl std::io::Write, login: &str) -> std::io::Result<()> {
     validate(login)?;
+    let check = locks::role(login);
     writeln!(
         out,
         r#"
-select (case when exists(select from pg_catalog.pg_roles r where r.rolname='{login}' and r.rolcanlogin and r.rolbypassrls
- and not(r.rolsuper or r.rolinherit or r.rolcreaterole or r.rolcreatedb or r.rolreplication)
- and not exists(select from pg_catalog.pg_auth_members m where m.member=r.oid or m.roleid=r.oid))
- then '{login}' else '' end)::regrole;
+{check};
  grant usage on schema public,private,auth to "{login}";
  grant execute on function auth.uid() to "{login}";
  grant select on
@@ -213,133 +209,9 @@ select (case when exists(select from pg_catalog.pg_roles r where r.rolname='{log
  grant insert(bucket,path) on private.deletion_storage_fences to "{login}";
  grant insert(actor_id,action,resource_id,details) on public.audit_events to "{login}";
 
- select format('grant select on %s to %I',rel,'{login}'),
- format('create or replace view private.%I with (security_barrier=true) as select distinct 1 as guard from %s where false',gate,rel),
- format('revoke all on private.%I from public,anon,authenticated,service_role',gate),
- format('grant update on private.%I to %I',gate,'{login}')
- from (
- with roots as (select unnest(array[
- 'private.academy_course_draft_requests',
- 'private.academy_preparation_requests',
- 'private.assignment_removal_appeals',
- 'private.assignment_withdrawal_commands',
- 'private.assignment_withdrawals',
- 'private.chat_archive_messages',
- 'private.chat_archives',
- 'private.chat_content_versions',
- 'private.chat_hidden_messages',
- 'private.chat_mention_versions',
- 'private.chat_message_draft_imports',
- 'private.chat_message_replies',
- 'private.chat_reply_requests',
- 'private.chat_topic_invitations',
- 'private.chat_topic_message_pins',
- 'private.claim_revenue_ledger',
- 'private.client_course_requests',
- 'private.client_request_briefs',
- 'private.client_request_revisions',
- 'private.company_lecturer_decisions',
- 'private.course_access_preparation',
- 'private.course_assignment_attempts',
- 'private.course_assignment_definitions',
- 'private.course_assignment_extensions',
- 'private.course_assignment_reviews',
- 'private.course_assignments',
- 'private.course_class_assignments',
- 'private.course_closeout_reviews',
- 'private.course_completion_policies',
- 'private.course_completion_verifications',
- 'private.course_content_drafts',
- 'private.course_content_revisions',
- 'private.course_creator_drafts',
- 'private.course_evaluation_revisions',
- 'private.course_evaluations',
- 'private.course_exam_documents',
- 'private.course_exam_preparation',
- 'private.course_exam_results',
- 'private.course_exam_settings',
- 'private.course_exam_time_revisions',
- 'private.course_instruction_receipts',
- 'private.course_material_metadata_revisions',
- 'private.course_meeting_links',
- 'private.course_offer_mail_publications',
- 'private.course_preparation_items',
- 'private.course_prepared_days',
- 'private.course_readiness_events',
- 'private.course_readiness_settings',
- 'private.course_readiness_tasks',
- 'private.course_resources',
- 'private.course_run_job_requests',
- 'private.course_start_alerts',
- 'private.course_start_policies',
- 'private.course_submission_settings',
- 'private.course_submissions',
- 'private.course_teaching_outlines',
- 'private.course_timed_exams',
- 'private.course_weighted_policies',
- 'private.course_welcome_revisions',
- 'private.course_workspace_settings',
- 'private.customer_order_receipts',
- 'private.document_organisation',
- 'private.emergency_assignment_days',
- 'private.job_briefing_requests',
- 'private.job_briefings',
- 'private.job_commission_offers',
- 'private.job_dispatch',
- 'private.job_lifecycle_requests',
- 'private.job_matching_requirements',
- 'private.job_publication_invitees',
- 'private.job_publication_plans',
- 'private.job_publication_requests',
- 'private.job_substitutions',
- 'private.job_waitlist',
- 'private.notification_email_outbox',
- 'private.notification_push_outbox',
- 'private.partial_teaching_replacements',
- 'private.participant_chat_origins',
- 'private.qualification_events',
- 'private.qualification_evidence',
- 'private.replacement_offers',
- 'private.replacement_requests',
- 'private.resource_comment_revisions',
- 'private.resource_comments',
- 'private.teaching_preparation',
- 'private.training_assignment_delivery',
- 'private.training_control_acknowledgements',
- 'private.training_control_escalations',
- 'private.training_course_copy_requests',
- 'private.training_course_delivery',
- 'private.training_offer_creator_drafts',
- 'private.training_session_delivery',
- 'public.assignment_sessions',
- 'public.chat_members',
- 'public.chat_message_revisions',
- 'public.chat_rooms',
- 'public.claim_events',
- 'public.course_chat_activity',
- 'public.course_runs',
- 'public.course_sessions',
- 'public.document_versions',
- 'public.documents',
- 'public.invoice_items',
- 'public.invoices',
- 'public.job_claims',
- 'public.job_requirements',
- 'public.job_sessions',
- 'public.jobs',
- 'public.message_reactions',
- 'public.messages',
- 'public.notifications',
- 'public.profile_avatars'
- ]::regclass[]) as id)
-, candidates as (select id from roots union select c.conrelid from pg_catalog.pg_constraint c
- join roots r on r.id=c.confrelid where c.contype='f'
- and c.connamespace in ('public'::regnamespace,'private'::regnamespace)
-)
- select id::regclass rel, 'deletion_lock_'||id::oid::text gate from candidates
- ) dependencies order by rel::oid
- \gexec"#
-    )
+"#
+    )?;
+    locks::base(out, login)
 }
 
 // Additional installation only on explicit --deletion-platform selection.

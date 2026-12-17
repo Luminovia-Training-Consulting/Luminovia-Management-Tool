@@ -1,9 +1,10 @@
 //! Both installers must discover the same keys, without granting access to
 //! credential material or to unrelated foreign-key columns.
+use super::super::locks::{self, Scope};
 use super::{Family, relations};
 use sea_query::{
     BinOper, CommonTableExpression, Expr, ExprTrait, Func, JoinType, Query, SelectStatement,
-    UnionType, WithClause,
+    WithClause,
     extension::postgres::{PgBinOper, PgFunc},
 };
 
@@ -13,56 +14,8 @@ fn c(alias: &'static str, field: &'static str) -> Expr {
 fn reg(name: &'static str) -> Expr {
     Expr::val(name).cast_as("regclass")
 }
-fn roots(family: Family) -> SelectStatement {
-    let names = match family {
-        Family::Platform => relations::PLATFORM,
-        Family::Other => relations::OTHER,
-    };
-    Query::select()
-        .expr_as(
-            Expr::from(
-                Func::cust("pg_catalog.unnest").arg(
-                    Expr::val(names.iter().copied().map(String::from).collect::<Vec<_>>())
-                        .cast_as("regclass[]"),
-                ),
-            )
-            .cast_as("oid"),
-            "id",
-        )
-        .take()
-}
 pub(super) fn root() -> Expr {
     c("t", "id").in_subquery(Query::select().column("id").from("roots").take())
-}
-fn targets(family: Family) -> SelectStatement {
-    let mut children = Query::select();
-    children
-        .column(("k", "conrelid"))
-        .from_as(("pg_catalog", "pg_constraint"), "k")
-        .join_as(
-            JoinType::InnerJoin,
-            "roots",
-            "r",
-            c("r", "id").equals(("k", "confrelid")),
-        )
-        .and_where(c("k", "contype").eq("f"))
-        .and_where(
-            c("k", "connamespace")
-                .is_in(["public", "private"].map(|v| Expr::val(v).cast_as("regnamespace"))),
-        );
-    if matches!(family, Family::Other) {
-        children.and_where(
-            c("k", "conrelid")
-                .eq(reg("public.audit_events"))
-                .and(c("k", "conname").eq("audit_events_actor_id_fkey"))
-                .not(),
-        );
-    }
-    Query::select()
-        .column("id")
-        .from("roots")
-        .union(UnionType::Distinct, children)
-        .take()
 }
 fn constrained(relation: &'static str, columns: &'static str, kind: Expr) -> Expr {
     Expr::exists(
@@ -129,13 +82,11 @@ fn projections() -> SelectStatement {
         .take()
 }
 pub(super) fn catalogue(family: Family) -> WithClause {
-    let mut clause = WithClause::new();
-    for (name, query) in [
-        ("roots", roots(family)),
-        ("targets", targets(family)),
-        ("fields", fields(family)),
-        ("projections", projections()),
-    ] {
+    let mut clause = match family {
+        Family::Other => locks::catalogue(relations::OTHER, Scope::Other),
+        Family::Platform => locks::catalogue(relations::PLATFORM, Scope::All),
+    };
+    for (name, query) in [("fields", fields(family)), ("projections", projections())] {
         let mut cte = CommonTableExpression::new();
         cte.table_name(name).query(query);
         clause.cte(cte);

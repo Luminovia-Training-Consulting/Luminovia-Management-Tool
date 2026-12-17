@@ -708,6 +708,29 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Isolated room review and contact handover
+
+Company jobs, contract access and download, contact reassignment, block
+labels, eight content key projections and the final room lookup use
+SeaQuery. One catalogue builder discovers lock targets across base,
+handover, content and digest installations. Content locks and audit locks
+do not grant underlying table reads. The handover path includes direct
+contact dependencies plus the workspace and dispatch settings.
+
+Six reused room projections retained quoted references to ordinary reader
+views. In an isolated PostgreSQL 17 fixture the old installer failed on
+`private.reader_company_blocks`. The new installer resolves quoted and
+unquoted references to the local reviewer CTEs. The ordinary reader views
+are unchanged. Until the projection registry exposes typed statements,
+this composition still rewrites a fixed list of rendered names.
+
+The local fixture compared 19 room and content cases against an old script
+with its quoted references localized, after reproducing the original
+failure. Unmodified baseline comparisons covered 20 download, job and
+contact cases and 131 lock and privilege rows. The 232-table digest check,
+182 reader tests and 12 DAO scanner tests passed locally. No production
+catalogue or KVM 1 data was queried.
+
 ### Shared deletion preview and execution queries
 
 The execution installer no longer generates three preview scripts and
@@ -725,7 +748,7 @@ one accepted plan receipt and eight rejected variants. Separate execution
 checks ran with account removal enabled and disabled. All 177 reader tests
 and 12 DAO scanner tests passed locally.
 
-Dynamic view DDL, database-side row digests, other review projections and
+Dynamic view DDL, database-side row digests, room query composition and
 installed KVM 1 verification remain open. The fixture does not establish
 the production catalogue or the contents of production data.
 
@@ -1733,7 +1756,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 686 files for review. The scanner matches in
+The current scan flagged 687 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

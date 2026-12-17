@@ -30,14 +30,10 @@ revoke all on private.deletion_account_target,private.deletion_account_audit,pri
 grant select on private.deletion_account_target,private.deletion_account_audit,private.deletion_account_fence,private.deletion_document_target to "{login}";
 grant update(active) on private.deletion_account_fence to "{login}";
 grant insert(target_rank) on private.deletion_operations to "{login}";
-select format('create or replace view private.deletion_lock_%s with (security_barrier=true) as select distinct 1 as guard from public.audit_events where false','public.audit_events'::regclass::oid),
- format('revoke all on private.deletion_lock_%s from public,anon,authenticated,service_role','public.audit_events'::regclass::oid),
- format('grant update on private.deletion_lock_%s to %I','public.audit_events'::regclass::oid,'{login}')
- \gexec
-
 -- Account dependencies include private preferences, requests and credentials.
 -- Only the reviewed key columns and row hashes cross this connection.
 "#
     )?;
+    super::locks::audit(out, login)?;
     super::digest::Family::Other.preview(out, login)
 }

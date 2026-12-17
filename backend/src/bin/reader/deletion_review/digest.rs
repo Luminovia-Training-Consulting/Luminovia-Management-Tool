@@ -146,10 +146,14 @@ impl Family {
     }
     pub(super) fn preview(self, out: &mut impl Write, login: &str) -> io::Result<()> {
         let mut query = self.query(true);
-        query.expr(Func::cust("pg_catalog.format").arg("grant select(%s) on %s to %I").arg(cols()).arg(relation()).arg(login))
-            .expr(Func::cust("pg_catalog.format").arg("create or replace view private.deletion_lock_%s with (security_barrier=true) as select distinct 1 as guard from %s where false").arg(id()).arg(relation()))
-            .expr(Func::cust("pg_catalog.format").arg("revoke all on private.deletion_lock_%s from public,anon,authenticated,service_role").arg(id()))
-            .expr(Func::cust("pg_catalog.format").arg("grant update on private.deletion_lock_%s to %I").arg(id()).arg(login));
+        query.expr(
+            Func::cust("pg_catalog.format")
+                .arg("grant select(%s) on %s to %I")
+                .arg(cols())
+                .arg(relation())
+                .arg(login),
+        );
+        super::locks::append(&mut query, id(), login);
         for expr in self.views(login, None) {
             query.expr(Expr::case(inventory::root(), expr));
         }

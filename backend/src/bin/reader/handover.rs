@@ -1,81 +1,177 @@
-use super::Projection;
-pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "handover_contract_access",
-        r#"select nullif(current_setting('luminovia.handover_org',true),'')::uuid id,p.client
- from private.framework_permissions p where current_setting('request.path',true)='/rpc/organisation_contract_download'
- and ((p.client and exists(select from private.dashboard_memberships m
- where m.organisation_id=nullif(current_setting('luminovia.handover_org',true),'')::uuid))
- or (not p.client and p.manage))"#,
-    ),
-    Projection::new(
-        "handover_download",
-        r#"select d.id,v.id version_id,v.sha256,d.original_name
- from private.handover_contract_access a join private.organisation_contract_files f on f.organisation_id=a.id
- join public.documents d on d.id=f.document_id and d.current_version_id=f.version_id
- join public.document_versions v on v.id=f.version_id and v.document_id=d.id
- where d.id=nullif(current_setting('luminovia.handover_doc',true),'')::uuid and (not a.client or f.shared_with_company)
- and f.retained_at is not null and d.kind='organisation_contract' and d.deleted_at is null
- and d.status='clean' and v.status='clean' and v.mime_type='application/pdf' and v.version=1 and v.sha256=f.expected_sha256
- and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id)
- or (op.status<>'completed' and op.target_id in(d.owner_id,d.uploaded_by,d.job_id,d.room_id,f.organisation_id,d.current_version_id)))
- and not exists(select from private.deletion_storage_fences fence where fence.path=v.object_path
- and fence.bucket in ('portal-clean','portal-quarantine'))"#,
-    ),
-];
-// Optional, only after deletion_review::install for its isolated login. No
-// data or mutation permissions are granted to the ordinary command role.
-pub(super) fn install(out: &mut impl std::io::Write, login: &str) -> std::io::Result<()> {
-    if login.is_empty()
-        || login.len() > 63
-        || !login
-            .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
-        || matches!(
-            login,
-            "authenticated" | "anon" | "service_role" | "public" | "authenticator" | "postgres"
+//! Contact reassignment and download access are separate capabilities.
+use crate::{
+    Projection, RenderedProjection,
+    commands::{path, setting_uuid, uid},
+    deletion_review::{self, locks},
+};
+use sea_query::{Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query, SelectStatement};
+use std::sync::LazyLock;
+
+fn col(alias: &'static str, field: &'static str) -> Expr {
+    Expr::col((alias, field))
+}
+fn contract_access() -> SelectStatement {
+    let organisation = || setting_uuid("luminovia.handover_org");
+    let membership = Query::select()
+        .expr(1)
+        .from_as(("private", "dashboard_memberships"), "m")
+        .and_where(col("m", "organisation_id").eq(organisation()))
+        .take();
+    let client = || col("p", "client");
+    Query::select()
+        .expr_as(organisation(), "id")
+        .column(("p", "client"))
+        .from_as(("private", "framework_permissions"), "p")
+        .and_where(path().eq("/rpc/organisation_contract_download"))
+        .and_where(
+            client()
+                .and(Expr::exists(membership))
+                .or(client().not().and(col("p", "manage"))),
         )
-    {
-        return Err(std::io::Error::other("invalid handover login"));
-    }
+        .take()
+}
+fn download() -> SelectStatement {
+    let pending = Query::select()
+        .expr(1)
+        .from_as(("private", "deletion_operations"), "op")
+        .and_where(
+            col("op", "kind")
+                .eq("document")
+                .and(col("op", "target_id").equals(("d", "id")))
+                .or(col("op", "status")
+                    .ne("completed")
+                    .and(col("op", "target_id").is_in([
+                        col("d", "owner_id"),
+                        col("d", "uploaded_by"),
+                        col("d", "job_id"),
+                        col("d", "room_id"),
+                        col("f", "organisation_id"),
+                        col("d", "current_version_id"),
+                    ]))),
+        )
+        .take();
+    let fenced = Query::select()
+        .expr(1)
+        .from_as(("private", "deletion_storage_fences"), "fence")
+        .and_where(col("fence", "path").equals(("v", "object_path")))
+        .and_where(col("fence", "bucket").is_in(["portal-clean", "portal-quarantine"]))
+        .take();
+    Query::select()
+        .column(("d", "id"))
+        .expr_as(col("v", "id"), "version_id")
+        .columns([("v", "sha256"), ("d", "original_name")])
+        .from_as(("private", "handover_contract_access"), "a")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "organisation_contract_files"),
+            "f",
+            col("f", "organisation_id").equals(("a", "id")),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "documents"),
+            "d",
+            col("d", "id")
+                .equals(("f", "document_id"))
+                .and(col("d", "current_version_id").equals(("f", "version_id"))),
+        )
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            col("v", "id")
+                .equals(("f", "version_id"))
+                .and(col("v", "document_id").equals(("d", "id"))),
+        )
+        .and_where(col("d", "id").eq(setting_uuid("luminovia.handover_doc")))
+        .and_where(col("a", "client").not().or(col("f", "shared_with_company")))
+        .and_where(col("f", "retained_at").is_not_null())
+        .and_where(col("d", "kind").eq("organisation_contract"))
+        .and_where(col("d", "deleted_at").is_null())
+        .and_where(col("d", "status").eq("clean"))
+        .and_where(col("v", "status").eq("clean"))
+        .and_where(col("v", "mime_type").eq("application/pdf"))
+        .and_where(col("v", "version").eq(1))
+        .and_where(col("v", "sha256").equals(("f", "expected_sha256")))
+        .and_where(Expr::exists(pending).not())
+        .and_where(Expr::exists(fenced).not())
+        .take()
+}
+static ACCESS: LazyLock<RenderedProjection> =
+    LazyLock::new(|| RenderedProjection::new("handover_contract_access", contract_access()));
+static DOWNLOAD: LazyLock<RenderedProjection> =
+    LazyLock::new(|| RenderedProjection::new("handover_download", download()));
+pub(super) const PROJECTIONS: &[Projection] = &[
+    Projection::built("handover_contract_access", &ACCESS),
+    Projection::built("handover_download", &DOWNLOAD),
+];
+
+fn owned_plan(login: &str) -> SelectStatement {
+    let allowed = Query::select()
+        .expr(1)
+        .from_as(("public", "user_roles"), "u")
+        .join_as(
+            JoinType::InnerJoin,
+            ("public", "role_permissions"),
+            "r",
+            col("r", "role").equals(("u", "role")),
+        )
+        .and_where(col("u", "user_id").eq(uid()))
+        .and_where(
+            col("r", "permission")
+                .eq("organisations.manage")
+                .or(col("u", "role")
+                    .is_in(["owner", "admin"])
+                    .and(col("r", "permission").eq("users.manage"))),
+        )
+        .take();
+    Query::select()
+        .columns(["id", "expires_at", "target_id"])
+        .from(("private", "deletion_plans"))
+        .and_where(Expr::col("actor_id").eq(uid()))
+        .and_where(Expr::col("kind").eq("organisation_contact"))
+        .and_where(Expr::col("id").eq(setting_uuid("luminovia.handover_plan")))
+        .and_where(Expr::exists(allowed))
+        .and_where(
+            Expr::custom_keyword("SESSION_USER").eq(Expr::val(login.to_owned()).cast_as("name")),
+        )
+        .and_where(path().eq("/rpc/reassign_organisation_contact"))
+        .take()
+}
+fn settings<const N: usize>(table: &'static str, columns: [&'static str; N]) -> String {
+    let live = Query::select()
+        .column("target_id")
+        .from(("private", "handover_owned_plan"))
+        .and_where(Expr::col("expires_at").gt(Func::cust("pg_catalog.clock_timestamp")))
+        .take();
+    Query::select()
+        .columns(columns)
+        .from(("private", table))
+        .and_where(Expr::col("contact_id").in_subquery(live))
+        .to_string(PostgresQueryBuilder)
+}
+
+pub(super) fn install(out: &mut impl std::io::Write, login: &str) -> std::io::Result<()> {
+    deletion_review::validate(login)?;
+    let check = locks::role(login);
+    let plan = owned_plan(login).to_string(PostgresQueryBuilder);
+    let workspace = settings("course_workspace_settings", ["contact_id", "version"]);
+    let dispatch = settings("company_dispatch_settings", ["contact_id"]);
     writeln!(
         out,
         r#"
-select (case when exists(select from pg_catalog.pg_roles r where r.rolname='{login}' and r.rolcanlogin and r.rolbypassrls
- and not(r.rolsuper or r.rolinherit or r.rolcreaterole or r.rolcreatedb or r.rolreplication)
- and not exists(select from pg_catalog.pg_auth_members m where m.member=r.oid or m.roleid=r.oid))
- then '{login}' else '' end)::regrole;
+{check};
  grant select,update(id) on public.organisation_contacts to "{login}";
  grant select on private.course_workspace_settings,private.company_dispatch_settings to "{login}";
- create or replace view private.handover_owned_plan with(security_barrier=true) as
- select id,expires_at,target_id from private.deletion_plans where actor_id=auth.uid() and kind='organisation_contact'
- and id=nullif(current_setting('luminovia.handover_plan',true),'')::uuid
- and exists(select from public.user_roles u join public.role_permissions r on r.role=u.role
- where u.user_id=auth.uid() and (r.permission='organisations.manage' or (u.role in ('owner','admin') and r.permission='users.manage')))
- and session_user='{login}'::name and current_setting('request.path',true)='/rpc/reassign_organisation_contact';
+ create or replace view private.handover_owned_plan with(security_barrier=true) as {plan};
  revoke all on private.handover_owned_plan from public,anon,authenticated,service_role;
  grant select,delete on private.handover_owned_plan to "{login}";
- create or replace view private.handover_workspace with(security_barrier=true) as
- select contact_id,version from private.course_workspace_settings
- where contact_id in (select target_id from private.handover_owned_plan where expires_at>clock_timestamp());
- create or replace view private.handover_dispatch with(security_barrier=true) as
- select contact_id from private.company_dispatch_settings
- where contact_id in (select target_id from private.handover_owned_plan where expires_at>clock_timestamp());
+ create or replace view private.handover_workspace with(security_barrier=true) as {workspace};
+ create or replace view private.handover_dispatch with(security_barrier=true) as {dispatch};
  revoke all on private.handover_workspace,private.handover_dispatch from public,anon,authenticated,service_role;
  grant select,update(contact_id,version) on private.handover_workspace to "{login}";
  grant select,update(contact_id) on private.handover_dispatch to "{login}";
-
- select format('grant select on %s to %I',rel,'{login}'),
- format('create or replace view private.%I with (security_barrier=true) as select distinct 1 as guard from %s where false',gate,rel),
- format('revoke all on private.%I from public,anon,authenticated,service_role',gate),
- format('grant update on private.%I to %I',gate,'{login}')
- from (
- select distinct rel,'deletion_lock_'||rel::oid::text gate from (
- select c.conrelid::regclass rel from pg_catalog.pg_constraint c where c.contype='f'
- and c.confrelid='public.organisation_contacts'::regclass and c.connamespace in ('public'::regnamespace,'private'::regnamespace)
- union select 'private.company_dispatch_settings'::regclass
- union select 'private.course_workspace_settings'::regclass) refs
- ) dependencies order by rel::oid
- \gexec"#
-    )
+"#
+    )?;
+    locks::handover(out, login)
 }

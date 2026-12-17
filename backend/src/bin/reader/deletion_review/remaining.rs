@@ -3,11 +3,64 @@
 use super::super::{access, audience, chat};
 use std::io::{self, Write};
 
+use sea_query::{CommonTableExpression, PostgresQueryBuilder, QueryBuilder, WithClause};
+
+#[path = "remaining/keys.rs"]
+mod keys;
+#[path = "remaining/room.rs"]
+mod room;
+
+const ROOM_PROJECTIONS: &[&str] = &[
+    "reader_roles",
+    "reader_grants",
+    "dashboard_memberships",
+    "reader_lms_clients",
+    "reader_company_blocks",
+    "reader_blocked_jobs",
+    "reader_unblocked_jobs",
+    "reader_chat_runs",
+    "reader_chat_teachers",
+    "reader_chat_peers",
+    "reader_chat_history",
+    "reader_chat_contacts",
+    "reader_task_rooms",
+];
+
+fn local_sources(rows: &str) -> String {
+    // These are fixed registry queries. Localize both legacy unquoted table
+    // names and the schema-qualified identifiers emitted by SeaQuery.
+    let mut local = rows.to_owned();
+    for name in ["dashboard_reader", "reader_identity"]
+        .into_iter()
+        .chain(ROOM_PROJECTIONS.iter().copied())
+    {
+        let quoted = format!(r#""private"."{name}""#);
+        if local.contains(&quoted) {
+            local = local.replace(&quoted, &format!(r#""{name}""#));
+        }
+        let qualified = format!("private.{name}");
+        let mut before = local.len();
+        while let Some(start) = local[..before].rfind(&qualified) {
+            before = start;
+            let end = start + qualified.len();
+            let ident = |b: &u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$');
+            if local.as_bytes()[..start].last().is_some_and(ident)
+                || local.as_bytes().get(end).is_some_and(ident)
+            {
+                continue;
+            }
+            local.replace_range(start..end, name);
+        }
+    }
+    local
+}
+
 pub(crate) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     super::validate(login)?;
     let check = super::reviewer_check(login);
     let review_actor =
         super::preview::review_actor(login).to_string(sea_query::PostgresQueryBuilder);
+    let block_label = keys::block_label().to_string(PostgresQueryBuilder);
     writeln!(
         out,
         r#"
@@ -17,8 +70,7 @@ create or replace view private.deletion_review_actor with(security_barrier=true)
 revoke all on private.deletion_review_actor from public,anon,authenticated,service_role;
 
 create or replace view private.deletion_block_label with(security_barrier=true) as
- select b.title::text from public.building_blocks b join private.deletion_review_actor a on a.target=b.id
- where a.admin and a.kind='building_block';
+ {block_label};
 revoke all on private.deletion_block_label from public,anon,authenticated,service_role;
 grant select on private.deletion_block_label to "{login}";
 "#
@@ -26,93 +78,97 @@ grant select on private.deletion_block_label to "{login}";
     // Mirror internal room visibility with the same joins as the reader.
     // The original reader's session_user gate stays untouched. Only the
     // requested room and two ownership flags are exposed on this connection.
+    let mut with = WithClause::new();
+    for (name, query) in [
+        ("dashboard_reader", room::dashboard_reader()),
+        ("reader_identity", room::reader_identity()),
+    ] {
+        with.cte(
+            CommonTableExpression::new()
+                .table_name(name)
+                .query(query)
+                .to_owned(),
+        );
+    }
+    let mut local = String::new();
+    PostgresQueryBuilder.prepare_with_clause(&with, &mut local);
     writeln!(
         out,
-        r#"create or replace view private.deletion_visible_room with(security_barrier=true) as
- with dashboard_reader as (select true as authorized from private.deletion_review_actor),
- reader_identity as (select id,true as operational from private.deletion_review_actor)"#
+        "create or replace view private.deletion_visible_room with(security_barrier=true) as {local}"
     )?;
-    for v in access::MEMBERSHIPS
+    for view in access::MEMBERSHIPS
         .iter()
         .chain(audience::PROJECTIONS)
         .chain(chat::PROJECTIONS)
+        .filter(|view| ROOM_PROJECTIONS.contains(&view.name))
     {
-        if matches!(
-            v.name,
-            "reader_roles"
-                | "reader_grants"
-                | "dashboard_memberships"
-                | "reader_lms_clients"
-                | "reader_company_blocks"
-                | "reader_blocked_jobs"
-                | "reader_unblocked_jobs"
-                | "reader_chat_runs"
-                | "reader_chat_teachers"
-                | "reader_chat_peers"
-                | "reader_chat_history"
-                | "reader_chat_contacts"
-                | "reader_task_rooms"
-        ) {
-            let rows = v
-                .rows()
-                .replace("private.reader_", "reader_")
-                .replace("private.dashboard_", "dashboard_");
-            writeln!(out, ", {} as ({rows})", v.name)?;
-        }
+        let rows = local_sources(view.rows());
+        writeln!(out, ", {} as ({rows})", view.name)?;
     }
+    let visible = room::statement().to_string(PostgresQueryBuilder);
     writeln!(
         out,
-        r#"
- select r.id,r.kind,r.owner_id is not distinct from a.id owned,m.sender_id is not distinct from a.id authored
- from private.deletion_review_actor a left join public.messages m on a.kind='message' and m.id=a.target
- join public.chat_rooms r on r.id=case when a.kind='chat_room' then a.target else m.room_id end
- join reader_task_rooms s on s.id=r.id where a.kind in ('chat_room','message');
+        r#"{visible};
 revoke all on private.deletion_visible_room from public,anon,authenticated,service_role;
 grant select on private.deletion_visible_room to "{login}";"#
     )?;
-    for (schema, name, fields) in [
-        (
-            "public",
-            "wiki_pages",
-            "x.id,x.current_version,x.published_version",
-        ),
-        ("public", "wiki_revisions", "x.id,x.page_id,x.version"),
-        ("public", "forum_threads", "x.id,x.accepted_post_id"),
-        ("public", "forum_posts", "x.id,x.thread_id"),
-        ("public", "forum_subscriptions", "x.thread_id"),
-        ("public", "forum_reports", "x.id,x.post_id"),
-        ("public", "forum_post_revisions", "x.id,x.post_id"),
-        ("private", "saved_job_views", "x.id"),
-    ] {
-        let gate = if name == "saved_job_views" {
-            "a.kind='saved_job_view' and x.id=a.target and x.user_id=a.id"
-        } else if name.starts_with("wiki_") {
-            "a.admin and a.kind='wiki_page'"
-        } else {
-            "a.admin and a.kind in ('forum_thread','forum_post')"
-        };
+    for (name, statement) in keys::keys() {
+        let rows = statement.to_string(PostgresQueryBuilder);
         writeln!(
             out,
             r#"
 create or replace view private.deletion_keys_{name} with(security_barrier=true) as
- select {fields},md5(to_jsonb(x)::text) review_hash from {schema}.{name} x
- where exists(select from private.deletion_review_actor a where {gate});
+ {rows};
 revoke all on private.deletion_keys_{name} from public,anon,authenticated,service_role;
 grant select on private.deletion_keys_{name} to "{login}";"#
         )?;
     }
-    // Same non-updatable relation-lock gates used by the base installer.
-    writeln!(
-        out,
-        r#"
-with roots as (select unnest(array['public.forum_threads','public.forum_posts','public.forum_subscriptions',
- 'public.forum_reports','public.forum_post_revisions','public.wiki_pages','public.wiki_revisions','private.saved_job_views']::regclass[])::oid id),
- targets as (select id from roots union select k.conrelid from pg_constraint k join roots r on r.id=k.confrelid
- where k.contype='f' and k.connamespace in ('public'::regnamespace,'private'::regnamespace))
-select format('create or replace view private.deletion_lock_%s with (security_barrier=true) as select distinct 1 as guard from %s where false',id,id::regclass),
- format('revoke all on private.deletion_lock_%s from public,anon,authenticated,service_role',id),
- format('grant update on private.deletion_lock_%s to %I',id,'{login}')
- from targets order by id
- \gexec"#
-    )
+    super::locks::remaining(out, login)
+}
+
+#[test]
+fn room_sources_localize_only_registered_symbols() {
+    let source = r#"SELECT * FROM "private"."reader_identity" AS i
+        JOIN private.reader_roles AS r ON true
+        JOIN private.reader_roles_extra AS extra ON true
+        JOIN "private"."reader_other" AS other ON true
+        JOIN "private"."dashboard_reader" AS gate ON true"#;
+    let local = local_sources(source);
+    assert!(local.contains(r#"FROM "reader_identity" AS i"#));
+    assert!(local.contains("JOIN reader_roles AS r"));
+    assert!(local.contains("JOIN private.reader_roles_extra AS extra"));
+    assert!(local.contains(r#"JOIN "private"."reader_other" AS other"#));
+    assert!(local.contains(r#"JOIN "dashboard_reader" AS gate"#));
+}
+
+#[test]
+fn reviewer_room_does_not_depend_on_ordinary_reader_views() {
+    let mut buffer = Vec::new();
+    install(&mut buffer, "review_login").unwrap();
+    let sql = String::from_utf8(buffer).unwrap();
+    let room = sql
+        .split_once("private.deletion_visible_room with")
+        .unwrap()
+        .1
+        .split_once(';')
+        .unwrap()
+        .0;
+    for prefix in [
+        "private.reader_",
+        "private.dashboard_",
+        r#""private"."reader_"#,
+        r#""private"."dashboard_"#,
+    ] {
+        assert!(
+            !room.contains(prefix),
+            "unexpected reader dependency {prefix}"
+        );
+    }
+    for source in ROOM_PROJECTIONS {
+        assert_eq!(
+            room.matches(&format!(", {source} as (")).count(),
+            1,
+            "{source}"
+        );
+    }
 }
