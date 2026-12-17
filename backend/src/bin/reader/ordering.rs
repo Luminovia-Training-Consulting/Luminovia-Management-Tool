@@ -43,10 +43,16 @@ fn dependencies(sql: &str) -> io::Result<std::borrow::Cow<'_, str>> {
         visible.push(' ');
         rest = after;
     }
-    if visible.is_empty() {
+    // SeaQuery quotes schema and relation separately. Normalize only for
+    // dependency discovery, after removing quoted statement guards.
+    const PRIVATE: &str = r#""private".""#;
+    if visible.is_empty() && !rest.contains(PRIVATE) {
         return Ok(sql.into());
     }
     visible.push_str(rest);
+    if visible.contains(PRIVATE) {
+        visible = visible.replace(PRIVATE, "private.");
+    }
     Ok(visible.into())
 }
 
@@ -73,7 +79,7 @@ pub(super) fn ordered<'a>(groups: &[&'a [Projection]]) -> io::Result<Vec<&'a Pro
         if index != gate {
             deps.insert(gate);
         }
-        for suffix in dependencies(view.rows)?.split("private.").skip(1) {
+        for suffix in dependencies(view.rows())?.split("private.").skip(1) {
             let symbol = suffix
                 .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
                 .next()
@@ -115,4 +121,32 @@ pub(super) fn ordered<'a>(groups: &[&'a [Projection]]) -> io::Result<Vec<&'a Pro
         )));
     }
     Ok(ordered)
+}
+
+#[test]
+fn quoted_builder_dependencies_precede_their_consumers() {
+    static CONSUMER: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        sea_query::Query::select()
+            .column("run_id")
+            .from(("private", "exam_source"))
+            .to_string(sea_query::PostgresQueryBuilder)
+    });
+    let views = [
+        Projection::built("exam_reader", &CONSUMER),
+        Projection::new("exam_source", ""),
+        Projection::new("dashboard_reader", ""),
+    ];
+    let order = ordered(&[&views]).unwrap();
+    assert_eq!(
+        order.iter().map(|view| view.name).collect::<Vec<_>>(),
+        ["dashboard_reader", "exam_source", "exam_reader"]
+    );
+}
+
+#[test]
+fn quoted_guard_text_cannot_create_a_false_dependency() {
+    let source = r#"current_query() collate "C"=$sql$"private"."not_a_dependency"$sql$ and "private"."exam_source""#;
+    let visible = dependencies(source).unwrap();
+    assert!(!visible.contains("not_a_dependency"));
+    assert!(visible.contains("private.exam_source"));
 }

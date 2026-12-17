@@ -101,7 +101,8 @@ select 1/(case when to_regclass('private.identity_initial_target') is null then 
 /// Only extend an existing owner-installed alert scope. Never create its
 /// account, activate the timer or change the scheduling cursor here.
 pub(super) fn alert_papers(out: &mut impl Write) -> io::Result<()> {
-    use crate::exam_papers::{ALERT_PAPERS, ALERT_SETTINGS};
+    let settings = crate::exam_papers::ALERT_SETTINGS.as_str();
+    let papers = crate::exam_papers::ALERT_PAPERS.as_str();
     writeln!(
         out,
         r#"select to_regclass('portal_alerts.training_settings') is not null as old_exam_alerts,
@@ -118,8 +119,8 @@ select (case when current_user=session_user and exists(
  and has_table_privilege(r.oid,'portal_alerts.target','SELECT')
  and not has_schema_privilege(r.oid,'portal_alerts','CREATE'))
  then 'luminovia_alerts' else '' end)::regrole;
-create or replace view portal_alerts.training_exam_settings with(security_barrier=true) as {ALERT_SETTINGS};
-create or replace view portal_alerts.training_paper_versions with(security_barrier=true) as {ALERT_PAPERS};
+create or replace view portal_alerts.training_exam_settings with(security_barrier=true) as {settings};
+create or replace view portal_alerts.training_paper_versions with(security_barrier=true) as {papers};
 revoke all on portal_alerts.training_exam_settings,portal_alerts.training_paper_versions
  from public,anon,authenticated,service_role,luminovia_alerts;
 grant select on portal_alerts.training_exam_settings,portal_alerts.training_paper_versions to luminovia_alerts;

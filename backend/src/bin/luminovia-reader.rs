@@ -1,8 +1,9 @@
 //! Emit an atomic, dependency-ordered set of read projections. The schema
 //! owner pipes this into psql. The API process has no installation privilege.
-#[macro_use]
 #[path = "common/exam_papers.rs"]
 mod exam_papers;
+#[path = "common/training_dao.rs"]
+mod training_dao;
 #[path = "reader/academy.rs"]
 mod academy;
 #[path = "reader/academy_profile.rs"]
@@ -356,16 +357,29 @@ use std::io::{self, Write};
 #[path = "reader/ordering.rs"]
 mod ordering;
 
+enum ProjectionRows {
+    Literal(&'static str),
+    Built(&'static std::sync::LazyLock<String>),
+}
 struct Projection {
     name: &'static str,
-    rows: &'static str,
+    source: ProjectionRows,
 }
 impl Projection {
     const fn new(name: &'static str, rows: &'static str) -> Self {
-        Self { name, rows }
+        Self { name, source: ProjectionRows::Literal(rows) }
+    }
+    const fn built(name: &'static str, query: &'static std::sync::LazyLock<String>) -> Self {
+        Self { name, source: ProjectionRows::Built(query) }
+    }
+    fn rows(&self) -> &'static str {
+        match self.source {
+            ProjectionRows::Literal(rows) => rows,
+            ProjectionRows::Built(query) => query.as_str(),
+        }
     }
     fn emit(&self, out: &mut impl Write, login: &str) -> io::Result<()> {
-        self.emit_rows(out, login, self.rows)
+        self.emit_rows(out, login, self.rows())
     }
     fn emit_rows(&self, out: &mut impl Write, login: &str, rows: &str) -> io::Result<()> {
         // Storage guards must reject untrusted versions before their paths
@@ -991,7 +1005,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
                 &mut out,
                 &login,
                 &view
-                    .rows
+                    .rows()
                     .replace("__BOUNDARY_PREDICATE__", &slot_write::academy_predicate()?),
             )?;
             continue;
@@ -1042,7 +1056,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
                 r"select to_regclass('private.website_enquiry_attachments') is not null as website_registry \gset
 \if :website_registry"
             )?;
-            view.emit_rows(&mut out,&login,&format!("{} and not exists(select from private.website_enquiry_attachments where document_id=d.id)",view.rows))?;
+            view.emit_rows(&mut out,&login,&format!("{} and not exists(select from private.website_enquiry_attachments where document_id=d.id)",view.rows()))?;
             writeln!(out, r"\else")?;
             view.emit(&mut out, &login)?;
             writeln!(out, r"\endif")?;

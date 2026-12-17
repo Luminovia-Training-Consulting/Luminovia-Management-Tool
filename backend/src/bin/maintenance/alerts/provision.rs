@@ -2,9 +2,8 @@
 //! to due work in the selected database and never confer base-table access.
 #[path = "projection_dao.rs"]
 mod projection_dao;
-#[path = "projection_roles.rs"]
-mod projection_roles;
 use super::{HORIZON, LOGIN, LOOKBACK, PREPARATION_LEAD, START_LEAD};
+use crate::training_dao::Scope;
 use sea_query::PostgresQueryBuilder;
 use std::io::{self, Write};
 
@@ -98,7 +97,7 @@ insert into portal_alerts.schedule default values;"#
     view(
         w,
         "staff",
-        &projection_roles::staff().to_string(PostgresQueryBuilder),
+        &projection_dao::staff().to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
@@ -125,37 +124,49 @@ insert into portal_alerts.schedule default values;"#
     view(
         w,
         "training_slots",
-        &projection_dao::training_slots().to_string(PostgresQueryBuilder),
+        &Scope::Alerts
+            .training_slots()
+            .to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "training_staff_slots",
-        &projection_dao::training_staff_slots().to_string(PostgresQueryBuilder),
+        &Scope::Alerts
+            .training_staff_slots()
+            .to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "training_allocations",
-        &projection_roles::training_allocations().to_string(PostgresQueryBuilder),
+        &Scope::Alerts
+            .training_allocations()
+            .to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "start_contacts",
-        &projection_roles::start_contacts().to_string(PostgresQueryBuilder),
+        &Scope::Alerts
+            .start_contacts()
+            .to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "training_access_checks",
-        &projection_dao::training_access_checks().to_string(PostgresQueryBuilder),
+        &Scope::Alerts
+            .training_access_checks()
+            .to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "training_prepared",
-        &projection_dao::training_prepared().to_string(PostgresQueryBuilder),
+        &Scope::Alerts
+            .training_prepared()
+            .to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
@@ -185,13 +196,13 @@ insert into portal_alerts.schedule default values;"#
     view(
         w,
         "training_exam_settings",
-        crate::exam_papers::ALERT_SETTINGS,
+        &crate::exam_papers::ALERT_SETTINGS,
         "select",
     )?;
     view(
         w,
         "training_paper_versions",
-        crate::exam_papers::ALERT_PAPERS,
+        &crate::exam_papers::ALERT_PAPERS,
         "select",
     )?;
     view(

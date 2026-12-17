@@ -61,7 +61,7 @@ grant select on private.deletion_block_label to "{login}";
                 | "reader_task_rooms"
         ) {
             let rows = v
-                .rows
+                .rows()
                 .replace("private.reader_", "reader_")
                 .replace("private.dashboard_", "dashboard_");
             writeln!(out, ", {} as ({rows})", v.name)?;

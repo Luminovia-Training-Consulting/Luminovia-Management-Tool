@@ -1,6 +1,8 @@
 //! Offline worker provisioning only. Use a dedicated NOINHERIT login
 //! that can SET ROLE service_role, never an HTTP reader or writer login.
 use std::io::{self, Write};
+#[path = "paper_dao.rs"]
+mod paper_dao;
 
 pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()> {
     if login.is_empty()
@@ -62,12 +64,13 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
  when 'learning' then d.scope='personal' and a.version_id is null and t.version_id is null and (p.version_id is not null or h.version_id is not null or s.version_id is not null)
  else false end"#
     );
+    let papers = paper_dao::statement().to_string(sea_query::PostgresQueryBuilder);
     for (name, query) in [
         ("scope", scope.as_str()),
         ("facts", FACTS),
         ("window_versions", WINDOW_VERSIONS),
         ("window", WINDOW),
-        ("paper_versions", PAPER_VERSIONS),
+        ("paper_versions", papers.as_str()),
         ("authorized", AUTHORIZED),
     ] {
         writeln!(out,"create or replace view private.learning_worker_{name} with (security_barrier=true) as {query};
@@ -188,13 +191,6 @@ const WINDOW: &str = r#"select w.actor,w.run_id,w.version_id,w.assignment_id,w.i
  and (allowance.revision is null or x.revision>allowance.revision))
  and exists(select from private.course_submissions t where t.version_id=w.version_id and t.withdrawn_at is null)"#;
 
-// Only the current learner's submission window may expose candidate keys.
-// Keep withdrawn versions for supersession. Fences exclude entire documents.
-const PAPER_VERSIONS: &str = concat!(
-    paper_rows!("(select run_id id from private.learning_worker_window where is_exam and assignment_id is null)", "x.id paper_id,"),
-    " and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id) or (op.kind='account' and op.status<>'completed' and op.target_id in(d.owner_id,d.uploaded_by)))
- and not exists(select from public.document_versions stored join private.deletion_storage_fences f on f.path=stored.object_path where stored.document_id=d.id and f.bucket in ('portal-clean','portal-quarantine'))"
-);
 
 const AUTHORIZED: &str = r#"select w.* from private.learning_worker_facts w where
  case w.kind

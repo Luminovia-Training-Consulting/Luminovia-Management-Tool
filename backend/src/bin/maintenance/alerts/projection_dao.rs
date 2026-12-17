@@ -2,75 +2,18 @@
 //! in the restricted alert target, directly or via another scoped view.
 use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 
-fn run() -> SelectStatement {
+pub(super) fn staff() -> SelectStatement {
     Query::select()
-        .expr_as(Expr::col(("r", "id")), "run_id")
-        .from_as(("portal_alerts", "target"), "r")
-        .take()
-}
-
-pub(super) fn training_slots() -> SelectStatement {
-    run()
-        .columns([("s", "id"), ("s", "starts_at"), ("s", "ends_at")])
-        .join_as(
-            JoinType::InnerJoin,
-            ("public", "course_sessions"),
-            "s",
-            Expr::col(("s", "course_run_id")).equals(("r", "id")),
-        )
-        .take()
-}
-
-pub(super) fn training_staff_slots() -> SelectStatement {
-    run()
-        .expr_as(Expr::col(("j", "id")), "job_id")
-        .columns([
-            ("s", "course_session_id"),
-            ("s", "starts_at"),
-            ("s", "ends_at"),
-        ])
-        .join_as(
-            JoinType::InnerJoin,
-            ("public", "jobs"),
-            "j",
-            Expr::col(("j", "course_run_id"))
-                .equals(("r", "id"))
-                .and(Expr::col(("j", "status")).ne("archived")),
-        )
-        .join_as(
-            JoinType::InnerJoin,
-            ("public", "job_sessions"),
-            "s",
-            Expr::col(("s", "job_id")).equals(("j", "id")),
-        )
-        .take()
-}
-
-pub(super) fn training_access_checks() -> SelectStatement {
-    run()
-        .columns([("p", "lecturer_id"), ("p", "access_key")])
-        .join_as(
-            JoinType::InnerJoin,
-            ("private", "course_access_preparation"),
-            "p",
-            Expr::col(("p", "course_run_id")).equals(("r", "id")),
-        )
-        .take()
-}
-
-pub(super) fn training_prepared() -> SelectStatement {
-    run()
-        .columns([
-            ("p", "lecturer_id"),
-            ("p", "teaching_day"),
-            ("p", "schedule_key"),
-        ])
-        .join_as(
-            JoinType::InnerJoin,
-            ("private", "course_prepared_days"),
-            "p",
-            Expr::col(("p", "course_run_id")).equals(("r", "id")),
-        )
+        .column(("p", "id"))
+        .from_as(("public", "profiles"), "p")
+        .and_where(Expr::col(("p", "active")))
+        .and_where(Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from(("portal_alerts", "target"))
+                .take(),
+        ))
+        .and_where(crate::training_dao::permission("courses.manage"))
         .take()
 }
 
@@ -95,7 +38,7 @@ pub(super) fn start_allocations() -> SelectStatement {
 }
 
 pub(super) fn start_delivery() -> SelectStatement {
-    run()
+    crate::training_dao::Scope::Alerts.run()
         .columns([
             ("r", "time_zone"),
             ("r", "delivery_type"),
@@ -213,4 +156,12 @@ mod tests {
         assert!(sql.contains(r#""o"."course_session_id" = "s"."id""#));
         assert!(sql.contains(r#""d"."defaults" IS NOT NULL"#));
     }
+}
+
+#[test]
+fn staff_requires_an_active_target_and_course_permission() {
+    use sea_query::PostgresQueryBuilder;
+    let staff = staff().to_string(PostgresQueryBuilder);
+    assert!(staff.contains(r#""p"."active" AND EXISTS(SELECT 1 FROM "portal_alerts"."target")"#));
+    assert!(staff.contains(r#""x"."permission" = 'courses.manage'"#));
 }

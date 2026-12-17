@@ -22,7 +22,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     writeln!(out, r"\if :native_factors")?;
     target.emit(out, login)?;
     writeln!(out, r"\else")?;
-    let mut fallback = target.rows.to_owned();
+    let mut fallback = target.rows().to_owned();
     let start = fallback
         .find("exists(select from auth.mfa_factors")
         .expect("factor check");

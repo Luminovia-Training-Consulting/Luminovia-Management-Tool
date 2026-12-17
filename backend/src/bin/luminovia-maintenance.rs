@@ -2,6 +2,8 @@
 //! This executable never installs grants, enables jobs, or edits pg_cron.
 #[path = "common/exam_papers.rs"]
 mod exam_papers;
+#[path = "common/training_dao.rs"]
+mod training_dao;
 mod maintenance;
 mod storage;
 #[cfg(unix)]

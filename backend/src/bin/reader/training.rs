@@ -1,5 +1,15 @@
 //! Management-only inputs. Filter each data domain by its own permission.
 use super::Projection;
+
+// Render each view once, for both dependency discovery and installation.
+macro_rules! training_view {
+    ($name:literal, $method:ident) => {{
+        static QUERY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+            crate::training_dao::Scope::Readiness.$method().to_string(sea_query::PostgresQueryBuilder)
+        });
+        Projection::built($name, &QUERY)
+    }};
+}
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "training_actor",
@@ -58,11 +68,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) and exists(select from private.reader_visible_jobs vj where vj.id=j.id)
  and exists(select from private.installation_identity where edition='internal')"#,
     ),
-    Projection::new(
-        "training_slots",
-        r#"select r.id as run_id,s.id,s.starts_at,s.ends_at from private.readiness_runs r
- join public.course_sessions s on s.course_run_id=r.id"#,
-    ),
+    training_view!("training_slots", training_slots),
     Projection::new(
         "training_positions",
         r#"select j.id,j.course_run_id as run_id,j.capacity,s.course_session_id,s.starts_at,s.ends_at,
@@ -70,25 +76,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from public.jobs j join public.job_sessions s on s.job_id=j.id
  join private.training_runs r on r.id=j.course_run_id where j.status in ('published','filled')"#,
     ),
-    Projection::new(
-        "training_allocations",
-        r#"select j.course_run_id as run_id,j.id as job_id,c.id as claim_id,c.lecturer_id,
- s.id,s.starts_at,s.ends_at,exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer')) as teacher
- from private.readiness_runs r join public.jobs j on j.course_run_id=r.id and j.status<>'archived'
- join public.job_claims c on c.job_id=j.id and c.status='confirmed'
- join public.profiles p on p.id=c.lecturer_id and p.active
- join public.assignment_sessions s on s.claim_id=c.id and s.released_at is null
- where exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer'))
- or (exists(select from public.user_roles u where u.user_id=p.id and u.role='admin')
- and exists(select from public.user_roles u join public.role_permissions x on x.role=u.role
- where u.user_id=p.id and x.permission='jobs.manage'))"#,
-    ),
-    Projection::new(
-        "training_staff_slots",
-        r#"select j.course_run_id as run_id,j.id as job_id,s.course_session_id,s.starts_at,s.ends_at
- from private.readiness_runs r join public.jobs j on j.course_run_id=r.id and j.status<>'archived'
- join public.job_sessions s on s.job_id=j.id"#,
-    ),
+    training_view!("training_allocations", training_allocations),
+    training_view!("training_staff_slots", training_staff_slots),
     Projection::new(
         "training_receipts",
         r#"select a.run_id,a.issue,a.fingerprint from private.training_control_acknowledgements a
@@ -101,45 +90,16 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.work_visible t on t.id=e.task_id and t.scope='operations'
  where t.state in ('open','doing','done')"#,
     ),
-    Projection::new(
-        "training_exam_settings",
-        r#"select r.id as run_id,r.time_zone,r.venue,r.delivery_type,
- s.preparation_deadline,s.meeting_url,s.confirmed_schedule,s.confirmed_staffing,l.company_platform,l.url,d.defaults,d.overrides_enabled,
- e.required,e.without_exam_version,e.version,
- exists(select from private.course_text_exam_versions t where t.run_id=r.id) as written,
- exists(select from private.course_timed_exams t where t.run_id=r.id) as timed
- from private.readiness_runs r left join private.course_readiness_settings s on s.course_run_id=r.id
- left join private.course_meeting_links l on l.course_run_id=r.id left join private.training_course_delivery d on d.course_run_id=r.id
- left join private.course_exam_settings e on e.run_id=r.id"#,
-    ),
-    Projection::new(
-        "training_paper_versions",
-        paper_rows!("private.readiness_runs"),
-    ),
+    training_view!("training_exam_settings", exam_settings),
+    Projection::built("training_paper_versions", &TRAINING_PAPER_VERSIONS),
     Projection::new(
         "training_overrides",
         r#"select s.run_id,s.id,o.config from private.training_slots s
  join private.training_session_delivery o on o.course_session_id=s.id"#,
     ),
-    Projection::new(
-        "training_contacts",
-        r#"select r.id as run_id,c.id,c.name,c.email,c.phone,w.contact_id as own_id,
- d.organisation_id as configured,d.contact_id as default_id from private.readiness_runs r
- join public.organisations o on o.id=r.organisation_id and o.archived_at is null
- join public.organisation_contacts c on c.organisation_id=o.id and c.archived_at is null
- left join private.course_workspace_settings w on w.run_id=r.id
- left join private.company_dispatch_settings d on d.organisation_id=o.id"#,
-    ),
-    Projection::new(
-        "training_prepared",
-        r#"select r.id as run_id,p.lecturer_id,p.teaching_day,p.schedule_key
- from private.readiness_runs r join private.course_prepared_days p on p.course_run_id=r.id"#,
-    ),
-    Projection::new(
-        "training_access_checks",
-        r#"select r.id as run_id,p.lecturer_id,p.access_key
- from private.readiness_runs r join private.course_access_preparation p on p.course_run_id=r.id"#,
-    ),
+    training_view!("training_contacts", start_contacts),
+    training_view!("training_prepared", training_prepared),
+    training_view!("training_access_checks", training_access_checks),
     Projection::new(
         "training_outlines",
         r#"select r.id as run_id,t.lecturer_id
@@ -163,3 +123,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where x.purpose in ('student_exam','exam_staff','attendance_evidence') and dv.document_id=d.id)))"#,
     ),
 ];
+
+static TRAINING_PAPER_VERSIONS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    crate::exam_papers::versions(crate::exam_papers::Scope::Readiness).to_string(sea_query::PostgresQueryBuilder)
+});
