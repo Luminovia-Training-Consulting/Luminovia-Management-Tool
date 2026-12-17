@@ -148,6 +148,9 @@ function fixture(t) {
         "deploy/hostinger/selfhost/runtime/index.ts",
         "Deno.serve(() => new Response('router'));",
     );
+    put("deploy/hostinger/supabase/upstream/volumes/api/envoy/envoy.yaml", "dynamic_resources: {}");
+    put("deploy/hostinger/selfhost/envoy/cds.native.yaml", "resources: []\n");
+    put("deploy/hostinger/selfhost/envoy/lds.template.yaml", "resources: []\n");
     put("deploy/hostinger/selfhost/envoy/cds.yaml", "resources: []\n");
     put(
         "deploy/hostinger/supabase/images.lock.json",
@@ -240,7 +243,7 @@ test("Edge-free releases require the Rust monitor even when legacy monitor input
     const monitor = dir + "deployment_monitor.py";
     const service = dir + "luminovia-deployment-monitor.service";
     const upstream = "deploy/hostinger/supabase/upstream/volumes/api/envoy/";
-    put(upstream + "envoy.yaml", "dynamic_resources: {}");
+    put(upstream + "untracked.yaml", "unexpected");
     put(upstream + "cds.yaml", "legacy functions cluster");
     put(upstream + "lds.template.yaml", "legacy functions listener");
     const reset = ["reset-live.py", "luminovia-web-reset.socket", "luminovia-web-reset@.service"]
@@ -249,6 +252,7 @@ test("Edge-free releases require the Rust monitor even when legacy monitor input
     const files = new Map();
     collectRuntimeFiles(root, files, false);
     assert(files.has(upstream + "cds.yaml"));
+    assert(!files.has(upstream + "untracked.yaml"));
     const transitional = new Map();
     collectRuntimeFiles(root, transitional, false, true);
     for (const file of reset) {

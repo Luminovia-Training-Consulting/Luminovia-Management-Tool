@@ -1,35 +1,118 @@
 //! Only a reviewed command on the writer login may take responsibility for
 //! the publication. Other logins and unrelated statements retain their hooks.
 use super::{commands::Commands, notice_policy, offer_mail};
+use crate::commands::{path, setting, setting_uuid};
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query, SelectStatement};
 use std::io::{self, Write};
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    let rows = published_jobs(login).to_string(PostgresQueryBuilder);
     writeln!(
         out,
         r#"create or replace view private.notification_published_jobs with (security_barrier=true) as
- select j.id job_id,j.status,
- exists(select from public.job_claims c where c.job_id=j.id and c.status='cancelled') cancelled
- from public.jobs j
- where session_user='{login}'::name and current_user='authenticated' and current_setting('request.method',true)='POST'
- and (select manager from private.market_actor)
- and current_setting('request.path',true) in (
-  '/rpc/create_job','/rpc/create_capacity_job','/rpc/create_commission_job','/rpc/publish_client_request',
-  '/rpc/create_course_run_job','/rpc/create_training_offer_from_preset','/rpc/training_offer_creator_draft_action',
-  '/rpc/review_training_block','/rpc/manage_job_offer','/rpc/set_job_status','/rpc/platform_json_plan')
- and j.id=nullif(current_setting('luminovia.published_job',true),'')::uuid
- and (j.xmin=pg_current_xact_id()::xid or j.xmin in (
- select transactionid from pg_locks where pid=pg_backend_pid() and locktype='transactionid' and mode='ExclusiveLock' and granted));
+ {rows};
  revoke all on private.notification_published_jobs from public,anon,authenticated,service_role;
  grant select on private.notification_published_jobs to authenticated;"#
     )?;
     notice_policy::install(out, login)?;
     offer_mail::install(out, login)?;
-    Commands::new(out,Some(login)).install("published_",
-     "current_setting('luminovia.filter_origin',true)='published' and current_setting('request.method',true)='POST'",
-     &[("notices","user_id,kind,resource_id,created_at,read_at","public.notifications",
-        "kind in ('job_reopened','job_matching') and (user_id,kind,resource_id) in(select user_id,kind,resource_id from private.np_selected)",
-        "select,insert(user_id,kind,resource_id),update(read_at,created_at)")])?;
+    let notices = notice_write();
+    let permission = setting("luminovia.filter_origin")
+        .eq("published")
+        .and(setting("request.method").eq("POST"));
+    Commands::new(out, Some(login)).install_built(
+        "published_",
+        permission,
+        &[(
+            "notices",
+            "user_id,kind,resource_id,created_at,read_at",
+            "public.notifications",
+            notices,
+            "select,insert(user_id,kind,resource_id),update(read_at,created_at)",
+        )],
+    )?;
     guards(out, login)
+}
+
+fn published_jobs(login: &str) -> SelectStatement {
+    let cancelled = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("public", "job_claims"), "c")
+        .and_where(Expr::col(("c", "job_id")).equals(("j", "id")))
+        .and_where(Expr::col(("c", "status")).eq("cancelled"))
+        .take();
+    Query::select()
+        .expr_as(Expr::col(("j", "id")), "job_id")
+        .column(("j", "status"))
+        .expr_as(Expr::exists(cancelled), "cancelled")
+        .from_as(("public", "jobs"), "j")
+        .and_where(Expr::custom_keyword("SESSION_USER").eq(Expr::val(login).cast_as("name")))
+        .and_where(Expr::custom_keyword("CURRENT_USER").eq("authenticated"))
+        .and_where(setting("request.method").eq("POST"))
+        .and_where(crate::commands::scalar_field("market_actor", "manager"))
+        .and_where(path().is_in([
+            "/rpc/create_job",
+            "/rpc/create_capacity_job",
+            "/rpc/create_commission_job",
+            "/rpc/publish_client_request",
+            "/rpc/create_course_run_job",
+            "/rpc/create_training_offer_from_preset",
+            "/rpc/training_offer_creator_draft_action",
+            "/rpc/review_training_block",
+            "/rpc/manage_job_offer",
+            "/rpc/set_job_status",
+            "/rpc/platform_json_plan",
+        ]))
+        .and_where(Expr::col(("j", "id")).eq(setting_uuid("luminovia.published_job")))
+        .and_where(crate::commands::current_change("j"))
+        .take()
+}
+
+fn notice_write() -> Expr {
+    Expr::col("kind")
+        .is_in(["job_reopened", "job_matching"])
+        .and(
+            Expr::tuple([
+                Expr::col("user_id"),
+                Expr::col("kind"),
+                Expr::col("resource_id"),
+            ])
+            .in_subquery(
+                Query::select()
+                    .columns(["user_id", "kind", "resource_id"])
+                    .from(("private", "np_selected"))
+                    .take(),
+            ),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn publication_scope_keeps_job_transaction_and_notice_tuple_pins() {
+        let rows = published_jobs("publication_writer").to_string(PostgresQueryBuilder);
+        for fragment in [
+            "CURRENT_USER = 'authenticated'",
+            "request.method",
+            "market_actor",
+            "luminovia.published_job",
+            "ExclusiveLock",
+            "/rpc/create_job",
+            "/rpc/platform_json_plan",
+        ] {
+            assert!(rows.contains(fragment), "missing {fragment}");
+        }
+        let notices = Query::select()
+            .expr(notice_write())
+            .take()
+            .to_string(PostgresQueryBuilder);
+        assert!(notices.contains("job_reopened"));
+        assert!(notices.contains("job_matching"));
+        assert!(notices.contains("np_selected"));
+        assert!(notices.contains("resource_id"));
+    }
 }
 
 type Hook = (

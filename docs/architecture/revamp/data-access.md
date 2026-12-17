@@ -708,6 +708,18 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed notification and publication checks
+
+SeaQuery builds the scope for six notification targets, the published
+job projection and the recipient check for publication notices. The
+17 source mappings share one builder. Static column projections, trigger
+installation and signature checks remain in the reader.
+
+On local PostgreSQL 17 the grants and 180 results across six readable
+views matched d68043d. Each version passed six write checks covering
+email state, push subscription generation and the selected publication
+recipient tuple. Tests used savepoints and local outboxes only.
+
 ### Typed import receipts and course offer mail
 
 Company imports use two projections and eight command targets scoped to

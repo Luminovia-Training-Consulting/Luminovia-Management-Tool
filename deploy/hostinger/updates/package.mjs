@@ -26,10 +26,12 @@ function addRuntimeInputs(sourceRoot, collected, entries) {
     const pending = new Map();
     for (const [file, input, optional] of entries) {
         safePath(file);
-        // These two sources are copied into reviewed deployment destinations only.
+        // These sources are copied into reviewed deployment destinations only.
         const mail = file === "deploy/hostinger/notification-mail/worker.py" && input === "scripts/notification-mail-worker.py";
         const avatar = file === "supabase/functions/files/avatar.ts" && input === "src/lib/canonical-png.ts";
-        if (!mail && !avatar) safePath(input);
+        const template = /^supabase\/templates\/[a-z-]+\.html$/.test(input)
+            && file === input.replace("supabase/templates/", "deploy/hostinger/mail-templates/");
+        if (!mail && !avatar && !template) safePath(input);
         const source = join(sourceRoot, input);
         if (optional && !existsSync(source)) continue;
         plainFile(source, sourceRoot);
@@ -58,15 +60,10 @@ export function collectBootstrapFiles(sourceRoot, collected, nativeCompose) {
 export function collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly = noEdge, deliveryOnly = noEdge) {
     const profile = noEdge ? "native" : !storageOnly ? "mixed" :
         deliveryOnly ? "storage-edge-native-delivery" : "storage-edge";
-    const {gateway, files, bundleDelivery} = checkoutPlanner("release-inputs", {}, profile, resolve(sourceRoot));
+    const {files, bundleDelivery} = checkoutPlanner("release-inputs", {}, profile, resolve(sourceRoot));
     if (bundleDelivery !== !deliveryOnly || (noEdge && !storageOnly))
         throw new Error("Inconsistent runtime delivery profile.");
-    const pending = new Map();
-    if (gateway) collectTree(sourceRoot, gateway, gateway, pending);
-    addRuntimeInputs(sourceRoot, pending, files);
-    for (const file of pending.keys())
-        if (collected.has(file)) throw new Error("Duplicate release path.");
-    for (const [file, source] of pending) collected.set(file, source);
+    addRuntimeInputs(sourceRoot, collected, files);
     return bundleDelivery;
 }
 
@@ -921,24 +918,8 @@ export function createRelease(options) {
         if (collected.has(path)) throw new Error("Duplicate release path.");
         collected.set(path, source);
     }
-    collectTree(
-        sourceRoot,
-        "deploy/hostinger/selfhost/envoy",
-        "deploy/hostinger/selfhost/envoy",
-        collected,
-    );
     const bootstrap = collectBootstrapFiles(sourceRoot, collected, nativeCompose);
     const bundleDelivery = collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly, deliveryOnly);
-    for (const kind of [
-        "invite",
-        "recovery",
-        "authenticator-enrolled",
-        "authenticator-unenrolled",
-    ]) {
-        const source = join(sourceRoot, "supabase/templates/" + kind + ".html");
-        plainFile(source, sourceRoot);
-        collected.set("deploy/hostinger/mail-templates/" + kind + ".html", source);
-    }
     const forbiddenValues = options.forbiddenValues ?? [];
     if (
         !Array.isArray(forbiddenValues) ||
