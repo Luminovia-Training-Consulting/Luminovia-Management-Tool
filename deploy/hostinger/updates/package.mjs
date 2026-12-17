@@ -38,15 +38,20 @@ function addRuntimeInputs(sourceRoot, collected, entries) {
     for (const [file, source] of pending) collected.set(file, source);
 }
 
+const DATABASE_ROOT = "deploy/hostinger/supabase/upstream/volumes/db/";
+
 export function collectBootstrapFiles(sourceRoot, collected, nativeCompose) {
-    const root = "deploy/hostinger/supabase/upstream/volumes/db";
-    if ([...collected.keys()].some(path => path.startsWith(root + "/")))
+    if ([...collected.keys()].some(path => path.startsWith(DATABASE_ROOT)))
         throw new Error("Unreviewed database bootstrap inventory.");
-    const files = new Map();
-    collectTree(sourceRoot, root, root, files);
-    const inventory = [...files].map(([path, source]) => [path, plainFile(source, sourceRoot).size]);
-    const selected = checkoutPlanner("release-bootstrap", inventory, nativeCompose ? "5" : "mixed");
-    addRuntimeInputs(sourceRoot, collected, selected.map(file => [file, file, false]));
+    const selected = checkoutPlanner("release-bootstrap", {}, resolve(sourceRoot), nativeCompose ? "5" : "mixed");
+    const verified = new Map();
+    for (const [file, text] of Object.entries(selected)) {
+        if (!file.startsWith(DATABASE_ROOT) || typeof text !== "string")
+            throw new Error("Unreviewed database bootstrap inventory.");
+        verified.set(file, Buffer.from(text, "utf8"));
+    }
+    addRuntimeInputs(sourceRoot, collected, [...verified.keys()].map(file => [file, file, false]));
+    return verified;
 }
 
 export function collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly = noEdge) {
@@ -939,7 +944,7 @@ export function createRelease(options) {
         "deploy/hostinger/selfhost/envoy",
         collected,
     );
-    collectBootstrapFiles(sourceRoot, collected, nativeCompose);
+    const bootstrap = collectBootstrapFiles(sourceRoot, collected, nativeCompose);
     collectRuntimeFiles(sourceRoot, collected, noEdge, storageOnly);
     for (const kind of [
         "invite",
@@ -1064,12 +1069,10 @@ export function createRelease(options) {
                 runtimeInputs.gateway = new TextDecoder("utf-8", {fatal: true}).decode(
                     checkedInputs.get("deploy/hostinger/Caddyfile"),
                 );
-                const dbRoot = "deploy/hostinger/supabase/upstream/volumes/db/";
                 runtimeInputs.bootstrap = Object.create(null);
-                for (const name of collected.keys()) {
-                    if (!name.startsWith(dbRoot)) continue;
-                    reviewed(name);
-                    runtimeInputs.bootstrap[name.slice(dbRoot.length)] = hash(checkedInputs.get(name));
+                for (const [name, bytes] of bootstrap) {
+                    if (!tracked.has(name)) throw new Error("Missing native runtime input.");
+                    runtimeInputs.bootstrap[name.slice(DATABASE_ROOT.length)] = hash(bytes);
                 }
                 if (!noEdge) {
                     runtimeInputs.controller = reviewed("deploy/hostinger/updates/updater.py");
@@ -1130,7 +1133,8 @@ export function createRelease(options) {
                     "Runtime input is not tracked by the release source commit.",
                 );
             }
-            const data = path === null ? generated.get(name) : readFileSync(path);
+            // Use the planner's pinned snapshot for every database initializer.
+            const data = path === null ? generated.get(name) : (bootstrap.get(name) ?? readFileSync(path));
             if (checkedInputs.has(name) && !checkedInputs.get(name).equals(data))
                 throw new Error("Checked runtime input changed during release assembly.");
             total += data.length;

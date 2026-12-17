@@ -74,6 +74,8 @@ Gezählt mit `git ls-files` und Endung `.sql`. Die ersten sieben Pfade sind rela
 
 Sieben Datenbankdateien sind direkt in `deploy/hostinger/supabase/upstream/docker-compose.yml` eingebunden. Für technische Supabase-Initialisierung vor einer Entfernung sowohl Neuinstallation als auch Aktualisierung mit Bestandsdaten nachweisen. Zusätzlich enthält `supabase/migration-history.gz` **784 SQL-Manifesteinträge**. `scripts/migration-history.mjs`, `scripts/revamp/migration-history/src/sources.rs` und `scripts/academy-installation.mjs` verwenden das Archiv. Zuerst einen geprüften aktuellen Ausgangsstand für Installation, Aktualisierung und Testaufbau schaffen. Dann Archiv, alte Wiederholungswege und Referenzen gemeinsam ablösen.
 
+Der Paketbau übernimmt die geprüften Startdateien aus Rust. Im Verzeichnis `scripts/revamp/migration-history` führt `cargo test --locked --test optional_services -- --ignored` diese Inhalte in einem lokalen Testcluster aus. Für den vollständigen Webhook-Test mit installiertem `pg_net` vor dem Aufruf `LUMINOVIA_TEST_PG_NET=1` setzen. Dann prüft der Test auch den Ereignistrigger `issue_pg_net_access`. Ohne Erweiterung prüft er nur Schema und Funktionsdefinition des Webhook-Skripts. Beide Varianten liefen lokal mit PostgreSQL 17. Der Abgleich der installierten Profile auf KVM 1 steht aus.
+
 ### Katalogprüfung der vier nativen Startskripte
 
 Das Rust-Werkzeug aus `scripts/revamp/migration-history` prüft mit

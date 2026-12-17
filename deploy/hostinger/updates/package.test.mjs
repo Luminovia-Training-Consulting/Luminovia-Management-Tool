@@ -292,6 +292,24 @@ test("database bootstrap inventory matches the checked-in mounts and excludes de
     }
 });
 
+test("database bootstrap binds the archive to the exact reviewed bytes in both profiles", (t) => {
+    const {root, put} = fixture(t);
+    const roles = databaseRoot + "roles.sql";
+    const original = readFileSync(join(repositoryRoot, roles));
+    const replacement = Buffer.from(original);
+    replacement[0] ^= 1;
+    for (const native of [true, false]) {
+        const collected = new Map();
+        const snapshot = collectBootstrapFiles(root, collected, native);
+        put(roles, replacement);
+        assert.deepEqual(snapshot.get(roles), original);
+        const pending = new Map();
+        assert.throws(() => collectBootstrapFiles(root, pending, native), /Unreviewed database bootstrap inventory/);
+        assert.equal(pending.size, 0);
+        put(roles, original);
+    }
+});
+
 test("database bootstrap rejects missing mounts, unreviewed sources and nonempty legacy seeds", (t) => {
     const {root, put} = fixture(t);
     const seed = databaseRoot + "init/data.sql";

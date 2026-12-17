@@ -5,6 +5,34 @@ use std::{
     process::{Command, Output},
 };
 
+fn verified_script(name: &str) -> &'static str {
+    use std::sync::LazyLock;
+    fn snapshot(profile: &str) -> Value {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(3)
+            .unwrap()
+            .canonicalize()
+            .unwrap();
+        let output = success(
+            Command::new(env!("CARGO_BIN_EXE_migration-history"))
+                .arg("release-bootstrap")
+                .arg(root)
+                .arg(profile),
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+    static NATIVE: LazyLock<Value> = LazyLock::new(|| snapshot("5"));
+    static MIXED: LazyLock<Value> = LazyLock::new(|| snapshot("mixed"));
+    let files = match name {
+        "logs.sql" | "pooler.sql" | "webhooks.sql" => &MIXED,
+        _ => &NATIVE,
+    };
+    files[format!("deploy/hostinger/supabase/upstream/volumes/db/{name}")]
+        .as_str()
+        .unwrap()
+}
+
 struct Cluster(tempfile::TempDir);
 impl Cluster {
     fn command(&self, name: &str) -> Command {
@@ -24,15 +52,12 @@ impl Cluster {
         cmd
     }
     fn init(&self, name: &str) {
-        let db = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .unwrap()
-            .join("deploy/hostinger/supabase/upstream/volumes/db");
+        let script = self.0.path().join(name);
+        std::fs::write(&script, verified_script(name)).unwrap();
         success(
             self.command("psql")
                 .args(["-X", "-w", "-v", "ON_ERROR_STOP=1", "-f"])
-                .arg(db.join(name)),
+                .arg(script),
         );
     }
     fn bootstrap(&self, owner: &str, seconds: &str, expected: &[&str]) {
@@ -157,6 +182,12 @@ fn success(command: &mut Command) -> Output {
 #[test]
 #[ignore = "requires local PostgreSQL tools and a non-root user"]
 fn optional_bootstrap_inventory_distinguishes_databases_and_missing_targets() {
+    let pg_net = std::env::var("LUMINOVIA_TEST_PG_NET").as_deref() == Ok("1");
+    let preload = if pg_net {
+        " -c shared_preload_libraries=pg_net"
+    } else {
+        ""
+    };
     let cluster = Cluster(tempfile::tempdir().unwrap());
     // pg_ctl passes -o to a shell. Only simple absolute Unix paths are safe.
     let path = cluster.0.path();
@@ -183,7 +214,7 @@ fn optional_bootstrap_inventory_distinguishes_databases_and_missing_targets() {
             .arg("-l")
             .arg(cluster.0.path().join("postgres.log"))
             .arg("-o")
-            .arg(format!("-h '' -k {}", cluster.0.path().display()))
+            .arg(format!("-h '' -k {}{preload}", cluster.0.path().display()))
             .args(["-w", "start"]),
     );
     let missing = cluster
@@ -244,32 +275,37 @@ fn optional_bootstrap_inventory_distinguishes_databases_and_missing_targets() {
     );
     assert_eq!(both, cluster.inventory());
 
-    // PostgreSQL alone does not ship pg_net. Install the original schema and
-    // trigger function definition without invoking it or enabling networking.
-    let source =
-        include_str!("../../../../deploy/hostinger/supabase/upstream/volumes/db/webhooks.sql");
-    let schema = source
-        .lines()
-        .find(|line| {
-            line.trim_start()
-                .starts_with("CREATE SCHEMA supabase_functions ")
-        })
-        .unwrap();
-    let start = source
-        .find("CREATE FUNCTION supabase_functions.http_request()")
-        .unwrap();
-    let end = source[start..].find("$function$;").unwrap() + "$function$;".len();
     success(cluster.command("createuser").arg("supabase_admin"));
-    success(cluster.command("psql").args([
-        "-X",
-        "-w",
-        "-v",
-        "ON_ERROR_STOP=1",
-        "-c",
-        schema,
-        "-c",
-        &source[start..start + end],
-    ]));
+    if pg_net {
+        success(cluster.command("psql").args(["-X","-w","-v","ON_ERROR_STOP=1","-c","CREATE SCHEMA extensions; CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;"]));
+        cluster.init("webhooks.sql");
+    } else {
+        // PostgreSQL alone does not ship pg_net. Install the original schema and
+        // trigger function definition without invoking it or enabling networking.
+        let source = verified_script("webhooks.sql");
+        let schema = source
+            .lines()
+            .find(|line| {
+                line.trim_start()
+                    .starts_with("CREATE SCHEMA supabase_functions ")
+            })
+            .unwrap();
+        let start = source
+            .find("CREATE FUNCTION supabase_functions.http_request()")
+            .unwrap();
+        let end = source[start..].find("$function$;").unwrap() + "$function$;".len();
+
+        success(cluster.command("psql").args([
+            "-X",
+            "-w",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            schema,
+            "-c",
+            &source[start..start + end],
+        ]));
+    }
     let hooks = cluster.inventory();
     let app = &hooks["databases"]["postgres"];
     for field in [
@@ -279,8 +315,8 @@ fn optional_bootstrap_inventory_distinguishes_databases_and_missing_targets() {
     ] {
         assert_eq!(app[field], true, "{field}");
     }
-    assert_eq!(app["pg_net_extension"], false);
-    assert_eq!(app["webhook_triggers"], false);
+    assert_eq!(app["pg_net_extension"], pg_net);
+    assert_eq!(app["webhook_triggers"], pg_net);
     assert_eq!(
         hooks["databases"]["_supabase"],
         both["databases"]["_supabase"]

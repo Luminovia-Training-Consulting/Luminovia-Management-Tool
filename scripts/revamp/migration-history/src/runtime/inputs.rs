@@ -5,10 +5,7 @@ use super::{
     release_paths,
 };
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeSet,
-    io::{self, Read},
-};
+use std::{collections::BTreeSet, io, path::Path};
 
 const DATABASE: &str = "deploy/hostinger/supabase/upstream/volumes/db/";
 const ENVOY: &str = "deploy/hostinger/supabase/upstream/volumes/api/envoy";
@@ -48,35 +45,20 @@ fn invalid() -> io::Error {
     io::Error::other("invalid release input inventory")
 }
 
-fn bootstrap(profile: &str, entries: Vec<(String, u64)>) -> io::Result<Vec<String>> {
+#[path = "bootstrap_files.rs"]
+mod bootstrap_files;
+
+/// The caller receives the bytes whose hashes matched the pinned inventory.
+/// No manifest supplied on stdin can substitute for the actual checkout.
+pub(crate) fn bootstrap(root: &Path, profile: &str) -> io::Result<()> {
     let standalone = match profile {
         "5" => true,
         "mixed" => false,
         _ => return Err(invalid()),
     };
-    let mut found = BTreeSet::new();
-    for (path, size) in &entries {
-        let name = path.strip_prefix(DATABASE).ok_or_else(invalid)?;
-        if !found.insert(name) || *size > 64 * 1024 * 1024 {
-            return Err(invalid());
-        }
-        // Some old checkouts contain an empty upstream seed. It was never mounted.
-        if !(name == "init/data.sql" && *size == 0
-            || BOOTSTRAP.iter().any(|(file, _)| *file == name))
-        {
-            return Err(invalid());
-        }
-    }
-    BOOTSTRAP
-        .iter()
-        .filter(|(file, _)| !standalone || !MIXED_ONLY.contains(file))
-        .map(|(file, _)| {
-            if !found.contains(file) {
-                return Err(invalid());
-            }
-            Ok(format!("{DATABASE}{file}"))
-        })
-        .collect()
+    let files = bootstrap_files::load(root, standalone)?;
+    serde_json::to_writer(io::stdout().lock(), &files)?;
+    Ok(())
 }
 
 fn runtime(profile: &str) -> io::Result<Value> {
@@ -134,19 +116,8 @@ fn runtime(profile: &str) -> io::Result<Value> {
     Ok(json!({"gateway":(!native).then_some(ENVOY),"files":files}))
 }
 
-pub(crate) fn run(profile: &str, database: bool) -> io::Result<()> {
-    let result = if database {
-        const LIMIT: u64 = 16 * 1024;
-        let mut bytes = Vec::new();
-        io::stdin().lock().take(LIMIT + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > LIMIT {
-            return Err(invalid());
-        }
-        json!(bootstrap(profile, serde_json::from_slice(&bytes)?)?)
-    } else {
-        runtime(profile)?
-    };
-    serde_json::to_writer(io::stdout().lock(), &result)?;
+pub(crate) fn run(profile: &str) -> io::Result<()> {
+    serde_json::to_writer(io::stdout().lock(), &runtime(profile)?)?;
     Ok(())
 }
 
@@ -155,39 +126,23 @@ mod tests {
     use super::*;
     #[test]
     fn only_standalone_omits_optional_database_services() {
-        let all: Vec<_> = BOOTSTRAP
-            .iter()
-            .map(|(n, _)| (format!("{DATABASE}{n}"), 42))
-            .collect();
-        for profile in ["mixed", "5"] {
-            let expected = bootstrap(profile, all.clone()).unwrap();
-            assert_eq!(expected.len(), if profile == "5" { 4 } else { 7 });
-            for i in 0..all.len() {
-                let mut missing = all.clone();
-                let (name, _) = missing.remove(i);
-                assert_eq!(
-                    bootstrap(profile, missing).is_err(),
-                    expected.contains(&name)
-                );
-            }
-            for (name, size, allowed) in [
-                ("init/data.sql", 0, true),
-                ("init/data.sql", 1, false),
-                ("roles.sql", 0, false),
-                ("unexpected.sql", 0, false),
-                ("../jwt.sql", 0, false),
-            ] {
-                let mut entries = all.clone();
-                entries.push((format!("{DATABASE}{name}"), size));
-                let result = bootstrap(profile, entries);
-                if allowed {
-                    assert_eq!(result.unwrap(), expected)
-                } else {
-                    assert!(result.is_err())
-                }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .unwrap();
+        let mixed = bootstrap_files::load(&root, false).unwrap();
+        let native = bootstrap_files::load(&root, true).unwrap();
+        assert_eq!((mixed.len(), native.len()), (7, 4));
+        for &(name, digest) in BOOTSTRAP {
+            let path = format!("{DATABASE}{name}");
+            assert_eq!(migration_history::sha256(mixed[&path].as_bytes()), digest);
+            if MIXED_ONLY.contains(&name) {
+                assert!(!native.contains_key(&path));
+            } else {
+                assert_eq!(native[&path], mixed[&path]);
             }
         }
-        assert!(bootstrap("6", all).is_err());
+        assert!(bootstrap(&root, "6").is_err());
     }
     #[test]
     fn runtime_profiles_separate_edge_reset_and_native_monitor() {
