@@ -640,6 +640,23 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Chat history, contacts and search
+
+The reader builds ten history projections, seven pin command predicates
+and seven chat visibility and search projections with SeaQuery. Contacts
+and messaging share a permission expression parameterized by the peer.
+Each caller retains its own membership and operational gates. The dedicated
+key installer builds its role check and projection separately. Fixed DDL
+still controls grants, view security and retirement of obsolete views.
+
+Local PostgreSQL 17 comparisons against the projections in `2d339f6`
+covered 18 history views across ten routes and seven chat views across
+two routes, each in twelve synthetic states. Ordered columns, types, ACLs
+and view options matched with and without a writer. Pin checks exercised
+authorized, mismatched and unrelated-route inserts. With synthetic Vault
+data the dedicated login read both key versions, role switching exposed
+no rows, and six invalid login configurations failed installation.
+
 ### Chat message writes
 
 The nine writer projections and 15 write definitions for messages,
@@ -895,7 +912,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 719 files for review. The scanner matches in
+The current scan flagged 720 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

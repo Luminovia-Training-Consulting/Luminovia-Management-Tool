@@ -22,8 +22,8 @@ fn history(client: Expr, lecturer: Expr) -> Expr {
             .take(),
     )
 }
-pub(super) fn messaging_contacts() -> SelectStatement {
-    let target_client = roles_for(Expr::col(("p", "id")), &["client"]);
+pub(super) fn contact_permission(contact: Expr) -> Expr {
+    let target_client = roles_for(contact.clone(), &["client"]);
     let peer = Expr::exists(
         Query::select()
             .expr(Expr::val(1))
@@ -35,7 +35,7 @@ pub(super) fn messaging_contacts() -> SelectStatement {
                 Expr::col(("a", "room_id")).equals(("b", "room_id")),
             )
             .and_where(Expr::col(("a", "user_id")).eq(uid()))
-            .and_where(Expr::col(("b", "user_id")).equals(("p", "id")))
+            .and_where(Expr::col(("b", "user_id")).eq(contact.clone()))
             .take(),
     );
     let staff_roles = [
@@ -52,18 +52,11 @@ pub(super) fn messaging_contacts() -> SelectStatement {
             .and_where(Expr::col("role").eq("client"))
             .take(),
     );
-    let internal = Expr::exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from(("private", "installation_identity"))
-            .and_where(Expr::col("edition").eq("internal"))
-            .take(),
-    );
     let client_branch = target_client
         .clone()
         .not()
-        .and(history(uid(), Expr::col(("p", "id"))));
-    let target_client_branch = history(Expr::col(("p", "id")), uid());
+        .and(history(uid(), contact.clone()));
+    let target_client_branch = history(contact.clone(), uid());
     let staff_branch = Expr::exists(
         Query::select()
             .expr(Expr::val(1))
@@ -71,8 +64,22 @@ pub(super) fn messaging_contacts() -> SelectStatement {
             .and_where(Expr::col("role").is_in(staff_roles))
             .take(),
     )
-    .and(roles_for(Expr::col(("p", "id")), &staff_roles))
+    .and(roles_for(contact, &staff_roles))
     .or(peer);
+    Expr::case(mine_client, client_branch)
+        .case(target_client, target_client_branch)
+        .finally(staff_branch)
+        .into()
+}
+
+pub(super) fn messaging_contacts() -> SelectStatement {
+    let internal = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from(("private", "installation_identity"))
+            .and_where(Expr::col("edition").eq("internal"))
+            .take(),
+    );
     Query::select()
         .columns([("p", "id"), ("p", "display_name"), ("u", "role")])
         .from_as(("public", "profiles"), "p")
@@ -86,12 +93,7 @@ pub(super) fn messaging_contacts() -> SelectStatement {
         .and_where(Expr::col(("p", "active")))
         .and_where(Expr::col(("p", "id")).ne(uid()))
         .and_where(super::operational())
-        .and_where(
-            Expr::case(mine_client, client_branch)
-                .case(target_client, target_client_branch)
-                .finally(staff_branch)
-                .into(),
-        )
+        .and_where(contact_permission(Expr::col(("p", "id"))))
         .take()
 }
 pub(super) fn messaging_members() -> SelectStatement {

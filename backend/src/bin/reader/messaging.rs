@@ -27,6 +27,10 @@ mod write_rooms;
 #[path = "messaging/write_state.rs"]
 mod write_state;
 
+pub(super) fn contact_permission(contact: Expr) -> Expr {
+    people::contact_permission(contact)
+}
+
 pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("reader_chat_scope", scope::reader_chat_scope()),
     built_view!("messaging_courses", courses::messaging_courses()),
