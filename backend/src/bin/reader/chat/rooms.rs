@@ -1,14 +1,9 @@
 use crate::commands::uid;
+use crate::reader_scope::grant;
 use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 
 pub(super) fn reader_task_rooms() -> SelectStatement {
-    let management = Expr::exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from(("private", "reader_grants"))
-            .and_where(Expr::col("permission").eq("courses.manage"))
-            .take(),
-    );
+    let management = grant("courses.manage");
     let client = Query::select()
         .expr(Expr::val(1))
         .from_as(("private", "reader_lms_clients"), "x")
@@ -32,15 +27,6 @@ pub(super) fn reader_task_rooms() -> SelectStatement {
             )
             .take(),
     );
-    let grant_jobs = |permission| {
-        Expr::exists(
-            Query::select()
-                .expr(Expr::val(1))
-                .from(("private", "reader_grants"))
-                .and_where(Expr::col("permission").eq(permission))
-                .take(),
-        )
-    };
     let unblocked = Query::select()
         .expr(Expr::val(1))
         .from_as(("private", "reader_unblocked_jobs"), "j")
@@ -48,7 +34,7 @@ pub(super) fn reader_task_rooms() -> SelectStatement {
         .take();
     let job_access = Expr::col(("r", "job_id"))
         .is_null()
-        .or(grant_jobs("jobs.manage"))
+        .or(grant("jobs.manage"))
         .or(Expr::exists(unblocked));
     let kind_access = Expr::case(
         Expr::col(("r", "kind")).eq("participant_course"),

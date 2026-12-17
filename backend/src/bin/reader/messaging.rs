@@ -1,20 +1,8 @@
 //! General chat is internal and operational only. Course chat uses its own
 //! routes for Academy and participant identities.
 use super::Projection;
-use sea_query::{Expr, Query};
-
-fn operational() -> Expr {
-    Expr::SubQuery(
-        None,
-        Box::new(
-            Query::select()
-                .column("operational")
-                .from(("private", "reader_identity"))
-                .take()
-                .into(),
-        ),
-    )
-}
+use crate::reader_scope::operational;
+use sea_query::Expr;
 
 #[path = "messaging/courses.rs"]
 mod courses;

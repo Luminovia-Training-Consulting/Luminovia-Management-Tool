@@ -6,15 +6,7 @@ fn in_view(id: Expr, view: &'static str) -> Expr {
     id.in_subquery(Query::select().column("id").from(("private", view)).take())
 }
 
-fn grant(permission: &'static str) -> Expr {
-    Expr::exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from(("private", "reader_grants"))
-            .and_where(Expr::col("permission").eq(permission))
-            .take(),
-    )
-}
+use crate::reader_scope::grant;
 
 pub(super) fn messaging_courses() -> SelectStatement {
     let manager = grant("courses.manage");

@@ -362,6 +362,8 @@ mod trigger_inventory;
 mod webhook_worker;
 #[path = "reader/wiki.rs"]
 mod wiki;
+#[path = "reader/reader_scope.rs"]
+mod reader_scope;
 #[path = "reader/work.rs"]
 mod work;
 #[path = "reader/workflow.rs"]

@@ -1,15 +1,7 @@
 //! Fixed availability and finance projections for training management.
 use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 
-fn grant(permission: &'static str) -> Expr {
-    Expr::exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from(("private", "reader_grants"))
-            .and_where(Expr::col("permission").eq(permission))
-            .take(),
-    )
-}
+use crate::reader_scope::grant;
 
 fn actor_flag(flag: &'static str) -> Expr {
     Expr::exists(

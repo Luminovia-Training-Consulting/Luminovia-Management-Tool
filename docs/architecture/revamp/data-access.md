@@ -640,6 +640,25 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Task visibility and course discussions
+
+The ten task projections, thirteen discussion projections and eighteen
+discussion write definitions use SeaQuery. Shared reader predicates cover
+the operational identity and named grants. The task scope checks visibility
+of its source room before exposing message-derived tasks to escalations
+and course closeout. Course chat keeps inspection, read-only client access,
+posting and origin management separate. Both attachment projections use
+the verification worker's receipt constants.
+
+Local PostgreSQL 17 verification against `4ef2a6c` compared 42 views
+(including the audit journal) in both directions across eleven routes
+and thirteen synthetic states. Ordered columns, types, view options and
+grants matched with and without a writer. The states included revoked
+task-room access, deleted messages, removed members, external Academy
+receipts, file fences and license expiry. Another 48 authenticated writes
+checked global and company protection, origin resolution and inspection
+audit scope, including rejected attempts.
+
 ### Chat history, contacts and search
 
 The reader builds ten history projections, seven pin command predicates
@@ -912,7 +931,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 720 files for review. The scanner matches in
+The current scan flagged 718 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
