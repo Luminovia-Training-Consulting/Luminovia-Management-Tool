@@ -155,7 +155,9 @@ fn root() -> PathBuf {
     }
 }
 fn read(root: &Path, path: &str) -> String {
-    fs::read_to_string(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+    fs::read_to_string(root.join(path))
+        .unwrap_or_else(|e| panic!("{path}: {e}"))
+        .replace("\r\n", "\n")
 }
 fn scan(root: &Path, dir: &Path, found: &mut BTreeSet<String>) {
     for entry in fs::read_dir(dir).unwrap() {
@@ -170,13 +172,15 @@ fn scan(root: &Path, dir: &Path, found: &mut BTreeSet<String>) {
                 Some("ts" | "js" | "mjs" | "mts")
             )
         {
-            let file = path.strip_prefix(root).unwrap().to_str().unwrap();
-            let source = read(root, file);
+            let file = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .replace('\\', "/");
+            let source = read(root, &file);
             for _ in source.match_indices("Deno.serve(") {
-                assert!(
-                    found.insert(file.to_owned()),
-                    "additional listener in {file}"
-                );
+                assert!(found.insert(file.clone()), "additional listener in {file}");
             }
         }
     }
