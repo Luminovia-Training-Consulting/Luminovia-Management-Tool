@@ -1,6 +1,8 @@
 //! Independent publication login and explicit minute clock. Retention and
 //! publication never share an enable switch, cursor, or database credential.
 mod course;
+mod course_views;
+mod schedule_views;
 mod job;
 mod job_views;
 mod matching;

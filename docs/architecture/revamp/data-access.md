@@ -708,6 +708,29 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed publication scheduler
+
+The maintenance binary builds all 36 publication views from SeaQuery
+statements. The installer accepts a typed query and a fixed grant profile.
+The job installer and the paused refresh share one dependency order for
+13 views. Refresh drops those views in reverse order with RESTRICT. It
+leaves the schedule, credentials and existing course views intact.
+
+Local PostgreSQL 17 checks compared the definitions emitted by f512d93
+with the replacement. All 36 views accepted CREATE OR REPLACE with
+matching grants. Twenty scenarios across 28 readable views gave 560
+matching results, excluding the moving observation clock. Both versions
+accepted nine authorized writes and rejected nine invalid ones. Cases
+included legacy cron detection, a disabled scheduler, academy licensing,
+MFA, pending password setup, recursive assignment cycles, blocked organisations
+and overlapping versus adjacent slots. The test used isolated fixture
+tables and a restricted scheduler login. It did not activate a live timer.
+
+Database-side access checks still enforce the selected installation,
+transaction locks and allowed state changes. Publishing decisions and
+delivery are separate Rust worker operations. Provisioning DDL, role
+preconditions and audit triggers remain separate review items.
+
 ### Typed deletion index and activity
 
 The Reader accepts only builder-backed projections. The installer creates
