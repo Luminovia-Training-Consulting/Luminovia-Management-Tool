@@ -708,6 +708,24 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed course and assignment notices
+
+The remaining eight learning and eighteen assignment projections use
+SeaQuery. Feedback links require an individual attempt or membership
+in the matching assignment team and a non-draft review. Course event
+links require a visible run and an owned notice. The projection installer
+checks optional enquiry and attachment tables together before its loop,
+replacing sixteen attachment probes and one enquiry probe. The separate
+enquiry installer still checks its own prerequisites.
+
+PostgreSQL 17 matched 23 readable views across 19 scenarios both with
+and without the optional website tables against c2a25138. The 874 results
+included removed chat members, suspended course access, released sessions,
+withdrawn evidence, missing teaching roles and restricted company offers.
+The statement restriction on removal details matched separately. A second
+fixture pass omitted that restriction to compare the latest cancellation
+when audit rows share a timestamp. These checks cover synthetic data.
+
 ### Typed inbox and replacement links
 
 Two inbox identity and ownership views, thirteen general link views and
@@ -1897,7 +1915,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 679 files for review. The scanner matches in
+The current scan flagged 678 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

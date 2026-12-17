@@ -1043,6 +1043,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
     website_registry::validate(&ordered)?;
     projection_refresh::close_previous_shapes(&mut out, writer.is_some())?;
     projection_refresh::alert_papers(&mut out)?;
+    writeln!(out, r"{} \gset", website_registry::capabilities())?;
     for &view in &ordered {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -1065,21 +1066,13 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
         {
             view.emit_rows(&mut out, &access::authorized(&login, Some(writer)))?;
         } else if view.name == "notice_enquiries" {
-            writeln!(
-                out,
-                r"select to_regclass('private.website_enquiries') is not null as website_relation \gset
-\if :website_relation"
-            )?;
+            writeln!(out, r"\if :website_relation")?;
             view.emit(&mut out, &login)?;
             writeln!(out, r"\else")?;
             view.emit_rows(&mut out, &website_registry::empty_enquiries())?;
             writeln!(out, r"\endif")?;
         } else if let Some(guarded) = view.excluding_attachments() {
-            writeln!(
-                out,
-                r"select to_regclass('private.website_enquiry_attachments') is not null as website_registry \gset
-\if :website_registry"
-            )?;
+            writeln!(out, r"\if :website_registry")?;
             view.emit_rows(&mut out, guarded)?;
             writeln!(out, r"\else")?;
             view.emit(&mut out, &login)?;

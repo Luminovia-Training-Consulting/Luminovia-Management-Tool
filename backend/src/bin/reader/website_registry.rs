@@ -1,6 +1,21 @@
 //! Optional website relations used during reader installation.
 use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
 
+/// Probe once before installing protected projections. The optional schema
+/// must remain stable during installation, as for all other schema changes.
+pub(super) fn capabilities() -> String {
+    let present = |name: &'static str| {
+        Expr::from(sea_query::Func::cust("pg_catalog.to_regclass").arg(name)).is_not_null()
+    };
+    Query::select()
+        .expr_as(present("private.website_enquiries"), "website_relation")
+        .expr_as(
+            present("private.website_enquiry_attachments"),
+            "website_registry",
+        )
+        .to_string(PostgresQueryBuilder)
+}
+
 pub(super) fn empty_enquiries() -> String {
     Query::select()
         .expr_as(Expr::val(None::<String>).cast_as("uuid"), "id")
