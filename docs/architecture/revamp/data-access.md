@@ -708,6 +708,21 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed delivery evidence and staff operations
+
+SeaQuery builds six evidence views, eight timesheet and favourite views
+and 32 command targets including mail tests and token metering. Company
+members see the latest confirmed submission without private notes or
+correction reasons. Timesheet writes pair the lecturer with the selected
+session. Token lookup compares the supplied digest without projecting it.
+
+Local PostgreSQL 17 matched 7,605 results against c40ccf3 across 39
+readable views, 15 scenarios and 13 routes. Both builds passed 17 write
+checks and four additional invoice checks using the exact registered
+query with a bound claim array. The owner and finance reviewer received
+the expected invoice row. Company membership and a disabled reader did
+not grant access. The fixture used synthetic accounts and no mail provider.
+
 ### Typed agreement access and unified search
 
 SeaQuery builds eight contract views, five command targets and eleven
@@ -1997,7 +2012,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 667 files for review. The scanner matches in
+The current scan flagged 665 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
