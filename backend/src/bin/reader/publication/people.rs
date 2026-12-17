@@ -39,12 +39,6 @@ pub(super) fn publication_people() -> SelectStatement {
         .and_where(Expr::col(("d", "deleted_at")).is_null())
         .and_where(Expr::col(("d", "status")).eq("clean"))
         .take();
-    let role = Query::select()
-        .expr(Expr::val(1))
-        .from(("public", "user_roles"))
-        .and_where(Expr::col("user_id").equals(("p", "id")))
-        .and_where(Expr::col("role").is_in(["lecturer", "senior_lecturer"]))
-        .take();
     Query::select()
         .expr(Expr::col(("p", "id")))
         .expr_as(Expr::exists(senior), "senior")
@@ -80,7 +74,7 @@ pub(super) fn publication_people() -> SelectStatement {
             Expr::col(("pref", "user_id")).equals(("p", "id")),
         )
         .and_where(Expr::col(("p", "active")))
-        .and_where(Expr::exists(role))
+        .and_where(crate::reader_scope::lecturer(("p", "id")))
         .and_where(super::access())
         .take()
 }

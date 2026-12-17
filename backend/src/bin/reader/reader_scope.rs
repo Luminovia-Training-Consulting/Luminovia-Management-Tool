@@ -11,6 +11,18 @@ pub(super) fn grant(permission: &'static str) -> Expr {
     )
 }
 
+/// Both teaching roles qualify. The caller applies activity and visibility rules.
+pub(super) fn lecturer(profile: (&'static str, &'static str)) -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from(("public", "user_roles"))
+            .and_where(Expr::col("user_id").equals(profile))
+            .and_where(Expr::col("role").is_in(["lecturer", "senior_lecturer"]))
+            .take(),
+    )
+}
+
 pub(super) fn operational() -> Expr {
     Expr::SubQuery(
         None,

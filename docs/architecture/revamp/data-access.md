@@ -640,6 +640,25 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Company rosters and job dispatch
+
+Typed builders define seven roster views, sixteen dispatch views and ten
+command predicates. Import, publication and roster queries share the test
+for lecturer and senior lecturer roles. Each caller retains its own activity
+and visibility checks. Company membership, permission to view a job, customer
+release and an individual lecturer's assignment remain separate decisions.
+The roster permission subquery uses an inner join with a true condition
+because the builder renders an ON clause for a subquery join.
+
+Against 9cb4220, local PostgreSQL 17 checks compared 35 views including
+journal companions in both writer configurations. All 17 scenarios matched
+for rows and multiplicity, including duplicate memberships, archived records,
+released sessions and missing grants. Columns, types, view options and grants
+matched. With a local writer login and the authenticated role, adding active
+lecturers of either rank succeeded for internal management. Inactive profiles,
+guest roles, missing privileges and the Academy edition were rejected. These
+fixtures did not inspect the installed data or roles on KVM 1.
+
 ### Publication, emergency cover and removal appeals
 
 The installer builds all 16 publication projections, two emergency and five
@@ -1051,7 +1070,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 712 files for review. The scanner matches in
+The current scan flagged 711 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

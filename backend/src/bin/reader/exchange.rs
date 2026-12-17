@@ -98,18 +98,12 @@ fn clients() -> SelectStatement {
 
 // A company roster is not a filter on the platform-wide teacher picker.
 fn teachers() -> SelectStatement {
-    let teacher = Query::select()
-        .expr(Expr::val(1))
-        .from(("public", "user_roles"))
-        .and_where(Expr::col("user_id").equals(("p", "id")))
-        .and_where(Expr::col("role").is_in(["lecturer", "senior_lecturer"]))
-        .take();
     Query::select()
         .columns([("p", "id"), ("p", "display_name")])
         .from_as(("public", "profiles"), "p")
         .and_where(Expr::col(("p", "active")))
         .and_where(staff_jobs())
-        .and_where(Expr::exists(teacher))
+        .and_where(crate::reader_scope::lecturer(("p", "id")))
         .take()
 }
 fn roster(blocks: bool) -> SelectStatement {
