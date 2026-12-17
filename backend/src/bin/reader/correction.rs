@@ -1,107 +1,284 @@
-//! Single-record staff editor. Raw finance inputs are visible only to the
-//! internal service for an authorised staff request. Rust determines which
-//! fields the current editor may disclose and change.
-use super::Projection;
+//! Only authorised staff can inspect the pinned job. Rust determines what
+//! the current editor may disclose and change.
+use super::{
+    Projection,
+    commands::{path, setting_uuid, uid},
+};
+use sea_query::{
+    Expr, ExprTrait,
+    JoinType::{InnerJoin, LeftJoin},
+    Query, SelectStatement,
+};
+#[path = "correction/write.rs"]
+mod write;
+pub(super) use write::commands;
+
+const APPLY: &str = "/rpc/apply_job_direct_edit";
+const DECIDE: &str = "/rpc/decide_company_assignment_change";
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "correction_actor",
-        r#"select a.id,p.gross,p.price_own,
- exists(select from private.reader_grants where permission='finance.manage') finance,
- exists(select from private.reader_roles where role='management') management
- from private.market_actor a cross join private.pricing_capabilities p where a.manager
- and exists(select from private.reader_roles where role in ('owner','admin','management'))
- and current_setting('request.path',true) in ('/rpc/job_direct_edit_snapshot','/rpc/apply_job_direct_edit','/rpc/decide_company_assignment_change')"#,
-    ),
-    Projection::new(
-        "correction_source",
-        r#"select j.id,j.course_run_id,j.status,j.title,j.description,j.time_zone,j.delivery_type,j.location,j.lifecycle_version,
- j.terms_version,j.terms,j.requires_contract,j.claim_deadline,j.capacity,j.company_internal,j.created_by=a.id owned,
- j.amount,j.total_amount,j.currency,j.rate_unit,
- a.gross,a.finance,a.management,a.price_own,
- o.job_id is not null commissioned,o.gross_amount,o.gross_total_amount,o.platform_percent_override,o.platform_share_per_teaching_day,
- o.training_components is not null structured,
- exists(select from public.jobs sibling where sibling.course_run_id=j.course_run_id and sibling.id<>j.id) sibling,
- exists(select from public.job_claims h where h.job_id=j.id) history
- from public.jobs j cross join private.correction_actor a left join private.job_commission_offers o on o.job_id=j.id
- where j.id=nullif(current_setting('luminovia.edit_job',true),'')::uuid"#,
-    ),
-    Projection::new(
-        "correction_claim_index",
-        r#"select c.id,c.lecturer_id from private.correction_source j
- join public.job_claims c on c.job_id=j.id and c.status='confirmed'"#,
-    ),
-    Projection::new(
-        "correction_versions",
-        r#"select c.id,m.version from private.correction_claim_index c
- left join private.assignment_amendments m on m.claim_id=c.id"#,
-    ),
-    Projection::new(
-        "correction_terms_v2",
-        r#"select c.id,c.lecturer_id,c.lecturer_id=auth.uid() as own,
- c.amount,c.total_amount,c.terms,c.rate_unit,c.currency,c.contract_id,
- l.claim_id is not null ledger,l.gross_amount,l.gross_total_amount,l.organisation_id,l.currency as ledger_currency,
- m.accepted,m.version,
- exists(select from public.invoice_items i where i.claim_id=c.id) invoiced,
- exists(select from private.invoice_review_requests r where r.claim_id=c.id) under_review,
- exists(select from private.accounting_customer_items i where i.claim_id=c.id) billed,
- exists(select from private.invoice_series_approvals b where b.claim_id=c.id and b.revoked_at is null) reserved
- from private.correction_claim_index scope join public.job_claims c on c.id=scope.id
- left join private.claim_revenue_ledger l on l.claim_id=c.id
- left join private.assignment_amendments m on m.claim_id=c.id"#,
-    ),
-    Projection::new(
-        "correction_active_assignment_sessions",
-        r#"select c.id claim_id,s.starts_at from private.correction_claim_index c
- join public.assignment_sessions s on s.claim_id=c.id and s.released_at is null"#,
-    ),
-    Projection::new(
+    built_view!("correction_actor", actor()),
+    built_view!("correction_source", source()),
+    built_view!("correction_claim_index", claims()),
+    built_view!("correction_versions", versions()),
+    built_view!("correction_terms_v2", terms()),
+    built_view!("correction_active_assignment_sessions", active_sessions()),
+    built_view!(
         "correction_sessions",
-        r#"select s.id,s.starts_at,s.ends_at,s.course_session_id from private.correction_source j join public.job_sessions s on s.job_id=j.id"#,
+        job_rows(
+            "job_sessions",
+            ["id", "starts_at", "ends_at", "course_session_id"]
+        )
     ),
-    Projection::new(
+    built_view!(
         "correction_topics",
-        r#"select t.topic_id from private.correction_source j join public.job_requirements t on t.job_id=j.id"#,
+        job_rows("job_requirements", ["topic_id"])
     ),
 ];
 
-use std::io::{self, Write};
-pub(super) fn commands(c: &mut super::commands::Commands<'_, impl Write>) -> io::Result<()> {
-    c.install("correct_","exists(select from private.correction_actor) and current_setting('request.path',true) in ('/rpc/apply_job_direct_edit','/rpc/decide_company_assignment_change')",&[
- ("receipts","actor_id,request_id,request_digest,result,money_scope","private.job_direct_edit_receipts","actor_id=auth.uid()","select,insert"),
- ("people","id,active","public.profiles","id=auth.uid() or id in(select lecturer_id from private.correction_claim_index)","select,update(id)"),
- ("topics","user_id,topic_id","public.lecturer_topics","user_id in(select lecturer_id from private.correction_claim_index)","select,update(topic_id)"),
- ("jobs","id,title,description,location,terms,requires_contract,claim_deadline,currency,rate_unit,amount,total_amount,lifecycle_version,terms_version,capacity","public.jobs","id=nullif(current_setting('luminovia.edit_job',true),'')::uuid","select,update(capacity,title,description,location,terms,requires_contract,claim_deadline,currency,rate_unit,amount,total_amount,lifecycle_version,terms_version)"),
- ("claims","id,lecturer_id","public.job_claims","job_id=(select id from private.correct_jobs) and status='confirmed'","select,update(id)"),
- ("runs","id,venue,archived_at","public.course_runs","id=(select course_run_id from private.correction_source)","select,update(venue)"),
- ("agreements","id,parent_contract_id,version,effective_from,expires_at,status,revoked_at","public.contracts","user_id in(select lecturer_id from private.correct_claims)","select"),
- ("teacher","user_id,role","public.user_roles","user_id in(select lecturer_id from private.correct_claims) and role in ('lecturer','senior_lecturer')","select"),
- ("other","starts_at,ends_at","public.assignment_sessions","lecturer_id in(select lecturer_id from private.correct_claims) and claim_id not in(select id from private.correct_claims) and released_at is null","select"),
- ("calendar","starts_at,ends_at","public.personal_events","user_id in(select lecturer_id from private.correct_claims)","select"),
- ("blocked","starts_at,ends_at","public.lecturer_availability","user_id in(select lecturer_id from private.correct_claims) and kind='unavailable'","select"),
- ("replacement","id","private.replacement_offers","original_claim_id in(select id from private.correct_claims) and status='open'","select"),
- ("slots","id,claim_id,lecturer_id,starts_at,ends_at,released_at","public.assignment_sessions","exists(select from private.correct_claims a where a.id=assignment_sessions.claim_id and a.lecturer_id=assignment_sessions.lecturer_id)","select,update(released_at),insert(claim_id,lecturer_id,starts_at,ends_at)"),
- ("changes","id,claim_id,requester_id,lecturer_id,reason,status,original,proposed,source_hash,manager_approved_by,manager_approved_at,staff_direct,version,applied_at,updated_at","private.assignment_change_requests","staff_direct and requester_id=auth.uid() and manager_approved_by=auth.uid() and lecturer_id<>auth.uid() and exists(select from private.correct_claims a where a.id=assignment_change_requests.claim_id and a.lecturer_id=assignment_change_requests.lecturer_id)","select,insert,update(status,version,applied_at,updated_at)"),
- ("amendments","id,claim_id,change_id,version,original,accepted,manager_id,lecturer_id,approval_mode","private.assignment_amendments","manager_id=auth.uid() and approval_mode='staff_correction' and exists(select from private.correct_changes d where d.id=assignment_amendments.change_id and d.claim_id=assignment_amendments.claim_id and d.lecturer_id=assignment_amendments.lecturer_id)","select,insert"),
- ("ledger","amendment_id,claim_id,organisation_id,currency,gross_amount,gross_total_amount,lecturer_net_amount,lecturer_net_total_amount,platform_amount,platform_total_amount,platform_percent","private.assignment_financial_amendments","amendment_id in(select id from private.correct_amendments) and claim_id in(select id from private.correct_claims)","insert"),
- ("outdated","session_id,amendment_id","private.assignment_session_supersessions","session_id in(select id from private.correct_slots)","select,insert"),
- ("events","change_id,actor_id,action,note,previous_version","private.assignment_change_events","actor_id=auth.uid() and action='apply_staff_direct' and change_id in(select id from private.correct_changes)","insert"),
- ("operations","actor_id,request_id,payload,result","private.assignment_change_operations","actor_id=auth.uid() and result in(select id from private.correct_changes)","insert"),
- ("readiness","course_run_id,meeting_url,version,confirmed_at,updated_at","private.course_readiness_settings","course_run_id in(select id from private.correct_runs)","select,insert(course_run_id,meeting_url,version),update(meeting_url,version,updated_at)"),
- ("ready_events","course_run_id,actor_id,action,details","private.course_readiness_events","actor_id=auth.uid() and course_run_id in(select id from private.correct_runs) and action='assignment_amendment'","insert"),
- ("managers","id","public.profiles","active and exists(select from public.user_roles u join public.role_permissions r on r.role=u.role where u.user_id=profiles.id and r.permission='jobs.manage')","select"),
- ("notify","user_id,kind,resource_id,id,created_at","public.notifications","kind='assignment_change' and resource_id in(select id from private.correct_changes) and (user_id=auth.uid() or user_id in(select id from private.correct_managers) or user_id in(select lecturer_id from private.correct_claims))","select(id,created_at),insert(user_id,kind,resource_id)"),
- ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and ((action='job.staff_direct_edit' and resource_id in(select id from private.correct_jobs)) or (action='assignment.change.apply_direct_correction' and resource_id in(select id from private.correct_changes)))","insert"),
- ("courses","id,course_run_id,starts_at,ends_at","public.course_sessions","course_run_id in(select id from private.correct_runs)","select,insert(course_run_id,starts_at,ends_at),delete,update(id)"),
- ("retired","course_session_id,group_id,course_session,offer_sessions","private.shared_course_retired_sessions","course_session_id in(select id from private.correct_courses) and group_id in(select id from private.correct_changes)","insert"),
- ("enrolled","course_run_id","public.course_enrolments","course_run_id in(select id from private.correct_runs)","select"),
- ("completed","run_id","private.course_completion_records","run_id in(select id from private.correct_runs)","select"),
- ("roll","session_id","private.course_attendance","session_id in(select id from private.correct_courses)","select"),
- ("attendance","session_id","private.course_attendance_audit","session_id in(select id from private.correct_courses)","select"),
- ("evidence","session_id","private.course_attendance_evidence","session_id in(select id from private.correct_courses)","select"),
- ("overrides","course_session_id","private.training_session_delivery","course_session_id in(select id from private.correct_courses)","select"),
- ("delivery","session_id,latest_submission_id","private.delivery_records","session_id in(select id from private.correct_slots)","select"),
- ("timesheets","session_id","private.teaching_timesheets","session_id in(select id from private.correct_slots)","select"),
- ("logs","session_id","private.course_lesson_log_versions","session_id in(select id from private.correct_slots)","select"),
- ("offer_links","id,job_id,course_session_id","public.job_sessions","course_session_id in(select id from private.correct_courses)","select,update(id)")
- ])
+fn col(a: &'static str, k: &'static str) -> Expr {
+    Expr::col((a, k))
+}
+fn actor() -> SelectStatement {
+    let has = |table: &'static str, condition: Expr| {
+        Expr::exists(
+            Query::select()
+                .expr(1)
+                .from(("private", table))
+                .and_where(condition)
+                .take(),
+        )
+    };
+    Query::select()
+        .columns([("a", "id"), ("p", "gross"), ("p", "price_own")])
+        .expr_as(
+            has(
+                "reader_grants",
+                Expr::col("permission").eq("finance.manage"),
+            ),
+            "finance",
+        )
+        .expr_as(
+            has("reader_roles", Expr::col("role").eq("management")),
+            "management",
+        )
+        .from_as(("private", "market_actor"), "a")
+        .from_as(("private", "pricing_capabilities"), "p")
+        .and_where(col("a", "manager"))
+        .and_where(has(
+            "reader_roles",
+            Expr::col("role").is_in(["owner", "admin", "management"]),
+        ))
+        .and_where(path().is_in(["/rpc/job_direct_edit_snapshot", APPLY, DECIDE]))
+        .take()
+}
+
+fn source() -> SelectStatement {
+    let sibling = Query::select()
+        .expr(1)
+        .from_as(("public", "jobs"), "s")
+        .and_where(col("s", "course_run_id").equals(("j", "course_run_id")))
+        .and_where(col("s", "id").ne(col("j", "id")))
+        .take();
+    let history = Query::select()
+        .expr(1)
+        .from_as(("public", "job_claims"), "h")
+        .and_where(col("h", "job_id").equals(("j", "id")))
+        .take();
+    Query::select()
+        .columns(
+            [
+                "id",
+                "course_run_id",
+                "status",
+                "title",
+                "description",
+                "time_zone",
+                "delivery_type",
+                "location",
+                "lifecycle_version",
+                "terms_version",
+                "terms",
+                "requires_contract",
+                "claim_deadline",
+                "capacity",
+                "company_internal",
+            ]
+            .map(|k| ("j", k)),
+        )
+        .expr_as(col("j", "created_by").equals(("a", "id")), "owned")
+        .columns(["amount", "total_amount", "currency", "rate_unit"].map(|k| ("j", k)))
+        .columns(["gross", "finance", "management", "price_own"].map(|k| ("a", k)))
+        .expr_as(col("o", "job_id").is_not_null(), "commissioned")
+        .columns(
+            [
+                "gross_amount",
+                "gross_total_amount",
+                "platform_percent_override",
+                "platform_share_per_teaching_day",
+            ]
+            .map(|k| ("o", k)),
+        )
+        .expr_as(col("o", "training_components").is_not_null(), "structured")
+        .expr_as(Expr::exists(sibling), "sibling")
+        .expr_as(Expr::exists(history), "history")
+        .from_as(("private", "correction_actor"), "a")
+        .from_as(("public", "jobs"), "j")
+        .join_as(
+            LeftJoin,
+            ("private", "job_commission_offers"),
+            "o",
+            col("o", "job_id").equals(("j", "id")),
+        )
+        .and_where(col("j", "id").eq(setting_uuid("luminovia.edit_job")))
+        .take()
+}
+fn job_rows<const N: usize>(table: &'static str, fields: [&'static str; N]) -> SelectStatement {
+    Query::select()
+        .columns(fields.map(|k| ("c", k)))
+        .from_as(("private", "correction_source"), "j")
+        .join_as(
+            InnerJoin,
+            ("public", table),
+            "c",
+            col("c", "job_id").equals(("j", "id")),
+        )
+        .take()
+}
+fn claims() -> SelectStatement {
+    job_rows("job_claims", ["id", "lecturer_id"])
+        .and_where(col("c", "status").eq("confirmed"))
+        .take()
+}
+fn versions() -> SelectStatement {
+    Query::select()
+        .columns([("c", "id"), ("m", "version")])
+        .from_as(("private", "correction_claim_index"), "c")
+        .join_as(
+            LeftJoin,
+            ("private", "assignment_amendments"),
+            "m",
+            col("m", "claim_id").equals(("c", "id")),
+        )
+        .take()
+}
+fn terms() -> SelectStatement {
+    let related = |schema: &'static str, table: &'static str| {
+        Query::select()
+            .expr(1)
+            .from_as((schema, table), "x")
+            .and_where(col("x", "claim_id").equals(("c", "id")))
+            .take()
+    };
+    let reserved = related("private", "invoice_series_approvals")
+        .and_where(col("x", "revoked_at").is_null())
+        .take();
+    Query::select()
+        .columns([("c", "id"), ("c", "lecturer_id")])
+        .expr_as(col("c", "lecturer_id").eq(uid()), "own")
+        .columns(
+            [
+                "amount",
+                "total_amount",
+                "terms",
+                "rate_unit",
+                "currency",
+                "contract_id",
+            ]
+            .map(|k| ("c", k)),
+        )
+        .expr_as(col("l", "claim_id").is_not_null(), "ledger")
+        .columns([
+            ("l", "gross_amount"),
+            ("l", "gross_total_amount"),
+            ("l", "organisation_id"),
+        ])
+        .expr_as(col("l", "currency"), "ledger_currency")
+        .columns([("m", "accepted"), ("m", "version")])
+        .expr_as(Expr::exists(related("public", "invoice_items")), "invoiced")
+        .expr_as(
+            Expr::exists(related("private", "invoice_review_requests")),
+            "under_review",
+        )
+        .expr_as(
+            Expr::exists(related("private", "accounting_customer_items")),
+            "billed",
+        )
+        .expr_as(Expr::exists(reserved), "reserved")
+        .from_as(("private", "correction_claim_index"), "scope")
+        .join_as(
+            InnerJoin,
+            ("public", "job_claims"),
+            "c",
+            col("c", "id").equals(("scope", "id")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "claim_revenue_ledger"),
+            "l",
+            col("l", "claim_id").equals(("c", "id")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "assignment_amendments"),
+            "m",
+            col("m", "claim_id").equals(("c", "id")),
+        )
+        .take()
+}
+fn active_sessions() -> SelectStatement {
+    Query::select()
+        .expr_as(col("c", "id"), "claim_id")
+        .column(("s", "starts_at"))
+        .from_as(("private", "correction_claim_index"), "c")
+        .join_as(
+            InnerJoin,
+            ("public", "assignment_sessions"),
+            "s",
+            col("s", "claim_id").equals(("c", "id")),
+        )
+        .and_where(col("s", "released_at").is_null())
+        .take()
+}
+
+#[test]
+fn editor_snapshot_cannot_authorise_writes() {
+    use crate::commands::Commands;
+    let mut buffer = Vec::new();
+    commands(&mut Commands::new(&mut buffer, Some("editor_fixture"))).unwrap();
+    let ddl = String::from_utf8(buffer).unwrap();
+    assert!(!ddl.contains("/rpc/job_direct_edit_snapshot"));
+    for view in ddl.split("create or replace view ").skip(1) {
+        for guard in ["correction_actor", APPLY, DECIDE] {
+            assert!(view.contains(guard), "missing {guard} in {view}");
+        }
+    }
+    assert!(ddl.contains("grant select,update(id) on private.correct_claims"));
+    assert!(ddl.contains("grant insert on private.correct_ledger"));
+}
+
+#[test]
+fn amendments_require_the_same_change_claim_and_teacher() {
+    use crate::commands::Commands;
+    let mut buffer = Vec::new();
+    commands(&mut Commands::new(&mut buffer, Some("editor_fixture"))).unwrap();
+    let ddl = String::from_utf8(buffer).unwrap();
+    let amendment = ddl
+        .split_once("view private.correct_amendments ")
+        .unwrap()
+        .1
+        .split_once(';')
+        .unwrap()
+        .0;
+    for (field, target) in [
+        ("id", "change_id"),
+        ("claim_id", "claim_id"),
+        ("lecturer_id", "lecturer_id"),
+    ] {
+        assert!(
+            amendment.contains(&format!(
+                r#""d"."{field}" = "assignment_amendments"."{target}""#
+            )),
+            "{amendment}"
+        );
+    }
 }

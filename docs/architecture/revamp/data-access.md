@@ -708,6 +708,22 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed direct corrections and replacements
+
+SeaQuery builds eight correction views and 36 command targets, plus five
+replacement views and seven command targets. The editor keeps the job pin
+and limits writes to the apply and decision routes. Assignment changes
+match both the claim and lecturer. An amendment must also match its change.
+Invited teachers can access the replacement parties through the claim
+route. New offers require the selected release target and current actor.
+
+On an isolated PostgreSQL 17 fixture, 49 readable views across 12 scenarios
+and eight routes matched 4,704 results against 148551d. Grants and revokes
+matched for both sets of views and their journal companions. Eleven write
+checks per build covered the job pin, snapshot route, mismatched lecturers,
+offer requester, release target and route restrictions. These fixture
+queries do not demonstrate production traffic or replay pinned HTTP calls.
+
 ### Typed delivery settings and mail writer
 
 Six delivery and retry views and eighteen command targets use SeaQuery.
@@ -1933,7 +1949,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 676 files for review. The scanner matches in
+The current scan flagged 675 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
