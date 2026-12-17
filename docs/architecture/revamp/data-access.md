@@ -708,6 +708,28 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Account references and execution access
+
+The account installer uses SeaQuery for role checks, guarded profile and
+role roots, inventory and direct Auth references. Reference discovery and
+removal targets share primary-key ordering. The lateral join emits a null
+marker for an empty reference, an unsupported marker for a matching row
+without a key and a SHA-256 digest otherwise. The 50,001-row limit and
+the Rust comparison against the live constraint inventory are unchanged.
+
+Execution authorization, context, actor branches and the extra confirmed
+material projection use typed queries. Preview definitions, catalogue CTEs
+and the reviewer digest gate still come from the offline preview emitter.
+PostgreSQL still formats dynamic DDL and produces the existing row digests
+at the access boundary. These are outstanding migration surfaces.
+
+Local PostgreSQL 17 compared 64 checks per binary. Ten covered inventory,
+roots and Auth references including quoted identifiers and a reversed
+composite key. Each account mode exercised six privilege checks, thirteen
+actor and document cases and eight digest reads with fixture inventories.
+The reader passed 171 tests and the DAO scanner passed 12. No live data
+or installed KVM 1 catalogue was used.
+
 ### Dynamic removal targets and completion
 
 SeaQuery now discovers eligible guarded tables, preserves composite key
@@ -725,8 +747,8 @@ reversed composite keys, a reserved column name, scope mismatch, document
 updates, account isolation, inactive dependents and completion. Three
 cleanup triggers and the fence patch were installed twice using fixture
 digests. Missing settings kept the hooks active. The reader passed 166
-tests and the DAO scanner passed 12. Account reference discovery and
-remaining trigger bodies need separate migration and installed verification.
+tests and the DAO scanner passed 12. Remaining trigger bodies need
+separate migration and installed verification.
 
 ### Removal access and Storage permits
 
@@ -1690,7 +1712,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 683 files for review. The scanner matches in
+The current scan flagged 684 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

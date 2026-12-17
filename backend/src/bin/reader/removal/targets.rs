@@ -6,7 +6,9 @@ use super::{
 };
 use sea_query::{Order, QueryBuilder, extension::postgres::PgExpr};
 
-fn primary_key() -> Expr {
+/// The caller joins pg_constraint as k. A missing primary key yields NULL.
+/// Use the x qualifier for lateral references to avoid an outer column match.
+pub(crate) fn primary_key(qualified: bool) -> Expr {
     // Preserve constraint order even when physical column order differs.
     let position = || {
         Expr::from(
@@ -15,13 +17,16 @@ fn primary_key() -> Expr {
                 .arg(c("a", "attnum")),
         )
     };
+    let key = Expr::from(Func::cust("pg_catalog.quote_ident").arg(c("a", "attname")));
+    let key = if qualified {
+        Expr::val("x.").concatenate(key)
+    } else {
+        key
+    };
     let ordered = Query::select()
-        .expr_as(
-            Func::cust("pg_catalog.quote_ident").arg(c("a", "attname")),
-            "key",
-        )
+        .expr_as(key, "key")
         .from_as(("pg_catalog", "pg_attribute"), "a")
-        .and_where(c("a", "attrelid").equals(("c", "oid")))
+        .and_where(c("a", "attrelid").equals(("k", "conrelid")))
         .and_where(position().is_not_null())
         .order_by_expr(position(), Order::Asc)
         .take();
@@ -63,7 +68,7 @@ fn catalogue(reviewer: &str) -> SelectStatement {
             c("c", "oid").eq(Expr::val("public.documents").cast_as("regclass")),
             "documents",
         )
-        .expr_as(primary_key(), "keys")
+        .expr_as(primary_key(false), "keys")
         .from_as(("pg_catalog", "pg_class"), "c")
         .join_as(
             JoinType::InnerJoin,
