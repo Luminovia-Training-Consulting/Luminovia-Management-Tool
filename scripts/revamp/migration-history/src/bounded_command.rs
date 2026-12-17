@@ -12,8 +12,17 @@ fn invalid() -> io::Error {
 }
 
 pub(crate) fn exchange(
-    mut command: Command,
+    command: Command,
     input: Vec<u8>,
+    timeout: Duration,
+    limit: usize,
+) -> io::Result<Vec<u8>> {
+    stream(command, io::Cursor::new(input), timeout, limit)
+}
+
+pub(crate) fn stream(
+    mut command: Command,
+    mut input: impl Read + Send + 'static,
     timeout: Duration,
     limit: usize,
 ) -> io::Result<Vec<u8>> {
@@ -32,7 +41,7 @@ pub(crate) fn exchange(
         let writer = send.clone();
         thread::Builder::new()
             .spawn(move || {
-                let result = stdin.write_all(&input);
+                let result = io::copy(&mut input, &mut stdin).and_then(|_| stdin.flush());
                 drop(stdin);
                 let _ = writer.send(result.map(|_| None));
             })

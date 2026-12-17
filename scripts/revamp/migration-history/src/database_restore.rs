@@ -4,17 +4,16 @@
 use crate::restore_settings::{data, identifier};
 use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
 use serde::Deserialize;
+#[cfg(test)]
 use serde_json::{Value, json};
-use std::{
-    collections::BTreeSet,
-    fmt::Write as _,
-    io::{self, Read},
-};
+use std::{collections::BTreeSet, fmt::Write as _, io};
 
 const MAX: u64 = 4 << 20;
 #[derive(Deserialize)]
-struct Database {
-    name: String,
+pub(crate) struct Database {
+    pub(crate) name: String,
+    pub(crate) part: String,
+    pub(crate) summary: serde_json::Value,
     owner: String,
     encoding: String,
     #[serde(rename = "localeProvider")]
@@ -22,7 +21,6 @@ struct Database {
     locale: Option<String>,
     collate: String,
     ctype: String,
-    settings: Settings,
 }
 #[derive(Deserialize)]
 struct Settings {
@@ -80,8 +78,14 @@ pub(crate) fn database_name(name: &str) -> io::Result<String> {
     identifier(name)
 }
 
-fn restore(db: &Database, existing: bool) -> io::Result<Value> {
-    if db.settings.connection_limit < -1 || db.encoding != "UTF8" {
+pub(crate) struct Plan {
+    pub(crate) prepare: String,
+    pub(crate) finish: String,
+}
+fn restore(db: &Database, existing: bool) -> io::Result<Plan> {
+    let settings =
+        Settings::deserialize(&db.summary["database_settings"]).map_err(|_| invalid())?;
+    if settings.connection_limit < -1 || db.encoding != "UTF8" {
         return Err(invalid());
     }
     let name = database_name(&db.name)?;
@@ -113,10 +117,10 @@ fn restore(db: &Database, existing: bool) -> io::Result<Value> {
     writeln!(
         prepare,
         "ALTER DATABASE {name} OWNER TO {owner};\nALTER DATABASE {name} CONNECTION LIMIT {};",
-        db.settings.connection_limit
+        settings.connection_limit
     )
     .unwrap();
-    let acl = match &db.settings.acl {
+    let acl = match &settings.acl {
         Some(value) if !value.contains('\0') => data(value).cast_as("_aclitem"),
         Some(_) => return Err(invalid()),
         None => Expr::val(Option::<String>::None),
@@ -124,11 +128,10 @@ fn restore(db: &Database, existing: bool) -> io::Result<Value> {
     let update = Query::update()
         .table(("pg_catalog", "pg_database"))
         .value("datacl", acl)
-        .value("datistemplate", db.settings.template)
+        .value("datistemplate", settings.template)
         .and_where(Expr::col("datname").eq(data(&db.name)))
         .to_string(PostgresQueryBuilder);
-    let comment = db
-        .settings
+    let comment = settings
         .comment
         .as_deref()
         .map(literal)
@@ -138,7 +141,7 @@ fn restore(db: &Database, existing: bool) -> io::Result<Value> {
         "BEGIN;\n{update};\nCOMMENT ON DATABASE {name} IS {comment};\nALTER DATABASE {name} RESET ALL;\n"
     );
     let mut roles = BTreeSet::new();
-    for entry in &db.settings.settings {
+    for entry in &settings.settings {
         if !roles.insert(&entry.role) {
             return Err(invalid());
         }
@@ -175,32 +178,41 @@ fn restore(db: &Database, existing: bool) -> io::Result<Value> {
         }
     }
     finish.push_str("COMMIT;\n");
-    Ok(json!({"prepare":prepare,"finish":finish}))
+    Ok(Plan { prepare, finish })
 }
 
-pub(crate) fn plan() -> io::Result<()> {
-    let mut bytes = Vec::new();
-    io::stdin().lock().take(MAX + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX {
-        return Err(invalid());
+pub(crate) fn plans(existing: &str, sources: &[Database]) -> io::Result<Vec<Plan>> {
+    #[derive(Deserialize)]
+    struct Row {
+        datname: String,
     }
-    let (existing, databases): (BTreeSet<String>, Vec<Database>) =
-        serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    if databases.is_empty() {
-        return Err(invalid());
-    }
-    let mut plans = std::collections::BTreeMap::new();
+    let existing = existing
+        .lines()
+        .map(|line| {
+            serde_json::from_str::<Row>(line)
+                .map(|row| row.datname)
+                .map_err(|_| invalid())
+        })
+        .collect::<io::Result<BTreeSet<_>>>()?;
     let mut size = 0;
-    for db in &databases {
-        let scripts = restore(db, existing.contains(&db.name))?;
-        size +=
-            scripts["prepare"].as_str().unwrap().len() + scripts["finish"].as_str().unwrap().len();
-        if size > MAX as usize || plans.insert(&db.name, scripts).is_some() {
-            return Err(invalid());
-        }
+    let mut seen = BTreeSet::new();
+    if sources.is_empty() || sources.len() > 1000 || !existing.contains("postgres") {
+        return Err(invalid());
     }
-    serde_json::to_writer(io::stdout().lock(), &plans)?;
-    Ok(())
+    sources
+        .iter()
+        .map(|db| {
+            if db.summary["database"] != db.name || !seen.insert(&db.name) {
+                return Err(invalid());
+            }
+            let plan = restore(db, existing.contains(&db.name))?;
+            size += plan.prepare.len() + plan.finish.len();
+            if size > MAX as usize {
+                return Err(invalid());
+            }
+            Ok(plan)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -210,28 +222,35 @@ mod tests {
         json!({
             "name":"database \"one\"", "owner":"admin", "encoding":"UTF8",
             "localeProvider":"c","collate":"C","ctype":"C",
-            "settings":{"connection_limit":22,"template":false,"acl":null,
-                "comment":"quoted value\\\n\\quit", "settings":[{"role":null,"values":["app.mode=foo=bar"]}]}
+            "part":"database-000.dump.age","summary":{"database":"database \"one\"","database_settings":{"connection_limit":22,"template":false,"acl":null,
+                "comment":"quoted value\\\n\\quit", "settings":[{"role":null,"values":["app.mode=foo=bar"]}]}}
         })
+    }
+
+    #[test]
+    fn preflight_rejects_duplicate_and_misbound_databases() {
+        let existing = r#"{"datname":"postgres"}"#;
+        let mut sources: Vec<Database> =
+            serde_json::from_value(json!([sample(), sample()])).unwrap();
+        assert!(plans(existing, &sources).is_err());
+        sources.pop();
+        assert_eq!(plans(existing, &sources).unwrap().len(), 1);
+        sources[0].summary["database"] = json!("unrelated");
+        assert!(plans(existing, &sources).is_err());
     }
 
     #[test]
     fn settings_are_encoded_and_existing_databases_are_preserved() {
         let db = serde_json::from_value(sample()).unwrap();
         let script = restore(&db, true).unwrap();
+        assert!(!script.prepare.contains("CREATE DATABASE"));
         assert!(
-            !script["prepare"]
-                .as_str()
+            restore(&db, false)
                 .unwrap()
+                .prepare
                 .contains("CREATE DATABASE")
         );
-        assert!(
-            restore(&db, false).unwrap()["prepare"]
-                .as_str()
-                .unwrap()
-                .contains("CREATE DATABASE")
-        );
-        let finish = script["finish"].as_str().unwrap();
+        let finish = script.finish;
         assert!(finish.starts_with("BEGIN;") && finish.ends_with("COMMIT;\n"));
         assert!(!finish.contains("foo=bar") && !finish.contains("\\quit"));
     }
@@ -239,11 +258,11 @@ mod tests {
     #[test]
     fn never_convert_missing_role_to_global_or_name_to_connection_options() {
         let mut row = sample();
-        row["settings"]["settings"][0]
+        row["summary"]["database_settings"]["settings"][0]
             .as_object_mut()
             .unwrap()
             .remove("role");
-        assert!(serde_json::from_value::<Database>(row).is_err());
+        assert!(restore(&serde_json::from_value(row).unwrap(), false).is_err());
         for name in [
             "host=localhost",
             "postgresql://external",

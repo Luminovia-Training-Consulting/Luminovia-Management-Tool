@@ -1,6 +1,8 @@
 //! Reapply settings only to genuine extension functions. Catalog identity
 //! argument text is compared as data and never concatenated into DDL.
 mod container;
+mod dumps;
+mod globals;
 mod installer;
 pub(crate) mod isolated;
 mod targets;

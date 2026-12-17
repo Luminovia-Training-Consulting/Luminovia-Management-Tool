@@ -2296,7 +2296,12 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 624 files for review. The scanner matches in
+The current scan flagged 624 files for review. In `extension_restore/globals.rs`
+the matches identify exact role declarations in a private `pg_dumpall` stream
+and exercise the parser in tests. The isolated operator replays that external
+archive only in the verified, disconnected restore container. PostgreSQL utility
+commands for roles and database settings remain a technical exception for
+this drill. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

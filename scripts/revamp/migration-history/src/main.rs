@@ -29,6 +29,7 @@ mod readiness_dao;
 mod release_git;
 mod replay;
 mod reset_dao;
+mod private_file;
 mod recovered_credentials;
 mod restore_acl;
 mod restore_dao;
@@ -121,12 +122,7 @@ fn main() -> io::Result<()> {
     }
     let (history, pin) = match args.as_slice() {
         [cmd] if cmd == "install-restore-extensions" => return extension_restore::isolated::install(),
-        [cmd] if cmd == "verify-restored-database" => return extension_restore::isolated::verify(),
-        [cmd] if cmd == "restore-databases" => {
-            print!("{}", database_restore::databases());
-            return Ok(());
-        }
-        [cmd] if cmd == "restore-database-plan" => return database_restore::plan(),
+        [cmd] if cmd == "restore-isolated-cluster" => return extension_restore::isolated::restore(),
         [cmd] if cmd == "restore-fixture-query" => return recovered_credentials::fixture(true),
         [cmd] if cmd == "verify-restore-fixture" => return recovered_credentials::fixture(false),
         [cmd] if cmd == "restore-credential-query" => return recovered_credentials::run(true),
@@ -411,7 +407,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: restore-fixture-query | verify-restore-fixture | restore-credential-query | verify-restored-credentials | install-restore-extensions | verify-restored-database | restore-databases | restore-database-plan | verify-recovery-image | verify-recovery-journal | restore-query summary|upgrade|journal | restore-summary [ROOT] | source-files DIRECTORY | source-inventory DIRECTORY | startup-digest ROOT | decode-prefix | academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | preview-delta COMMIT [PREVIOUS] | stage-workspace ROOT DEST | stage-migrations ROOT DEST | bootstrap-inventory OWNER JWT_SECONDS | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | package-history ROOT DEST tracked|absent|fixture | stage-rust ROOT NEW_DIRECTORY COMMIT TOOLCHAIN | release-inputs mixed|storage-edge|storage-edge-native-delivery|native [ROOT] | release-bootstrap ROOT mixed|5 | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | capture-plan | verify-storage ARCHIVE INVENTORY [DESTINATION] | candidate-query capabilities|one|one-revenue|two|two-revenue | reset-plan | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: restore-fixture-query | verify-restore-fixture | restore-credential-query | verify-restored-credentials | install-restore-extensions | restore-isolated-cluster | verify-recovery-image | verify-recovery-journal | restore-query summary|upgrade|journal | restore-summary [ROOT] | source-files DIRECTORY | source-inventory DIRECTORY | startup-digest ROOT | decode-prefix | academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | preview-delta COMMIT [PREVIOUS] | stage-workspace ROOT DEST | stage-migrations ROOT DEST | bootstrap-inventory OWNER JWT_SECONDS | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | package-history ROOT DEST tracked|absent|fixture | stage-rust ROOT NEW_DIRECTORY COMMIT TOOLCHAIN | release-inputs mixed|storage-edge|storage-edge-native-delivery|native [ROOT] | release-bootstrap ROOT mixed|5 | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | capture-plan | verify-storage ARCHIVE INVENTORY [DESTINATION] | candidate-query capabilities|one|one-revenue|two|two-revenue | reset-plan | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

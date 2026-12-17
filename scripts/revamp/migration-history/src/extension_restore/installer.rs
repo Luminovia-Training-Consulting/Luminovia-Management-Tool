@@ -34,8 +34,12 @@ fn valid_name(name: &str) -> bool {
         && !stem.contains("..")
 }
 
+pub(super) fn reviewed() -> io::Result<Value> {
+    serde_json::from_slice(REVIEWED).map_err(|_| invalid())
+}
+
 fn checked_catalog(recovery: &Value) -> io::Result<Value> {
-    let reviewed: Value = serde_json::from_slice(REVIEWED).map_err(|_| invalid())?;
+    let reviewed = reviewed()?;
     if recovery.get("format") != reviewed.get("format")
         || recovery.get("bootstrapImage") != reviewed.get("bootstrapImage")
         || recovery.get("versions") != reviewed.get("versions")
