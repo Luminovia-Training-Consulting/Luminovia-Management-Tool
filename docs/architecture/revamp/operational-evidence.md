@@ -134,12 +134,17 @@ and continued without disk caching.
 
 ## P1-19 — self-host, deployment, backup and recovery
 
+The credential checks now run in the Rust migration planner. Run them with
+`cargo test --locked --manifest-path scripts/revamp/migration-history/Cargo.toml --bin migration-history recovered_credentials`.
+An isolated PostgreSQL 17 run covered five synthetic runtime roles and three
+fictional Auth users, including apostrophes in email addresses and rejection of
+a changed password. This exercised the read-only psql stream without Docker.
+
 The isolated backup/recovery unit suites that do not require Docker passed:
 
 ```sh
 TMPDIR=/dev/shm/terra-c-operational-tmp \
   /workspace/work/luminovia-db-tools/node_modules/node/bin/node --test \
-  deploy/hostinger/backups/credential_recovery.test.mjs \
   deploy/hostinger/backups/postgres_recovery_witness.test.mjs
 TMPDIR=/dev/shm/terra-c-operational-tmp \
   python3 deploy/hostinger/backups/test_complete_backup.py

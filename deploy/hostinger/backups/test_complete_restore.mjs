@@ -10,7 +10,7 @@ import {candidateDatabaseImage, createIsolatedDatabase} from "../restore-check.m
 import {collectCommand} from "../backup.mjs";
 import {backupAgeSeconds, restoreComplete} from "./restore_complete.mjs";
 import {installExtensionRecovery} from "./extension_recovery.mjs";
-import {verifiesScram} from "./credential_recovery.mjs";
+import {migrationPlanner} from "../../../scripts/migration-history.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const age = process.env.AGE_TEST_BINARY ?? "age";
@@ -48,13 +48,11 @@ try {
     await source.sql(
         "create role fictional_reader; create role fictional_login login password 'Fictional-only-never-a-user-password!'; grant fictional_reader to fictional_login with inherit false, set true, admin false; create table public.fixture(id integer primary key, body text not null); alter table public.fixture enable row level security; create policy fixture_scope on public.fixture for select using(current_user='fictional_login'); insert into public.fixture values(1,'Fictional complete encrypted recovery'); grant select on public.fixture to fictional_reader; create database _supabase;",
     );
-    const capturedPassword = await source.sql(
-        "select rolpassword from pg_authid where rolname='fictional_login';",
-    );
-    assert(
-        verifiesScram("Fictional-only-never-a-user-password!", capturedPassword),
-    );
-    assert(!verifiesScram("Wrong-fictional-password!", capturedPassword));
+    const fixtureQuery = await collectCommand(migrationPlanner(), ["restore-fixture-query"], {environment: {}});
+    const fixtureProof = await source.sql(fixtureQuery);
+    assert.equal(await collectCommand(migrationPlanner(), ["verify-restore-fixture"], {
+        environment: {}, input: fixtureProof,
+    }), "verified");
     await collectCommand(
         "docker",
         [

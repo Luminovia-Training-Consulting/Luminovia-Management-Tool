@@ -13,8 +13,7 @@ import {isDeepStrictEqual, promisify} from "node:util";
 import {createIsolatedDatabase} from "../restore-check.mjs";
 import {collectCommand} from "../backup.mjs";
 import {canonicalizePrivileges, installExtensionRecovery, restoreExtensionFunctionSettings,} from "./extension_recovery.mjs";
-import {verifyRecoveredCredentials} from "./credential_recovery.mjs";
-import {verifyRestoredRecoveryInventory} from "./postgres_recovery_witness.mjs";
+import {verifyRecoveredCredentials, verifyRestoredRecoveryInventory} from "./postgres_recovery_witness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const planDigest = "504bfdedcc30464ade763cb6e68768cdb36237bec30ccd08df810b806551f87f";
