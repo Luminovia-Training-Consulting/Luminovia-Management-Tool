@@ -2223,7 +2223,10 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
     ];
 
     for (index, job) in jobs.into_iter().enumerate() {
-        let job_id = job["id"].as_str().unwrap().to_owned();
+        let job_id = job["id"]
+            .as_str()
+            .ok_or_else(|| "Seed job missing id".to_owned())?
+            .to_owned();
         let check = client
             .get(format!("{url}/rest/v1/jobs?select=id&id=eq.{job_id}"))
             .header("apikey", &service_key)
@@ -2903,7 +2906,7 @@ async fn local_api_check_impl() -> Result<(), String> {
     let winner_idx = outcomes
         .iter()
         .position(|v| v.get("status").and_then(Value::as_str) == Some("confirmed"))
-        .unwrap();
+        .ok_or_else(|| "Missing confirmed claim outcome".to_owned())?;
     let (_, winner_user_idx, winner_key) = &attempts[winner_idx];
     let winner_token = &users[*winner_user_idx].token;
 
@@ -2939,7 +2942,10 @@ async fn local_api_check_impl() -> Result<(), String> {
     if claims.len() != 1 {
         return Err(format!("Expected 1 claim, got {}", claims.len()));
     }
-    let claim_id = claims[0]["id"].as_str().unwrap().to_owned();
+    let claim_id = claims[0]["id"]
+        .as_str()
+        .ok_or_else(|| "Claim row missing id".to_owned())?
+        .to_owned();
 
     let allocations: Vec<Value> = client
         .get(format!(
@@ -3100,7 +3106,10 @@ async fn local_api_check_impl() -> Result<(), String> {
         return Err("Create private calendar event failed".to_owned());
     }
     let own_event: Value = own_resp.json().await.map_err(|e| e.to_string())?;
-    let own_event_id = own_event["id"].as_str().unwrap().to_owned();
+    let own_event_id = own_event["id"]
+        .as_str()
+        .ok_or_else(|| "Created personal event missing id".to_owned())?
+        .to_owned();
 
     let last_assign: Vec<Value> = client
         .get(format!(
@@ -3117,7 +3126,7 @@ async fn local_api_check_impl() -> Result<(), String> {
         .unwrap_or_default();
     let own_end = own_event["ends_at"]
         .as_str()
-        .unwrap()
+        .ok_or_else(|| "Created personal event missing ends_at".to_owned())?
         .parse::<Timestamp>()
         .map_err(|e| e.to_string())?;
     let assign_end = last_assign
@@ -3511,7 +3520,10 @@ async fn local_invite_check_impl() -> Result<(), String> {
         .cloned();
 
     let actor_id = if let Some(user) = existing {
-        let id = user["id"].as_str().unwrap().to_owned();
+        let id = user["id"]
+            .as_str()
+            .ok_or_else(|| "Existing edge test admin missing id".to_owned())?
+            .to_owned();
         let upd = client
             .put(format!("{url}/auth/v1/admin/users/{id}"))
             .header("apikey", &service_key)
@@ -3722,7 +3734,9 @@ async fn local_invite_check_impl() -> Result<(), String> {
                 .find(|u| u.get("email").and_then(Value::as_str) == Some(email.as_str()))
         })
         .ok_or_else(|| "Actual invited account does not exist".to_owned())?;
-    let invited_id = invited["id"].as_str().unwrap();
+    let invited_id = invited["id"]
+        .as_str()
+        .ok_or_else(|| "Invited account missing id".to_owned())?;
 
     let roles: Vec<Value> = client
         .get(format!(
@@ -4081,7 +4095,7 @@ async fn local_preview_admin_impl() -> Result<bool, String> {
         .unwrap_or_default();
 
     let mut marker = read_preview_marker(&marker_path)?;
-    let mut account = if let Some(ref m) = marker {
+    let account = if let Some(ref m) = marker {
         users
             .iter()
             .find(|u| u.get("id").and_then(Value::as_str) == Some(m.id.as_str()))
@@ -4119,38 +4133,39 @@ async fn local_preview_admin_impl() -> Result<bool, String> {
         }
     };
 
-    if account.is_none() {
-        let temp_pw = format!("Local!{}Aa9", random_hex(20)?);
-        let resp = client
-            .post(format!("{api_url}/auth/v1/admin/users"))
-            .header("apikey", service_key)
-            .header("Authorization", format!("Bearer {service_key}"))
-            .json(&json!({
-                "id": marker.id,
-                "email": PREVIEW_ADMIN_EMAIL,
-                "password": temp_pw,
-                "email_confirm": true,
-                "app_metadata": {
-                    "luminovia_preview_bootstrap": {
-                        "token": marker.token,
-                        "state": "pending",
+    let acc = match account {
+        Some(acc) => acc,
+        None => {
+            let temp_pw = format!("Local!{}Aa9", random_hex(20)?);
+            let resp = client
+                .post(format!("{api_url}/auth/v1/admin/users"))
+                .header("apikey", service_key)
+                .header("Authorization", format!("Bearer {service_key}"))
+                .json(&json!({
+                    "id": marker.id,
+                    "email": PREVIEW_ADMIN_EMAIL,
+                    "password": temp_pw,
+                    "email_confirm": true,
+                    "app_metadata": {
+                        "luminovia_preview_bootstrap": {
+                            "token": marker.token,
+                            "state": "pending",
+                        }
                     }
-                }
-            }))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        if !resp.status().is_success() {
-            return Err(format!(
-                "Create preview admin failed: HTTP {}",
-                resp.status()
-            ));
+                }))
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            if !resp.status().is_success() {
+                return Err(format!(
+                    "Create preview admin failed: HTTP {}",
+                    resp.status()
+                ));
+            }
+            let body: Value = resp.json().await.map_err(|e| e.to_string())?;
+            body.get("user").cloned().unwrap_or(body)
         }
-        let body: Value = resp.json().await.map_err(|e| e.to_string())?;
-        account = Some(body.get("user").cloned().unwrap_or(body));
-    }
-
-    let acc = account.unwrap();
+    };
     let bootstrap = acc
         .get("app_metadata")
         .and_then(|m| m.get("luminovia_preview_bootstrap"));

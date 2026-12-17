@@ -1,6 +1,8 @@
 //! Queries for the integration worker's scoped transaction.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, LockType, Query};
+use sea_query::{
+    CommonTableExpression, Expr, ExprTrait, Func, JoinType, LockType, OnConflict, Query, WithQuery,
+};
 use sqlx::{PgConnection, postgres::PgQueryResult};
 
 pub(super) async fn key_lock(
@@ -52,58 +54,103 @@ pub(super) async fn rooms(db: &mut PgConnection) -> Result<Vec<String>, sqlx::Er
     sqlx::query_scalar_with(sql, args).fetch_all(db).await
 }
 
-pub(super) async fn origin_update(
-    db: &mut PgConnection,
-    room: &str,
-    manual: bool,
-    unknown: bool,
-) -> Result<PgQueryResult, sqlx::Error> {
-    let (sql, args) = statement(
-        Query::update()
-            .table(("private", "ciw_origins"))
-            .value("assignment", Expr::Constant(true.into()))
-            .value("manual", manual)
-            .value("unknown", unknown)
-            .and_where(Expr::col("room_id").eq(uuid(room))),
-    );
-    sqlx::query_with(sql, args).execute(db).await
+fn grant_rooms_query(rooms: &[String], user: &str, joined: String) -> WithQuery {
+    // Match enrolments::chat's assignment provenance. A live manual grant
+    // survives enrolment. A reactivated member starts with assignment only.
+    let target_rows = Query::select()
+        .expr_as(Expr::col(("r", "r")), "room_id")
+        .expr_as(
+            Expr::col(("m", "room_id"))
+                .is_not_null()
+                .and(Expr::col(("m", "removed_at")).is_null()),
+            "live",
+        )
+        .from_function(
+            Func::cust("pg_catalog.unnest").arg(
+                Expr::val(rooms.to_vec())
+                    .cast_as("text[]")
+                    .cast_as("uuid[]"),
+            ),
+            "r",
+        )
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "ciw_members"),
+            "m",
+            Expr::col(("m", "room_id")).equals(("r", "r")),
+        )
+        .take();
+    let mut target_rooms = CommonTableExpression::new();
+    target_rooms.table_name("target_rooms").query(target_rows);
+
+    let origin_rows = Query::select()
+        .column("room_id")
+        .expr(uuid(user))
+        .expr(Expr::Constant(true.into()))
+        .column("live")
+        .from("target_rooms")
+        .take();
+    let upsert_origins_stmt = Query::insert()
+        .into_table(("private", "ciw_origins"))
+        .columns(["room_id", "user_id", "assignment", "unknown"])
+        .select_from(origin_rows)
+        .expect("fixed ciw_origins projection")
+        .on_conflict(
+            OnConflict::columns(["room_id", "user_id"])
+                .value("assignment", Expr::Constant(true.into()))
+                .value(
+                    "manual",
+                    Expr::col(("ciw_origins", "manual")).and(Expr::col(("excluded", "unknown"))),
+                )
+                .value(
+                    "unknown",
+                    Expr::col(("ciw_origins", "unknown")).and(Expr::col(("excluded", "unknown"))),
+                )
+                .to_owned(),
+        )
+        .returning(Query::returning().expr(Expr::Constant(1.into())))
+        .take();
+    let mut upsert_origins = CommonTableExpression::new();
+    upsert_origins
+        .table_name("upsert_origins")
+        .query(upsert_origins_stmt);
+
+    let member_rows = Query::select()
+        .column("room_id")
+        .expr(uuid(user))
+        .from("target_rooms")
+        .take();
+    let upsert_members = Query::insert()
+        .into_table(("private", "ciw_members"))
+        .columns(["room_id", "user_id"])
+        .select_from(member_rows)
+        .expect("fixed ciw_members projection")
+        .on_conflict(
+            OnConflict::columns(["room_id", "user_id"])
+                .value(
+                    "joined_at",
+                    Expr::val(joined).cast_as("text").cast_as("timestamptz"),
+                )
+                .value("removed_at", Expr::Constant(Option::<String>::None.into()))
+                .to_owned(),
+        )
+        .take();
+
+    let mut query = WithQuery::new();
+    query
+        .cte(target_rooms)
+        .cte(upsert_origins)
+        .query(upsert_members);
+    query
 }
 
-pub(super) async fn origin_insert(
+pub(super) async fn grant_rooms(
     db: &mut PgConnection,
-    room: &str,
+    rooms: &[String],
     user: &str,
-    live: bool,
-) -> Result<PgQueryResult, sqlx::Error> {
-    let (sql, args) = statement(
-        Query::insert()
-            .into_table(("private", "ciw_origins"))
-            .columns(["room_id", "user_id", "assignment", "unknown"])
-            .values_panic([
-                uuid(room),
-                uuid(user),
-                Expr::Constant(true.into()),
-                Expr::val(live),
-            ]),
-    );
-    sqlx::query_with(sql, args).execute(db).await
-}
-
-pub(super) async fn member_update(
-    db: &mut PgConnection,
-    room: &str,
     joined: String,
 ) -> Result<PgQueryResult, sqlx::Error> {
-    let (sql, args) = statement(
-        Query::update()
-            .table(("private", "ciw_members"))
-            .value(
-                "joined_at",
-                Expr::val(joined).cast_as("text").cast_as("timestamptz"),
-            )
-            .value("removed_at", Expr::Constant(Option::<String>::None.into()))
-            .and_where(Expr::col("room_id").eq(uuid(room))),
-    );
+    let (sql, args) = statement(&grant_rooms_query(rooms, user, joined));
     sqlx::query_with(sql, args).execute(db).await
 }
 
@@ -140,4 +187,32 @@ pub(super) async fn report(db: &mut PgConnection) -> Result<Vec<String>, sqlx::E
             ),
     );
     sqlx::query_scalar_with(sql, args).fetch_all(db).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grant_rooms_query_batches_origins_and_members_in_one_statement() {
+        let rooms = vec![
+            "00000000-0000-0000-0000-000000000001".to_owned(),
+            "00000000-0000-0000-0000-000000000002".to_owned(),
+        ];
+        let (sql, args) = statement(&grant_rooms_query(
+            &rooms,
+            "00000000-0000-0000-0000-000000000003",
+            "2026-01-01T00:00:00Z".to_owned(),
+        ));
+        let sql = sql.0.as_str();
+        assert!(sql.contains(r#"WITH "target_rooms" AS"#));
+        assert!(sql.contains(r#"pg_catalog.unnest"#));
+        assert!(sql.contains(r#"LEFT JOIN "private"."ciw_members" AS "m""#));
+        assert!(sql.contains(r#"INTO "private"."ciw_origins""#));
+        assert!(sql.contains(r#"ON CONFLICT ("room_id", "user_id") DO UPDATE"#));
+        assert!(sql.contains(r#""ciw_origins"."manual" AND "excluded"."unknown""#));
+        assert!(sql.contains(r#"INTO "private"."ciw_members""#), "{sql}");
+        assert!(sql.contains(r#""removed_at" = NULL"#), "{sql}");
+        assert_eq!(args.0.0.len(), 4);
+    }
 }

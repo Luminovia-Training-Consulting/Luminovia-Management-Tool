@@ -96,22 +96,6 @@ fn minutes_query(keys: &[String], all: bool, limit: u64) -> SelectStatement {
     query
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn actor_scope_is_bound() {
-        let query = minutes_query(&["untrusted-value".to_owned()], false, 10);
-        let (sql, _) = statement(&query);
-        assert!(sql.0.contains("$1"));
-        assert!(sql.0.contains("$2"));
-        assert!(!sql.0.contains("untrusted-value"));
-        assert!(sql.0.contains("auth.uid()"));
-        assert!(!sql.0.contains("\"auth.uid\""));
-    }
-}
-
 pub(super) async fn actor(db: &mut PgConnection) -> Result<Option<PgRow>> {
     let mut query = Query::select();
     query
@@ -302,4 +286,20 @@ pub(in crate::invoice_repository) fn signatures() -> [String; 2] {
         statement(&revisions(&[], false)).0.0,
         statement(&terms(vec![], vec![], false)).0.0,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn actor_scope_is_bound() {
+        let query = minutes_query(&["untrusted-value".to_owned()], false, 10);
+        let (sql, _) = statement(&query);
+        assert!(sql.0.contains("$1"));
+        assert!(sql.0.contains("$2"));
+        assert!(!sql.0.contains("untrusted-value"));
+        assert!(sql.0.contains("auth.uid()"));
+        assert!(!sql.0.contains("\"auth.uid\""));
+    }
 }

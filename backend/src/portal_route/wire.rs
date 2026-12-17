@@ -104,14 +104,12 @@ pub fn resolve(body: &[u8]) -> Value {
 }
 
 pub fn registered<'a>(path: &'a str, verb: &str, origin: bool) -> Outcome<'a> {
-    let Some(registries) = super::registry::load(TOKEN_ROUTES) else {
-        return Outcome::Denied {
-            error: ErrorCode::NotFound,
-            operation: None,
-            allow: Vec::new(),
-        };
-    };
-    dispatch(path, method(verb), origin, registries)
+    dispatch(
+        path,
+        method(verb),
+        origin,
+        super::registry::load(TOKEN_ROUTES),
+    )
 }
 pub fn validate_arguments(
     d: Dispatch<'_>,

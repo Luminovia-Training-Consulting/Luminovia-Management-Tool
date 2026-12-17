@@ -46,11 +46,10 @@ pub fn encode(message: NoticeMessage<'_>) -> Result<Vec<u8>, MessageError> {
     if message.subject.chars().any(|c| c.is_control()) {
         return Err(MessageError::SubjectControl);
     }
-    if let Some(lease) = message.academy_lease
-        && !valid_lease(lease)
-    {
-        return Err(MessageError::InvalidLease);
-    }
+    let lease = message
+        .academy_lease
+        .map(|raw| parse_lease(raw).ok_or(MessageError::InvalidLease))
+        .transpose()?;
 
     // Predict canonicalization and transfer expansion before allocating.
     let Some(canonical_len) = canonical_body_len(message.body) else {
@@ -77,11 +76,8 @@ pub fn encode(message: NoticeMessage<'_>) -> Result<Vec<u8>, MessageError> {
     out.extend_from_slice(b"\r\nMessage-ID: ");
     out.extend_from_slice(message.message_id.as_bytes());
     out.extend_from_slice(b"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n");
-    if let Some(lease) = message.academy_lease {
+    if let Some((id, token)) = lease {
         out.extend_from_slice(b"X-Luminovia-Notification-Lease: ");
-        let (id, token) = lease
-            .split_once(' ')
-            .expect("validated lease has two parts");
         out.extend_from_slice(id.as_bytes());
         out.extend_from_slice(b"\r\n ");
         out.extend_from_slice(token.as_bytes());
@@ -382,13 +378,14 @@ pub fn encoded_words(subject: &str) -> Vec<u8> {
 
 fn append_base64(input: &[u8], out: &mut Vec<u8>) {
     let mut buffer = [0u8; 76];
-    let written = STANDARD
-        .encode_slice(input, &mut buffer)
-        .expect("fixed buffer covers bounded base64 line");
-    out.extend_from_slice(&buffer[..written]);
+    if let Ok(written) = STANDARD.encode_slice(input, &mut buffer) {
+        out.extend_from_slice(&buffer[..written]);
+    } else {
+        out.extend_from_slice(STANDARD.encode(input).as_bytes());
+    }
 }
 
-fn valid_lease(value: &str) -> bool {
+fn parse_lease(value: &str) -> Option<(&str, &str)> {
     let mut parts = value.split(' ');
     let valid_uuid = |part: &str| {
         part.len() == 36
@@ -400,8 +397,10 @@ fn valid_lease(value: &str) -> bool {
                 }
             })
     };
-    matches!((parts.next(), parts.next(), parts.next()),
-        (Some(a), Some(b), None) if valid_uuid(a) && valid_uuid(b))
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(a), Some(b), None) if valid_uuid(a) && valid_uuid(b) => Some((a, b)),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

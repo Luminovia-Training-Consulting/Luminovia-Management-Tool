@@ -14,7 +14,7 @@ pub use action::{
 mod dao;
 mod detail;
 mod state_dao;
-pub(super) use state_dao::copy_task;
+pub(super) use state_dao::copy_tasks;
 pub use state_dao::{workspace_share_signature, workspace_state_statements};
 pub(super) mod facts;
 #[path = "workspace/projection_dao.rs"]

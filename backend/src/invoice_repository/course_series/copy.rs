@@ -389,14 +389,15 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
             return Err(CONFLICT);
         }
     }
-    for task in tasks {
-        crate::invoice_repository::workspace::copy_task(
-            db,
-            &destination,
-            text(&task["label"])?,
-            task["client_visible"].as_bool().ok_or(INVALID)?,
-        )
-        .await?;
+    if !tasks.is_empty() {
+        let mut labels = Vec::with_capacity(tasks.len());
+        let mut visibles = Vec::with_capacity(tasks.len());
+        for task in &tasks {
+            labels.push(text(&task["label"])?.to_owned());
+            visibles.push(task["client_visible"].as_bool().ok_or(INVALID)?);
+        }
+        crate::invoice_repository::workspace::copy_tasks(db, &destination, labels, visibles)
+            .await?;
     }
     offer::reuse(db, &destination, materials).await?;
     if price.is_object() {

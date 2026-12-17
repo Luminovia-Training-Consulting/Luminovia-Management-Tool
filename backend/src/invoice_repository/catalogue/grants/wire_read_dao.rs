@@ -106,20 +106,6 @@ pub(super) async fn create_link(
     let (sql, args) = builder::statement(&query);
     sqlx::query_scalar_with(sql, args).fetch_one(db).await
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn slot_cutoff_is_bound_as_timestamp() {
-        let cutoff = "2026-12-16T12:00:00Z";
-        let (sql, _) = builder::statement(&slots_query(cutoff));
-        assert!(!sql.0.contains(cutoff));
-        assert!(sql.0.contains("$1"));
-        assert!(sql.0.contains("timestamptz"));
-        assert!(sql.0.contains("LIMIT"));
-    }
-}
 
 pub(super) async fn lock_active_membership(db: &mut PgConnection) -> Result<bool, Error> {
     let (sql, args) = builder::statement(
@@ -141,4 +127,19 @@ pub(super) async fn lock_active_membership(db: &mut PgConnection) -> Result<bool
         .fetch_optional(db)
         .await?
         .is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slot_cutoff_is_bound_as_timestamp() {
+        let cutoff = "2026-12-16T12:00:00Z";
+        let (sql, _) = builder::statement(&slots_query(cutoff));
+        assert!(!sql.0.contains(cutoff));
+        assert!(sql.0.contains("$1"));
+        assert!(sql.0.contains("timestamptz"));
+        assert!(sql.0.contains("LIMIT"));
+    }
 }

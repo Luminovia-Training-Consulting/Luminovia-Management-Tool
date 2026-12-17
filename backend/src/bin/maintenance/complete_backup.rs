@@ -1729,7 +1729,7 @@ impl CompleteBackup {
         Ok(true)
     }
 
-    fn validate_database(database: Option<&str>) -> Result<(), BackupError> {
+    fn validate_database(database: Option<&str>) -> Result<&str, BackupError> {
         let Some(db) = database else {
             return Err(BackupError::new("invalid_capture_database"));
         };
@@ -1742,7 +1742,7 @@ impl CompleteBackup {
         {
             return Err(BackupError::new("invalid_capture_database"));
         }
-        Ok(())
+        Ok(db)
     }
 
     fn sql_with(
@@ -1755,8 +1755,7 @@ impl CompleteBackup {
             .queries
             .get(operation)
             .ok_or_else(|| BackupError::new("unknown_capture_operation"))?;
-        Self::validate_database(database)?;
-        let db = database.unwrap();
+        let db = Self::validate_database(database)?;
         let output = ops.run_command(
             &[
                 "docker",
@@ -1811,9 +1810,7 @@ impl CompleteBackup {
             let Some(obj) = database.as_object_mut() else {
                 return Err(BackupError::new("invalid_capture_response"));
             };
-            let name = obj.get("name").and_then(Value::as_str).map(str::to_owned);
-            Self::validate_database(name.as_deref())?;
-            let name = name.unwrap();
+            let name = Self::validate_database(obj.get("name").and_then(Value::as_str))?.to_owned();
             if !names.insert(name) {
                 return Err(BackupError::new("duplicate_capture_database"));
             }

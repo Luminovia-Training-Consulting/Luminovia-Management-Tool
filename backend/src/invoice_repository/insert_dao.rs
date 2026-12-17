@@ -96,10 +96,6 @@ inserts! {
         payload: jsonb(payload),
         reply_id: uuid(reply_id)
     };
-    ciw_members(room_id: &str, user_id: &str) {
-        room_id: uuid(room_id),
-        user_id: uuid(user_id)
-    };
     copy_write_requests(request_id: Option<&str>, target_run_id: &str, command: &str) {
         actor_id: actor(),
         request_id: optional_uuid(request_id),

@@ -482,14 +482,18 @@ fn contains_word_pair(upper: &str, first: &str, second: &str) -> bool {
             while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
                 i += 1;
             }
-            let tok = &upper[start..i];
+            let Some(tok) = upper.get(start..i) else {
+                break;
+            };
             if prev == Some(first) && sep_only_ws && tok == second {
                 return true;
             }
             prev = Some(tok);
             sep_only_ws = true;
         } else {
-            let ch = upper[i..].chars().next().unwrap();
+            let Some(ch) = upper.get(i..).and_then(|rest| rest.chars().next()) else {
+                break;
+            };
             if !ch.is_whitespace() {
                 sep_only_ws = false;
             }
@@ -849,12 +853,15 @@ pub(crate) fn parse_history(raw: &str) -> MigrationResult<BTreeMap<String, Strin
             serde_json::from_str(line).map_err(|_| "invalid_installed_migration_history")?;
         if !is_version_14(&row.version)
             || history.len() >= 4096
-            || row.statements.len() != 1
             || history.contains_key(&row.version)
         {
             return Err("invalid_installed_migration_history");
         }
-        history.insert(row.version, row.statements.into_iter().next().unwrap());
+        let [statement]: [String; 1] = row
+            .statements
+            .try_into()
+            .map_err(|_| "invalid_installed_migration_history")?;
+        history.insert(row.version, statement);
     }
     Ok(history)
 }
@@ -2231,7 +2238,8 @@ mod tests {
         let fx = setup_fixture(None);
         let now = Timestamp::now();
 
-        let mut cases: Vec<(Box<dyn Fn(&mut ReviewedMigrationPlan)>, &'static str)> = vec![
+        type PlanMutationCase = (Box<dyn Fn(&mut ReviewedMigrationPlan)>, &'static str);
+        let mut cases: Vec<PlanMutationCase> = vec![
             (
                 Box::new(|p| p.root = "/different".to_owned()),
                 "reviewed_plan_target_instance_mismatch",

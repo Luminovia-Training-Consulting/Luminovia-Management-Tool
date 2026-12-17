@@ -329,15 +329,10 @@ pub fn decide_import(input: ImportInput<'_>) -> Result<ImportDecision, ImportErr
     {
         return Err(ImportError::InvalidCommand);
     }
-    let amount = match input.price {
-        Property::Value(PriceValue::NumberToken(token)) => {
-            amount_cents(Decimal::parse_json_numeric(token)?)?
-        }
-        Property::Null | Property::Value(PriceValue::NonNumeric) => {
-            return Err(ImportError::InvalidCommand);
-        }
-        Property::Missing => unreachable!("handled above"),
+    let Property::Value(PriceValue::NumberToken(token)) = input.price else {
+        return Err(ImportError::InvalidCommand);
     };
+    let amount = amount_cents(Decimal::parse_json_numeric(token)?)?;
     if !input.permissions.finance_manage || !input.permissions.finance_gross_read {
         return Err(ImportError::MissingPermission);
     }

@@ -236,22 +236,7 @@ fn add_cents(total: Option<i64>, amount: Option<i64>) -> Option<i64> {
 /// Summarise repeated currencies in first-seen order, matching forecastTotals.
 /// There are at most four currency groups, regardless of report length.
 pub fn forecast_totals(months: &[ForecastMonth<'_>]) -> Vec<CurrencyTotals> {
-    let mut groups: Vec<CurrencyTotals> = Vec::new();
-    for row in months {
-        let group = match groups.iter_mut().find(|g| g.currency == row.currency) {
-            Some(existing) => existing,
-            None => {
-                groups.push(CurrencyTotals {
-                    currency: row.currency,
-                    count: 0,
-                    gross_cents: Some(0),
-                    margin_cents: Some(0),
-                    cost_cents: Some(0),
-                    payments_cents: Some(0),
-                });
-                groups.last_mut().expect("just inserted a currency")
-            }
-        };
+    fn accumulate(group: &mut CurrencyTotals, row: &ForecastMonth<'_>) {
         group.count += 1;
         group.gross_cents = add_cents(group.gross_cents, row.accepted_gross_known_cents);
         group.margin_cents = add_cents(group.margin_cents, row.accepted_margin_known_cents);
@@ -260,6 +245,24 @@ pub fn forecast_totals(months: &[ForecastMonth<'_>]) -> Vec<CurrencyTotals> {
             group.payments_cents,
             Some(row.lecturer_invoice_payments_cents),
         );
+    }
+
+    let mut groups: Vec<CurrencyTotals> = Vec::new();
+    for row in months {
+        if let Some(group) = groups.iter_mut().find(|g| g.currency == row.currency) {
+            accumulate(group, row);
+        } else {
+            let mut group = CurrencyTotals {
+                currency: row.currency,
+                count: 0,
+                gross_cents: Some(0),
+                margin_cents: Some(0),
+                cost_cents: Some(0),
+                payments_cents: Some(0),
+            };
+            accumulate(&mut group, row);
+            groups.push(group);
+        }
     }
     groups.retain(|group| group.count > 1);
     groups

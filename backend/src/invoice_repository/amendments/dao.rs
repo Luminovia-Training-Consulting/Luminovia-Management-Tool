@@ -135,26 +135,6 @@ pub(super) fn allowed(include_own: bool) -> &'static [&'static str] {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn exact_reader_allowlist_is_stable_across_versions() {
-        let actor = "actor-test";
-        let key = "claim-test";
-        for version in [None, Some(1), Some(i32::MAX)] {
-            let (mine, _) =
-                crate::invoice_repository::builder::statement(&own(actor, key, version));
-            let (terms, _) =
-                crate::invoice_repository::builder::statement(&confirmation(key, version));
-            assert_eq!(allowed(true), [mine.0.as_str(), terms.0.as_str()]);
-            assert_eq!(allowed(false), [terms.0.as_str()]);
-            assert!(!mine.0.contains(actor));
-            assert!(!terms.0.contains(key));
-        }
-    }
-}
-
 /// Stream bounded claim versions without collecting the entire revision history.
 pub(in crate::invoice_repository) async fn reduce<'query>(
     db: &mut PgConnection,
@@ -250,4 +230,24 @@ pub(in crate::invoice_repository) async fn latest(
     query.limit(50001);
     let (sql, args) = statement(&query);
     reduce(db, sqlx::query_with(sql, args), 250).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn exact_reader_allowlist_is_stable_across_versions() {
+        let actor = "actor-test";
+        let key = "claim-test";
+        for version in [None, Some(1), Some(i32::MAX)] {
+            let (mine, _) =
+                crate::invoice_repository::builder::statement(&own(actor, key, version));
+            let (terms, _) =
+                crate::invoice_repository::builder::statement(&confirmation(key, version));
+            assert_eq!(allowed(true), [mine.0.as_str(), terms.0.as_str()]);
+            assert_eq!(allowed(false), [terms.0.as_str()]);
+            assert!(!mine.0.contains(actor));
+            assert!(!terms.0.contains(key));
+        }
+    }
 }

@@ -10,6 +10,7 @@ pub(super) fn client(host: &str, ip: IpAddr) -> Result<reqwest::Client, &'static
         .no_proxy()
         .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(8))
         // Reqwest substitutes the request URL's port, preserving both HTTP
         // (80) and HTTPS (443), while pinning DNS to the validated address.

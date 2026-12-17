@@ -597,10 +597,12 @@ async fn verify_maintenance_commit<A: GitHubApi>(
         )
         .await?
         .ok_or_else(|| "Missing commit comparison.".to_owned())?;
-    let files = comparison["files"].as_array();
+    let files = comparison["files"].as_array().ok_or_else(|| {
+        "Maintenance branch changed files outside its tested candidate.".to_owned()
+    })?;
     if comparison["total_commits"].as_u64() != Some(1)
         || comparison["status"].as_str() != Some("ahead")
-        || files.is_none_or(|f| f.len() != patch.files.len())
+        || files.len() != patch.files.len()
     {
         return Err("Maintenance branch changed files outside its tested candidate.".to_owned());
     }
@@ -608,7 +610,7 @@ async fn verify_maintenance_commit<A: GitHubApi>(
     for item in &patch.files {
         expected.insert(item.path.as_str(), git_blob_sha(&item.contents)?);
     }
-    for file in files.unwrap() {
+    for file in files {
         let filename = file["filename"].as_str().unwrap_or("");
         let sha = file["sha"].as_str().unwrap_or("");
         let status = file["status"].as_str().unwrap_or("");
@@ -672,7 +674,9 @@ async fn label_maintenance_pr<A: GitHubApi>(pr: &Value, api: &A) -> Result<(), S
     {
         return Ok(());
     }
-    let (owner, name) = REPOSITORY.split_once('/').unwrap();
+    let (owner, name) = REPOSITORY
+        .split_once('/')
+        .ok_or_else(|| "Invalid repository configuration.".to_owned())?;
     let lookup_payload = json!({
         "query": "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){type:label(name:\"type:dependencies\"){id name} area:label(name:\"area:devops\"){id name} risk:label(name:\"risk:high\"){id name}}}",
         "variables": { "owner": owner, "name": name }
@@ -837,7 +841,9 @@ pub(crate) async fn promote<A: GitHubApi>(
     };
     verify_maintenance_commit(&commit, patch, api).await?;
 
-    let owner = REPOSITORY.split('/').next().unwrap();
+    let (owner, _) = REPOSITORY
+        .split_once('/')
+        .ok_or_else(|| "Invalid repository configuration.".to_owned())?;
     let head_param = percent_encode_component(&format!("{owner}:{branch}"));
     let matches = api
         .request(
@@ -878,7 +884,9 @@ pub(crate) async fn promote<A: GitHubApi>(
     };
 
     verify_maintenance_pr(&pr, &branch, &commit, &marker)?;
-    let pr_number = pr["number"].as_u64().unwrap();
+    let pr_number = pr["number"]
+        .as_u64()
+        .ok_or_else(|| "Maintenance PR number missing.".to_owned())?;
 
     if pr["state"].as_str() == Some("closed") {
         let status = if pr["merged"].as_bool() == Some(true) {
@@ -908,7 +916,9 @@ pub(crate) async fn promote<A: GitHubApi>(
         .await?
         .ok_or_else(|| "Maintenance PR readback missing.".to_owned())?;
     verify_maintenance_pr(&pr, &branch, &commit, &marker)?;
-    let labels = pr["labels"].as_array().unwrap();
+    let labels = pr["labels"]
+        .as_array()
+        .ok_or_else(|| "Maintenance PR labels missing.".to_owned())?;
     let labels_valid = MAINTENANCE_LABELS
         .iter()
         .all(|req| labels.iter().any(|l| l["name"].as_str() == Some(*req)))
@@ -1085,7 +1095,9 @@ pub(crate) async fn signature_probe<A: GitHubApi>(api: &A) -> Result<Value, Stri
         if !owned_draft(&pr, commit.as_deref()) || pr["state"].as_str() != Some("open") {
             return Err("Temporary draft PR identity was not confirmed.".to_owned());
         }
-        let pr_num = pr["number"].as_u64().unwrap();
+        let pr_num = pr["number"]
+            .as_u64()
+            .ok_or_else(|| "Temporary draft PR identity was not confirmed.".to_owned())?;
         probe_pull_request = Some(pr_num);
 
         api.request(
@@ -1130,7 +1142,9 @@ pub(crate) async fn signature_probe<A: GitHubApi>(api: &A) -> Result<Value, Stri
                 }
                 Some(pr)
             } else {
-                let owner = REPOSITORY.split('/').next().unwrap();
+                let (owner, _) = REPOSITORY
+                    .split_once('/')
+                    .ok_or_else(|| "Invalid repository configuration.".to_owned())?;
                 let head_param = percent_encode_component(&format!("{owner}:{branch}"));
                 let matches = api
                     .request(
@@ -1165,7 +1179,9 @@ pub(crate) async fn signature_probe<A: GitHubApi>(api: &A) -> Result<Value, Stri
             };
             if let Some(mut pr) = pr_opt {
                 pr_cleanup_identity_safe = true;
-                let num = pr["number"].as_u64().unwrap();
+                let num = pr["number"].as_u64().ok_or_else(|| {
+                    "Temporary PR changed; no unrelated PR was closed.".to_owned()
+                })?;
                 if pr["state"].as_str() == Some("open") {
                     pr = api
                         .request(
@@ -1907,5 +1923,32 @@ mod tests {
         let st = preflight.state.lock().unwrap();
         assert!(!st.deleted);
         assert!(st.calls.iter().all(|(m, _)| m == "GET"));
+    }
+
+    #[tokio::test]
+    async fn missing_pr_number_or_labels_returns_error_instead_of_panicking() {
+        let valid_pr = json!({
+            "number": 7,
+            "node_id": "PR_node",
+            "state": "open",
+            "body": "marker-1",
+            "head": { "sha": "abc", "ref": "br", "repo": { "full_name": REPOSITORY } },
+            "base": { "ref": "main", "repo": { "full_name": REPOSITORY } },
+            "labels": [],
+        });
+        assert!(verify_maintenance_pr(&valid_pr, "br", "abc", "marker-1").is_ok());
+
+        let mut no_number = valid_pr.clone();
+        no_number.as_object_mut().unwrap().remove("number");
+        assert!(verify_maintenance_pr(&no_number, "br", "abc", "marker-1").is_err());
+
+        let mut no_labels = valid_pr;
+        no_labels.as_object_mut().unwrap().remove("labels");
+        assert!(verify_maintenance_pr(&no_labels, "br", "abc", "marker-1").is_err());
+        let api = MockSignatureProbeApi::new(None, false);
+        assert_eq!(
+            label_maintenance_pr(&no_labels, &api).await.unwrap_err(),
+            "PR labels missing."
+        );
     }
 }

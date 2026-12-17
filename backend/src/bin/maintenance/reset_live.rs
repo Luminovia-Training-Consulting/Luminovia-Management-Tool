@@ -661,6 +661,7 @@ async fn default_auth_request(
     let client = reqwest::Client::builder()
         .no_proxy()
         .redirect(Policy::none())
+        .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(15))
         .build()
         .map_err(|_| ResetError::update("auth_request_failed"))?;
@@ -2923,6 +2924,7 @@ impl ResetUpdater for HostUpdater {
             .map(String::as_str)
             .ok_or_else(|| ResetError::update("public_api_health_failed"))?;
         let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(20))
             .build()
             .map_err(|_| ResetError::update("public_api_health_failed"))?;
@@ -2982,11 +2984,13 @@ impl ResetUpdater for HostUpdater {
             reqwest::Client::builder()
                 .no_proxy()
                 .redirect(Policy::none())
+                .connect_timeout(Duration::from_secs(8))
                 .timeout(Duration::from_secs(8))
                 .build()
                 .map_err(|_| ResetError::update("public_rest_health_failed"))?
         } else {
             reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(8))
                 .timeout(Duration::from_secs(8))
                 .build()
                 .map_err(|_| ResetError::update("public_rest_health_failed"))?

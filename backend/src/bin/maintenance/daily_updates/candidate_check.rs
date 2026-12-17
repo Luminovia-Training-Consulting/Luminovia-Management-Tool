@@ -147,7 +147,9 @@ fn replace_jwt_tokens(input: &str) -> String {
                 }
             }
         }
-        let ch = input[i..].chars().next().unwrap();
+        let Some(ch) = input.get(i..).and_then(|rest| rest.chars().next()) else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -179,7 +181,9 @@ fn replace_sb_keys(input: &str) -> String {
                 continue;
             }
         }
-        let ch = input[i..].chars().next().unwrap();
+        let Some(ch) = input.get(i..).and_then(|rest| rest.chars().next()) else {
+            break;
+        };
         out.push(ch);
         i += ch.len_utf8();
     }
@@ -1347,8 +1351,14 @@ async fn run_child(opts: ChildCommand<'_>) -> Result<String, String> {
             .map_err(|e| format!("Failed to write child stdin: {e}"))?;
         let _ = stdin.shutdown().await;
     }
-    let mut stdout = child.stdout.take().unwrap();
-    let mut stderr = child.stderr.take().unwrap();
+    let mut stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| format!("Child stdout was not captured for {file}."))?;
+    let mut stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| format!("Child stderr was not captured for {file}."))?;
     let out_cap = if journal {
         80 * 1024 * 1024
     } else {

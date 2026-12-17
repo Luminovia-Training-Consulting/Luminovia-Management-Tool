@@ -489,20 +489,20 @@ fn course_schedule(
         } else {
             pattern
         };
-        write!(
+        // Writing into `String` is infallible.
+        let _ = write!(
             &mut result,
             "\n• {} – {}",
             a.strftime(pattern),
             b.strftime(end_pattern)
-        )
-        .unwrap();
+        );
     }
     if count > pairs.len() {
         let remaining = count - pairs.len();
         if german {
-            write!(&mut result, "\nWeitere Termine im Portal ({remaining})").unwrap()
+            let _ = write!(&mut result, "\nWeitere Termine im Portal ({remaining})");
         } else {
-            write!(&mut result, "\nMore sessions in the portal ({remaining})").unwrap()
+            let _ = write!(&mut result, "\nMore sessions in the portal ({remaining})");
         }
     } else if latest != last {
         return Err(invalid());

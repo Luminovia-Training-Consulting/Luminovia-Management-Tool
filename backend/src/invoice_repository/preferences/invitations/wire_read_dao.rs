@@ -182,20 +182,6 @@ pub(super) async fn mark_seen(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn roster_binds_event_and_orders_native_columns() {
-        let id = "00000000-0000-0000-0000-000000000001";
-        let (sql, _) = statement(&roster_query(id, 7));
-        assert!(!sql.0.contains(id));
-        assert!(sql.0.contains("$1"));
-        assert!(sql.0.contains("$2"));
-        assert!(sql.0.contains(r#""p"."display_name" ASC, "p"."code" ASC"#));
-    }
-}
-
 pub(super) async fn invites(
     db: &mut PgConnection,
     now: String,
@@ -336,4 +322,18 @@ pub fn invitation_edit_activity_hooks() -> &'static [ActivityHook] {
         )]
     });
     &HOOKS[..]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn roster_binds_event_and_orders_native_columns() {
+        let id = "00000000-0000-0000-0000-000000000001";
+        let (sql, _) = statement(&roster_query(id, 7));
+        assert!(!sql.0.contains(id));
+        assert!(sql.0.contains("$1"));
+        assert!(sql.0.contains("$2"));
+        assert!(sql.0.contains(r#""p"."display_name" ASC, "p"."code" ASC"#));
+    }
 }

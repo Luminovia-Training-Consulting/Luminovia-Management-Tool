@@ -18,16 +18,12 @@ pub(super) async fn handle(
     let action = input["action"].as_str().ok_or((400, "invalid_request"))?;
     match action {
         "course_peer_feedback_download" => {
-            if object.len() != 4
-                || !uuid(input["run_id"].as_str())
-                || !uuid(input["version_id"].as_str())
-                || !integer(&input["round"], 1, 999_999_999)
-            {
+            if object.len() != 4 {
                 return Err((400, "invalid_request"));
             }
-            let run = lower(input["run_id"].as_str().unwrap());
-            let version = lower(input["version_id"].as_str().unwrap());
-            let round = input["round"].as_u64().unwrap();
+            let run = uuid(&input["run_id"]).ok_or((400, "invalid_request"))?;
+            let version = uuid(&input["version_id"]).ok_or((400, "invalid_request"))?;
+            let round = integer(&input["round"], 1, 999_999_999).ok_or((400, "invalid_request"))?;
             let grant = service
                 .rpc(
                     token,
@@ -72,14 +68,11 @@ pub(super) async fn handle(
             Ok((bytes, mime.to_owned(), disposition(name)))
         }
         "expense_receipt_download" => {
-            if object.len() != 3
-                || !uuid(input["expense_id"].as_str())
-                || !uuid(input["version_id"].as_str())
-            {
+            if object.len() != 3 {
                 return Err((400, "invalid_request"));
             }
-            let expense = lower(input["expense_id"].as_str().unwrap());
-            let version = lower(input["version_id"].as_str().unwrap());
+            let expense = uuid(&input["expense_id"]).ok_or((400, "invalid_request"))?;
+            let version = uuid(&input["version_id"]).ok_or((400, "invalid_request"))?;
             let args = json!({"p_expense_id":expense,"p_version_id":version});
             let grant = service
                 .rpc(token, "expense_receipt_download", &args)
@@ -134,14 +127,11 @@ pub(super) async fn handle(
             Ok((bytes, mime.to_owned(), disposition(name)))
         }
         "course_scorm_download" | "course_h5p_download" => {
-            if object.len() != 3
-                || !uuid(input["run_id"].as_str())
-                || !uuid(input["version_id"].as_str())
-            {
+            if object.len() != 3 {
                 return Err((400, "invalid_request"));
             }
-            let run = lower(input["run_id"].as_str().unwrap());
-            let version = lower(input["version_id"].as_str().unwrap());
+            let run = uuid(&input["run_id"]).ok_or((400, "invalid_request"))?;
+            let version = uuid(&input["version_id"]).ok_or((400, "invalid_request"))?;
             let kind = if action == "course_h5p_download" {
                 "h5p_package"
             } else {
@@ -255,14 +245,14 @@ async fn verified(
         })
 }
 
-fn uuid(value: Option<&str>) -> bool {
-    value.is_some_and(super::uuid)
+fn uuid(value: &Value) -> Option<String> {
+    value
+        .as_str()
+        .filter(|s| super::uuid(s))
+        .map(str::to_ascii_lowercase)
 }
-fn lower(value: &str) -> String {
-    value.to_ascii_lowercase()
-}
-fn integer(value: &Value, min: u64, max: u64) -> bool {
-    value.as_u64().is_some_and(|n| n >= min && n <= max)
+fn integer(value: &Value, min: u64, max: u64) -> Option<u64> {
+    value.as_u64().filter(|&n| n >= min && n <= max)
 }
 
 #[cfg(test)]
@@ -290,5 +280,19 @@ mod tests {
             grant["size_bytes"] = json!(size);
             assert!(check_grant(&grant, "v", &[], 4).is_err());
         }
+    }
+
+    #[test]
+    fn typed_validators_normalize_uuids_and_reject_out_of_range_inputs() {
+        assert_eq!(
+            uuid(&json!("ABCDEF12-3456-7890-ABCD-EF1234567890")).as_deref(),
+            Some("abcdef12-3456-7890-abcd-ef1234567890")
+        );
+        assert_eq!(uuid(&json!("not-a-uuid")), None);
+        assert_eq!(uuid(&Value::Null), None);
+        assert_eq!(integer(&json!(1), 1, 999_999_999), Some(1));
+        assert_eq!(integer(&json!(0), 1, 999_999_999), None);
+        assert_eq!(integer(&json!(1_000_000_000), 1, 999_999_999), None);
+        assert_eq!(integer(&json!("1"), 1, 999_999_999), None);
     }
 }

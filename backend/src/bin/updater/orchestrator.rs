@@ -1499,13 +1499,22 @@ impl<D: HostDriver> UpdateController<D> {
 
     pub(crate) async fn preflight_space(&mut self, tree: &Path) -> OrchestratorResult<()> {
         let storage_dir = self.config.root.join("data/storage");
-        let object_bytes = if storage_dir.exists() {
-            sum_plain_tree_bytes(&storage_dir, "unsafe_storage_symlink")?
-        } else {
-            0
-        };
+        let object_bytes = tokio::task::spawn_blocking(move || {
+            if storage_dir.exists() {
+                sum_plain_tree_bytes(&storage_dir, "unsafe_storage_symlink")
+            } else {
+                Ok(0)
+            }
+        })
+        .await
+        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))??;
         let db_bytes = self.database_bytes().await?;
-        let stage_bytes = sum_plain_tree_bytes(tree, "unsafe_existing_source_path")?;
+        let tree_path = tree.to_path_buf();
+        let stage_bytes = tokio::task::spawn_blocking(move || {
+            sum_plain_tree_bytes(&tree_path, "unsafe_existing_source_path")
+        })
+        .await
+        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))??;
         let required = object_bytes
             .saturating_add(db_bytes.saturating_mul(2))
             .saturating_add(stage_bytes.saturating_mul(2))
@@ -1631,41 +1640,45 @@ impl<D: HostDriver> UpdateController<D> {
 
     async fn legacy_backup(&mut self, commit: &str) -> OrchestratorResult<PathBuf> {
         let root = self.config.private_dir.join("update-backups");
-        config::ensure_private_directory(&root)?;
-        let mut complete = Vec::new();
-        if let Ok(entries) = fs::read_dir(&root) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if let Ok(meta) = fs::symlink_metadata(&p)
-                    && !meta.file_type().is_symlink()
-                    && meta.is_dir()
-                    && p.join("manifest.json").is_file()
-                {
-                    complete.push(p);
-                }
-            }
-        }
-        complete.sort();
-        if complete.len() > 1 {
-            for old in &complete[..complete.len() - 1] {
-                if let Ok(raw) = fs::read(old.join("manifest.json"))
-                    && let Ok(val) = serde_json::from_slice::<Value>(&raw)
-                    && val.get("format").and_then(Value::as_str)
-                        == Some("luminovia-automatic-update-backup-v1")
-                    && val.get("status").and_then(Value::as_str) == Some("complete")
-                {
-                    let _ = fs::remove_dir_all(old);
-                }
-            }
-        }
         let stamp = self.driver.now_utc().strftime("%Y%m%dT%H%M%SZ").to_string();
         let rand_suffix = format!("{:08x}", rand::random::<u32>());
         let dir_name = format!("{stamp}-{}-{rand_suffix}", &commit[..12]);
-        let backup_dir = root.join(dir_name);
-        config::ensure_private_directory(&backup_dir)?;
+        let backup_dir = tokio::task::spawn_blocking(move || -> OrchestratorResult<PathBuf> {
+            config::ensure_private_directory(&root)?;
+            let mut complete = Vec::new();
+            if let Ok(entries) = fs::read_dir(&root) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if let Ok(meta) = fs::symlink_metadata(&p)
+                        && !meta.file_type().is_symlink()
+                        && meta.is_dir()
+                        && p.join("manifest.json").is_file()
+                    {
+                        complete.push(p);
+                    }
+                }
+            }
+            complete.sort();
+            if complete.len() > 1 {
+                for old in &complete[..complete.len() - 1] {
+                    if let Ok(raw) = fs::read(old.join("manifest.json"))
+                        && let Ok(val) = serde_json::from_slice::<Value>(&raw)
+                        && val.get("format").and_then(Value::as_str)
+                            == Some("luminovia-automatic-update-backup-v1")
+                        && val.get("status").and_then(Value::as_str) == Some("complete")
+                    {
+                        let _ = fs::remove_dir_all(old);
+                    }
+                }
+            }
+            let backup_dir = root.join(dir_name);
+            config::ensure_private_directory(&backup_dir)?;
+            Ok(backup_dir)
+        })
+        .await
+        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))??;
 
         let result: OrchestratorResult<()> = async {
-            let mut artifacts = Map::new();
             let db_bytes = self
                 .driver
                 .command(
@@ -1717,40 +1730,49 @@ impl<D: HostDriver> UpdateController<D> {
                 )
                 .await?;
 
-            for (name, data) in [
-                ("database.dump", db_bytes),
-                ("roles.sql", roles_bytes),
-                ("storage.tar", storage_bytes),
-            ] {
-                let target = backup_dir.join(name);
-                tarball::atomic_write_file(&target, &data, 0o600)?;
-                artifacts.insert(
-                    name.to_owned(),
-                    json!({
-                        "sha256": config::sha256_hex(&data),
-                        "size": data.len() as u64,
+            let write_dir = backup_dir.clone();
+            let commit_owned = commit.to_owned();
+            let created_at = now_utc_iso(self.driver.now_utc());
+            tokio::task::spawn_blocking(move || -> OrchestratorResult<()> {
+                let mut artifacts = Map::new();
+                for (name, data) in [
+                    ("database.dump", db_bytes),
+                    ("roles.sql", roles_bytes),
+                    ("storage.tar", storage_bytes),
+                ] {
+                    let target = write_dir.join(name);
+                    tarball::atomic_write_file(&target, &data, 0o600)?;
+                    artifacts.insert(
+                        name.to_owned(),
+                        json!({
+                            "sha256": config::sha256_hex(&data),
+                            "size": data.len() as u64,
+                        }),
+                    );
+                }
+                atomic_json(
+                    &write_dir.join("manifest.json"),
+                    &json!({
+                        "format": "luminovia-automatic-update-backup-v1",
+                        "status": "complete",
+                        "commit": commit_owned,
+                        "createdAt": created_at,
+                        "quiescence": "backend writer services stopped",
+                        "offSite": false,
+                        "configurationSecretsIncluded": false,
+                        "artifacts": Value::Object(artifacts),
                     }),
-                );
-            }
-            atomic_json(
-                &backup_dir.join("manifest.json"),
-                &json!({
-                    "format": "luminovia-automatic-update-backup-v1",
-                    "status": "complete",
-                    "commit": commit,
-                    "createdAt": now_utc_iso(self.driver.now_utc()),
-                    "quiescence": "backend writer services stopped",
-                    "offSite": false,
-                    "configurationSecretsIncluded": false,
-                    "artifacts": Value::Object(artifacts),
-                }),
-            )?;
+                )?;
+                Ok(())
+            })
+            .await
+            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))??;
             Ok(())
         }
         .await;
 
         if let Err(err) = result {
-            let _ = fs::remove_dir_all(&backup_dir);
+            let _ = tokio::fs::remove_dir_all(&backup_dir).await;
             return Err(err);
         }
         Ok(backup_dir)
@@ -2326,7 +2348,8 @@ impl<D: HostDriver> UpdateController<D> {
         self.driver
             .download_manifest(&release.manifest_asset.browser_download_url, &dest)
             .await?;
-        let raw = fs::read_to_string(&dest)
+        let raw = tokio::fs::read_to_string(&dest)
+            .await
             .map_err(|_| UpdateFailure::new("invalid_reviewed_published_manifest"))?;
         let published: Value = serde_json::from_str(&raw)
             .map_err(|_| UpdateFailure::new("invalid_reviewed_published_manifest"))?;
@@ -2441,7 +2464,19 @@ impl<D: HostDriver> UpdateController<D> {
             let archive_sha = manifest["archiveSha256"]
                 .as_str()
                 .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?;
-            tarball::unpack_verified(archive, archive_sha, &expected_files, &stage)?;
+            let archive_path = archive.to_path_buf();
+            let archive_sha_owned = archive_sha.to_owned();
+            let stage_path = stage.clone();
+            tokio::task::spawn_blocking(move || {
+                tarball::unpack_verified(
+                    &archive_path,
+                    &archive_sha_owned,
+                    &expected_files,
+                    &stage_path,
+                )
+            })
+            .await
+            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))??;
 
             if env.get("PORTAL_RUST_RUNTIME").map(String::as_str) == Some("1")
                 && self.config.root != Path::new(DEFAULT_ROOT)
@@ -2503,7 +2538,7 @@ impl<D: HostDriver> UpdateController<D> {
                     .unwrap_or("");
                 self.verify_postgres_guard(&stage, pin).await?;
             }
-            if let Ok(meta) = fs::symlink_metadata(self.config.www_dir.join("current"))
+            if let Ok(meta) = tokio::fs::symlink_metadata(self.config.www_dir.join("current")).await
                 && !meta.file_type().is_symlink()
             {
                 return Err(UpdateFailure::new("static_current_must_be_release_symlink"));
@@ -2647,7 +2682,8 @@ impl<D: HostDriver> UpdateController<D> {
                 .promote_symlink(&self.config.www_dir, &format!("releases/{commit}"))?;
             promoted = true;
 
-            let expected_index = fs::read(stage.join("site/index.html"))
+            let expected_index = tokio::fs::read(stage.join("site/index.html"))
+                .await
                 .map_err(|_| UpdateFailure::new("static_release_health_failed"))?;
 
             if mode == "full" {
@@ -2982,7 +3018,11 @@ impl<D: HostDriver> UpdateController<D> {
         if self.driver.os_updates_busy().await? {
             return Ok(json!({"status": "operating_system_security_update_running"}));
         }
-        if fs::symlink_metadata(&self.config.maintenance_flag).is_ok() && !recovering {
+        if tokio::fs::symlink_metadata(&self.config.maintenance_flag)
+            .await
+            .is_ok()
+            && !recovering
+        {
             return Ok(json!({"status": "maintenance_already_active"}));
         }
 
@@ -3008,7 +3048,8 @@ impl<D: HostDriver> UpdateController<D> {
         }
 
         if let (Some(pkg_path), Some(mf_path)) = (package, manifest_path) {
-            let mf_raw = fs::read_to_string(mf_path)
+            let mf_raw = tokio::fs::read_to_string(mf_path)
+                .await
                 .map_err(|_| UpdateFailure::new("invalid_release_manifest"))?;
             let manifest: Value = serde_json::from_str(&mf_raw)
                 .map_err(|_| UpdateFailure::new("invalid_release_manifest"))?;
@@ -3085,7 +3126,8 @@ impl<D: HostDriver> UpdateController<D> {
             self.driver
                 .download_manifest(&manifest_url, &manifest_file)
                 .await?;
-            let manifest_raw = fs::read_to_string(&manifest_file)
+            let manifest_raw = tokio::fs::read_to_string(&manifest_file)
+                .await
                 .map_err(|_| UpdateFailure::new("incomplete_release_metadata_download"))?;
             let manifest: Value = serde_json::from_str(&manifest_raw)
                 .map_err(|_| UpdateFailure::new("incomplete_release_metadata_download"))?;
@@ -3968,6 +4010,12 @@ mod tests {
         Health(bool),
     }
 
+    type DownloadManifestFn = Box<dyn FnMut(&str, &Path) -> OrchestratorResult<()>>;
+    type DownloadArchiveFn = Box<dyn FnMut(&str, &Path, &str, u64) -> OrchestratorResult<()>>;
+    type ComposeFn =
+        Box<dyn FnMut(ComposeKind, &[&str], Option<&Path>) -> OrchestratorResult<Vec<u8>>>;
+    type CommandFn = Box<dyn FnMut(&str, &[&str], Option<&[u8]>) -> OrchestratorResult<Vec<u8>>>;
+
     struct FakeDriver {
         now: Timestamp,
         reboot: bool,
@@ -3977,16 +4025,12 @@ mod tests {
         free_bytes: u64,
         main_commits: VecDeque<OrchestratorResult<String>>,
         releases: BTreeMap<String, OrchestratorResult<Option<ReleaseCandidate>>>,
-        download_manifest_fn: Option<Box<dyn FnMut(&str, &Path) -> OrchestratorResult<()>>>,
-        download_archive_fn:
-            Option<Box<dyn FnMut(&str, &Path, &str, u64) -> OrchestratorResult<()>>>,
-        compose_fn: Option<
-            Box<dyn FnMut(ComposeKind, &[&str], Option<&Path>) -> OrchestratorResult<Vec<u8>>>,
-        >,
+        download_manifest_fn: Option<DownloadManifestFn>,
+        download_archive_fn: Option<DownloadArchiveFn>,
+        compose_fn: Option<ComposeFn>,
         pull_results: VecDeque<OrchestratorResult<()>>,
         sql_results: VecDeque<OrchestratorResult<String>>,
-        command_fn:
-            Option<Box<dyn FnMut(&str, &[&str], Option<&[u8]>) -> OrchestratorResult<Vec<u8>>>>,
+        command_fn: Option<CommandFn>,
         fail_health_once: bool,
         fail_public_health: bool,
         health_error: Option<UpdateFailure>,

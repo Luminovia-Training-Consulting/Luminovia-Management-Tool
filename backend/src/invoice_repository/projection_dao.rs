@@ -899,8 +899,6 @@ keyed! {single, &str;
     change_pinned_for_run_id => "change_pinned" ("run_id") [Text("starts_at"), Text("ends_at")] limit 50001;
     channel_write_devices_for_id => "channel_write_devices" ("id") [Col("active"), Col("consent_generation")] lock Update;
     chat_write_message_receipt_for_id => "chat_write_message_receipt" ("id") [Col("content_version")];
-    ciw_members_for_room_id => "ciw_members" ("room_id") [Null("removed_at",false,None)] lock Update;
-    ciw_origins_for_room_id => "ciw_origins" ("room_id") [Col("manual"), Col("unknown")] lock Update;
     class_entries_for_id => "class_entries" ("id") [Text("organisation_id")];
     class_ratings_for_class_id => "class_ratings" ("class_id") [Text("id"), Text("run_id"), Col("mine"),
         Int("score"), Col("version"), Col("available_via_dispatch"), Col("premium")] limit 50001;

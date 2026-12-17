@@ -397,7 +397,7 @@ fn cents(value: &Value) -> Result<u128, String> {
         0 => 0u128,
         1 => fraction.parse::<u128>().unwrap_or(0) * 10,
         2 => fraction.parse::<u128>().unwrap_or(0),
-        _ => unreachable!(),
+        _ => return Err("Invalid retained monetary value".to_owned()),
     };
     whole_num
         .checked_mul(100)
@@ -1181,6 +1181,7 @@ fn parse_env_file(path: &Path) -> Result<BTreeMap<String, String>, String> {
 fn build_http_client(env_map: &BTreeMap<String, String>) -> Result<reqwest::Client, String> {
     let mut builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(90));
     if let Some(cert_path) = env::var_os("SSL_CERT_FILE")
         .or_else(|| env::var_os("NODE_EXTRA_CA_CERTS"))

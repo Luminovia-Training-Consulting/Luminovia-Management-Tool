@@ -798,7 +798,10 @@ pub(crate) async fn inspect_backup(
     }
 
     let verified_objects = verify_storage(planner, &actual, None).await?;
-    if &verified_objects != manifest.get("objects").unwrap() {
+    let manifest_objects = manifest
+        .get("objects")
+        .ok_or_else(|| "Unsupported or incomplete backup.".to_string())?;
+    if &verified_objects != manifest_objects {
         return Err("Storage inventory mismatch.".to_string());
     }
 
@@ -890,7 +893,9 @@ pub(crate) async fn restore_check(
         stage = "isolated-database-start";
         let db = IsolatedDatabase::create(Some(&image), None).await?;
         database = Some(db);
-        let db_ref = database.as_ref().unwrap();
+        let db_ref = database
+            .as_ref()
+            .ok_or_else(|| "Isolated database was not initialized.".to_string())?;
 
         let roles = fs::read_to_string(actual.join("roles.sql"))
             .map_err(|_| "Could not read roles.sql".to_string())?;

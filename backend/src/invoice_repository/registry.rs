@@ -125,3 +125,17 @@ modules! {
     catalogue, CATALOGUE_ROUTES, CatalogueRequest, catalogue;
     accounting, ACCOUNTING_ROUTES, AccountingRequest, accounting;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_registered_portal_route_resolves_a_gateway_without_panicking() {
+        let count = PortalRequest::paths().count();
+        assert!(count > 0);
+        for path in PortalRequest::paths() {
+            assert!(PortalRequest::gateway(path).is_some(), "{path}");
+        }
+    }
+}

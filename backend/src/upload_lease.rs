@@ -92,26 +92,13 @@ impl WriteAcknowledgement {
     }
 }
 
-struct LeaseGuard<'a, D: UploadLeaseDependencies> {
-    dependencies: &'a D,
-    lease: Option<D::Lease>,
-    writes: UploadWrites,
-}
+struct WritesGuard(UploadWrites);
 
-impl<D: UploadLeaseDependencies> LeaseGuard<'_, D> {
-    async fn release(mut self) -> Result<(), D::Error> {
-        self.writes.close_and_has_unacknowledged();
-        self.dependencies
-            .end(self.lease.take().expect("lease is present"))
-            .await
-    }
-}
-
-impl<D: UploadLeaseDependencies> Drop for LeaseGuard<'_, D> {
+impl Drop for WritesGuard {
     fn drop(&mut self) {
         // Cancellation must close every clone while preserving the database
         // lease itself for recovery.
-        self.writes.close_and_has_unacknowledged();
+        self.0.close_and_has_unacknowledged();
     }
 }
 
@@ -130,16 +117,8 @@ where
 {
     let lease = dependencies.begin().await?;
     let writes = UploadWrites::new();
-    let guard = LeaseGuard {
-        dependencies,
-        lease: Some(lease),
-        writes: writes.clone(),
-    };
-    let result = write(
-        guard.lease.as_ref().expect("lease is present").clone(),
-        writes.clone(),
-    )
-    .await;
+    let _writes_guard = WritesGuard(writes.clone());
+    let result = write(lease.clone(), writes.clone()).await;
 
     if writes.close_and_has_unacknowledged() {
         return match result {
@@ -148,7 +127,7 @@ where
         };
     }
 
-    guard.release().await?;
+    dependencies.end(lease).await?;
     result
 }
 

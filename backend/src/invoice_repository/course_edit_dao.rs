@@ -56,64 +56,88 @@ impl CourseWrite {
             Template => "edit_template",
             _ => "edit_run",
         };
-        if matches!(self, Create | Copy | Series) {
-            let mut row = vec![
-                ("template_id", uuid(v.template)),
-                ("organisation_id", org),
-                ("time_zone", val(v.zone)),
-                ("delivery_type", val(v.delivery)),
-                ("venue", val(v.venue)),
-                ("published", Expr::Constant(false.into())),
-                ("creation_origin", val(v.origin)),
-            ];
-            if self != Series {
-                row.push(("teaching_language", language));
-            }
-            if self == Create {
-                row.push(("archived_at", archived));
-            }
-            let mut write = Query::insert();
+        let build_update = || {
+            let mut write = Query::update();
             write
-                .into_table(("private", view))
-                .columns(row.iter().map(|(key, _)| *key))
-                .values_panic(row.into_iter().map(|(_, value)| value))
-                .returning_col("id");
-            return business_write(
-                write,
-                business("course_runs", "created", Expr::col(("c", "id"))),
-                Some(Query::select().expr(text("id")).take()),
-            );
-        }
-        let mut write = Query::update();
-        write
-            .table(("private", view))
-            .and_where(Expr::col("id").eq(uuid(v.id)));
-        match self {
-            Move => write.value("organisation_id", org),
-            Venue => write.value("venue", val(v.venue)),
-            Edit => write
-                .value("template_id", uuid(v.template))
-                .value("time_zone", val(v.zone))
-                .value("delivery_type", val(v.delivery))
-                .value("venue", val(v.venue))
-                .value("teaching_language", language)
-                .value("published", Expr::Constant(false.into()))
-                .value("archived_at", archived),
-            Publish => write.value("published", Expr::Constant(true.into())),
-            Template => write
-                .value("title", val(v.title))
-                .value("description", val(v.description))
-                .value("syllabus", val(v.syllabus))
-                .value("prerequisites", val(v.prerequisites))
-                .value("owner_organisation_id", org)
-                .value("exam_required", v.exam)
-                .value("archived_at", archived),
-            _ => unreachable!(),
+                .table(("private", view))
+                .and_where(Expr::col("id").eq(uuid(v.id)));
+            write
         };
-        if self == Template {
-            revised_by(write, "course_templates", view, "id", text("id"))
-        } else {
-            revised_by(write, "course_runs", view, "id", Expr::Constant(1.into()))
+        let finish_update = |write| {
+            if self == Template {
+                revised_by(write, "course_templates", view, "id", text("id"))
+            } else {
+                revised_by(write, "course_runs", view, "id", Expr::Constant(1.into()))
+            }
+        };
+        match self {
+            Create | Copy | Series => {
+                let mut row = vec![
+                    ("template_id", uuid(v.template)),
+                    ("organisation_id", org),
+                    ("time_zone", val(v.zone)),
+                    ("delivery_type", val(v.delivery)),
+                    ("venue", val(v.venue)),
+                    ("published", Expr::Constant(false.into())),
+                    ("creation_origin", val(v.origin)),
+                ];
+                if self != Series {
+                    row.push(("teaching_language", language));
+                }
+                if self == Create {
+                    row.push(("archived_at", archived));
+                }
+                let mut write = Query::insert();
+                write
+                    .into_table(("private", view))
+                    .columns(row.iter().map(|(key, _)| *key))
+                    .values_panic(row.into_iter().map(|(_, value)| value))
+                    .returning_col("id");
+                business_write(
+                    write,
+                    business("course_runs", "created", Expr::col(("c", "id"))),
+                    Some(Query::select().expr(text("id")).take()),
+                )
+            }
+            Move => {
+                let mut write = build_update();
+                write.value("organisation_id", org);
+                finish_update(write)
+            }
+            Venue => {
+                let mut write = build_update();
+                write.value("venue", val(v.venue));
+                finish_update(write)
+            }
+            Edit => {
+                let mut write = build_update();
+                write
+                    .value("template_id", uuid(v.template))
+                    .value("time_zone", val(v.zone))
+                    .value("delivery_type", val(v.delivery))
+                    .value("venue", val(v.venue))
+                    .value("teaching_language", language)
+                    .value("published", Expr::Constant(false.into()))
+                    .value("archived_at", archived);
+                finish_update(write)
+            }
+            Publish => {
+                let mut write = build_update();
+                write.value("published", Expr::Constant(true.into()));
+                finish_update(write)
+            }
+            Template => {
+                let mut write = build_update();
+                write
+                    .value("title", val(v.title))
+                    .value("description", val(v.description))
+                    .value("syllabus", val(v.syllabus))
+                    .value("prerequisites", val(v.prerequisites))
+                    .value("owner_organisation_id", org)
+                    .value("exam_required", v.exam)
+                    .value("archived_at", archived);
+                finish_update(write)
+            }
         }
     }
     pub fn signature(self) -> &'static str {

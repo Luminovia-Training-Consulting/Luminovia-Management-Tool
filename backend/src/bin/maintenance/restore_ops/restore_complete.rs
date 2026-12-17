@@ -412,7 +412,9 @@ pub(crate) async fn restore_complete(options: RestoreCompleteOptions) -> Result<
 
         let db = IsolatedDatabase::create(Some(expected_image), Some(&catalog)).await?;
         database = Some(db);
-        let db_ref = database.as_ref().unwrap();
+        let db_ref = database
+            .as_ref()
+            .ok_or_else(|| "Isolated database was not initialized.".to_string())?;
 
         let restore_input = serde_json::to_vec(&json!({
             "container": db_ref.name,

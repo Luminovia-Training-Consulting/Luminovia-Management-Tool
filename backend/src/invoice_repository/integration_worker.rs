@@ -252,36 +252,18 @@ async fn create(db: &mut PgConnection, key: &str) -> WriteResult {
         json!({"status":"enrolled","previous":null,"user_id":user,"integration_key_id":key});
     changed(scoped_worker_dao::journal(db, &actor, &course, details.to_string()).await?)?;
     let rooms = wire_read_dao::rooms(db).await?;
-    for room in rooms {
-        grant(db, &room, &user).await?;
+    if !rooms.is_empty() {
+        let count = rooms.len() as u64;
+        let result =
+            wire_read_dao::grant_rooms(db, &rooms, &user, jiff::Timestamp::now().to_string())
+                .await?;
+        if result.rows_affected() != count {
+            return Err(sqlx::Error::RowNotFound);
+        }
     }
     // Expiration during room synchronisation must roll back the registration.
     crate::invoice_repository::row_dao::ciw_enrol()
         .required(db)
         .await?;
     Ok(())
-}
-async fn grant(db: &mut PgConnection, room: &str, user: &str) -> WriteResult {
-    // Match enrolments::chat's assignment provenance. A live manual grant
-    // survives enrolment. A reactivated member starts with assignment only.
-    let member: Option<bool> =
-        crate::invoice_repository::projection_dao::ciw_members_for_room_id(room)
-            .scalar_optional(&mut *db)
-            .await?;
-    let prior: Option<(bool, bool)> =
-        crate::invoice_repository::projection_dao::ciw_origins_for_room_id(room)
-            .record_optional(&mut *db)
-            .await?;
-    let live = member == Some(true);
-    if let Some((manual, unknown)) = prior {
-        changed(wire_read_dao::origin_update(db, room, live && manual, live && unknown).await?)?;
-    } else {
-        changed(wire_read_dao::origin_insert(db, room, user, live).await?)?;
-    }
-
-    if member.is_some() {
-        changed(wire_read_dao::member_update(db, room, jiff::Timestamp::now().to_string()).await?)
-    } else {
-        changed(crate::invoice_repository::insert_dao::ciw_members(db, room, user).await?)
-    }
 }

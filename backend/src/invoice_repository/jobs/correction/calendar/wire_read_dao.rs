@@ -151,23 +151,6 @@ pub(super) async fn protected(db: &mut PgConnection) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar_with(sql, args).fetch_all(db).await?)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn busy_bounds_are_bound() {
-        let last = "2026-12-17T10:00:00Z";
-        let first = "2026-12-17T09:00:00Z";
-        let (sql, _) = statement(&busy_query(last, first));
-        assert!(!sql.0.contains(last));
-        assert!(!sql.0.contains(first));
-        assert!(sql.0.contains("$1"));
-        assert!(sql.0.contains("$2"));
-        assert!(sql.0.contains("UNION ALL"));
-    }
-}
-
 /// Lock the visible active slots in their original chronological order.
 pub(super) async fn locked_slots(db: &mut PgConnection) -> Result<Vec<PgRow>> {
     let (sql, args) = statement(
@@ -217,4 +200,21 @@ pub(super) async fn release_slot(db: &mut PgConnection, now: &str, slot: &str) -
         .execute(db)
         .await?
         .rows_affected())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn busy_bounds_are_bound() {
+        let last = "2026-12-17T10:00:00Z";
+        let first = "2026-12-17T09:00:00Z";
+        let (sql, _) = statement(&busy_query(last, first));
+        assert!(!sql.0.contains(last));
+        assert!(!sql.0.contains(first));
+        assert!(sql.0.contains("$1"));
+        assert!(sql.0.contains("$2"));
+        assert!(sql.0.contains("UNION ALL"));
+    }
 }

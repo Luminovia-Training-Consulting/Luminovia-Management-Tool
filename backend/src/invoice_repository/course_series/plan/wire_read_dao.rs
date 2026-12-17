@@ -70,21 +70,6 @@ pub(super) async fn record_request(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn template_read_keeps_scope_and_shared_lock() {
-        let (sql, _) = statement(&template_query("template-input", "org-input", true));
-        let sql = sql.0.as_str();
-        assert!(!sql.contains("template-input") && !sql.contains("org-input"));
-        assert!(sql.contains("IS NULL"));
-        assert!(sql.ends_with("FOR SHARE"));
-        assert!(!sql.contains(" OF "));
-    }
-}
-
 // A series contains at most twelve runs. Keep receipt and visibility in one snapshot.
 // A left join preserves the distinction between an unknown request and one whose
 // original runs are no longer available to the caller.
@@ -180,4 +165,19 @@ pub(in crate::invoice_repository::course_series) fn setup_signatures() -> &'stat
         LazyLock::new(|| [wire(exam("")), wire(assignment("", "", ""))]);
     static COMMANDS: LazyLock<[&str; 2]> = LazyLock::new(|| [&SQL[0], &SQL[1]]);
     &COMMANDS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn template_read_keeps_scope_and_shared_lock() {
+        let (sql, _) = statement(&template_query("template-input", "org-input", true));
+        let sql = sql.0.as_str();
+        assert!(!sql.contains("template-input") && !sql.contains("org-input"));
+        assert!(sql.contains("IS NULL"));
+        assert!(sql.ends_with("FOR SHARE"));
+        assert!(!sql.contains(" OF "));
+    }
 }

@@ -203,22 +203,6 @@ pub(super) async fn save_revision(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn target_and_revision_preserve_scope_and_lock() {
-        let (target, _) = statement(&target_query("test-id"));
-        assert!(!target.0.contains("test-id"));
-        assert!(target.0.contains("CROSS JOIN"));
-        assert!(target.0.contains("CAST(CAST($1 AS text) AS uuid)"));
-        let (revision, _) = statement(&revision_query());
-        assert!(revision.0.ends_with("FOR UPDATE"));
-        assert!(!revision.0.contains(" OF "));
-    }
-}
-
 // The returned ID remains a UUID in the journal and is rendered as text for
 // the caller. The data-modifying CTE records the same creation atomically.
 fn created(write: impl Into<sea_query::SubQueryStatement>, kind: &'static str) -> WithQuery {
@@ -324,4 +308,20 @@ pub fn forum_creation_hooks() -> &'static [ActivityHook] {
         ]
     });
     &*HOOKS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn target_and_revision_preserve_scope_and_lock() {
+        let (target, _) = statement(&target_query("test-id"));
+        assert!(!target.0.contains("test-id"));
+        assert!(target.0.contains("CROSS JOIN"));
+        assert!(target.0.contains("CAST(CAST($1 AS text) AS uuid)"));
+        let (revision, _) = statement(&revision_query());
+        assert!(revision.0.ends_with("FOR UPDATE"));
+        assert!(!revision.0.contains(" OF "));
+    }
 }

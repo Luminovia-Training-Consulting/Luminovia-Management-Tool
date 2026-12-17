@@ -15,45 +15,52 @@ fn timestamp(at: String) -> Expr {
     Expr::val(at).cast_as("text").cast_as("timestamptz")
 }
 
-fn create(run: &str, label: &str, visible: bool, copy: bool) -> WithQuery {
+fn create_task(run: &str, label: &str, visible: bool) -> WithQuery {
     let mut write = Query::insert();
     write
-        .into_table((
-            "private",
-            if copy {
-                "copy_write_tasks"
-            } else {
-                "ws_edit_preparation"
-            },
-        ))
+        .into_table(("private", "ws_edit_preparation"))
         .columns(["run_id", "label", "client_visible", "updated_by"])
         .values_panic([
             uuid(run),
             Expr::val(label.to_owned()),
             Expr::val(visible),
             Func::cust("auth.uid").into(),
-        ]);
-    if copy {
-        // The copy view is insert-only. The target key comes from the same bound run.
-        write.returning(Query::returning().expr(Expr::Constant(1.into())));
-        state_write_for(write, PREPARATION, uuid(run), None)
-    } else {
-        write.returning(Query::returning().columns(["run_id", "id"]));
-        state_write_for(
-            write,
-            PREPARATION,
-            Expr::col("run_id"),
-            Some(Query::select().expr(text("id")).take()),
-        )
-    }
+        ])
+        .returning(Query::returning().columns(["run_id", "id"]));
+    state_write_for(
+        write,
+        PREPARATION,
+        Expr::col("run_id"),
+        Some(Query::select().expr(text("id")).take()),
+    )
 }
-pub(in crate::invoice_repository) async fn copy_task(
+fn copy_tasks_query(run: &str, labels: Vec<String>, visibles: Vec<bool>) -> WithQuery {
+    let rows = Query::select()
+        .expr(uuid(run))
+        .expr(Func::cust("pg_catalog.unnest").arg(Expr::val(labels).cast_as("text[]")))
+        .expr(Func::cust("pg_catalog.unnest").arg(Expr::val(visibles).cast_as("boolean[]")))
+        .expr(Func::cust("auth.uid"))
+        .take();
+    let mut write = Query::insert();
+    write
+        .into_table(("private", "copy_write_tasks"))
+        .columns(["run_id", "label", "client_visible", "updated_by"])
+        .select_from(rows)
+        .expect("fixed copy task fields")
+        // The copy view is insert-only. The target key comes from the same bound run.
+        .returning(Query::returning().expr(Expr::Constant(1.into())));
+    state_write_for(write, PREPARATION, uuid(run), None)
+}
+pub(in crate::invoice_repository) async fn copy_tasks(
     db: &mut PgConnection,
     run: &str,
-    label: &str,
-    visible: bool,
+    labels: Vec<String>,
+    visibles: Vec<bool>,
 ) -> Result<(), Error> {
-    let (sql, args) = statement(&create(run, label, visible, true));
+    if labels.is_empty() {
+        return Ok(());
+    }
+    let (sql, args) = statement(&copy_tasks_query(run, labels, visibles));
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
 }
@@ -63,7 +70,7 @@ pub(super) async fn add_task(
     label: &str,
     visible: bool,
 ) -> Result<String, Error> {
-    let (sql, args) = statement(&create(run, label, visible, false));
+    let (sql, args) = statement(&create_task(run, label, visible));
     sqlx::query_scalar_with(sql, args).fetch_one(db).await
 }
 
@@ -205,8 +212,8 @@ pub fn workspace_share_signature() -> &'static str {
 pub fn workspace_state_statements(table: &str) -> &'static [&'static str] {
     static SQL: LazyLock<[String; 5]> = LazyLock::new(|| {
         [
-            create("", "", false, true),
-            create("", "", false, false),
+            copy_tasks_query("", Vec::new(), Vec::new()),
+            create_task("", "", false),
             toggle("", false, 0, 1, String::new()),
             mark("", "", String::new(), String::new(), ""),
             withdraw("", String::new()),
@@ -237,11 +244,11 @@ mod tests {
     fn signatures_match_only_the_intended_state_events() {
         let probe = "request-probe";
         for (table, q) in [
-            ("course_preparation_items", create(probe, probe, true, true)),
             (
                 "course_preparation_items",
-                create(probe, probe, true, false),
+                copy_tasks_query(probe, vec![probe.into()], vec![true]),
             ),
+            ("course_preparation_items", create_task(probe, probe, true)),
             (
                 "course_preparation_items",
                 toggle(probe, true, 8, 9, probe.into()),

@@ -60,28 +60,6 @@ pub(super) async fn previous(db: &mut PgConnection) -> Result<Option<PgRow>> {
     Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sea_query::{PostgresQueryBuilder, Value};
-
-    #[test]
-    fn history_cursor_is_bound_and_ordered() {
-        let (sql, args) = history_query(Some(73491)).build(PostgresQueryBuilder);
-        assert!(sql.as_str().contains("$1"));
-        assert!(!sql.as_str().contains("73491"));
-        assert!(sql.as_str().contains(r#""id" < $1"#));
-        assert!(sql.as_str().contains(r#"ORDER BY "id" DESC"#));
-        assert!(sql.as_str().contains("LIMIT $2"));
-        assert_eq!(
-            args.0,
-            vec![Value::BigInt(Some(73491)), Value::BigUnsigned(Some(25))]
-        );
-        let (first_page, _) = statement(&history_query(None));
-        assert!(!first_page.0.contains("WHERE"));
-    }
-}
-
 fn cancellation_statement(key: &str) -> sea_query::WithQuery {
     use crate::invoice_repository::{
         activity_dao::{business, business_write},
@@ -130,4 +108,26 @@ pub fn cancellation_hooks() -> &'static [Hook] {
     static HOOKS: LazyLock<[Hook; 1]> =
         LazyLock::new(|| [("private.client_course_requests", "id", "all", &*QUERIES)]);
     &*HOOKS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_query::{PostgresQueryBuilder, Value};
+
+    #[test]
+    fn history_cursor_is_bound_and_ordered() {
+        let (sql, args) = history_query(Some(73491)).build(PostgresQueryBuilder);
+        assert!(sql.as_str().contains("$1"));
+        assert!(!sql.as_str().contains("73491"));
+        assert!(sql.as_str().contains(r#""id" < $1"#));
+        assert!(sql.as_str().contains(r#"ORDER BY "id" DESC"#));
+        assert!(sql.as_str().contains("LIMIT $2"));
+        assert_eq!(
+            args.0,
+            vec![Value::BigInt(Some(73491)), Value::BigUnsigned(Some(25))]
+        );
+        let (first_page, _) = statement(&history_query(None));
+        assert!(!first_page.0.contains("WHERE"));
+    }
 }

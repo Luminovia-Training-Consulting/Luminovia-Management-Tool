@@ -55,11 +55,11 @@ struct Contract<'a> {
     portal_http_put_targets: Ordered<String>,
     portal_http_put_versions: Ordered<String>,
 }
-struct Tables {
-    methods: BTreeMap<&'static str, Method>,
-    actions: BTreeMap<&'static str, Vec<(Method, Action<'static>)>>,
-    targets: BTreeMap<&'static str, &'static str>,
-    versions: BTreeMap<&'static str, &'static str>,
+struct Tables<'a> {
+    methods: BTreeMap<&'a str, Method>,
+    actions: BTreeMap<&'a str, Vec<(Method, Action<'a>)>>,
+    targets: BTreeMap<&'a str, &'a str>,
+    versions: BTreeMap<&'a str, &'a str>,
 }
 fn valid_key(key: &str) -> bool {
     key.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
@@ -67,19 +67,19 @@ fn valid_key(key: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
-fn decode(c: &'static Contract<'static>) -> Option<Tables> {
+fn decode<'a>(c: &'a Contract<'a>) -> Result<Tables<'a>, String> {
     let mut methods = BTreeMap::new();
     for (name, verb) in &c.portal_http_methods.0 {
         let method = super::wire::method(verb);
         if !valid_key(name) || matches!(method, Method::Options | Method::Other) {
-            return None;
+            return Err(format!("invalid portal method entry: {name} ({verb})"));
         }
         methods.insert(name.as_str(), method);
     }
     let mut actions = BTreeMap::new();
     for (name, rules) in &c.portal_http_actions.0 {
         if !valid_key(name) || methods.contains_key(name.as_str()) || rules.0.is_empty() {
-            return None;
+            return Err(format!("invalid portal action entry: {name}"));
         }
         let mut ordered = Vec::new();
         for (verb, r) in &rules.0 {
@@ -89,7 +89,7 @@ fn decode(c: &'static Contract<'static>) -> Option<Tables> {
                 || !valid_key(r.argument)
                 || r.target.into_iter().chain(r.version).any(|s| !valid_key(s))
             {
-                return None;
+                return Err(format!("invalid portal action rule: {name} {verb}"));
             }
             ordered.push((
                 method,
@@ -103,45 +103,57 @@ fn decode(c: &'static Contract<'static>) -> Option<Tables> {
         }
         actions.insert(name.as_str(), ordered);
     }
-    let fields = |table: &'static Ordered<String>| {
+    let fields = |label: &str, table: &'a Ordered<String>| {
         table
             .0
             .iter()
             .map(|(name, key)| {
-                (methods.get(name.as_str()) == Some(&Method::Put) && valid_key(key))
-                    .then_some((name.as_str(), key.as_str()))
+                if methods.get(name.as_str()) == Some(&Method::Put) && valid_key(key) {
+                    Ok((name.as_str(), key.as_str()))
+                } else {
+                    Err(format!("invalid {label} mapping for {name}: {key}"))
+                }
             })
-            .collect::<Option<BTreeMap<_, _>>>()
+            .collect::<Result<BTreeMap<_, _>, _>>()
     };
-    let targets = fields(&c.portal_http_put_targets)?;
-    let versions = fields(&c.portal_http_put_versions)?;
-    Some(Tables {
+    let targets = fields("portalHttpPutTargets", &c.portal_http_put_targets)?;
+    let versions = fields("portalHttpPutVersions", &c.portal_http_put_versions)?;
+    if methods.is_empty() || actions.is_empty() {
+        return Err("portal contract must define non-empty methods and actions".to_owned());
+    }
+    Ok(Tables {
         methods,
         actions,
         targets,
         versions,
     })
 }
-static CONTRACT: LazyLock<Option<Contract<'static>>> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../contracts/portal.json")).ok());
-static TABLES: LazyLock<Option<Tables>> = LazyLock::new(|| decode(CONTRACT.as_ref()?));
+fn parse_contract(raw: &str) -> Result<Contract<'_>, String> {
+    serde_json::from_str(raw).map_err(|err| format!("failed to parse portal contract JSON: {err}"))
+}
+static CONTRACT: LazyLock<Contract<'static>> = LazyLock::new(|| {
+    parse_contract(include_str!("../contracts/portal.json"))
+        .unwrap_or_else(|err| panic!("invalid embedded contracts/portal.json: {err}"))
+});
+static TABLES: LazyLock<Tables<'static>> = LazyLock::new(|| {
+    decode(&CONTRACT).unwrap_or_else(|err| panic!("invalid embedded contracts/portal.json: {err}"))
+});
 static RULES: LazyLock<BTreeMap<&'static str, ActionMethods<'static>>> = LazyLock::new(|| {
     TABLES
+        .actions
         .iter()
-        .flat_map(|t| t.actions.iter())
         .map(|(&name, list)| (name, ActionMethods { ordered: list }))
         .collect()
 });
 
-pub(super) fn load(tokens: &'static [(&'static str, TokenRoute)]) -> Option<Registries<'static>> {
-    let t = TABLES.as_ref()?;
-    Some(Registries {
+pub(super) fn load(tokens: &'static [(&'static str, TokenRoute)]) -> Registries<'static> {
+    Registries {
         tokens,
-        operations: &t.methods,
+        operations: &TABLES.methods,
         actions: &RULES,
-        put_targets: &t.targets,
-        put_versions: &t.versions,
-    })
+        put_targets: &TABLES.targets,
+        put_versions: &TABLES.versions,
+    }
 }
 
 pub fn valid_contract() -> bool {
@@ -152,13 +164,46 @@ pub fn valid_contract() -> bool {
 /// The portal facade forwards each alias to an authenticated RPC POST.
 /// PUT target and version tables are subsets of methods, enforced in decode.
 pub fn covered_by(mut registered: impl FnMut(&str) -> bool) -> bool {
-    let Some(t) = TABLES.as_ref() else {
-        return false;
-    };
-    !t.methods.is_empty()
-        && !t.actions.is_empty()
-        && t.methods
+    !TABLES.methods.is_empty()
+        && !TABLES.actions.is_empty()
+        && TABLES
+            .methods
             .keys()
-            .chain(t.actions.keys())
+            .chain(TABLES.actions.keys())
             .all(|name| registered(&format!("/rest/v1/rpc/{name}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_portal_contract_parses_and_decodes() {
+        let contract = parse_contract(include_str!("../contracts/portal.json"))
+            .expect("embedded contracts/portal.json must parse");
+        let tables = decode(&contract).expect("embedded contracts/portal.json must decode");
+        assert!(!tables.methods.is_empty());
+        assert!(!tables.actions.is_empty());
+        assert!(valid_contract());
+    }
+
+    #[test]
+    fn malformed_portal_contract_returns_explicit_error() {
+        let err = parse_contract("{not-json")
+            .err()
+            .expect("invalid JSON must fail");
+        assert!(err.contains("failed to parse portal contract JSON"));
+
+        let empty = parse_contract(
+            r#"{
+                "portalHttpActions": {},
+                "portalHttpMethods": {},
+                "portalHttpPutTargets": {},
+                "portalHttpPutVersions": {}
+            }"#,
+        )
+        .expect("empty contract schema parses");
+        let decode_err = decode(&empty).err().expect("empty tables must fail decode");
+        assert!(decode_err.contains("non-empty methods and actions"));
+    }
 }
