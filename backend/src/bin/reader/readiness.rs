@@ -10,27 +10,20 @@ mod allocations;
 mod delivery;
 #[path = "readiness_policies.rs"]
 mod policies;
+#[path = "readiness_index.rs"]
+mod index;
+#[path = "readiness_people.rs"]
+mod people;
+#[path = "readiness_contacts.rs"]
+mod contacts;
+#[path = "readiness_meeting.rs"]
+mod meeting;
+#[path = "readiness_files.rs"]
+mod files;
 pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("start_actor", actor::start_actor()),
     built_view!("start_allowed", actor::start_allowed()),
-    Projection::new(
-        "start_run_index_v2",
-        r#"select r.id,r.organisation_id,r.time_zone,r.delivery_type,t.title,case when vis.id is not null then o.name end organisation_name,
- vis.id is not null customer,own.id is null company_only,r.published or publication.visible is not null offered,
- s.preparation_deadline
- from public.course_runs r cross join private.start_actor a
- join public.course_templates t on t.id=r.template_id
- left join private.start_allowed own on own.id=r.id
- left join lateral (select 1 as visible from public.jobs j where not r.published and j.course_run_id=r.id
- and j.status in ('published','filled') limit 1) publication on true
- left join private.reader_customer_runs vis on vis.id=r.id
- left join public.organisations o on o.id=r.organisation_id
- left join private.course_readiness_settings s on s.course_run_id=r.id
- where r.archived_at is null and a.internal and (own.id is not null or
- (current_setting('request.path',true)='/rpc/course_readiness' and r.id=a.target and vis.id is not null
- and exists(select from private.reader_lms_clients x where x.organisation_id=r.organisation_id)
- and (r.published or publication.visible is not null)))"#,
-    ),
+    built_view!("start_run_index_v2", index::start_run_index_v2()),
     built_view!("start_run_times", dao::start_run_times()),
     built_view!("start_staff", dao::start_staff()),
     built_view!("start_policies", policies::start_policies()),
@@ -39,112 +32,16 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("start_delivery_slots", crate::training_dao::Scope::Readiness.start_delivery_slots()),
     built_view!("start_settings", dao::start_settings()),
     built_view!("start_tasks", dao::start_tasks()),
-    Projection::new(
-        "start_people",
-        r#"select x.run_id,p.id,p.display_name,
- h.id is not null acknowledged,
- m.lecturer_id is not null has_file,case when p.id=auth.uid() or a.manager then o.revision end revision,
- case when p.id=auth.uid() or a.manager then v.id end file_id,case when p.id=auth.uid() or a.manager then v.original_name end file_name
- from (select distinct run_id,lecturer_id from private.training_allocations) x join public.profiles p on p.id=x.lecturer_id
- cross join private.start_actor a left join private.course_readiness_settings s on s.course_run_id=x.run_id
- left join private.course_instruction_receipts h on h.course_run_id=x.run_id and h.user_id=p.id
- and h.instruction_version=coalesce(s.instruction_version,1)
- left join private.course_teaching_outlines o on o.course_run_id=x.run_id and o.lecturer_id=p.id
- left join private.training_outlines m on m.run_id=x.run_id and m.lecturer_id=p.id
- left join public.document_versions v on v.id=o.version_id and m.lecturer_id is not null"#,
-    ),
+    built_view!("start_people", people::start_people()),
     built_view!("start_jobs", dao::start_jobs()),
-    Projection::new(
-        "start_teaching",
-        r#"select s.id,s.starts_at,s.ends_at,c.id claim_id,j.id job_id,j.title,j.time_zone,j.delivery_type,r.id course_run_id,
- case when vis.id is not null then j.customer_name else '' end customer_name,
- case when vis.id is not null then j.location else '' end location,vis.id is not null customer,
- p.materials_ready,p.location_ready,p.contact_ready,p.version,coalesce(l.enabled,false) and o.id is not null materials,
- coalesce(b.activation and b.enabled,false) premium
- from public.assignment_sessions s join public.job_claims c on c.id=s.claim_id join public.jobs j on j.id=c.job_id
- join private.reader_visible_jobs access on access.id=j.id cross join private.start_actor a
- left join private.reader_customer_jobs vis on vis.id=j.id
- left join public.course_runs r on r.id=j.course_run_id and r.archived_at is null
- left join public.organisations o on o.id=r.organisation_id and o.archived_at is null
- left join private.platform_lms_settings l on l.singleton
- left join private.company_premium_settings b on b.organisation_id=o.id
- left join private.teaching_preparation p on p.claim_id=c.id
- where a.internal and a.lecturer and s.lecturer_id=a.id and c.lecturer_id=a.id and c.status='confirmed' and s.released_at is null"#,
-    ),
-    Projection::new(
-        "start_contacts",
-        r#"select r.id run_id,c.id,c.name,c.email,c.phone,w.contact_id own_id,d.organisation_id configured,d.contact_id default_id
- from public.course_runs r join public.organisations o on o.id=r.organisation_id and o.archived_at is null
- join public.organisation_contacts c on c.organisation_id=o.id and c.archived_at is null
- left join private.course_workspace_settings w on w.run_id=r.id left join private.company_dispatch_settings d on d.organisation_id=o.id
- where r.id in(select id from private.start_run_index_v2) or r.id in(select course_run_id from private.start_teaching where customer)"#,
-    ),
+    built_view!("start_teaching", people::start_teaching()),
+    built_view!("start_contacts", contacts::start_contacts()),
     built_view!("start_preparation", dao::start_preparation()),
-    Projection::new(
-        "start_meeting_target",
-        r#"select r.id,r.organisation_id,a.internal
- from public.course_runs r join public.organisations o on o.id=r.organisation_id and o.archived_at is null
- cross join private.start_actor a cross join private.reader_installation i
- where r.archived_at is null and r.delivery_type='online' and r.id=a.target
- and r.id in(select id from private.reader_customer_runs)
- and (a.manager or r.organisation_id in(select organisation_id from private.reader_lms_clients)
- or (a.lecturer and not exists(select from private.reader_company_blocks b where b.organisation_id=r.organisation_id)
- and exists(select from public.jobs j join public.job_claims c on c.job_id=j.id where j.course_run_id=r.id and c.lecturer_id=a.id and c.status='confirmed'
- and (a.internal or exists(select from private.academy_course_instructors x where x.course_id=r.id and x.claim_id=c.id and x.instructor_id=a.id and x.released_at is null)))))
- and ((a.internal and i.enabled and exists(select from private.company_premium_settings s where s.organisation_id=o.id and s.enabled and s.activation))
- or (not a.internal and i.starts_at<=statement_timestamp() and statement_timestamp()<i.expires_at and i.installed_release=i.licensed_release and i.modules='["lms"]'::jsonb))
- and current_setting('request.path',true) in('/rpc/set_course_meeting_link','/rpc/set_course_company_platform')"#,
-    ),
-    Projection::new(
-        "start_meeting_times",
-        "select s.course_run_id,s.ends_at from public.course_sessions s join private.start_meeting_target t on t.id=s.course_run_id",
-    ),
-    Projection::new(
-        "start_meeting_scope",
-        r#"select t.id,t.organisation_id,t.internal from private.start_meeting_target t
- cross join lateral (select current_setting('luminovia.meeting_last_end',true) as observed) pin
- where case when pin.observed='unscheduled' then
- not exists(select from public.course_sessions s where s.course_run_id=t.id)
- else exists(select from public.course_sessions s where s.course_run_id=t.id and s.ends_at::text=pin.observed)
- and not exists(select from public.course_sessions s where s.course_run_id=t.id
- and s.ends_at>nullif(nullif(pin.observed,''),'unscheduled')::timestamptz) end"#,
-    ),
-    Projection::new(
-        "start_job_files",
-        r#"select j.id job_id,j.course_run_id,d.id,d.original_name name,d.created_at,d.kind,d.job_id direct_job,
- exists(select from public.document_versions v where v.id=d.current_version_id and v.status='clean' and v.sha256 is not null) clean_version
- from public.jobs j join public.documents d on d.job_id=j.id or exists(select from public.chat_rooms room where room.id=d.room_id and room.job_id=j.id)
- cross join private.start_actor a
- where a.internal and (j.course_run_id in(select id from private.readiness_runs) or j.id in(select job_id from private.start_teaching))
- and d.deleted_at is null and d.status='clean' and d.kind not in ('participant_submission','organisation_contract','portfolio_evidence','scorm_package','h5p_package','expense_receipt')
- and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id) or (op.status<>'completed' and ((op.kind='account' and op.target_id in(d.owner_id,d.uploaded_by)) or (op.kind='job' and op.target_id=d.job_id) or (op.kind='chat_room' and op.target_id=d.room_id))))
- and not exists(select from public.document_versions v join private.deletion_storage_fences f on f.path=v.object_path and f.bucket in ('portal-clean','portal-quarantine') where v.document_id=d.id)
- and not exists(select from private.support_attachments x where x.document_id=d.id)
- and not exists(select from private.company_invoice_intakes x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
- and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
- and ((d.scope in ('job_before','job_after') and not d.message_only and d.job_id=j.id
- and (d.kind<>'material' or j.id in(select id from private.reader_visible_jobs))
- and (exists(select from private.reader_grants where permission='jobs.manage') or
- (a.lecturer and ((d.scope='job_before' and j.status='published') or exists(select from public.job_claims c where c.job_id=j.id and c.lecturer_id=a.id and c.status='confirmed')))))
- or (d.scope='room' and d.room_id in(select id from private.reader_task_rooms) and (not d.message_only or (d.kind='chat' and (d.owner_id=a.id or exists(select from public.messages m where m.document_id=d.id and m.room_id=d.room_id and m.deleted_at is null))))))"#,
-    ),
-    Projection::new(
-        "start_materials",
-        r#"select x.run_id,x.id,x.version_id,v.original_name name,v.sha256,x.category,x.created_at
- from private.course_resources x join public.document_versions v on v.id=x.version_id join public.documents d on d.id=v.document_id
- join public.course_runs r on r.id=x.run_id cross join private.start_actor a
- where x.removed_at is null and d.deleted_at is null and d.kind='material' and v.status='clean' and v.sha256 ~ '^[0-9a-f]{64}$'
- and exists(select from private.start_teaching t where t.course_run_id=x.run_id and t.materials and (t.premium or (x.category='material' and not exists(select from private.course_attendance_evidence e where e.version_id=v.id) and not exists(select from private.course_exam_documents e where e.version_id=v.id))))
- and (a.manager or not exists(select from private.reader_company_blocks b where b.organisation_id=r.organisation_id)
- or (x.audience in ('client','all') and r.organisation_id in(select organisation_id from private.reader_lms_clients)))
- and not exists(select from private.support_attachments f where f.document_id=d.id)
- and not exists(select from private.company_invoice_intakes f where f.document_id=d.id and f.status='pending')
- and not exists(select from private.accounting_customer_invoices f where f.document_id=d.id)
- and not exists(select from private.accounting_customer_credit_notes f where f.document_id=d.id)
- and not exists(select from private.deletion_operations op where op.status<>'completed' and (op.target_id in(x.id,v.id,r.id,d.id,d.owner_id,d.uploaded_by,r.organisation_id)
- or exists(select from jsonb_array_elements(op.scope) e where e->>'table'='private.course_resources')))"#,
-    ),
+    built_view!("start_meeting_target", meeting::start_meeting_target()),
+    built_view!("start_meeting_times", meeting::start_meeting_times()),
+    built_view!("start_meeting_scope", meeting::start_meeting_scope()),
+    built_view!("start_job_files", files::start_job_files()),
+    built_view!("start_materials", files::start_materials()),
 ];
 
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
@@ -230,5 +127,18 @@ fn confirmation_timestamps_are_writable_only_in_writer_installations() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn readiness_and_training_only_install_built_projections() {
+    for projection in PROJECTIONS.iter().chain(super::training::PROJECTIONS) {
+        assert!(
+            matches!(projection.source, super::ProjectionRows::Built(_)),
+            "{} bypasses the typed projection builder",
+            projection.name,
+        );
+        // Render during the test too, including the optional edition branches.
+        assert!(!projection.rows().is_empty());
     }
 }

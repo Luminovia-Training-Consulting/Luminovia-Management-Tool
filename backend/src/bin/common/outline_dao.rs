@@ -33,7 +33,7 @@ fn exam_reference(table: &'static str, purpose: Option<Expr>) -> Expr {
     Expr::exists(query)
 }
 
-fn deletion_operation() -> Expr {
+pub(crate) fn deletion_operation() -> Expr {
     let kind = || Expr::col(("op", "kind"));
     let target = || Expr::col(("op", "target_id"));
     let document = kind().eq("document").and(target().equals(("d", "id")));
@@ -58,7 +58,7 @@ fn deletion_operation() -> Expr {
     )
 }
 
-fn storage_fence() -> Expr {
+pub(crate) fn storage_fence() -> Expr {
     Expr::exists(
         Query::select()
             .expr(Expr::val(1))

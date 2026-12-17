@@ -646,8 +646,19 @@ Typed SeaQuery builders now supply 13 management and readiness inputs in
 `reader/training.rs` and 12 start-of-course inputs in `reader/readiness.rs`.
 The alert worker and reader share the outline eligibility checks and
 delivery-slot join. The reader still applies its conditional website
-attachment guard when the optional registry exists. The remaining
-readiness projections and installation wrappers still need review.
+attachment guard when the optional registry exists. A subsequent change replaced the final nine readiness
+projections, bringing all 21 to typed builders. Installation now renders
+the optional website attachment exclusion once for 16 projections and
+uses a typed empty UUID result when enquiries are unavailable. Readiness
+write policies and other installation wrappers still need conversion.
+
+A separate local PostgreSQL 17 run against `6b56083` compared those nine
+views across 13 states (117 bidirectional comparisons, including column
+metadata). Cases covered company and lecturer visibility, restricted
+files, in-progress deletions, premium access, Academy license expiry,
+unscheduled meetings and a stale last-session timestamp. All matched.
+The optional attachment guard was checked independently with attached
+and unattached document IDs.
 
 Local PostgreSQL 17 verification against `55b6aff` compared both directions
 with duplicate preservation for 25 reader views and the alert outline

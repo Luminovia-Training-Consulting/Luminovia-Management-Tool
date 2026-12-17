@@ -292,6 +292,8 @@ mod pwa;
 mod qualifications;
 #[path = "reader/ratings.rs"]
 mod ratings;
+#[path = "reader/website_registry.rs"]
+mod website_registry;
 #[path = "reader/readiness.rs"]
 mod readiness;
 #[path = "reader/receipts.rs"]
@@ -1044,7 +1046,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
             )?;
             view.emit(&mut out, &login)?;
             writeln!(out, r"\else")?;
-            view.emit_rows(&mut out, &login, "select null::uuid as id where false")?;
+            view.emit_rows(&mut out, &login, &website_registry::empty_enquiries())?;
             writeln!(out, r"\endif")?;
         } else if matches!(
             view.name,
@@ -1070,7 +1072,11 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
                 r"select to_regclass('private.website_enquiry_attachments') is not null as website_registry \gset
 \if :website_registry"
             )?;
-            view.emit_rows(&mut out,&login,&format!("{} and not exists(select from private.website_enquiry_attachments where document_id=d.id)",view.rows()))?;
+            view.emit_rows(
+                &mut out,
+                &login,
+                &website_registry::excluding_attachments(view.rows()),
+            )?;
             writeln!(out, r"\else")?;
             view.emit(&mut out, &login)?;
             writeln!(out, r"\endif")?;
