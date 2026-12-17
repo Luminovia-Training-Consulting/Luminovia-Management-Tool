@@ -93,9 +93,9 @@ impl Saved {
             key,
             digest,
             company,
-            (&self.template).as_deref(),
-            (&self.run).as_deref(),
-            (&self.request).as_deref(),
+            self.template.as_deref(),
+            self.run.as_deref(),
+            self.request.as_deref(),
         )
         .await?;
         let target = self
@@ -106,7 +106,7 @@ impl Saved {
             .ok_or(INVALID)?;
         crate::invoice_repository::journal_dao::order_import_audit(
             db,
-            &target,
+            target,
             &(json!({"organisation_id":company,"client_request_id":self.request}).to_string()),
         )
         .await?;
@@ -138,7 +138,7 @@ impl Input {
             .acquire(&mut *db)
             .await?;
         dao::lock_scope(db).await?;
-        crate::invoice_repository::context_dao::Lock::actor("course-json:", format!(":{}", &key))
+        crate::invoice_repository::context_dao::Lock::actor("course-json:", format!(":{}", key))
             .acquire(&mut *db)
             .await?;
         if let Some(prior) = Saved::replay(db, &digest).await? {

@@ -47,7 +47,7 @@ impl Staffing {
     ) -> Result<Self> {
         let mut state = Self::default();
         let claims = bounded(
-            crate::invoice_repository::projection_dao::publication_claims_bounded_by_job_id(&key)
+            crate::invoice_repository::projection_dao::publication_claims_bounded_by_job_id(key)
                 .row_all(db)
                 .await?,
         )?;
@@ -159,7 +159,7 @@ impl Dates {
     ) -> Result<BTreeMap<String, String>> {
         let mut active = BTreeMap::new();
         for chunk in ordinary.chunks(256) {
-            let rows=bounded(crate::invoice_repository::projection_dao::publication_contracts_bounded_by_user_id(&chunk).row_all(&mut *db).await?)?;
+            let rows=bounded(crate::invoice_repository::projection_dao::publication_contracts_bounded_by_user_id(chunk).row_all(&mut *db).await?)?;
             let mut contracts = BTreeMap::<String, Vec<PgRow>>::new();
             for row in rows {
                 contracts
@@ -218,7 +218,7 @@ pub(in crate::invoice_repository) async fn schedule(
     db: &mut PgConnection,
     key: &str,
 ) -> Result<OrderedSlots> {
-    let rows = crate::invoice_repository::projection_dao::publication_slots_bounded_by_job_id(&key)
+    let rows = crate::invoice_repository::projection_dao::publication_slots_bounded_by_job_id(key)
         .row_all(db)
         .await?;
     OrderedSlots::new(rows)

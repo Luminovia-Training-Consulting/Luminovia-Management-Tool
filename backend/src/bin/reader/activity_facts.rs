@@ -154,7 +154,9 @@ fn gate(statements: impl Iterator<Item = &'static str>) -> String {
 
 fn replacements(table: &str) -> &'static [&'static str] {
     match table {
-        "table_import_receipts" => luminovia_backend::invoice_repository::import_receipt_signatures(),
+        "table_import_receipts" => {
+            luminovia_backend::invoice_repository::import_receipt_signatures()
+        }
         "course_preparation_items" | "course_attendance_audit" | "course_resources" => {
             luminovia_backend::invoice_repository::workspace_state_statements(table)
         }
@@ -196,8 +198,22 @@ fn active(hook: &Hook) -> impl Iterator<Item = &'static str> + '_ {
                 .copied(),
         )
         .chain(replacements(hook.table).iter().copied())
-.chain([luminovia_backend::invoice_repository::JobCommand::Correct.signature(),luminovia_backend::invoice_repository::JobCommand::UpdateCorrect.signature(),luminovia_backend::invoice_repository::JobCommand::Replan.signature(),luminovia_backend::invoice_repository::JobCommand::UpdateReplan.signature()].into_iter().filter(|_|hook.table=="course_readiness_settings"))
-        .chain((hook.table == "course_resources").then(luminovia_backend::invoice_repository::material_statements).into_iter().flatten())
+        .chain(
+            [
+                luminovia_backend::invoice_repository::JobCommand::Correct.signature(),
+                luminovia_backend::invoice_repository::JobCommand::UpdateCorrect.signature(),
+                luminovia_backend::invoice_repository::JobCommand::Replan.signature(),
+                luminovia_backend::invoice_repository::JobCommand::UpdateReplan.signature(),
+            ]
+            .into_iter()
+            .filter(|_| hook.table == "course_readiness_settings"),
+        )
+        .chain(
+            (hook.table == "course_resources")
+                .then(luminovia_backend::invoice_repository::material_statements)
+                .into_iter()
+                .flatten(),
+        )
 }
 
 fn command_gate(statements: impl Iterator<Item = &'static str>) -> Expr {
@@ -233,7 +249,10 @@ fn command_gate_keeps_exact_signature_and_trigger_depth() {
         .build(sea_query::PostgresQueryBuilder);
     assert!(sql.contains(r#"COLLATE "C""#));
     assert!(sql.contains("pg_catalog.pg_trigger_depth() = $2"));
-    assert_eq!(values.0, vec!["authenticated".into(), 0.into(), source.into()]);
+    assert_eq!(
+        values.0,
+        vec!["authenticated".into(), 0.into(), source.into()]
+    );
 }
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {

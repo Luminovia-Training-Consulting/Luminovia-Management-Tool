@@ -62,7 +62,7 @@ pub(super) async fn draft(db: &mut PgConnection, p: Draft) -> Result<Value> {
     let fingerprint = digest(json!([org, template, title, payload]));
     crate::invoice_repository::context_dao::Lock::actor(
         "academy-course-draft:",
-        format!(":{}", &key),
+        format!(":{}", key),
     )
     .acquire(&mut *db)
     .await?;
@@ -164,7 +164,7 @@ pub(super) async fn action(db: &mut PgConnection, p: ActionInput) -> Result<Valu
         let fingerprint = digest(payload.clone());
         crate::invoice_repository::context_dao::Lock::actor(
             "academy-preparation:",
-            format!(":{}", &key),
+            format!(":{}", key),
         )
         .acquire(&mut *db)
         .await?;

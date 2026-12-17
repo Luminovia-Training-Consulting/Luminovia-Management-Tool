@@ -80,10 +80,10 @@ fn submission_statement(company: &str, client: &str, payload: String) -> sea_que
         .into_table(("private", "request_write_submissions"))
         .columns(["organisation_id", "requested_by", "client_id", "payload"])
         .values_panic([
-            uuid(company).into(),
+            uuid(company),
             Func::cust("auth.uid").into(),
-            uuid(client).into(),
-            Expr::val(payload).cast_as("text").cast_as("jsonb").into(),
+            uuid(client),
+            Expr::val(payload).cast_as("text").cast_as("jsonb"),
         ])
         .returning(Query::returning().column("id"))
         .take();

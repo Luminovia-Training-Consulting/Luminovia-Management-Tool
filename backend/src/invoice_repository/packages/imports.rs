@@ -168,7 +168,7 @@ async fn import(db: &mut PgConnection, p: Input, group: bool) -> Result<Value> {
         .collect::<Result<Vec<_>>>()?;
     assessments::lock(db, &run, true).await?;
     let (org, manager) = dao::scope(db).await?;
-    crate::invoice_repository::context_dao::Lock::key(format!("h5p-bank-import:{}:{}", &org, hash))
+    crate::invoice_repository::context_dao::Lock::key(format!("h5p-bank-import:{}:{}", org, hash))
         .acquire(&mut *db)
         .await?;
     let existing = dao::existing(db, hash).await?;

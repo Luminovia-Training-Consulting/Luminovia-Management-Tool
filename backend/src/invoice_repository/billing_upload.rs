@@ -119,7 +119,7 @@ async fn reserve(db: &mut PgConnection, q: Reserve) -> Result<Value> {
         Some(value) => value,
         None => {
             crate::invoice_repository::projection_dao::billing_upload_write_receipt_for_version_id(
-                &version,
+                version,
             )
             .scalar_optional(db)
             .await?

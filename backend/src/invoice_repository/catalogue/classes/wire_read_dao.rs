@@ -130,9 +130,9 @@ fn create_class_statement(key: &str, name: &str, url: Option<&str>) -> sea_query
         .into_table(("private", "class_write_classes"))
         .columns(["organisation_id", "name", "meeting_url"])
         .values_panic([
-            uuid(key).into(),
-            Expr::val(name.to_owned()).into(),
-            Expr::val(url.map(str::to_owned)).into(),
+            uuid(key),
+            Expr::val(name.to_owned()),
+            Expr::val(url.map(str::to_owned)),
         ])
         .returning(Query::returning().exprs([Expr::col("id")]))
         .take();
@@ -214,11 +214,10 @@ fn defaults_statement(key: &str, selected: Option<&str>) -> sea_query::WithQuery
         .into_table(("private", "class_write_defaults"))
         .columns(["organisation_id", "contact_id"])
         .values_panic([
-            uuid(key).into(),
+            uuid(key),
             Expr::val(selected.map(str::to_owned))
                 .cast_as("text")
-                .cast_as("uuid")
-                .into(),
+                .cast_as("uuid"),
         ])
         .returning(Query::returning().exprs([Expr::col("organisation_id")]))
         .take();

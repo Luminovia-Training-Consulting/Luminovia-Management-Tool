@@ -172,13 +172,13 @@ pub(super) async fn rate(
                     "comment",
                 ])
                 .values_panic([
-                    uuid(t.run).into(),
-                    Expr::from(Func::cust("auth.uid")).into(),
-                    Expr::val(t.role.to_owned()).into(),
-                    Expr::val(t.kind.to_owned()).into(),
-                    uuid(t.id).into(),
-                    Expr::val(score).into(),
-                    Expr::val(comment.to_owned()).into(),
+                    uuid(t.run),
+                    Expr::from(Func::cust("auth.uid")),
+                    Expr::val(t.role.to_owned()),
+                    Expr::val(t.kind.to_owned()),
+                    uuid(t.id),
+                    Expr::val(score),
+                    Expr::val(comment.to_owned()),
                 ])
                 .returning(returned),
         )

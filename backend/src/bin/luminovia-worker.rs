@@ -3,11 +3,11 @@
 #[path = "common/account_auth.rs"]
 mod account_auth;
 #[cfg(unix)]
+mod relay;
+#[cfg(unix)]
 mod storage;
 #[cfg(unix)]
 mod worker;
-#[cfg(unix)]
-mod relay;
 #[cfg(unix)]
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {

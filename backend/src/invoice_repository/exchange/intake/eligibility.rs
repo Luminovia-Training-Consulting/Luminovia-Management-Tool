@@ -18,7 +18,7 @@ async fn credentials(
     if requirements == Prerequisites::MissingCv {
         return Err(MISSING);
     }
-    let rows = crate::invoice_repository::projection_dao::import_contracts_for_user_id(&teacher)
+    let rows = crate::invoice_repository::projection_dao::import_contracts_for_user_id(teacher)
         .row_all(&mut *db)
         .await?;
     if rows.len() > 4096 {

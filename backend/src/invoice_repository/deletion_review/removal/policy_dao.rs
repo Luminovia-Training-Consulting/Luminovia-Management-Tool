@@ -608,6 +608,8 @@ pub(super) async fn begin_worker(pool: &sqlx::PgPool) -> sqlx::Result<super::Tx>
     TxProfile::Fresh.pool(pool).await
 }
 
-pub(super) async fn begin_check(db: &mut PgConnection) -> sqlx::Result<sqlx::Transaction<'_, sqlx::Postgres>> {
+pub(super) async fn begin_check(
+    db: &mut PgConnection,
+) -> sqlx::Result<sqlx::Transaction<'_, sqlx::Postgres>> {
     TxProfile::Fresh.connection(db).await
 }

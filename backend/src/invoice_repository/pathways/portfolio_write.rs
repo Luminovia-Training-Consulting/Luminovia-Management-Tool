@@ -149,11 +149,10 @@ impl Entry {
     ) -> Result<Value> {
         fields(data, &["version_id"])?;
         let file = id(string(data, "version_id")?)?;
-        if link {
-            if !dao::file_owned(db, &file).await? {
+        if link
+            && !dao::file_owned(db, &file).await? {
                 return Err(DENIED);
             }
-        }
         let versions = dao::evidence_versions(db, &self.id, self.revision).await?;
         if versions.contains(&file) == link
             && (expected == self.revision || expected == self.revision - 1)

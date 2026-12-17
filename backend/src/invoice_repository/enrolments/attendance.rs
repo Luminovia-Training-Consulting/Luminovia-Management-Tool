@@ -127,7 +127,7 @@ async fn lock(
     )
 }
 async fn audit(db: &mut PgConnection, run: &str, details: Value) -> Result<Value> {
-    crate::invoice_repository::journal_dao::enrol_write_audit(db, &run, &(details.to_string()))
+    crate::invoice_repository::journal_dao::enrol_write_audit(db, run, &(details.to_string()))
         .await?;
     Ok(Value::Null)
 }

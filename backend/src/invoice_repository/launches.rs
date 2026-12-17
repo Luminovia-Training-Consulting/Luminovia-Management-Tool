@@ -163,7 +163,7 @@ async fn resolve(
             custom: None,
         });
     };
-    let row = crate::invoice_repository::projection_dao::launch_lock_link_for_id(&link)
+    let row = crate::invoice_repository::projection_dao::launch_lock_link_for_id(link)
         .row_optional(db)
         .await?
         .ok_or(DENIED)?;

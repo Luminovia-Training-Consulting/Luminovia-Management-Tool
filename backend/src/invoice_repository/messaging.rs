@@ -75,7 +75,7 @@ fn id(value: &str) -> Result<String> {
 }
 
 async fn kind(db: &mut PgConnection, room: &str) -> Result<String> {
-    crate::invoice_repository::projection_dao::messaging_rooms_for_id(&room)
+    crate::invoice_repository::projection_dao::messaging_rooms_for_id(room)
         .scalar_optional(db)
         .await?
         .ok_or(DENIED)

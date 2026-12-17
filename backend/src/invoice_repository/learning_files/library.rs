@@ -82,8 +82,14 @@ pub(super) async fn targets(db: &mut PgConnection, p: Targets) -> Result<Value> 
         return Err(DENIED);
     }
     let rows = dao::targets(
-        db, text(&s, "file")?, text(&s, "audience")?, text(&s, "org")?, text(&s, "run")?, search,
-    ).await?;
+        db,
+        text(&s, "file")?,
+        text(&s, "audience")?,
+        text(&s, "org")?,
+        text(&s, "run")?,
+        search,
+    )
+    .await?;
     let mut items = Vec::new();
     for r in rows {
         items.push(

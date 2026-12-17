@@ -141,7 +141,7 @@ pub(super) async fn save(
     .await?;
     crate::invoice_repository::insert_dao::chat_write_mention_receipt(
         db,
-        &request,
+        request,
         &json!({"ciphertext":ciphertext}).to_string(),
         &result.to_string(),
     )
@@ -187,9 +187,9 @@ pub(super) async fn save_reply(
     .await?;
     crate::invoice_repository::insert_dao::chat_write_reply_receipt(
         db,
-        &request,
+        request,
         &json!({"ciphertext":ciphertext}).to_string(),
-        &created,
+        created,
     )
     .await?;
     Ok(())

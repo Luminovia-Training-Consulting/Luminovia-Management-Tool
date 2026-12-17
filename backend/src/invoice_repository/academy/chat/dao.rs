@@ -113,7 +113,7 @@ pub(super) async fn create_room(
 }
 
 pub(super) async fn audit(db: &mut PgConnection, room: &str, details: String) -> Result<()> {
-    crate::invoice_repository::journal_dao::academy_chat_open_audit(db, &room, &details).await?;
+    crate::invoice_repository::journal_dao::academy_chat_open_audit(db, room, &details).await?;
     Ok(())
 }
 

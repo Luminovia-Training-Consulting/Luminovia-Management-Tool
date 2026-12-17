@@ -50,9 +50,9 @@ pub(super) async fn request(
             .into_table(("private", "skill_write_requests"))
             .columns(["actor_id", "request_id", "request_hash"])
             .values_panic([
-                Expr::from(Func::cust("auth.uid")).into(),
-                uuid(token).into(),
-                Expr::val(hash).into(),
+                Expr::from(Func::cust("auth.uid")),
+                uuid(token),
+                Expr::val(hash),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;
@@ -90,10 +90,10 @@ pub(super) async fn proof(
             .into_table(("private", "skill_write_proof"))
             .columns(["user_id", "topic_id", "document_version_id", "sha256"])
             .values_panic([
-                Expr::from(Func::cust("auth.uid")).into(),
-                uuid(topic).into(),
-                uuid(key).into(),
-                Expr::val(checksum).into(),
+                Expr::from(Func::cust("auth.uid")),
+                uuid(topic),
+                uuid(key),
+                Expr::val(checksum),
             ])
             .returning(Query::returning().expr(text("id"))),
     );
@@ -190,18 +190,17 @@ pub(super) async fn attestation_event(
                 "basis",
             ])
             .values_panic([
-                uuid(user).into(),
-                uuid(topic).into(),
-                Expr::from(Func::cust("auth.uid")).into(),
-                Expr::Constant("attest".into()).into(),
-                Expr::val(version).into(),
-                Expr::val(proof).cast_as("text").cast_as("uuid").into(),
-                Expr::val(verified).into(),
+                uuid(user),
+                uuid(topic),
+                Expr::from(Func::cust("auth.uid")),
+                Expr::Constant("attest".into()),
+                Expr::val(version),
+                Expr::val(proof).cast_as("text").cast_as("uuid"),
+                Expr::val(verified),
                 Expr::val(expiry)
                     .cast_as("text")
-                    .cast_as("timestamptz")
-                    .into(),
-                Expr::val(basis).into(),
+                    .cast_as("timestamptz"),
+                Expr::val(basis),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;

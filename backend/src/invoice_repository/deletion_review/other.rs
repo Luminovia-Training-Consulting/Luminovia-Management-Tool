@@ -42,7 +42,7 @@ pub(super) async fn authorize(
             return Ok(false);
         }
         let Some(label) =
-            crate::invoice_repository::projection_dao::deletion_account_target_for_id(&id)
+            crate::invoice_repository::projection_dao::deletion_account_target_for_id(id)
                 .scalar_optional(&mut *db)
                 .await?
         else {
@@ -56,7 +56,7 @@ pub(super) async fn authorize(
         a.mode = "admin";
         return Ok(true);
     }
-    let Some(own) = crate::invoice_repository::projection_dao::deletion_document_target_for_id(&id)
+    let Some(own) = crate::invoice_repository::projection_dao::deletion_document_target_for_id(id)
         .scalar_optional::<bool>(db)
         .await?
     else {

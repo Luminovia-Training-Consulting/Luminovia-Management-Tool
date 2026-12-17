@@ -288,7 +288,7 @@ async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot
     }
     let current = first_correct_claim(db).await?;
     if let Some((id, lecturer)) = &current {
-        let locked = crate::invoice_repository::projection_dao::correct_claims_for_id(&id)
+        let locked = crate::invoice_repository::projection_dao::correct_claims_for_id(id)
             .scalar_optional::<String>(&mut *db)
             .await?;
         if locked.as_deref() != Some(lecturer.as_str()) {

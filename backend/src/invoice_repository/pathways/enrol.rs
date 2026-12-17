@@ -211,7 +211,7 @@ async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<(
             )
             .await?;
         } else {
-            crate::invoice_repository::insert_dao::path_enrol_chat(&mut *db, &room, &person)
+            crate::invoice_repository::insert_dao::path_enrol_chat(&mut *db, &room, person)
                 .await?;
         }
     }

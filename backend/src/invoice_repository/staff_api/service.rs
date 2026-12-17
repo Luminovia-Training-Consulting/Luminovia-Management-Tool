@@ -66,16 +66,16 @@ impl InvoiceRepository {
         use crate::invoice_repository::session_dao::{Isolation, begin};
         let mut tx = begin(pool, Isolation::Write).await?;
         crate::invoice_repository::session_dao::request(
-            &mut *tx,
+            &mut tx,
             "{}",
             "/rpc/installation_capabilities",
         )
         .await?;
         crate::invoice_repository::row_dao::portal_installation(tenant)
-            .optional(&mut *tx)
+            .optional(&mut tx)
             .await?
             .ok_or(ReadError::Denied)?;
-        crate::invoice_repository::session_dao::request(&mut *tx, "{}", PATH).await?;
+        crate::invoice_repository::session_dao::request(&mut tx, "{}", PATH).await?;
         let result = process(&mut tx, p).await?;
         tx.commit().await?;
         Ok(result)

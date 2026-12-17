@@ -79,7 +79,7 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
     let portal = optional(&tool, "portal_origin")?;
     let link = optional(&tool, "resource_link_id")?;
     let selection = resolve(db, &tool, portal, link).await?;
-    expiry_dao::clear(&mut *db, &reg).await?;
+    expiry_dao::clear(&mut *db, reg).await?;
     let expiry = expires(30)?;
     crate::invoice_repository::insert_dao::launch_consume_replay(
         &mut *db,

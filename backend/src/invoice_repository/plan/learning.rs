@@ -173,7 +173,7 @@ async fn lock(
                 .acquire(&mut *db)
                 .await?;
             if key.is_some() {
-                return crate::invoice_repository::projection_dao::plan_learning_lock_class_for_organisation_id(&org).scalar_optional(db).await?.ok_or(DENIED);
+                return crate::invoice_repository::projection_dao::plan_learning_lock_class_for_organisation_id(org).scalar_optional(db).await?.ok_or(DENIED);
             }
         }
         "company_contact" => {
@@ -185,7 +185,7 @@ async fn lock(
                 .await?
                 .ok_or(DENIED)?;
             if key.is_some() {
-                return crate::invoice_repository::projection_dao::plan_learning_lock_contact_for_organisation_id(&org).scalar_optional(db).await?.ok_or(DENIED);
+                return crate::invoice_repository::projection_dao::plan_learning_lock_contact_for_organisation_id(org).scalar_optional(db).await?.ok_or(DENIED);
             }
         }
         "learning_program" => {

@@ -258,7 +258,7 @@ pub(super) async fn targets(
 fn visible_page(course: Option<&str>, cursor: Option<&(String, String)>) -> SelectStatement {
     let name = bytes(Expr::col("original_name"));
     let mut q = Query::select()
-        .column(("r",sea_query::Asterisk))
+        .column(("r", sea_query::Asterisk))
         .expr_as(text("id"), "key")
         .expr_as(text("run_id"), "course")
         .expr_as(text("deleted_at"), "deleted")

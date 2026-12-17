@@ -36,7 +36,7 @@ pub async fn reserve_academy_company_invitation(
     academy::authorize(db, &creator, true, "participant").await?;
     crate::invoice_repository::context_dao::Lock::key(format!(
         "academy-local-account:{}",
-        &creator
+        creator
     ))
     .acquire(&mut *db)
     .await?;

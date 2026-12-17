@@ -272,7 +272,7 @@ pub async fn authorize_academy_notification_email(
         return Ok(false);
     }
     let config = crate::invoice_repository::projection_dao::relay_config_by_version_list()
-        .record_optional::<(i32, Option<bool>, Option<bool>)>(&mut **tx)
+        .record_optional::<(i32, Option<bool>, Option<bool>)>(tx)
         .await?;
     if config != Some((transport_version, Some(true), Some(true))) {
         return Ok(false);
@@ -290,7 +290,7 @@ pub async fn authorize_academy_notification_email(
         return Ok(false);
     }
     Ok(
-        crate::invoice_repository::mutation_dao::update_relay_email(&mut **tx, now.to_string())
+        crate::invoice_repository::mutation_dao::update_relay_email(tx, now.to_string())
             .await?
             .rows_affected()
             == 1,

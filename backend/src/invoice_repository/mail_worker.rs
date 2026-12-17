@@ -191,7 +191,7 @@ pub async fn get_mail_delivery_transport(
         return Ok(DeliveryTransport::Enabled(t));
     }
     let version = crate::invoice_repository::projection_dao::relay_config()
-        .scalar_one(&mut **tx)
+        .scalar_one(tx)
         .await?;
     Ok(DeliveryTransport::Disabled { version })
 }
@@ -208,12 +208,12 @@ pub async fn claim_mail_connection_test(
     let internal = scope(tx, installation, "claim", Some(test_id), None).await?;
     if !internal {
         crate::invoice_repository::row_dao::relay_installation()
-            .optional(&mut **tx)
+            .optional(tx)
             .await?
             .ok_or(DENIED)?;
     }
     let candidate = crate::invoice_repository::projection_dao::relay_test()
-        .row_optional(&mut **tx)
+        .row_optional(tx)
         .await?;
     let unavailable = || TestClaim::Failed {
         error_code: "configuration_changed",
@@ -233,19 +233,19 @@ pub async fn claim_mail_connection_test(
     let version: i32 = row.try_get("settings_version")?;
     if !internal {
         crate::invoice_repository::row_dao::relay_profile()
-            .drain(&mut **tx)
+            .drain(tx)
             .await?;
         crate::invoice_repository::row_dao::relay_roles()
-            .drain(&mut **tx)
+            .drain(tx)
             .await?;
-        let licence = wire_read_dao::admin_licence(&mut **tx).await?.flatten();
+        let licence = wire_read_dao::admin_licence(tx).await?.flatten();
         if protocol != "smtp" || licence.as_deref() != Some("active") {
             return failed(tx, "configuration_changed").await;
         }
     }
     let (current, smtp, imap): (i32, bool, bool) =
         crate::invoice_repository::projection_dao::relay_config_by_version()
-            .record_one(&mut **tx)
+            .record_one(tx)
             .await?;
     if version != current {
         return failed(tx, "configuration_changed").await;
@@ -257,7 +257,7 @@ pub async fn claim_mail_connection_test(
     } {
         return failed(tx, "configuration_unavailable").await;
     }
-    wire_read_dao::start_test(&mut **tx).await?;
+    wire_read_dao::start_test(tx).await?;
     let Some(transport) = credentials(tx).await? else {
         return failed(tx, "configuration_unavailable").await;
     };
@@ -314,7 +314,7 @@ pub async fn complete_mail_connection_test(
         "failed"
     };
     crate::invoice_repository::mutation_dao::update_relay_test(
-        &mut **tx,
+        tx,
         status,
         error,
         jiff::Timestamp::now().to_string(),
@@ -341,7 +341,7 @@ pub async fn record_auth_mail_activity(
         return Err(BAD);
     }
     crate::invoice_repository::insert_dao::relay_activity(
-        &mut **tx,
+        tx,
         format!("mail.auth.{outcome}"),
         super::request_keys::fresh()?,
         jiff::Timestamp::now().to_string(),

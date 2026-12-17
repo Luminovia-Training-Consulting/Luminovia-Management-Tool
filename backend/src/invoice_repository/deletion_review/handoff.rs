@@ -60,7 +60,7 @@ async fn assignment_snapshot(
     }
     let defaults = checked(
         crate::invoice_repository::projection_dao::company_dispatch_settings_for_contact_id(
-            &source,
+            source,
         )
         .scalar_all::<String>(db)
         .await?,
@@ -114,15 +114,14 @@ pub(in crate::invoice_repository) async fn run(
         .iter()
         .find(|(key, _, _)| key == &source)
         .ok_or(CHANGED)?;
-    if let Some(key) = replacement {
-        if key == source
+    if let Some(key) = replacement
+        && (key == source
             || !contacts
                 .iter()
-                .any(|(k, company, active)| k == key && company == org && *active)
+                .any(|(k, company, active)| k == key && company == org && *active))
         {
             return Err(BAD);
         }
-    }
     let AssignmentSnapshot {
         review,
         versions,

@@ -335,7 +335,7 @@ async fn search(
                 "conflict"
             } else if quote.is_none() {
                 "quote_unavailable"
-            } else if !Prerequisites::person(&person)?.satisfied(contracts.contains_key(&id)) {
+            } else if !Prerequisites::person(person)?.satisfied(contracts.contains_key(&id)) {
                 if replacement {
                     "prerequisite_missing"
                 } else {

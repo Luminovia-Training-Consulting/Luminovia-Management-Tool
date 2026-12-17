@@ -46,7 +46,7 @@ fn next(version: i32) -> Result<i32> {
     version.checked_add(1).ok_or(STALE)
 }
 async fn audit(db: &mut PgConnection, event: &'static str, detail: Value) -> Result<()> {
-    crate::invoice_repository::journal_dao::branding_edit_audit(db, &event, &(detail.to_string()))
+    crate::invoice_repository::journal_dao::branding_edit_audit(db, event, &(detail.to_string()))
         .await?;
     Ok(())
 }
@@ -74,7 +74,7 @@ pub(super) async fn name(db: &mut PgConnection, p: Name) -> Result<Value> {
         version,
         name,
         short,
-        (&color).as_deref(),
+        color.as_deref(),
         p.p_expected_version,
     )
     .await?
@@ -134,10 +134,10 @@ pub(super) async fn links(db: &mut PgConnection, p: Links) -> Result<Value> {
     crate::invoice_repository::mutation_dao::update_branding_edit_links(
         &mut *db,
         version,
-        (&p.p_support_url).as_deref(),
-        (&p.p_privacy_url).as_deref(),
-        (&p.p_legal_url).as_deref(),
-        (&p.p_terms_url).as_deref(),
+        p.p_support_url.as_deref(),
+        p.p_privacy_url.as_deref(),
+        p.p_legal_url.as_deref(),
+        p.p_terms_url.as_deref(),
         p.p_expected_version,
     )
     .await?

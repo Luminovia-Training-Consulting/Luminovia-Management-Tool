@@ -9,7 +9,7 @@ struct Staffing {
 impl Staffing {
     async fn load(db: &mut PgConnection, ids: &[String]) -> Result<Self> {
         let mut out = Self::default();
-        let releases=crate::invoice_repository::projection_dao::receivable_releases_bounded_by_source_claim_id(&ids).record_all::<(String,Option<String>)>(&mut *db).await?;
+        let releases=crate::invoice_repository::projection_dao::receivable_releases_bounded_by_source_claim_id(ids).record_all::<(String,Option<String>)>(&mut *db).await?;
         for (key, n) in bounded(releases)? {
             *out.released.entry(key).or_default() +=
                 i128::from(n.as_deref().map(cents).transpose()?.unwrap_or(0));
@@ -19,7 +19,7 @@ impl Staffing {
         let mut pairs = BTreeMap::<(String, String), bool>::new();
         let rows =
             crate::invoice_repository::projection_dao::receivable_replacements_bounded_by_claim_id(
-                &ids,
+                ids,
             )
             .row_all(db)
             .await?;

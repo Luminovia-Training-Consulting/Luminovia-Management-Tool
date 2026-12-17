@@ -285,7 +285,7 @@ fn checked_plan(
     Ok(plan)
 }
 pub(super) async fn read(db: &mut PgConnection, id: &str) -> Result<Value> {
-    let r = crate::invoice_repository::projection_dao::pricing_internal_for_id(&id)
+    let r = crate::invoice_repository::projection_dao::pricing_internal_for_id(id)
         .row_optional(db)
         .await?
         .ok_or(ReadError::Denied)?;

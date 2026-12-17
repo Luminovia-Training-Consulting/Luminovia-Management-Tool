@@ -52,7 +52,7 @@ pub(super) async fn first_start(db: &mut PgConnection) -> Result<Option<Timestam
             .from(("private", "enrol_slots"))
             .and_where(Expr::col("starts_at").is_not_null()),
     );
-    Ok(period::first_session_start(db, sqlx::query_with(sql, args)).await?)
+    period::first_session_start(db, sqlx::query_with(sql, args)).await
 }
 
 pub(super) async fn final_end(db: &mut PgConnection) -> Result<Option<Timestamp>> {
@@ -62,5 +62,5 @@ pub(super) async fn final_end(db: &mut PgConnection) -> Result<Option<Timestamp>
             .from(("private", "enrol_slots"))
             .and_where(Expr::col("ends_at").is_not_null()),
     );
-    Ok(period::final_end(db, sqlx::query_with(sql, args)).await?)
+    period::final_end(db, sqlx::query_with(sql, args)).await
 }

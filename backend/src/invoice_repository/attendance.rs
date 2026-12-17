@@ -70,10 +70,10 @@ async fn advisory(db: &mut PgConnection, key: &str) -> Result<()> {
     Ok(())
 }
 async fn profile(db: &mut PgConnection) -> Result<(String, String)> {
-    Ok(crate::invoice_repository::projection_dao::att_lock_actor()
+    crate::invoice_repository::projection_dao::att_lock_actor()
         .record_optional(db)
         .await?
-        .ok_or(DENIED)?)
+        .ok_or(DENIED)
 }
 async fn lms(db: &mut PgConnection) -> Result<()> {
     crate::invoice_repository::row_dao::att_lock_platform()

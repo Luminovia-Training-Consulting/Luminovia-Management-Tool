@@ -27,7 +27,7 @@ fn status(s: &str) -> Value {
     json!({"status":s})
 }
 async fn source(db: &mut PgConnection, key: &str) -> Result<PgRow> {
-    let row = crate::invoice_repository::projection_dao::handover_claims_for_id(&key)
+    let row = crate::invoice_repository::projection_dao::handover_claims_for_id(key)
         .row_optional(db)
         .await?
         .ok_or(BAD)?;
@@ -76,7 +76,7 @@ pub(in crate::invoice_repository::jobs) async fn allowed(
             .is_none_or(|d| d > now)
     {
         let rows = bounded(
-            crate::invoice_repository::projection_dao::handover_training_ends_for_job_id(&key)
+            crate::invoice_repository::projection_dao::handover_training_ends_for_job_id(key)
                 .record_all::<(String, String, bool, Option<String>)>(db)
                 .await?,
         )?;
@@ -182,10 +182,10 @@ pub(in crate::invoice_repository::jobs) async fn replace(
     let cancellation: String = crate::invoice_repository::request_keys::fresh()?;
     old.release(&mut tx, &cancellation, why, false).await?;
     if allowed.is_some() {
-        crate::invoice_repository::mutation_dao::update_handover_write_blocks(&mut *tx, &old.job)
+        crate::invoice_repository::mutation_dao::update_handover_write_blocks(&mut tx, &old.job)
             .await?;
         crate::invoice_repository::insert_dao::handover_write_approvals(
-            &mut *tx, &old.job, &target, &request, why,
+            &mut tx, &old.job, &target, &request, why,
         )
         .await?;
     }
@@ -213,16 +213,16 @@ pub(in crate::invoice_repository::jobs) async fn replace(
     }
     let new = result["claim_id"].as_str().ok_or(INVALID)?;
     crate::invoice_repository::insert_dao::release_write_events(
-        &mut *tx,
+        &mut tx,
         &old.claim,
         "substituted_out",
     )
     .await?;
     crate::invoice_repository::insert_dao::release_write_actions(
-        &mut *tx,
+        &mut tx,
         &request,
         &payload.to_string(),
-        &new,
+        new,
     )
     .await?;
     audit(

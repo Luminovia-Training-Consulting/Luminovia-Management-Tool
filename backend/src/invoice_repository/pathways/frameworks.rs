@@ -67,7 +67,7 @@ pub(super) async fn update(
                 return Err(BAD);
             }
             let result =
-                crate::invoice_repository::insert_dao::path_skill_framework(&mut *db, &key, &org)
+                crate::invoice_repository::insert_dao::path_skill_framework(&mut *db, &key, org)
                     .await;
             if let Err(e) = result {
                 if e.as_database_error()

@@ -73,7 +73,7 @@ pub(super) async fn receipt(
                 Func::cust("auth.uid").into(),
                 uuid(client),
                 uuid(key),
-                Expr::val(version).into(),
+                Expr::val(version),
                 Expr::val(tasks.to_vec())
                     .cast_as("text[]")
                     .cast_as("uuid[]"),

@@ -169,7 +169,10 @@ pub(super) async fn scoped(
 async fn fence(db: &mut PgConnection, s: &Scope) -> Result<String> {
     use removal::storage::{BUCKETS, planned_objects};
     let mut objects = String::from("[]");
-    if s.0.iter().any(|(table,_)|table == "public.document_versions") {
+    if s.0
+        .iter()
+        .any(|(table, _)| table == "public.document_versions")
+    {
         let paths = selection_dao::paths(db, s, LIMIT / BUCKETS.len()).await?;
         objects = planned_objects(&paths)?;
         operation_dao::fences(db, paths).await?;

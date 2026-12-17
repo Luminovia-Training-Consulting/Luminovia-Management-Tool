@@ -115,7 +115,7 @@ async fn load(db: &mut PgConnection, kind: &str, key: &str, update: bool) -> Res
     match kind {
         "training_venue" => {
             let (org, version, raw, default, archived): (String, i32, String, bool, bool) =
-                crate::invoice_repository::projection_dao::work_venues_for_id(&key)
+                crate::invoice_repository::projection_dao::work_venues_for_id(key)
                     .record_optional(db)
                     .await?
                     .ok_or(DENIED)?;
@@ -165,7 +165,7 @@ async fn load(db: &mut PgConnection, kind: &str, key: &str, update: bool) -> Res
                     .ok_or(DENIED)?;
             }
             let contact: Option<String> =
-                crate::invoice_repository::projection_dao::plan_ops_dispatch_for_id(&key)
+                crate::invoice_repository::projection_dao::plan_ops_dispatch_for_id(key)
                     .scalar_optional(db)
                     .await?
                     .ok_or(DENIED)?;
@@ -177,7 +177,7 @@ async fn load(db: &mut PgConnection, kind: &str, key: &str, update: bool) -> Res
         }
         "training_operational_preset" => {
             let (org, version, name, raw, archived): (String, i32, String, String, bool) =
-                crate::invoice_repository::projection_dao::plan_ops_presets_for_id(&key)
+                crate::invoice_repository::projection_dao::plan_ops_presets_for_id(key)
                     .record_optional(db)
                     .await?
                     .ok_or(DENIED)?;
@@ -196,7 +196,7 @@ async fn load(db: &mut PgConnection, kind: &str, key: &str, update: bool) -> Res
         }
         "work_template" => {
             let (version, title, shared, archived, raw): (i32, String, bool, bool, String) =
-                crate::invoice_repository::projection_dao::plan_ops_templates_for_id(&key)
+                crate::invoice_repository::projection_dao::plan_ops_templates_for_id(key)
                     .record_optional(db)
                     .await?
                     .ok_or(DENIED)?;
@@ -342,7 +342,7 @@ async fn save_template(
     };
     let update = if let Some(key) = key {
         let current: i32 =
-            crate::invoice_repository::projection_dao::plan_ops_workflow_for_id(&key)
+            crate::invoice_repository::projection_dao::plan_ops_workflow_for_id(key)
                 .scalar_optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;

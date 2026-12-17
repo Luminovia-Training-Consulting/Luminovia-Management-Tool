@@ -125,7 +125,7 @@ pub(super) async fn decide(
             Query::insert()
                 .into_table(table)
                 .columns(["document_id", "approved", "valid_until"])
-                .values_panic([uuid(doc).into(), Expr::val(approved).into(), until.into()]),
+                .values_panic([uuid(doc), Expr::val(approved), until]),
         )
     };
     Ok(sqlx::query_with(s, a).execute(db).await?.rows_affected() == 1)
@@ -234,10 +234,10 @@ pub(super) async fn acknowledge(
             .into_table(("private", "commercial_receipts"))
             .columns(["user_id", "contract_id", "client_id", "document_sha256"])
             .values_panic([
-                actor().into(),
-                uuid(id).into(),
-                uuid(client).into(),
-                Expr::val(digest).into(),
+                actor(),
+                uuid(id),
+                uuid(client),
+                Expr::val(digest),
             ])
             .returning(Query::returning().expr(text("id"))),
     );
@@ -275,18 +275,18 @@ pub(super) async fn register(db: &mut PgConnection, c: Contract<'_>) -> Result<S
                 "client_id",
             ])
             .values_panic([
-                uuid(c.user).into(),
-                Expr::val(c.status.to_owned()).into(),
-                stamp(Some(c.from)).into(),
-                stamp(c.until).into(),
-                Expr::val(c.version).into(),
-                Expr::val(c.name.to_owned()).into(),
-                Expr::val(c.kind.to_owned()).into(),
-                Expr::val(c.parent).cast_as("text").cast_as("uuid").into(),
-                uuid(c.document).into(),
-                Expr::val(c.sha).into(),
-                actor().into(),
-                uuid(c.client).into(),
+                uuid(c.user),
+                Expr::val(c.status.to_owned()),
+                stamp(Some(c.from)),
+                stamp(c.until),
+                Expr::val(c.version),
+                Expr::val(c.name.to_owned()),
+                Expr::val(c.kind.to_owned()),
+                Expr::val(c.parent).cast_as("text").cast_as("uuid"),
+                uuid(c.document),
+                Expr::val(c.sha),
+                actor(),
+                uuid(c.client),
             ])
             .returning(Query::returning().expr(text("id"))),
     );

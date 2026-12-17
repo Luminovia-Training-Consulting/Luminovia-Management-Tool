@@ -224,7 +224,7 @@ pub(super) async fn as_recipient(
     let snapshot = dao::snapshot(db).await?;
     let mut tx = snapshot_dao::import(&reader.reader, &snapshot).await?;
     crate::invoice_repository::session_dao::request(
-        &mut *tx,
+        &mut tx,
         json!({"sub":user,"role":"authenticated","aal":"aal1"}).to_string(),
         "/rpc/notification_inbox",
     )

@@ -46,12 +46,11 @@ pub(super) async fn placement(db: &mut PgConnection, q: Placement) -> Result<Val
     let reg = id(&q.p_registration_id)?;
     let proof = id(&q.p_browser_proof)?;
     let link = q.p_resource_link_id.as_deref().map(id).transpose()?;
-    if let Some(portal) = q.p_portal_origin.as_deref() {
-        if link.is_some() || portal.len() > 255 || provider(portal)? != portal.to_ascii_lowercase()
+    if let Some(portal) = q.p_portal_origin.as_deref()
+        && (link.is_some() || portal.len() > 255 || provider(portal)? != portal.to_ascii_lowercase())
         {
             return Err(BAD);
         }
-    }
     local_context!(&mut *db,
         "launch_registration" => &reg,
         "launch_link" => link.as_deref().unwrap_or_default(),

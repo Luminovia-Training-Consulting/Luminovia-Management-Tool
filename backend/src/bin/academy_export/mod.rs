@@ -2,10 +2,10 @@
 //! The private snapshot filter never emits a terminal marker on failure.
 #[cfg(target_os = "linux")]
 mod archive;
-#[cfg(target_os = "linux")]
-pub(super) mod host;
 mod course_dao;
 mod files_dao;
+#[cfg(target_os = "linux")]
+pub(super) mod host;
 mod people_dao;
 mod snapshot_dao;
 #[cfg(test)]

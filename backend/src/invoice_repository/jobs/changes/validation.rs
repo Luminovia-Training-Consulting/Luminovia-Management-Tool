@@ -135,7 +135,7 @@ async fn shared(
     if (commercial || resized) && !same(text(&s.row, "time_zone")?, text(&s.row, "rate_unit")?)? {
         return Err(BAD);
     }
-    for row in crate::invoice_repository::projection_dao::change_offer_terms_for_run_id(&run)
+    for row in crate::invoice_repository::projection_dao::change_offer_terms_for_run_id(run)
         .row_all(&mut *db)
         .await?
     {
@@ -150,7 +150,7 @@ async fn shared(
         }
     }
     for r in bounded(
-        crate::invoice_repository::projection_dao::change_pinned_for_run_id(&run)
+        crate::invoice_repository::projection_dao::change_pinned_for_run_id(run)
             .row_all(&mut *db)
             .await?,
     )? {
@@ -159,7 +159,7 @@ async fn shared(
         }
     }
     if first < original.first().ok_or(BAD)?.0
-        && crate::invoice_repository::projection_dao::change_courses_for_id(&run)
+        && crate::invoice_repository::projection_dao::change_courses_for_id(run)
             .scalar_one::<bool>(&mut *db)
             .await?
     {

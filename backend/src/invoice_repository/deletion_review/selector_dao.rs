@@ -160,10 +160,9 @@ fn outer_column(input: &str) -> Option<(&'static str, &str)> {
     }
     let (alias, body) = if let Some(rest) = body.strip_prefix("x.") {
         ("x", rest)
-    } else if let Some(rest) = body.strip_prefix("y.") {
-        ("y", rest)
     } else {
-        return None;
+        let rest = body.strip_prefix("y.")?;
+        ("y", rest)
     };
     Some((alias, body))
 }

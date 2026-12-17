@@ -26,7 +26,7 @@ pub(super) async fn lock_delivery(db: &mut PgConnection, run: &str) -> Result<()
 async fn delivery(db: &mut PgConnection, run: &str) -> Result<()> {
     lock_delivery(db, run).await?;
     let rows = bounded(
-        crate::invoice_repository::projection_dao::authoring_sessions_for_run_id(&run)
+        crate::invoice_repository::projection_dao::authoring_sessions_for_run_id(run)
             .row_all(db)
             .await?,
     )?;

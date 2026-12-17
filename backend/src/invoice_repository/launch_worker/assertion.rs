@@ -18,7 +18,7 @@ fn object(part: &str) -> Result<Value> {
     Ok(v)
 }
 
-fn field<'a>(value: &'a Value, max: usize) -> Result<&'a str> {
+fn field(value: &Value, max: usize) -> Result<&str> {
     value
         .as_str()
         .filter(|s| {

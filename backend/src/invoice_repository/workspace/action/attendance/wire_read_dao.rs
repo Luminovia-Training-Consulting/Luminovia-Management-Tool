@@ -91,16 +91,14 @@ fn certificate_statement(run: &str, snapshot: &str, brand: Option<&str>) -> sea_
         .into_table(("private", "ws_edit_cert"))
         .columns(["run_id", "user_id", "snapshot", "academy_pdf_brand"])
         .values_panic([
-            uuid(run).into(),
+            uuid(run),
             Func::cust("auth.uid").into(),
             Expr::val(snapshot.to_owned())
                 .cast_as("text")
-                .cast_as("jsonb")
-                .into(),
+                .cast_as("jsonb"),
             Expr::val(brand.map(str::to_owned))
                 .cast_as("text")
-                .cast_as("jsonb")
-                .into(),
+                .cast_as("jsonb"),
         ])
         .returning(Query::returning().exprs([Expr::col("id").cast_as("text"), Expr::col("run_id")]))
         .take();

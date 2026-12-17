@@ -191,13 +191,12 @@ pub(super) async fn save_revision(
             .into_table(("private", "forum_new_revision"))
             .columns(["post_id", "version", "editor_id", "previous_content"])
             .values_panic([
-                uuid(key).into(),
+                uuid(key),
                 version.into(),
                 Func::cust("auth.uid").into(),
                 Expr::val(content.to_owned())
                     .cast_as("text")
-                    .cast_as("jsonb")
-                    .into(),
+                    .cast_as("jsonb"),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;
@@ -249,15 +248,14 @@ fn post_statement(
                 "request_hash",
             ])
             .values_panic([
-                uuid(thread).into(),
+                uuid(thread),
                 Func::cust("auth.uid").into(),
-                uuid(client).into(),
+                uuid(client),
                 Expr::val(source.to_owned())
                     .cast_as("text")
-                    .cast_as("jsonb")
-                    .into(),
-                Expr::val(content_text.to_owned()).into(),
-                Expr::val(hash.to_owned()).into(),
+                    .cast_as("jsonb"),
+                Expr::val(content_text.to_owned()),
+                Expr::val(hash.to_owned()),
             ])
             .returning_col("id")
             .take(),
@@ -271,8 +269,8 @@ fn thread_statement(category: &str, title: &str) -> WithQuery {
             .into_table(("private", "forum_new_thread"))
             .columns(["category_id", "title", "owner_id"])
             .values_panic([
-                uuid(category).into(),
-                Expr::val(title.to_owned()).into(),
+                uuid(category),
+                Expr::val(title.to_owned()),
                 Func::cust("auth.uid").into(),
             ])
             .returning_col("id")

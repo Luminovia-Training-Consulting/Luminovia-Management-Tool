@@ -105,7 +105,7 @@ pub(super) async fn set_avatar(db: &mut PgConnection, p: Version) -> Result<Valu
     if target != previous {
         let action = if let Some(key) = &target {
             if previous.is_none() {
-                crate::invoice_repository::insert_dao::account_write_avatar(&mut *db, &key).await?;
+                crate::invoice_repository::insert_dao::account_write_avatar(&mut *db, key).await?;
             } else {
                 let action_at = jiff::Timestamp::now().to_string();
                 crate::invoice_repository::mutation_dao::update_account_write_avatar(
@@ -121,7 +121,7 @@ pub(super) async fn set_avatar(db: &mut PgConnection, p: Version) -> Result<Valu
         };
         crate::invoice_repository::journal_dao::account_write_audit(
             &mut *db,
-            &action,
+            action,
             &(json!({"version_id":target}).to_string()),
         )
         .await?;

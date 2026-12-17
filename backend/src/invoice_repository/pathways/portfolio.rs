@@ -17,7 +17,7 @@ async fn evidence(db: &mut PgConnection, ids: &[String]) -> Result<Links> {
     if ids.is_empty() {
         return Ok(files);
     }
-    for r in crate::invoice_repository::projection_dao::paths_evidence_for_many_entry_id(&ids)
+    for r in crate::invoice_repository::projection_dao::paths_evidence_for_many_entry_id(ids)
         .row_all(db)
         .await?
     {

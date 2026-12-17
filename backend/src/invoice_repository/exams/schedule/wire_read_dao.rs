@@ -39,9 +39,9 @@ fn settings_statement(run: &str) -> sea_query::WithQuery {
         .into_table(("private", "timed_schedule_settings"))
         .columns(["run_id", "required", "version", "updated_by"])
         .values_panic([
-            uuid(run).into(),
-            Expr::Constant(true.into()).into(),
-            Expr::Constant(1.into()).into(),
+            uuid(run),
+            Expr::Constant(true.into()),
+            Expr::Constant(1.into()),
             Func::cust("auth.uid").into(),
         ])
         .returning(Query::returning().exprs([Expr::col("run_id")]))

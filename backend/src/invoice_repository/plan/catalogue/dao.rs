@@ -46,7 +46,9 @@ pub(super) async fn lecturers(
     let mut q = Query::select()
         .expr(text("id"))
         .from(("private", "plan_cat_lecturers"))
-        .and_where(Expr::from(Func::cust("pg_catalog.btrim").arg(Expr::col("display_name"))).eq(name))
+        .and_where(
+            Expr::from(Func::cust("pg_catalog.btrim").arg(Expr::col("display_name"))).eq(name),
+        )
         .take();
     if let Some(key) = account {
         q.and_where(Expr::col("id").eq(uuid(key)));

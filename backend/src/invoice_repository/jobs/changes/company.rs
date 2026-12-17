@@ -224,7 +224,7 @@ pub(in crate::invoice_repository::jobs) async fn decide(
     }
     crate::invoice_repository::context_dao::Lock::key(format!(
         "company-assignment-review:{}",
-        &key
+        key
     ))
     .acquire(&mut *db)
     .await?;

@@ -143,7 +143,7 @@ pub async fn finish_academy_account(
         return Err(DENIED);
     }
     context(db, actor, Some(id), org, email, course).await?;
-    let profile = crate::invoice_repository::projection_dao::identity_profile_for_id(&id)
+    let profile = crate::invoice_repository::projection_dao::identity_profile_for_id(id)
         .scalar_optional::<bool>(&mut *db)
         .await?;
     if !roles(db, id).await?.is_empty() {

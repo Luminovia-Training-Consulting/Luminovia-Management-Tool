@@ -23,7 +23,7 @@ fn authorize(a: &Authority, role: &str, org: Option<&str>, existing: &[String]) 
 }
 async fn identity(db: &mut PgConnection, user: &str, email: &str) -> Result<(Vec<String>, bool)> {
     // Lock the addressed Auth row before comparing the reserved normalized email.
-    let address = crate::invoice_repository::projection_dao::identity_users_for_id(&user)
+    let address = crate::invoice_repository::projection_dao::identity_users_for_id(user)
         .scalar_optional::<Option<String>>(&mut *db)
         .await?
         .flatten()

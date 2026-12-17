@@ -79,7 +79,7 @@ fn ids<'a>(rows: &'a [PgRow], column: &str) -> Result<Vec<&'a str>> {
 }
 async fn agreements(db: &mut PgConnection, claim: &str, f: &Facts) -> Result<Vec<Value>> {
     let rows = bounded(
-        crate::invoice_repository::projection_dao::series_contracts_bounded_by_claim_id(&claim)
+        crate::invoice_repository::projection_dao::series_contracts_bounded_by_claim_id(claim)
             .row_all(db)
             .await?,
     )?;
@@ -244,7 +244,7 @@ async fn payments(db: &mut PgConnection, ids: &[&str]) -> Result<BTreeMap<String
         return Ok(result);
     }
     let rows = bounded(
-        crate::invoice_repository::projection_dao::series_repayments_bounded_by_correction_id(&ids)
+        crate::invoice_repository::projection_dao::series_repayments_bounded_by_correction_id(ids)
             .row_all(db)
             .await?,
     )?;

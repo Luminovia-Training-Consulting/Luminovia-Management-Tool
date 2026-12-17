@@ -148,7 +148,7 @@ pub(in crate::invoice_repository::jobs) async fn submit(
             Err(STALE)
         };
     }
-    dao::submit(db, &key, &removal, &why).await?;
+    dao::submit(db, &key, &removal, why).await?;
     crate::invoice_repository::notification_create::Notice::Appeal
         .insert(db, &key)
         .await?;
@@ -173,7 +173,7 @@ pub(in crate::invoice_repository::jobs) async fn review(
         };
     }
     let reviewed = jiff::Timestamp::now().to_string();
-    if dao::decide(db, p.p_approve, &why, &reviewed).await? != 1 {
+    if dao::decide(db, p.p_approve, why, &reviewed).await? != 1 {
         return Err(STALE);
     }
     crate::invoice_repository::journal_dao::appeal_write_audit(

@@ -158,7 +158,7 @@ impl InvoiceRepository {
         let mut tx = self.scoped(&session, exceptions, path).await?;
         let actor: Option<(String, bool, bool, bool, bool, bool)> =
             crate::invoice_repository::projection_dao::control_actor()
-                .record_optional(&mut *tx)
+                .record_optional(&mut tx)
                 .await?;
         let (name, jobs, courses, contracts, qualifications, finance) =
             actor.ok_or(ReadError::Denied)?;
@@ -166,7 +166,7 @@ impl InvoiceRepository {
             ControlRequest::Exceptions if finance => {
                 let rows: Vec<(String, String, String)> = bounded(
                     crate::invoice_repository::projection_dao::control_exceptions_bounded()
-                        .record_all(&mut *tx)
+                        .record_all(&mut tx)
                         .await?,
                 )?;
                 Value::Array(rows.into_iter().map(|(id,title,name)|json!({"request_id":id,"title":title,"lecturer_name":name})).collect())

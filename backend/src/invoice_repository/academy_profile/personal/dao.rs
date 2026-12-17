@@ -12,10 +12,10 @@ pub(super) async fn current(
             .columns(["display_name", "locale", "theme", "version"])
             .from(("private", "academy_personal_current")),
     );
-    Ok(sqlx::query_as_with(s, a)
+    sqlx::query_as_with(s, a)
         .fetch_optional(db)
         .await?
-        .ok_or(DENIED)?)
+        .ok_or(DENIED)
 }
 pub(super) async fn roles(db: &mut PgConnection) -> Result<()> {
     let (s, a) = statement(

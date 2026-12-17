@@ -402,7 +402,7 @@ impl InvoiceRepository {
         };
         let mut tx = self.scoped(&session, false, path).await?;
         let scope = crate::invoice_repository::projection_dao::exchange_scope()
-            .row_optional(&mut *tx)
+            .row_optional(&mut tx)
             .await?
             .ok_or(ReadError::Denied)?;
         let staff = scope.try_get::<bool, _>("staff")?;
@@ -426,7 +426,7 @@ impl InvoiceRepository {
             Query::Batch(batch) if staff || scope.try_get::<bool, _>("client")? => {
                 let companies = bounded(
                     crate::invoice_repository::projection_dao::dashboard_memberships_bounded()
-                        .scalar_all::<String>(&mut *tx)
+                        .scalar_all::<String>(&mut tx)
                         .await?,
                 )?
                 .into_iter()

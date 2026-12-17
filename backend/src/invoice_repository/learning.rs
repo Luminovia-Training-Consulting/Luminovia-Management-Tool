@@ -89,7 +89,7 @@ impl InvoiceRepository {
         let mut tx = self.scoped(&session, false, path).await?;
         let actor: Option<(String, bool, bool)> =
             crate::invoice_repository::projection_dao::learning_actor()
-                .record_optional(&mut *tx)
+                .record_optional(&mut tx)
                 .await?;
         let Some((name, personal, staff)) = actor else {
             if request.0.is_some() {
@@ -108,9 +108,9 @@ impl InvoiceRepository {
                 Scope::Company => {
                     let permitted: Option<bool> =
                         crate::invoice_repository::projection_dao::learning_clients_for_id(
-                            &period.org.as_deref().ok_or(ReadError::Denied)?,
+                            period.org.as_deref().ok_or(ReadError::Denied)?,
                         )
-                        .scalar_optional(&mut *tx)
+                        .scalar_optional(&mut tx)
                         .await?;
                     if permitted != Some(true) {
                         return Err(ReadError::Denied);

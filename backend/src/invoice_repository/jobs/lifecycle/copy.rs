@@ -15,7 +15,7 @@ pub(in crate::invoice_repository::jobs) async fn copy_run(
     Ok(Value::String(duplicate(db, &source, false).await?))
 }
 async fn duplicate(db: &mut PgConnection, source: &str, internal: bool) -> Result<String> {
-    let original = crate::invoice_repository::projection_dao::duplicate_source_for_id(&source)
+    let original = crate::invoice_repository::projection_dao::duplicate_source_for_id(source)
         .row_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
@@ -69,7 +69,7 @@ pub(super) async fn job(
         .save(db)
         .await?;
     let slots = bounded(
-        crate::invoice_repository::projection_dao::lifecycle_slots_for_job_id(&key)
+        crate::invoice_repository::projection_dao::lifecycle_slots_for_job_id(key)
             .scalar_all::<String>(&mut *db)
             .await?,
     )?;
@@ -78,7 +78,7 @@ pub(super) async fn job(
         return Err(STALE);
     }
     let selected: Vec<String> =
-        crate::invoice_repository::projection_dao::lifecycle_subjects_for_job_id(&key)
+        crate::invoice_repository::projection_dao::lifecycle_subjects_for_job_id(key)
             .scalar_all(&mut *db)
             .await?;
     crate::invoice_repository::jobs::author_dao::Topic::Copy(key)
@@ -86,7 +86,7 @@ pub(super) async fn job(
         .await?;
     // Keep the entire pricing policy. In particular a zero placeholder on
     // role-based offers must never become a fixed zero fee on the copy.
-    let charged: bool = crate::invoice_repository::projection_dao::dispatch_prices_for_id(&key)
+    let charged: bool = crate::invoice_repository::projection_dao::dispatch_prices_for_id(key)
         .scalar_one(&mut *db)
         .await?;
     if charged {

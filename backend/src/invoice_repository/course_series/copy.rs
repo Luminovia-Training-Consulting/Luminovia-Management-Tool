@@ -146,7 +146,7 @@ async fn template(
     let result = wire_read_dao::copy_template(db, key, title).await?;
     target(db, &result).await?;
     let selected: Vec<String> =
-        crate::invoice_repository::projection_dao::copy_write_topics_for_template_id(&key)
+        crate::invoice_repository::projection_dao::copy_write_topics_for_template_id(key)
             .scalar_all(&mut *db)
             .await?;
     crate::invoice_repository::ImportTopics::copy_series(db, &result, key, &selected).await?;
@@ -175,7 +175,7 @@ async fn previous(
         .acquire(&mut *db)
         .await?;
     let prior: Option<(String, String)> =
-        crate::invoice_repository::projection_dao::copy_write_requests_for_request_id(&request)
+        crate::invoice_repository::projection_dao::copy_write_requests_for_request_id(request)
             .record_optional(&mut *db)
             .await?;
     if let Some((raw, target)) = prior {

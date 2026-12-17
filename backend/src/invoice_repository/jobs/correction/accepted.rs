@@ -360,7 +360,7 @@ async fn finish(db: &mut PgConnection, key: &str, reason: &str, change: &Amendme
     crate::invoice_repository::insert_dao::correct_operations(
         &mut *db,
         &payload.to_string(),
-        &key,
+        key,
         &crate::invoice_repository::request_keys::fresh()?,
     )
     .await?;

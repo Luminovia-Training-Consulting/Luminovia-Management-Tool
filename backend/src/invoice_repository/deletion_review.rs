@@ -163,7 +163,7 @@ impl InvoiceRepository {
         let data = match request.0 {
             Action::Jobs => {
                 let rows = crate::invoice_repository::projection_dao::deletion_company_jobs()
-                    .record_all::<(String, String, String, String)>(&mut *db)
+                    .record_all::<(String, String, String, String)>(&mut db)
                     .await?;
                 Value::Array(rows.into_iter().map(|(id,title,org,name)|json!({"id":id,"title":title,"organisation_id":org,"organisation_name":name,"can_delete":true})).collect())
             }
@@ -231,14 +231,14 @@ async fn preview(
     }
     if kind == "course_run" && !blockers.is_empty() {
         let tickets = if actor.has("support.manage") {
-            crate::invoice_repository::projection_dao::support_tickets_for_course_run_id(&id)
+            crate::invoice_repository::projection_dao::support_tickets_for_course_run_id(id)
                 .scalar_all::<String>(&mut *db)
                 .await?
         } else {
             vec![]
         };
         let enquiry = if actor.has("organisations.manage") {
-            crate::invoice_repository::projection_dao::website_enquiries_for_course_run_id(&id)
+            crate::invoice_repository::projection_dao::website_enquiries_for_course_run_id(id)
                 .scalar_optional::<String>(db)
                 .await?
         } else {

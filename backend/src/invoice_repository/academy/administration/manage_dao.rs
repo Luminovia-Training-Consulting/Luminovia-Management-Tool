@@ -93,9 +93,9 @@ pub(super) async fn audit_management(
 ) -> Result<()> {
     crate::invoice_repository::journal_dao::academy_manage_audit(
         db,
-        &actor,
-        &action,
-        &member,
+        actor,
+        action,
+        member,
         &(details.to_string()),
     )
     .await?;
@@ -131,9 +131,9 @@ pub(super) async fn audit_activation(
 ) -> Result<()> {
     crate::invoice_repository::journal_dao::academy_activation_audit(
         db,
-        &actor,
-        &action,
-        &member,
+        actor,
+        action,
+        member,
         &(details.to_string()),
     )
     .await?;

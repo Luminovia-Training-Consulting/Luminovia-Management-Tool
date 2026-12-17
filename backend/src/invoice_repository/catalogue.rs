@@ -9,10 +9,10 @@ mod account;
 mod archive;
 mod classes;
 mod taxonomy_dao;
-pub use taxonomy_dao::{TaxonomyWrite,catalogue_topic_hooks,taxonomy_writes};
+pub use taxonomy_dao::{TaxonomyWrite, catalogue_topic_hooks, taxonomy_writes};
 mod catalogue_activity_dao;
-pub use catalogue_activity_dao::request_publication_signature;
 pub use catalogue_activity_dao::catalogue_hooks;
+pub use catalogue_activity_dao::request_publication_signature;
 pub use classes::class_activity_hooks;
 mod company;
 pub use company::company_activity_hooks;
@@ -41,7 +41,7 @@ mod requests;
 pub use requests::{cancellation_hooks, cancellation_signature, submission_hooks};
 mod settings;
 mod table;
-pub use catalogue_activity_dao::{import_receipt_signatures,role_signature};
+pub use catalogue_activity_dao::{import_receipt_signatures, role_signature};
 mod tokens;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -168,10 +168,10 @@ async fn actor(
             .await?;
     }
     local_context!(&mut *db, "catalogue_id" => key.unwrap_or_default()).await?;
-    Ok(crate::invoice_repository::projection_dao::catalogue_actor()
+    crate::invoice_repository::projection_dao::catalogue_actor()
         .row_optional(db)
         .await?
-        .ok_or(DENIED)?)
+        .ok_or(DENIED)
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
     crate::invoice_repository::journal_dao::CATALOGUE_LOCK_AUDIT

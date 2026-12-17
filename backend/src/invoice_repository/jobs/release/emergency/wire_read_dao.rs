@@ -70,7 +70,8 @@ pub(super) async fn slots(db: &mut PgConnection) -> Result<Vec<PgRow>, sqlx::Err
 pub(super) async fn origin(db: &mut PgConnection) -> Result<Option<PgRow>, sqlx::Error> {
     let mut q = Query::select();
     q.column(("c", "status"));
-    for column in ["course_run_id"] {
+    {
+        let column = "course_run_id";
         q.expr_as(Expr::col(("o", column)).cast_as("text"), column);
     }
     for column in ["time_zone", "rate_unit"] {

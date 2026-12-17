@@ -113,11 +113,10 @@ pub(super) async fn register(db: &mut PgConnection, input: Registration) -> Resu
     let sha = wire_read_dao::sha(db, &document, &user)
         .await?
         .ok_or(DENIED)?;
-    if let Some(id) = &parent {
-        if !wire_read_dao::parent(db, id, &user).await? {
+    if let Some(id) = &parent
+        && !wire_read_dao::parent(db, id, &user).await? {
             return Err(BAD);
         }
-    }
     let version = wire_read_dao::version(db, &user)
         .await?
         .unwrap_or_default()

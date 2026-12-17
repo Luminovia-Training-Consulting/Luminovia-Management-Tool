@@ -81,6 +81,6 @@ async fn lock(db: &mut PgConnection) -> Result<(bool, bool)> {
     actor(db).await
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str) -> Result<()> {
-    crate::invoice_repository::journal_dao::assist_lock_audit(db, &action, &key).await?;
+    crate::invoice_repository::journal_dao::assist_lock_audit(db, action, key).await?;
     Ok(())
 }

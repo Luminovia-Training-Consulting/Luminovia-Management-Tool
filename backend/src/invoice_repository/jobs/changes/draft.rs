@@ -17,7 +17,7 @@ pub(super) async fn lock(db: &mut PgConnection, claim: &str) -> Result<Actor> {
         .await?
         .ok_or(DENIED)?;
     local_context!(&mut *db, "amend_claim" => claim).await?;
-    let staff = crate::invoice_repository::projection_dao::change_claims_for_id_details(&claim)
+    let staff = crate::invoice_repository::projection_dao::change_claims_for_id_details(claim)
         .scalar_optional::<bool>(&mut *db)
         .await?
         .ok_or(DENIED)?;
@@ -41,7 +41,7 @@ pub(super) async fn retry(
         .acquire(&mut *db)
         .await?;
     if let Some((old, result)) =
-        crate::invoice_repository::projection_dao::amend_operations_for_request_id(&req)
+        crate::invoice_repository::projection_dao::amend_operations_for_request_id(req)
             .record_optional::<(String, String)>(db)
             .await?
     {
@@ -58,7 +58,7 @@ pub(super) async fn receipt(
     payload: &Value,
     key: &str,
 ) -> Result<Value> {
-    crate::invoice_repository::insert_dao::amend_operations(db, &req, &payload.to_string(), &key)
+    crate::invoice_repository::insert_dao::amend_operations(db, req, &payload.to_string(), key)
         .await?;
     Ok(json!(key))
 }

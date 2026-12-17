@@ -165,7 +165,7 @@ impl InvoiceRepository {
         let pool = self.writer.as_ref().ok_or(ReadError::Unavailable)?;
         use crate::invoice_repository::session_dao::{Isolation, begin};
         let mut tx = begin(pool, Isolation::Write).await?;
-        crate::invoice_repository::session_dao::request(&mut *tx, "{}", route).await?;
+        crate::invoice_repository::session_dao::request(&mut tx, "{}", route).await?;
         {
             use crate::invoice_repository::context_dao::{Marker, anonymous};
             if !anonymous(&mut tx, Marker::text("luminovia.pwa_actor", actor)).await? {
@@ -174,7 +174,7 @@ impl InvoiceRepository {
         }
         wire_read_dao::guards(&mut tx).await?;
         let installation: String = crate::invoice_repository::projection_dao::pwa_publisher()
-            .scalar_optional(&mut *tx)
+            .scalar_optional(&mut tx)
             .await?
             .ok_or(DENIED)?;
         if !installation.eq_ignore_ascii_case(tenant) {
@@ -183,7 +183,7 @@ impl InvoiceRepository {
         let response = match asset {
             Asset::Logo { png, scanner } => {
                 crate::invoice_repository::mutation_dao::update_pwa_publish_logo(
-                    &mut *tx, version, &png, scanner, expected,
+                    &mut tx, version, &png, scanner, expected,
                 )
                 .await?
                 .ok_or(CHANGE)?;
@@ -196,7 +196,7 @@ impl InvoiceRepository {
                 scanners,
             } => {
                 crate::invoice_repository::mutation_dao::update_pwa_publish_icons(
-                    &mut *tx,
+                    &mut tx,
                     version,
                     small,
                     large,
@@ -210,9 +210,9 @@ impl InvoiceRepository {
             }
         };
         crate::invoice_repository::journal_dao::pwa_publish_audit(
-            &mut *tx,
-            &actor,
-            &event,
+            &mut tx,
+            actor,
+            event,
             &(json!({"version":version,"using_release_default":false}).to_string()),
         )
         .await?;

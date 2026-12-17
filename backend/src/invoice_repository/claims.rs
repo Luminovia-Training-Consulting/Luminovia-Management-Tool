@@ -16,8 +16,8 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 mod commerce;
 pub use commerce::commerce_signature;
 mod intake;
-mod ledger_dao;
 mod ledger;
+mod ledger_dao;
 mod movements;
 mod register;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -109,7 +109,7 @@ async fn scope(
     .await
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str) -> Result<()> {
-    crate::invoice_repository::journal_dao::receivable_audit(db, &action, &key).await?;
+    crate::invoice_repository::journal_dao::receivable_audit(db, action, key).await?;
     Ok(())
 }
 async fn retry(db: &mut PgConnection, request: &str, command: &Value) -> Result<Option<Value>> {
@@ -117,7 +117,7 @@ async fn retry(db: &mut PgConnection, request: &str, command: &Value) -> Result<
         .acquire(&mut *db)
         .await?;
     let prior: Option<(String, String)> =
-        crate::invoice_repository::projection_dao::receivable_operations_for_request_id(&request)
+        crate::invoice_repository::projection_dao::receivable_operations_for_request_id(request)
             .record_optional(db)
             .await?;
     let Some((payload, result)) = prior else {
@@ -147,7 +147,7 @@ async fn finish(
     let result = json!({"id":key});
     crate::invoice_repository::insert_dao::receivable_operations(
         &mut *db,
-        &request,
+        request,
         &command.to_string(),
         &result.to_string(),
     )

@@ -23,7 +23,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
     {
         return Err(BAD);
     }
-    crate::invoice_repository::context_dao::Lock::key(format!("participant-membership:{}", &user))
+    crate::invoice_repository::context_dao::Lock::key(format!("participant-membership:{}", user))
         .acquire(&mut *db)
         .await?;
     if !dao::lock_reference(db).await? {

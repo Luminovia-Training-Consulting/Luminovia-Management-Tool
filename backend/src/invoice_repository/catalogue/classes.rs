@@ -195,7 +195,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         return Err(BAD);
     }
     lock(db, &key, true).await?;
-    crate::invoice_repository::context_dao::Lock::key(format!("course-class:{}", &key))
+    crate::invoice_repository::context_dao::Lock::key(format!("course-class:{}", key))
         .acquire(&mut *db)
         .await?;
     if let Some(class) = p.p_class_id {

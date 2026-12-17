@@ -215,7 +215,7 @@ pub(super) async fn save_version(
 pub(super) async fn audit(db: &mut PgConnection, key: &str, details: &Value) -> Result<()> {
     crate::invoice_repository::journal_dao::market_write_audit_job_matching_requirements_changed(
         db,
-        &key,
+        key,
         &(details.to_string()),
     )
     .await?;

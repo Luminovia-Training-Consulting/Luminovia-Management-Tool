@@ -118,7 +118,7 @@ impl Locked {
         if let Some(request) = request {
             crate::invoice_repository::insert_dao::release_write_actions(
                 &mut *db,
-                &request,
+                request,
                 &payload.to_string(),
                 &self.claim,
             )

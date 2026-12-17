@@ -22,7 +22,7 @@ pub(super) async fn link(db: &mut PgConnection, p: Link) -> Result<Value> {
     let code = raw.to_uppercase();
     scope(db, &org, None).await?;
     company_lock(db).await?;
-    crate::invoice_repository::context_dao::Lock::actor("participant-link:", format!(":{}", &org))
+    crate::invoice_repository::context_dao::Lock::actor("participant-link:", format!(":{}", org))
         .acquire(&mut *db)
         .await?;
     let submitted = json!({"status":"request_submitted"});

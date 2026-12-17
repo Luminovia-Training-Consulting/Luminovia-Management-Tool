@@ -100,7 +100,7 @@ fn metadata(r: &PgRow) -> Result<Value> {
     )
 }
 async fn one(db: &mut PgConnection, token: &str) -> Result<Value> {
-    let r = crate::invoice_repository::projection_dao::api_token_metadata_for_id(&token)
+    let r = crate::invoice_repository::projection_dao::api_token_metadata_for_id(token)
         .row_optional(db)
         .await?
         .ok_or(DENIED)?;

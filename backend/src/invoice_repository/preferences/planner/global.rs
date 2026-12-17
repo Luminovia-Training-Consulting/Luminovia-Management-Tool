@@ -137,7 +137,7 @@ pub(in super::super) async fn list(db: &mut PgConnection, p: Page) -> Result<Val
     Ok(json!({"items":items,"has_more":more,"next_cursor":cursor}))
 }
 pub(super) async fn lock(db: &mut PgConnection, id: &str) -> Result<PgRow> {
-    crate::invoice_repository::projection_dao::planner_write_global_for_id(&id)
+    crate::invoice_repository::projection_dao::planner_write_global_for_id(id)
         .row_optional(db)
         .await?
         .ok_or(DENIED)

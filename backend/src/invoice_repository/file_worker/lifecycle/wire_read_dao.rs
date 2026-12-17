@@ -34,7 +34,7 @@ pub(super) async fn begin(
         Query::insert()
             .into_table(("private", "file_worker_lease"))
             .columns(["document_id", "version_id"])
-            .values_panic([uuid(document).into(), uuid(version).into()])
+            .values_panic([uuid(document), uuid(version)])
             .returning(Query::returning().expr(Expr::col("id").cast_as("text"))),
     );
     sqlx::query_scalar_with(sql, args).fetch_one(db).await

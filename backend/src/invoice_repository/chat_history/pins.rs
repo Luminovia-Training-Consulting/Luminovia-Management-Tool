@@ -59,6 +59,6 @@ pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
     .await?
     .ok_or(DENIED)?;
     effect.finish(db).await?;
-    crate::invoice_repository::journal_dao::history_write_audit(db, &event, &target).await?;
+    crate::invoice_repository::journal_dao::history_write_audit(db, event, &target).await?;
     Ok(Value::Null)
 }

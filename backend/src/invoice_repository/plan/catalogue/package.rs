@@ -275,7 +275,7 @@ pub(in crate::invoice_repository) async fn exchange_item(
     detail["file_count"] = json!(count);
     crate::invoice_repository::journal_dao::plan_cat_audit(
         db,
-        &(job
+        (job
             .as_deref()
             .or(run_id.as_deref())
             .or(template_id.as_deref())

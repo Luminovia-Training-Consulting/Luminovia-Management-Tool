@@ -122,7 +122,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         .acquire(&mut *db)
         .await?;
         if let Some((company, value)) =
-            crate::invoice_repository::projection_dao::catalogue_org_history_for_request_id(&req)
+            crate::invoice_repository::projection_dao::catalogue_org_history_for_request_id(req)
                 .record_optional::<(String, String)>(&mut *db)
                 .await?
         {
@@ -272,7 +272,7 @@ pub(super) async fn save_contact(
         .await?
         .ok_or(BAD)?;
     let old = if let Some(k) = key {
-        crate::invoice_repository::projection_dao::catalogue_org_contacts_for_id(&k)
+        crate::invoice_repository::projection_dao::catalogue_org_contacts_for_id(k)
             .scalar_optional::<Option<String>>(&mut *db)
             .await?
             .ok_or(BAD)?

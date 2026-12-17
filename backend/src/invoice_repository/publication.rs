@@ -58,7 +58,7 @@ pub(super) async fn flush(db: &mut PgConnection, pending: Pending) -> Result<()>
 async fn emit(db: &mut PgConnection, job: &str, initial: bool) -> Result<()> {
     local_context!(&mut *db, "published_job" => @identifier: job).await?;
     let (state, reopened): (String, bool) =
-        crate::invoice_repository::projection_dao::notification_published_jobs_for_job_id(&job)
+        crate::invoice_repository::projection_dao::notification_published_jobs_for_job_id(job)
             .record_optional(&mut *db)
             .await?
             .ok_or(ReadError::Denied)?;

@@ -30,8 +30,6 @@ pub mod invoice_overview;
 #[cfg(feature = "finance-db")]
 pub mod invoice_repository;
 #[cfg(feature = "finance-db")]
-pub mod transaction_dao;
-#[cfg(feature = "finance-db")]
 pub mod invoice_snapshot;
 pub mod invoice_submission;
 pub mod job_source;
@@ -59,6 +57,8 @@ pub mod qualification_passport;
 #[cfg(feature = "finance-db")]
 pub mod removal_identity;
 pub mod teaching_price;
+#[cfg(feature = "finance-db")]
+pub mod transaction_dao;
 pub mod upload_lease;
 pub mod upload_policy;
 pub mod website_enquiry;

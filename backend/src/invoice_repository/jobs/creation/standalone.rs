@@ -100,7 +100,7 @@ pub(in crate::invoice_repository::jobs) async fn capacity(
         &mut *db,
         &req,
         &receipt.to_string(),
-        &job,
+        job,
     )
     .await?;
     audit(
@@ -160,7 +160,7 @@ async fn create(
         }
         client_lock(db).await?;
         if let Some((prior, job)) =
-            crate::invoice_repository::projection_dao::create_job_requests_for_client_id(&req)
+            crate::invoice_repository::projection_dao::create_job_requests_for_client_id(req)
                 .record_optional::<(Option<String>, Option<String>)>(&mut *db)
                 .await?
         {
@@ -310,13 +310,13 @@ pub(in crate::invoice_repository) async fn publish_request(
         return Err(DENIED);
     }
     let name: String =
-        crate::invoice_repository::projection_dao::create_job_companies_for_id_locked(&org)
+        crate::invoice_repository::projection_dao::create_job_companies_for_id_locked(org)
             .scalar_optional(&mut *db)
             .await?
             .ok_or(BAD)?;
     let own = facts["own_lecturers_only"] == true;
     if own
-        && crate::invoice_repository::projection_dao::create_job_roster_for_organisation_id(&org)
+        && crate::invoice_repository::projection_dao::create_job_roster_for_organisation_id(org)
             .row_optional(&mut *db)
             .await?
             .is_none()

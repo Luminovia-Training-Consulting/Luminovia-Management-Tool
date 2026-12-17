@@ -214,8 +214,8 @@ impl Calendar {
             if let Some(key) = course["id"].as_str() {
                 crate::invoice_repository::insert_dao::correct_retired(
                     &mut *db,
-                    &key,
-                    &change,
+                    key,
+                    change,
                     &course.to_string(),
                     &json!([offer]).to_string(),
                 )
@@ -237,7 +237,7 @@ impl Calendar {
             if wire_read_dao::release_slot(db, &now, slot).await? != 1 {
                 return Err(STALE);
             }
-            crate::invoice_repository::insert_dao::correct_outdated(&mut *db, &slot, &amendment)
+            crate::invoice_repository::insert_dao::correct_outdated(&mut *db, slot, amendment)
                 .await?;
         }
         for &(a, b) in &self.new {

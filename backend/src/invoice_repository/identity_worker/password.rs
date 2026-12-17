@@ -47,7 +47,7 @@ impl Facts {
 }
 
 pub(super) async fn before_grant(db: &mut PgConnection, user: &str) -> Result<()> {
-    let row = crate::invoice_repository::projection_dao::identity_password_facts_for_target(&user)
+    let row = crate::invoice_repository::projection_dao::identity_password_facts_for_target(user)
         .row_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;

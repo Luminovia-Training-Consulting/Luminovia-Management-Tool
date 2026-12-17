@@ -204,7 +204,7 @@ pub(super) async fn contract(db: &mut PgConnection, form: Contract) -> Result<Va
         let version: &str = prior.try_get("version_id")?;
         let binding =
             crate::invoice_repository::projection_dao::reservation_contract_prior_for_version_id(
-                &version,
+                version,
             )
             .row_optional(&mut *db)
             .await?

@@ -192,7 +192,7 @@ pub(super) async fn detail(db: &mut PgConnection, key: &str) -> Result<Value> {
     value["contact"] = json!("Luminovia Management");
     value["course_assistance"] = Value::Null;
     if manager {
-        let b = crate::invoice_repository::projection_dao::block_originals_for_job_id(&key)
+        let b = crate::invoice_repository::projection_dao::block_originals_for_job_id(key)
             .row_one(&mut *db)
             .await?;
         let source = decode(b.try_get(3)?)?;
@@ -310,7 +310,7 @@ fn apply(
     Ok(())
 }
 async fn lifecycle(db: &mut PgConnection, key: &str, action: &str, values: Value) -> Result<()> {
-    let version: i32 = crate::invoice_repository::projection_dao::block_edit_jobs_for_id(&key)
+    let version: i32 = crate::invoice_repository::projection_dao::block_edit_jobs_for_id(key)
         .scalar_one(&mut *db)
         .await?;
     let request = crate::invoice_repository::request_keys::fresh()?;
@@ -326,7 +326,7 @@ async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bo
         i64::try_from(data["lecturer_fee_cents"].as_u64().ok_or(BAD)?).map_err(|_| BAD)?;
     let fee = fixed(i128::from(fee_cents))?;
     let (version, terms, amount, total): (i32, String, String, String) =
-        crate::invoice_repository::projection_dao::block_edit_jobs_for_id_locked(&key)
+        crate::invoice_repository::projection_dao::block_edit_jobs_for_id_locked(key)
             .record_one(&mut *db)
             .await?;
     let next = if terms != text(data, "terms")?

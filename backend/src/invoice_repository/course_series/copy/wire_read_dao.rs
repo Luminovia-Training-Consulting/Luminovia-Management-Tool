@@ -92,11 +92,10 @@ fn template_statement(title: &str, org: Option<&str>, source: Option<&str>) -> W
             .into_table(("private", "copy_write_templates"))
             .columns(["title", "owner_organisation_id"])
             .values_panic([
-                Expr::val(title.to_owned()).into(),
+                Expr::val(title.to_owned()),
                 Expr::val(org.map(str::to_owned))
                     .cast_as("text")
-                    .cast_as("uuid")
-                    .into(),
+                    .cast_as("uuid"),
             ])
             .returning(Query::returning().column("id"))
             .take()

@@ -43,7 +43,7 @@ pub(super) async fn message_room(
     db: &mut PgConnection,
     message: &str,
 ) -> Result<Option<String>, sqlx::Error> {
-    crate::invoice_repository::projection_dao::messaging_message_keys_for_id(&message)
+    crate::invoice_repository::projection_dao::messaging_message_keys_for_id(message)
         .scalar_optional(db)
         .await
 }
@@ -52,7 +52,7 @@ pub(super) async fn lock_hidden_generation(
     db: &mut PgConnection,
     room: &str,
 ) -> Result<Option<i64>, sqlx::Error> {
-    crate::invoice_repository::projection_dao::messaging_write_generation_for_room_id(&room)
+    crate::invoice_repository::projection_dao::messaging_write_generation_for_room_id(room)
         .scalar_optional(db)
         .await
 }

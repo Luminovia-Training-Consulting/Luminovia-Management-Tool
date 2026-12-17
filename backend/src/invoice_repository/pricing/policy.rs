@@ -57,7 +57,7 @@ pub(super) async fn offer(db: &mut PgConnection, id: &str) -> Result<Value> {
     if let Some(rate) = optional(&row, "daily")? {
         out["platform_share_per_teaching_day"] = rate;
         let slots = bounded(
-            crate::invoice_repository::projection_dao::pricing_policy_slots_bounded_by_job_id(&id)
+            crate::invoice_repository::projection_dao::pricing_policy_slots_bounded_by_job_id(id)
                 .record_all::<(String, String)>(db)
                 .await?,
         )?;

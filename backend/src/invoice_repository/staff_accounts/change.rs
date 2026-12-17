@@ -56,7 +56,7 @@ async fn lock(db: &mut PgConnection, user: &str) -> Result<Actor> {
 }
 async fn current(db: &mut PgConnection, user: &str) -> Result<Vec<String>> {
     Ok(
-        crate::invoice_repository::projection_dao::staff_accounts_roles_for_user_id(&user)
+        crate::invoice_repository::projection_dao::staff_accounts_roles_for_user_id(user)
             .scalar_all(db)
             .await?,
     )
@@ -94,7 +94,7 @@ pub(super) async fn membership(db: &mut PgConnection, p: Membership) -> Result<V
     crate::invoice_repository::journal_dao::staff_accounts_audit(
         db,
         &user,
-        &event,
+        event,
         &(json!({"organisation_id":org}).to_string()),
     )
     .await?;

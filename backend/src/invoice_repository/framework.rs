@@ -310,7 +310,7 @@ async fn review(db: &mut PgConnection, args: Review) -> Result<Value> {
         return Err(ReadError::Conflict);
     }
     let details = json!({"organisation_id":args.p_organisation_id,"approved":args.p_approved,"valid_until":until});
-    crate::invoice_repository::journal_dao::framework_audit(db, &doc, &(details.to_string()))
+    crate::invoice_repository::journal_dao::framework_audit(db, doc, &(details.to_string()))
         .await?;
     Ok(Value::Null)
 }

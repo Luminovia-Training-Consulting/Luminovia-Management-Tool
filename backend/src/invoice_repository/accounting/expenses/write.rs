@@ -235,11 +235,9 @@ impl Input {
         };
         if matches!(action, "link" | "approve")
             && let Some(bill) = invoice.as_deref()
-        {
-            if !dao::validate_invoice(db, bill, row.try_get(2)?, key).await? {
+            && !dao::validate_invoice(db, bill, row.try_get(2)?, key).await? {
                 return Err(DENIED);
             }
-        }
         let review = dao::Review {
             revision,
             next,
@@ -285,7 +283,7 @@ pub(in crate::invoice_repository::accounting) async fn execute(
     ]);
     crate::invoice_repository::context_dao::Lock::actor(
         "expense-command:",
-        format!(":{}", &request),
+        format!(":{}", request),
     )
     .acquire(&mut *db)
     .await?;

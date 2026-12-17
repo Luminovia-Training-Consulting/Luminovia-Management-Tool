@@ -179,7 +179,7 @@ fn number(v: &Value) -> Result<Value> {
         .map_err(|_| INVALID)
 }
 async fn personal(db: &mut PgConnection, id: &str) -> Result<Value> {
-    let Some(row) = crate::invoice_repository::projection_dao::pricing_personal_for_id(&id)
+    let Some(row) = crate::invoice_repository::projection_dao::pricing_personal_for_id(id)
         .row_optional(db)
         .await?
     else {
@@ -206,7 +206,7 @@ pub(super) async fn schedule(db: &mut PgConnection, id: &str, onsite: bool) -> R
     format_slots(&schedule_rows(db, id).await?.rows, onsite)
 }
 async fn schedule_rows(db: &mut PgConnection, id: &str) -> Result<super::scheduled::OrderedSlots> {
-    let slots = crate::invoice_repository::projection_dao::pricing_slots_bounded_by_job_id(&id)
+    let slots = crate::invoice_repository::projection_dao::pricing_slots_bounded_by_job_id(id)
         .row_all(db)
         .await?;
     super::scheduled::OrderedSlots::new(slots)
@@ -221,7 +221,7 @@ fn format_slots(slots: &[PgRow], onsite: bool) -> Result<Vec<Value>> {
 }
 async fn accepted(db: &mut PgConnection, id: &str) -> Result<Vec<Value>> {
     let data = bounded(
-        crate::invoice_repository::projection_dao::pricing_accepted_bounded_by_job_id(&id)
+        crate::invoice_repository::projection_dao::pricing_accepted_bounded_by_job_id(id)
             .row_all(db)
             .await?,
     )?;
@@ -238,7 +238,7 @@ async fn save(db: &mut PgConnection, id: &str, version: i32, plan: &Value) -> Re
     let next = version.checked_add(1).ok_or(INVALID)?;
     // Claim acceptance locks this same job. Recheck the version before any
     // change and roll the whole transaction back on conflict.
-    let locked: Option<i32> = crate::invoice_repository::projection_dao::price_job_for_id(&id)
+    let locked: Option<i32> = crate::invoice_repository::projection_dao::price_job_for_id(id)
         .scalar_optional(&mut *db)
         .await?;
     if locked != Some(version) {

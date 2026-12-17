@@ -26,7 +26,7 @@ pub(super) async fn company(db: &mut PgConnection, input: Company) -> Result<Val
     context(db, "luminovia.organisation_create_request", &request).await?;
     crate::invoice_repository::context_dao::Lock::actor(
         "account-organisation-create:",
-        format!(":{}", &request),
+        format!(":{}", request),
     )
     .acquire(&mut *db)
     .await?;

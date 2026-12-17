@@ -97,7 +97,7 @@ pub(super) async fn validate(
         return Err(STALE);
     }
     if crate::invoice_repository::projection_dao::change_courses_for_id(
-        &root.original["course_run_id"].as_str().ok_or(STALE)?,
+        root.original["course_run_id"].as_str().ok_or(STALE)?,
     )
     .scalar_one::<bool>(&mut *db)
     .await?

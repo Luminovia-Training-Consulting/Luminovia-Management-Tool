@@ -176,7 +176,7 @@ async fn audit(
             .record(db, action, key, &data)
             .await?;
     } else {
-        crate::invoice_repository::journal_dao::timed_lock_audit_brief(db, &action, &key).await?;
+        crate::invoice_repository::journal_dao::timed_lock_audit_brief(db, action, key).await?;
     }
     Ok(())
 }

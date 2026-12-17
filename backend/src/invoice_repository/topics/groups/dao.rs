@@ -198,7 +198,7 @@ pub(super) async fn insert_member(db: &mut PgConnection, room: &str, user: &str)
         Query::insert()
             .into_table(("private", "topics_write_members"))
             .columns(["room_id", "user_id"])
-            .values_panic([uuid(room).into(), uuid(user).into()]),
+            .values_panic([uuid(room), uuid(user)]),
     );
     sqlx::query_with(s, a).execute(db).await?;
     Ok(())

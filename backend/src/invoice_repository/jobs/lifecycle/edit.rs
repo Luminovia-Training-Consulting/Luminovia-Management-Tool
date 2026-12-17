@@ -148,7 +148,7 @@ pub(super) async fn apply(
         let course = run.ok_or(BAD)?;
         let template = patch["course_template_id"].as_str();
         if let Some(t) = template {
-            let r = crate::invoice_repository::projection_dao::lifecycle_templates_for_id(&t)
+            let r = crate::invoice_repository::projection_dao::lifecycle_templates_for_id(t)
                 .row_optional(&mut *db)
                 .await?
                 .ok_or(BAD)?;
@@ -192,7 +192,7 @@ pub(super) async fn apply(
         topics(db, key, top).await?
     }
     if let Some(company) = patch["organisation_id"].as_str() {
-        customer = crate::invoice_repository::projection_dao::lifecycle_company_for_id(&company)
+        customer = crate::invoice_repository::projection_dao::lifecycle_company_for_id(company)
             .scalar_optional(&mut *db)
             .await?
             .ok_or(BAD)?;

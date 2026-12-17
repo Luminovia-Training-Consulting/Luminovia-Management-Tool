@@ -108,7 +108,7 @@ pub(in crate::invoice_repository) async fn schedules(
         return Ok(BTreeMap::new());
     }
     let rows = bounded(
-        crate::invoice_repository::projection_dao::case_sessions_bounded_by_claim_id(&ids)
+        crate::invoice_repository::projection_dao::case_sessions_bounded_by_claim_id(ids)
             .record_all::<(String, String, bool, bool)>(db)
             .await?,
     )?;
@@ -131,7 +131,7 @@ pub(in crate::invoice_repository) async fn planned(
     let mut counts = BTreeMap::new();
     if !ids.is_empty() {
         let jobs = bounded(
-            crate::invoice_repository::projection_dao::case_schedule_bounded_by_job_id(&ids)
+            crate::invoice_repository::projection_dao::case_schedule_bounded_by_job_id(ids)
                 .scalar_all::<String>(db)
                 .await?,
         )?;

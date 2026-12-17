@@ -217,6 +217,6 @@ pub(super) async fn record_request(
 }
 
 pub(super) async fn audit(db: &mut PgConnection, actor: &str, id: &str) -> Result<()> {
-    crate::invoice_repository::journal_dao::academy_create_audit(db, &actor, &id).await?;
+    crate::invoice_repository::journal_dao::academy_create_audit(db, actor, id).await?;
     Ok(())
 }

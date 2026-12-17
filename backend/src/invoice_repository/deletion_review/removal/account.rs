@@ -131,7 +131,7 @@ async fn uncovered_auth_references(
         return Err(CHANGED);
     }
     let rows = checked(
-        crate::invoice_repository::projection_dao::removal_account_references_for_target(&id)
+        crate::invoice_repository::projection_dao::removal_account_references_for_target(id)
             .record_all::<(i64, Option<String>)>(&mut *db)
             .await?,
     )?;
@@ -155,10 +155,11 @@ async fn uncovered_auth_references(
             continue;
         };
         catalog::table(&table)?;
-        let reviewed = selection_dao::record_keys(db, cat, &table, &predicate, false).await?
-        .into_iter()
-        .map(|key| format!("{:x}", Sha256::digest(key.as_bytes())))
-        .collect::<BTreeSet<_>>();
+        let reviewed = selection_dao::record_keys(db, cat, &table, &predicate, false)
+            .await?
+            .into_iter()
+            .map(|key| format!("{:x}", Sha256::digest(key.as_bytes())))
+            .collect::<BTreeSet<_>>();
         unresolved += hashes.iter().filter(|key| !reviewed.contains(*key)).count();
     }
     if !constraints.is_empty() {

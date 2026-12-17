@@ -66,9 +66,9 @@ pub(super) fn lower(input: &str) -> Result<Option<Expr>> {
     let Some((alias, body)) = super::outer_column(input) else {
         return Ok(None);
     };
-    if alias == "x" {
-        if let Some(id) = body.strip_prefix("message_id='").and_then(|s| s.get(..36)) {
-            if direct_reply(id).strip_prefix("x.") == Some(body) {
+    if alias == "x"
+        && let Some(id) = body.strip_prefix("message_id='").and_then(|s| s.get(..36))
+            && direct_reply(id).strip_prefix("x.") == Some(body) {
                 let key = builder::uuid(&uuid(id)?);
                 return Ok(Some(
                     Expr::col(("x", "message_id"))
@@ -76,8 +76,6 @@ pub(super) fn lower(input: &str) -> Result<Option<Expr>> {
                         .or(Expr::col(("x", "reply_to_id")).eq(key)),
                 ));
             }
-        }
-    }
     let (first, second) = match body.split_once(" or ") {
         Some((first, rest)) => (first, Some(rest)),
         None => (body, None),

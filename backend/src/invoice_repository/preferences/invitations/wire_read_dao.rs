@@ -285,10 +285,10 @@ fn create_edit_statement(id: &str, version: i32, recipient: &str) -> sea_query::
         .into_table(("private", "invite_edit"))
         .columns(["event_id", "event_version", "recipient_id", "invited_by"])
         .values_panic([
-            uuid(id).into(),
-            Expr::val(version).into(),
-            uuid(recipient).into(),
-            Expr::from(sea_query::Func::cust("auth.uid")).into(),
+            uuid(id),
+            Expr::val(version),
+            uuid(recipient),
+            Expr::from(sea_query::Func::cust("auth.uid")),
         ])
         .returning(Query::returning().column("event_id"))
         .take();

@@ -141,7 +141,7 @@ async fn topics(
 }
 async fn course_run(db: &mut PgConnection, r: &PgRow) -> Result<Value> {
     let rows = crate::invoice_repository::projection_dao::portable_course_slots_for_course_run_id(
-        &txt(r, "id")?,
+        txt(r, "id")?,
     )
     .row_all(db)
     .await?;
@@ -201,7 +201,7 @@ fn settings(slots: &[Value], data: &Value, key: &str) -> Result<Value> {
     Ok(json!(items))
 }
 async fn extras(db: &mut PgConnection, id: &str, linked: bool, onsite: bool) -> Result<Value> {
-    let raw = crate::invoice_repository::projection_dao::pricing_jobs_for_id(&id)
+    let raw = crate::invoice_repository::projection_dao::pricing_jobs_for_id(id)
         .scalar_optional::<String>(&mut *db)
         .await?
         .ok_or(DENIED)?;
@@ -244,7 +244,7 @@ async fn price(db: &mut PgConnection, j: &PgRow) -> Result<Value> {
         );
     }
     let row =
-        crate::invoice_repository::projection_dao::pricing_visible_policy_for_id(&txt(j, "id")?)
+        crate::invoice_repository::projection_dao::pricing_visible_policy_for_id(txt(j, "id")?)
             .row_optional(db)
             .await?
             .ok_or(DENIED)?;
@@ -283,7 +283,7 @@ async fn assignment(
     slots: &[Value],
 ) -> Result<()> {
     let id = txt(j, "id")?;
-    let claims = crate::invoice_repository::projection_dao::portable_claims_for_job_id(&id)
+    let claims = crate::invoice_repository::projection_dao::portable_claims_for_job_id(id)
         .row_all(&mut *db)
         .await?;
     let [c] = claims.as_slice() else {
@@ -406,7 +406,7 @@ pub(super) async fn export(db: &mut PgConnection, args: Request) -> Result<Value
     let mut job_slots = Vec::new();
     let mut offer_topics = None;
     if let Some(id) = job_id {
-        let j = crate::invoice_repository::projection_dao::portable_jobs_for_id(&id)
+        let j = crate::invoice_repository::projection_dao::portable_jobs_for_id(id)
             .row_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
@@ -458,7 +458,7 @@ pub(super) async fn export(db: &mut PgConnection, args: Request) -> Result<Value
         }
     }
     if let Some(id) = run_id.as_deref() {
-        let r = crate::invoice_repository::projection_dao::portable_runs_for_id(&id)
+        let r = crate::invoice_repository::projection_dao::portable_runs_for_id(id)
             .row_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
@@ -474,7 +474,7 @@ pub(super) async fn export(db: &mut PgConnection, args: Request) -> Result<Value
         }
     }
     if let Some(id) = template_id.as_deref() {
-        let r = crate::invoice_repository::projection_dao::portable_templates_for_id(&id)
+        let r = crate::invoice_repository::projection_dao::portable_templates_for_id(id)
             .row_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;

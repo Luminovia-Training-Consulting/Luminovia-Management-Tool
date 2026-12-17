@@ -238,15 +238,15 @@ mod linux {
                     }
                     // Earlier packages included retired Python host tools.
                     // Accept these only in historical installation evidence.
-                    let previous = files
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .filter(|path| {
-                            !native_inputs::LEGACY_RESET.contains(path)
-                                && !matches!(*path, "deploy/hostinger/maintenance/deployment_monitor.py"
+                    let previous = files.iter().filter_map(Value::as_str).filter(|path| {
+                        !native_inputs::LEGACY_RESET.contains(path)
+                            && !matches!(
+                                *path,
+                                "deploy/hostinger/maintenance/deployment_monitor.py"
                                     | "deploy/hostinger/maintenance/pg_preflight.py"
-                                    | "deploy/hostinger/finance/native-database.py")
-                        });
+                                    | "deploy/hostinger/finance/native-database.py"
+                            )
+                    });
                     native_inputs::validate(previous, Some(compose))
                         .map_err(|_| "installation_profile_mismatch")?;
                 }

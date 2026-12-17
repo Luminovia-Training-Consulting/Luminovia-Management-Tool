@@ -72,7 +72,7 @@ pub(super) async fn labels(db: &mut PgConnection, key: &str) -> Result<Option<Ve
 pub(super) async fn save_labels(db: &mut PgConnection, key: &str, values: Vec<&str>) -> Result<()> {
     let (sql, args) = statement(&activity_dao::labels(key, values));
     sqlx::query_with(sql, args).execute(&mut *db).await?;
-    crate::invoice_repository::journal_dao::billing_label_audit(db, &key).await?;
+    crate::invoice_repository::journal_dao::billing_label_audit(db, key).await?;
     Ok(())
 }
 

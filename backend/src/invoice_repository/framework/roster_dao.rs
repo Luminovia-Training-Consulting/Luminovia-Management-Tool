@@ -104,10 +104,10 @@ pub(super) async fn restrict(
                 .into_table(table)
                 .columns(["organisation_id", "lecturer_id", "blocked", "version"])
                 .values_panic([
-                    uuid(org).into(),
-                    uuid(user).into(),
-                    Expr::val(blocked).into(),
-                    Expr::val(version).into(),
+                    uuid(org),
+                    uuid(user),
+                    Expr::val(blocked),
+                    Expr::val(version),
                 ]),
         )
     } else {

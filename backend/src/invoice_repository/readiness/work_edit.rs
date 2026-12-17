@@ -67,11 +67,10 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         if target != me {
             return Err(DENIED);
         }
-        if let Some(key) = &source {
-            if !dao::source_exists(db, key).await? {
+        if let Some(key) = &source
+            && !dao::source_exists(db, key).await? {
                 return Err(DENIED);
             }
-        }
     } else {
         if !staff || source.is_some() {
             return Err(DENIED);
@@ -160,12 +159,11 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         result.to_string(),
     )
     .await?;
-    if target != me && before.as_ref().is_none_or(|o| o["assignee_id"] != target) {
-        if dao::update_notice(db, &target, &key, utc(Timestamp::now())).await? == 0 {
+    if target != me && before.as_ref().is_none_or(|o| o["assignee_id"] != target)
+        && dao::update_notice(db, &target, &key, utc(Timestamp::now())).await? == 0 {
             crate::invoice_repository::notification_create::Notice::Task { user: &target }
                 .insert(db, &key)
                 .await?;
         }
-    }
     Ok(result)
 }

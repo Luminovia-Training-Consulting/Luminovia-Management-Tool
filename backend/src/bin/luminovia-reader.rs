@@ -26,14 +26,6 @@ macro_rules! room_registry {
     };
 }
 
-#[path = "common/exam_papers.rs"]
-mod exam_papers;
-#[path = "common/outline_dao.rs"]
-mod outline_dao;
-#[path = "common/statement_digest.rs"]
-mod statement_digest;
-#[path = "common/training_dao.rs"]
-mod training_dao;
 #[path = "reader/academy.rs"]
 mod academy;
 #[path = "reader/academy_profile.rs"]
@@ -92,12 +84,12 @@ mod changes;
 mod channels;
 #[path = "reader/chat.rs"]
 mod chat;
-#[path = "reader/chat_trigger.rs"]
-mod chat_trigger;
 #[path = "reader/chat_effects.rs"]
 mod chat_effects;
 #[path = "reader/chat_history.rs"]
 mod chat_history;
+#[path = "reader/chat_trigger.rs"]
+mod chat_trigger;
 #[path = "reader/chat_write.rs"]
 mod chat_write;
 #[path = "reader/claims.rs"]
@@ -160,6 +152,8 @@ mod entry_worker;
 mod evaluation;
 #[path = "reader/evidence.rs"]
 mod evidence;
+#[path = "common/exam_papers.rs"]
+mod exam_papers;
 #[path = "reader/exams.rs"]
 mod exams;
 #[path = "reader/exchange.rs"]
@@ -220,10 +214,10 @@ mod learning;
 mod learning_effects;
 #[path = "reader/learning_files.rs"]
 mod learning_files;
-#[path = "reader/learning_hook.rs"]
-mod learning_hook;
 #[path = "reader/learning_history.rs"]
 mod learning_history;
+#[path = "reader/learning_hook.rs"]
+mod learning_hook;
 #[path = "reader/learning_notices.rs"]
 mod learning_notices;
 #[path = "reader/learning_remaining.rs"]
@@ -252,6 +246,8 @@ mod offer_mail;
 mod orders;
 #[path = "reader/organisations.rs"]
 mod organisations;
+#[path = "common/outline_dao.rs"]
+mod outline_dao;
 #[path = "reader/oversight.rs"]
 mod oversight;
 #[path = "reader/package_upload.rs"]
@@ -314,8 +310,8 @@ mod pwa;
 mod qualifications;
 #[path = "reader/ratings.rs"]
 mod ratings;
-#[path = "reader/website_registry.rs"]
-mod website_registry;
+#[path = "reader/reader_scope.rs"]
+mod reader_scope;
 #[path = "reader/readiness.rs"]
 mod readiness;
 #[path = "reader/receipts.rs"]
@@ -368,6 +364,8 @@ mod slot_write;
 mod staff_accounts;
 #[path = "reader/staff_api.rs"]
 mod staff_api;
+#[path = "common/statement_digest.rs"]
+mod statement_digest;
 #[path = "reader/submission.rs"]
 mod submission;
 #[path = "reader/targets.rs"]
@@ -376,6 +374,8 @@ mod targets;
 mod topics;
 #[path = "reader/training.rs"]
 mod training;
+#[path = "common/training_dao.rs"]
+mod training_dao;
 #[path = "reader/trigger_catalogue.rs"]
 mod trigger_catalogue;
 #[path = "reader/trigger_inventory.rs"]
@@ -384,10 +384,10 @@ mod trigger_inventory;
 mod trigger_verification;
 #[path = "reader/webhook_worker.rs"]
 mod webhook_worker;
+#[path = "reader/website_registry.rs"]
+mod website_registry;
 #[path = "reader/wiki.rs"]
 mod wiki;
-#[path = "reader/reader_scope.rs"]
-mod reader_scope;
 #[path = "reader/work.rs"]
 mod work;
 #[path = "reader/worker_login.rs"]
@@ -414,7 +414,8 @@ impl RenderedProjection {
     fn new(name: &str, mut query: sea_query::SelectStatement) -> Self {
         let base = query.to_string(sea_query::PostgresQueryBuilder);
         let guarded = website_registry::protects(name).then(|| {
-            query.and_where(website_registry::attachment_guard())
+            query
+                .and_where(website_registry::attachment_guard())
                 .to_string(sea_query::PostgresQueryBuilder)
         });
         Self { base, guarded }
@@ -426,7 +427,10 @@ struct Projection {
     source: &'static std::sync::LazyLock<RenderedProjection>,
 }
 impl Projection {
-    const fn built(name: &'static str, source: &'static std::sync::LazyLock<RenderedProjection>) -> Self {
+    const fn built(
+        name: &'static str,
+        source: &'static std::sync::LazyLock<RenderedProjection>,
+    ) -> Self {
         Self { name, source }
     }
     fn rows(&self) -> &'static str {

@@ -23,7 +23,7 @@ async fn grant(
             .await?;
     }
     if member.is_none() {
-        crate::invoice_repository::insert_dao::enrol_write_members(db, &room, &user).await?;
+        crate::invoice_repository::insert_dao::enrol_write_members(db, room, user).await?;
     } else {
         crate::invoice_repository::mutation_dao::join_enrolment_room(db, room, at).await?;
     }

@@ -15,7 +15,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
     let key = p.p_after.as_deref().map(id).transpose()?;
     let before = if let Some(k) = &key {
         Some(
-            crate::invoice_repository::projection_dao::coursework_cursor_for_id(&k)
+            crate::invoice_repository::projection_dao::coursework_cursor_for_id(k)
                 .scalar_optional::<String>(&mut *db)
                 .await?
                 .ok_or(DENIED)?,

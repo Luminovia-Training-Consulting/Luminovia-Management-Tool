@@ -51,11 +51,11 @@ pub(super) async fn submitted(db: &mut PgConnection, key: &str, snapshot: String
                 "snapshot",
             ])
             .values_panic([
-                uuid(key).into(),
-                Expr::from(Func::cust("auth.uid")).into(),
-                Expr::Constant("submit".into()).into(),
-                Expr::val(0i32).into(),
-                Expr::val(snapshot).cast_as("text").cast_as("jsonb").into(),
+                uuid(key),
+                Expr::from(Func::cust("auth.uid")),
+                Expr::Constant("submit".into()),
+                Expr::val(0i32),
+                Expr::val(snapshot).cast_as("text").cast_as("jsonb"),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;

@@ -127,14 +127,13 @@ pub(super) async fn insert_revision(
             .into_table(("private", "path_port_revisions"))
             .columns(["entry_id", "revision", "title", "body", "reflection"])
             .values_panic([
-                uuid(id).into(),
-                Expr::val(revision).into(),
-                Expr::val(title).into(),
-                Expr::val(body).into(),
+                uuid(id),
+                Expr::val(revision),
+                Expr::val(title),
+                Expr::val(body),
                 Expr::val(reflection.to_string())
                     .cast_as("text")
-                    .cast_as("jsonb")
-                    .into(),
+                    .cast_as("jsonb"),
             ]),
     );
     sqlx::query_with(s, a).execute(db).await?;
@@ -151,9 +150,9 @@ pub(super) async fn insert_link(
             .into_table(("private", "path_port_evidence"))
             .columns(["entry_id", "revision", "version_id"])
             .values_panic([
-                uuid(id).into(),
-                Expr::val(revision).into(),
-                uuid(file).into(),
+                uuid(id),
+                Expr::val(revision),
+                uuid(file),
             ]),
     );
     sqlx::query_with(s, a).execute(db).await?;
@@ -190,10 +189,10 @@ pub(super) async fn insert_share(
             .into_table(("private", "path_port_shares"))
             .columns(["entry_id", "revision", "course_id", "teacher_id"])
             .values_panic([
-                uuid(id).into(),
-                Expr::val(revision).into(),
-                uuid(run).into(),
-                uuid(teacher).into(),
+                uuid(id),
+                Expr::val(revision),
+                uuid(run),
+                uuid(teacher),
             ])
             .returning(Query::returning().expr(Expr::col("id").cast_as("text"))),
     );

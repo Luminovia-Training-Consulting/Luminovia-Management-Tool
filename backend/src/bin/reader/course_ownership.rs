@@ -50,7 +50,11 @@ pub(super) fn command(predicate: &str) -> String {
     let typed_share = digest(luminovia_backend::invoice_repository::workspace_share_signature());
     let publish = digest(sql::PUBLISH);
     let typed_publish = digest(luminovia_backend::invoice_repository::material_statements()[0]);
-    let [typed_file, typed_plan, typed_import] = luminovia_backend::invoice_repository::course_state_statements("course_resources") else { unreachable!("fixed file and plan writers") };
+    let [typed_file, typed_plan, typed_import] =
+        luminovia_backend::invoice_repository::course_state_statements("course_resources")
+    else {
+        unreachable!("fixed file and plan writers")
+    };
     let (typed_file, typed_plan) = (digest(typed_file), digest(typed_plan));
     let file = digest(sql::FILE);
     let plan = digest(sql::PLAN);

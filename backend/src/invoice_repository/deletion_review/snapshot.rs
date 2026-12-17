@@ -110,9 +110,13 @@ async fn review_with(
         return Err(INVALID);
     }
     for ((t, p), (oid, raw)) in s.0.iter().zip(privileges) {
-        let mode = if other { selection_dao::Review::Other }
-            else if extra { selection_dao::Review::Restricted }
-            else { selection_dao::Review::Direct };
+        let mode = if other {
+            selection_dao::Review::Other
+        } else if extra {
+            selection_dao::Review::Restricted
+        } else {
+            selection_dao::Review::Direct
+        };
         let mut digests = Vec::new();
         // Stream long text one row at a time. PostgreSQL's
         // canonical jsonb text preserves numeric scale and original timestamp types.
@@ -149,7 +153,7 @@ async fn review_with(
         // A retained binding protects the whole version history, even
         // when an older version has no inbound reference of its own.
         let mut checks = Vec::new();
-        if let Some(check) = mode.retained(t,p)? {
+        if let Some(check) = mode.retained(t, p)? {
             checks.push(("retained_contract".to_owned(), check));
         }
         for fk in cat.references(t) {

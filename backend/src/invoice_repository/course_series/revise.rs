@@ -29,7 +29,7 @@ async fn load(
 ) -> Result<Option<Series>> {
     let (manager, _, active) = actor(db, write).await?;
     let (org, zone): (Option<String>, String) =
-        crate::invoice_repository::projection_dao::calendar_runs_for_id(&key)
+        crate::invoice_repository::projection_dao::calendar_runs_for_id(key)
             .record_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;

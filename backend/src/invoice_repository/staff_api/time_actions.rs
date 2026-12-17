@@ -210,7 +210,7 @@ async fn record(
     one(crate::invoice_repository::journal_dao::staff_clock_audit(
         db,
         &(format!("timesheet.{action}")),
-        &key,
+        key,
     )
     .await?
     .rows_affected())?;

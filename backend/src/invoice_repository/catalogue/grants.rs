@@ -219,11 +219,10 @@ pub(super) async fn apply(db: &mut PgConnection, p: Apply) -> Result<Value> {
 }
 const WINDOW: SignedDuration = SignedDuration::from_hours(14 * 24);
 async fn is_pending(db: &mut PgConnection, at: Timestamp) -> Result<bool> {
-    if let Some(sent) = wire_read_dao::sent(&mut *db).await? {
-        if stamp(&sent)? > at.checked_sub(WINDOW).map_err(|_| INVALID)? {
+    if let Some(sent) = wire_read_dao::sent(&mut *db).await?
+        && stamp(&sent)? > at.checked_sub(WINDOW).map_err(|_| INVALID)? {
             return Ok(true);
         }
-    }
     let expiry = wire_read_dao::expiry(db).await?;
     Ok(expiry
         .as_deref()

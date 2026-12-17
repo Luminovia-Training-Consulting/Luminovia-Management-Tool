@@ -46,7 +46,7 @@ pub(super) async fn save(
     {
         return Err(super::super::CONFLICT);
     }
-    crate::invoice_repository::journal_dao::academy_customer_mutate_audit(db, &org).await?;
+    crate::invoice_repository::journal_dao::academy_customer_mutate_audit(db, org).await?;
     Ok(())
 }
 

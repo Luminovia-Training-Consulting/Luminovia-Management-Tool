@@ -16,7 +16,7 @@ pub(super) async fn enqueue(db: &mut PgConnection, ids: &[String]) -> Result<()>
     if requested.len() != ids.len() {
         return Err(ReadError::Invalid);
     }
-    let rows = crate::invoice_repository::projection_dao::relay_due_choices_for_many_id(&ids)
+    let rows = crate::invoice_repository::projection_dao::relay_due_choices_for_many_id(ids)
         .row_all(&mut *db)
         .await?;
     let mut emails = Vec::new();

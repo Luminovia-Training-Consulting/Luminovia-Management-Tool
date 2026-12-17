@@ -38,7 +38,7 @@ impl InvoiceRepository {
         self.scoped(session, false, path).await?.commit().await?;
         let mut tx = dao::begin(pool, setup).await?;
         let claims = json!({"sub":session.actor.to_string(),"role":"authenticated","aal":session.assurance,"session_id":session.session_id});
-        crate::invoice_repository::session_dao::request(&mut *tx, claims.to_string(), path).await?;
+        crate::invoice_repository::session_dao::request(&mut tx, claims.to_string(), path).await?;
         Ok(tx)
     }
 }

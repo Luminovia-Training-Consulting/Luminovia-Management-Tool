@@ -51,10 +51,10 @@ pub(super) async fn readiness(
             .into_table(("private", "replan_ready_events"))
             .columns(["course_run_id", "actor_id", "action", "details"])
             .values_panic([
-                uuid(run).into(),
-                Expr::from(Func::cust("auth.uid")).into(),
-                Expr::Constant("assignment_amendment".into()).into(),
-                Expr::val(details).cast_as("text").cast_as("jsonb").into(),
+                uuid(run),
+                Expr::from(Func::cust("auth.uid")),
+                Expr::Constant("assignment_amendment".into()),
+                Expr::val(details).cast_as("text").cast_as("jsonb"),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;

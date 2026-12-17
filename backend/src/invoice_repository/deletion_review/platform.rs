@@ -88,7 +88,7 @@ pub(in crate::invoice_repository) async fn execute(
             "platform-json-plan:{actor}:{}",
             p.request
         ))
-        .acquire(&mut *tx)
+        .acquire(&mut tx)
         .await?;
         confirm::lock_actor(&mut tx).await?;
     }
@@ -143,7 +143,7 @@ pub(in crate::invoice_repository) async fn execute(
             let operation = uuid(result["operation_id"].as_str().ok_or(INVALID)?)?;
             let saved = json!([{"id":p.target,"revision":revision,"operation_id":operation}]);
             let wrote = crate::invoice_repository::insert_dao::deletion_plan_record(
-                &mut *tx,
+                &mut tx,
                 p.request,
                 &p.digest,
                 saved.to_string(),

@@ -135,9 +135,8 @@ async fn monthly(db: &mut PgConnection, p: Company) -> Result<Value> {
     if let Some(key) = p.p_organisation_id.as_deref() {
         parse_uuid_bytes(key).map_err(|_| BAD)?;
     }
-    let members = bounded(
-        dao::members(db, p.p_organisation_id.as_deref(), MAX_PAYMENTS as u64 + 1).await?,
-    )?;
+    let members =
+        bounded(dao::members(db, p.p_organisation_id.as_deref(), MAX_PAYMENTS as u64 + 1).await?)?;
     if members.is_empty() {
         return Err(DENIED);
     }

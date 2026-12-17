@@ -38,7 +38,8 @@ pub(super) fn start_allocations() -> SelectStatement {
 }
 
 pub(super) fn start_delivery() -> SelectStatement {
-    crate::training_dao::Scope::Alerts.run()
+    crate::training_dao::Scope::Alerts
+        .run()
         .columns([
             ("r", "time_zone"),
             ("r", "delivery_type"),

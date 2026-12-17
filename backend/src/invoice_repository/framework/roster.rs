@@ -114,7 +114,7 @@ struct Access {
     writable: bool,
 }
 async fn access(db: &mut PgConnection, org: &str) -> Result<Access> {
-    let row = crate::invoice_repository::projection_dao::roster_scope_for_id(&org)
+    let row = crate::invoice_repository::projection_dao::roster_scope_for_id(org)
         .row_optional(db)
         .await?
         .ok_or(DENIED)?;

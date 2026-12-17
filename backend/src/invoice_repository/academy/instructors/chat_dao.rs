@@ -147,6 +147,6 @@ pub(super) async fn clear_origin(db: &mut PgConnection, room: &str) -> Result<()
 }
 
 pub(super) async fn audit(db: &mut PgConnection, action: &str, detail: String) -> Result<()> {
-    crate::invoice_repository::journal_dao::academy_staff_audit(db, &action, &detail).await?;
+    crate::invoice_repository::journal_dao::academy_staff_audit(db, action, &detail).await?;
     Ok(())
 }

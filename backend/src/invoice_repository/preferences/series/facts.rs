@@ -145,7 +145,7 @@ pub(in crate::invoice_repository) async fn load(
         ]));
     }
     let items = bounded(
-        crate::invoice_repository::projection_dao::series_items_bounded_by_claim_id(&claims)
+        crate::invoice_repository::projection_dao::series_items_bounded_by_claim_id(claims)
             .row_all(&mut *db)
             .await?,
     )?;

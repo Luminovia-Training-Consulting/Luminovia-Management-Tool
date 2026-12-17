@@ -49,7 +49,7 @@ impl Draft {
         }
         crate::invoice_repository::insert_dao::creator_drafts(
             &mut *db,
-            &key,
+            key,
             run,
             &payload.to_string(),
         )

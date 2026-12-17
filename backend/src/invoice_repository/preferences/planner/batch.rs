@@ -175,9 +175,9 @@ impl Operation {
             return Ok((scope.defaults(), false));
         };
         let row=match scope{
- Scope::Personal=>crate::invoice_repository::projection_dao::planner_write_events_for_id(&id).row_optional(db).await?.ok_or(DENIED)?,
+ Scope::Personal=>crate::invoice_repository::projection_dao::planner_write_events_for_id(id).row_optional(db).await?.ok_or(DENIED)?,
  Scope::Global=>global::lock(db,id).await?,
- Scope::Availability=>crate::invoice_repository::projection_dao::personal_write_availability_for_id_details(&id).row_optional(db).await?.ok_or(DENIED)?
+ Scope::Availability=>crate::invoice_repository::projection_dao::personal_write_availability_for_id_details(id).row_optional(db).await?.ok_or(DENIED)?
  };
         if row.try_get::<i32, _>("version")? != self.expected {
             return Err(STALE);

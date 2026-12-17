@@ -36,7 +36,7 @@ pub(super) async fn template(db: &mut PgConnection) -> Result<Record> {
     Ok(Record::new(editable, values))
 }
 async fn offers(db: &mut PgConnection) -> Result<Vec<(String, String, i32)>> {
-    Ok(bounded(wire_read_dao::offers(db).await?)?)
+    bounded(wire_read_dao::offers(db).await?)
 }
 pub(super) async fn run(db: &mut PgConnection, a: &PgRow, key: &str) -> Result<Record> {
     let r = wire_read_dao::run(db).await?.ok_or(DENIED)?;

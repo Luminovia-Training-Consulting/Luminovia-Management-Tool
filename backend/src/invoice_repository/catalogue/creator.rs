@@ -155,7 +155,7 @@ struct Draft {
     version: Option<i32>,
 }
 async fn load(db: &mut PgConnection, key: &str) -> Result<Option<Draft>> {
-    let Some(r) = crate::invoice_repository::projection_dao::creator_edit_drafts_for_id(&key)
+    let Some(r) = crate::invoice_repository::projection_dao::creator_edit_drafts_for_id(key)
         .row_optional(db)
         .await?
     else {

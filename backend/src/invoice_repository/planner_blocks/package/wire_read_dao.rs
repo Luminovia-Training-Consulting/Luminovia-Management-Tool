@@ -32,7 +32,7 @@ pub(super) async fn originals(
     let rows = sqlx::query_as_with::<_, (String, String, String), _>(sql, args)
         .fetch_all(db)
         .await?;
-    Ok(super::super::bounded(rows)?)
+    super::super::bounded(rows)
 }
 
 pub(super) async fn schedule(
@@ -51,7 +51,7 @@ pub(super) async fn schedule(
     let rows = sqlx::query_as_with::<_, (String, String), _>(sql, args)
         .fetch_all(db)
         .await?;
-    Ok(super::super::bounded(rows)?)
+    super::super::bounded(rows)
 }
 
 fn template_query(title: &str, org: &str) -> sea_query::WithQuery {

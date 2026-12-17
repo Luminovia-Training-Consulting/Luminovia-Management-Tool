@@ -121,7 +121,7 @@ pub(super) async fn audit(
     member: &str,
     details: String,
 ) -> Result<()> {
-    crate::invoice_repository::journal_dao::academy_role_audit(db, &actor, &member, &details)
+    crate::invoice_repository::journal_dao::academy_role_audit(db, actor, member, &details)
         .await?;
     Ok(())
 }

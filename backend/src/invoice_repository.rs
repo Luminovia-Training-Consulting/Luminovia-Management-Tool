@@ -8,7 +8,7 @@ mod pricing;
 mod projection_dao;
 pub use projection_dao::{placement_facts_signature, workspace_scoring_signature};
 mod row_dao;
-pub use pricing::{PRICING_ROUTES, PricingRequest,commission_quote_signatures};
+pub use pricing::{PRICING_ROUTES, PricingRequest, commission_quote_signatures};
 mod academy_activity_dao;
 pub use academy_activity_dao::{AcademyWrite, academy_write_hooks};
 mod academy;
@@ -21,9 +21,9 @@ pub mod builder;
 #[cfg(test)]
 #[path = "invoice_repository/fixture_dao.rs"]
 mod dao_fixture;
+pub(crate) mod journal_dao;
 pub mod scoped_worker_dao;
 pub mod worker_receipts_dao;
-pub(crate) mod journal_dao;
 
 /// Stable ordered DAO signatures for the reader and maintenance installers.
 pub fn audit_signatures() -> impl Iterator<Item = (&'static str, &'static str)> {
@@ -33,7 +33,7 @@ pub use academy::seat_revision::advance_installation_seat_revision;
 pub use academy::seats::installation_occupancy;
 mod academy_capacity;
 mod academy_profile;
-pub use academy_profile::{academy_customer_settings_hooks,support_grant_signatures};
+pub use academy_profile::{academy_customer_settings_hooks, support_grant_signatures};
 mod academy_upload;
 mod access;
 mod access_files;
@@ -76,7 +76,7 @@ mod course_ownership;
 mod course_series;
 pub use course_series::{copy_template_hooks, course_slot_hooks};
 mod coursework;
-pub use coursework::{submission_intake_hooks,withdraw_submission_signature};
+pub use coursework::{submission_intake_hooks, withdraw_submission_signature};
 mod deletion_index;
 mod deletion_review;
 mod discussions;
@@ -85,7 +85,7 @@ mod enrolments;
 pub use enrolments::registration_statements;
 mod exam_papers;
 mod exam_write_dao;
-pub use exam_write_dao::{exam_write_hooks, exam_requirement_signature, timed_setting_signature};
+pub use exam_write_dao::{exam_requirement_signature, exam_write_hooks, timed_setting_signature};
 mod support_changes_dao;
 pub use support_changes_dao::support_change_hooks;
 mod exams;
@@ -93,9 +93,8 @@ pub use exams::settings_activity_hooks;
 mod files_admin;
 mod forum;
 pub use forum::{
-    forum_cleanup_signature,
-    answer_signature, forum_creation_hooks, forum_edit_hooks, metadata_activity_hooks,
-    moderation_signature,
+    answer_signature, forum_cleanup_signature, forum_creation_hooks, forum_edit_hooks,
+    metadata_activity_hooks, moderation_signature,
 };
 mod grading;
 mod handover;
@@ -128,16 +127,16 @@ mod oversight;
 mod package_upload;
 mod packages;
 mod participants;
+pub use attendance::mark_signature;
 pub use participants::participant_membership_hooks;
 pub use webhook_worker::webhook_finish_signature;
-pub use attendance::mark_signature;
 mod scoped_activity_dao;
 pub use scoped_activity_dao::{ScopedWrite, scoped_activity_hooks};
 mod pathways;
 pub use pathways::{path_program_create_hooks, path_step_signature};
 mod people;
 mod plan;
-pub use plan::{plan_activity_hooks, plan_activity_signatures, RecordedWrite, recorded_hooks};
+pub use plan::{RecordedWrite, plan_activity_hooks, plan_activity_signatures, recorded_hooks};
 mod planner_blocks;
 pub use planner_blocks::{
     block_edit_template_hooks, block_load_template_hooks, block_load_times_hooks,
@@ -146,12 +145,12 @@ mod png;
 mod portal;
 mod profiles;
 pub use profiles::account_hooks;
+mod capacity_dao;
 mod progress;
 mod publication;
 mod pwa;
 mod readiness;
 mod single_capacity;
-mod capacity_dao;
 pub use capacity_dao::CapacityWrite;
 pub mod slot_write;
 mod staffing;
@@ -200,18 +199,17 @@ mod workflow_activity_dao;
 pub use workflow_activity_dao::{closeout_statements, policy_pin_statements, workflow_hooks};
 mod workspace;
 pub use accounting::{ACCOUNTING_ROUTES, AccountingRequest};
+pub use catalogue::enquiry_hooks;
+pub use catalogue::{TaxonomyWrite, catalogue_topic_hooks, taxonomy_writes};
+pub use catalogue::{import_receipt_signatures, role_signature};
 pub use registry::PortalRequest;
 pub use workspace::{
-    workspace_share_signature, workspace_state_statements,
     attendance_signatures, certificate_activity_hooks, created_ws_edit_settings_hooks,
-    updated_ws_edit_settings_hooks,
+    updated_ws_edit_settings_hooks, workspace_share_signature, workspace_state_statements,
 };
-pub use catalogue::{TaxonomyWrite, catalogue_topic_hooks, taxonomy_writes};
-pub use catalogue::enquiry_hooks;
-pub use catalogue::{import_receipt_signatures, role_signature};
 mod catalogue;
-pub use catalogue::request_publication_signature;
 pub use catalogue::catalogue_hooks;
+pub use catalogue::request_publication_signature;
 pub use catalogue::{
     CATALOGUE_ROUTES, CatalogueRequest, class_activity_hooks, company_activity_hooks,
     creator_copy_hooks,
@@ -227,10 +225,10 @@ mod publication_material;
 pub mod scheduled;
 mod subject;
 pub use amendments::revision_statements;
-pub use jobs::{job_decision_hooks, job_decision_signatures};
-pub use jobs::{JobCommand,job_command_hooks,JobRevision, job_revision_hooks};
 pub use jobs::{JOB_ROUTES, JobRequest, JobWrite, job_write_hooks};
+pub use jobs::{JobCommand, JobRevision, job_command_hooks, job_revision_hooks};
 pub use jobs::{job_change_hooks, replanned_course_signatures};
+pub use jobs::{job_decision_hooks, job_decision_signatures};
 mod canonical;
 mod consent_effects;
 mod contracts;
@@ -478,7 +476,7 @@ impl InvoiceRepository {
         let mut tx = session_dao::begin(pool, isolation).await?;
         let id = session.actor.to_string();
         let claims = serde_json::json!({"sub":id,"role":"authenticated","aal":session.assurance,"session_id":session.session_id}).to_string();
-        crate::invoice_repository::session_dao::request(&mut *tx, claims, path).await?;
+        crate::invoice_repository::session_dao::request(&mut tx, claims, path).await?;
         access::authorize(&mut tx, &id, path, all).await?;
         Ok(tx)
     }

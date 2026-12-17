@@ -154,7 +154,7 @@ pub(super) async fn entitle(
         .await?;
     if let Some(r) =
         crate::invoice_repository::projection_dao::catalogue_org_history_for_request_id_details(
-            &req,
+            req,
         )
         .row_optional(&mut *db)
         .await?

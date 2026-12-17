@@ -11,7 +11,7 @@ pub(super) async fn children(
 ) -> Result<()> {
     let docs = links_dao::documents(db, jobs, rooms).await?;
     let comments = checked(
-        crate::invoice_repository::projection_dao::resource_comments_for_many_job_id(&jobs)
+        crate::invoice_repository::projection_dao::resource_comments_for_many_job_id(jobs)
             .scalar_all::<String>(&mut *db)
             .await?,
     )?;

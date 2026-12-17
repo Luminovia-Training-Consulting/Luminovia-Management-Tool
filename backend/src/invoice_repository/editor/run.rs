@@ -32,7 +32,7 @@ fn iso(us: i64) -> Result<String> {
     Ok(utc(Timestamp::from_microsecond(us).map_err(|_| BAD)?))
 }
 async fn update_slots(db: &mut PgConnection, run: &str, slots: &[(i64, i64)]) -> Result<()> {
-    let rows = crate::invoice_repository::projection_dao::edit_slot_for_course_run_id(&run)
+    let rows = crate::invoice_repository::projection_dao::edit_slot_for_course_run_id(run)
         .record_all::<(String, String, String)>(&mut *db)
         .await?;
     if rows.len() > 60 {

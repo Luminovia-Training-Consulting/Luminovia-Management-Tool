@@ -272,13 +272,12 @@ async fn write(
             .await?
             .ok_or(MISSING)?;
     }
-    if let Some(row) = prior {
-        if v.get("resourceLinkId").is_some()
+    if let Some(row) = prior
+        && v.get("resourceLinkId").is_some()
             && row.try_get::<Option<&str>, _>("resource_link_id")? != link.as_deref()
         {
             return Err(BAD);
         }
-    }
     let start = start.map(utc);
     let end = end.map(utc);
     let row = wire_read_dao::write(

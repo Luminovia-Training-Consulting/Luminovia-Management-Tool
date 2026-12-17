@@ -113,7 +113,7 @@ pub(super) async fn set(db: &mut PgConnection, p: Set) -> Result<Value> {
     }
     let s = lock(db, &key).await?;
     if let Some(label) = name {
-        crate::invoice_repository::context_dao::Lock::key(format!("course-class:{}", &s.org))
+        crate::invoice_repository::context_dao::Lock::key(format!("course-class:{}", s.org))
             .acquire(&mut *db)
             .await?;
         let lower = label.to_lowercase();

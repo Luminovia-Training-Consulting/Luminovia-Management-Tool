@@ -111,7 +111,7 @@ async fn lock(db: &mut PgConnection) -> Result<Locked> {
     })
 }
 async fn category(db: &mut PgConnection, key: &str) -> Result<()> {
-    crate::invoice_repository::projection_dao::forum_lock_category_for_id(&key)
+    crate::invoice_repository::projection_dao::forum_lock_category_for_id(key)
         .row_optional(db)
         .await?
         .ok_or(BAD)?;

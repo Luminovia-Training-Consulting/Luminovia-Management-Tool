@@ -213,10 +213,7 @@ mod tests {
 
     #[test]
     fn non_browser_arguments_and_results_pass_through_exactly() {
-        for (projection, probability) in [
-            ("full", 0.5),
-            ("confirmed", 0.2),
-        ] {
+        for (projection, probability) in [("full", 0.5), ("confirmed", 0.2)] {
             let args = parse(request(projection, probability)).unwrap();
             assert_eq!(args.arguments(), request(projection, probability));
             let mut input = response();
@@ -250,10 +247,9 @@ mod tests {
         let mut input = response();
         input["months"][0]["accepted_margin_known"] = json!(5250);
         input["months"][0]["priced_lecturer_cost"] = Value::Null;
-        let reply: Value = serde_json::from_slice(
-            &args.report(serde_json::to_vec(&input).unwrap()).unwrap(),
-        )
-        .unwrap();
+        let reply: Value =
+            serde_json::from_slice(&args.report(serde_json::to_vec(&input).unwrap()).unwrap())
+                .unwrap();
         assert_eq!(
             reply["months"][0]["priced_lecturer_cost"].as_f64(),
             Some(250.0)
@@ -263,10 +259,9 @@ mod tests {
         input["gross_authorized"] = json!(false);
         input["months"][0]["accepted_gross_known"] = Value::Null;
         input["months"][0]["accepted_margin_known"] = Value::Null;
-        let reply: Value = serde_json::from_slice(
-            &args.report(serde_json::to_vec(&input).unwrap()).unwrap(),
-        )
-        .unwrap();
+        let reply: Value =
+            serde_json::from_slice(&args.report(serde_json::to_vec(&input).unwrap()).unwrap())
+                .unwrap();
         assert!(reply["months"][0]["priced_lecturer_cost"].is_null());
         assert!(reply["months"][0]["accepted_margin_known"].is_null());
 
@@ -279,7 +274,9 @@ mod tests {
         input["months"][0]["pipeline_cost_unknown_positions"] = json!(3);
         input["months"][0]["pipeline_lecturer_cost_known"] = json!(900);
         let reply: Value = serde_json::from_slice(
-            &payments.report(serde_json::to_vec(&input).unwrap()).unwrap(),
+            &payments
+                .report(serde_json::to_vec(&input).unwrap())
+                .unwrap(),
         )
         .unwrap();
         assert_eq!(

@@ -119,7 +119,7 @@ impl InvoiceRepository {
             Request::Accounts(term) => {
                 let names: Vec<(String, String)> = bounded(
                     crate::invoice_repository::projection_dao::staff_finance_subjects_bounded()
-                        .record_all(&mut *tx)
+                        .record_all(&mut tx)
                         .await?,
                 )?;
                 tx.commit().await?;
@@ -150,7 +150,7 @@ impl InvoiceRepository {
         };
         let name =
             crate::invoice_repository::projection_dao::staff_finance_subjects_for_id(&lecturer)
-                .scalar_optional(&mut *tx)
+                .scalar_optional(&mut tx)
                 .await?
                 .ok_or(ReadError::BadRequest)?;
         let zone = TimeZone::get(&zone_name).map_err(|_| ReadError::Invalid)?;

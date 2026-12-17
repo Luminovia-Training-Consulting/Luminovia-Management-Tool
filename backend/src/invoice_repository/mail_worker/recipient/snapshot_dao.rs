@@ -33,7 +33,8 @@ pub(super) async fn import(pool: &PgPool, snapshot: &str) -> Result<Tx<'static>>
     .persistent(false)
     .execute(&mut *tx)
     .await?;
-    local_context!(&mut *tx,"role"=>@fixed:"authenticated","statement_timeout"=>@fixed:"3000ms").await?;
+    local_context!(&mut *tx,"role"=>@fixed:"authenticated","statement_timeout"=>@fixed:"3000ms")
+        .await?;
     Ok(tx)
 }
 #[test]

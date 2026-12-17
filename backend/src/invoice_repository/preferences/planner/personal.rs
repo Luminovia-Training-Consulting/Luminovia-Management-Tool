@@ -111,7 +111,7 @@ pub(in super::super) async fn create(db: &mut PgConnection, c: Create) -> Result
     .to_vec();
     crate::invoice_repository::context_dao::Lock::actor(
         "",
-        format!(":calendar-series:{}", &request),
+        format!(":calendar-series:{}", request),
     )
     .acquire(&mut *db)
     .await?;

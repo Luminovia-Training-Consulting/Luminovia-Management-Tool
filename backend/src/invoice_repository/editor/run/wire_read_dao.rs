@@ -34,8 +34,8 @@ fn exam_statement(run: &str) -> sea_query::WithQuery {
         .into_table(("private", "edit_exam"))
         .columns(["run_id", "required", "updated_by"])
         .values_panic([
-            uuid(run).into(),
-            Expr::Constant(true.into()).into(),
+            uuid(run),
+            Expr::Constant(true.into()),
             Func::cust("auth.uid").into(),
         ])
         .returning(Query::returning().expr(Expr::Constant(1.into())))

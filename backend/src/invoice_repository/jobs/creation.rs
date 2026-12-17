@@ -19,12 +19,12 @@ pub(super) async fn defaults(db: &mut PgConnection, p: Run) -> Result<Value> {
     source(db, &id(&p.p_course_run_id)?).await
 }
 pub(super) async fn source(db: &mut PgConnection, key: &str) -> Result<Value> {
-    let r = crate::invoice_repository::projection_dao::creation_source_for_id(&key)
+    let r = crate::invoice_repository::projection_dao::creation_source_for_id(key)
         .row_optional(&mut *db)
         .await?
         .ok_or(BAD)?;
     let topics = bounded(
-        crate::invoice_repository::projection_dao::creation_topics_for_id(&key)
+        crate::invoice_repository::projection_dao::creation_topics_for_id(key)
             .scalar_all::<String>(&mut *db)
             .await?,
     )?;

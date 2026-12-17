@@ -75,7 +75,9 @@ pub(crate) async fn tick() -> std::result::Result<(), &'static str> {
 }
 async fn run(options: &super::PgConnectOptions, installation: &str) -> Result<(usize, usize)> {
     let mut conn = PgConnection::connect_with(options).await?;
-    let mut tx = super::TransactionProfile::AuthEvents.start(&mut conn, LOGIN).await?;
+    let mut tx = super::TransactionProfile::AuthEvents
+        .start(&mut conn, LOGIN)
+        .await?;
     let db = &mut *tx;
     let raw = dao::begin(db, installation).await?;
     let now = timestamp(&raw)?;

@@ -34,8 +34,8 @@ async fn close(
         "accepted" => ("assignment.substitution_accepted", "accepted"),
         _ => return Err(INVALID),
     };
-    if state != "accepted" {
-        if crate::invoice_repository::jobs::decision_dao::resolve(
+    if state != "accepted"
+        && crate::invoice_repository::jobs::decision_dao::resolve(
             key,
             Some(status_name),
             &utc(Timestamp::now()),
@@ -46,7 +46,6 @@ async fn close(
         {
             return Err(STALE);
         }
-    }
     notice(db, key, "substitution_closed", users).await?;
     audit(db, key, action, details).await?;
     Ok(status(status_name))
@@ -189,7 +188,7 @@ pub(in crate::invoice_repository::jobs) async fn respond(
         }
         v => v?,
     };
-    waiting_dao::delete_for_job(&mut *tx, job).await?;
+    waiting_dao::delete_for_job(&mut tx, job).await?;
     release::offers::directed(&mut tx, &key, claim, &new).await?;
     if crate::invoice_repository::jobs::decision_dao::accepted(
         &key,

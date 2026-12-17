@@ -60,7 +60,7 @@ pub(super) async fn retry(db: &mut PgConnection, p: Retry) -> Result<Value> {
     if course.bound || r.try_get::<bool, _>("company_invitation")? {
         scope(db, t.org.as_deref().ok_or(DENIED)?).await?;
         crate::invoice_repository::projection_dao::invite_academy_course_for_id(
-            &course.id.as_deref().ok_or(DENIED)?,
+            course.id.as_deref().ok_or(DENIED)?,
         )
         .row_optional(&mut *db)
         .await?

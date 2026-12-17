@@ -9,7 +9,7 @@ fn create_settings_statement(key: &str) -> WithQuery {
     let write = Query::insert()
         .into_table(("private", "catalogue_lms_settings"))
         .columns(["organisation_id"])
-        .values_panic([uuid(key).into()])
+        .values_panic([uuid(key)])
         .returning_col("organisation_id")
         .take();
     business_write(
@@ -88,14 +88,14 @@ pub(super) async fn event(
                 "result",
             ])
             .values_panic([
-                Expr::from(Func::cust("auth.uid")).into(),
-                uuid(key).into(),
-                uuid(req).into(),
-                Expr::val(old).into(),
-                Expr::val(enabled).into(),
-                Expr::val(prior).into(),
-                Expr::val(version).into(),
-                Expr::val(status).into(),
+                Expr::from(Func::cust("auth.uid")),
+                uuid(key),
+                uuid(req),
+                Expr::val(old),
+                Expr::val(enabled),
+                Expr::val(prior),
+                Expr::val(version),
+                Expr::val(status),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;

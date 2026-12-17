@@ -143,7 +143,7 @@ async fn transition(
         }
     }
     if action == "published" {
-        let plan = crate::invoice_repository::projection_dao::market_plans_for_id(&key)
+        let plan = crate::invoice_repository::projection_dao::market_plans_for_id(key)
             .scalar_optional::<Option<String>>(&mut *db)
             .await?
             .flatten();
@@ -391,7 +391,7 @@ pub(super) async fn staff_edit(
     values: Value,
 ) -> Result<()> {
     let version: i32 =
-        crate::invoice_repository::projection_dao::lifecycle_offer_for_id_details(&key)
+        crate::invoice_repository::projection_dao::lifecycle_offer_for_id_details(key)
             .scalar_one(&mut *db)
             .await?;
     let request = crate::invoice_repository::request_keys::fresh()?;

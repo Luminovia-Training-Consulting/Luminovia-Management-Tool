@@ -129,8 +129,13 @@ async fn candidates(
     let mut found = Vec::with_capacity((limit + 1) as usize);
     loop {
         let page = dao::page(
-            db, after.as_deref(), bilingual || kind == "lecturer", pattern.as_deref(), batch,
-        ).await?;
+            db,
+            after.as_deref(),
+            bilingual || kind == "lecturer",
+            pattern.as_deref(),
+            batch,
+        )
+        .await?;
         let first_slots = if kind == "course_run" {
             let ids = page
                 .iter()

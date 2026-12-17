@@ -137,7 +137,7 @@ pub(super) async fn record_operation(
 }
 
 pub(super) async fn audit(db: &mut PgConnection, key: &str, details: &Value) -> Result<()> {
-    crate::invoice_repository::journal_dao::register_write_audit(db, &key, &(details.to_string()))
+    crate::invoice_repository::journal_dao::register_write_audit(db, key, &(details.to_string()))
         .await?;
     Ok(())
 }

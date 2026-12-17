@@ -321,7 +321,7 @@ async fn present(
 // Pending owner, uploader, job and room removals also fence the exact upload.
 async fn fenced(db: &mut PgConnection, id: &str) -> Result<bool> {
     let facts: Option<(bool, bool)> =
-        crate::invoice_repository::projection_dao::file_worker_fence_facts_for_document_id(&id)
+        crate::invoice_repository::projection_dao::file_worker_fence_facts_for_document_id(id)
             .record_optional(db)
             .await?;
     Ok(facts.is_none_or(|(operation, storage)| operation || storage))

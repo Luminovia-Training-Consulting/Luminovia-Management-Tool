@@ -75,7 +75,7 @@ pub(super) async fn create(
     let key = text(&job)?;
     route(db, COPY).await?;
     if requirements.is_object() {
-        let version: i32 = crate::invoice_repository::projection_dao::copy_versions_for_id(&key)
+        let version: i32 = crate::invoice_repository::projection_dao::copy_versions_for_id(key)
             .scalar_one(&mut *db)
             .await?;
         route(db, "/rpc/save_job_matching_requirements").await?;
@@ -96,7 +96,7 @@ pub(super) async fn create(
             line.as_object_mut().ok_or(INVALID)?.remove("session_rates");
         }
         let version: i32 =
-            crate::invoice_repository::projection_dao::copy_versions_for_id_details(&key)
+            crate::invoice_repository::projection_dao::copy_versions_for_id_details(key)
                 .scalar_one(&mut *db)
                 .await?;
         route(db, "/rpc/training_offer_compensation").await?;

@@ -159,7 +159,7 @@ impl Command {
             let details = json!({"job_id":self.key,"lecturer_id":self.person});
             crate::invoice_repository::journal_dao::allocate_audit(
                 &mut *db,
-                &claim,
+                claim,
                 &(details.to_string()),
             )
             .await?;
@@ -175,7 +175,7 @@ impl Command {
     }
     async fn join(&self, db: &mut PgConnection, room: &str, course: bool) -> Result<()> {
         let prior: Option<bool> =
-            crate::invoice_repository::projection_dao::allocate_members_for_room_id(&room)
+            crate::invoice_repository::projection_dao::allocate_members_for_room_id(room)
                 .scalar_optional(&mut *db)
                 .await?;
         if course {
@@ -191,7 +191,7 @@ impl Command {
             let joined_at = jiff::Timestamp::now().to_string();
             wire_read_dao::rejoin(db, room, &joined_at).await?;
         } else {
-            crate::invoice_repository::insert_dao::allocate_members(db, &room, &self.person)
+            crate::invoice_repository::insert_dao::allocate_members(db, room, &self.person)
                 .await?;
         }
         Ok(())

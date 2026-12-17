@@ -2,11 +2,11 @@
 //! publication never share an enable switch, cursor, or database credential.
 mod course;
 mod course_views;
-mod schedule_views;
 mod job;
 mod job_views;
 mod matching;
 mod provision;
+mod schedule_views;
 pub(crate) use provision::{emit, refresh_job_views};
 
 use super::{

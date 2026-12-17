@@ -85,7 +85,10 @@ pub(super) async fn load_keys(pool: &sqlx::PgPool) -> sqlx::Result<Vec<sqlx::pos
 
 pub(super) async fn oversized(db: &mut sqlx::PgConnection, offset: u64) -> sqlx::Result<bool> {
     let (sql, args) = overflow_query(offset);
-    Ok(sqlx::query_with(sql, args).fetch_optional(db).await?.is_some())
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
 }
 
 pub(super) fn messages(

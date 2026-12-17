@@ -58,16 +58,15 @@ async fn candidates(
     let mut first: Option<PgRow> = None;
     let mut slots = Times::new();
     dao::native(db, org, |row| {
-        if let Some(head) = &first {
-            if head.try_get::<&str, _>("run_id")? != row.try_get::<&str, _>("run_id")?
+        if let Some(head) = &first
+            && (head.try_get::<&str, _>("run_id")? != row.try_get::<&str, _>("run_id")?
                 || head.try_get::<Option<&str>, _>("job_id")?
-                    != row.try_get::<Option<&str>, _>("job_id")?
+                    != row.try_get::<Option<&str>, _>("job_id")?)
             {
                 record(index, &slots, head)?;
                 slots.clear();
                 first = None;
             }
-        }
         slots.push((
             stamp(row.try_get("starts_at")?)?,
             stamp(row.try_get("ends_at")?)?,
@@ -197,7 +196,7 @@ pub(super) async fn import(db: &mut PgConnection, p: Import) -> Result<Value> {
     }
     let org = id(&p.p_organisation_id)?;
     target(db, &org).await?;
-    crate::invoice_repository::context_dao::Lock::key(format!("training-block-import:{}", &org))
+    crate::invoice_repository::context_dao::Lock::key(format!("training-block-import:{}", org))
         .acquire(&mut *db)
         .await?;
     crate::invoice_repository::row_dao::block_load_company(&org)

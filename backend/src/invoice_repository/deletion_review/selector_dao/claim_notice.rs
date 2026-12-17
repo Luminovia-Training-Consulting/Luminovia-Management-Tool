@@ -50,8 +50,7 @@ fn leaf(input: &str) -> Option<(&'static str, Link, &str)> {
     if let Some((id, kind)) = body
         .strip_prefix("resource_id='")
         .and_then(|body| body.split_once("'::uuid and "))
-    {
-        if kind
+        && kind
             .strip_prefix(alias)
             .and_then(|rule| rule.strip_prefix('.'))
             == Some(CONFIRM_KIND)
@@ -59,7 +58,6 @@ fn leaf(input: &str) -> Option<(&'static str, Link, &str)> {
         {
             return Some((alias, Link::Confirmation, id));
         }
-    }
     let body = body.strip_prefix(SESSION_KIND)?.strip_prefix(" and ")?;
     let id = body
         .strip_prefix(alias)?

@@ -162,7 +162,7 @@ impl Scope {
 
 async fn attachments(db: &mut PgConnection, ids: &[String]) -> Result<HashMap<String, Value>> {
     let mut files = HashMap::new();
-    for r in crate::invoice_repository::projection_dao::archives_attachments_for_many_id(&ids)
+    for r in crate::invoice_repository::projection_dao::archives_attachments_for_many_id(ids)
         .row_all(db)
         .await?
     {
@@ -171,6 +171,6 @@ async fn attachments(db: &mut PgConnection, ids: &[String]) -> Result<HashMap<St
     Ok(files)
 }
 async fn audit(db: &mut PgConnection, action: &str, id: &str) -> Result<()> {
-    crate::invoice_repository::journal_dao::archives_write_audit(db, &action, &id).await?;
+    crate::invoice_repository::journal_dao::archives_write_audit(db, action, id).await?;
     Ok(())
 }

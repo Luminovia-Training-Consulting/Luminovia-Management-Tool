@@ -20,7 +20,7 @@ pub(in crate::invoice_repository::jobs) async fn load(
     let courses = flag(s, "courses")?;
     let now = Timestamp::now();
     let jobs = bounded(
-        crate::invoice_repository::projection_dao::dispatch_job_times_for_job_id(&key)
+        crate::invoice_repository::projection_dao::dispatch_job_times_for_job_id(key)
             .row_all(&mut *db)
             .await?,
     )?;
@@ -55,7 +55,7 @@ pub(in crate::invoice_repository::jobs) async fn load(
     }
     if linked && (company || schedule) {
         let slots = bounded(
-            crate::invoice_repository::projection_dao::dispatch_course_times_for_job_id(&key)
+            crate::invoice_repository::projection_dao::dispatch_course_times_for_job_id(key)
                 .row_all(&mut *db)
                 .await?,
         )?;

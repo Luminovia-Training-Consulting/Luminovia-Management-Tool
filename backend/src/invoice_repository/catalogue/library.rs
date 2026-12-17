@@ -99,7 +99,9 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
             }
             let template = id(&template)?;
             let before_id = before_id.as_deref().map(id).transpose()?;
-            let runs = wire_read_dao::linked(db, &template, before_at.as_deref(), before_id.as_deref()).await?;
+            let runs =
+                wire_read_dao::linked(db, &template, before_at.as_deref(), before_id.as_deref())
+                    .await?;
             let ids = runs
                 .iter()
                 .map(|r| text(r, "id"))
@@ -108,7 +110,8 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
                 db,
                 crate::invoice_repository::period::Starts::LibraryLinked,
                 ids,
-            ).await?;
+            )
+            .await?;
             for r in runs {
                 let sessions: Vec<_> = first
                     .get(text(&r, "id")?)
@@ -137,7 +140,9 @@ async fn export(
         (None, Some(template)) => id(template)?,
         (Some(run), None) => {
             let run = id(run)?;
-            let row = wire_read_dao::export_run(&mut *db, &run, &company).await?.ok_or(DENIED)?;
+            let row = wire_read_dao::export_run(&mut *db, &run, &company)
+                .await?
+                .ok_or(DENIED)?;
             let slots = wire_read_dao::export_slots(&mut *db, &run).await?;
             if slots.len() > 60 {
                 return Err(ReadError::TooLarge);

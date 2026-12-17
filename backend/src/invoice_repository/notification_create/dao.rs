@@ -120,8 +120,8 @@ pub(super) async fn insert(
             Missing,
         ),
         Closed { user } => ("handoff_close_notice", one(user), Ignore),
-        Handoff { people: ids, .. } => ("handoff_write_notices", people(*ids), Missing),
-        Market { people: ids, .. } => ("swap_write_notices", people(*ids), Ignore),
+        Handoff { people: ids, .. } => ("handoff_write_notices", people(ids), Missing),
+        Market { people: ids, .. } => ("swap_write_notices", people(ids), Ignore),
         Appeal => (
             "appeal_write_notifications",
             group("appeal_managers", "id"),
@@ -155,7 +155,7 @@ pub(super) async fn insert(
         ),
         Task { user } => ("work_edit_notice", one(user), Insert),
         Invitation { user } => ("invite_notice", one(user), Insert),
-        Managers { people: ids, .. } => ("receipt_to_manager", people(*ids), Missing),
+        Managers { people: ids, .. } => ("receipt_to_manager", people(ids), Missing),
         Teacher { claim, .. } => (
             "receipt_to_teacher",
             group("receipt_teachers", "lecturer_id")

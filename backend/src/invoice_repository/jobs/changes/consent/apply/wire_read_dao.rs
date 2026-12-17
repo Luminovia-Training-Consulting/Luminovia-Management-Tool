@@ -42,17 +42,17 @@ pub(super) async fn ledger(
                 "platform_percent",
             ])
             .values_panic([
-                uuid(amendment).into(),
-                uuid(claim).into(),
-                uuid(organisation).into(),
-                Expr::val(currency.to_owned()).into(),
-                numeric(gross).into(),
-                numeric(budget).into(),
-                numeric(rate).into(),
-                numeric(total).into(),
-                numeric(platform).into(),
-                numeric(platform_total).into(),
-                numeric(share).into(),
+                uuid(amendment),
+                uuid(claim),
+                uuid(organisation),
+                Expr::val(currency.to_owned()),
+                numeric(gross),
+                numeric(budget),
+                numeric(rate),
+                numeric(total),
+                numeric(platform),
+                numeric(platform_total),
+                numeric(share),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;

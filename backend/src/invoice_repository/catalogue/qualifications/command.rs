@@ -59,7 +59,7 @@ impl Command {
             .await?;
         if let Some(key) = &self.request
             && let Some(prior) =
-                crate::invoice_repository::projection_dao::skill_write_requests_for_request_id(&key)
+                crate::invoice_repository::projection_dao::skill_write_requests_for_request_id(key)
                     .scalar_optional::<String>(&mut *db)
                     .await?
         {

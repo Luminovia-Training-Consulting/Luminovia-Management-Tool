@@ -1,7 +1,7 @@
 use super::*;
 use crate::invoice_repository::invoice_item::Authority;
 pub(super) async fn ordinary(db: &mut PgConnection, ids: &[String], due: &str) -> Result<Invoice> {
-    let locked = crate::invoice_repository::projection_dao::submission_lock_claim_for_many_id(&ids)
+    let locked = crate::invoice_repository::projection_dao::submission_lock_claim_for_many_id(ids)
         .row_all(&mut *db)
         .await?;
     if locked.len() != ids.len() {

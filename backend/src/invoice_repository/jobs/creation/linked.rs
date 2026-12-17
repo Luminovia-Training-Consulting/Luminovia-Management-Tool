@@ -41,7 +41,7 @@ pub(in crate::invoice_repository) async fn linked(
 }
 
 async fn lock_source(db: &mut PgConnection, key: &str) -> Result<Value> {
-    let (template, org) = crate::invoice_repository::projection_dao::create_job_runs_for_id(&key)
+    let (template, org) = crate::invoice_repository::projection_dao::create_job_runs_for_id(key)
         .record_optional::<(String, Option<String>)>(&mut *db)
         .await?
         .ok_or(BAD)?;
@@ -60,7 +60,7 @@ async fn lock_source(db: &mut PgConnection, key: &str) -> Result<Value> {
         .row_optional(&mut *db)
         .await?
         .ok_or(BAD)?;
-    if crate::invoice_repository::projection_dao::create_job_courses_for_course_run_id(&key)
+    if crate::invoice_repository::projection_dao::create_job_courses_for_course_run_id(key)
         .row_all(&mut *db)
         .await?
         .len()

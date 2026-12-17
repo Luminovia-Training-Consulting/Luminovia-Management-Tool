@@ -58,12 +58,12 @@ pub(super) async fn record_request(
             ])
             .values_panic([
                 Func::cust("auth.uid").into(),
-                Expr::val(request).cast_as("text").cast_as("uuid").into(),
-                Expr::val(digest).into(),
-                Expr::val(runs).cast_as("text").cast_as("uuid[]").into(),
-                Expr::val(org).cast_as("text").cast_as("uuid").into(),
-                Expr::val(zone).into(),
-                Expr::val(patterns).cast_as("text").cast_as("jsonb").into(),
+                Expr::val(request).cast_as("text").cast_as("uuid"),
+                Expr::val(digest),
+                Expr::val(runs).cast_as("text").cast_as("uuid[]"),
+                Expr::val(org).cast_as("text").cast_as("uuid"),
+                Expr::val(zone),
+                Expr::val(patterns).cast_as("text").cast_as("jsonb"),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;

@@ -124,7 +124,7 @@ pub(super) async fn assign(db: &mut PgConnection, p: Selection) -> Result<Value>
 async fn store(db: &mut PgConnection, user: &str, run: &str, action_at: &str) -> Result<()> {
     let prior: Option<(String, Option<i32>)> =
         crate::invoice_repository::projection_dao::participant_assign_enrolments_for_course_run_id(
-            &run,
+            run,
         )
         .record_optional(&mut *db)
         .await?;
@@ -155,7 +155,7 @@ async fn store(db: &mut PgConnection, user: &str, run: &str, action_at: &str) ->
     if let Some(notice) = notice {
         notice.emit(db, run).await?;
     }
-    crate::invoice_repository::journal_dao::participant_assign_audit(&mut *db,&run,&(json!({"user_id":user,"previous":prior.as_ref().map(|(status,_)|status),"status":"enrolled"}).to_string()))
+    crate::invoice_repository::journal_dao::participant_assign_audit(&mut *db,run,&(json!({"user_id":user,"previous":prior.as_ref().map(|(status,_)|status),"status":"enrolled"}).to_string()))
     .await?;
     let rooms = bounded(wire_read_dao::lock_rooms(db, run).await?)?;
     for room in rooms {

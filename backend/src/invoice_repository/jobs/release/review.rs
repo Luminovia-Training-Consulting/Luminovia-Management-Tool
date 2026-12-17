@@ -22,9 +22,9 @@ async fn receipt(
 ) -> Result<Value> {
     crate::invoice_repository::insert_dao::release_write_commands(
         db,
-        &req,
+        req,
         &payload.to_string(),
-        &key,
+        key,
     )
     .await?;
     Ok(json!({"id":key,"status":state}))

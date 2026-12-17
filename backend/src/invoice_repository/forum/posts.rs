@@ -60,7 +60,7 @@ pub(super) async fn create(db: &mut PgConnection, input: Create) -> Result<Value
     let doc = document::validate(&input.p_content)?;
     author_lock(db).await?;
     rate(db).await?;
-    let thread = wire_read_dao::insert_thread(db, &cat, &title).await?;
+    let thread = wire_read_dao::insert_thread(db, &cat, title).await?;
     context(db, &thread, "").await?;
     insert(db, &thread, None, &doc).await?;
     crate::invoice_repository::insert_dao::forum_self_subscription(db, &thread).await?;

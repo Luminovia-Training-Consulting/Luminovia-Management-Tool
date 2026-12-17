@@ -106,7 +106,7 @@ pub async fn human_login_profile_active_user(
     )
     .await?;
     let Some(row) = crate::invoice_repository::projection_dao::entry_worker_active()
-        .row_optional(&mut **tx)
+        .row_optional(tx)
         .await?
     else {
         return Ok(false);
@@ -200,7 +200,7 @@ pub async fn _record_account_access_mail(
     let key =
         crate::invoice_repository::request_keys::fresh().map_err(|_| WorkerError::Unavailable)?;
     if !dao::record_mail(
-        &mut **tx,
+        tx,
         &key,
         &p.p_creation_id,
         event,

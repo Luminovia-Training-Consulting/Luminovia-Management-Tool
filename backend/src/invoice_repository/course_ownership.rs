@@ -9,7 +9,7 @@ use sqlx::PgConnection;
 /// The insert view independently enforces the same actor and offer.
 pub(super) async fn create_room(db: &mut PgConnection, job: &str) -> Result<String, ReadError> {
     let (actor, active, roles): (String, bool, Vec<String>) =
-        crate::invoice_repository::projection_dao::course_room_creator_for_offer(&job)
+        crate::invoice_repository::projection_dao::course_room_creator_for_offer(job)
             .record_optional(&mut *db)
             .await?
             .ok_or(ReadError::Denied)?;

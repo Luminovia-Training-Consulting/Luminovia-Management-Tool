@@ -122,7 +122,7 @@ async fn lock_course(db: &mut PgConnection, job: &str) -> Result<String> {
         .optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    crate::invoice_repository::context_dao::Lock::key(format!("participant-course:{}", &run))
+    crate::invoice_repository::context_dao::Lock::key(format!("participant-course:{}", run))
         .acquire(&mut *db)
         .await?;
     if crate::invoice_repository::row_dao::topics_existing(&run)

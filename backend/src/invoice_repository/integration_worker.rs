@@ -265,11 +265,11 @@ async fn grant(db: &mut PgConnection, room: &str, user: &str) -> WriteResult {
     // Match enrolments::chat's assignment provenance. A live manual grant
     // survives enrolment. A reactivated member starts with assignment only.
     let member: Option<bool> =
-        crate::invoice_repository::projection_dao::ciw_members_for_room_id(&room)
+        crate::invoice_repository::projection_dao::ciw_members_for_room_id(room)
             .scalar_optional(&mut *db)
             .await?;
     let prior: Option<(bool, bool)> =
-        crate::invoice_repository::projection_dao::ciw_origins_for_room_id(&room)
+        crate::invoice_repository::projection_dao::ciw_origins_for_room_id(room)
             .record_optional(&mut *db)
             .await?;
     let live = member == Some(true);
@@ -282,6 +282,6 @@ async fn grant(db: &mut PgConnection, room: &str, user: &str) -> WriteResult {
     if member.is_some() {
         changed(wire_read_dao::member_update(db, room, jiff::Timestamp::now().to_string()).await?)
     } else {
-        changed(crate::invoice_repository::insert_dao::ciw_members(db, &room, &user).await?)
+        changed(crate::invoice_repository::insert_dao::ciw_members(db, room, user).await?)
     }
 }

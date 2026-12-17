@@ -59,18 +59,17 @@ pub(super) async fn publish(
                 "created_by",
             ])
             .values_panic([
-                uuid(run).into(),
-                Expr::val(revision).into(),
-                Expr::val(percent).into(),
-                Expr::val(assignment).cast_as("text").cast_as("uuid").into(),
-                Expr::val(pin).into(),
-                Expr::val(competency).cast_as("text").cast_as("uuid").into(),
-                Expr::val(level).cast_as("text").cast_as("uuid").into(),
-                Expr::val(require).into(),
+                uuid(run),
+                Expr::val(revision),
+                Expr::val(percent),
+                Expr::val(assignment).cast_as("text").cast_as("uuid"),
+                Expr::val(pin),
+                Expr::val(competency).cast_as("text").cast_as("uuid"),
+                Expr::val(level).cast_as("text").cast_as("uuid"),
+                Expr::val(require),
                 Expr::val(target)
                     .cast_as("text")
-                    .cast_as("timestamptz")
-                    .into(),
+                    .cast_as("timestamptz"),
                 sea_query::Func::cust("auth.uid").into(),
             ]),
     );
@@ -102,13 +101,13 @@ pub(super) async fn decision(
                 "actor_id",
             ])
             .values_panic([
-                uuid(run).into(),
-                uuid(user).into(),
-                Expr::val(policy).into(),
-                Expr::val(kind).into(),
-                Expr::val(revision).into(),
-                Expr::val(accepted).into(),
-                Expr::val(reason).into(),
+                uuid(run),
+                uuid(user),
+                Expr::val(policy),
+                Expr::val(kind),
+                Expr::val(revision),
+                Expr::val(accepted),
+                Expr::val(reason),
                 sea_query::Func::cust("auth.uid").into(),
             ]),
     );

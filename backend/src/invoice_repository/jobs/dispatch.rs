@@ -39,7 +39,7 @@ fn flag(r: &PgRow, key: &str) -> Result<bool> {
     Ok(r.try_get::<Option<bool>, _>(key)?.unwrap_or(false))
 }
 pub(super) async fn scope(db: &mut PgConnection, key: &str) -> Result<PgRow> {
-    crate::invoice_repository::projection_dao::dispatch_scope_for_id(&key)
+    crate::invoice_repository::projection_dao::dispatch_scope_for_id(key)
         .row_optional(db)
         .await?
         .ok_or(DENIED)

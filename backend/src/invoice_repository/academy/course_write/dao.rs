@@ -193,9 +193,9 @@ pub(super) async fn audit(
 ) -> Result<()> {
     crate::invoice_repository::journal_dao::academy_course_lock_audit(
         db,
-        &actor,
-        &action,
-        &course,
+        actor,
+        action,
+        course,
         &(details.to_string()),
     )
     .await?;

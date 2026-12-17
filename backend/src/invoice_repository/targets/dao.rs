@@ -1,7 +1,5 @@
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{
-    Expr, ExprTrait, Order, Query, SelectStatement, extension::postgres::PgExpr,
-};
+use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement, extension::postgres::PgExpr};
 use sqlx::{PgConnection, postgres::PgRow};
 
 fn search(

@@ -254,7 +254,7 @@ async fn withdraw(db: &mut PgConnection, key: &str, topic: &str) -> Result<()> {
     };
     let next = prior.checked_add(1).ok_or(INVALID)?;
     if let Some(id) = proof.as_deref() {
-        let active: bool = crate::invoice_repository::projection_dao::deselect_proof_for_id(&id)
+        let active: bool = crate::invoice_repository::projection_dao::deselect_proof_for_id(id)
             .scalar_optional(&mut *db)
             .await?
             .ok_or(STALE)?;

@@ -209,7 +209,7 @@ impl Worker<'_> {
             .transaction(session, false, "/rpc/deletion_execution", false)
             .await?;
         auth.commit().await?;
-        let mut tx = policy_dao::begin_worker(&self.pool).await?;
+        let mut tx = policy_dao::begin_worker(self.pool).await?;
         preflight::check(&mut tx, session).await?;
         Ok(tx)
     }
@@ -281,7 +281,7 @@ impl Worker<'_> {
         }
         let applied = state.operation.applied;
         crate::invoice_repository::insert_dao::native_removal_storage_permits(
-            &mut *state.tx,
+            &mut state.tx,
             p.permit(),
             &item.bucket,
             &item.path,

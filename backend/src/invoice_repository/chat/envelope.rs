@@ -35,7 +35,7 @@ fn decode(s: &str) -> Result<Vec<u8>> {
         return Err(INVALID);
     }
     s.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|p| Ok(digit(p[0])? * 16 + digit(p[1])?))
         .collect()
 }

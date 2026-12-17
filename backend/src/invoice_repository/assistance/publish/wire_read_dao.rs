@@ -93,7 +93,7 @@ fn revision_statement(
             "created_by",
         ])
         .values_panic([
-            uuid(key).into(),
+            uuid(key),
             version.into(),
             title_de.into(),
             title_en.into(),
@@ -103,12 +103,10 @@ fn revision_statement(
             roles.into(),
             Expr::val(starts)
                 .cast_as("text")
-                .cast_as("timestamptz")
-                .into(),
+                .cast_as("timestamptz"),
             Expr::val(ends)
                 .cast_as("text")
-                .cast_as("timestamptz")
-                .into(),
+                .cast_as("timestamptz"),
             zone.into(),
             Func::cust("auth.uid").into(),
         ])
@@ -128,7 +126,7 @@ fn publication_statement(draft: &str) -> sea_query::WithQuery {
     let write = Query::insert()
         .into_table(("private", "assist_edit_publications"))
         .columns(["revision_id", "published_by"])
-        .values_panic([uuid(draft).into(), Func::cust("auth.uid").into()])
+        .values_panic([uuid(draft), Func::cust("auth.uid").into()])
         .returning(Query::returning().exprs([Expr::Constant("1".into())]))
         .take();
     let events = business("announcement_publications", "created", uuid(draft));

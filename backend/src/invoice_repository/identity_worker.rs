@@ -170,7 +170,7 @@ impl Authority {
         if !dao::lock(db, dao::Gate::Profile(actor)).await? {
             return Err(DENIED);
         }
-        let roles = crate::invoice_repository::projection_dao::identity_roles_for_user_id(&actor)
+        let roles = crate::invoice_repository::projection_dao::identity_roles_for_user_id(actor)
             .scalar_all(&mut *db)
             .await?;
         let permissions = crate::invoice_repository::projection_dao::identity_authority()
@@ -216,7 +216,7 @@ async fn assign(
             .rows_affected()
             == 0
         {
-            crate::invoice_repository::insert_dao::identity_client(db, &user, &org).await?;
+            crate::invoice_repository::insert_dao::identity_client(db, user, org).await?;
         }
     }
     Ok(())
@@ -232,7 +232,7 @@ async fn audit(
 }
 async fn roles(db: &mut PgConnection, user: &str) -> Result<Vec<String>> {
     Ok(
-        crate::invoice_repository::projection_dao::identity_roles_for_user_id(&user)
+        crate::invoice_repository::projection_dao::identity_roles_for_user_id(user)
             .scalar_all(db)
             .await?,
     )

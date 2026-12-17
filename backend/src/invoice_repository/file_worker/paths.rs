@@ -113,11 +113,10 @@ pub(super) async fn learning(
         crate::invoice_repository::projection_dao::file_worker_learning_path()
             .record_optional(&mut *db)
             .await?;
-    if let Some((path, scanner, edition, false, false)) = row {
-        if accepted_file_receipt(&scanner, &edition) {
+    if let Some((path, scanner, edition, false, false)) = row
+        && accepted_file_receipt(&scanner, &edition) {
             return Ok(json!(path));
         }
-    }
     Ok(Value::Null)
 }
 

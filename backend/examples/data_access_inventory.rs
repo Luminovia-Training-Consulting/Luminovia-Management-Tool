@@ -17,7 +17,8 @@ struct Counts {
 fn markers(source: &str) -> Counts {
     Counts {
         // SQLx also exposes query::Query as a Rust type. It performs no access.
-        queries: source.matches("sqlx::query").count() - source.matches("sqlx::query::Query").count(),
+        queries: source.matches("sqlx::query").count()
+            - source.matches("sqlx::query::Query").count(),
         raw: source.matches("sqlx::raw_sql").count(),
         bound_statements: ["query_with", "query_scalar_with", "query_as_with"]
             .iter()
@@ -509,16 +510,29 @@ mod tests {
             let name = path.file_name().unwrap().to_string_lossy();
             let counts = markers(source);
             assert_eq!(counts.raw + counts.asserted, 0, "{}", path.display());
-            assert_eq!(counts.queries, counts.bound_statements, "{}", path.display());
+            assert_eq!(
+                counts.queries,
+                counts.bound_statements,
+                "{}",
+                path.display()
+            );
             if name != "dao.rs" && !name.ends_with("_dao.rs") {
                 assert_eq!(counts.queries, 0, "{}", path.display());
-                for token in ["sqlx::Executor", ".fetch_optional(", ".fetch_all(", ".fetch_one("] {
+                for token in [
+                    "sqlx::Executor",
+                    ".fetch_optional(",
+                    ".fetch_all(",
+                    ".fetch_one(",
+                ] {
                     assert!(!source.contains(token), "{} in {}", token, path.display());
                 }
             }
             Ok(())
         };
-        inspect(Path::new("jobs.rs"), &fs::read_to_string(root.join("jobs.rs"))?)?;
+        inspect(
+            Path::new("jobs.rs"),
+            &fs::read_to_string(root.join("jobs.rs"))?,
+        )?;
         visit(&root.join("jobs"), &root, &mut inspect)
     }
 
@@ -527,16 +541,30 @@ mod tests {
     fn direct_stream(source: &str) -> Option<&'static str> {
         let compact: String = source.split_whitespace().collect();
         [
-            ".begin_with(", ".fetch(", ".fetch_all(", ".fetch_one(",
-            ".fetch_optional(", ".fetch_many(", ".execute_many(",
-            "sqlx::Executor", "query::Query<", "PgArguments",
-        ].into_iter().find(|token| compact.contains(token))
+            ".begin_with(",
+            ".fetch(",
+            ".fetch_all(",
+            ".fetch_one(",
+            ".fetch_optional(",
+            ".fetch_many(",
+            ".execute_many(",
+            "sqlx::Executor",
+            "query::Query<",
+            "PgArguments",
+        ]
+        .into_iter()
+        .find(|token| compact.contains(token))
     }
 
     #[test]
     fn detects_forwarded_queries_without_counting_domain_commands() {
-        for source in ["q.fetch(db)", "q.\n fetch_one (db)", "use sqlx::{postgres::PgArguments};",
-                       "sqlx::query::Query<'_, Postgres, A>", "tx.execute_many(stmt)"] {
+        for source in [
+            "q.fetch(db)",
+            "q.\n fetch_one (db)",
+            "use sqlx::{postgres::PgArguments};",
+            "sqlx::query::Query<'_, Postgres, A>",
+            "tx.execute_many(stmt)",
+        ] {
             assert!(direct_stream(source).is_some(), "{source}");
         }
         assert!(direct_stream("command.execute(db).await").is_none());
@@ -550,7 +578,11 @@ mod tests {
             let name = path.to_string_lossy().replace('\\', "/");
             let counts = markers(source);
             if name != "transaction_dao.rs" {
-                for opener in ["begin isolation level ", "begin read only;", "set transaction isolation level "] {
+                for opener in [
+                    "begin isolation level ",
+                    "begin read only;",
+                    "set transaction isolation level ",
+                ] {
                     assert!(!source.to_ascii_lowercase().contains(opener), "{name}");
                 }
                 assert!(!source.contains(".begin_with("), "{name}");
@@ -559,8 +591,14 @@ mod tests {
                 assert_eq!(counts.queries, 0, "{name}");
                 assert_eq!(direct_stream(source), None, "{name}");
             }
-            for token in ["sqlx::Executor::", "Executor::execute(", "sqlx::query!(",
-                          "sqlx::query_as!(", "sqlx::query_scalar!(", "sqlx::raw_sql("] {
+            for token in [
+                "sqlx::Executor::",
+                "Executor::execute(",
+                "sqlx::query!(",
+                "sqlx::query_as!(",
+                "sqlx::query_scalar!(",
+                "sqlx::raw_sql(",
+            ] {
                 assert!(!source.contains(token), "{token} in {name}");
             }
             let ceiling = match name.as_str() {
@@ -569,7 +607,10 @@ mod tests {
                 "invoice_repository/mail_worker/recipient/snapshot_dao.rs" => 1,
                 _ => 0,
             };
-            assert!(counts.queries - counts.bound_statements <= ceiling, "{name}");
+            assert!(
+                counts.queries - counts.bound_statements <= ceiling,
+                "{name}"
+            );
             Ok(())
         })
     }
@@ -585,8 +626,18 @@ mod tests {
         assert_eq!(profiles.matches("begin isolation level ").count(), 5);
         assert_eq!(profiles.matches(".begin_with(self.opening())").count(), 2);
         assert_eq!(implementation.matches("lock table ").count(), 8);
-        assert_eq!(implementation.matches("set constraints all immediate").count(), 1);
-        assert_eq!(implementation.matches("sqlx::query(self.statement())").count(), 1);
+        assert_eq!(
+            implementation
+                .matches("set constraints all immediate")
+                .count(),
+            1
+        );
+        assert_eq!(
+            implementation
+                .matches("sqlx::query(self.statement())")
+                .count(),
+            1
+        );
         for literal in implementation.split('"').skip(1).step_by(2) {
             assert_eq!(statement_candidates(literal), 0, "{literal}");
         }
@@ -602,7 +653,12 @@ mod tests {
             ("bin/maintenance/auth_events/dao.rs", "AuthEvents"),
         ] {
             let code = fs::read_to_string(root.join(file))?;
-            assert_eq!(code.matches(&format!("transaction_dao::Operation::{operation}")).count(), 1, "{file}");
+            assert_eq!(
+                code.matches(&format!("transaction_dao::Operation::{operation}"))
+                    .count(),
+                1,
+                "{file}"
+            );
         }
         Ok(())
     }
@@ -1105,7 +1161,12 @@ mod tests {
                 _ => None,
             };
             if let Some(operation) = operation {
-                assert_eq!(source.matches(&format!("transaction_dao::Operation::{operation}")).count(), 1);
+                assert_eq!(
+                    source
+                        .matches(&format!("transaction_dao::Operation::{operation}"))
+                        .count(),
+                    1
+                );
             }
             assert!(
                 statement_candidates(&source) <= inline_budget,
@@ -1161,22 +1222,40 @@ mod tests {
                             | r#""concat""#
                             | r#""hashtextextended""#
                             | r#""pg_advisory_xact_lock""#
-                    ) || (file == "assignment_snapshot/dao.rs" && matches!(function, r#""array_agg""# | r#""jsonb_agg""# | r#""jsonb_array_elements""# | r#""jsonb_array_elements_text""# | r#""jsonb_set""#)
-                    ) || (file == "deletion_review/removal/policy_dao.rs"
+                    ) || (file == "assignment_snapshot/dao.rs"
                         && matches!(
                             function,
-                            r#""pg_catalog.pg_get_functiondef""#
-                                | r#""pg_catalog.pg_get_viewdef""#
-                                | r#""pg_catalog.pg_get_expr""#
-                                | r#""pg_catalog.json_build_array""#
-                                | r#""pg_catalog.cardinality""#
+                            r#""array_agg""#
+                                | r#""jsonb_agg""#
+                                | r#""jsonb_array_elements""#
+                                | r#""jsonb_array_elements_text""#
+                                | r#""jsonb_set""#
                         ))
-                        || (file == "search/records_dao.rs" && matches!(function, r#""concat_ws""# | r#""strpos""#))
+                        || (file == "deletion_review/removal/policy_dao.rs"
+                            && matches!(
+                                function,
+                                r#""pg_catalog.pg_get_functiondef""#
+                                    | r#""pg_catalog.pg_get_viewdef""#
+                                    | r#""pg_catalog.pg_get_expr""#
+                                    | r#""pg_catalog.json_build_array""#
+                                    | r#""pg_catalog.cardinality""#
+                            ))
+                        || (file == "search/records_dao.rs"
+                            && matches!(function, r#""concat_ws""# | r#""strpos""#))
                         || (file == "staff_accounts/dao.rs" && function == r#""strpos""#)
-                        || (file == "webhook_worker/dao.rs" && function == r#""statement_timestamp""#)
-                        || (["identity_worker/transition_dao.rs", "mail_worker/outbox/signed_dao.rs", "mail_worker/prepare/transition_dao.rs"].contains(&file) && function == r#""now""#)
-                        || (file == "deletion_index/dao.rs" && matches!(function, r#""concat""# | r#""nullif""# | r#""strpos""#))
-                        || (file == "import_orders/dao.rs" && matches!(function, r#""convert_to""# | r#""generate_series""#))
+                        || (file == "webhook_worker/dao.rs"
+                            && function == r#""statement_timestamp""#)
+                        || ([
+                            "identity_worker/transition_dao.rs",
+                            "mail_worker/outbox/signed_dao.rs",
+                            "mail_worker/prepare/transition_dao.rs"
+                        ]
+                        .contains(&file)
+                            && function == r#""now""#)
+                        || (file == "deletion_index/dao.rs"
+                            && matches!(function, r#""concat""# | r#""nullif""# | r#""strpos""#))
+                        || (file == "import_orders/dao.rs"
+                            && matches!(function, r#""convert_to""# | r#""generate_series""#))
                         || (file == "deletion_review/selection_dao.rs"
                             && matches!(function, r#""row""# | r#""pg_catalog.quote_literal""#))
                         || (file == "learning_files/dao.rs"

@@ -48,7 +48,7 @@ pub(super) async fn revision(
     .await?;
     if job.is_none() {
         let (org, actor): (String, String) =
-            crate::invoice_repository::projection_dao::order_request_for_id(&key)
+            crate::invoice_repository::projection_dao::order_request_for_id(key)
                 .record_one(&mut *db)
                 .await?;
         send(db, &org, Some(&actor), key, true).await?;
