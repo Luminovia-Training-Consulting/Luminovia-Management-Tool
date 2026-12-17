@@ -1,5 +1,7 @@
 //! Access-filtered course and daily assignment facts. No caller-supplied SQL.
-use super::{Projection, commands::Commands};
+use super::Projection;
+#[cfg(test)]
+use super::commands::Commands;
 #[path = "readiness_dao.rs"]
 mod dao;
 #[path = "readiness_actor.rs"]

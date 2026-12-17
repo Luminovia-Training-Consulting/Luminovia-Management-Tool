@@ -640,6 +640,23 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Chat groups and topic invitations
+
+All 12 topic projections and 13 command groups use SeaQuery builders.
+The commands module shares session identity, route, membership and UUID
+selection helpers with the reader. A cleared selection matches no profiles.
+The course roster deduplicates members while grants retain each source.
+SeaQuery 1.0 lacks a native null-safe distinct comparison. The fixed
+PostgreSQL operator in `topics::different_owner` takes two builder operands
+and preserves ownerless room semantics for departures and membership edits.
+
+Local PostgreSQL 17 checks against `7394817` covered 33 views including
+the signed journal companion, ten paths and eight synthetic states.
+Both installation modes matched on ACLs, column types and view options.
+All 40 authenticated chat write attempts had the expected outcomes.
+Readiness regression checks repeated the 35-view matrix and 44 writes
+after extracting shared command helpers.
+
 ### Course management and staffing visibility
 
 Typed SeaQuery builders now supply 13 management and readiness inputs in
@@ -822,7 +839,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 723 files for review. The scanner matches in
+The current scan flagged 722 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

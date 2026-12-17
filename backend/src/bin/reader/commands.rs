@@ -2,7 +2,62 @@
 //! offline installer sees these descriptors. HTTP data never enters the DDL.
 use std::io::{self, Write};
 
-use sea_query::{Expr, PostgresQueryBuilder, QueryBuilder};
+use sea_query::{
+    Expr, ExprTrait, Func, PostgresQueryBuilder, Query, QueryBuilder, extension::postgres::PgFunc,
+};
+
+pub(super) fn uid() -> Expr {
+    Func::cust("auth.uid").into()
+}
+
+fn setting(name: &'static str) -> Expr {
+    Func::cust("pg_catalog.current_setting")
+        .arg(name)
+        .arg(true)
+        .into()
+}
+
+pub(super) fn path() -> Expr {
+    setting("request.path")
+}
+
+// An unset or cleared session pin must match no rows. Cast only after
+// normalizing the empty value so pooled connections can safely clear it.
+fn optional_setting(name: &'static str) -> Expr {
+    Func::cust("NULLIF").arg(setting(name)).arg("").into()
+}
+
+pub(super) fn setting_uuid(name: &'static str) -> Expr {
+    optional_setting(name).cast_as("uuid")
+}
+
+pub(super) fn selected_uuid(column: Expr, name: &'static str) -> Expr {
+    column.eq(PgFunc::any(optional_setting(name).cast_as("uuid[]")))
+}
+
+pub(super) fn member(column: &'static str, relation: &'static str, field: &'static str) -> Expr {
+    Expr::col(column).in_subquery(
+        Query::select()
+            .column(field)
+            .from(("private", relation))
+            .take(),
+    )
+}
+
+pub(super) fn filtered_member(
+    column: &'static str,
+    relation: &'static str,
+    field: &'static str,
+    filter: Expr,
+) -> Expr {
+    Expr::col(column).in_subquery(
+        Query::select()
+            .column(field)
+            .from(("private", relation))
+            .and_where(filter)
+            .take(),
+    )
+}
 
 // Only the row restriction varies. Relation, column and grant descriptors
 // are fixed at compile time, including in the signed journal companions.
@@ -116,7 +171,6 @@ impl<'a, W: Write> Commands<'a, W> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sea_query::ExprTrait;
 
     #[test]
     fn built_commands_keep_the_login_gate_outside_both_disjunctions() {
