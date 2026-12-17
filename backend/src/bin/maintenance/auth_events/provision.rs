@@ -2,13 +2,11 @@
 //! GoTrue untouched. A separate opt-in handoff seeds receipts and disables
 //! exactly the attested application trigger in a single transaction.
 use super::{EVENTS, LOGIN, dao};
-// Previous writer signatures remain valid during a rolling upgrade.
-const READ: &str =
-    "select id::text,tag,actor,occurred::text from portal_auth_events.pending limit 1024";
-const ACK: &str =
-    "insert into portal_auth_events.acknowledge(id) select unnest($1::text[]::uuid[])";
-const WRITE:&str = "insert into portal_auth_events.journal(actor_id,action,created_at)
- select actor::uuid,label,occurred::timestamptz from unnest($1::text[],$2::text[],$3::text[]) facts(actor,label,occurred)";
+// Exact SHA-256 pins from 453991a. Each applies only to its own projection.
+const PRIOR_READ: &str = "d8165490ab04bfdb2afc2bf36a2a4c886e5d9c1093684c419a7dd0bcb4955f67";
+const PRIOR_ACK: &str = "c05447729b94d235cbbb6c827c0cab80f16d569311838a859eaa60886402b623";
+const PRIOR_WRITE: &str = "090d114883bc6dd1fbaf8f5cccd8582ab153bac16d5350388d803bcd00fd13d7";
+const PRIOR_CONSUME: &str = "a3df58f60fc67b0877353c7fc6db4023b37378058abfcf0f0bc38c20443da92d";
 
 use sha2::{Digest, Sha256};
 use std::io::{self, Write};
@@ -51,12 +49,13 @@ select (case when current_user=session_user and current_setting('session_replica
     )?;
     verify_activity(w, LOGIN)
 }
-fn signed(q: &str) -> String {
-    format!(
-        "encode(sha256(convert_to(current_query(),'UTF8')),'hex')='{:x}'",
-        Sha256::digest(q.as_bytes())
-    )
+fn rolling_gate(previous: &'static str, current: &str) -> String {
+    let gate =
+        |pin: &str| format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex')='{pin}'");
+    let digest = format!("{:x}", Sha256::digest(current.as_bytes()));
+    format!("({} or {})", gate(previous), gate(&digest))
 }
+
 pub(crate) fn emit(w: &mut impl Write) -> io::Result<()> {
     begin(w, false)?;
     writeln!(
@@ -115,14 +114,12 @@ fn projections(w: &mut impl Write) -> io::Result<()> {
         .collect::<Vec<_>>()
         .join(",");
     let [typed_read, typed_ack, typed_write] = dao::signatures();
-    let both = |prior: &str, current: &str| format!("({} or {})", signed(prior), signed(current));
-    let read = both(READ, &typed_read);
-    let ack = both(ACK, &typed_ack);
-    let write = both(WRITE, &typed_write);
-    let clear = format!(
-        "({} or {})",
-        signed(luminovia_backend::auth_event_clear::CONSUME),
-        signed(&luminovia_backend::invoice_repository::auth_clear_signature())
+    let read = rolling_gate(PRIOR_READ, &typed_read);
+    let ack = rolling_gate(PRIOR_ACK, &typed_ack);
+    let write = rolling_gate(PRIOR_WRITE, &typed_write);
+    let clear = rolling_gate(
+        PRIOR_CONSUME,
+        &luminovia_backend::invoice_repository::auth_clear_signature(),
     );
     writeln!(
         w,
@@ -208,8 +205,18 @@ fn refresh_keeps_each_pair_of_grants_and_all_receipts() {
     let mut bytes = Vec::new();
     refresh(&mut bytes).unwrap();
     let script = String::from_utf8(bytes).unwrap();
-    for (prior, current) in [READ, ACK, WRITE].into_iter().zip(dao::signatures()) {
-        assert!(script.contains(&format!("({} or {})", signed(prior), signed(&current))));
+    let previous = [PRIOR_READ, PRIOR_ACK, PRIOR_WRITE, PRIOR_CONSUME];
+    assert_eq!(
+        format!("{:x}", Sha256::digest(previous.concat())),
+        "7acfd1ccdc52462e21224ced279575f26b5b43caded58e17aba35fc77b133b0f"
+    );
+    let current = dao::signatures()
+        .into_iter()
+        .chain([luminovia_backend::invoice_repository::auth_clear_signature()]);
+    for (prior, current) in previous.into_iter().zip(current) {
+        assert!(script.contains(&rolling_gate(prior, &current)));
+        assert!(script.contains(&format!("='{prior}'")));
+        assert!(script.contains(&format!("='{:x}'", Sha256::digest(current.as_bytes()))));
     }
     for forbidden in [
         "disable trigger",

@@ -1,18 +1,16 @@
-use super::participant_hooks::{Trigger, fingerprint};
+use super::participant_hooks::{Trigger, worker_fingerprint};
 use std::io::{self, Write};
-#[path = "../../delivery_activity.rs"]
-mod sql;
-const WEBHOOK: &str =
-    "with changed as (update private.webhook_queue set state=$3,lease_token=null,available_at=$4::text::timestamptz
-       where id=$1::text::uuid and lease_token=$2::text::uuid and state='pending' and available_at>statement_timestamp() returning id), recorded as (
-       insert into private.webhook_delivery_events(id,action,resource_id,created_at)
-       select $5::text::uuid,$6,id,$7::text::timestamptz from changed where $5::text is not null
-       on conflict(id) do nothing) select 1 from changed";
+const PUSH_PINS: &[&str] = &[
+    "323322292cd21d2b6e90039262d13038f52f1df5a9c0767f42a233153f1d14dc",
+    "a43a22546ffd49490f0866bfc564448f4ae967a1b18238e7f59d6dc810d04597",
+    "917987a8c28a273cbfa8c9b2cf1577472fb0fd2e63dc300a0725805e9f60c9fd",
+];
+const WEBHOOK_PINS: &[&str] = &["54a5bad0f18eb4f8900776d56ee3a8992501618cf8529e46bfb1bf786cc2162f"];
 
 include!("../maintenance/auth_events/policy.rs");
 
 pub(super) fn install(out: &mut impl Write, login: &str, push: bool) -> io::Result<()> {
-    let (name, table, view, role, grantee, argument, states, queries) = if push {
+    let (name, table, view, role, grantee, argument, states) = if push {
         (
             "push",
             "private.notification_push_outbox",
@@ -21,7 +19,6 @@ pub(super) fn install(out: &mut impl Write, login: &str, push: bool) -> io::Resu
             "service_role".to_owned(),
             "push.delivery_",
             &["accepted", "failed", "suppressed", "uncertain"][..],
-            &[sql::EXPIRED, sql::SUPPRESSED, sql::FINISHED][..],
         )
     } else {
         (
@@ -32,17 +29,9 @@ pub(super) fn install(out: &mut impl Write, login: &str, push: bool) -> io::Resu
             format!(r#""{login}""#),
             "webhook.delivery_",
             &["delivered", "failed", "cancelled"][..],
-            &[
-                WEBHOOK,
-                luminovia_backend::invoice_repository::webhook_finish_signature(),
-            ][..],
         )
     };
-    let mut signed = queries.to_vec();
-    if push {
-        signed.extend(luminovia_backend::invoice_repository::mail_worker::relay_signatures().push);
-    }
-    let eligible = format!("{role} and {}", fingerprint(&signed));
+    let eligible = format!("{role} and {}", delivery_fingerprint(push));
     // Pin only the legacy definition chain that registered delivery actions.
     // Never invoke the legacy audit policy during native provisioning.
     let actions = states
@@ -78,4 +67,43 @@ create or replace view private.{view} with(security_barrier=true) as
         original: &original,
     }
     .install(out, login, &eligible)
+}
+
+fn delivery_fingerprint(push: bool) -> String {
+    if push {
+        worker_fingerprint(
+            PUSH_PINS,
+            &luminovia_backend::invoice_repository::mail_worker::relay_signatures().push,
+        )
+    } else {
+        worker_fingerprint(
+            WEBHOOK_PINS,
+            &[luminovia_backend::invoice_repository::webhook_finish_signature()],
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_delivery_pins_remain_scoped_and_ordered() {
+        for (push, own, other, view) in [
+            (true, PUSH_PINS, WEBHOOK_PINS, "relay_delivery_events"),
+            (false, WEBHOOK_PINS, PUSH_PINS, "webhook_delivery_events"),
+        ] {
+            let mut output = Vec::new();
+            install(&mut output, "test_delivery", push).unwrap();
+            let sql = String::from_utf8(output).unwrap();
+            assert!(sql.contains(&format!("create or replace view private.{view}")));
+            let gate = delivery_fingerprint(push);
+            assert!(sql.contains(&gate));
+            let mut rest = gate.as_str();
+            for &pin in own {
+                rest = rest.split_once(pin).expect("ordered legacy delivery pin").1;
+            }
+            assert!(other.iter().all(|&pin| !sql.contains(pin)));
+        }
+    }
 }

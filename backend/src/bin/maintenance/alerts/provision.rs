@@ -1,6 +1,11 @@
 //! Print-only, single-use provisioning. Writable projections are restricted
 //! to due work in the selected database and never confer base-table access.
+#[path = "projection_dao.rs"]
+mod projection_dao;
+#[path = "projection_roles.rs"]
+mod projection_roles;
 use super::{HORIZON, LOGIN, LOOKBACK, PREPARATION_LEAD, START_LEAD};
+use sea_query::PostgresQueryBuilder;
 use std::io::{self, Write};
 
 pub(crate) fn emit(w: &mut impl Write) -> io::Result<()> {
@@ -93,9 +98,7 @@ insert into portal_alerts.schedule default values;"#
     view(
         w,
         "staff",
-        r#"select p.id from public.profiles p where p.active and exists(select from portal_alerts.target)
-        and exists(select from public.user_roles u join public.role_permissions x using(role)
-        where u.user_id=p.id and x.permission='courses.manage')"#,
+        &projection_roles::staff().to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
@@ -122,56 +125,37 @@ insert into portal_alerts.schedule default values;"#
     view(
         w,
         "training_slots",
-        r#"select r.id as run_id,s.id,s.starts_at,s.ends_at from portal_alerts.target r
- join public.course_sessions s on s.course_run_id=r.id"#,
+        &projection_dao::training_slots().to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "training_staff_slots",
-        r#"select j.course_run_id as run_id,j.id as job_id,s.course_session_id,s.starts_at,s.ends_at
- from portal_alerts.target r join public.jobs j on j.course_run_id=r.id and j.status<>'archived'
- join public.job_sessions s on s.job_id=j.id"#,
+        &projection_dao::training_staff_slots().to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "training_allocations",
-        r#"select j.course_run_id as run_id,j.id as job_id,c.id as claim_id,c.lecturer_id,
- s.id,s.starts_at,s.ends_at,exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer')) as teacher
- from portal_alerts.target r join public.jobs j on j.course_run_id=r.id and j.status<>'archived'
- join public.job_claims c on c.job_id=j.id and c.status='confirmed'
- join public.profiles p on p.id=c.lecturer_id and p.active
- join public.assignment_sessions s on s.claim_id=c.id and s.released_at is null
- where exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer'))
- or (exists(select from public.user_roles u where u.user_id=p.id and u.role='admin')
- and exists(select from public.user_roles u join public.role_permissions x on x.role=u.role
- where u.user_id=p.id and x.permission='jobs.manage'))"#,
+        &projection_roles::training_allocations().to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "start_contacts",
-        r#"select r.id as run_id,c.id,c.name,c.email,c.phone,w.contact_id as own_id,
- d.organisation_id as configured,d.contact_id as default_id from portal_alerts.target r
- join public.organisations o on o.id=r.organisation_id and o.archived_at is null
- join public.organisation_contacts c on c.organisation_id=o.id and c.archived_at is null
- left join private.course_workspace_settings w on w.run_id=r.id
- left join private.company_dispatch_settings d on d.organisation_id=o.id"#,
+        &projection_roles::start_contacts().to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "training_access_checks",
-        r#"select r.id as run_id,p.lecturer_id,p.access_key
- from portal_alerts.target r join private.course_access_preparation p on p.course_run_id=r.id"#,
+        &projection_dao::training_access_checks().to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "training_prepared",
-        r#"select r.id as run_id,p.lecturer_id,p.teaching_day,p.schedule_key
- from portal_alerts.target r join private.course_prepared_days p on p.course_run_id=r.id"#,
+        &projection_dao::training_prepared().to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
@@ -213,37 +197,31 @@ insert into portal_alerts.schedule default values;"#
     view(
         w,
         "start_allocations",
-        r#"select a.run_id,a.lecturer_id,a.id,a.starts_at,a.ends_at,t.time_zone from portal_alerts.training_allocations a join portal_alerts.target t on t.id=a.run_id"#,
+        &projection_dao::start_allocations().to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "start_delivery",
-        r#"select r.id run_id,r.time_zone,r.delivery_type,r.venue,s.meeting_url,l.url,l.company_platform,d.defaults,d.overrides_enabled
- from portal_alerts.target r left join private.course_readiness_settings s on s.course_run_id=r.id
- left join private.course_meeting_links l on l.course_run_id=r.id left join private.training_course_delivery d on d.course_run_id=r.id
-"#,
+        &projection_dao::start_delivery().to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "start_delivery_slots",
-        r#"select d.run_id,s.id,o.config from portal_alerts.start_delivery d join public.course_sessions s on s.course_run_id=d.run_id left join private.training_session_delivery o on o.course_session_id=s.id where d.defaults is not null"#,
+        &projection_dao::start_delivery_slots().to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "start_settings",
-        r#"select s.course_run_id,s.confirmed_schedule,s.confirmed_staffing from private.course_readiness_settings s join portal_alerts.target t on t.id=s.course_run_id"#,
+        &projection_dao::start_settings().to_string(PostgresQueryBuilder),
         "select",
     )?;
     view(
         w,
         "start_people",
-        r#"select x.run_id,x.lecturer_id id,''::text display_name,false acknowledged,
-        exists(select from portal_alerts.training_outlines o where o.run_id=x.run_id and o.lecturer_id=x.lecturer_id) has_file,
-        null::integer revision,null::uuid file_id,null::text file_name
-        from (select distinct run_id,lecturer_id from portal_alerts.training_allocations) x"#,
+        &projection_dao::start_people().to_string(PostgresQueryBuilder),
         "select",
     )?;
     writeln!(w, "commit;")

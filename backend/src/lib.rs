@@ -3,8 +3,6 @@
 
 pub mod account_scopes;
 pub mod attendance_csv;
-#[cfg(feature = "finance-db")]
-pub mod auth_event_clear;
 pub mod calendar_feed;
 #[cfg(feature = "finance-db")]
 pub mod chat_retention;

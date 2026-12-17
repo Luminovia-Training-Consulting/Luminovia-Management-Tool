@@ -640,6 +640,23 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Course-start alerts and worker compatibility
+
+The alert installer uses SeaQuery for twelve read-only views. The target
+limits the runs available to the projections for staffing, sessions,
+contacts, access checks, prepared days, delivery and outlines. Both
+lecturer roles qualify. The separate administrator branch requires
+`jobs.manage`. Archived jobs, inactive profiles, unconfirmed claims and
+released sessions stay out of the allocation view. The Rust worker reads
+these views through its existing bound DAO. The installer still owns the
+security barriers, grants, writable view checks and time-window guards.
+
+Four former auth-event commands, three push transitions and one webhook
+transition from `453991a` now have fixed SHA-256 pins. The installer
+pairs them with the current DAO signatures in the original order. Its
+auth-event, mail and webhook output was byte-identical in the local
+comparison. No trigger or worker was enabled or disabled by this check.
+
 ### Business activity compatibility
 
 The shared Rust registry stores 290 distinct SHA-256 fingerprints of the
@@ -741,7 +758,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 724 files for review. The scanner matches in
+The current scan flagged 723 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
