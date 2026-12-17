@@ -22,7 +22,7 @@ fn discovery_financial_revision_keeps_internal_and_actor_fences() {
         "company_internal",
         "finance.manage",
         "auth.uid()",
-        "'fixed_total'",
+        "internal_total",
         "training_snapshot",
     ] {
         assert!(sql.contains(marker), "{marker} missing from {sql}");
@@ -37,4 +37,16 @@ fn discovery_distinguishes_compensation_from_policy_version() {
         "{sql}"
     );
     assert!(sql.contains(r#"AS "policy_version""#));
+}
+
+#[test]
+fn fee_precedence_is_not_computed_by_the_database() {
+    for projection in [
+        revisions::discovery_revision_fee(),
+        owned::discovery_owned_amounts(),
+    ] {
+        let sql = projection.to_string(PostgresQueryBuilder);
+        assert!(sql.contains(r#"AS "internal_total""#));
+        assert!(!sql.contains("COALESCE") && !sql.contains("CASE WHEN"));
+    }
 }

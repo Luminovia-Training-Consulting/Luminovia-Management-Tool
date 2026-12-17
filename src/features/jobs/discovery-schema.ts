@@ -227,14 +227,14 @@ export const jobDashboardSchema = z.object({
           .nullable()
           .optional()
           .describe(
-            "Current own accepted net fee, including confirmed amendments. Null for company-internal billing.",
+            "Current own accepted net fee, including confirmed amendments. Null for internal assignments without a recorded personal fee.",
           ),
         job: z.object({
           id: z.uuid(),
           title: z.string(),
           company_internal: z.boolean().optional().meta({
             description:
-              "When true, no compensation or invoice is managed in the portal.",
+              "Internal billing. Only an explicit accepted fee is displayed.",
           }),
         }),
       }),

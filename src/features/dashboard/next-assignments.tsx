@@ -113,16 +113,17 @@ export function NextAssignments({
                 accepted_fee === undefined && fees.isSuccess
                   ? fees.data.find(({ job_id }) => job_id === job.id)
                   : accepted_fee;
-              const fee = claim
-                ? money(claim.total_amount, claim.currency, i18n.language)
-                : "–";
+              const fee =
+                claim?.total_amount != null
+                  ? money(claim.total_amount, claim.currency, i18n.language)
+                  : "–";
               return (
                 <li key={id}>
                   <div>
                     <Link to={`/jobs/${job.id}`}>{job.title}</Link>
                     <small>{dateTime(starts_at, i18n.language, zone)}</small>
                   </div>
-                  {job.company_internal ? (
+                  {job.company_internal && !accepted_fee ? (
                     <p className="dashboard-assignment-fee muted">
                       {t("internalAssignmentBilling")}
                     </p>

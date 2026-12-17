@@ -93,7 +93,7 @@ fn picked(payload: Payload, versions: &Versions) -> SelectStatement {
                 .expr_as(text("job_id"), "job_id")
                 .columns(["title", "company_internal"])
                 .expr_as(text("total_amount"), "total_amount")
-                .columns(["currency", "revised", "revised_currency"])
+                .columns(["currency", "revised", "revised_currency", "internal_total"])
                 .order_by(("a", "job_id"), Order::Asc)
                 .order_by(("a", "id"), Order::Asc);
             ("a", 251)

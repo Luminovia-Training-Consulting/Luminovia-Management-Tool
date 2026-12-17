@@ -1,6 +1,6 @@
 use crate::{commands::uid, reader_scope::grant};
 use sea_query::{
-    Expr, ExprTrait, Func, JoinType, Query, SelectStatement, extension::postgres::PgBinOper,
+    Expr, ExprTrait, JoinType, Query, SelectStatement, extension::postgres::PgBinOper,
 };
 
 fn accepted(key: &'static str) -> Expr {
@@ -65,8 +65,6 @@ pub(super) fn internal_revenue_scope() -> Expr {
 }
 
 pub(super) fn discovery_revision_fee() -> SelectStatement {
-    let unit =
-        Expr::case(internal_fee().is_not_null(), "fixed_total").finally(accepted("rate_unit"));
     Query::select()
         .columns([
             ("c", "id"),
@@ -76,18 +74,13 @@ pub(super) fn discovery_revision_fee() -> SelectStatement {
             ("c", "currency"),
             ("c", "terms"),
         ])
-        .expr_as(
-            Func::coalesce([internal_fee(), accepted("amount")]),
-            "revised_amount",
-        )
-        .expr_as(
-            Func::coalesce([internal_fee(), accepted("total_amount")]),
-            "revised_total",
-        )
-        .expr_as(unit, "revised_unit")
+        .expr_as(accepted("amount"), "revised_amount")
+        .expr_as(accepted("total_amount"), "revised_total")
+        .expr_as(accepted("rate_unit"), "revised_unit")
         .expr_as(accepted("terms"), "revised_terms")
         .columns([("l", "training_snapshot"), ("m", "version")])
         .expr_as(accepted("currency"), "revised_currency")
+        .expr_as(internal_fee(), "internal_total")
         .from_as(("private", "discovery_assignment"), "v")
         .join_as(
             JoinType::InnerJoin,

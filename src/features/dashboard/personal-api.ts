@@ -1,9 +1,9 @@
 /** Own versioned dashboard state and permission-scoped teaching-day previews; defaults support older payloads without inventing shared progress. */
 import { queryOptions } from "@tanstack/react-query";
-import { nativeRead } from "../../lib/native-read";
+import { z } from "zod";
+import { currencyCodes } from "../../lib/currencies";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
-import type { Claim } from "../../lib/types";
 import { dashboardNextCoursePreparationSchema } from "../readiness/schema";
 import {
   dashboardPreferencesSchema,
@@ -67,6 +67,16 @@ export const teachingDayQuery = (actor: string) =>
     retry: false,
   });
 
+const assignmentFees = z
+  .array(
+    z.object({
+      job_id: z.uuid(),
+      total_amount: z.number().nullable(),
+      currency: z.enum(currencyCodes),
+    }),
+  )
+  .max(250);
+
 /** Read the displayed assignments' accepted fees in one own-claim request. */
 export const dashboardAssignmentFeesQuery = (
   actor: string,
@@ -76,23 +86,11 @@ export const dashboardAssignmentFeesQuery = (
     queryKey: ["claims", actor, "dashboard-fees", jobIds],
     enabled: jobIds.length > 0,
     queryFn: async ({ signal }) => {
-      const indexed = await nativeRead<
-        Pick<Claim, "job_id" | "total_amount" | "currency">[]
-      >("my_assignment_fees", { p_actor: actor, p_job_ids: jobIds }, signal);
-      if (import.meta.env.PORTAL_STORAGE_ONLY || indexed !== undefined)
-        return indexed!;
       const { data, error } = await db()
-        .from("job_claims")
-        .select("job_id,total_amount,currency")
-        .eq("lecturer_id", actor)
-        .eq("status", "confirmed")
-        .in("job_id", jobIds)
+        .rpc("my_assignment_fees", { p_actor: actor, p_job_ids: jobIds })
         .abortSignal(signal);
       if (error) throw error;
-      return (data ?? []) as Pick<
-        Claim,
-        "job_id" | "total_amount" | "currency"
-      >[];
+      return assignmentFees.parse(data);
     },
     retry: false,
   });

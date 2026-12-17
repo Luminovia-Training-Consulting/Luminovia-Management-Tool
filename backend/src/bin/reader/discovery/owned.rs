@@ -1,7 +1,6 @@
 //! Owned claim financial and interval projections for discovery.
 use sea_query::{
-    Expr, ExprTrait, Func, JoinType, Query, SelectStatement, UnionType,
-    extension::postgres::PgBinOper,
+    Expr, ExprTrait, JoinType, Query, SelectStatement, UnionType, extension::postgres::PgBinOper,
 };
 
 pub(super) fn discovery_busy() -> SelectStatement {
@@ -156,10 +155,7 @@ pub(super) fn discovery_owned_amounts() -> SelectStatement {
             ("c", "currency"),
         ])
         .expr_as(
-            Func::coalesce([
-                super::revisions::internal_fee(),
-                Expr::col(("am", "accepted")).binary(PgBinOper::CastJsonField, "total_amount"),
-            ]),
+            Expr::col(("am", "accepted")).binary(PgBinOper::CastJsonField, "total_amount"),
             "revised",
         )
         .expr_as(
@@ -167,6 +163,7 @@ pub(super) fn discovery_owned_amounts() -> SelectStatement {
             "revised_currency",
         )
         .column(("am", "version"))
+        .expr_as(super::revisions::internal_fee(), "internal_total")
         .from_as(("private", "discovery_owned_index"), "a")
         .join_as(
             JoinType::InnerJoin,

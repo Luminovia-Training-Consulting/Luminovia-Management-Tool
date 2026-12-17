@@ -32,11 +32,33 @@ pub(super) async fn amounts(db: &mut PgConnection, scope: ScopeFor<'_>) -> Resul
     picked(db, versions, terms_dao::Payload::Amounts).await
 }
 
+/// A stored internal fee is a full assignment amount, including explicit zero.
+/// Otherwise use the selected signed amendment before the original terms.
+#[derive(Clone, Copy)]
+pub(super) struct FeeOverride<'a>(Option<&'a str>);
+
+impl<'a> FeeOverride<'a> {
+    pub(super) fn read(row: &'a PgRow) -> Result<Self> {
+        Ok(Self(row.try_get("internal_total")?))
+    }
+
+    pub(super) fn amount(self, revised: Option<&'a str>, original: &'a str) -> &'a str {
+        self.0.or(revised).unwrap_or(original)
+    }
+
+    pub(super) fn unit(self, accepted: &'a str) -> &'a str {
+        if self.0.is_some() {
+            "fixed_total"
+        } else {
+            accepted
+        }
+    }
+}
+
 pub(super) fn total(row: &PgRow) -> Result<Value> {
     use super::{pricing::money, records::cents};
-    let total = row
-        .try_get::<Option<&str>, _>("revised")?
-        .unwrap_or(row.try_get("total_amount")?);
+    let total =
+        FeeOverride::read(row)?.amount(row.try_get("revised")?, row.try_get("total_amount")?);
     let currency = row
         .try_get::<Option<&str>, _>("revised_currency")?
         .unwrap_or(row.try_get("currency")?);
@@ -161,5 +183,20 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "discovery_revision_terms" | "discovery_revision_place" => dao::allowed(false),
         "discovery_revision_fee" => dao::allowed(true),
         _ => &[],
+    }
+}
+
+#[test]
+fn personal_fee_and_unit_resolve_together() {
+    for (internal, revised, expected, unit) in [
+        (Some("0"), Some("4750"), "0", "fixed_total"),
+        (Some("490.00"), None, "490.00", "fixed_total"),
+        (None, Some("0"), "0", "day"),
+        (None, Some("300"), "300", "day"),
+        (None, None, "250", "day"),
+    ] {
+        let fee = FeeOverride(internal);
+        assert_eq!(fee.amount(revised, "250"), expected);
+        assert_eq!(fee.unit("day"), unit);
     }
 }

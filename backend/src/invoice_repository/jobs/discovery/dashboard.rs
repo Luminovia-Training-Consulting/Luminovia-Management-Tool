@@ -116,7 +116,11 @@ async fn assignment_overview(
     for (_, row) in ordered {
         let claim = claims.get(row.try_get::<&str, _>(3)?).ok_or(INVALID)?;
         let internal: bool = claim.try_get("company_internal")?;
-        let fee = if internal {
+        let fee = if internal
+            && claim
+                .try_get::<Option<&str>, _>("internal_total")?
+                .is_none()
+        {
             Value::Null
         } else {
             amendments::total(claim)?

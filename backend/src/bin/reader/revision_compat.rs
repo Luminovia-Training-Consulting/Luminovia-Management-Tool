@@ -179,10 +179,6 @@ const PREVIOUS: &[(&str, &[&str])] = &[
         "change_source_v4",
         &["543a9dde9ff6d88887a137f41d2056b427ebf41cb71080eb4d677506e2c09fb5"],
     ),
-    (
-        "discovery_owned_amounts",
-        &["aa090447cacb59005e815b943c30704259670dbab5ecdf08b39ae97f5ccecc47"],
-    ),
 ];
 
 pub(super) fn predicate(view: &str, current: &[&str]) -> io::Result<Option<String>> {
@@ -278,7 +274,7 @@ mod tests {
             ])
         );
         assert_eq!(seen.values().filter(|names| names.len() > 1).count(), 2);
-        assert_eq!(seen.len(), 45);
+        assert_eq!(seen.len(), 44);
     }
     #[test]
     fn ordinary_guards_are_unchanged_and_reject_delimiter_collisions() {
@@ -288,5 +284,17 @@ mod tests {
             predicate("other", &["a", "b"]).unwrap().unwrap(),
             r#"current_query() collate "C" in ($revision$a$revision$,$revision$b$revision$)"#
         );
+    }
+}
+
+// Old fee reads cannot distinguish a zero internal fee from an amendment.
+// Only grant the complete input shape consumed by the Rust resolver.
+#[test]
+fn discovery_fee_inputs_require_current_bound_queries() {
+    for name in ["discovery_owned_amounts", "discovery_revision_fee"] {
+        let current = luminovia_backend::invoice_repository::revision_statements(name);
+        assert!(current.iter().all(|q| q.contains("internal_total")));
+        let guard = predicate(name, current).unwrap().unwrap();
+        assert!(!guard.contains("sha256"));
     }
 }

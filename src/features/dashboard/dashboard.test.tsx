@@ -200,12 +200,20 @@ beforeEach(async () => {
   };
   fake.rpc.mockReset().mockImplementation((name: string, args?: unknown) => {
     fake.calls.push({ method: "rpc", table: name, args: [args] });
+    const lookup = (args as { p_lookup?: string } | undefined)?.p_lookup;
+    const data = () => {
+      if (name === "session_directory" && lookup === "roles") return fake.roles;
+      if (name === "session_directory" && lookup === "profile")
+        return fake.tables.profiles;
+      if (name === "my_assignment_fees") return fake.tables.job_claims;
+      return name === "job_offers" ? fake.tables.jobs : fake.rpcData[name];
+    };
     const builder = {
       abortSignal: () => builder,
       then: (resolve: (result: unknown) => unknown) =>
         Promise.resolve(fake.rpcDelays[name]).then(() =>
           resolve({
-            data: name === "job_offers" ? fake.tables.jobs : fake.rpcData[name],
+            data: data(),
             error:
               fake.errors[name] ??
               (name === "job_offers" ? fake.errors.jobs : null),
@@ -238,10 +246,7 @@ beforeEach(async () => {
       };
     builder.then = (resolve: (result: unknown) => unknown) =>
       Promise.resolve({
-        data:
-          table === "user_roles"
-            ? fake.roles.map((role) => ({ role }))
-            : fake.tables[table],
+        data: fake.tables[table],
         error: fake.errors[table] ?? null,
       }).then(resolve);
     return builder;
@@ -298,6 +303,11 @@ function setup(onlyWidgets = false, sharedObserver = false) {
 
 const rpcCalls = (name: string) =>
   fake.calls.filter((call) => call.method === "rpc" && call.table === name);
+
+const roleReads = () =>
+  rpcCalls("session_directory").filter(
+    ({ args }) => (args[0] as { p_lookup: string }).p_lookup === "roles",
+  );
 
 describe("role-aware dashboard previews", () => {
   it("shows the lecturer the unread removal reason on the dashboard", async () => {
@@ -478,11 +488,7 @@ describe("role-aware dashboard previews", () => {
       await screen.findByText("Fictional previously authorized offer"),
     ).toBeVisible();
     expect(rpcCalls("job_dashboard")).toHaveLength(3);
-    expect(
-      fake.calls.filter(
-        ({ method, table }) => method === "from" && table === "user_roles",
-      ),
-    ).toHaveLength(1);
+    expect(roleReads()).toHaveLength(1);
   });
   it("accepts a restricted suggestion without inventing a zero-price compensation", async () => {
     (fake.rpcData.job_dashboard as { suggestions: unknown[] }).suggestions = [
@@ -562,11 +568,9 @@ describe("role-aware dashboard previews", () => {
     expect(
       within(next).getByRole("link", { name: "Vorbereitung öffnen" }),
     ).toHaveAttribute("href", `/readiness/${courseId}`);
-    expect(fake.rpc).toHaveBeenCalledWith(
-      "dashboard_next_course_preparation",
-      { p_job_id: jobId },
-      { get: true },
-    );
+    expect(fake.rpc).toHaveBeenCalledWith("dashboard_next_course_preparation", {
+      p_job_id: jobId,
+    });
     expect(rpcCalls("dashboard_next_course_preparation")).toHaveLength(1);
     expect(rpcCalls("course_readiness")).toHaveLength(0);
   });
@@ -627,6 +631,39 @@ describe("role-aware dashboard previews", () => {
     expect(rpcCalls("job_dashboard")).toHaveLength(2);
   });
 
+  it.each([0, 490])(
+    "shows an explicit internal fee of %i without fetching a second amount",
+    async (total_amount) => {
+      (
+        fake.rpcData.job_dashboard as { next_assignments: unknown[] }
+      ).next_assignments = [
+        {
+          id: crypto.randomUUID(),
+          starts_at: ahead(1),
+          ends_at: ahead(1.1),
+          accepted_fee: { total_amount, currency: "EUR" },
+          job: {
+            id: crypto.randomUUID(),
+            title: "Internal teaching with fee",
+            company_internal: true,
+          },
+        },
+      ];
+      setup();
+      const next = within(
+        await screen.findByRole("region", { name: "Meine nächsten Einsätze" }),
+      );
+      expect(await next.findByText("Auftragshonorar")).toBeVisible();
+      expect(next.getByText(new RegExp(`^${total_amount},00`))).toBeVisible();
+      expect(next.queryByText("Keine Abrechnung im Portal")).toBeNull();
+      expect(
+        fake.calls.filter(({ table }) =>
+          ["job_claims", "my_assignment_fees"].includes(table),
+        ),
+      ).toHaveLength(0);
+    },
+  );
+
   it("describes company-internal billing without requesting or inventing a fee", async () => {
     (
       fake.rpcData.job_dashboard as { next_assignments: unknown[] }
@@ -649,7 +686,9 @@ describe("role-aware dashboard previews", () => {
     expect(await next.findByText("Keine Abrechnung im Portal")).toBeVisible();
     expect(next.queryByText("Auftragshonorar")).toBeNull();
     expect(
-      fake.calls.filter(({ table }) => table === "job_claims"),
+      fake.calls.filter(({ table }) =>
+        ["job_claims", "my_assignment_fees"].includes(table),
+      ),
     ).toHaveLength(0);
   });
 
@@ -707,23 +746,36 @@ describe("role-aware dashboard previews", () => {
       );
       expect(await next.findByText(display)).toBeVisible();
       expect(next.getByText("Auftragshonorar")).toBeVisible();
-      expect(
-        fake.calls
-          .filter(
-            ({ method, table }) => method === "eq" && table === "job_claims",
-          )
-          .map(({ args }) => args),
-      ).toEqual([
-        ["lecturer_id", fake.actor],
-        ["status", "confirmed"],
-      ]);
-      expect(
-        fake.calls.find(
-          ({ method, table }) => method === "in" && table === "job_claims",
-        )?.args,
-      ).toEqual(["job_id", [jobId]]);
+      expect(rpcCalls("my_assignment_fees").map(({ args }) => args[0])).toEqual(
+        [{ p_actor: fake.actor, p_job_ids: [jobId] }],
+      );
+      expect(fake.calls.some(({ table }) => table === "job_claims")).toBe(
+        false,
+      );
     },
   );
+  it("does not bypass a denied fee request with a direct claim read", async () => {
+    const id = crypto.randomUUID();
+    (
+      fake.rpcData.job_dashboard as { next_assignments: unknown[] }
+    ).next_assignments = [
+      {
+        id: crypto.randomUUID(),
+        starts_at: ahead(1),
+        ends_at: ahead(1.1),
+        job: { id, title: "Restricted assignment" },
+      },
+    ];
+    fake.errors.my_assignment_fees = { code: "42501", message: "Denied" };
+    setup();
+    const next = within(
+      await screen.findByRole("region", { name: "Meine nächsten Einsätze" }),
+    );
+    expect(await next.findByText("Nicht verfügbar")).toBeVisible();
+    expect(rpcCalls("my_assignment_fees")).toHaveLength(1);
+    expect(fake.calls.some(({ table }) => table === "job_claims")).toBe(false);
+  });
+
   it("uses one minimal fee query for multiple billable jobs and skips internal jobs", async () => {
     const jobs = [
       { id: crypto.randomUUID(), title: "Fictional first class" },
@@ -753,23 +805,10 @@ describe("role-aware dashboard previews", () => {
     expect(await next.findByText(/290,00/)).toBeVisible();
     expect(next.getByText(/321,00.*CHF/)).toBeVisible();
     expect(next.getByText("Keine Abrechnung im Portal")).toBeVisible();
-    expect(
-      fake.calls.filter(
-        ({ table, method }) => table === "job_claims" && method === "from",
-      ),
-    ).toHaveLength(1);
-    expect(
-      fake.calls
-        .filter(
-          ({ table, method }) => table === "job_claims" && method === "select",
-        )
-        .map(({ args }) => args),
-    ).toEqual([["job_id,total_amount,currency"]]);
-    expect(
-      fake.calls.find(
-        ({ table, method }) => table === "job_claims" && method === "in",
-      )?.args,
-    ).toEqual(["job_id", [jobs[0].id, jobs[2].id].sort()]);
+    expect(rpcCalls("my_assignment_fees").map(({ args }) => args[0])).toEqual([
+      { p_actor: fake.actor, p_job_ids: [jobs[0].id, jobs[2].id].sort() },
+    ]);
+    expect(fake.calls.some(({ table }) => table === "job_claims")).toBe(false);
   });
   it("uses the current projected own fee and skips the raw claim request", async () => {
     const jobs = [
@@ -797,7 +836,9 @@ describe("role-aware dashboard previews", () => {
     expect(next.getByText("Nicht verfügbar")).toBeVisible();
     expect(next.queryByText(/120,00/)).toBeNull();
     expect(
-      fake.calls.filter(({ table }) => table === "job_claims"),
+      fake.calls.filter(({ table }) =>
+        ["job_claims", "my_assignment_fees"].includes(table),
+      ),
     ).toHaveLength(0);
   });
   it("displays four quick links with a direct personal finance shortcut for a lecturer", async () => {
@@ -908,10 +949,6 @@ describe("role-aware dashboard previews", () => {
       vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
       setup(false, sharedObserver);
       await screen.findByRole("heading", { level: 1 });
-      const roleReads = () =>
-        fake.calls.filter(
-          (call) => call.method === "from" && call.table === "user_roles",
-        );
       expect(roleReads()).toHaveLength(1);
       expect(rpcCalls("notification_inbox")).toHaveLength(1);
       await act(async () => vi.advanceTimersByTimeAsync(31000));

@@ -657,9 +657,31 @@ three bound statements under the authenticated role on both definitions
 preserved explicit zero, numeric internal fees and the agreed amount when
 no internal fee was present. Modified statements did not disclose fees.
 
-The typed projections still render fee precedence in PostgreSQL. Moving this
-decision into Rust requires changing the pinned reads and their consumers
-together. Local comparisons do not verify deployed queries on KVM 1.
+### Personal fee precedence and handoffs
+
+The Rust fee resolver now chooses the internal fixed total, selected amendment
+or original amount in that order. An explicit zero takes precedence. The two
+discovery fee views append the internal total separately and retain the
+confirmed internal assignment and viewer restrictions. All three bound
+statements changed together. The dashboard displays an explicit personal fee
+for internal teaching. Without one it still shows the external billing notice.
+The dashboard no longer queries the claims table if the fee endpoint fails.
+
+Stop previous API readers before updating the projections and start the
+matching backend afterwards. The old owned-amounts digest and the previous
+statement shapes cannot be used with the separate fee inputs. This avoids
+silently displaying a superseded amount. Local PostgreSQL 17 tests installed
+the projections from fb9ad6b and then replaced them in the same schema.
+Authenticated requests checked all three statements with zero, a numeric fee
+and absent internal data, and verified that old statements no longer read
+the new shape. This is a projection upgrade test, not a host upgrade.
+
+Nine waitlist and handoff views and fifteen write definitions use typed
+builders. The full quote and stripped terms remain mutually exclusive.
+A local PostgreSQL 17 comparison of 51 unchanged view shapes across 28
+scenarios per writer configuration preserved row multiplicity and visibility.
+Checks covered recipient-only notices, term redaction and authenticated
+writes using the fixture login. Verification on KVM 1 is outstanding.
 
 ### Company rosters and job dispatch
 
@@ -1192,8 +1214,8 @@ An older price without a fee retains a zero cost. No historic payments are
 created. Internal earnings remain outside the portal invoice workflow.
 
 
-The revision guard in the reader installer recognizes 45 distinct retired
-statements across 38 views by their exact UTF-8 SHA-256 digests. Two
+The revision guard in the reader installer recognizes 44 distinct retired
+statements across 37 views by their exact UTF-8 SHA-256 digests. Two
 statements each require two projections. The organisation start-time
 query also needs the claims projection, and the reconciliation query
 needs both terms and gross amounts. All other pins belong to a single

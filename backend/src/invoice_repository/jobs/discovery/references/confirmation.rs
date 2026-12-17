@@ -21,15 +21,16 @@ pub(in crate::invoice_repository::jobs) fn accepted_fee(
     row: &PgRow,
     data: &mut Value,
 ) -> Result<()> {
+    let fee = amendments::FeeOverride::read(row)?;
     for (field, new) in [
         ("amount", "revised_amount"),
         ("total_amount", "revised_total"),
     ] {
-        data[field] = money(cents(effective(row, new, field)?)?.into())?;
+        data[field] = money(cents(fee.amount(optional(row, new)?, row.try_get(field)?))?.into())?;
     }
     data["currency"] = json!(effective(row, "revised_currency", "currency")?);
     data["terms"] = json!(effective(row, "revised_terms", "terms")?);
-    data["rate_unit"] = json!(effective(row, "revised_unit", "rate_unit")?);
+    data["rate_unit"] = json!(fee.unit(effective(row, "revised_unit", "rate_unit")?));
     Ok(())
 }
 fn fees(row: &PgRow, data: &mut Value, amended: bool) -> Result<()> {
