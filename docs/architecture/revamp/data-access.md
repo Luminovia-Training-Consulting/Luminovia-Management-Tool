@@ -640,6 +640,27 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Job discovery, offer changes and course duplication
+
+All 27 discovery projections and 18 lifecycle and duplication commands now
+use typed builders. Course duplication grants do not authorize a job status
+change. The duplicate target must be unpublished. A new linked offer must
+be a draft created by the current actor. Reopening notices are restricted
+to the cancelled lecturer and the matching job.
+
+Local PostgreSQL 17 fixtures compared 48 views including companions with
+7c3061a. Both writer configurations retained grants, columns, types, view
+options and row multisets across 24 scenarios. Authenticated draft creation
+and updates were checked separately with a substituted local writer login.
+The revision views restrict access to exact DAO statements. Running all
+three bound statements under the authenticated role on both definitions
+preserved explicit zero, numeric internal fees and the agreed amount when
+no internal fee was present. Modified statements did not disclose fees.
+
+The typed projections still render fee precedence in PostgreSQL. Moving this
+decision into Rust requires changing the pinned reads and their consumers
+together. Local comparisons do not verify deployed queries on KVM 1.
+
 ### Company rosters and job dispatch
 
 Typed builders define seven roster views, sixteen dispatch views and ten
@@ -1070,7 +1091,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 711 files for review. The scanner matches in
+The current scan flagged 709 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
