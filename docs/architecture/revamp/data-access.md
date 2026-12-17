@@ -708,6 +708,24 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed login and API access
+
+Reader identity, installation visibility, API accounts, token metadata and
+the four API write gates use SeaQuery. The API account and session reader
+share the verified TOTP predicate but bind it to different users. Without
+both native relations a session cannot prove AAL2. An installation with
+only factors still reports enrolment. No rendered SQL is edited to switch
+between capabilities.
+
+An isolated PostgreSQL 17 fixture compared the generated views from
+d20a0576 and the replacement on 53 cases across three auth schemas.
+Cases included expired sessions, mismatched users, pending passwords,
+guest routes, participant eligibility and API scope visibility. For each
+schema and build the writer could issue for the selected target. A
+different target, a different route and reading the token hash were
+denied. The fixture used synthetic roles and claims. It does not verify
+the installed Supabase catalogue or production grants.
+
 ### Typed room sources
 
 The ordinary reader and the deletion preview now construct the same 13
@@ -1772,7 +1790,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 687 files for review. The scanner matches in
+The current scan flagged 685 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
