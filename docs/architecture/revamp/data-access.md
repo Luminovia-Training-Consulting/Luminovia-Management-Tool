@@ -720,8 +720,24 @@ Local PostgreSQL 17 fixtures compared column metadata and grants, with 43
 learning checks including bound history requests and 45 worker comparisons.
 Changed history statements returned no rows. Rollback tests exercised lease
 release and denied document changes after revocation. The reader suite passed
-139 tests and the DAO audit suite passed 12. Worker scope, eligibility and
-window sources still require migration and live verification.
+139 tests and the DAO audit suite passed 12. Worker scope and eligibility are covered below.
+
+### Learning file worker eligibility
+
+Rust builds the uploader, upload scope, authorisation facts, candidate
+versions, submission window and final access predicate using SeaQuery.
+The candidate branches share a single target CTE. Rust selects the version
+pins and computes the submission interval. Database predicates still enforce
+the current account, time, lease and storage fences at the point of access.
+Offline provisioning retains view DDL, grants and revocations.
+
+A local PostgreSQL 17 fixture compared all seven source views including
+the existing paper query. Metadata and privileges matched. The 57 checks
+covered the worker session, actors, upload versions, licence expiry, role
+changes, account deletion, storage fences, late submissions, stale pins,
+withdrawn submissions and replaced papers. The reader suite passed 141 tests
+and the DAO audit suite passed 12. This evidence does not establish the
+installed role configuration or worker ownership on KVM 1.
 
 ### Upload status, course reminders and learning effects
 
