@@ -657,6 +657,33 @@ three bound statements under the authenticated role on both definitions
 preserved explicit zero, numeric internal fees and the agreed amount when
 no internal fee was present. Modified statements did not disclose fees.
 
+### Claim triggers and installed catalogue evidence
+
+SeaQuery now builds the 22 routine fingerprint checks, six trigger checks,
+command guards, seal expressions and trigger inventory queries. The installer
+still emits PostgreSQL trigger DDL, psql execution directives and transaction
+settings. The original trigger functions remain installed. Only a matching
+Rust command with the correct session, role, markers, route and statement
+signature skips the corresponding effects. The four admission guards check
+expiry again. The two financial hooks preserve their existing ledger gate.
+
+Local PostgreSQL 17 checks used a fresh 784-entry replay and an update
+from the 18-entry bb322746 fixture with retained data. The installer block
+from 6c5f101, its replacement and a repeat installation all passed. Before
+installation, after the old block and after replacement, the old and new
+inventory commands emitted byte-identical evidence for 493 triggers per
+snapshot. A separate fixture used recording functions and fixture statement
+digests to compare 74 scenarios, including expired and missing authorizations.
+Disabled triggers and altered seals were rejected.
+
+The local routine source inventory still links calculate_training_components
+to capture_claim_revenue, lecturer_job_quote and training_offer_compensation.
+It links training_block_eligibility to confirm_training_block_assignment,
+guard_training_block_claim, respond_to_training_block and training_block_review.
+These are static references. Confirm effective privileges, dynamic calls and
+external consumers on the installation before retiring these dependencies.
+The local replay used a socket adapter for psql and does not attest KVM 1.
+
 ### Claim admission and concurrent assignments
 
 The reader installer builds the claim context, training windows and job lock
@@ -1193,7 +1220,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 706 files for review. The scanner matches in
+The current scan flagged 705 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

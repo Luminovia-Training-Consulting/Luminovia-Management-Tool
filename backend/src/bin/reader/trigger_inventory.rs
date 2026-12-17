@@ -47,29 +47,20 @@ pub(super) fn query(out: &mut impl Write) -> io::Result<()> {
     // Enumerate the expected OIDs independently, before the joins. Neither
     // function bodies nor trigger arguments are returned to the caller.
     luminovia_backend::transaction_dao::ScriptProfile::Evidence.begin(out)?;
-    writeln!(
-        out,
-        r#"{}
-select json_build_object('format',1,'registry','{registry}','version',current_setting('server_version_num')::integer,
- 'system',(select system_identifier::text from pg_control_system()),
- 'database',(select oid::bigint from pg_database where datname=current_database()));
-select t.oid::bigint from pg_trigger t join pg_class c on c.oid=t.tgrelid
- join pg_namespace n on n.oid=c.relnamespace
- where not t.tgisinternal and n.nspname in ('private','public','auth','storage') order by t.oid;
-select 'trigger-rows-v1';
-select json_build_object('oid',t.oid::bigint,'schema',n.nspname,'relation',c.relname,
- 'name',t.tgname,'enabled',t.tgenabled,'conditional',t.tgqual is not null,
- 'function_schema',f.nspname,'routine',p.proname,'language',l.lanname,
- 'function_sha',encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex'),
- 'trigger_sha',encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex'))
- from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace
- join pg_proc p on p.oid=t.tgfoid join pg_namespace f on f.oid=p.pronamespace
- join pg_language l on l.oid=p.prolang
- where not t.tgisinternal and n.nspname in ('private','public','auth','storage') order by t.oid;
-select 'end-trigger-rows-v1';
-commit;"#,
-        retirement::SETTINGS
-    )
+    use super::trigger_catalogue::{bindings, header, identifiers};
+    use sea_query::{Expr, PostgresQueryBuilder, Query};
+    writeln!(out, "{}", retirement::SETTINGS)?;
+    let marker = |value: &'static str| Query::select().expr(Expr::val(value)).take();
+    for query in [
+        header(&registry),
+        identifiers(),
+        marker("trigger-rows-v1"),
+        bindings(),
+        marker("end-trigger-rows-v1"),
+    ] {
+        writeln!(out, "{};", query.to_string(PostgresQueryBuilder))?;
+    }
+    writeln!(out, "commit;")
 }
 
 #[derive(Deserialize)]

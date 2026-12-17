@@ -134,74 +134,134 @@ const HOOKS: &[(&str, &str, &str, bool)] = &[
     ),
 ];
 
-fn digest(query: &str) -> String {
-    activity_fingerprint(query)
+#[path = "verification.rs"]
+mod verification;
+
+use crate::commands::{path, setting};
+use luminovia_backend::invoice_repository::{IntakeWrite, JobCommand, RecordedWrite};
+use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, QueryBuilder};
+
+fn signed(previous: &str, current: &str) -> Expr {
+    verification::signature_hash(Func::cust("pg_catalog.current_query").into()).is_in([
+        activity_fingerprint(previous),
+        activity_fingerprint(current),
+    ])
+}
+fn command() -> Expr {
+    let allocation = setting("luminovia.claim_ledger")
+        .eq("rust-v1")
+        .and(path().is_in([
+            "/rpc/claim_job",
+            "/rpc/manual_assign_job",
+            "/rpc/manual_assign_job_with_exception",
+            "/rpc/confirm_training_block_assignment",
+            "/rpc/claim_replacement",
+            "/rpc/replace_job_lecturer",
+            "/rpc/respond_job_substitution",
+        ]))
+        .and(signed(
+            sql::CREATED_ALLOCATE_CLAIMS,
+            JobCommand::Claim.signature(),
+        ));
+    let plan = path().eq("/rpc/platform_json_plan").and(signed(
+        sql::CREATED_PLAN_CAT_CLAIMS,
+        RecordedWrite::Claim.signature(),
+    ));
+    let import = path()
+        .is_in([
+            "/rpc/import_course_json",
+            "/rpc/import_course_json_batch_item",
+        ])
+        .and(signed(
+            sql::CREATED_IMPORT_CLAIMS,
+            IntakeWrite::Claim.signature(),
+        ));
+    let internal = setting("luminovia.claim_ledger")
+        .eq("internal")
+        .and(Expr::col(("new", "amount")).eq(0))
+        .and(Expr::col(("new", "total_amount")).eq(0))
+        .and(Expr::col(("new", "currency")).eq("EUR"))
+        .and(plan.or(import));
+    allocation.or(internal)
+}
+fn matches(column: &'static str, key: &'static str) -> Expr {
+    Expr::col(("new", column)).cast_as("text").eq(setting(key))
+}
+
+fn guard(login: &str, financial: bool) -> String {
+    let caller = Expr::custom_keyword("SESSION_USER")
+        .eq(Expr::val(login).cast_as("name"))
+        .and(Expr::custom_keyword("CURRENT_USER").eq(Expr::val("authenticated").cast_as("name")))
+        .and(Expr::from(Func::cust("pg_catalog.pg_trigger_depth")).eq(0))
+        .and(setting("luminovia.claim_checked").eq("rust-v2"));
+    let mut checked = Expr::col(("new", "status"))
+        .eq("confirmed")
+        .and(matches("job_id", "luminovia.claim_job"))
+        .and(matches("lecturer_id", "luminovia.claim_person"))
+        .and(matches("idempotency_key", "luminovia.claim_request"));
+    // The four admission guards check expiry again at INSERT. The two
+    // accounting hooks must never post an already-booked Rust ledger twice.
+    if !financial {
+        let until = setting("luminovia.claim_until");
+        let deadline =
+            Expr::from(Func::cust("NULLIF").arg(until.clone()).arg("")).cast_as("timestamptz");
+        checked = checked.and(
+            until
+                .eq("")
+                .or(Expr::from(Func::cust("pg_catalog.statement_timestamp")).lt(deadline)),
+        );
+    }
+    // A missing marker (NULL) must also run the installed trigger.
+    let approved: Expr = Expr::case(caller, checked.and(command()))
+        .finally(false)
+        .into();
+    let mut predicate = String::new();
+    PostgresQueryBuilder.prepare_expr(&approved.is_not(true), &mut predicate);
+    predicate
 }
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
-    for (signature, hash) in SIGNATURES {
-        writeln!(
-            out,
-            "select (case when encode(sha256(convert_to(pg_get_functiondef('private.{signature}'::regprocedure),'UTF8')),'hex')='{hash}' then '{login}' else '' end)::regrole;"
-        )?;
+    for &(signature, hash) in SIGNATURES {
+        writeln!(out, "{};", verification::function(login, signature, hash))?;
     }
-    let sql_hash = "encode(sha256(convert_to(current_query(),'UTF8')),'hex')";
-    let allocate = digest(sql::CREATED_ALLOCATE_CLAIMS);
-let typed_allocate=digest(luminovia_backend::invoice_repository::JobCommand::Claim.signature());
-    let plan = digest(sql::CREATED_PLAN_CAT_CLAIMS);
-    let typed_plan = digest(luminovia_backend::invoice_repository::RecordedWrite::Claim.signature());
-    let import = digest(sql::CREATED_IMPORT_CLAIMS);
-    let typed_import=digest(luminovia_backend::invoice_repository::IntakeWrite::Claim.signature());
-    let command = format!(
-        r#"(({sql_hash} in ('{allocate}','{typed_allocate}') and current_setting('luminovia.claim_ledger',true)='rust-v1'
- and current_setting('request.path',true) in ('/rpc/claim_job','/rpc/manual_assign_job','/rpc/manual_assign_job_with_exception',
- '/rpc/confirm_training_block_assignment','/rpc/claim_replacement','/rpc/replace_job_lecturer','/rpc/respond_job_substitution'))
- or (current_setting('luminovia.claim_ledger',true)='internal' and new.amount=0 and new.total_amount=0 and new.currency='EUR'
- and (({sql_hash} in ('{plan}','{typed_plan}') and current_setting('request.path',true)='/rpc/platform_json_plan')
- or ({sql_hash} in ('{import}','{typed_import}') and current_setting('request.path',true) in ('/rpc/import_course_json','/rpc/import_course_json_batch_item')))))"#
-    );
+    let admission = guard(login, false);
+    let financial = guard(login, true);
     for &(name, event, func, legacy) in HOOKS {
-        let shape = format!("CREATE TRIGGER {name} {event} ON public.job_claims FOR EACH ROW");
-        let call = format!("EXECUTE FUNCTION private.{func}()");
-        let prior = if legacy {
-            format!(
-                r#"or (obj_description(t.oid,'pg_trigger')='Luminovia Rust allocation v1'
- and pg_get_triggerdef(t.oid)=$v1${shape} WHEN (((SESSION_USER <> '{login}'::name) OR (current_setting('luminovia.claim_ledger'::text, true) IS DISTINCT FROM 'rust-v1'::text))) {call}$v1$)"#
-            )
-        } else {
-            String::new()
-        };
-        let seal = format!(
-            "'Luminovia Rust {name} {login} v2 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')"
-        );
-        let still_valid = if legacy {
-            "true"
-        } else {
-            "(current_setting('luminovia.claim_until',true)='' or statement_timestamp()<nullif(current_setting('luminovia.claim_until',true),'')::timestamptz)"
-        };
+        let verify = verification::trigger(login, name, event, func, legacy);
+        let predicate = if legacy { &financial } else { &admission };
+        let seal = verification::comment(login, name);
         writeln!(
             out,
-            r#"select (case when exists(select from pg_trigger t where t.tgrelid='public.job_claims'::regclass
- and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid='private.{func}()'::regprocedure
- and (pg_get_triggerdef(t.oid)=$expected${shape} {call}$expected$
- {prior}
- or (starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$)
- and obj_description(t.oid,'pg_trigger')=({seal}))))
- then '{login}' else '' end)::regrole;
+            r#"{verify};
 create or replace trigger {name} {event} on public.job_claims for each row
- when ((case when session_user='{login}'::name and current_user='authenticated'::name and pg_trigger_depth()=0
- and current_setting('luminovia.claim_checked',true)='rust-v2'
- then new.status='confirmed' and new.job_id::text=current_setting('luminovia.claim_job',true)
- and new.lecturer_id::text=current_setting('luminovia.claim_person',true)
- and new.idempotency_key::text=current_setting('luminovia.claim_request',true)
- and {still_valid} and {command} else false end) is not true)
- {call};
-select format('comment on trigger {name} on public.job_claims is %L',{seal})
- from pg_trigger t where t.tgrelid='public.job_claims'::regclass and t.tgname='{name}'
+ when ({predicate})
+ EXECUTE FUNCTION private.{func}();
+{seal}
  \gexec"#
         )?;
     }
     Ok(())
+}
+
+#[test]
+fn claim_commands_keep_separate_authorities_and_expiry_checks() {
+    for financial in [false, true] {
+        let sql = guard("claim_fixture", financial);
+        assert_eq!(sql.as_str().contains("luminovia.claim_until"), !financial);
+        assert!(sql.as_str().contains("IS NOT TRUE"));
+        assert!(sql.as_str().contains("pg_catalog.pg_trigger_depth() = 0"));
+        for (old, current) in [
+            (sql::CREATED_ALLOCATE_CLAIMS, JobCommand::Claim.signature()),
+            (
+                sql::CREATED_PLAN_CAT_CLAIMS,
+                RecordedWrite::Claim.signature(),
+            ),
+            (sql::CREATED_IMPORT_CLAIMS, IntakeWrite::Claim.signature()),
+        ] {
+            for pin in [old, current] {
+                assert_eq!(sql.matches(&activity_fingerprint(pin)).count(), 1);
+            }
+        }
+    }
 }
 
 pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {

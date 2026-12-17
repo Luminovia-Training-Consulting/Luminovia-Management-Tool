@@ -356,6 +356,8 @@ mod targets;
 mod topics;
 #[path = "reader/training.rs"]
 mod training;
+#[path = "reader/trigger_catalogue.rs"]
+mod trigger_catalogue;
 #[path = "reader/trigger_inventory.rs"]
 mod trigger_inventory;
 #[path = "reader/webhook_worker.rs"]
