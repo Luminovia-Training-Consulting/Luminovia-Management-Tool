@@ -61,7 +61,7 @@ required-features = ["h5p-runtime"]
 
 [dependencies]
 futures-core = { version = "=0.3.34", default-features = false, optional = true }
-ed25519-dalek = { version = "=2.2.0", features = ["pem"], optional = true }
+ed25519-dalek = { version = "=3.0.0", features = ["pem"], optional = true }
 native-tls = { version = "0.2", optional = true }
 tempfile = { version = "3.27", optional = true }
 tokio-native-tls = { version = "0.3", optional = true }
