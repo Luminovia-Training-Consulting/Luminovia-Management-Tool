@@ -1,41 +1,14 @@
 use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 
 fn manager() -> Expr {
-    Expr::SubQuery(
-        None,
-        Box::new(
-            Query::select()
-                .column("manager")
-                .from(("private", "market_actor"))
-                .take()
-                .into(),
-        ),
-    )
+    crate::commands::scalar_field("market_actor", "manager")
 }
 pub(super) fn release_managers() -> SelectStatement {
     let target = Query::select()
         .expr(Expr::val(1))
         .from(("private", "release_target"))
         .take();
-    let roles = Query::select()
-        .expr(Expr::val(1))
-        .from_as(("public", "user_roles"), "u")
-        .join_as(
-            JoinType::InnerJoin,
-            ("public", "role_permissions"),
-            "r",
-            Expr::col(("r", "role")).equals(("u", "role")),
-        )
-        .and_where(Expr::col(("u", "user_id")).equals(("p", "id")))
-        .and_where(Expr::col(("r", "permission")).eq("jobs.manage"))
-        .take();
-    Query::select()
-        .column(("p", "id"))
-        .from_as(("public", "profiles"), "p")
-        .and_where(Expr::col(("p", "active")).eq(true))
-        .and_where(Expr::exists(target))
-        .and_where(Expr::exists(roles))
-        .take()
+    crate::reader_scope::job_managers(target)
 }
 pub(super) fn release_successors() -> SelectStatement {
     let roles = Query::select()

@@ -44,11 +44,16 @@ pub(super) fn selected_uuid(column: Expr, name: &'static str) -> Expr {
 
 /// Preserve the single decision row contract, including NULL on missing input.
 pub(super) fn allowed(relation: &'static str) -> Expr {
+    scalar_field(relation, "allowed")
+}
+
+/// A missing row yields NULL. Multiple decision rows must raise an error.
+pub(super) fn scalar_field(relation: &'static str, field: &'static str) -> Expr {
     Expr::SubQuery(
         None,
         Box::new(
             Query::select()
-                .column("allowed")
+                .column(field)
                 .from(("private", relation))
                 .take()
                 .into(),

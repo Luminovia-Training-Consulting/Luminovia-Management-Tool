@@ -2,16 +2,7 @@ use crate::commands::{Commands, member, uid};
 use sea_query::{Expr, ExprTrait, Query};
 
 fn target(field: &'static str) -> Expr {
-    Expr::SubQuery(
-        None,
-        Box::new(
-            Query::select()
-                .column(field)
-                .from(("private", "release_target"))
-                .take()
-                .into(),
-        ),
-    )
+    crate::commands::scalar_field("release_target", field)
 }
 
 fn room_scope(kind: &'static str, field: &'static str) -> Expr {

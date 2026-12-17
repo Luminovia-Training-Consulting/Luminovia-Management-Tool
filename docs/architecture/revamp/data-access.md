@@ -640,6 +640,23 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Publication, emergency cover and removal appeals
+
+The installer builds all 16 publication projections, two emergency and five
+appeal projections, and the 18 emergency and appeal command predicates with
+SeaQuery. Publication queries share a single access predicate. Busy intervals
+retain duplicates across calendars and exclude released assignments. Active
+management recipients are resolved consistently for releases and appeals.
+An appeal reviewer cannot review their own removal. The emergency write gate
+uses the service's canonical hyphenated UUID and requires capacity one.
+
+Local PostgreSQL 17 fixtures compared 43 views including generated companions
+against 8e74b89. Both writer configurations retained grants, columns, types
+and view options, with identical multisets across 28 scenarios each. Using
+the local login as writer and the authenticated role, a foreign appeal was
+reviewable, self-review updated no rows, and replacement writes rejected
+mismatched job IDs and capacity two. These checks do not attest KVM 1.
+
 ### Portable course data and assignment changes
 
 The portable export uses typed projections for all ten views. Run and session
@@ -1034,7 +1051,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 715 files for review. The scanner matches in
+The current scan flagged 712 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
