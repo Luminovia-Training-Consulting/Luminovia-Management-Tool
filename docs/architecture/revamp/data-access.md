@@ -708,6 +708,22 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed invoice reviews and payments
+
+The five invoice case views and fourteen command targets for review
+requests, labels, payments, credits, audits and notices now use SeaQuery
+expressions. Labels keep their separate owner gate. Voids require the
+finance route, the pinned payment and a compatible actor. The notification
+recipient must own the referenced invoice.
+
+A local PostgreSQL 17 fixture compared the installer at 8fa692e8 and the
+replacement across nine role and data scenarios, five paths and fourteen
+readable views. All 630 results matched. For each build, eleven rolled-back
+write attempts checked allowed and denied case submissions, audit rows,
+payments, voids and notifications. A cleared payment pin selected no rows.
+Grant statements were unchanged. The fixture supplied synthetic actors
+and did not contact a payment provider or send a notification.
+
 ### Typed finance access
 
 All 33 finance input views registered in reader/access.rs now use typed
@@ -1828,7 +1844,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 683 files for review. The scanner matches in
+The current scan flagged 681 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
