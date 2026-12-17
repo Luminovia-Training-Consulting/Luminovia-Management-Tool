@@ -84,10 +84,10 @@ impl ImportTopics {
     }
     pub fn replacement(previous: &str) -> Option<&'static str> {
         match previous {
-            super::sql::EDIT_TEMPLATE => Some(Self::EditTemplate.signature()),
-            super::sql::SERIES_COPY => Some(Self::series_signature()),
-            super::sql::IMPORT_TEMPLATE => Some(Self::Template.signature()),
-            super::sql::IMPORT_JOB => Some(Self::Job.signature()),
+            super::prior::EDIT_TEMPLATE => Some(Self::EditTemplate.signature()),
+            super::prior::SERIES_COPY => Some(Self::series_signature()),
+            super::prior::IMPORT_TEMPLATE => Some(Self::Template.signature()),
+            super::prior::IMPORT_JOB => Some(Self::Job.signature()),
             _ => None,
         }
     }

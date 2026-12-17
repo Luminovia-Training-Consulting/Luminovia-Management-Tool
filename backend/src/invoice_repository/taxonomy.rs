@@ -7,8 +7,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[path = "../taxonomy_sql.rs"]
-pub(super) mod sql;
+pub mod prior;
 type Result<T> = std::result::Result<T, ReadError>;
 
 pub(super) async fn arm(db: &mut PgConnection, statement: &'static str) -> Result<&'static str> {

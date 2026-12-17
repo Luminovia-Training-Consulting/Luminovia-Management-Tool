@@ -2,15 +2,8 @@
 //! runs outside its own exact writer statement, including nested writes.
 use super::business_activity::sql;
 use luminovia_backend::invoice_repository::activity_fingerprint;
+use luminovia_backend::invoice_repository::taxonomy_prior as prior;
 use std::io::{self, Write};
-#[path = "../../taxonomy_sql.rs"]
-mod queries;
-const PLAN_JOB: &str = "insert into private.plan_cat_requirements(job_id,topic_id) select $1::text::uuid,unnest($2::text[]::uuid[])";
-
-const CREATOR_COPY: &str = "insert into private.creator_copy_topics(template_id,topic_id) select $2::text::uuid,topic_id from private.creator_copy_topics where template_id=$1::text::uuid";
-const ARCHIVE: &str = "update private.archive_write_runs r set published=v.published,archived_at=v.at_time::timestamptz from unnest($1::text[],$2::boolean[],$3::text[]) v(key,published,at_time) where r.id=v.key::uuid";
-const OWN_EXPERTISE: &str = "insert into private.own_expertise_links(user_id,topic_id) values(auth.uid(),$1::text::uuid) on conflict do nothing";
-const LECTURER: &str = "insert into private.catalogue_edit_expertise(user_id,topic_id) values($1::text::uuid,$2::text::uuid) on conflict do nothing";
 
 const OWNER_LOCK: &str = "select r.organisation_id::text,t.owner_organisation_id::text
  from private.taxonomy_changed_runs r join private.taxonomy_run_templates t on t.id=r.template_id
@@ -62,7 +55,7 @@ struct Hook {
     digest: &'static str,
     original: &'static str,
     guard: &'static str,
-    statements: &'static [&'static str],
+    previous: &'static [&'static str],
 }
 
 impl Hook {
@@ -75,7 +68,7 @@ impl Hook {
             digest,
             original,
             guard,
-            statements,
+            previous,
         } = self;
         let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
         let call = format!("EXECUTE FUNCTION private.{function}()");
@@ -92,25 +85,23 @@ impl Hook {
         let seal = format!(
             "'Luminovia Rust {name} {login} v1 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')"
         );
-        let allowed =
-            statements
+        // Preserve the installed order. Only the current DAO statements need hashing.
+        let current =
+            previous
                 .iter()
-                .copied()
-                .chain(statements.iter().filter_map(|s| {
-                    luminovia_backend::invoice_repository::CourseWrite::replacement(s)
-                }))
-                .chain(statements.iter().filter_map(|s| {
+                .filter_map(|s| luminovia_backend::invoice_repository::CourseWrite::replacement(s))
+                .chain(previous.iter().filter_map(|s| {
                     luminovia_backend::invoice_repository::JobCommand::replacement(s)
                 }))
                 .chain(
                     (*table == "private.learning_program_courses")
                         .then(luminovia_backend::invoice_repository::path_step_signature),
                 )
-                .chain(statements.iter().filter_map(|s| {
+                .chain(previous.iter().filter_map(|s| {
                     luminovia_backend::invoice_repository::ImportTopics::replacement(s)
                 }))
-                .chain(statements.iter().filter_map(|s| match *s {
-                    PLAN_JOB => Some(
+                .chain(previous.iter().filter_map(|s| match *s {
+                    prior::PLAN_JOB => Some(
                         luminovia_backend::invoice_repository::RecordedWrite::Topics.signature(),
                     ),
                     sql::REVIEWED_UPDATED_PLAN_CAT_RUNS => Some(
@@ -135,13 +126,17 @@ impl Hook {
                 .chain((*table == "public.course_runs").then(|| {
                     luminovia_backend::invoice_repository::AcademyWrite::Publish.signature()
                 }))
-                .map(|s| format!("'{}'", activity_fingerprint(s)))
-                .chain(
-                    (*table == "private.learning_program_courses")
-                        .then(|| format!("'{}'", super::business_activity::PREVIOUS_STEP_INSERT)),
-                )
-                .collect::<Vec<_>>()
-                .join(",");
+                .map(|s| format!("'{}'", activity_fingerprint(s)));
+        let allowed = previous
+            .iter()
+            .map(|pin| format!("'{pin}'"))
+            .chain(current)
+            .chain(
+                (*table == "private.learning_program_courses")
+                    .then(|| format!("'{}'", super::business_activity::PREVIOUS_STEP_INSERT)),
+            )
+            .collect::<Vec<_>>()
+            .join(",");
         writeln!(
             out,
             r#"select (case when exists(select from pg_trigger t where t.tgrelid='{table}'::regclass
@@ -175,7 +170,7 @@ const HOOKS: &[Hook] = &[
         digest: "e47e2817b69b5bbdb7356737e80b07187e141dbb8a0f4773be3aded89778ac38",
         original: "",
         guard: "current_setting('request.path',true) in ('/rpc/save_taxonomy_topic','/rpc/set_taxonomy_topic_archived')",
-        statements: &[
+        previous: &[
             sql::CREATED_KNOWLEDGE_WRITE_TOPICS,
             sql::REVIEWED_UPDATED_KNOWLEDGE_WRITE_TOPICS,
             sql::REVIEWED_UPDATED_KNOWLEDGE_WRITE_TOPICS_2,
@@ -189,7 +184,7 @@ const HOOKS: &[Hook] = &[
         digest: "ec73507825915a9207dffe41618a7976f44b7583c7830a35a1491840bd40ce84",
         original: "",
         guard: SELECTED,
-        statements: &[LECTURER, OWN_EXPERTISE],
+        previous: &[prior::LECTURER, prior::OWN_EXPERTISE],
     },
     Hook {
         table: "public.course_template_topics",
@@ -199,12 +194,12 @@ const HOOKS: &[Hook] = &[
         digest: "ec73507825915a9207dffe41618a7976f44b7583c7830a35a1491840bd40ce84",
         original: "",
         guard: SELECTED,
-        statements: &[
-            queries::EDIT_TEMPLATE,
-            queries::IMPORT_TEMPLATE,
-            queries::CREATE_TEMPLATE,
-            CREATOR_COPY,
-            queries::SERIES_COPY,
+        previous: &[
+            prior::EDIT_TEMPLATE,
+            prior::IMPORT_TEMPLATE,
+            prior::CREATE_TEMPLATE,
+            prior::CREATOR_COPY,
+            prior::SERIES_COPY,
         ],
     },
     Hook {
@@ -215,13 +210,13 @@ const HOOKS: &[Hook] = &[
         digest: "ec73507825915a9207dffe41618a7976f44b7583c7830a35a1491840bd40ce84",
         original: "",
         guard: SELECTED,
-        statements: &[
-            queries::IMPORT_JOB,
-            PLAN_JOB,
-            queries::CREATE_JOB,
-            queries::EDIT_JOB,
-            queries::COPY_JOB,
-            queries::REPLACEMENT,
+        previous: &[
+            prior::IMPORT_JOB,
+            prior::PLAN_JOB,
+            prior::CREATE_JOB,
+            prior::EDIT_JOB,
+            prior::COPY_JOB,
+            prior::REPLACEMENT,
         ],
     },
     Hook {
@@ -232,7 +227,7 @@ const HOOKS: &[Hook] = &[
         digest: "aa0bec26d90e5f73cde98f4eee9225534c1d579ec9877d73978137228d34a42f",
         original: "",
         guard: "new.template_id is not null",
-        statements: &[
+        previous: &[
             sql::REVIEWED_CREATED_IMPORT_RUNS,
             sql::REVIEWED_UPDATED_CATALOGUE_COURSE_MOVE,
             sql::REVIEWED_UPDATED_EDIT_RUN,
@@ -254,8 +249,8 @@ const HOOKS: &[Hook] = &[
         digest: "aa0bec26d90e5f73cde98f4eee9225534c1d579ec9877d73978137228d34a42f",
         original: "((new.published AND (new.archived_at IS NULL) AND ((NOT old.published) OR (old.archived_at IS NOT NULL))))",
         guard: "new.template_id is not null",
-        statements: &[
-            ARCHIVE,
+        previous: &[
+            prior::ARCHIVE,
             sql::REVIEWED_UPDATED_IMPORT_RUNS,
             sql::REVIEWED_UPDATED_EDIT_RUN_2,
             sql::REVIEWED_UPDATED_PLAN_CAT_RUNS,
@@ -271,7 +266,7 @@ const HOOKS: &[Hook] = &[
         digest: "7c74f0c5fb9bc69efc93dad81710d1c3a56569a6bb734e3759bd437167926cfb",
         original: "",
         guard: "new.id=old.id and new.building_block_id is not distinct from old.building_block_id and new.building_block_source_id is not distinct from old.building_block_source_id",
-        statements: &[sql::REVIEWED_UPDATED_EDIT_TEMPLATE],
+        previous: &[sql::REVIEWED_UPDATED_EDIT_TEMPLATE],
     },
     Hook {
         table: "private.learning_program_courses",
@@ -281,7 +276,7 @@ const HOOKS: &[Hook] = &[
         digest: "98d143012c8a0c2d62c040e0501b13eed274ffce3c01b1bff19ed178eade06b5",
         original: "",
         guard: "current_setting('request.path',true)='/rpc/save_learning_program' and new.curriculum_course_id is not distinct from new.course_id",
-        statements: &[],
+        previous: &[],
     },
 ];
 
@@ -294,4 +289,21 @@ pub(crate) fn trigger_pins() -> impl Iterator<Item = (String, String, String, St
             h.digest.to_owned(),
         )
     })
+}
+
+#[cfg(test)]
+#[test]
+fn previous_topic_writes_keep_their_scope_and_order() {
+    use sha2::{Digest, Sha256};
+    // Computed from ff39f5a before retiring the legacy topic commands.
+    let mut snapshot = Sha256::new();
+    for hook in HOOKS {
+        for pin in hook.previous {
+            snapshot.update(format!("{}|{}|{pin}\n", hook.table, hook.name));
+        }
+    }
+    assert_eq!(
+        format!("{:x}", snapshot.finalize()),
+        "2bdaaa49ffd62084ac57b9e9883df87cd5af4805463e7189507821f1083908cd"
+    );
 }

@@ -8,12 +8,16 @@ use std::io::{self, Write};
 mod queries;
 use luminovia_backend::invoice_repository::CapacityWrite;
 // Prior installer inputs remain valid during the rolling upgrade.
-pub(crate) const ASSIGNMENT: &str = "update private.removal_assignment_capacity set status=$1,capacity=$4 where id=$2::text::uuid and status=$3";
-pub(crate) const DEPENDENTS: &str = "update private.removal_dependent_capacity j set status=$1,capacity=x.positions from unnest($2::text[],$3::integer[]) x(id,positions) where j.id=x.id::uuid";
+pub(crate) const ASSIGNMENT: &str =
+    "452a94c3aa253f13b85cab0933ae0ca503a33ddd41d918acef385430cccfdec1";
+pub(crate) const DEPENDENTS: &str =
+    "efc0ed742e3c5d23a0f012d4667173bf044646e8d4ca39618d26c5556a244f4b";
 
-pub(crate) const COMMISSION: &str = "update private.commission_job set amount=0,total_amount=0,terms_version=$2,capacity=1 where id=$1::text::uuid and terms_version=$3";
-pub(crate) const PRICE: &str = "update private.price_job set terms_version=$3,capacity=1 where id=$1::text::uuid and terms_version=$2";
-pub(crate) const DEFAULTS: &str = "update private.price_unclaimed_jobs j set terms_version=x.revision,capacity=1 from unnest($1::text[],$2::integer[]) x(id,revision) where j.id=x.id::uuid";
+pub(crate) const COMMISSION: &str =
+    "b1058b18a562dbbcf0ac395ea682d24639509b3f13a6de3d54f407d23d2fd501";
+pub(crate) const PRICE: &str = "a58301fcca3e266eb6d1d1f1cf2222feb58da673e78bbe5e601b6444ede4c8e2";
+pub(crate) const DEFAULTS: &str =
+    "5b29f6d1563c46316ece81afb98415a26b3a0f3b09b001ff514daf1cc71e8935";
 
 const FUNCTION_SHA: &str = "5c818eb290d784aba1ec3d2891ed7b3ea5e5ed04ad2fef97629e2b5a87200763";
 
@@ -26,10 +30,18 @@ pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
     )]
 }
 
+// Recognize only the five exact legacy pins, never arbitrary hex strings.
+pub(super) fn capacity_fingerprint(query: &str) -> String {
+    match query {
+        ASSIGNMENT | DEPENDENTS | COMMISSION | PRICE | DEFAULTS => query.to_owned(),
+        _ => activity_fingerprint(query),
+    }
+}
+
 fn matches(statements: &[&str]) -> String {
     let hashes = statements
         .iter()
-        .map(|q| format!("'{}'", activity_fingerprint(q)))
+        .map(|q| format!("'{}'", capacity_fingerprint(q)))
         .collect::<Vec<_>>()
         .join(",");
     format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({hashes})")
@@ -61,7 +73,9 @@ grant select on private.retained_{name} to authenticated;"#
         sql::CREATED_CREATE_JOB_JOBS,
         sql::CREATED_LIFECYCLE_NEW_OFFER,
         sql::CREATED_SICK_NEW,
-luminovia_backend::invoice_repository::JobCommand::Offer.signature(),luminovia_backend::invoice_repository::JobCommand::CopyOffer.signature(),luminovia_backend::invoice_repository::JobCommand::Sick.signature(),
+        luminovia_backend::invoice_repository::JobCommand::Offer.signature(),
+        luminovia_backend::invoice_repository::JobCommand::CopyOffer.signature(),
+        luminovia_backend::invoice_repository::JobCommand::Sick.signature(),
         sql::CREATED_PLAN_CAT_RECORDS,
         luminovia_backend::invoice_repository::RecordedWrite::Record.signature(),
         sql::CREATED_BLOCK_LOAD_JOBS,

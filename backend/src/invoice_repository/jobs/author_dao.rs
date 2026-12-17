@@ -713,7 +713,7 @@ impl JobCommand {
         QUERIES[self as usize]
     }
     pub fn replacement(old: &str) -> Option<&'static str> {
-        use crate::invoice_repository::{business_activity as a, taxonomy::sql as t};
+        use crate::invoice_repository::{business_activity as a, taxonomy::prior as t};
         Some(
             match old {
                 t::CREATE_TEMPLATE => Self::Template,

@@ -4,10 +4,11 @@
 use super::business_activity::sql;
 use luminovia_backend::invoice_repository::activity_fingerprint;
 use std::io::{self, Write};
-#[path = "../../enrolment_sql.rs"]
-mod enrolment_sql;
 
 const FUNCTION_SHA: &str = "6469ba6184d9782dced9a30ee3513a684d1352a050269701da10d5cb2a551227";
+
+const LEGACY_INTEGRATION_ENROL_SHA: &str =
+    "0068c47cc10d3ad985272a8dc0f196f590a1649c6cde4caa94124d1937230ff2";
 
 pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
     vec![(
@@ -96,7 +97,7 @@ fn trigger(out: &mut impl Write, login: &str, command: bool) -> io::Result<()> {
     let remove = digest(sql::REVIEWED_UPDATED_PARTICIPANT_CHANGE_ENROLMENTS);
     let revoke = digest(sql::REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS);
     let typed_revoke = digest(luminovia_backend::invoice_repository::academy_enrolment_signature());
-    let integration = digest(enrolment_sql::INTEGRATION_ENROL);
+    let integration = LEGACY_INTEGRATION_ENROL_SHA;
     let typed_integration =
         digest(luminovia_backend::invoice_repository::scoped_worker_dao::enrol_signature());
     let hash = "encode(sha256(convert_to(current_query(),'UTF8')),'hex')";
@@ -152,5 +153,5 @@ select format('comment on trigger {name} on {table} is %L','{marker}:'||roles||'
  \gexec"#,
         other_index = if command { 3 } else { 2 }
     )?;
-    super::participant_activity::install(out, login, command, enrolment_sql::INTEGRATION_ENROL)
+    super::participant_activity::install(out, login, command, integration)
 }

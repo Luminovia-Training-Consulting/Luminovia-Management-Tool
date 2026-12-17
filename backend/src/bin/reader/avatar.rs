@@ -1,10 +1,11 @@
 //! Only use the native reservation decision for the exact submitted metadata.
 //! Nested SQL and other writers retain the original metadata checks.
-#[path = "../../avatar_sql.rs"]
-mod version;
 use super::business_activity::sql;
 use luminovia_backend::invoice_repository::activity_fingerprint;
 use std::io::{self, Write};
+
+const LEGACY_INSERT_VERSION_SHA: &str =
+    "c3a2fc644c4960dbdbe086513b4ae4b78c5510a878d081be49450174b6e8e5c2";
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let [create, edit, _, insert] = luminovia_backend::invoice_repository::reservation_signatures();
@@ -13,9 +14,13 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         sql::REVIEWED_UPDATED_RESERVATION_WRITE_DOCUMENT,
         create,
         edit,
+    ]
+    .map(activity_fingerprint);
+    let version_writes = [
+        LEGACY_INSERT_VERSION_SHA.to_owned(),
+        activity_fingerprint(insert),
     ];
-    let version_writes = [version::INSERT_VERSION, insert];
-    for (table, event, name, function, digest, statements, identity) in [
+    for (table, event, name, function, digest, fingerprints, identity) in [
         (
             "public.documents",
             "BEFORE INSERT OR UPDATE OF kind, scope, owner_id, uploaded_by, mime_type, size_bytes",
@@ -41,9 +46,9 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  and new.uploaded_by=auth.uid()",
         ),
     ] {
-        let hashes = statements
+        let hashes = fingerprints
             .iter()
-            .map(|query| format!("'{}'", activity_fingerprint(query)))
+            .map(|pin| format!("'{pin}'"))
             .collect::<Vec<_>>()
             .join(",");
         let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");

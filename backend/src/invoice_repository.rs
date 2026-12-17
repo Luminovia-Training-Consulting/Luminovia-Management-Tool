@@ -186,7 +186,7 @@ pub use staff_api::clock_hooks;
 mod submission;
 mod swap_dao;
 mod targets;
-pub use taxonomy::{ImportTopics, taxonomy_lock_signatures};
+pub use taxonomy::{ImportTopics, prior as taxonomy_prior, taxonomy_lock_signatures};
 mod taxonomy;
 mod text_case;
 mod token_meter;

@@ -629,9 +629,16 @@ of three fixed columns. Favourites resolve labels only through currently
 visible targets and check the full account limit under an actor lock.
 
 Course imports, releases, catalogue changes, planner blocks and notification
-preferences use additional bound DAOs. The inventory still counts older
-journal and taxonomy statements tied to installed statement signatures.
-Replacing these requires upgrading the corresponding reader hooks together.
+preferences use additional bound DAOs. The reader retains the exact earlier
+topic and template lock lookups because deployed views compare their text
+directly. Current lookups come from the corresponding Rust builders.
+
+The reader recognizes 21 retired writes from `ff39f5a` by SHA-256. These
+cover 14 taxonomy operations, five capacity changes, one integration
+enrolment and one avatar version. Only their original hooks accept these
+pins. The taxonomy installer adds current DAO signatures separately and
+keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
+modules have been removed. This change does not drop installed triggers.
 
 ### Business activity compatibility
 
@@ -734,7 +741,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 727 files for review. The scanner matches in
+The current scan flagged 724 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

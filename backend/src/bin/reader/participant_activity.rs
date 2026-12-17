@@ -1,7 +1,7 @@
 //! Installed alongside the paired enrolment writers. The academy capacity
 //! installer has already verified both login slots in this transaction.
 use super::business_activity::sql;
-use crate::participant_hooks::{Trigger, fingerprint};
+use crate::participant_hooks::{Trigger, fingerprint, worker_fingerprint};
 use std::io::{self, Write};
 
 const DIGEST: &str = "2269a14116d884de3148b56e3d501d08a2a6f717eeb2e828350e5b2d6b093b4b";
@@ -10,7 +10,7 @@ pub(super) fn install(
     out: &mut impl Write,
     login: &str,
     command: bool,
-    integration: &str,
+    integration: &'static str,
 ) -> io::Result<()> {
     let removal = fingerprint(&[
         sql::REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP_2,
@@ -38,10 +38,10 @@ pub(super) fn install(
         sql::REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS,
         luminovia_backend::invoice_repository::ScopedWrite::Restore.signature(),
     ]);
-    let worker = fingerprint(&[
-        integration,
-        luminovia_backend::invoice_repository::scoped_worker_dao::enrol_signature(),
-    ]);
+    let worker = worker_fingerprint(
+        &[integration],
+        &[luminovia_backend::invoice_repository::scoped_worker_dao::enrol_signature()],
+    );
     let (prefix, role, writes) = if command {
         (
             "command",
