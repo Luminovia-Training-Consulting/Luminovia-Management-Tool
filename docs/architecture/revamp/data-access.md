@@ -708,6 +708,24 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed invoice series and submissions
+
+Nine invoice series views, six submission and review views and seventeen
+command targets use SeaQuery. The proposal and repayment gates follow
+other people's claims. Responses follow the lecturer's own claims. The
+submission key, document version and approval remain separate transaction
+settings. Active invoice lines and the payment history have distinct
+scopes so an inactive line does not erase evidence of a voided payment.
+
+A PostgreSQL 17 fixture upgraded the generated views from 6bd949d1.
+Across 12 scenarios and six routes, 27 readable views returned 1,944
+matching results. The grant lists matched. Each build allowed eight
+writes and rejected eight others through the local check options.
+The probes paired invoice PDF versions, credited payments, claim items,
+submission audits, correction proposals, repayments and two correction
+audit actions with eligible and ineligible targets. These synthetic tests
+did not change production records or exercise external clients.
+
 ### Typed invoice reviews and payments
 
 The five invoice case views and fourteen command targets for review
@@ -1844,7 +1862,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 681 files for review. The scanner matches in
+The current scan flagged 680 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
