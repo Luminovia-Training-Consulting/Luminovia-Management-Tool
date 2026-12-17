@@ -1,195 +1,174 @@
 //! Single organisation/course/plan facts for internal operations. These views
 //! do not give customers broader access to instructor or LMS records.
-use super::{Projection, commands::Commands};
+use super::{
+    Projection,
+    commands::{Commands, member, path, setting_uuid, uid},
+};
+use sea_query::{Expr, ExprTrait, Query};
+#[path = "organisations/access.rs"]
+mod access;
+#[path = "organisations/retained.rs"]
+mod retained;
+fn col(a: &'static str, k: &'static str) -> Expr {
+    Expr::col((a, k))
+}
 
+#[path = "organisations/courses.rs"]
+mod courses;
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "organisation_action_actor",
-        r#"select a.id,i.installation_id,
- exists(select from private.reader_roles where role='admin') admin,
- exists(select from private.reader_grants where permission='organisations.manage') companies,
- exists(select from private.reader_grants where permission='jobs.manage') jobs,
- exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) teacher,
- exists(select from public.user_roles u join public.role_permissions p on p.role=u.role
-   where u.user_id=a.id and u.role in ('owner','admin') and p.permission='users.manage') deletion_admin,
- nullif(current_setting('luminovia.organisation_target',true),'')::uuid target
- from private.reader_identity a cross join private.installation_identity i
- where a.operational and i.singleton and i.edition='internal'
- and current_setting('request.path',true) in ('/rpc/company_course_assignments','/rpc/platform_lms_settings',
- '/rpc/set_platform_lms_enabled','/rpc/retained_company_lms','/rpc/create_account_organisation','/rpc/deletion_contact_choices')"#,
-    ),
-    Projection::new(
-        "organisation_platform_read",
-        r#"select s.enabled,s.version from private.platform_lms_settings s cross join private.organisation_action_actor a
- where s.singleton and a.admin and current_setting('request.path',true)='/rpc/platform_lms_settings'"#,
-    ),
-    // Keep retired columns typed for in-place upgrades of the existing views.
-    // The Rust reader counts scoped facts without exposing messages or identities.
-    Projection::new(
-        "organisation_retained_company",
-        r#"select o.id,(o.archived_at is null and exists(select from private.company_premium_settings p
-   where p.organisation_id=o.id and p.enabled and p.activation)) premium_enabled,
- null::bigint course_count
- from public.organisations o join private.organisation_action_actor a on a.target=o.id and a.admin
- where current_setting('request.path',true)='/rpc/retained_company_lms'
- and exists(select from private.platform_lms_settings s where s.singleton and s.enabled)"#,
-    ),
-    Projection::new(
-        "organisation_retained_courses",
-        r#"select r.id,t.title,r.archived_at,
- null::bigint sessions,null::bigint enrolments,null::bigint attendance_entries,
- null::bigint course_group_messages,null::bigint questions,null::bigint quiz_attempts,null::bigint completion_records,
- t.id is not null has_template
- from private.organisation_retained_company o join public.course_runs r on r.organisation_id=o.id
- left join public.course_templates t on t.id=r.template_id"#,
-    ),
-    Projection::new(
-        "organisation_retained_facts",
-        r#"select r.id run_id,f.kind
- from private.organisation_retained_courses r cross join lateral (
- select 0 kind from public.course_sessions s where s.course_run_id=r.id
- union all select 1 from public.course_enrolments e where e.course_run_id=r.id
- union all select 2 from private.course_attendance a join public.course_sessions s on s.id=a.session_id where s.course_run_id=r.id
- union all select 3 from public.messages m join public.chat_rooms room on room.id=m.room_id
-  where room.course_run_id=r.id and room.kind='participant_course' and m.deleted_at is null
- union all select 4 from private.course_questions q where q.run_id=r.id
- union all select 5 from private.course_quiz_attempts a where a.run_id=r.id
- union all select 6 from private.course_completion_records c where c.run_id=r.id
- ) f where r.has_template"#,
-    ),
-    Projection::new(
-        "organisation_retained_resources",
-        r#"select f.run_id,v.original_name name,v.version,f.audience,f.removed_at is not null removed
- from private.organisation_retained_company o join public.course_runs r on r.organisation_id=o.id
- join private.course_resources f on f.run_id=r.id join public.document_versions v on v.id=f.version_id"#,
-    ),
-    Projection::new(
-        "organisation_contact_plan",
-        r#"select p.id,p.target_id,c.id source_id,c.organisation_id,
- (a.companies or a.deletion_admin) authorised,p.snapshot->'contact_reassignment' reassignment,
- exists(select from private.deletion_operations op where op.plan_id=p.id) confirmed
- from private.organisation_action_actor a
- join private.deletion_plans p on p.actor_id=a.id and p.kind='organisation_contact'
- left join public.organisation_contacts c on c.id=p.target_id
- where p.id=nullif(current_setting('luminovia.organisation_deletion_plan',true),'')::uuid
- and p.expires_at>statement_timestamp() and current_setting('request.path',true)='/rpc/deletion_contact_choices'"#,
-    ),
-    Projection::new(
-        "organisation_contact_options",
-        r#"select c.id,c.name,lower(c.name) sort_name from private.organisation_contact_plan p
- join public.organisation_contacts c on c.organisation_id=p.organisation_id
- and c.archived_at is null and c.id<>p.target_id where p.authorised and not p.confirmed
- and (p.reassignment->>'compatible')::boolean is true
- and ((p.reassignment->>'course_count')::bigint>0 or (p.reassignment->>'company_default_count')::bigint>0)"#,
-    ),
-    Projection::new(
-        "organisation_company_course",
-        r#"select r.id,r.organisation_id,r.archived_at is not null archived,a.id actor_id,a.jobs,a.teacher
- from private.organisation_action_actor a join public.course_runs r on r.id=a.target
- join private.dashboard_memberships m on m.organisation_id=r.organisation_id
- where current_setting('request.path',true)='/rpc/company_course_assignments'"#,
-    ),
-    Projection::new(
-        "organisation_course_jobs_v2",
-        r#"select j.id,j.status,j.capacity,j.title,j.created_at,r.jobs actor_jobs
- from private.organisation_company_course r join public.jobs j on j.course_run_id=r.id
- join private.reader_job_owners owner on owner.job_id=j.id and owner.organisation_id=r.organisation_id"#,
-    ),
-    Projection::new(
-        "organisation_course_claims",
-        r#"select c.job_id,c.id claim_id,
- coalesce(l.organisation_id,r.organisation_id)=r.organisation_id company_match,
- c.lecturer_id=r.actor_id and r.teacher actor_claim
- from private.organisation_company_course r join public.jobs j on j.course_run_id=r.id
- join private.reader_job_owners owner on owner.job_id=j.id and owner.organisation_id=r.organisation_id
- join public.job_claims c on c.job_id=j.id and c.status='confirmed'
- left join private.claim_revenue_ledger l on l.claim_id=c.id"#,
-    ),
-    Projection::new(
-        "organisation_course_claim_times",
-        r#"select c.claim_id,s.starts_at from private.organisation_course_claims c
- join public.assignment_sessions s on s.claim_id=c.claim_id and s.released_at is null"#,
-    ),
-    Projection::new(
-        "organisation_schedule_state",
-        concat!(
-            r#"select r.id,r.archived,
- exists(select from public.course_sessions s join public.job_sessions offer on offer.course_session_id=s.id
-   join public.jobs job on job.id=offer.job_id where s.course_run_id=r.id and job.course_run_id is distinct from r.id) foreign_offer,
-"#,
-            super::changes::schedule_facts!(),
-            " from private.organisation_company_course r"
-        ),
-    ),
-    Projection::new(
-        "organisation_offer_facts",
-        concat!(
-            "select j.id,j.status,j.capacity,",
-            super::changes::request_facts!(),
-            r#"
- from private.organisation_company_course r join public.jobs j on j.course_run_id=r.id
- left join private.client_course_requests request on request.job_id=j.id"#
-        ),
-    ),
-    // The same capped occupancy facts as the old confirmations arrays.
-    // Only the scoped job token leaves the view, never the claim or lecturer.
-    Projection::new(
-        "organisation_confirmed_slots",
-        r#"select j.id job_id from private.organisation_offer_facts j
- cross join lateral(select from public.job_claims c
-  where c.job_id=j.id and c.status='confirmed' limit 21) occupied"#,
-    ),
-    // A non-matching offer slot yields a null token. Neither the identity of
-    // another course nor a teacher or their calendar crosses this boundary.
-    Projection::new(
-        "organisation_schedule_slots",
-        r#"select null::uuid job_id,s.id slot,s.starts_at
- from private.organisation_company_course r join public.course_sessions s on s.course_run_id=r.id
- union all
- select j.id job_id,s.id slot,null::timestamptz starts_at from private.organisation_company_course r
- join public.jobs j on j.course_run_id=r.id join public.job_sessions o on o.job_id=j.id
- left join public.course_sessions s on s.id=o.course_session_id and s.course_run_id=r.id
- and s.starts_at=o.starts_at and s.ends_at=o.ends_at"#,
-    ),
+    built_view!("organisation_action_actor", access::actor()),
+    built_view!("organisation_platform_read", access::platform()),
+    built_view!("organisation_retained_company", retained::company()),
+    built_view!("organisation_retained_courses", retained::courses()),
+    built_view!("organisation_retained_facts", retained::facts()),
+    built_view!("organisation_retained_resources", retained::resources()),
+    built_view!("organisation_contact_plan", access::plan()),
+    built_view!("organisation_contact_options", access::options()),
+    built_view!("organisation_company_course", courses::course()),
+    built_view!("organisation_course_jobs_v2", courses::jobs()),
+    built_view!("organisation_course_claims", courses::claims()),
+    built_view!("organisation_course_claim_times", courses::times()),
+    built_view!("organisation_schedule_state", courses::state()),
+    built_view!("organisation_offer_facts", courses::offers()),
+    built_view!("organisation_confirmed_slots", courses::occupied()),
+    built_view!("organisation_schedule_slots", courses::slots()),
 ];
 
+fn gate(route: &'static str, permission: &'static str) -> Expr {
+    path().eq(route).and(Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "organisation_action_actor"))
+            .and_where(Expr::col(permission))
+            .take(),
+    ))
+}
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install(
-       "organisation_platform_write_",
-       "current_setting('request.path',true)='/rpc/set_platform_lms_enabled' and exists(select from private.organisation_action_actor where admin)",
-       &[
-          ("actor","id","public.profiles","id=auth.uid() and active","select,update(id)"),
-          ("roles","role","public.user_roles","user_id=auth.uid() and role in ('admin','owner')","select,update(role)"),
-          ("flag","enabled,version","private.platform_lms_settings","singleton","select,update(enabled,version)"),
-          ("audit","actor_id,action,resource_id,details","public.audit_events",
-           "actor_id=auth.uid() and action='platform.lms_changed'
-            and resource_id in(select installation_id from private.organisation_action_actor)","insert"),
-       ],
+    let audit = |action: &'static str, scope: Expr| {
+        Expr::col("actor_id")
+            .eq(uid())
+            .and(Expr::col("action").eq(action))
+            .and(scope)
+    };
+    let target = |key| member(key, "organisation_action_actor", "target");
+    let platform = [
+        (
+            "actor",
+            "id",
+            "public.profiles",
+            Expr::col("id").eq(uid()).and(Expr::col("active")),
+            "select,update(id)",
+        ),
+        (
+            "roles",
+            "role",
+            "public.user_roles",
+            Expr::col("user_id")
+                .eq(uid())
+                .and(Expr::col("role").is_in(["admin", "owner"])),
+            "select,update(role)",
+        ),
+        (
+            "flag",
+            "enabled,version",
+            "private.platform_lms_settings",
+            Expr::col("singleton"),
+            "select,update(enabled,version)",
+        ),
+        (
+            "audit",
+            "actor_id,action,resource_id,details",
+            "public.audit_events",
+            audit(
+                "platform.lms_changed",
+                member(
+                    "resource_id",
+                    "organisation_action_actor",
+                    "installation_id",
+                ),
+            ),
+            "insert",
+        ),
+    ];
+    c.install_built(
+        "organisation_platform_write_",
+        gate("/rpc/set_platform_lms_enabled", "admin"),
+        &platform,
     )?;
-    c.install(
-       "organisation_create_",
-       "current_setting('request.path',true)='/rpc/create_account_organisation' and exists(select from private.organisation_action_actor where companies)",
-       &[
-          ("org","id,name,country,time_zone,industry,city,tags,archived_at","public.organisations",
-           "id in(select target from private.organisation_action_actor)","insert"),
-          ("details","organisation_id,private_notes","public.organisation_private_details",
-           "organisation_id in(select target from private.organisation_action_actor)","select,insert,update(private_notes)"),
-          ("audit","actor_id,action,resource_id,details","public.audit_events",
-           "actor_id=auth.uid() and action='organisation.saved' and resource_id in(select target from private.organisation_action_actor)","insert"),
-          ("receipt","actor_id,request_id,name_fingerprint,organisation_id","private.account_organisation_creations",
-           "actor_id=auth.uid() and request_id=nullif(current_setting('luminovia.organisation_create_request',true),'')::uuid","select,insert"),
-       ],
+    let create = [
+        (
+            "org",
+            "id,name,country,time_zone,industry,city,tags,archived_at",
+            "public.organisations",
+            target("id"),
+            "insert",
+        ),
+        (
+            "details",
+            "organisation_id,private_notes",
+            "public.organisation_private_details",
+            target("organisation_id"),
+            "select,insert,update(private_notes)",
+        ),
+        (
+            "audit",
+            "actor_id,action,resource_id,details",
+            "public.audit_events",
+            audit("organisation.saved", target("resource_id")),
+            "insert",
+        ),
+        (
+            "receipt",
+            "actor_id,request_id,name_fingerprint,organisation_id",
+            "private.account_organisation_creations",
+            Expr::col("actor_id").eq(uid()).and(
+                Expr::col("request_id").eq(setting_uuid("luminovia.organisation_create_request")),
+            ),
+            "select,insert",
+        ),
+    ];
+    c.install_built(
+        "organisation_create_",
+        gate("/rpc/create_account_organisation", "companies"),
+        &create,
     )?;
-    c.install(
+    let retained = "organisation_retained_company";
+    c.install_built(
         "organisation_retained_",
-        "exists(select from private.organisation_retained_company)",
+        Expr::exists(Query::select().expr(1).from(("private", retained)).take()),
         &[(
             "audit",
             "actor_id,action,resource_id,details",
             "public.audit_events",
-            "actor_id=auth.uid() and action='company.premium_retained_data_viewed'
-            and resource_id in(select id from private.organisation_retained_company)",
+            audit(
+                "company.premium_retained_data_viewed",
+                member("resource_id", retained, "id"),
+            ),
             "insert",
         )],
     )
+}
+
+#[test]
+fn organisation_creation_keeps_target_and_receipt_scoped() {
+    let mut out = Vec::new();
+    commands(&mut Commands::new(&mut out, Some("scope_fixture"))).unwrap();
+    let ddl = String::from_utf8(out).unwrap();
+    let details = ddl
+        .split_once("view private.organisation_create_details ")
+        .unwrap()
+        .1
+        .split_once(';')
+        .unwrap()
+        .0;
+    for marker in [
+        "public.organisation_private_details",
+        "organisation_action_actor",
+        "target",
+        "/rpc/create_account_organisation",
+        "companies",
+    ] {
+        assert!(details.contains(marker), "{details}");
+    }
+    assert!(ddl.contains("luminovia.organisation_create_request"));
 }

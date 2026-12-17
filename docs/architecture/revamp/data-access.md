@@ -708,6 +708,23 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed change requests and organisation access
+
+SeaQuery builds 17 assignment change views, 16 organisation views and
+26 command targets across staff changes, customer proposals and organisation
+administration. Both schedule readers use the same projections for LMS
+facts and nullable request metadata. Course occupancy returns at most 21
+job tokens per offer. Retained LMS facts preserve multiplicity without
+returning message text. Customer submissions correlate the claim, lecturer
+and customer. Review actions retain the proposal pin and management check.
+
+Against f17fc38, local PostgreSQL 17 matched 6,864 results from 52 readable
+views across 12 scenarios and eleven routes. Both installers preserved
+grant and revoke statements, including four journal companions. Fifteen
+write checks per build covered proposal ownership, reviewer access, claims,
+platform settings and the organisation creation target. These checks used
+synthetic data and do not replay signed production queries.
+
 ### Typed direct corrections and replacements
 
 SeaQuery builds eight correction views and 36 command targets, plus five
@@ -1949,7 +1966,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 675 files for review. The scanner matches in
+The current scan flagged 672 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
