@@ -15,7 +15,7 @@ mod links;
 #[path = "removal_assignment/rooms.rs"]
 mod rooms;
 
-fn privileges(login: &str) -> String {
+pub(super) fn privileges(login: &str) -> String {
     let mut role = worker_login::removal(login);
     for (kind, relation, column, access, allowed) in [
         ("schema", "private", None, "CREATE", false),

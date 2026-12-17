@@ -708,6 +708,26 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Dynamic removal targets and completion
+
+SeaQuery now discovers eligible guarded tables, preserves composite key
+order, builds per-row permit predicates and checks the pinned fence
+definition. Account targets additionally require a matching actor, target,
+plan scope, empty blockers and an Auth digest. Assignment and dependent
+removal share one login privilege check. Cleanup views and trigger
+verification use typed builders. The offline installer still needs DDL
+templates for catalogue-derived relation and column names. Those slots
+are populated by PostgreSQL format using relation OIDs, regclass output,
+quoted key identifiers and escaped labels.
+
+Local PostgreSQL 17 fixtures compared ten cases per version including
+reversed composite keys, a reserved column name, scope mismatch, document
+updates, account isolation, inactive dependents and completion. Three
+cleanup triggers and the fence patch were installed twice using fixture
+digests. Missing settings kept the hooks active. The reader passed 166
+tests and the DAO scanner passed 12. Account reference discovery and
+remaining trigger bodies need separate migration and installed verification.
+
 ### Removal access and Storage permits
 
 The reader builds login and privilege checks, scoped grant discovery,
@@ -723,8 +743,7 @@ assignment capture and member access after claim removal. Both Storage
 modes were exercised with real row policies and DELETE RETURNING. Invalid
 headers, expired permits, applied operations, public or versioned buckets
 and payment operations denied deletion. The reader passed 162 tests and
-the DAO scanner passed 12. Dynamic target views, the existing fence hook
-and physical DDL remain separate work. This does not verify KVM 1.
+the DAO scanner passed 12. Physical DDL and the installed fence body remain separate work. This does not verify KVM 1.
 
 ### Privileged roles, password setup and transition journals
 
@@ -1671,7 +1690,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 682 files for review. The scanner matches in
+The current scan flagged 683 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

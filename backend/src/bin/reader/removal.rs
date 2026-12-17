@@ -231,6 +231,50 @@ pub(super) fn pin(login: &str, socket: &str, database: &str) -> io::Result<()> {
         })
 }
 
+// Only the pinned definition or an exact reinstallation of the same
+// execution login can be accepted by the offline schema owner.
+fn patch_fence(condition: &str) -> String {
+    use crate::statement_digest::signature_hash;
+    let definition = Query::select()
+        .expr_as(
+            Func::cust("pg_catalog.pg_get_functiondef")
+                .arg(Expr::val("private.deletion_row_fenced(text,jsonb)").cast_as("regprocedure")),
+            "def",
+        )
+        .take();
+    let source = || c("src", "def");
+    let replace = |old: &str, new: &str| {
+        Expr::from(
+            Func::cust("pg_catalog.replace")
+                .arg(source())
+                .arg(old.to_owned())
+                .arg(new.to_owned()),
+        )
+    };
+    let installed = Func::cust("pg_catalog.strpos")
+        .arg(source())
+        .arg(condition.to_owned())
+        .gt(0)
+        .and(signature_hash(replace(condition, fence::ORIGINAL)).eq(fence::BASE));
+    let patch = Expr::case(
+        signature_hash(source()).eq(fence::BASE),
+        replace(fence::ORIGINAL, condition),
+    )
+    .case(
+        installed,
+        Query::select().expr(1).to_string(PostgresQueryBuilder),
+    )
+    .finally(
+        Query::select()
+            .expr(Expr::val(1).div(0))
+            .to_string(PostgresQueryBuilder),
+    );
+    Query::select()
+        .expr(patch)
+        .from_subquery(definition, "src")
+        .to_string(PostgresQueryBuilder)
+}
+
 pub(super) fn install(
     out: &mut impl Write,
     reviewer: &str,
@@ -241,8 +285,7 @@ pub(super) fn install(
         return Err(invalid());
     }
     let condition = fence::condition(worker).ok_or_else(invalid)?;
-    let base = fence::BASE;
-    let original = fence::ORIGINAL;
+    let patch = patch_fence(&condition);
     let role = preflight(worker);
     let [tables, columns, locks] = grants(reviewer, worker);
     let operations = operations(worker, accounts).to_string(PostgresQueryBuilder);
@@ -260,12 +303,7 @@ set local search_path='';
 set local lock_timeout='3s';
 {role};
 -- Preserve the existing checks for other roles, unrelated operations and completed identities.
-with src as (select pg_get_functiondef('private.deletion_row_fenced(text,jsonb)'::regprocedure) def)
- select case when encode(sha256(convert_to(def,'UTF8')),'hex')='{base}'
- then replace(def,$old${original}$old$,$new${condition}$new$)
- when strpos(def,$new${condition}$new$)>0 and
- encode(sha256(convert_to(replace(def,$new${condition}$new$,$old${original}$old$),'UTF8')),'hex')='{base}' then 'select 1'
- else 'select 1/0' end from src
+{patch}
 \gexec
 grant usage on schema public,auth,private,storage to "{worker}";
 grant execute on function auth.uid() to "{worker}";
@@ -304,42 +342,8 @@ grant select,insert(actor_id,operation_id),delete on private.removal_permits to 
     super::audit_producers::REMOVAL.target(out, worker)?;
     super::audit_producers::install(out, worker)?;
     super::removal_cleanup::install(out, worker)?;
-    targets(out, reviewer, worker)?;
+    writeln!(out, "{}\n\\gexec", targets::statement(reviewer, worker))?;
     writeln!(out, "commit;")
 }
-fn targets(out: &mut impl Write, reviewer: &str, worker: &str) -> io::Result<()> {
-    writeln!(
-        out,
-        r#"
-with targets as (
- select c.oid, c.oid::regclass rel, n.nspname||'.'||c.relname label,
- c.oid='public.documents'::regclass documents,
- array_to_string(array(select quote_ident(a.attname) from unnest(k.conkey) with ordinality key(att,pos)
- join pg_attribute a on a.attrelid=c.oid and a.attnum=key.att order by key.pos),',') keys
- from pg_class c join pg_namespace n on n.oid=c.relnamespace
- join pg_constraint k on k.conrelid=c.oid and k.contype='p'
- where n.nspname in ('private','public') and c.relkind in ('r','p')
- and c.relname ~ '^[a-z][a-z0-9_]*$' and c.relname !~ '^(deletion_|removal_)'
- and c.relname not in ('payment_records','profiles','user_roles','audit_events','installation_identity')
- and exists(select from pg_trigger g where g.tgrelid=c.oid and not g.tgisinternal
- and g.tgenabled in ('O','A') and g.tgfoid='private.guard_permanent_deletion()'::regprocedure)
- and has_any_column_privilege('{reviewer}',c.oid,'SELECT')
- and has_table_privilege('{reviewer}',to_regclass('private.deletion_lock_'||c.oid::text),'UPDATE')
-)
-select format($view$
- create or replace view private.removal_%1$s with(security_barrier=true) as
- select %2$s%3$s from %4$s x where
- row(%2$s)::text in (select jsonb_array_elements_text(nullif(current_setting('private.removal_keys',true),'')::jsonb))
- and exists(select from private.removal_operations o join private.deletion_permits p on p.operation_id=o.id and p.actor_id=o.actor_id
- where o.status in ('pending','failed') and not o.applied and p.expires_at>clock_timestamp()
- and o.id::text=current_setting('private.deletion_operation',true) and p.id::text=current_setting('private.deletion_permit',true)
- and exists(select from jsonb_array_elements(o.scope) e where e->>'table'=%5$L)) %6$s
-$view$,oid,keys,case when documents then ',current_version_id' else '' end,rel,label,
- case when documents then 'with local check option' else '' end),
- format('revoke all on private.removal_%s from public,anon,authenticated,service_role',oid),
- format('grant select,delete on private.removal_%s to %I',oid,'{worker}'),
- case when documents then format('grant update(current_version_id) on private.removal_%s to %I',oid,'{worker}') end
-from targets order by oid
-\gexec"#
-    )
-}
+#[path = "removal/targets.rs"]
+pub(super) mod targets;

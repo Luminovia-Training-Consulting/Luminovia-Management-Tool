@@ -13,6 +13,7 @@ pub(super) const REVIEW: &str = r#"
  and e.target::text=current_setting('luminovia.removal_account',true)"#;
 
 pub(super) fn install(out: &mut impl Write, reviewer: &str, worker: &str) -> io::Result<()> {
+    let predicate = super::removal::targets::predicate(true);
     writeln!(
         out,
         r#"
@@ -33,19 +34,7 @@ with roots(id,keys,target) as (values
 select format($view$
  create or replace view private.removal_%1$s with(security_barrier=true) as
  select %2$s from %3$s x where
- row(%2$s)::text in (select jsonb_array_elements_text(nullif(current_setting('private.removal_keys',true),'')::jsonb))
- and exists(select from private.removal_operations o
- join private.deletion_permits p on p.operation_id=o.id and p.actor_id=o.actor_id
- join private.deletion_plans plan on plan.id=o.plan_id and plan.actor_id=o.actor_id
- and plan.target_id=o.target_id and plan.kind=o.kind
- join private.deletion_account_target a on a.id=o.target_id
- where o.kind='account' and o.status in ('pending','failed') and not o.applied
- and o.target_id=%4$s and o.target_id::text=current_setting('luminovia.removal_account',true)
- and o.id::text=current_setting('private.deletion_operation',true)
- and p.id::text=current_setting('private.deletion_permit',true) and p.expires_at>clock_timestamp()
- and plan.snapshot->'scope'=o.scope and plan.snapshot->'blockers'='[]'::jsonb
- and plan.snapshot->'hashes'->>'auth.users' ~ '^[0-9a-f]{{64}}$'
- and exists(select from jsonb_array_elements(o.scope) e where e->>'table'=%5$L))
+ {predicate}
 $view$,id::oid,keys,id,target,id::text),
  format('revoke all on private.removal_%s from public,anon,authenticated,service_role',id::oid),
  format('grant select,delete on private.removal_%s to %I',id::oid,'{worker}')
