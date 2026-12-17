@@ -657,6 +657,24 @@ three bound statements under the authenticated role on both definitions
 preserved explicit zero, numeric internal fees and the agreed amount when
 no internal fee was present. Modified statements did not disclose fees.
 
+### Analytics, reconciliation and expenses
+
+The installer uses SeaQuery for 13 analytics, 16 statement/reconciliation
+and five expense read models. Nine expense command definitions and their
+journal view use the same typed predicates. The actor gate requires an
+operational internal installation. Gross visibility, personal fees and
+platform margin remain separate. A staff reviewer cannot approve their
+own expense. Receipt reservations require a clean scan, matching digest
+and ownership, and exclude documents under deletion or storage fences.
+
+Local PostgreSQL 17 fixtures compared the previous and current installer
+output with and without a writer. Column order, types, view options and
+grants matched for all 44 views. Twenty read contexts covered personal,
+membership, jobs, finance and gross access, released sessions and disabled
+actors. Separate writes under the authenticated role with a local writer
+login checked ownership, review mode, route restrictions, audit linkage
+and receipt binding. These checks cover synthetic data only.
+
 ### Commercial records and commission changes
 
 The reader installer builds ten commercial projections and three command
@@ -1243,7 +1261,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 703 files for review. The scanner matches in
+The current scan flagged 702 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
