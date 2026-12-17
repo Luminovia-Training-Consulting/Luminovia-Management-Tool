@@ -209,3 +209,8 @@ test = true
 name = "selfhost_check"
 required-features = ["finance-db"]
 test = true
+
+[[example]]
+name = "qa_load"
+required-features = ["finance-db"]
+test = true

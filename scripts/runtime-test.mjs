@@ -251,6 +251,11 @@ try {
             saveEvidence();
         }
     };
+    const rustCheck = (label, action, example, args = []) =>
+        step(label, "cargo", [
+            action, "--locked", "--manifest-path", "backend/Cargo.toml",
+            "--features", "finance-db", "--example", example, ...args,
+        ]);
     if (phase.system) {
         if (!phase.externalGates.includes("quality")) {
             await step("Lint", "npm", ["run", "lint"]);
@@ -423,11 +428,7 @@ try {
                 process.execPath,
                 ["--test", ...releaseTests],
             );
-            await step("Private self-hosted gateway routes", "cargo", [
-                "run", "--locked", "--manifest-path", "backend/Cargo.toml",
-                "--features", "finance-db", "--example", "selfhost_check", "--",
-                "--gateway-routing",
-            ]);
+            await rustCheck("Private self-hosted gateway routes", "run", "selfhost_check", ["--", "--gateway-routing"]);
             // Exercise the shipped font in the pinned, read-only Edge Runtime.
             await step("Self-hosted Edge Runtime course PDF", process.execPath, [
                 "--test", `deploy/hostinger/selfhost/${coursePdfTest}`,
@@ -520,6 +521,11 @@ try {
         // lifecycle checks sequential while SQL suites use isolated DB clones.
         for (const script of apiSuites)
             await step(`Real API ${script}`, process.execPath, [`scripts/${script}`]);
+        await rustCheck("Local QA load safeguards", "test", "qa_load");
+        if (process.env.LUMINOVIA_QA_LOAD_SESSIONS !== undefined)
+            await rustCheck("Owned QA load measurement", "run", "qa_load");
+        else
+            console.log("QA load exercise disabled. Set LUMINOVIA_QA_LOAD_SESSIONS to 15 or 25 to measure the owned stack.");
         await step("Real Edge invitation and Mailpit", process.execPath, [
             "scripts/local-invite-check.mjs",
         ]);

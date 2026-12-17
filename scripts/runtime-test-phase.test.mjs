@@ -478,6 +478,16 @@ test("no arguments remain complete; explicit phase arguments reject every unknow
         assert.throws(() => runtimeTestPhasePlan(args), /Use no arguments/);
 });
 
+test("Rust load diagnostics run only after explicit opt-in on the isolated system stack", async () => {
+    const loadSteps = (result) => result.calls.filter(({file, args}) =>
+        file === "cargo" && args.includes("qa_load")).map(({args}) => args[0]);
+    const args = ["--phase", "system"];
+    const inherited = {LUMINOVIA_QA_LOAD_SESSIONS: "15"};
+    assert.deepEqual(loadSteps(await runFixture({args})), ["test"]);
+    assert.deepEqual(loadSteps(await runFixture({args, inherited})), ["test", "run"]);
+    assert.deepEqual(loadSteps(await runFixture({args: ["--phase", "browser"], inherited})), []);
+});
+
 test("actual default runner retains all quality, Edge, operational, SQL/API and browser/PWA commands", async () => {
     const all = await runFixture();
     const explicit = await runFixture({args: ["--phase", "all"]});

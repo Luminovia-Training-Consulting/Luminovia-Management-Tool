@@ -36,7 +36,14 @@ Use `25` for the larger exercise. The measurement joins the existing disposable 
 
 The JSON report includes the peak requests in flight, total elapsed time, sample counts, errors, successful bytes and nearest-rank p50, p95 and p99 by operation for successful requests. Each measured request has a ten-second limit. A failed operation or missing download fails the check. This sample measures the bounded local burst with a synthetic dataset. Use the capacity profile above for sustained conditions, large files and representative document volume.
 
-Without `LUMINOVIA_QA_LOAD_SESSIONS`, the additional API check records that the measurement is disabled and performs zero requests. The [component tests](qa-load.test.mjs) exercise real loopback HTTP measurement, error accounting and target refusal. Their miniature local HTTP fixture provides diagnostic coverage for the harness itself, while the supported system-phase command exercises actual portal services.
+Without `LUMINOVIA_QA_LOAD_SESSIONS` the runner skips the live measurement. The [Rust component tests](../../../backend/examples/qa_load/main.rs) still exercise the diagnostic against their own temporary loopback HTTP server. Run them separately with
+
+```sh
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db --example qa_load
+```
+
+The diagnostic checks both session counts, failed sign-in, mismatched downloads and ownership limits. Only the opt-in system phase measures portal services. The current disposable profile requires the local Edge container. Its public job discovery URL is also served by the native Rust reader on installations with native ingress. A local harness test cannot prove which implementation serves production.
+
 
 ## Recovery evidence
 
