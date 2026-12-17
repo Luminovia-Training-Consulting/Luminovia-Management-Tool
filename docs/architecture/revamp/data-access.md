@@ -657,6 +657,26 @@ three bound statements under the authenticated role on both definitions
 preserved explicit zero, numeric internal fees and the agreed amount when
 no internal fee was present. Modified statements did not disclose fees.
 
+### Marketplace visibility and invitation management
+
+The installer uses SeaQuery for 11 audience projections, seven marketplace
+projections and 11 writer definitions. The audience and marketplace share
+the current reader's teaching-role check. Company blocks propagate through
+emergency replacements with distinct recursion. Invitation acceptance
+requires a confirmed claim for both the job and the invited lecturer.
+These are still database views. Moving their construction to Rust retains
+the existing visibility and time predicates in PostgreSQL.
+
+An isolated PostgreSQL 17.12 fixture compared 30 views including the audit
+journal against 8c9dcf2 in both command-login modes. Grants, column metadata,
+view options and bidirectional row differences matched across 21 states.
+Cases covered cyclic replacements, ambiguous ownership, expired priority,
+cancelled invitations, released claims, enrolments and Academy licence terms.
+The pinned session-time query returned only the unreleased session with the
+bound claim identifier. A changed statement returned no rows. Authenticated
+writes covered personal searches, invitation management and draft-only
+matching requirements. No production notifications were dispatched.
+
 ### Directory, account administration and class placement
 
 SeaQuery now builds 19 read projections and 49 command definitions for the
@@ -1147,7 +1167,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 708 files for review. The scanner matches in
+The current scan flagged 706 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

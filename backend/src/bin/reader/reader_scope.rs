@@ -59,3 +59,14 @@ pub(super) fn job_managers(target: sea_query::SelectStatement) -> sea_query::Sel
         .and_where(Expr::exists(roles))
         .take()
 }
+
+/// Check the current reader's roles without exposing another profile.
+pub(super) fn teaching_role() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from(("private", "reader_roles"))
+            .and_where(Expr::col("role").is_in(["lecturer", "senior_lecturer"]))
+            .take(),
+    )
+}
