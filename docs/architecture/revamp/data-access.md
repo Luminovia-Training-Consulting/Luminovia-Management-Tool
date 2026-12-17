@@ -708,6 +708,25 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Activity events and profile provisioning
+
+The business activity installer shares the typed catalog verifier and
+seal generator with the other write guards. Each event predicate and
+its matching trigger use the same Rust expression for command digests.
+The initial profile, delivery, inbox and target projections use SeaQuery.
+The handoff still requires five column privileges, both worker signatures
+and both enabled preference triggers.
+
+On isolated PostgreSQL 17, all 65 activity triggers accepted stock,
+repeat, previous and current installations. The sequence of 1,317 digest
+references matched. A disabled trigger, a changed function and a damaged
+seal failed verification. Twelve journal write cases varied action,
+actor, resource and command text. Twenty-four synthetic profile cases
+covered creation, invitation and Academy. The fixture substituted
+local routine digests and pinned test commands. Both handoff checks
+rejected a lost column grant and a disabled preference trigger.
+No production signup or audit hook was removed.
+
 ### LTI worker and calendar access
 
 The LTI installer now builds 36 views with SeaQuery. The session view has
@@ -1599,7 +1618,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 680 files for review. The scanner matches in
+The current scan flagged 681 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

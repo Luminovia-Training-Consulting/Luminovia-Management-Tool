@@ -1,7 +1,9 @@
 //! Only commands compiled into this writer can supply a corresponding event.
 //! An authenticated browser, another login, a nested trigger or a different
 //! statement always takes the original trigger path.
+use crate::trigger_verification::{Guard, Trigger};
 pub(super) use luminovia_backend::invoice_repository::business_activity as sql;
+use sea_query::{Condition, Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
 #[cfg(test)]
 use sha2::{Digest, Sha256};
 use sql::activity_fingerprint;
@@ -203,11 +205,14 @@ fn prior_activity(table: &str) -> &'static [&'static str] {
 }
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
-    let writer = format!(
-        "session_user='{login}'::name and current_user='authenticated'::name and pg_trigger_depth()=0"
-    );
-    let fingerprint = "encode(sha256(convert_to(current_query(),'UTF8')),'hex')";
-    let mut allowed = Vec::new();
+    use sea_query::extension::postgres::PgExpr;
+    let writer = Expr::custom_keyword("SESSION_USER")
+        .eq(Expr::val(login).cast_as("name"))
+        .and(Expr::custom_keyword("CURRENT_USER").eq(Expr::val("authenticated").cast_as("name")))
+        .and(Expr::from(Func::cust("pg_catalog.pg_trigger_depth")).eq(0));
+    let fingerprint =
+        crate::trigger_catalogue::signature_hash(Func::cust("pg_catalog.current_query").into());
+    let mut allowed = Condition::any();
     let mut by_table = std::collections::BTreeMap::new();
     // Keep each group's replacements after its original commands. The
     // generated trigger definition is sealed, so order is significant.
@@ -227,53 +232,68 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     for (table, (key, filter, commands)) in by_table {
         let hashes = commands
             .iter()
-            .map(|&q| format!("'{}'", activity_fingerprint(q)))
-            .chain(prior_activity(table).iter().map(|hash| format!("'{hash}'")))
-            .collect::<Vec<_>>()
-            .join(",");
-        let matched = format!("{fingerprint} in ({hashes})");
+            .map(|q| activity_fingerprint(q))
+            .chain(prior_activity(table).iter().map(|hash| hash.to_string()));
+        let matched = fingerprint.clone().is_in(hashes);
         let kind = table
             .split_once('.')
             .ok_or_else(|| io::Error::other("invalid activity table"))?
             .1;
-        allowed.push(format!("(resource_kind='{kind}' and {matched})"));
-        let shape = format!(
-            "CREATE TRIGGER capture_business_activity AFTER INSERT OR DELETE OR UPDATE ON {table} FOR EACH ROW"
-        );
-        let call =
-            format!("EXECUTE FUNCTION private.capture_business_activity('{key}', '{filter}')");
-        let seal = format!(
-            "'Luminovia Rust business activity {login} v1 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')"
+        allowed = allowed.add(Expr::col("resource_kind").eq(kind).and(matched.clone()));
+        let trigger = Trigger {
+            table,
+            name: "capture_business_activity",
+            event: "AFTER INSERT OR DELETE OR UPDATE",
+            function: "capture_business_activity",
+            guard: Guard::Activity {
+                digest: CAPTURE,
+                key,
+                filter,
+            },
+        };
+        let verification = trigger.verify(login, "");
+        let comment = trigger.comment(login);
+        let mut bypass = String::new();
+        sea_query::QueryBuilder::prepare_expr(
+            &PostgresQueryBuilder,
+            &writer.clone().and(matched),
+            &mut bypass,
         );
         writeln!(
             out,
-            r#"select (case when exists(select from pg_trigger t where t.tgrelid='{table}'::regclass
- and t.tgname='capture_business_activity' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid='private.capture_business_activity()'::regprocedure
- and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{CAPTURE}'
- and (pg_get_triggerdef(t.oid)=$expected${shape} {call}$expected$
- or (starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$)
- and obj_description(t.oid,'pg_trigger')=({seal}))))
- then '{login}' else '' end)::regrole;
+            r#"{verification};
 create or replace trigger capture_business_activity after insert or delete or update on {table} for each row
- when (({writer} and {matched}) is not true)
- {call};
-select format('comment on trigger capture_business_activity on {table} is %L',{seal})
- from pg_trigger t where t.tgrelid='{table}'::regclass and t.tgname='capture_business_activity'
+ when (({bypass}) is not true)
+ EXECUTE FUNCTION private.capture_business_activity('{key}', '{filter}');
+{comment}
  \gexec"#
         )?;
     }
-    let allowed = allowed.join("\n or ");
+    let actions = [".created", ".deleted", ".updated"].map(|suffix| {
+        Expr::val("activity.")
+            .concatenate(Expr::col("resource_kind"))
+            .concatenate(suffix)
+    });
+    let rows = Query::select()
+        .columns(["actor_id", "action", "resource_id", "resource_kind"])
+        .from(("private", "administration_activity"))
+        .and_where(writer)
+        .and_where(Expr::col("actor_id").eq(crate::commands::uid()))
+        .and_where(Expr::col("action").is_in(actions))
+        .cond_where(allowed)
+        .to_string(PostgresQueryBuilder);
     writeln!(
         out,
         r#"create or replace view private.command_business_activity with(security_barrier=true) as
- select actor_id,action,resource_id,resource_kind from private.administration_activity
- where {writer} and actor_id=auth.uid()
- and action in ('activity.'||resource_kind||'.created','activity.'||resource_kind||'.deleted','activity.'||resource_kind||'.updated')
- and ({allowed}) with local check option;
+ {rows} with local check option;
 revoke all on private.command_business_activity from public,anon,authenticated,service_role;
 grant insert(actor_id,action,resource_id,resource_kind) on private.command_business_activity to authenticated;"#
     )
+}
+
+#[cfg(test)]
+fn activity_rules(output: &str) -> impl Iterator<Item = &str> {
+    output.split("\"resource_kind\" = ").skip(1)
 }
 
 #[test]
@@ -293,11 +313,10 @@ fn installer_accepts_previous_and_typed_support_message_statements() {
     let previous = sql::CREATED_ASSIST_UPDATE_MESSAGES;
     let hashes = [previous, *current].map(|query| format!("'{}'", activity_fingerprint(query)));
     assert_ne!(hashes[0], hashes[1]);
-    let gate = format!(
-        "resource_kind='support_messages' and encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({},{})",
-        hashes[0], hashes[1]
-    );
-    assert!(output.contains(&gate));
+    let gate = activity_rules(&output)
+        .find(|line| line.starts_with("'support_messages' AND "))
+        .unwrap();
+    assert!(gate.contains(&format!(" IN ({}, {})", hashes[0], hashes[1])));
 }
 
 #[test]
@@ -311,9 +330,8 @@ fn installer_accepts_previous_and_typed_announcement_creates() {
     assert_eq!((*key, *filter), ("id", "all"));
     let current = statements_for(hooks, table).unwrap();
     assert_eq!(current.len(), 2);
-    let allowed = output
-        .lines()
-        .find(|line| line.contains("resource_kind='portal_announcements' and"))
+    let allowed = activity_rules(&output)
+        .find(|line| line.contains("'portal_announcements' AND"))
         .unwrap();
     for query in [
         sql::CREATED_ASSIST_EDIT_NOTICES,
@@ -352,9 +370,8 @@ fn installer_accepts_previous_and_typed_import_creates() {
             [previous, current].map(|query| format!("'{}'", activity_fingerprint(query)));
         assert_ne!(previous, current);
         let kind = table.split_once('.').unwrap().1;
-        let allowed = output
-            .lines()
-            .find(|line| line.contains(&format!("resource_kind='{kind}' and")))
+        let allowed = activity_rules(&output)
+            .find(|line| line.contains(&format!("'{kind}' AND")))
             .unwrap();
         assert!(allowed.contains(&previous));
         assert!(allowed.contains(&current));
@@ -366,9 +383,8 @@ fn installer_accepts_previous_and_typed_import_job_updates() {
     let mut output = Vec::new();
     install(&mut output, "import_job_fixture_login").unwrap();
     let output = String::from_utf8(output).unwrap();
-    let allowed = output
-        .lines()
-        .find(|line| line.contains("resource_kind='jobs' and"))
+    let allowed = activity_rules(&output)
+        .find(|line| line.contains("'jobs' AND"))
         .unwrap();
     let old = sql::REVIEWED_UPDATED_IMPORT_JOBS;
     let new = luminovia_backend::invoice_repository::filled_job_statement();
@@ -392,9 +408,8 @@ fn installer_accepts_previous_and_typed_support_ticket_commands() {
         panic!("one support ticket signature per operation");
     };
     assert_eq!((*key, *filter), ("id", "all"));
-    let allowed = output
-        .lines()
-        .find(|line| line.contains("resource_kind='support_tickets' and"))
+    let allowed = activity_rules(&output)
+        .find(|line| line.contains("'support_tickets' AND"))
         .unwrap();
     for (previous, current) in [
         (sql::CREATED_ASSIST_WRITE_TICKETS, *create),
@@ -419,9 +434,8 @@ fn installer_accepts_previous_and_typed_class_creates() {
     assert_eq!((*key, *filter), ("id", "all"));
     let previous = sql::CREATED_CLASS_WRITE_CLASSES;
     assert_ne!(previous, current);
-    let allowed = output
-        .lines()
-        .find(|line| line.contains("resource_kind='course_classes' and"))
+    let allowed = activity_rules(&output)
+        .find(|line| line.contains("'course_classes' AND"))
         .unwrap();
     for command in [previous, current] {
         assert!(allowed.contains(&format!("'{}'", activity_fingerprint(command))));
@@ -444,9 +458,8 @@ fn installer_accepts_previous_and_typed_creator_template_copies() {
     );
     let previous = sql::CREATED_CREATOR_COPY_TEMPLATES;
     assert_ne!(previous, *current);
-    let allowed = output
-        .lines()
-        .find(|line| line.contains("resource_kind='course_templates' and"))
+    let allowed = activity_rules(&output)
+        .find(|line| line.contains("'course_templates' AND"))
         .unwrap();
     for command in [previous, *current] {
         assert!(allowed.contains(&format!("'{}'", activity_fingerprint(command))));
@@ -466,18 +479,14 @@ fn previous_writer_signatures_are_limited_to_their_own_resources() {
         ("private.learning_programs", 4),
     ] {
         let kind = table.strip_prefix("private.").unwrap();
-        let line = output
-            .lines()
-            .find(|l| l.contains(&format!("resource_kind='{kind}' and")))
+        let line = activity_rules(&output)
+            .find(|l| l.contains(&format!("'{kind}' AND")))
             .expect("missing activity rule");
         assert_eq!(prior_activity(table).len(), count);
         for hash in prior_activity(table) {
             assert!(line.contains(hash));
             assert_eq!(
-                output
-                    .lines()
-                    .filter(|l| l.contains("resource_kind='") && l.contains(hash))
-                    .count(),
+                activity_rules(&output).filter(|l| l.contains(hash)).count(),
                 1
             );
         }

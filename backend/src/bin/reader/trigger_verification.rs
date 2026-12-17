@@ -64,7 +64,7 @@ pub(super) fn verified_probe<const N: usize>(
         .take()
 }
 
-fn trigger_definition() -> Expr {
+pub(super) fn trigger_definition() -> Expr {
     definition("t")
 }
 
@@ -84,6 +84,11 @@ pub(super) struct Trigger {
     pub guard: Guard,
 }
 pub(super) enum Guard {
+    Activity {
+        digest: &'static str,
+        key: &'static str,
+        filter: &'static str,
+    },
     // All claim functions are pinned together before any trigger is replaced.
     Claim {
         financial: bool,
@@ -98,12 +103,12 @@ pub(super) enum Guard {
 }
 impl Trigger {
     fn seal(&self, login: &str) -> Expr {
-        let version = if matches!(self.guard, Guard::Commission { .. }) {
-            1
-        } else {
-            2
+        let (label, version) = match self.guard {
+            Guard::Activity { .. } => ("business activity", 1),
+            Guard::Commission { .. } => (self.name, 1),
+            _ => (self.name, 2),
         };
-        Expr::val(format!("Luminovia Rust {} {login} v{version} ", self.name))
+        Expr::val(format!("Luminovia Rust {label} {login} v{version} "))
             .concatenate(signature_hash(trigger_definition()))
     }
     fn row(&self) -> SelectStatement {
@@ -118,13 +123,17 @@ impl Trigger {
             "CREATE TRIGGER {} {} ON {} FOR EACH ROW",
             self.name, self.event, self.table
         );
-        let call = format!("EXECUTE FUNCTION private.{}()", self.function);
+        let args = match self.guard {
+            Guard::Activity { key, filter, .. } => format!("'{key}', '{filter}'"),
+            _ => String::new(),
+        };
+        let call = format!("EXECUTE FUNCTION private.{}({args})", self.function);
         let mut accepted = trigger_definition().eq(format!("{shape}{original_when} {call}"));
         let (digest, legacy) = match self.guard {
             Guard::Claim { financial } => {
                 (None, financial.then_some(("claim_ledger", "allocation")))
             }
-            Guard::Commission { digest } => (Some(digest), None),
+            Guard::Commission { digest } | Guard::Activity { digest, .. } => (Some(digest), None),
             Guard::Effect { digest, legacy } => (Some(digest), legacy),
         };
         if let Some((flag, marker)) = legacy {
