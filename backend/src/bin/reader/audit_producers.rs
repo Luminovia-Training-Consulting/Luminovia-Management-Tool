@@ -44,6 +44,19 @@ producers! {
     LAUNCH => ("private.lw_audit", SERVICE, ["c0a96e6311acf4573d3d2d89cf06e9123491d6881387fa4e52092bfc94948883"]),
 }
 
+pub(super) fn command_filter<'a>(
+    pins: &[&str],
+    queries: impl Iterator<Item = &'a str>,
+) -> sea_query::Expr {
+    use sea_query::{ExprTrait, Func};
+    let hashes = pins
+        .iter()
+        .map(|pin| pin.to_string())
+        .chain(queries.map(|q| format!("{:x}", Sha256::digest(q.as_bytes()))));
+    crate::statement_digest::signature_hash(Func::cust("pg_catalog.current_query").into())
+        .is_in(hashes)
+}
+
 fn signature<'a>(queries: impl Iterator<Item = &'a str>) -> String {
     signature_with_pins(&[], queries)
 }
@@ -226,20 +239,10 @@ impl Producer {
     }
 
     fn command_digest(&self) -> io::Result<sea_query::Expr> {
-        use sea_query::{ExprTrait, Func};
         let query = self
             .service_signature()
             .ok_or_else(|| io::Error::other("missing journal DAO signature"))?;
-        let current = format!("{:x}", Sha256::digest(query.as_bytes()));
-        let hashes = self
-            .pins
-            .iter()
-            .copied()
-            .chain(std::iter::once(current.as_str()));
-        Ok(
-            crate::statement_digest::signature_hash(Func::cust("pg_catalog.current_query").into())
-                .is_in(hashes),
-        )
+        Ok(command_filter(self.pins, std::iter::once(query)))
     }
 
     /// Only the two deletion writers may persist an enumerated kind.

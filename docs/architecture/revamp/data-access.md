@@ -708,6 +708,20 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed branding, enquiry and qualification access
+
+The Rust reader builds 19 projections and 20 command targets for public
+branding, scanned icons, website enquiries and personal qualification
+exports. The logo and icon readers share the publisher's edition check.
+Six administration journal projections use typed selectors, with a
+shared digest predicate for service commands. The installer still
+renders technical DDL, trigger guards and legacy source descriptors.
+
+Local PostgreSQL 17 matched 4,620 results against c349e06 across 35
+readable views, 12 scenarios and eleven routes. Both builds passed 14
+write checks including rejection of an unsigned journal insert. All
+452 action labels matched. This does not verify installed trigger state.
+
 ### Typed enrolments, invitations and upload reservations
 
 SeaQuery builds 33 additional projections and 33 write targets.
@@ -2069,7 +2083,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 656 files for review. The scanner matches in
+The current scan flagged 652 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
