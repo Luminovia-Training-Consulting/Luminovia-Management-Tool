@@ -1,0 +1,80 @@
+//! Installation preflight for dedicated logins that must explicitly SET ROLE.
+use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
+
+fn eligible(login: &str) -> SelectStatement {
+    let forbidden = Query::select()
+        .expr(1)
+        .from_as(("pg_catalog", "pg_auth_members"), "m")
+        .and_where(Expr::col(("m", "member")).equals(("r", "oid")))
+        .and_where(
+            Expr::col(("m", "roleid"))
+                .ne(Expr::val("service_role").cast_as("regrole"))
+                .or(Expr::col(("m", "inherit_option")))
+                .or(Expr::col(("m", "admin_option"))),
+        )
+        .take();
+    let mut role = Query::select();
+    role.expr(1)
+        .from_as(("pg_catalog", "pg_roles"), "r")
+        .and_where(Expr::col(("r", "rolname")).eq(login.to_owned()))
+        .and_where(Expr::col(("r", "rolcanlogin")));
+    for flag in [
+        "rolsuper",
+        "rolinherit",
+        "rolcreaterole",
+        "rolcreatedb",
+        "rolreplication",
+        "rolbypassrls",
+    ] {
+        role.and_where(Expr::col(("r", flag)).not());
+    }
+    role.and_where(Expr::from(
+        Func::cust("pg_catalog.pg_has_role")
+            .arg(Expr::col(("r", "oid")))
+            .arg("service_role")
+            .arg("SET"),
+    ))
+    .and_where(Expr::exists(forbidden).not())
+    .take()
+}
+pub(super) fn service(login: &str) -> String {
+    crate::trigger_verification::role_check(login, Expr::exists(eligible(login)))
+}
+pub(super) fn mail(login: &str) -> String {
+    let mut role = eligible(login);
+    for (table, permissions) in [
+        ("vault.decrypted_secrets", "SELECT"),
+        ("vault.secrets", "UPDATE,INSERT,DELETE"),
+    ] {
+        let access = Func::cust("pg_catalog.has_table_privilege")
+            .arg(Expr::col(("r", "oid")))
+            .arg(table)
+            .arg(permissions);
+        role.and_where(Expr::from(access).not());
+    }
+    crate::trigger_verification::role_check(login, Expr::exists(role))
+}
+#[test]
+fn mail_requires_the_service_boundary_and_denies_direct_vault_access() {
+    let service = service("fixture_worker");
+    let mail = mail("fixture_worker");
+    for sql in [&service, &mail] {
+        for guard in [
+            "rolcanlogin",
+            "rolsuper",
+            "rolinherit",
+            "rolcreaterole",
+            "rolcreatedb",
+            "rolreplication",
+            "rolbypassrls",
+            "pg_has_role",
+            "admin_option",
+            "inherit_option",
+            "regrole",
+        ] {
+            assert!(sql.contains(guard), "{guard}");
+        }
+    }
+    assert_eq!(mail.matches("has_table_privilege").count(), 2);
+    assert!(!service.contains("vault."));
+}

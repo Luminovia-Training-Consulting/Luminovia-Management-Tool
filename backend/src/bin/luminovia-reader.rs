@@ -372,6 +372,8 @@ mod wiki;
 mod reader_scope;
 #[path = "reader/work.rs"]
 mod work;
+#[path = "reader/worker_login.rs"]
+mod worker_login;
 #[path = "reader/workflow.rs"]
 mod workflow;
 #[path = "reader/workspace.rs"]
@@ -734,11 +736,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
                 identity_profiles::install(&mut out, &login)?;
             }
         } else {
-            writeln!(out,"select (case when exists(select from pg_roles r where r.rolname='{login}' and r.rolcanlogin
-             and not(r.rolsuper or r.rolinherit or r.rolcreaterole or r.rolcreatedb or r.rolreplication or r.rolbypassrls)
-             and pg_has_role(r.oid,'service_role','SET')
-             and not exists(select from pg_auth_members m where m.member=r.oid and (m.roleid<>'service_role'::regrole or m.inherit_option or m.admin_option)))
-             then '{login}' else '' end)::regrole;")?;
+            writeln!(out, "{};", worker_login::service(&login))?;
             match flag {
                 "--integration-worker" => integration_worker::service_views(&mut out, &login)?,
                 "--entry-worker" => entry_worker::service_views(&mut out, &login)?,

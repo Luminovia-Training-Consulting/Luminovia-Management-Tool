@@ -708,6 +708,22 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Billing uploads and service account checks
+
+Rust builds three billing upload reads, the user receipt reservation and
+seven service views through SeaQuery. An invoice may be uploaded by an
+authorised finance operator for a teaching account. Receipt reservations
+remain tied to the uploader and version. The scanner checks the lease,
+deletion fences and digest before recording a successful result.
+
+File, billing, integration, launch and entry workers share a typed role
+preflight. Mail adds checks for direct access to decrypted secrets and
+writes to the vault. On PostgreSQL 17 the prior and new installers matched
+for 16 user and 26 worker comparisons, six reservation inserts, twelve
+worker writes and 34 role checks. All writes used disposable test data.
+144 reader tests and twelve DAO audit tests passed. These checks cover
+installation predicates, not live queue ownership or production grants.
+
 ### General file worker
 
 Rust now builds the installation, optional website attachment registry,
@@ -1527,7 +1543,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 686 files for review. The scanner matches in
+The current scan flagged 685 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

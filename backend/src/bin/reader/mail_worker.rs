@@ -32,18 +32,13 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
             "invalid mail worker login",
         ));
     }
+    let preflight = crate::worker_login::mail(login);
     writeln!(
         out,
         r#"begin;
  set local search_path=pg_catalog;
  set local lock_timeout='5s';
- select (case when (not exists(select from pg_roles r where r.rolname='{login}' and r.rolcanlogin
- and not(r.rolsuper or r.rolinherit or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
- and pg_has_role(r.oid,'service_role','SET')
- and not exists(select from pg_auth_members m where m.member=r.oid and
- (m.roleid<>'service_role'::regrole or m.admin_option or m.inherit_option))
- and not has_table_privilege(r.oid,'vault.decrypted_secrets','SELECT')
- and not has_table_privilege(r.oid,'vault.secrets','UPDATE,INSERT,DELETE'))) then '' else '{login}' end)::regrole;
+ {preflight};
  create or replace view private.relay_scope with (security_barrier=true) as
  select i.edition='internal' internal,
  case when i.edition='internal' then 'active' when v.terms->>'release_commit'=a.release_commit and v.starts_at<=statement_timestamp() and
