@@ -32,6 +32,42 @@ async fn main() -> std::process::ExitCode {
                 }
             };
         }
+        if arg == "--atomic-recovery" {
+            return match maintenance::atomic_recovery::run(rest) {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("{message}");
+                    std::process::ExitCode::FAILURE
+                }
+            };
+        }
+        if arg == "--complete-backup" {
+            return match maintenance::complete_backup::run(rest) {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("{message}");
+                    std::process::ExitCode::FAILURE
+                }
+            };
+        }
+        if arg == "--daily-updates" {
+            return match maintenance::daily_updates::run(rest).await {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("{message}");
+                    std::process::ExitCode::FAILURE
+                }
+            };
+        }
+        if arg == "--restore-ops" {
+            return match maintenance::restore_ops::run(rest).await {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("{message}");
+                    std::process::ExitCode::FAILURE
+                }
+            };
+        }
     }
     let result = match &args[..] {
         #[cfg(target_os = "linux")]
@@ -163,7 +199,7 @@ async fn main() -> std::process::ExitCode {
                 .map_err(|_| "cannot emit publication views")
         }
         _ => Err(
-            "expected --create-recovery-key --directory DIR [--age-keygen PATH], --reset-live --plan|--apply|--serve-web-request, --database-socket MODE LOGINS, --postgres-preflight-plan TREE, --postgres-preflight, --runtime-checkpoint, --runtime-checkpoint-version, --update-backup, --update-backup-version, --fingerprint-preflight, --edge-retirement, --plan-activation, --plan-activation-v2, --check-release-health, --emit-database-probes, --check-database-collations, --plan-runtime-images, --release-status --installed|--check, --verify-monitor-unit, --deployment-monitor --status|--once [--recover-stateless], --academy-target, --academy-host, --academy-ingress, --academy-rate, --academy-exchange, --plan-academy-staging, --academy-capacity, --generate-env --help, --generate-academy-env ROOT ORIGIN ID EDITION BIND, --describe-academy-runtime, --configure-mail-relay FILE [--apply], --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --verify-native-relay, --verify-native-compose, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --emit-storage-history, --verify-storage-history, --verify-schedule-owners INSTALLATION, --emit-schedule-facts, --verify-schedule-sources INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views, --refresh-auth-events-views or --emit-auth-events-handoff",
+            "expected --create-recovery-key --directory DIR [--age-keygen PATH], --reset-live --plan|--apply|--serve-web-request, --atomic-recovery ..., --complete-backup ..., --daily-updates ..., --restore-ops ..., --database-socket MODE LOGINS, --postgres-preflight-plan TREE, --postgres-preflight, --runtime-checkpoint, --runtime-checkpoint-version, --update-backup, --update-backup-version, --fingerprint-preflight, --edge-retirement, --plan-activation, --plan-activation-v2, --check-release-health, --emit-database-probes, --check-database-collations, --plan-runtime-images, --release-status --installed|--check, --verify-monitor-unit, --deployment-monitor --status|--once [--recover-stateless], --academy-target, --academy-host, --academy-ingress, --academy-rate, --academy-exchange, --plan-academy-staging, --academy-capacity, --generate-env --help, --generate-academy-env ROOT ORIGIN ID EDITION BIND, --describe-academy-runtime, --configure-mail-relay FILE [--apply], --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --verify-native-relay, --verify-native-compose, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --emit-storage-history, --verify-storage-history, --verify-schedule-owners INSTALLATION, --emit-schedule-facts, --verify-schedule-sources INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views, --refresh-auth-events-views or --emit-auth-events-handoff",
         ),
     };
     if let Err(message) = result {

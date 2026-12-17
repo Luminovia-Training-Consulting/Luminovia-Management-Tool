@@ -136,6 +136,10 @@ fn has_only_plain_components(path: &Path) -> bool {
     for component in path.components() {
         match component {
             Component::ParentDir | Component::CurDir => return false,
+            Component::Prefix(_) => {
+                current.push(component.as_os_str());
+                continue;
+            }
             _ => current.push(component.as_os_str()),
         }
         let Ok(info) = fs::symlink_metadata(&current) else {
@@ -1783,6 +1787,8 @@ fn extract_tar_gz_stream(
     let raw_meta: Value = serde_json::from_slice(&manifest_bytes)?;
     let metadata = validate_metadata(&raw_meta, expected)?;
     let allowed_volumes: BTreeSet<&str> = metadata.volumes.iter().map(String::as_str).collect();
+    fs::create_dir_all(stage.join("runtime"))?;
+    fs::create_dir_all(stage.join("volumes"))?;
 
     let mut seen = BTreeSet::new();
     let mut directories: Vec<TarMemberHeader> = Vec::new();

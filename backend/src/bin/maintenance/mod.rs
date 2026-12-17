@@ -1,11 +1,17 @@
 pub(crate) mod academy;
 pub(crate) mod activation;
 pub(crate) mod alerts;
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) mod atomic_recovery;
 pub(crate) mod auth_events;
 pub(crate) mod baseline;
 mod chat;
 #[cfg(target_os = "linux")]
 pub(crate) mod checkpoint;
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) mod complete_backup;
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) mod daily_updates;
 mod dao;
 pub(crate) mod database_dao;
 #[cfg(target_os = "linux")]
@@ -34,6 +40,8 @@ pub(crate) mod relay_env;
 pub(crate) mod release_health;
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) mod reset_live;
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) mod restore_ops;
 mod retention;
 pub(crate) mod runtime_images;
 mod schedule_dao;
