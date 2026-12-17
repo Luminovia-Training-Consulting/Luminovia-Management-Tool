@@ -2,29 +2,11 @@
 use super::checkout_dir as platform;
 use super::{BOOTSTRAP, DATABASE, MIXED_ONLY, invalid};
 use platform::entries;
-use std::{
-    collections::BTreeMap,
-    io::{self, Read},
-    path::Path,
-};
+use std::{collections::BTreeMap, io, path::Path};
 
 // The largest pinned file is currently under 10 KiB. Bound even an
 // unreviewed replacement before allocating or returning any content.
 const MAX_SCRIPT_BYTES: u64 = 64 * 1024;
-
-fn read_script(directory: &platform::Directory, name: &str, limit: u64) -> io::Result<Vec<u8>> {
-    let file = platform::file(directory, name)?;
-    let meta = file.metadata()?;
-    if !meta.is_file() || meta.len() > limit {
-        return Err(invalid());
-    }
-    let mut bytes = Vec::new();
-    file.take(limit + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > limit {
-        return Err(invalid());
-    }
-    Ok(bytes)
-}
 
 pub(super) fn load(root: &Path, standalone: bool) -> io::Result<BTreeMap<String, String>> {
     let directory = platform::open_directory(root, DATABASE)?;
@@ -33,7 +15,7 @@ pub(super) fn load(root: &Path, standalone: bool) -> io::Result<BTreeMap<String,
         if name == "init" {
             let init = platform::child(&directory, name)?;
             return entries(&init, |seed| {
-                if seed == "data.sql" && read_script(&init, seed, 0)?.is_empty() {
+                if seed == "data.sql" && platform::read_bounded(&init, seed, 0)?.is_empty() {
                     Ok(())
                 } else {
                     Err(invalid())
@@ -44,7 +26,7 @@ pub(super) fn load(root: &Path, standalone: bool) -> io::Result<BTreeMap<String,
             .iter()
             .find(|(file, _)| *file == name)
             .ok_or_else(invalid)?;
-        let bytes = read_script(&directory, name, MAX_SCRIPT_BYTES)?;
+        let bytes = platform::read_bounded(&directory, name, MAX_SCRIPT_BYTES)?;
         if migration_history::sha256(&bytes) != *expected {
             return Err(invalid());
         }

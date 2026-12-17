@@ -1,6 +1,11 @@
 //! No mutation, scope predicates or deletion plans are granted to the reader.
 //! reader_deletion_* are private intermediates for the three scoped outputs.
-use super::{Projection, commands::Commands};
+use super::{
+    Projection,
+    commands::{optional_setting, path, uid},
+    reader_scope::{any_role, grant, role},
+};
+use sea_query::{Expr, ExprTrait, JoinType::InnerJoin, Query, SelectStatement};
 #[path = "deletion_index/courses.rs"]
 mod courses;
 #[path = "deletion_index/operations.rs"]
@@ -8,33 +13,70 @@ mod operations;
 #[path = "deletion_index/resources.rs"]
 mod resources;
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "deletion_index_actor",
-        r#"select a.id,current_setting('request.path',true) route,
- nullif(current_setting('luminovia.deletion_kind',true),'') kind,
- exists(select from public.user_roles u join public.role_permissions p on p.role=u.role
- where u.user_id=a.id and u.role in ('owner','admin') and p.permission='users.manage') manager,
- exists(select from private.reader_grants where permission='users.roles.manage') roles,
- exists(select from private.reader_grants where permission='contracts.manage') contracts,
- exists(select from private.reader_grants where permission='contracts.read') read_contracts,
- exists(select from private.reader_grants where permission='finance.manage') finance,
- exists(select from private.reader_grants where permission='jobs.manage') jobs,
- exists(select from private.reader_grants where permission='organisations.manage') companies,
- exists(select from private.reader_grants where permission='courses.manage') courses,
- exists(select from private.reader_grants where permission='chat.moderate') moderate,
- exists(select from private.reader_roles where role='client') client,
- case when exists(select from private.reader_roles where role='admin') then 3
- when exists(select from private.reader_roles where role='management') then 2
- when exists(select from private.reader_roles where role in ('lecturer','senior_lecturer','client','guest','participant')) then 1
- else 0 end authority_rank
- from private.reader_identity a join private.reader_installation i on i.edition='internal'
- where a.operational and a.id=auth.uid() and current_setting('request.path',true) in
- ('/rpc/deletion_access','/rpc/deletion_resources','/rpc/deletion_operations','/rpc/deletion_status')"#,
-    ),
+    built_view!("deletion_index_actor", actor()),
     Projection::new("reader_deletion_courses", courses::ROWS),
     Projection::new("deletion_index_resources", resources::ROWS),
     Projection::new("deletion_index_operations", operations::ROWS),
 ];
-pub(super) fn commands(_c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    Ok(())
+
+fn actor() -> SelectStatement {
+    let manager = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "user_roles"), "u")
+            .join_as(
+                InnerJoin,
+                ("public", "role_permissions"),
+                "p",
+                Expr::col(("p", "role")).equals(("u", "role")),
+            )
+            .and_where(Expr::col(("u", "user_id")).equals(("a", "id")))
+            .and_where(Expr::col(("u", "role")).is_in(["owner", "admin"]))
+            .and_where(Expr::col(("p", "permission")).eq("users.manage"))
+            .take(),
+    );
+    let rank = Expr::case(role("admin"), 3)
+        .case(role("management"), 2)
+        .case(
+            any_role(&[
+                "lecturer",
+                "senior_lecturer",
+                "client",
+                "guest",
+                "participant",
+            ]),
+            1,
+        )
+        .finally(0);
+    Query::select()
+        .column(("a", "id"))
+        .expr_as(path(), "route")
+        .expr_as(optional_setting("luminovia.deletion_kind"), "kind")
+        .expr_as(manager, "manager")
+        .expr_as(grant("users.roles.manage"), "roles")
+        .expr_as(grant("contracts.manage"), "contracts")
+        .expr_as(grant("contracts.read"), "read_contracts")
+        .expr_as(grant("finance.manage"), "finance")
+        .expr_as(grant("jobs.manage"), "jobs")
+        .expr_as(grant("organisations.manage"), "companies")
+        .expr_as(grant("courses.manage"), "courses")
+        .expr_as(grant("chat.moderate"), "moderate")
+        .expr_as(role("client"), "client")
+        .expr_as(rank, "authority_rank")
+        .from_as(("private", "reader_identity"), "a")
+        .join_as(
+            InnerJoin,
+            ("private", "reader_installation"),
+            "i",
+            Expr::col(("i", "edition")).eq("internal"),
+        )
+        .and_where(Expr::col(("a", "operational")))
+        .and_where(Expr::col(("a", "id")).eq(uid()))
+        .and_where(path().is_in([
+            "/rpc/deletion_access",
+            "/rpc/deletion_resources",
+            "/rpc/deletion_operations",
+            "/rpc/deletion_status",
+        ]))
+        .take()
 }

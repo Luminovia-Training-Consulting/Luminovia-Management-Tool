@@ -708,6 +708,21 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed portal and order access
+
+The reader uses SeaQuery for 39 projections and 28 command targets in
+integrations, people, customer requests and management controls. A second
+group covers the deletion actor, sign-in, installation, catalogue targets,
+course visibility, order receipts and assignment changes. It adds six
+typed projections and 44 command targets. Both former no-op command
+registrations were removed. The role checks share the reader scope.
+
+Local PostgreSQL 17 comparisons against 8b86fb5 covered 12,444 results
+in the first group and 4,510 in the second. Both versions passed 30 write
+checks, including denied requests, webhook scope and archive updates.
+The tests used synthetic data. They do not prove installed permissions
+or live delivery.
+
 ### Typed notification and publication checks
 
 SeaQuery builds the scope for six notification targets, the published
@@ -2120,7 +2135,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 649 files for review. The scanner matches in
+The current scan flagged 639 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

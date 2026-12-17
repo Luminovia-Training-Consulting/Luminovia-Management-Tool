@@ -59,6 +59,9 @@ fn invalid() -> io::Error {
 mod bootstrap_files;
 #[path = "checkout_dir.rs"]
 mod checkout_dir;
+#[path = "rust_sources.rs"]
+mod rust_sources;
+pub(crate) use rust_sources::run as stage_rust;
 #[path = "edge_files.rs"]
 mod edge_files;
 

@@ -20,6 +20,36 @@ Die zehn Aufgaben stehen im [Aufgabenregister](control/tasks.json). Der lokale P
 | MIG-09 · Übergangspfade | Worker 2 und 6 | Alle Ausweichpfade für alte Aufrufer, Paketformate und Worker inventarisieren. Umschaltung und kontrollierte Ablehnung veralteter Aufrufe prüfen, dann Kompatibilitätscode entfernen. |
 | [MIG-10 · KVM 1](retained-data.md) | Integration und Datenbetrieb | Datenübernahme einschließlich Storage und fachlicher Zuordnung vollständig abgleichen. Installiertes Release, effektive Rechte und laufende Dienste auf der einzigen Produktionsinstanz bestätigen. |
 
+## Arbeitsplan für die Reader-Umstellung
+
+Für MIG-05 erfasst der folgende Befehl aus dem Repository-Stamm die Stellen
+der beiden alten Aufrufmuster. Eine Befehlsgruppe kann mehrere Schreibziele
+enthalten. Leere Registrierungen und Testdaten zählen ebenfalls mit.
+
+```sh
+git grep -cE '\bProjection::new\(|\bc\.install\(' -- 'backend/src/bin/reader/*.rs'
+```
+
+Der frühere Schätzwert von 428 lässt sich ohne dieselbe Abfrage und Revision
+nicht direkt vergleichen. Mit obiger Zählung sank der Stand von 385 auf
+Revision 8b86fb5 auf 328 nach der Umstellung von 45 Ansichten und 72
+Befehlszielen. Für die nächsten Schritte gelten getrennte Zuständigkeiten.
+
+| Paket | Module | Treffer |
+| --- | --- | ---: |
+| Academy und Profile | academy, academy_profile, academy_upload | 68 |
+| Lernpfade und Teilnahme | pathways, workspace, participants | 107 |
+| Aufgaben und Prüfungen | coursework, assessments, assistance, exams, grading | 101 |
+| Lernpakete und LTI | lti, package_upload, packages, launches | 44 |
+| Löschung, Ereignisse und Registrierungen | deletion_index, activity_facts, access, ordering, website_registry | 8 |
+
+Je Paket zuerst die gemeinsam genutzten Rollen und Mandantengrenzen
+festlegen, dann Ansichten und Schreibregeln auf SeaQuery umstellen.
+Vor dem Entfernen der alten Definitionen Ergebnisse, Schreibrechte und
+Ablehnungen unter PostgreSQL vergleichen. Die vier leeren Registrierungen
+und Testeinträge im letzten Paket separat behandeln. Signierte Bedingungen
+für Ereignisse müssen mit den zugehörigen Triggern übereinstimmen.
+
 ## Technische Prüfkriterien
 
 Für jedes Arbeitspaket gelten die [Kriterien zur Framework- und DAO-Auswahl](data-access.md#review-criteria-for-changes). Die Prüfung umfasst die Wartung der Abhängigkeiten, typisierte Datenzugriffe, die Anzahl der Datenbankaufrufe und das Verhalten bei leeren, unvollständigen oder veralteten Daten. Bei geänderten Zugriffsrechten müssen auch Ablehnungen geprüft werden.
@@ -147,6 +177,7 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 - Die Exporte für Objekte, Rechte und Abhängigkeiten laufen jetzt über Rust. Die beiden bisherigen SQL-Dateien wurden nach [lokalen Vergleichen](closeout-database.md) entfernt. Damit verblieben 12 SQL-Dateien und 741 Dateien mit Treffern im Textscan.
 - Nach dem Vergleich der 17 Academy-Abschnitte verblieben 11 SQL-Dateien und 739 Dateien mit Texttreffern. Zu diesem Zeitpunkt schützte die Kurs-Testdatei beide historischen Installationsreihenfolgen.
 - Die Supabase-Demodaten und die leere Initialisierungsdatei wurden mit dem ungenutzten Entwicklungsprofil und seinem Reset-Skript entfernt. Danach verblieben acht SQL-Dateien. Die sieben eingebundenen Upstream-Skripte bleiben bis zum geprüften Ersatz erhalten.
+- [Integration, Kursverwaltung und Aufträge](data-access.md#typed-portal-and-order-access) verwenden weitere 45 typisierte Ansichten und 72 Befehlsziele. Der Paketbau übergibt das Prüfen und Bereitstellen der Cargo-Quellen an Rust.
 - [Benachrichtigungen und Veröffentlichungen](data-access.md#typed-notification-and-publication-checks) nutzen typisierte Filter für 17 Quellen. Lokal stimmten 180 Leseergebnisse und alle geprüften Rechte überein. Beide Versionen bestanden je sechs Schreibprüfungen. Die Trigger sind weiterhin vorhanden.
 - [Firmenimporte und Kursbenachrichtigungen](data-access.md#typed-import-receipts-and-course-offer-mail) verwenden zwei typisierte Ansichten und 16 Schreibziele. Auf PostgreSQL 17 stimmten 672 Ergebnisse überein. Je Version bestanden 27 Schreibprüfungen bis zur lokalen Versandwarteschlange.
 - [Kontoverwaltung und Einladungen](data-access.md#typed-account-management-and-invitation-reservations) nutzen für zwölf Ansichten und 20 Schreibziele SeaQuery. Auf PostgreSQL 17 stimmten lokal 4.680 Ergebnisse überein. Beide Versionen bestanden je 25 Schreibprüfungen.

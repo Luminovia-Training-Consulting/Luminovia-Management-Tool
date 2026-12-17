@@ -326,36 +326,6 @@ function verifiedBlob(sourceRoot, input, oid) {
     return data;
 }
 
-// Use only regular files in this commit's backend tree. Even ignored Cargo
-// configuration, generated sources and previous target outputs stay outside.
-function rustSources(sourceRoot, commit, workspace, crate = "backend") {
-    const git = (...args) => releaseGit(sourceRoot, workspace, ...args);
-    const sourceTree = git("rev-parse", "--verify", commit + ":" + crate).trim();
-    if (!SHA.test(sourceTree)) throw new Error("Missing backend source tree.");
-    const entries = git("ls-tree", "-r", "-z", sourceTree, "--",
-        "Cargo.lock", "Cargo.toml", "rust-toolchain.toml", "src", "examples", "tests");
-    let cargoLockSha256;
-    let bytes = 0;
-    for (const entry of entries.split("\0")) {
-        if (!entry) continue;
-        const match = /^100(?:644|755) blob ([a-f0-9]{40})\t([a-zA-Z0-9_./-]+)$/.exec(entry);
-        if (!match) throw new Error("Unexpected backend source entry.");
-        const [, oid, name] = match;
-        safePath("deploy/hostinger/rust/" + name);
-        const data = verifiedBlob(sourceRoot, join(sourceRoot, crate, name), oid);
-        bytes += data.length;
-        if (bytes > MAX_FILE_BYTES) throw new Error("Oversized Rust source tree.");
-        if (name === "Cargo.lock") cargoLockSha256 = hash(data);
-        const output = join(workspace, crate, name);
-        mkdirSync(dirname(output), {recursive: true, mode: 0o700});
-        writeFileSync(output, data, {flag: "wx", mode: 0o600});
-    }
-    const pin = readWorkerInput(join(workspace, "backend/rust-toolchain.toml")).toString("utf8");
-    if (!cargoLockSha256 || !pin.split("\n").includes('channel = "' + RUST_TOOLCHAIN + '"'))
-        throw new Error("Missing reviewed Rust toolchain or lock file.");
-    return {sourceTree, cargoLockSha256};
-}
-
 // The renderer is a build tool only. Never invoke a candidate server binary.
 // Compile the exact tool checkout with its own lockfile in the isolated build.
 function preparePlanner(workspace, cargo, build) {
@@ -509,9 +479,12 @@ const COMPOSE_FILE = "deploy/hostinger/selfhost/compose.yml";
 
 function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, inputs) {
     if (process.arch !== "x64") throw new Error("KVM1 requires x86-64.");
-    const workspace = mkdtempSync("/tmp/luminovia-cargo-");
+    const parent = mkdtempSync("/tmp/luminovia-cargo-");
+    const workspace = join(parent, "build");
     try {
-        const {sourceTree, cargoLockSha256} = rustSources(sourceRoot, commit, workspace);
+        const {sourceTree, cargoLockSha256} = checkoutPlanner(
+            "stage-rust", {}, resolve(sourceRoot), workspace, commit, RUST_TOOLCHAIN,
+        );
         const cargo = execFileSync("rustup", ["which", "--toolchain", RUST_TOOLCHAIN, "cargo"], {
             cwd: workspace, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
         }).trim();
@@ -542,7 +515,6 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
         if (!version.includes("release: " + RUST_TOOLCHAIN) || !version.includes("host: " + RUST_TARGET))
             throw new Error("Incompatible KVM1 Rust compiler.");
         const artifacts = new Map();
-        rustSources(sourceRoot, commit, workspace, COMPOSE_TOOL);
         const plan = preparePlanner(workspace, cargo, build);
         const capture = reviewedCapturePlan(plan("capture-plan"));
         artifacts.set(PLAN_PATH, capture);
@@ -600,7 +572,7 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
         artifacts.set("deploy/hostinger/rust/build.json", Buffer.from(metadata));
         return {artifacts, runtime, omit};
     } finally {
-        rmSync(workspace, {recursive: true, force: true});
+        rmSync(parent, {recursive: true, force: true});
     }
 }
 

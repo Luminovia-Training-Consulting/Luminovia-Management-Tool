@@ -1,16 +1,6 @@
 use crate::commands::{distinct, path, uid};
-use crate::reader_scope::grant;
+use crate::reader_scope::{grant, role};
 use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement, UnionType};
-
-fn role(role: &'static str) -> Expr {
-    Expr::exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from(("private", "reader_roles"))
-            .and_where(Expr::col("role").eq(role))
-            .take(),
-    )
-}
 
 pub(super) fn planner_runs() -> SelectStatement {
     let same_template = Expr::col(("t", "owner_organisation_id"))

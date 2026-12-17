@@ -1,11 +1,7 @@
 //! Recheck the licensed release immediately before opening the Academy session.
+use crate::release_git::git;
 use sha1::{Digest, Sha1};
-use std::{
-    env, fs,
-    io::{self, Read},
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{env, fs, io, path::Path};
 
 // Keep this list aligned with the pre-build guard in academy-installation.mjs.
 const SCOPE: &[&str] = &[
@@ -39,46 +35,6 @@ const SCOPE: &[&str] = &[
 
 fn invalid() -> io::Error {
     io::Error::other("academy_migration_release_checkout")
-}
-
-fn git(root: &Path, args: &[&str], paths: &[&str]) -> io::Result<Vec<u8>> {
-    let mut command = Command::new("git");
-    command
-        .current_dir(root)
-        .env_clear()
-        .env("PATH", env::var_os("PATH").ok_or_else(invalid)?)
-        .args([
-            "--no-replace-objects",
-            "--no-optional-locks",
-            "-c",
-            "core.fsmonitor=false",
-        ])
-        .args(args);
-    if !paths.is_empty() {
-        command.arg("--").args(paths);
-    }
-    let mut child = command
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let mut bytes = Vec::new();
-    const LIMIT: u64 = 4 << 20;
-    let read = child
-        .stdout
-        .take()
-        .ok_or_else(invalid)?
-        .take(LIMIT + 1)
-        .read_to_end(&mut bytes);
-    if read.is_err() || bytes.len() as u64 > LIMIT {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(invalid());
-    }
-    if !child.wait()?.success() {
-        return Err(invalid());
-    }
-    Ok(bytes)
 }
 
 // Git's stat cache, clean filters and assume-unchanged flags must not hide a
