@@ -1,5 +1,7 @@
 //! All mutation DAOs use the same login and privilege boundary. Only the
 //! offline installer sees these descriptors. HTTP data never enters the DDL.
+#[path = "commands_dao.rs"]
+mod dao;
 use std::io::{self, Write};
 
 use sea_query::{
@@ -120,7 +122,7 @@ impl<'a, W: Write> Commands<'a, W> {
     pub(super) fn new(out: &'a mut W, login: Option<&str>) -> Self {
         Self {
             out,
-            gate: login.map_or_else(|| "false".into(), |s| format!("session_user='{s}'::name")),
+            gate: dao::session_gate(login),
             login: login.map(str::to_owned),
             names: Default::default(),
         }
@@ -146,13 +148,7 @@ impl<'a, W: Write> Commands<'a, W> {
         let rows = Query::select()
             .expr_as(self.writer_login().and(permission), "allowed")
             .to_string(PostgresQueryBuilder);
-        writeln!(
-            self.out,
-            "create or replace view private.{name} with (security_barrier=true) as
-        {rows};
-        revoke all on private.{name} from public,anon,service_role,authenticated;
-        grant select on private.{name} to authenticated;"
-        )
+        dao::write_guard_view(self.out, name, &rows)
     }
     /// Computed facts needed only by the mutation login, never a public read API.
     pub(super) fn install_writer_read(
@@ -164,16 +160,7 @@ impl<'a, W: Write> Commands<'a, W> {
         let rows = query
             .and_where(self.writer_login())
             .to_string(PostgresQueryBuilder);
-        writeln!(
-            self.out,
-            "create or replace view private.{name} with (security_barrier=true) as
-                {rows} with local check option;
-                revoke all on private.{name} from public,anon,service_role,authenticated;"
-        )?;
-        if self.login.is_some() {
-            writeln!(self.out, "grant select on private.{name} to authenticated;")?;
-        }
-        Ok(())
+        dao::write_writer_read_view(self.out, name, &rows, self.login.is_some())
     }
 
     pub(super) fn install_built(
@@ -202,12 +189,14 @@ impl<'a, W: Write> Commands<'a, W> {
         let name = format!("{prefix}{suffix}");
         self.reserve(&name)?;
         let gate = &self.gate;
-        writeln!(
+        dao::write_command_view(
             self.out,
-            "create or replace view private.{name} with (security_barrier=true) as
-                select {fields} from {table}
-                where {gate} and ({permission}) and ({restriction}) with local check option;
-                revoke all on private.{name} from public,anon,service_role,authenticated;"
+            &name,
+            fields,
+            table,
+            gate,
+            permission,
+            restriction,
         )?;
         super::admin_activity::source(
             self.out,
@@ -226,10 +215,7 @@ impl<'a, W: Write> Commands<'a, W> {
             self.login.is_some(),
         )?;
         if self.login.is_some() {
-            writeln!(
-                self.out,
-                "grant {permissions} on private.{name} to authenticated;"
-            )?;
+            dao::write_command_grant(self.out, &name, permissions)?;
         }
         Ok(())
     }

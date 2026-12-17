@@ -158,12 +158,6 @@ fn state_bool(state: &StateMap, key: &str) -> bool {
     state.get(key).and_then(Value::as_bool) == Some(true)
 }
 
-fn is_lower_hex_len(s: &str, len: usize) -> bool {
-    s.len() == len
-        && s.bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
 fn is_valid_db_identifier(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 63
@@ -416,7 +410,7 @@ pub(crate) fn verify_public_build(
         .ok_or_else(|| UpdateFailure::new("missing_public_build_identity"))?;
     let build_url = build.get("apiUrl").and_then(Value::as_str);
     let build_sha = build.get("publishableKeySha256").and_then(Value::as_str);
-    let actual_sha = tarball::sha256_bytes(expected.as_bytes());
+    let actual_sha = config::sha256_hex(expected.as_bytes());
     if build_url != Some(url) || build_sha != Some(actual_sha.as_str()) {
         return Err(UpdateFailure::new("release_public_configuration_mismatch"));
     }
@@ -742,7 +736,7 @@ fn validate_backup_receipt_json(bytes: &[u8], commit: &str) -> OrchestratorResul
         && bytes[16] == b'-'
         && &dir[17..29] == expected_mid
         && bytes[29] == b'-'
-        && is_lower_hex_len(&dir[30..38], 8);
+        && config::is_lower_hex(&dir[30..38], 8);
     if !format_ok {
         return Err(UpdateFailure::new("invalid_native_backup_receipt"));
     }
@@ -766,7 +760,7 @@ fn validate_checkpoint_receipt_json(
         .get("id")
         .and_then(Value::as_str)
         .ok_or_else(|| UpdateFailure::new("invalid_native_checkpoint_receipt"))?;
-    if !is_lower_hex_len(id, 32) || identity.is_some_and(|exp| exp != id) {
+    if !config::is_lower_hex(id, 32) || identity.is_some_and(|exp| exp != id) {
         return Err(UpdateFailure::new("invalid_native_checkpoint_receipt"));
     }
     Ok(id.to_owned())
@@ -1125,20 +1119,32 @@ impl HostDriver for SystemHostDriver {
             let has_mail_relay = !gateway::mail_relay_services(&self.config.source_dir)
                 .unwrap_or_default()
                 .is_empty();
-            compose::check_release_health(
+            compose::check_release_health(compose::ReleaseHealthParams {
                 api_public_url,
                 publishable_key,
                 portal_app_origin,
                 rust_runtime,
                 private_api,
-                self.compose_profile.no_edge,
+                no_edge: self.compose_profile.no_edge,
                 has_mail_relay,
                 expected_index,
-            )
+            })
             .await?;
             Ok(())
         })
     }
+}
+
+pub(crate) struct CopyRuntimeParams<'a> {
+    pub(crate) tree: &'a Path,
+    pub(crate) manifest: &'a Value,
+    pub(crate) rollback: &'a Path,
+    pub(crate) original: &'a mut BTreeMap<String, bool>,
+    pub(crate) omitted: &'a BTreeSet<String>,
+    pub(crate) deferred: &'a mut BTreeMap<String, String>,
+    pub(crate) delivery_only: bool,
+    pub(crate) native_compose: bool,
+    pub(crate) monitor_unit_verified: bool,
 }
 
 /// Core orchestrator implementing the full `updater.py` state machine.
@@ -1721,7 +1727,7 @@ impl<D: HostDriver> UpdateController<D> {
                 artifacts.insert(
                     name.to_owned(),
                     json!({
-                        "sha256": tarball::sha256_bytes(&data),
+                        "sha256": config::sha256_hex(&data),
                         "size": data.len() as u64,
                     }),
                 );
@@ -2027,19 +2033,18 @@ impl<D: HostDriver> UpdateController<D> {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn copy_runtime(
-        &self,
-        tree: &Path,
-        manifest: &Value,
-        rollback: &Path,
-        original: &mut BTreeMap<String, bool>,
-        omitted: &BTreeSet<String>,
-        deferred: &mut BTreeMap<String, String>,
-        delivery_only: bool,
-        native_compose: bool,
-        monitor_unit_verified: bool,
-    ) -> OrchestratorResult<()> {
+    pub(crate) fn copy_runtime(&self, params: CopyRuntimeParams<'_>) -> OrchestratorResult<()> {
+        let CopyRuntimeParams {
+            tree,
+            manifest,
+            rollback,
+            original,
+            omitted,
+            deferred,
+            delivery_only,
+            native_compose,
+            monitor_unit_verified,
+        } = params;
         let previous_deferred = parse_string_map(
             self.state.get("deferredEdgeHashes"),
             "invalid_installed_edge_inventory",
@@ -2074,21 +2079,21 @@ impl<D: HostDriver> UpdateController<D> {
             .map(str::to_owned)
             .collect();
 
-        let cleanup = compose::plan_and_stage_retired_cleanups(
-            &self.config.source_dir,
-            rollback,
-            &installed,
-            &incoming,
+        let cleanup = compose::plan_and_stage_retired_cleanups(compose::RetiredCleanupParams {
+            source_root: &self.config.source_dir,
+            rollback_root: rollback,
+            installed: &installed,
+            incoming: &incoming,
             omitted,
-            &installed_edge_hashes,
-            &installed_delivery_hashes,
+            installed_edge_hashes: &installed_edge_hashes,
+            installed_delivery_hashes: &installed_delivery_hashes,
             deferred,
-            self.storage_only,
-            self.no_edge,
+            storage_only: self.storage_only,
+            no_edge: self.no_edge,
             native_compose,
             delivery_only,
             monitor_unit_verified,
-        )?;
+        })?;
         *original = cleanup.original;
         *deferred = cleanup.deferred;
 
@@ -2606,17 +2611,17 @@ impl<D: HostDriver> UpdateController<D> {
                 }
 
                 runtime_mutated = true;
-                self.copy_runtime(
-                    &stage,
+                self.copy_runtime(CopyRuntimeParams {
+                    tree: &stage,
                     manifest,
-                    &rollback,
-                    &mut original,
-                    &omitted,
-                    &mut deferred,
-                    false,
+                    rollback: &rollback,
+                    original: &mut original,
+                    omitted: &omitted,
+                    deferred: &mut deferred,
+                    delivery_only: false,
                     native_compose,
-                    false,
-                )?;
+                    monitor_unit_verified: false,
+                })?;
 
                 self.driver
                     .compose(
@@ -3775,7 +3780,7 @@ mod tests {
     const KEY: &str = "sb_publishable_dddddddddddddddddddddddddddddddd";
 
     fn sha_hex(data: &[u8]) -> String {
-        tarball::sha256_bytes(data)
+        config::sha256_hex(data)
     }
 
     fn test_queries() -> UpdaterQueries {
@@ -4255,19 +4260,15 @@ mod tests {
             tag_name: tag.clone(),
             prerelease,
             manifest_asset: super::super::github::ReleaseAsset {
-                name: RELEASE_ASSET_MANIFEST.to_owned(),
                 browser_download_url: format!(
                     "https://github.com/{REPOSITORY}/releases/download/{tag}/{RELEASE_ASSET_MANIFEST}"
                 ),
-                state: "uploaded".to_owned(),
                 size: Some(512),
             },
             archive_asset: super::super::github::ReleaseAsset {
-                name: RELEASE_ASSET_ARCHIVE.to_owned(),
                 browser_download_url: format!(
                     "https://github.com/{REPOSITORY}/releases/download/{tag}/{RELEASE_ASSET_ARCHIVE}"
                 ),
-                state: "uploaded".to_owned(),
                 size: Some(1024),
             },
         }

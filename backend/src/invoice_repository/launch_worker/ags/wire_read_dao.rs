@@ -92,27 +92,42 @@ pub(super) async fn retire(db: &mut PgConnection, at: &str) -> Result<u64, sqlx:
         .rows_affected())
 }
 
+/// Line item fields for creating or updating an LTI AGS line item.
+pub(super) struct WriteItemArgs<'a> {
+    pub(super) update: bool,
+    pub(super) label: &'a str,
+    pub(super) max: &'a str,
+    pub(super) resource: Option<&'a str>,
+    pub(super) tag: Option<&'a str>,
+    pub(super) start: Option<&'a str>,
+    pub(super) end: Option<&'a str>,
+    pub(super) deployment: &'a str,
+    pub(super) link: Option<&'a str>,
+}
+
 pub(super) async fn write(
     db: &mut PgConnection,
-    update: bool,
-    label: &str,
-    max: &str,
-    resource: Option<&str>,
-    tag: Option<&str>,
-    start: Option<&str>,
-    end: Option<&str>,
-    deployment: &str,
-    link: Option<&str>,
+    input: WriteItemArgs<'_>,
 ) -> Result<Option<PgRow>, sqlx::Error> {
     let values = [
-        Expr::val(label.to_owned()),
-        wire_text(Some(max)).cast_as("numeric"),
-        Expr::val(resource.map(str::to_owned)),
-        Expr::val(tag.map(str::to_owned)),
-        wire_text(start).cast_as("timestamptz"),
-        wire_text(end).cast_as("timestamptz"),
+        Expr::val(input.label.to_owned()),
+        wire_text(Some(input.max)).cast_as("numeric"),
+        Expr::val(input.resource.map(str::to_owned)),
+        Expr::val(input.tag.map(str::to_owned)),
+        wire_text(input.start).cast_as("timestamptz"),
+        wire_text(input.end).cast_as("timestamptz"),
     ];
-    let (sql, args) = if update {
+    let returning = Query::returning().exprs([
+        text("id"),
+        Expr::col("label"),
+        text("score_maximum"),
+        text("resource_link_id"),
+        Expr::col("resource_id"),
+        Expr::col("tag"),
+        text("starts_at"),
+        text("ends_at"),
+    ]);
+    let (sql, args) = if input.update {
         let mut query = Query::update();
         query
             .table(("private", "lw_edit_items"))
@@ -130,16 +145,6 @@ pub(super) async fn write(
         {
             query.value(column, value);
         }
-        let returning = Query::returning().exprs([
-            text("id"),
-            Expr::col("label"),
-            text("score_maximum"),
-            text("resource_link_id"),
-            Expr::col("resource_id"),
-            Expr::col("tag"),
-            text("starts_at"),
-            text("ends_at"),
-        ]);
         statement(query.returning(returning))
     } else {
         let mut query = Query::insert();
@@ -156,18 +161,8 @@ pub(super) async fn write(
         query.values_panic(
             values
                 .into_iter()
-                .chain([wire_uuid(Some(deployment)), wire_uuid(link)]),
+                .chain([wire_uuid(Some(input.deployment)), wire_uuid(input.link)]),
         );
-        let returning = Query::returning().exprs([
-            text("id"),
-            Expr::col("label"),
-            text("score_maximum"),
-            text("resource_link_id"),
-            Expr::col("resource_id"),
-            Expr::col("tag"),
-            text("starts_at"),
-            text("ends_at"),
-        ]);
         statement(query.returning(returning))
     };
     sqlx::query_with(sql, args).fetch_optional(db).await
@@ -229,16 +224,21 @@ pub(super) async fn update_score(
         .rows_affected())
 }
 
+/// Score fields for recording a new LTI AGS score.
+pub(super) struct InsertScoreArgs<'a> {
+    pub(super) deployment: &'a str,
+    pub(super) key: &'a str,
+    pub(super) subject: &'a str,
+    pub(super) at: &'a str,
+    pub(super) ratio: Option<&'a str>,
+    pub(super) activity: &'a str,
+    pub(super) grading: &'a str,
+    pub(super) comment: Option<&'a str>,
+}
+
 pub(super) async fn insert_score(
     db: &mut PgConnection,
-    deployment: &str,
-    key: &str,
-    subject: &str,
-    at: &str,
-    ratio: Option<&str>,
-    activity: &str,
-    grading: &str,
-    comment: Option<&str>,
+    input: InsertScoreArgs<'_>,
 ) -> Result<(), sqlx::Error> {
     let (sql, args) = statement(
         Query::insert()
@@ -254,14 +254,14 @@ pub(super) async fn insert_score(
                 "comment",
             ])
             .values_panic([
-                wire_uuid(Some(deployment)),
-                wire_uuid(Some(key)),
-                wire_uuid(Some(subject)),
-                wire_text(Some(at)).cast_as("timestamptz"),
-                wire_text(ratio).cast_as("numeric"),
-                Expr::val(activity.to_owned()),
-                Expr::val(grading.to_owned()),
-                Expr::val(comment.map(str::to_owned)),
+                wire_uuid(Some(input.deployment)),
+                wire_uuid(Some(input.key)),
+                wire_uuid(Some(input.subject)),
+                wire_text(Some(input.at)).cast_as("timestamptz"),
+                wire_text(input.ratio).cast_as("numeric"),
+                Expr::val(input.activity.to_owned()),
+                Expr::val(input.grading.to_owned()),
+                Expr::val(input.comment.map(str::to_owned)),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;

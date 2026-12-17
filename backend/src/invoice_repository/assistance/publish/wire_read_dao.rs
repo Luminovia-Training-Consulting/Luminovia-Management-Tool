@@ -61,19 +61,23 @@ type ActivityHook = (
     &'static [&'static str],
 );
 
-fn revision_statement(
-    key: &str,
-    version: i32,
-    title_de: &str,
-    title_en: &str,
-    body_de: &str,
-    body_en: &str,
-    important: bool,
-    roles: Vec<String>,
-    starts: String,
-    ends: String,
-    zone: String,
-) -> sea_query::WithQuery {
+/// Arguments for creating an announcement revision.
+#[derive(Default)]
+pub(super) struct RevisionArgs<'a> {
+    pub(super) key: &'a str,
+    pub(super) version: i32,
+    pub(super) title_de: &'a str,
+    pub(super) title_en: &'a str,
+    pub(super) body_de: &'a str,
+    pub(super) body_en: &'a str,
+    pub(super) important: bool,
+    pub(super) roles: Vec<String>,
+    pub(super) starts: String,
+    pub(super) ends: String,
+    pub(super) zone: String,
+}
+
+fn revision_statement(revision: RevisionArgs<'_>) -> sea_query::WithQuery {
     use crate::invoice_repository::activity_dao::{business, business_write};
     use sea_query::Func;
     let write = Query::insert()
@@ -93,21 +97,21 @@ fn revision_statement(
             "created_by",
         ])
         .values_panic([
-            uuid(key),
-            version.into(),
-            title_de.into(),
-            title_en.into(),
-            body_de.into(),
-            body_en.into(),
-            important.into(),
-            roles.into(),
-            Expr::val(starts)
+            uuid(revision.key),
+            revision.version.into(),
+            revision.title_de.into(),
+            revision.title_en.into(),
+            revision.body_de.into(),
+            revision.body_en.into(),
+            revision.important.into(),
+            revision.roles.into(),
+            Expr::val(revision.starts)
                 .cast_as("text")
                 .cast_as("timestamptz"),
-            Expr::val(ends)
+            Expr::val(revision.ends)
                 .cast_as("text")
                 .cast_as("timestamptz"),
-            zone.into(),
+            revision.zone.into(),
             Func::cust("auth.uid").into(),
         ])
         .returning(Query::returning().exprs([text("id")]))
@@ -135,21 +139,9 @@ fn publication_statement(draft: &str) -> sea_query::WithQuery {
 
 pub(super) async fn save_revision(
     db: &mut PgConnection,
-    key: &str,
-    version: i32,
-    title_de: &str,
-    title_en: &str,
-    body_de: &str,
-    body_en: &str,
-    important: bool,
-    roles: Vec<String>,
-    starts: String,
-    ends: String,
-    zone: String,
+    revision: RevisionArgs<'_>,
 ) -> Result<String, sqlx::Error> {
-    let (sql, args) = statement(&revision_statement(
-        key, version, title_de, title_en, body_de, body_en, important, roles, starts, ends, zone,
-    ));
+    let (sql, args) = statement(&revision_statement(revision));
     sqlx::query_scalar_with(sql, args).fetch_one(db).await
 }
 
@@ -207,19 +199,7 @@ pub fn announcement_activity_hooks() -> &'static [ActivityHook] {
     static SQL: LazyLock<[String; 4]> = LazyLock::new(|| {
         [
             wire(create_statement()),
-            wire(revision_statement(
-                "",
-                0,
-                "",
-                "",
-                "",
-                "",
-                false,
-                vec![],
-                String::new(),
-                String::new(),
-                String::new(),
-            )),
+            wire(revision_statement(RevisionArgs::default())),
             wire(publication_statement("")),
             wire(update_publication_statement("", "", 0, 0, String::new())),
         ]

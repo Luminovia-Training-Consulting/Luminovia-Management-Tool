@@ -34,12 +34,9 @@ pub async fn reserve_academy_company_invitation(
     let org = dao::organisation(db).await?.ok_or(DENIED)?;
     context(db, &creator, None, Some(&org), &email, Some(&course)).await?;
     academy::authorize(db, &creator, true, "participant").await?;
-    crate::invoice_repository::context_dao::Lock::key(format!(
-        "academy-local-account:{}",
-        creator
-    ))
-    .acquire(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::key(format!("academy-local-account:{}", creator))
+        .acquire(&mut *db)
+        .await?;
     if let Some(r) = crate::invoice_repository::projection_dao::identity_academy_by_id()
         .row_optional(&mut *db)
         .await?

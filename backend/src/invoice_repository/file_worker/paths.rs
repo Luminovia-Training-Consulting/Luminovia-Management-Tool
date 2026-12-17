@@ -114,9 +114,10 @@ pub(super) async fn learning(
             .record_optional(&mut *db)
             .await?;
     if let Some((path, scanner, edition, false, false)) = row
-        && accepted_file_receipt(&scanner, &edition) {
-            return Ok(json!(path));
-        }
+        && accepted_file_receipt(&scanner, &edition)
+    {
+        return Ok(json!(path));
+    }
     Ok(Value::Null)
 }
 

@@ -1,7 +1,7 @@
 /// Extract unique OpenAPI path placeholders from an approved Academy client path.
 pub(super) fn parameters(path: &str) -> Option<Vec<String>> {
     let mut parts = path.split('/');
-    if parts.next()? != "" {
+    if !parts.next()?.is_empty() {
         return None;
     }
     let family = parts.next()?;

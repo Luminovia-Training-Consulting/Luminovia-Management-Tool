@@ -63,56 +63,34 @@ pub(super) async fn lock_settings(db: &mut PgConnection, run: &str) -> Result<Pg
     Ok(sqlx::query_with(sql, args).fetch_one(db).await?)
 }
 
+/// Updated readiness settings fields and optimistic lock version.
+#[derive(Default)]
+pub(super) struct SettingsUpdateArgs<'a> {
+    pub(super) run: &'a str,
+    pub(super) materials: bool,
+    pub(super) customer: bool,
+    pub(super) contact: bool,
+    pub(super) agreement: bool,
+    pub(super) required: bool,
+    pub(super) instruction_version: i32,
+    pub(super) instructions: String,
+    pub(super) meeting_url: &'a str,
+    pub(super) deadline: Option<String>,
+    pub(super) next: i32,
+    pub(super) expected: i32,
+    pub(super) now: &'a str,
+}
+
 pub(super) async fn settings_update(
     db: &mut PgConnection,
-    run: &str,
-    materials: bool,
-    customer: bool,
-    contact: bool,
-    agreement: bool,
-    required: bool,
-    instruction_version: i32,
-    instructions: String,
-    meeting_url: &str,
-    deadline: Option<String>,
-    next: i32,
-    expected: i32,
-    now: &str,
+    input: SettingsUpdateArgs<'_>,
 ) -> Result<Option<PgRow>> {
-    let query = update_settings(
-        run,
-        materials,
-        customer,
-        contact,
-        agreement,
-        required,
-        instruction_version,
-        instructions,
-        meeting_url,
-        deadline,
-        next,
-        expected,
-        now,
-    );
+    let query = update_settings(input);
     let (sql, args) = statement(&query);
     Ok(sqlx::query_with(sql, args).fetch_optional(db).await?)
 }
 
-fn update_settings(
-    run: &str,
-    materials: bool,
-    customer: bool,
-    contact: bool,
-    agreement: bool,
-    required: bool,
-    instruction_version: i32,
-    instructions: String,
-    meeting_url: &str,
-    deadline: Option<String>,
-    next: i32,
-    expected: i32,
-    now: &str,
-) -> WithQuery {
+fn update_settings(input: SettingsUpdateArgs<'_>) -> WithQuery {
     let flags = [
         "materials_required",
         "customer_required",
@@ -140,19 +118,26 @@ fn update_settings(
     ];
     let changed = Query::update()
         .table(("private", "start_settings_row"))
-        .value("version", next)
+        .value("version", input.next)
         .values(
-            flags
-                .into_iter()
-                .zip([materials, customer, contact, agreement, required].map(Expr::val)),
+            flags.into_iter().zip(
+                [
+                    input.materials,
+                    input.customer,
+                    input.contact,
+                    input.agreement,
+                    input.required,
+                ]
+                .map(Expr::val),
+            ),
         )
-        .value("instruction_version", instruction_version)
-        .value("instructions", instructions)
-        .value("meeting_url", meeting_url.to_owned())
-        .value("preparation_deadline", timestamp(deadline))
-        .value("updated_at", timestamp(Some(now.to_owned())))
-        .and_where(Expr::col("course_run_id").eq(uuid(run)))
-        .and_where(Expr::col("version").eq(expected))
+        .value("instruction_version", input.instruction_version)
+        .value("instructions", input.instructions)
+        .value("meeting_url", input.meeting_url.to_owned())
+        .value("preparation_deadline", timestamp(input.deadline))
+        .value("updated_at", timestamp(Some(input.now.to_owned())))
+        .and_where(Expr::col("course_run_id").eq(uuid(input.run)))
+        .and_where(Expr::col("version").eq(input.expected))
         .returning(Query::returning().columns(cols))
         .take();
     let mut result = Query::select();
@@ -178,21 +163,7 @@ pub(in crate::invoice_repository) fn settings_signatures() -> &'static [&'static
     static SQL: LazyLock<[String; 2]> = LazyLock::new(|| {
         [
             wire(insert_settings("")),
-            wire(update_settings(
-                "",
-                false,
-                false,
-                false,
-                false,
-                false,
-                0,
-                String::new(),
-                "",
-                None,
-                0,
-                0,
-                "",
-            )),
+            wire(update_settings(SettingsUpdateArgs::default())),
         ]
     });
     static LIST: LazyLock<[&str; 2]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));

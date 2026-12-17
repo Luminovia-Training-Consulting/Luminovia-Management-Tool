@@ -92,7 +92,6 @@ pub(crate) fn current_uid() -> u32 {
 }
 
 #[cfg(not(unix))]
-#[allow(dead_code)]
 pub(crate) fn current_uid() -> u32 {
     0
 }
@@ -1718,10 +1717,14 @@ pub fn stable_id(name: &str) -> String {
     )
 }
 
+struct SupabaseApi<'a> {
+    client: &'a reqwest::Client,
+    url: &'a str,
+    service_key: &'a str,
+}
+
 async fn postgrest_upsert(
-    client: &reqwest::Client,
-    url: &str,
-    service_key: &str,
+    api: &SupabaseApi<'_>,
     table: &str,
     on_conflict: Option<&str>,
     ignore_duplicates: bool,
@@ -1729,18 +1732,19 @@ async fn postgrest_upsert(
     label: &str,
 ) -> Result<(), String> {
     let endpoint = match on_conflict {
-        Some(cols) => format!("{url}/rest/v1/{table}?on_conflict={cols}"),
-        None => format!("{url}/rest/v1/{table}"),
+        Some(cols) => format!("{}/rest/v1/{table}?on_conflict={cols}", api.url),
+        None => format!("{}/rest/v1/{table}", api.url),
     };
     let prefer = if ignore_duplicates {
         "resolution=ignore-duplicates,return=minimal"
     } else {
         "resolution=merge-duplicates,return=minimal"
     };
-    let resp = client
+    let resp = api
+        .client
         .post(&endpoint)
-        .header("apikey", service_key)
-        .header("Authorization", format!("Bearer {service_key}"))
+        .header("apikey", api.service_key)
+        .header("Authorization", format!("Bearer {}", api.service_key))
         .header("Content-Type", "application/json")
         .header("Prefer", prefer)
         .json(payload)
@@ -1814,10 +1818,14 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
         .cloned()
         .unwrap_or_default();
 
+    let api = SupabaseApi {
+        client: &client,
+        url: &url,
+        service_key: &service_key,
+    };
+
     async fn ensure_user(
-        client: &reqwest::Client,
-        url: &str,
-        service_key: &str,
+        api: &SupabaseApi<'_>,
         password: &str,
         existing_users: &[Value],
         email: &str,
@@ -1841,10 +1849,11 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
                     .to_owned(),
             );
         }
-        let created_resp = client
-            .post(format!("{url}/auth/v1/admin/users"))
-            .header("apikey", service_key)
-            .header("Authorization", format!("Bearer {service_key}"))
+        let created_resp = api
+            .client
+            .post(format!("{}/auth/v1/admin/users", api.url))
+            .header("apikey", api.service_key)
+            .header("Authorization", format!("Bearer {}", api.service_key))
             .json(&json!({
                 "email": email,
                 "password": password,
@@ -1869,9 +1878,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
             .to_owned();
 
         postgrest_upsert(
-            client,
-            url,
-            service_key,
+            api,
             "profiles",
             Some("id"),
             false,
@@ -1889,9 +1896,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
         .await?;
 
         postgrest_upsert(
-            client,
-            url,
-            service_key,
+            api,
             "user_roles",
             Some("user_id,role"),
             false,
@@ -1907,9 +1912,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
     }
 
     let (admin_id, _) = ensure_user(
-        &client,
-        &url,
-        &service_key,
+        &api,
         &password,
         &existing_users,
         "admin@example.invalid",
@@ -1969,9 +1972,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
     }
 
     let _ = ensure_user(
-        &client,
-        &url,
-        &service_key,
+        &api,
         &password,
         &existing_users,
         "carina@example.invalid",
@@ -1981,9 +1982,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
     .await?;
 
     let (demo_client_id, demo_client_created) = ensure_user(
-        &client,
-        &url,
-        &service_key,
+        &api,
         &password,
         &existing_users,
         "client@example.invalid",
@@ -1994,9 +1993,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
 
     let demo_organisation = stable_id("client-demo-organisation");
     postgrest_upsert(
-        &client,
-        &url,
-        &service_key,
+        &api,
         "organisations",
         Some("id"),
         true,
@@ -2027,24 +2024,12 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
     let mut lecturers = Vec::with_capacity(SEED_LECTURER_NAMES.len());
     for (idx, name) in SEED_LECTURER_NAMES.iter().enumerate() {
         let email = format!("lecturer{:02}@example.invalid", idx + 1);
-        let res = ensure_user(
-            &client,
-            &url,
-            &service_key,
-            &password,
-            &existing_users,
-            &email,
-            name,
-            "lecturer",
-        )
-        .await?;
+        let res = ensure_user(&api, &password, &existing_users, &email, name, "lecturer").await?;
         lecturers.push(res);
     }
 
     let _ = ensure_user(
-        &client,
-        &url,
-        &service_key,
+        &api,
         &password,
         &existing_users,
         "participant@example.invalid",
@@ -2074,9 +2059,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
         }),
     ];
     postgrest_upsert(
-        &client,
-        &url,
-        &service_key,
+        &api,
         "topics",
         Some("id"),
         true,
@@ -2101,9 +2084,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
             })
             .collect();
         postgrest_upsert(
-            &client,
-            &url,
-            &service_key,
+            &api,
             "lecturer_topics",
             Some("user_id,topic_id"),
             false,
@@ -2113,9 +2094,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
         .await?;
 
         postgrest_upsert(
-            &client,
-            &url,
-            &service_key,
+            &api,
             "contracts",
             Some("id"),
             false,
@@ -2135,9 +2114,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
         let version_id = stable_id(&format!("lecturer-cv-version-{lecturer}"));
         let client_id = stable_id(&format!("lecturer-cv-client-{lecturer}"));
         postgrest_upsert(
-            &client,
-            &url,
-            &service_key,
+            &api,
             "documents",
             Some("id"),
             true,
@@ -2158,9 +2135,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
         .await?;
 
         postgrest_upsert(
-            &client,
-            &url,
-            &service_key,
+            &api,
             "document_versions",
             Some("id"),
             true,
@@ -2266,9 +2241,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
         let run_id = stable_id(&format!("{job_id}-run"));
 
         postgrest_upsert(
-            &client,
-            &url,
-            &service_key,
+            &api,
             "organisations",
             Some("id"),
             true,
@@ -2282,9 +2255,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
         .await?;
 
         postgrest_upsert(
-            &client,
-            &url,
-            &service_key,
+            &api,
             "course_templates",
             Some("id"),
             true,
@@ -2298,9 +2269,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
         .await?;
 
         postgrest_upsert(
-            &client,
-            &url,
-            &service_key,
+            &api,
             "course_runs",
             Some("id"),
             true,
@@ -2338,9 +2307,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
         }
 
         postgrest_upsert(
-            &client,
-            &url,
-            &service_key,
+            &api,
             "course_sessions",
             Some("id"),
             true,
@@ -3591,9 +3558,11 @@ async fn local_invite_check_impl() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
 
     postgrest_upsert(
-        &client,
-        &url,
-        &service_key,
+        &SupabaseApi {
+            client: &client,
+            url: &url,
+            service_key: &service_key,
+        },
         "user_roles",
         Some("user_id,role"),
         false,
@@ -4710,17 +4679,28 @@ fn match_compose_socket(
     Err("academy_native_socket_required".to_owned())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn invoke_academy_operator(
-    binary: &Path,
-    compose_cmd: Option<&[String]>,
-    public_key_pem: &str,
-    installation_id: &str,
-    edition: &str,
-    release_commit: &str,
-    envelope: &str,
-    mut command: Value,
-) -> Result<Value, String> {
+struct AcademyOperatorRequest<'a> {
+    binary: &'a Path,
+    compose_cmd: Option<&'a [String]>,
+    public_key_pem: &'a str,
+    installation_id: &'a str,
+    edition: &'a str,
+    release_commit: &'a str,
+    envelope: &'a str,
+    command: Value,
+}
+
+fn invoke_academy_operator(req: AcademyOperatorRequest<'_>) -> Result<Value, String> {
+    let AcademyOperatorRequest {
+        binary,
+        compose_cmd,
+        public_key_pem,
+        installation_id,
+        edition,
+        release_commit,
+        envelope,
+        mut command,
+    } = req;
     let pghost = std::env::var("PGHOST").unwrap_or_default();
     let pgdatabase = std::env::var("PGDATABASE").unwrap_or_default();
     let pguser = std::env::var("PGUSER").unwrap_or_default();
@@ -5047,16 +5027,16 @@ async fn academy_installation_impl(args: &[String]) -> Result<Value, String> {
     };
 
     if extra == ["--status"] {
-        let row = invoke_academy_operator(
-            &operator_bin,
-            compose_cmd.as_deref(),
-            &pem,
+        let row = invoke_academy_operator(AcademyOperatorRequest {
+            binary: &operator_bin,
+            compose_cmd: compose_cmd.as_deref(),
+            public_key_pem: &pem,
             installation_id,
             edition,
-            release,
-            &envelope,
-            json!({ "action": "status" }),
-        )?;
+            release_commit: release,
+            envelope: &envelope,
+            command: json!({ "action": "status" }),
+        })?;
         let mut clean = clean_receipt(&row, installation_id, edition, release, false)?;
         clean["licence_expires_at"] = row["licence_expires_at"].clone();
         clean["licence_grace_until"] = row["licence_grace_until"].clone();
@@ -5085,20 +5065,20 @@ async fn academy_installation_impl(args: &[String]) -> Result<Value, String> {
         } else {
             None
         };
-        let row = invoke_academy_operator(
-            &operator_bin,
-            compose_cmd.as_deref(),
-            &pem,
+        let row = invoke_academy_operator(AcademyOperatorRequest {
+            binary: &operator_bin,
+            compose_cmd: compose_cmd.as_deref(),
+            public_key_pem: &pem,
             installation_id,
             edition,
-            release,
-            &envelope,
-            json!({
+            release_commit: release,
+            envelope: &envelope,
+            command: json!({
                 "action": "access",
                 "enabled": enabled,
                 "brand": brand,
             }),
-        )?;
+        })?;
         if row.get("enabled").and_then(Value::as_bool) != Some(enabled) {
             return Err("academy_course_access_confirmation_failed".to_owned());
         }
@@ -5144,21 +5124,21 @@ async fn academy_installation_impl(args: &[String]) -> Result<Value, String> {
         None
     };
 
-    let row = invoke_academy_operator(
-        &operator_bin,
-        compose_cmd.as_deref(),
-        &pem,
+    let row = invoke_academy_operator(AcademyOperatorRequest {
+        binary: &operator_bin,
+        compose_cmd: compose_cmd.as_deref(),
+        public_key_pem: &pem,
         installation_id,
         edition,
-        release,
-        &envelope,
-        json!({
+        release_commit: release,
+        envelope: &envelope,
+        command: json!({
             "action": "prepare",
             "first_administrator": first_admin,
             "first_profile": first_profile,
             "brand": brand,
         }),
-    )?;
+    })?;
     if row.get("licence_status").and_then(Value::as_str) != Some("active")
         || !row.get("customer_ready").is_some_and(Value::is_boolean)
         || (first_admin.is_some()
@@ -5531,16 +5511,16 @@ async fn academy_health_impl(args: &[String]) -> Result<Value, String> {
             .find(|r| r.get("service").and_then(Value::as_str) == Some("db"))
             .and_then(|r| r.get("id").and_then(Value::as_str))
     {
-        match invoke_academy_operator(
-            &operator_bin,
-            Some(&["exec".to_owned(), db_id.to_owned()]),
-            &pem,
+        match invoke_academy_operator(AcademyOperatorRequest {
+            binary: &operator_bin,
+            compose_cmd: Some(&["exec".to_owned(), db_id.to_owned()]),
+            public_key_pem: &pem,
             installation_id,
             edition,
             release_commit,
-            &envelope,
-            json!({ "action": "inventory" }),
-        ) {
+            envelope: &envelope,
+            command: json!({ "action": "inventory" }),
+        }) {
             Ok(row) => {
                 if let Ok(mut clean) =
                     clean_receipt(&row, installation_id, edition, release_commit, true)

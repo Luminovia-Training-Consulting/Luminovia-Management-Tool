@@ -2,15 +2,20 @@ use crate::invoice_repository::builder::{statement, uuid, uuid_set};
 use sea_query::{Condition, Expr, ExprTrait, JoinType, Order, Query};
 use sqlx::{PgConnection, postgres::PgRow};
 
+/// Pricing amounts for creating an emergency replacement offer.
+pub(super) struct OfferArgs<'a> {
+    pub(super) key: &'a str,
+    pub(super) gross: String,
+    pub(super) gross_total: String,
+    pub(super) platform: String,
+    pub(super) platform_total: String,
+    pub(super) net: String,
+    pub(super) net_total: String,
+}
+
 pub(super) async fn offer(
     db: &mut PgConnection,
-    key: &str,
-    gross: String,
-    gross_total: String,
-    platform: String,
-    platform_total: String,
-    net: String,
-    net_total: String,
+    input: OfferArgs<'_>,
 ) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error> {
     let columns = [
         "job_id",
@@ -28,8 +33,15 @@ pub(super) async fn offer(
         "policy_version",
     ];
     let mut select = Query::select();
-    select.expr(uuid(key)).column("organisation_id");
-    for amount in [gross, gross_total, platform, platform_total, net, net_total] {
+    select.expr(uuid(input.key)).column("organisation_id");
+    for amount in [
+        input.gross,
+        input.gross_total,
+        input.platform,
+        input.platform_total,
+        input.net,
+        input.net_total,
+    ] {
         select.expr(Expr::val(amount).cast_as("text").cast_as("numeric"));
     }
     select

@@ -310,6 +310,8 @@ mod pwa;
 mod qualifications;
 #[path = "reader/ratings.rs"]
 mod ratings;
+#[path = "reader/reader_dao.rs"]
+mod reader_dao;
 #[path = "reader/reader_scope.rs"]
 mod reader_scope;
 #[path = "reader/readiness.rs"]
@@ -444,31 +446,13 @@ impl Projection {
     }
     fn emit_rows(&self, out: &mut impl Write, rows: &str) -> io::Result<()> {
         let name = self.name;
-        writeln!(
-            out,
-            "create or replace view private.{name} with (security_barrier=true) as"
-        )?;
         // Never allow an ordinary authenticated gateway connection to use the
         // internal projections, including those installed on earlier releases.
-        if let Some(predicate) = revision_compat::predicate(
+        let predicate = revision_compat::predicate(
             name,
             luminovia_backend::invoice_repository::revision_statements(name),
-        )? {
-            writeln!(
-                out,
-                "select source.* from ({rows}) source where (select authorized from private.dashboard_reader) and {predicate};"
-            )?;
-        } else {
-            writeln!(
-                out,
-                "select source.* from ({}) source where (select authorized from private.dashboard_reader);",
-                rows
-            )?;
-        }
-        writeln!(
-            out,
-            "revoke all on private.{name} from public, anon, service_role, authenticated;"
         )?;
+        reader_dao::write_projection_header_and_revoke(out, name, rows, predicate.as_deref())?;
         // These intermediates are only consumed through narrower views.
         if name == "timed_student_paper"
             || name == "upload_exam_submitted"
@@ -519,7 +503,7 @@ impl Projection {
         {
             return Ok(());
         }
-        writeln!(out, "grant select on private.{name} to authenticated;")
+        reader_dao::write_projection_grant(out, name)
     }
 }
 #[path = "reader/refresh_plan.rs"]
@@ -535,14 +519,14 @@ fn main() -> io::Result<()> {
     out.flush()
 }
 
-fn valid(v: &String) -> bool {
+fn valid(v: &str) -> bool {
     !v.is_empty()
         && v.len() <= 63
         && v.starts_with(|c: char| c.is_ascii_lowercase())
         && v.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
         && !matches!(
-            v.as_str(),
+            v,
             "anon"
                 | "postgres"
                 | "supabase_admin"
@@ -580,7 +564,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
                 "expected --removal-worker REVIEW EXECUTOR or --removal-account-worker REVIEW EXECUTOR or --removal-pin EXECUTOR SOCKET DATABASE",
             )
         };
-        let login = args.next().filter(valid).ok_or_else(usage)?;
+        let login = args.next().filter(|s| valid(s)).ok_or_else(usage)?;
         if first.as_deref() == Some("--removal-pin") {
             let socket = args.next().ok_or_else(usage)?;
             let database = args
@@ -591,7 +575,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
         }
         let worker = args
             .next()
-            .filter(valid)
+            .filter(|s| valid(s))
             .filter(|_| args.next().is_none())
             .ok_or_else(usage)?;
         let accounts = first.as_deref() == Some("--removal-account-worker");
@@ -647,7 +631,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
     if first.as_deref() == Some("--profile-handoff") {
         let login = args
             .next()
-            .filter(valid)
+            .filter(|s| valid(s))
             .ok_or_else(|| io::Error::other("expected dedicated identity worker login"))?;
         let installation = args
             .next()
@@ -658,54 +642,24 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
     if first.as_deref() == Some("--webhook-worker") {
         let login = args
             .next()
-            .filter(valid)
+            .filter(|s| valid(s))
             .filter(|_| args.next().is_none())
             .ok_or_else(|| io::Error::other("Expected dedicated webhook worker login"))?;
-        writeln!(out, "begin; set local search_path=pg_catalog;")?;
+        writeln!(out, "{}", reader_dao::TX_BEGIN_PG_CATALOG)?;
         webhook_worker::install(&mut out, &login)?;
-        return writeln!(out, "commit;");
+        return writeln!(out, "{}", reader_dao::TX_COMMIT);
     }
     if first.as_deref() == Some("--retire-aggregates") && args.next().is_none() {
-        writeln!(out, "begin; set local search_path=pg_catalog;")?;
+        writeln!(out, "{}", reader_dao::TX_BEGIN_PG_CATALOG)?;
         chat_history::retire_aggregates(&mut out)?;
-        writeln!(
-            out,
-            "drop view if exists private.ws_catalogue_courses,private.ws_course_scope,
-             private.ws_contacts,private.ws_sessions,private.progress_closeout_people,
-             private.progress_quiz,private.ws_best,private.organisation_schedule_course,private.organisation_schedule_facts,
-             private.change_offers,private.change_source_v2,private.change_source_v3,
-             private.correction_assignments_v2,private.series_claims_v2,
-             private.discovery_confirmation,private.discovery_confirmation_fee,private.discovery_confirmation_place,
-             private.discovery_contracts,private.discovery_owned,private.organisation_schedule_jobs,
-             private.timed_schedule_facts,private.timed_allowance_facts,private.timed_roster,
-             private.learning_decisions,private.plan_tool_run,private.handover_qualifications,
-             private.att_lessons,private.att_sign_current,private.progress_reviews,
-             private.assessment_text_people,private.assessment_timed,private.assessment_text_extra,
-             private.ws_catalogue_runs,private.ws_course_facts,
-             private.learning_file_current,private.learning_file_framework,
-             private.start_runs,private.start_meeting_candidate,
-             private.notice_grades,
-             private.assessment_text_review,
-             private.training_settings,private.timed_preparation,
-             private.assessment_papers,private.assessment_files,
-             private.correction_assignment_terms,private.evidence_records,private.block_prior,private.block_eligibility,private.claim_rule_facts,
-             private.notice_claims,
-             private.history_room_list,
-             private.ws_repeat,private.ws_prompt_facts,private.ws_draw,private.staff_finance_base,private.forecast_versions,private.forecast_base,private.forecast_claim_starts,private.forecast_offer_inputs,private.control_jobs,private.analytics_jobs,
-             private.start_run_index,private.learning_runs,private.academy_archive_start,private.target_catalogue_fields_v2,private.paths_runs,private.reader_release_inputs,private.organisation_course_jobs,
-             private.assessment_quiz_shape,private.library_offers,private.intake_jobs,private.intake_courses,private.release_items,private.swap_assignments,private.release_claims,
-             private.analytics_claims,private.analytics_claim_amounts,private.commission_claim_inputs,private.earning_claim_inputs,private.grading_work,private.paths_attempts,private.reservation_latest,private.learning_grades,private.learning_submissions,private.materials_sources,private.passport_entries,private.learning_pin_heads,private.staff_finance_claims,private.forecast_claim_inputs,private.reconcile_claims,private.ws_catalogue_facts,private.ws_details restrict;"
-        )?;
-        writeln!(
-            out,
-            "drop view if exists private.workflow_template_count,private.plan_ops_template_count,private.reservation_rate,private.academy_capacity_facts,private.academy_staff_conflicts,private.academy_publish_facts,private.academy_staff_chat_references,private.np_optional,private.np_busy,private.upload_package_status restrict; commit;"
-        )?;
+        writeln!(out, "{}", reader_dao::RETIRE_AGGREGATES_BATCH_1)?;
+        writeln!(out, "{}", reader_dao::RETIRE_AGGREGATES_BATCH_2)?;
         return Ok(());
     }
     if first.as_deref() == Some("--mail-worker") {
         let login = args
             .next()
-            .filter(valid)
+            .filter(|s| valid(s))
             .filter(|_| args.next().is_none())
             .ok_or_else(|| io::Error::other("Expected dedicated mail login"))?;
         return mail_worker::service_views(&mut out, &login);
@@ -723,10 +677,10 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
     {
         let login = args
             .next()
-            .filter(valid)
+            .filter(|s| valid(s))
             .filter(|_| args.next().is_none())
             .ok_or_else(|| io::Error::other("Expected dedicated worker login"))?;
-        writeln!(out, "begin; set local search_path=pg_catalog;")?;
+        writeln!(out, "{}", reader_dao::TX_BEGIN_PG_CATALOG)?;
         if flag == "--identity-worker" {
             projection_refresh::identity(&mut out, &login)?;
         } else if matches!(
@@ -771,7 +725,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
             }
             audit_producers::install(&mut out, &login)?;
         }
-        return writeln!(out, "commit;");
+        return writeln!(out, "{}", reader_dao::TX_COMMIT);
     }
     if matches!(
         first.as_deref(),
@@ -786,10 +740,10 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
     ) {
         let login = args
             .next()
-            .filter(valid)
+            .filter(|s| valid(s))
             .filter(|_| args.next().is_none())
             .ok_or_else(|| io::Error::other("Expected exactly one login name"))?;
-        writeln!(out, "begin; set local search_path=pg_catalog;")?;
+        writeln!(out, "{}", reader_dao::TX_BEGIN_PG_CATALOG)?;
         if first.as_deref() != Some("--mail-writer") {
             // Only an explicit operator reset may overwrite a paired review.
             let reset = first.as_deref() == Some("--deletion-review-only");
@@ -825,7 +779,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
         } else {
             mail_settings::writer(&mut out, &login)?;
         }
-        return writeln!(out, "commit;");
+        return writeln!(out, "{}", reader_dao::TX_COMMIT);
     }
     if matches!(
         first.as_deref(),
@@ -833,7 +787,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
     ) {
         let login = args
             .next()
-            .filter(valid)
+            .filter(|s| valid(s))
             .filter(|login| luminovia_backend::invoice_repository::removal::fence::valid(login))
             .filter(|_| args.next().is_none())
             .ok_or_else(|| {
@@ -848,7 +802,11 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
         );
     }
     if first.as_deref() == Some("--xapi-key") {
-        if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {
+        if let Some(login) = args
+            .next()
+            .filter(|s| valid(s))
+            .filter(|_| args.next().is_none())
+        {
             return lti::key(&mut out, &login);
         }
         return Err(io::Error::other(
@@ -856,7 +814,11 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
         ));
     }
     if first.as_deref() == Some("--chat-keys") {
-        if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {
+        if let Some(login) = args
+            .next()
+            .filter(|s| valid(s))
+            .filter(|_| args.next().is_none())
+        {
             return chat::keys(&mut out, &login);
         }
         return Err(io::Error::other(
@@ -864,13 +826,17 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
         ));
     }
     if first.as_deref() == Some("--calendar") {
-        if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {
+        if let Some(login) = args
+            .next()
+            .filter(|s| valid(s))
+            .filter(|_| args.next().is_none())
+        {
             return feed::emit(&mut out, &login);
         }
         eprintln!("Usage: luminovia-reader --calendar feed_login");
         std::process::exit(2)
     }
-    let reader = first.filter(valid);
+    let reader = first.filter(|s| valid(s));
     let writer = args.next();
     let Some(login) = reader
         .filter(|r| writer.as_ref().is_none_or(|w| valid(w) && w != r) && args.next().is_none())
@@ -878,18 +844,10 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
         eprintln!("Usage: luminovia-reader dedicated_login [command_login]");
         std::process::exit(2)
     };
-    writeln!(
-        out,
-        "begin;\nset local lock_timeout='5s';\nset local search_path=pg_catalog;"
-    )?;
+    writeln!(out, "{}", reader_dao::TX_BEGIN_LOCKED)?;
     // Casting to regrole fails before any change for a missing login.
     for login in std::iter::once(&login).chain(writer.iter()) {
-        writeln!(out, "select '{login}'::regrole;")?;
-        writeln!(out, "select (case when exists(select from pg_roles r where r.rolname='{login}'
-      and r.rolcanlogin and not (r.rolsuper or r.rolinherit or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
-      and pg_has_role(r.oid,'authenticated','SET')
-      and not exists(select from pg_auth_members m where m.member=r.oid and
-      (m.roleid<>'authenticated'::regrole or m.admin_option or m.inherit_option))) then '{login}' else '' end)::regrole;")?;
+        reader_dao::write_login_checks(&mut out, login)?;
     }
     // Keep view dependency order explicit without a nested iterator type
     // whose trait resolution grows with every additional feature.
@@ -1200,6 +1158,6 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
         consent_effects::install(&mut out, writer)?;
         orders::separate_writers(&mut out, writer)?;
     }
-    writeln!(out, "commit;")?;
+    writeln!(out, "{}", reader_dao::TX_COMMIT)?;
     out.flush()
 }

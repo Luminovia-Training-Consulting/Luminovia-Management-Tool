@@ -2,7 +2,7 @@
 //! Preserve test data across the image switch and exercise Auth/API/Storage rather than only startup or YAML.
 
 use super::{
-    is_immutable_image_pin, is_lower_hex, is_sha40_lower, is_sha64_lower,
+    is_immutable_image_pin, is_lower_hex, is_sha40_lower,
     runner::{
         ProofEnvironment, maintenance_inventory, maintenance_queries, migration_with_history,
         require_replay_mode, verified_journal_count,
@@ -94,7 +94,7 @@ pub(crate) struct CandidateCheckOptions {
     pub(crate) proof_output: Option<PathBuf>,
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn changed_runtime_services(
     previous: &BTreeMap<String, String>,
     candidate: &BTreeMap<String, String>,
@@ -293,7 +293,7 @@ fn contains_pg_suppressed_tag(line: &str) -> bool {
 }
 
 /// Keep a few sanitized PostgreSQL crash signals before later recovery errors.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn candidate_service_diagnostics(
     service: &str,
     logs: &str,
@@ -389,7 +389,7 @@ pub(crate) fn candidate_database_options(database: &Value) -> Value {
 }
 
 /// Docker inspect and cgroup counters separate a memory kill without printing query/container details.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn candidate_database_memory_diagnostics(
     inspection: &Value,
     cgroup_events: &str,
@@ -421,7 +421,7 @@ pub(crate) fn candidate_database_memory_diagnostics(
 }
 
 /// Emit only bounded, enumerated health signals from an owned Compose service.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn candidate_container_health_diagnostics(
     service: &str,
     inspection: &Value,
@@ -1175,7 +1175,7 @@ pub(crate) fn allocate_candidate_ports() -> Result<CandidatePorts, String> {
 }
 
 /// Accept only a completed candidate-owned probe receipt, never an empty success exit.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn financial_probe_receipt(output: &str, phase: &str) -> Result<Value, String> {
     let last_line = output
         .trim()
@@ -1194,7 +1194,7 @@ pub(crate) fn financial_probe_receipt(output: &str, phase: &str) -> Result<Value
         && commissioned.is_some()
         && claims == Some(if commissioned == Some(true) { 2 } else { 1 })
         && result["foreignDenied"].as_bool() == Some(true)
-        && is_sha64_lower(sha);
+        && super::is_sha64_lower(sha);
     if !ok {
         return Err("Incomplete financial probe receipt.".to_owned());
     }
@@ -1297,17 +1297,30 @@ fn clean_candidate_environment(docker_host: &str) -> BTreeMap<String, String> {
     env_map
 }
 
-async fn run_child(
-    file: &str,
-    args: &[String],
-    cwd: &Path,
-    env_map: &BTreeMap<String, String>,
-    input: Option<&str>,
+struct ChildCommand<'a> {
+    file: &'a str,
+    args: &'a [String],
+    cwd: &'a Path,
+    env_map: &'a BTreeMap<String, String>,
+    input: Option<&'a str>,
     timeout_ms: u64,
     include_stderr: bool,
     journal: bool,
-    secrets: &[String],
-) -> Result<String, String> {
+    secrets: &'a [String],
+}
+
+async fn run_child(opts: ChildCommand<'_>) -> Result<String, String> {
+    let ChildCommand {
+        file,
+        args,
+        cwd,
+        env_map,
+        input,
+        timeout_ms,
+        include_stderr,
+        journal,
+        secrets,
+    } = opts;
     let mut cmd = Command::new(file);
     cmd.args(args)
         .current_dir(cwd)
@@ -1409,17 +1422,17 @@ async fn run_compose(
         compose_file.to_string_lossy().into_owned(),
     ];
     full.extend(extra.iter().map(|s| (*s).to_owned()));
-    run_child(
-        "docker",
-        &full,
-        scratch,
-        environment,
-        None,
+    run_child(ChildCommand {
+        file: "docker",
+        args: &full,
+        cwd: scratch,
+        env_map: environment,
+        input: None,
         timeout_ms,
-        false,
-        false,
+        include_stderr: false,
+        journal: false,
         secrets,
-    )
+    })
     .await
 }
 
@@ -1446,32 +1459,46 @@ async fn run_sql(
         "-v".to_owned(),
         "ON_ERROR_STOP=1".to_owned(),
     ];
-    run_child(
-        "docker",
-        &args,
-        scratch,
-        environment,
-        Some(source),
+    run_child(ChildCommand {
+        file: "docker",
+        args: &args,
+        cwd: scratch,
+        env_map: environment,
+        input: Some(source),
         timeout_ms,
-        false,
+        include_stderr: false,
         journal,
         secrets,
-    )
+    })
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn render_candidate_configuration(
-    scratch: &Path,
-    env_file: &Path,
-    compose_file: &Path,
-    scope: &CandidateScope,
+struct CandidateConfigParams<'a> {
+    scratch: &'a Path,
+    env_file: &'a Path,
+    compose_file: &'a Path,
+    scope: &'a CandidateScope,
     ports: CandidatePorts,
-    generated: &Value,
-    environment: &BTreeMap<String, String>,
-    secrets: &[String],
+    generated: &'a Value,
+    environment: &'a BTreeMap<String, String>,
+    secrets: &'a [String],
     archived: bool,
+}
+
+async fn render_candidate_configuration(
+    params: CandidateConfigParams<'_>,
 ) -> Result<Value, String> {
+    let CandidateConfigParams {
+        scratch,
+        env_file,
+        compose_file,
+        scope,
+        ports,
+        generated,
+        environment,
+        secrets,
+        archived,
+    } = params;
     let templates = scratch.join("deploy/hostinger/mail-templates");
     fs::create_dir_all(&templates).map_err(|e| e.to_string())?;
     for name in ["invite", "recovery"] {
@@ -1500,9 +1527,9 @@ async fn render_candidate_configuration(
     let mut rendered = Vec::new();
     for sub in ["deploy/hostinger/selfhost", "deploy/hostinger"] {
         let loc = scratch.join(sub);
-        let out = run_child(
-            "docker",
-            &[
+        let out = run_child(ChildCommand {
+            file: "docker",
+            args: &[
                 "compose".to_owned(),
                 "--project-directory".to_owned(),
                 loc.to_string_lossy().into_owned(),
@@ -1514,14 +1541,14 @@ async fn render_candidate_configuration(
                 "--format".to_owned(),
                 "json".to_owned(),
             ],
-            scratch,
-            environment,
-            None,
-            60_000,
-            false,
-            false,
+            cwd: scratch,
+            env_map: environment,
+            input: None,
+            timeout_ms: 60_000,
+            include_stderr: false,
+            journal: false,
             secrets,
-        )
+        })
         .await?;
         rendered.push(serde_json::from_str::<Value>(&out).map_err(|e| e.to_string())?);
     }
@@ -1720,9 +1747,9 @@ pub(crate) async fn check_candidate(options: CandidateCheckOptions) -> Result<()
         let origin = format!("https://127.0.0.1:{}", ports.public);
         let env_file = scratch.join("selfhost.env");
         let data_dir = scratch.join("runtime-data");
-        let gen_out = run_child(
-            "node",
-            &[
+        let gen_out = run_child(ChildCommand {
+            file: "node",
+            args: &[
                 "-e".to_owned(),
                 "import { createConfiguration } from './scripts/testing/fixtures/native-selfhost-env.mjs'; console.log(JSON.stringify(createConfiguration(process.argv[1], JSON.parse(process.argv[2]))));".to_owned(),
                 env_file.to_string_lossy().into_owned(),
@@ -1734,14 +1761,14 @@ pub(crate) async fn check_candidate(options: CandidateCheckOptions) -> Result<()
                 })
                 .to_string(),
             ],
-            &repo_root,
-            &environment,
-            None,
-            60_000,
-            false,
-            false,
-            &secrets,
-        )
+            cwd: &repo_root,
+            env_map: &environment,
+            input: None,
+            timeout_ms: 60_000,
+            include_stderr: false,
+            journal: false,
+            secrets: &secrets,
+        })
         .await?;
         let mut generated: Value = serde_json::from_str(&gen_out).map_err(|e| e.to_string())?;
         generated["server"]["PORTAL_DOMAIN"] = json!("candidate.invalid");
@@ -1778,7 +1805,18 @@ pub(crate) async fn check_candidate(options: CandidateCheckOptions) -> Result<()
         fs::write(&env_file, candidate_text).map_err(|e| e.to_string())?;
         fs::create_dir_all(scratch.join("certs")).map_err(|e| e.to_string())?;
         let cert_args = candidate_certificate_arguments(&scratch.join("certs"));
-        run_child("openssl", &cert_args, &scratch, &environment, None, 30_000, false, false, &secrets).await?;
+        run_child(ChildCommand {
+            file: "openssl",
+            args: &cert_args,
+            cwd: &scratch,
+            env_map: &environment,
+            input: None,
+            timeout_ms: 30_000,
+            include_stderr: false,
+            journal: false,
+            secrets: &secrets,
+        })
+        .await?;
         fs::create_dir_all(scratch.join("www/releases/candidate")).map_err(|e| e.to_string())?;
         fs::write(
             scratch.join("www/releases/candidate/index.html"),
@@ -1786,17 +1824,17 @@ pub(crate) async fn check_candidate(options: CandidateCheckOptions) -> Result<()
         )
         .map_err(|e| e.to_string())?;
 
-        let mut configuration = render_candidate_configuration(
-            &scratch,
-            &env_file,
-            &compose_file,
-            &scope,
+        let mut configuration = render_candidate_configuration(CandidateConfigParams {
+            scratch: &scratch,
+            env_file: &env_file,
+            compose_file: &compose_file,
+            scope: &scope,
             ports,
-            &generated,
-            &environment,
-            &secrets,
-            true,
-        )
+            generated: &generated,
+            environment: &environment,
+            secrets: &secrets,
+            archived: true,
+        })
         .await?;
         has_configuration = true;
         web_image_for_cleanup = configuration["services"]["web"]["image"]
@@ -1814,23 +1852,23 @@ pub(crate) async fn check_candidate(options: CandidateCheckOptions) -> Result<()
             60_000,
         )
         .await?;
-        run_child(
-            "docker",
-            &[
+        run_child(ChildCommand {
+            file: "docker",
+            args: &[
                 "network".to_owned(),
                 "create".to_owned(),
                 "--label".to_owned(),
                 format!("{OWNERSHIP_LABEL}={project}"),
                 scope.network.clone(),
             ],
-            &scratch,
-            &environment,
-            None,
-            30_000,
-            false,
-            false,
-            &secrets,
-        )
+            cwd: &scratch,
+            env_map: &environment,
+            input: None,
+            timeout_ms: 30_000,
+            include_stderr: false,
+            journal: false,
+            secrets: &secrets,
+        })
         .await?;
         network_created = true;
         run_compose(
@@ -1929,17 +1967,17 @@ pub(crate) async fn check_candidate(options: CandidateCheckOptions) -> Result<()
         )
         .await?;
         let candidate_inventory = stage_candidate_source(&candidate_root, &scratch, &proof_env)?;
-        configuration = render_candidate_configuration(
-            &scratch,
-            &env_file,
-            &compose_file,
-            &scope,
+        configuration = render_candidate_configuration(CandidateConfigParams {
+            scratch: &scratch,
+            env_file: &env_file,
+            compose_file: &compose_file,
+            scope: &scope,
             ports,
-            &generated,
-            &environment,
-            &secrets,
-            false,
-        )
+            generated: &generated,
+            environment: &environment,
+            secrets: &secrets,
+            archived: false,
+        })
         .await?;
         let candidate_db_image = configuration["services"]["db"]["image"]
             .as_str()
@@ -2085,59 +2123,59 @@ pub(crate) async fn check_candidate(options: CandidateCheckOptions) -> Result<()
 
     // Owned cleanup always runs before propagating errors.
     let cleanup_result: Result<(), String> = async {
-        let ids_raw = run_child(
-            "docker",
-            &[
+        let ids_raw = run_child(ChildCommand {
+            file: "docker",
+            args: &[
                 "ps".to_owned(),
                 "-aq".to_owned(),
                 "--filter".to_owned(),
                 format!("label={OWNERSHIP_LABEL}={project}"),
             ],
-            &scratch,
-            &environment,
-            None,
-            30_000,
-            false,
-            false,
-            &secrets,
-        )
+            cwd: &scratch,
+            env_map: &environment,
+            input: None,
+            timeout_ms: 30_000,
+            include_stderr: false,
+            journal: false,
+            secrets: &secrets,
+        })
         .await
         .unwrap_or_default();
         for id in ids_raw.split_whitespace() {
-            let _ = run_child(
-                "docker",
-                &["rm".to_owned(), "--force".to_owned(), id.to_owned()],
-                &scratch,
-                &environment,
-                None,
-                30_000,
-                false,
-                false,
-                &secrets,
-            )
+            let _ = run_child(ChildCommand {
+                file: "docker",
+                args: &["rm".to_owned(), "--force".to_owned(), id.to_owned()],
+                cwd: &scratch,
+                env_map: &environment,
+                input: None,
+                timeout_ms: 30_000,
+                include_stderr: false,
+                journal: false,
+                secrets: &secrets,
+            })
             .await;
         }
         if network_created {
-            let _ = run_child(
-                "docker",
-                &["network".to_owned(), "rm".to_owned(), scope.network.clone()],
-                &scratch,
-                &environment,
-                None,
-                30_000,
-                false,
-                false,
-                &secrets,
-            )
+            let _ = run_child(ChildCommand {
+                file: "docker",
+                args: &["network".to_owned(), "rm".to_owned(), scope.network.clone()],
+                cwd: &scratch,
+                env_map: &environment,
+                input: None,
+                timeout_ms: 30_000,
+                include_stderr: false,
+                journal: false,
+                secrets: &secrets,
+            })
             .await;
         }
         if has_configuration
             && !web_image_for_cleanup.is_empty()
             && scratch.join("runtime-data").exists()
         {
-            let _ = run_child(
-                "docker",
-                &[
+            let _ = run_child(ChildCommand {
+                file: "docker",
+                args: &[
                     "run".to_owned(),
                     "--rm".to_owned(),
                     "--network".to_owned(),
@@ -2154,14 +2192,14 @@ pub(crate) async fn check_candidate(options: CandidateCheckOptions) -> Result<()
                     "-c".to_owned(),
                     "rm -rf /candidate/runtime-data".to_owned(),
                 ],
-                &scratch,
-                &environment,
-                None,
-                60_000,
-                false,
-                false,
-                &secrets,
-            )
+                cwd: &scratch,
+                env_map: &environment,
+                input: None,
+                timeout_ms: 60_000,
+                include_stderr: false,
+                journal: false,
+                secrets: &secrets,
+            })
             .await;
         }
         Ok(())
@@ -2196,7 +2234,7 @@ pub(super) async fn cli(args: &[OsString]) -> Result<(), String> {
     }
     if args.first().and_then(|s| s.to_str()) == Some("--run") {
         let rest = &args[1..];
-        if rest.len() < 2 || rest.len() % 2 != 0 {
+        if rest.len() < 2 || !rest.len().is_multiple_of(2) {
             return Err(
                 "Use --run --baseline-root ABSOLUTE_ARCHIVED_CHECKOUT, or --help.".to_owned(),
             );
@@ -2205,7 +2243,7 @@ pub(super) async fn cli(args: &[OsString]) -> Result<(), String> {
         let mut baseline_commit = None;
         let mut proof_output = None;
         let mut seen = BTreeSet::new();
-        for pair in rest.chunks_exact(2) {
+        for pair in rest.as_chunks::<2>().0 {
             let k = pair[0].to_str().ok_or_else(|| "Invalid flag".to_owned())?;
             let v = pair[1].to_str().ok_or_else(|| "Invalid value".to_owned())?;
             if !seen.insert(k) {

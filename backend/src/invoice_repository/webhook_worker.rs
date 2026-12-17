@@ -215,7 +215,7 @@ fn signed_delivery(
         return Err(INVALID);
     }
     let mut key = Zeroizing::new([0u8; 32]);
-    for (byte, pair) in key.iter_mut().zip(secret.as_bytes().chunks_exact(2)) {
+    for (byte, pair) in key.iter_mut().zip(secret.as_bytes().as_chunks::<2>().0) {
         *byte = u8::from_str_radix(std::str::from_utf8(pair).map_err(|_| INVALID)?, 16)
             .map_err(|_| INVALID)?;
     }

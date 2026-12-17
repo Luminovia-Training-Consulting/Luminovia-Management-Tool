@@ -325,9 +325,10 @@ pub(in crate::invoice_repository::jobs) async fn search(
         }
         j.quote(&actor)?;
         if let Some(key) = criteria.rank(&j)?
-            && after.as_ref().is_none_or(|k| key.compare(k, sort).is_gt()) {
-                ranked.push((key, j))
-            }
+            && after.as_ref().is_none_or(|k| key.compare(k, sort).is_gt())
+        {
+            ranked.push((key, j))
+        }
     }
     let more = ranked.len() > p.p_limit;
     let compare = |a: &(Key, Entry), b: &(Key, Entry)| a.0.compare(&b.0, sort);

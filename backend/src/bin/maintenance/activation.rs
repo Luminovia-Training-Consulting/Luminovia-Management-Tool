@@ -1,11 +1,6 @@
 //! Offline activation decision. The host checks paths and hashes under its
 //! maintenance lock. This process gets no file descriptors for the installation.
-#[path = "../common/delivery_inputs.rs"]
-mod delivery_inputs;
-#[path = "../common/edge_inputs.rs"]
-mod edge_inputs;
-#[path = "../common/native_inputs.rs"]
-mod native_inputs;
+use super::{edge_inputs, native_inputs};
 #[path = "../common/release_paths.rs"]
 mod release_paths;
 #[path = "../common/retired_inputs.rs"]
@@ -98,7 +93,7 @@ fn plan(facts: Facts, inventory: bool) -> Result<(String, BTreeMap<String, bool>
     if !facts.deferred.is_empty() {
         let eligible: BTreeSet<&str> = edge_inputs::GROUPS
             .iter()
-            .chain(delivery_inputs::DELIVERY)
+            .chain(native_inputs::DELIVERY_GROUPS)
             .flat_map(|(_, paths)| paths.iter().copied())
             .chain(retired_inputs::HISTORICAL.iter().copied())
             .chain(retired_inputs::COMPOSE.iter().copied())
@@ -146,7 +141,7 @@ fn inventory(plan: String, files: &BTreeMap<String, bool>) -> Inventory<'_> {
         {
             edge.push(path);
         }
-        if delivery_inputs::DELIVERY
+        if native_inputs::DELIVERY_GROUPS
             .iter()
             .any(|(_, members)| members.contains(&path))
         {

@@ -1,36 +1,43 @@
 //! Caddy / gateway writer fencing & unfencing, gateway state verification,
 //! and edge group / Compose handoff verification for the host updater.
 
+#[cfg(test)]
+use super::config::{edge_group_digest, sha256_hex};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
+#[cfg(test)]
+use std::collections::{BTreeMap, BTreeSet};
+#[cfg(test)]
+use std::net::Ipv4Addr;
+#[cfg(test)]
+use std::path::Component;
 use std::{
-    collections::{BTreeMap, BTreeSet},
     fs::{self, OpenOptions},
-    io::{Read, Write},
-    net::Ipv4Addr,
-    path::{Component, Path, PathBuf},
-    process::{Command, Stdio},
+    io::Write,
+    path::{Path, PathBuf},
 };
 
 #[cfg(unix)]
 use std::fs::File;
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+#[cfg(all(test, unix))]
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 
 pub(crate) type GatewayResult<T> = Result<T, &'static str>;
 
 pub(crate) const WRITERS: [&str; 6] =
     ["auth", "rest", "realtime", "storage", "api-gw", "functions"];
 pub(crate) const REMOVAL_AUTH_SERVICE: &str = "removal-auth";
-#[allow(dead_code)]
-pub(crate) const REMOVAL_UNIT: &str = "luminovia-worker@removal.service";
 pub(crate) const MAX_GATEWAY_FILE_BYTES: usize = 512 * 1024;
+#[cfg(test)]
 pub(crate) const MAX_EDGE_PLAN_BYTES: usize = 32_768;
+#[cfg(test)]
 pub(crate) const MAX_RELEASE_PATH: usize = 250;
 pub(crate) const MAINTENANCE_MARKER_NAME: &str = "maintenance.enabled";
 pub(crate) const MAINTENANCE_UPDATE_BODY: &str = "Development update in progress.\n";
 pub(crate) const MAINTENANCE_RECOVERY_BODY: &str = "Operator recovery required.\n";
 
+#[cfg(test)]
 pub(crate) const NATIVE_ONLY_WEB_FLAGS: [&str; 9] = [
     "NATIVE_ONLY",
     "FINANCE",
@@ -43,7 +50,6 @@ pub(crate) const NATIVE_ONLY_WEB_FLAGS: [&str; 9] = [
     "CALENDAR",
 ];
 
-#[allow(dead_code)]
 pub(crate) const NATIVE_ONLY_INGRESS_FLAGS: [&str; 15] = [
     "PORTAL_RUST_NO_EDGE",
     "PORTAL_RUST_WEBSITE_INGRESS",
@@ -62,67 +68,13 @@ pub(crate) const NATIVE_ONLY_INGRESS_FLAGS: [&str; 15] = [
     "PORTAL_RUST_MAIL_ADMIN_INGRESS",
 ];
 
-/// SHA-256 of sorted ASCII paths, LF-separated without a trailing newline.
-/// Binds sandbox output to the controller's reviewed handoffs before use.
-pub(crate) const EDGE_GROUP_DIGESTS: [(&str, &str); 13] = [
-    (
-        "all_edge_handlers_native",
-        "62b6f72b36af4d7fc1173c8c56d1dc1a05b239df5470c041a198893ef1706b9a",
-    ),
-    (
-        "branding",
-        "abfde9427edf364db0e5b14ae44d3cd855ff4ea5717fe57e8be198bc12348e57",
-    ),
-    (
-        "direct_accounts",
-        "d56398fa3d7c43cc989c56609ce56eb938d34a0707a1fe34538a95790425fb3b",
-    ),
-    (
-        "documents",
-        "ac1a23301b20aecdc2c71aee8e9b23d2c8ada6190cfb607b52e1f75334a06554",
-    ),
-    (
-        "integration",
-        "6c0c11c6b7db0ade3e287a4520a9e26da1101b7deab001d4abff95c0a9cdb4bd",
-    ),
-    (
-        "invite",
-        "1a3b74e6cb6270aaa10d9fefb2d6d0bccf7689ac09c528fa4a6684663c7f38a7",
-    ),
-    (
-        "login",
-        "7d0d2ac1e4b529a0a49ae479bc05365796e9438d42aae4a5f3896a1f8b7d6c8d",
-    ),
-    (
-        "lti",
-        "2fd6aac6f417d94a12b79a255e014bd1a88593aea3876dbed09c344f458d6cf7",
-    ),
-    (
-        "lti_full",
-        "bba9fe5334bb671e3cffb9fb64b6737bdb825f154ced758f7ccf85ee27052bf8",
-    ),
-    (
-        "mail_admin",
-        "f5db10fe9457ea057170b719c9a45b01b0355989683d492802a0c1392b53015d",
-    ),
-    (
-        "no_edge",
-        "ca5f423335ffc4e1a5ea0c3d34e476edea2a898bd1646b5ac90ac7fa8b59cc5f",
-    ),
-    (
-        "portal",
-        "3f9e4a9f22b585d6b474b4ad1e43ed204e84841927a758be81d7789f59732ae2",
-    ),
-    (
-        "website",
-        "d30eefafb50c3dcc80c98887d20be46b75eb05589493cca76447fbc09a26f950",
-    ),
-];
-
+#[cfg(test)]
 pub(crate) const PDF_NOTICES_PREFIX: &str = "deploy/hostinger/licenses/DejaVu/";
+#[cfg(test)]
 pub(crate) const PDF_LICENSE_HASH: &str =
     "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e5958a93";
 
+#[cfg(test)]
 pub(crate) const LEGACY_PDF_ASSETS: [&str; 3] = [
     "supabase/functions/course-documents/assets/DejaVuSans.ttf",
     "supabase/functions/course-documents/assets/LICENSE-DejaVu.txt",
@@ -142,11 +94,13 @@ pub(crate) const LEGACY_DELIVERY_FILES: [&str; 10] = [
     "deploy/hostinger/notification-push/worker.mjs",
 ];
 
+#[cfg(test)]
 pub(crate) const LEGACY_RELAY_INPUTS: [&str; 2] = [
     "scripts/mail-relay.py",
     "deploy/hostinger/selfhost/migrate-mail-relay-env.mjs",
 ];
 
+#[cfg(test)]
 const NATIVE_EDGE_FAMILIES: [&str; 6] = [
     "entry",
     "files",
@@ -171,6 +125,7 @@ impl FenceReason {
     }
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FenceState {
     Unfenced,
@@ -179,44 +134,16 @@ pub(crate) enum FenceState {
     FencedOther,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ComposeKind {
     Backend,
     Web,
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) trait GatewayCommandRunner {
     fn run(&mut self, program: &str, args: &[&str]) -> GatewayResult<Vec<u8>>;
-}
-
-#[allow(dead_code)]
-pub(crate) struct StdGatewayCommandRunner;
-
-impl GatewayCommandRunner for StdGatewayCommandRunner {
-    fn run(&mut self, program: &str, args: &[&str]) -> GatewayResult<Vec<u8>> {
-        let output = Command::new(program)
-            .args(args)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|_| command_error(program))?;
-        if !output.status.success() {
-            return Err(command_error(program));
-        }
-        Ok(output.stdout)
-    }
-}
-
-fn command_error(program: &str) -> &'static str {
-    let name = Path::new(program)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or(program);
-    match name {
-        "docker" => "subprocess_docker_failed",
-        "systemctl" => "subprocess_systemctl_failed",
-        _ => "subprocess_command_failed",
-    }
 }
 
 /// Return the path to Caddy's maintenance fence marker under `www_dir`.
@@ -324,7 +251,9 @@ pub(crate) fn unfence_gateway(www_dir: &Path) -> GatewayResult<()> {
 }
 
 /// Inspect the current Caddy maintenance fence state without following symlinks.
+#[cfg(test)]
 pub(crate) fn gateway_fence_state(www_dir: &Path) -> GatewayResult<FenceState> {
+    use std::io::Read;
     let marker = maintenance_marker_path(www_dir);
     let meta = match fs::symlink_metadata(&marker) {
         Ok(meta) => meta,
@@ -426,6 +355,7 @@ pub(crate) fn build_activate_web_args(recreate: bool) -> Vec<String> {
     args
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ComposeConfigProfile {
     pub(crate) no_edge: bool,
@@ -434,17 +364,30 @@ pub(crate) struct ComposeConfigProfile {
     pub(crate) mail_admin: bool,
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
+pub(crate) struct ComposeCommandTarget<'a> {
+    pub(crate) tree: &'a Path,
+    pub(crate) private_dir: &'a Path,
+    pub(crate) env_map: &'a BTreeMap<String, String>,
+    pub(crate) edge_free: bool,
+    pub(crate) base_database: bool,
+    pub(crate) profile: &'a ComposeConfigProfile,
+}
+
+#[cfg(test)]
 pub(crate) fn build_compose_command_args(
     kind: ComposeKind,
-    tree: &Path,
-    private_dir: &Path,
-    env_map: &BTreeMap<String, String>,
-    edge_free: bool,
-    base_database: bool,
-    profile: &ComposeConfigProfile,
+    target: &ComposeCommandTarget<'_>,
     arguments: &[&str],
 ) -> GatewayResult<Vec<String>> {
+    let ComposeCommandTarget {
+        tree,
+        private_dir,
+        env_map,
+        edge_free,
+        base_database,
+        profile,
+    } = *target;
     let directory = match kind {
         ComposeKind::Backend => tree.join("deploy/hostinger/selfhost"),
         ComposeKind::Web => tree.join("deploy/hostinger"),
@@ -539,88 +482,52 @@ pub(crate) fn build_compose_command_args(
     Ok(args)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn fence_and_stop_writers(
     runner: &mut impl GatewayCommandRunner,
     www_dir: &Path,
-    tree: &Path,
-    private_dir: &Path,
-    env_map: &BTreeMap<String, String>,
-    edge_free: bool,
-    profile: &ComposeConfigProfile,
+    target: &ComposeCommandTarget<'_>,
 ) -> GatewayResult<()> {
     fence_gateway(www_dir, FenceReason::UpdateInProgress)?;
-    if profile.accounts {
+    if target.profile.accounts {
         let detach = build_compose_command_args(
             ComposeKind::Backend,
-            tree,
-            private_dir,
-            env_map,
-            edge_free,
-            false,
-            profile,
+            target,
             &["rm", "--force", "--stop", REMOVAL_AUTH_SERVICE],
         )?;
         let refs: Vec<&str> = detach.iter().map(String::as_str).collect();
         runner.run("docker", &refs)?;
     }
-    let writers = active_writers(profile.no_edge);
-    let relay = mail_relay_services(tree)?;
+    let writers = active_writers(target.profile.no_edge);
+    let relay = mail_relay_services(target.tree)?;
     let stop_args = build_stop_writers_args(&writers, &relay);
     let stop_refs: Vec<&str> = stop_args.iter().map(String::as_str).collect();
-    let compose_stop = build_compose_command_args(
-        ComposeKind::Backend,
-        tree,
-        private_dir,
-        env_map,
-        edge_free,
-        false,
-        profile,
-        &stop_refs,
-    )?;
+    let compose_stop = build_compose_command_args(ComposeKind::Backend, target, &stop_refs)?;
     let refs: Vec<&str> = compose_stop.iter().map(String::as_str).collect();
     runner.run("docker", &refs)?;
     Ok(())
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn start_writers_and_unfence(
     runner: &mut impl GatewayCommandRunner,
     www_dir: &Path,
-    tree: &Path,
-    private_dir: &Path,
-    env_map: &BTreeMap<String, String>,
-    edge_free: bool,
-    profile: &ComposeConfigProfile,
+    target: &ComposeCommandTarget<'_>,
     recreate_web: bool,
     candidate_health_ok: bool,
 ) -> GatewayResult<()> {
-    let writers = active_writers(profile.no_edge);
-    let relay = mail_relay_services(tree)?;
+    let writers = active_writers(target.profile.no_edge);
+    let relay = mail_relay_services(target.tree)?;
     let start_args = build_start_writers_args(&writers, &relay);
     let start_refs: Vec<&str> = start_args.iter().map(String::as_str).collect();
-    let compose_start = build_compose_command_args(
-        ComposeKind::Backend,
-        tree,
-        private_dir,
-        env_map,
-        edge_free,
-        false,
-        profile,
-        &start_refs,
-    )?;
+    let compose_start = build_compose_command_args(ComposeKind::Backend, target, &start_refs)?;
     let refs: Vec<&str> = compose_start.iter().map(String::as_str).collect();
     runner.run("docker", &refs)?;
 
-    if profile.accounts {
+    if target.profile.accounts {
         let up_bridge = build_compose_command_args(
             ComposeKind::Backend,
-            tree,
-            private_dir,
-            env_map,
-            edge_free,
-            false,
-            profile,
+            target,
             &[
                 "up",
                 "-d",
@@ -636,16 +543,7 @@ pub(crate) fn start_writers_and_unfence(
 
     let web_args = build_activate_web_args(recreate_web);
     let web_refs: Vec<&str> = web_args.iter().map(String::as_str).collect();
-    let compose_web = build_compose_command_args(
-        ComposeKind::Web,
-        tree,
-        private_dir,
-        env_map,
-        edge_free,
-        false,
-        profile,
-        &web_refs,
-    )?;
+    let compose_web = build_compose_command_args(ComposeKind::Web, target, &web_refs)?;
     let web_cmd_refs: Vec<&str> = compose_web.iter().map(String::as_str).collect();
     runner.run("docker", &web_cmd_refs)?;
 
@@ -655,6 +553,7 @@ pub(crate) fn start_writers_and_unfence(
     unfence_gateway(www_dir)
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Default)]
 pub(crate) struct NativeGatewayProfile {
     pub(crate) no_edge: bool,
@@ -682,6 +581,7 @@ pub(crate) struct NativeGatewayProfile {
     pub(crate) removal_gid: Option<u32>,
 }
 
+#[cfg(test)]
 impl NativeGatewayProfile {
     pub(crate) fn direct_accounts(&self) -> bool {
         self.storage_only
@@ -706,6 +606,7 @@ impl NativeGatewayProfile {
     }
 }
 
+#[cfg(test)]
 fn require_native(ok: bool) -> GatewayResult<()> {
     if ok {
         Ok(())
@@ -716,6 +617,7 @@ fn require_native(ok: bool) -> GatewayResult<()> {
 
 /// Verify that the release `Caddyfile` retains all required native ingress
 /// gates, sockets, and headers for `profile`.
+#[cfg(test)]
 pub(crate) fn verify_caddyfile_directives(
     caddy: &str,
     profile: &NativeGatewayProfile,
@@ -836,6 +738,7 @@ pub(crate) fn verify_caddyfile_directives(
 
 /// Extract and validate the private IPv4 address for `luminovia-supabase-api-gw-1`
 /// on the `luminovia-portal-backend` network.
+#[cfg(test)]
 pub(crate) fn verify_private_gateway_address(networks_json: &str) -> GatewayResult<String> {
     let parsed: Value =
         serde_json::from_str(networks_json).map_err(|_| "unsafe_private_gateway_address")?;
@@ -853,6 +756,7 @@ pub(crate) fn verify_private_gateway_address(networks_json: &str) -> GatewayResu
     Ok(format!("http://{ip}:8000"))
 }
 
+#[cfg(test)]
 pub(crate) fn verify_storage_routes_verdict(verdict: &[u8]) -> GatewayResult<()> {
     if verdict.trim_ascii() != b"native-ingress-v1" {
         return Err("native_gateway_route_mismatch");
@@ -860,16 +764,7 @@ pub(crate) fn verify_storage_routes_verdict(verdict: &[u8]) -> GatewayResult<()>
     Ok(())
 }
 
-pub(crate) fn verify_native_clusters_output(
-    rendered: &[u8],
-    expected_cds_native: &[u8],
-) -> GatewayResult<()> {
-    if rendered.is_empty() || rendered != expected_cds_native {
-        return Err("native_cluster_mismatch");
-    }
-    Ok(())
-}
-
+#[cfg(test)]
 pub(crate) fn verify_native_compose_verdict(
     compose_yml: &str,
     verdict: &[u8],
@@ -891,6 +786,7 @@ pub(crate) fn verify_native_compose_verdict(
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn allowed_release_path(name: &str) -> bool {
     if name.is_empty()
         || name.len() > MAX_RELEASE_PATH
@@ -918,18 +814,9 @@ pub(crate) fn allowed_release_path(name: &str) -> bool {
         || name.starts_with("deploy/hostinger/")
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
-fn edge_group_digest(name: &str) -> Option<&'static str> {
-    EDGE_GROUP_DIGESTS
-        .iter()
-        .find_map(|&(group, digest)| (group == name).then_some(digest))
-}
-
 /// Validate the `--edge-retirement` JSON payload from `luminovia-maintenance`
 /// against the controller's pinned `EDGE_GROUP_DIGESTS` and delivery path sets.
+#[cfg(test)]
 pub(crate) fn verify_edge_retirement_response(
     response_bytes: &[u8],
     requested_flags: &[&str],
@@ -985,6 +872,7 @@ pub(crate) fn verify_edge_retirement_response(
     Ok(modules)
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct NativeHandoffFlags {
     pub(crate) native_compose: bool,
@@ -994,6 +882,7 @@ pub(crate) struct NativeHandoffFlags {
     pub(crate) delivery_plan: bool,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Default)]
 pub(crate) struct NativeHandoffContext {
     pub(crate) state_compose_owner: Option<String>,
@@ -1043,6 +932,7 @@ pub(crate) fn verify_native_compose_build_json(bytes: &[u8]) -> GatewayResult<bo
 
 /// Verify schema version, compose/relay/function/delivery ownership handoffs,
 /// and retired file exclusions for a native release `build.json`.
+#[cfg(test)]
 pub(crate) fn verify_native_handoff_profile(
     build: &Value,
     incoming_paths: &BTreeSet<String>,
@@ -1168,10 +1058,12 @@ pub(crate) fn verify_native_handoff_profile(
     })
 }
 
+#[cfg(test)]
 fn json_str_or_empty(val: Option<&Value>) -> &str {
     val.and_then(Value::as_str).unwrap_or("")
 }
 
+#[cfg(test)]
 fn normalize_lexical(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for comp in path.components() {
@@ -1186,6 +1078,7 @@ fn normalize_lexical(path: &Path) -> PathBuf {
     out
 }
 
+#[cfg(test)]
 fn canonical_path_match(left: &Path, right: &Path) -> bool {
     match (fs::canonicalize(left), fs::canonicalize(right)) {
         (Ok(a), Ok(b)) => a == b,
@@ -1193,6 +1086,7 @@ fn canonical_path_match(left: &Path, right: &Path) -> bool {
     }
 }
 
+#[cfg(test)]
 fn is_posix_subpath(child: &str, parent: &str) -> bool {
     if child == parent {
         return true;
@@ -1203,6 +1097,7 @@ fn is_posix_subpath(child: &str, parent: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
+#[cfg(test)]
 fn paths_overlap(a: &Path, b: &Path) -> bool {
     let a = normalize_lexical(a);
     let b = normalize_lexical(b);
@@ -1211,6 +1106,7 @@ fn paths_overlap(a: &Path, b: &Path) -> bool {
 
 /// Verify rendered Compose configuration (`docker compose config --format json`)
 /// against `NativeOnly.rendered` and `RemovalAccounts` / `removal_stack` rules.
+#[cfg(test)]
 pub(crate) fn verify_rendered_backend_compose(
     tree: &Path,
     configuration: &Value,
@@ -1478,6 +1374,7 @@ pub(crate) fn verify_rendered_backend_compose(
     Ok(())
 }
 
+#[cfg(test)]
 fn verify_removal_accounts_disabled(
     services: &serde_json::Map<String, Value>,
 ) -> GatewayResult<()> {
@@ -1502,6 +1399,7 @@ fn verify_removal_accounts_disabled(
     Ok(())
 }
 
+#[cfg(test)]
 fn verify_removal_accounts_rendered(
     tree: &Path,
     services: &serde_json::Map<String, Value>,
@@ -1652,6 +1550,7 @@ fn verify_removal_accounts_rendered(
     Ok(())
 }
 
+#[cfg(test)]
 fn verify_removal_stack_compose(
     tree: &Path,
     services: &serde_json::Map<String, Value>,
@@ -1707,6 +1606,7 @@ fn verify_removal_stack_compose(
 
 /// Verify Docker bind mounts on the `functions` container for the removal IPC
 /// socket and edge-keys directories (`NativeOnly.removal_mounts`).
+#[cfg(test)]
 pub(crate) fn verify_removal_mounts(
     mounts_json: &str,
     removal_socket: Option<&Path>,
@@ -1750,62 +1650,13 @@ pub(crate) fn verify_removal_mounts(
     Ok(())
 }
 
+#[cfg(all(test, unix))]
 pub(crate) trait UnixIdentityLookup {
     fn user_uid(&self, name: &str) -> Option<u32>;
     fn group_gid(&self, name: &str) -> Option<u32>;
 }
 
-#[allow(dead_code)]
-pub(crate) struct EtcPasswdGroupLookup;
-
-impl UnixIdentityLookup for EtcPasswdGroupLookup {
-    fn user_uid(&self, name: &str) -> Option<u32> {
-        #[cfg(unix)]
-        {
-            let text = fs::read_to_string("/etc/passwd").ok()?;
-            for line in text.lines() {
-                let mut fields = line.split(':');
-                let user = fields.next()?;
-                let _pw = fields.next()?;
-                let uid = fields.next()?;
-                if user == name {
-                    return uid.parse().ok();
-                }
-            }
-            None
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = name;
-            None
-        }
-    }
-
-    fn group_gid(&self, name: &str) -> Option<u32> {
-        #[cfg(unix)]
-        {
-            let text = fs::read_to_string("/etc/group").ok()?;
-            for line in text.lines() {
-                let mut fields = line.split(':');
-                let group = fields.next()?;
-                let _pw = fields.next()?;
-                let gid = fields.next()?;
-                if group == name {
-                    return gid.parse().ok();
-                }
-            }
-            None
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = name;
-            None
-        }
-    }
-}
-
-#[cfg(unix)]
-#[allow(dead_code)]
+#[cfg(all(test, unix))]
 pub(crate) fn verify_proxy_sockets(
     www: &Path,
     family: &str,
@@ -1840,164 +1691,6 @@ pub(crate) fn verify_proxy_sockets(
         return Err("native_proxy_not_ready");
     }
     Ok(())
-}
-
-#[cfg(not(unix))]
-#[allow(dead_code)]
-pub(crate) fn verify_proxy_sockets(
-    _www: &Path,
-    _family: &str,
-    _filename: &str,
-    _edge_dir: &Path,
-    _lookup: &dyn UnixIdentityLookup,
-) -> GatewayResult<()> {
-    Err("native_proxy_not_ready")
-}
-
-#[cfg(unix)]
-#[allow(dead_code)]
-pub(crate) fn verify_named_http_sockets(
-    www: &Path,
-    proxy_name: &str,
-    ingress_sock: &Path,
-    user_name: &str,
-    group_name: &str,
-    err_code: &'static str,
-    lookup: &dyn UnixIdentityLookup,
-) -> GatewayResult<()> {
-    let proxy = fs::symlink_metadata(www.join(proxy_name)).map_err(|_| err_code)?;
-    let ingress = fs::symlink_metadata(ingress_sock).map_err(|_| err_code)?;
-    let uid = lookup.user_uid(user_name).ok_or(err_code)?;
-    let gid = lookup.group_gid(group_name).ok_or(err_code)?;
-    if !proxy.file_type().is_socket()
-        || !ingress.file_type().is_socket()
-        || proxy.nlink() != 1
-        || ingress.nlink() != 1
-        || proxy.uid() != 0
-        || (proxy.mode() & 0o777) != 0o600
-        || ingress.uid() != uid
-        || ingress.gid() != gid
-        || (ingress.mode() & 0o777) != 0o660
-    {
-        return Err(err_code);
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-#[allow(dead_code)]
-pub(crate) fn verify_invite_sockets(
-    www: &Path,
-    lookup: &dyn UnixIdentityLookup,
-) -> GatewayResult<()> {
-    verify_named_http_sockets(
-        www,
-        ".invite-lecturer.sock",
-        Path::new("/run/luminovia-invite-http/http.sock"),
-        "luminovia-invite-http",
-        "luminovia-invite-http",
-        "native_invite_proxy_not_ready",
-        lookup,
-    )
-}
-
-#[cfg(not(unix))]
-#[allow(dead_code)]
-pub(crate) fn verify_invite_sockets(
-    _www: &Path,
-    _lookup: &dyn UnixIdentityLookup,
-) -> GatewayResult<()> {
-    Err("native_invite_proxy_not_ready")
-}
-
-#[cfg(unix)]
-#[allow(dead_code)]
-pub(crate) fn verify_deletions_sockets(
-    www: &Path,
-    lookup: &dyn UnixIdentityLookup,
-) -> GatewayResult<()> {
-    verify_named_http_sockets(
-        www,
-        ".deletions.sock",
-        Path::new("/run/luminovia-deletions-http/http.sock"),
-        "luminovia-deletions-http",
-        "luminovia-deletions-http",
-        "native_deletions_proxy_not_ready",
-        lookup,
-    )
-}
-
-#[cfg(not(unix))]
-#[allow(dead_code)]
-pub(crate) fn verify_deletions_sockets(
-    _www: &Path,
-    _lookup: &dyn UnixIdentityLookup,
-) -> GatewayResult<()> {
-    Err("native_deletions_proxy_not_ready")
-}
-
-#[cfg(unix)]
-#[allow(dead_code)]
-pub(crate) fn verify_website_sockets(
-    www: &Path,
-    expected_entry_worker_uid: u32,
-    lookup: &dyn UnixIdentityLookup,
-) -> GatewayResult<()> {
-    let err_code = "native_website_proxy_not_ready";
-    verify_named_http_sockets(
-        www,
-        ".website-enquiry.sock",
-        Path::new("/run/luminovia-website-enquiry/http.sock"),
-        "luminovia-website-enquiry",
-        "luminovia-website-gateway",
-        err_code,
-        lookup,
-    )?;
-    let entry =
-        fs::symlink_metadata("/run/luminovia-edge/entry/entry.sock").map_err(|_| err_code)?;
-    if !entry.file_type().is_socket() || entry.uid() != expected_entry_worker_uid {
-        return Err(err_code);
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-#[allow(dead_code)]
-pub(crate) fn verify_website_sockets(
-    _www: &Path,
-    _expected_entry_worker_uid: u32,
-    _lookup: &dyn UnixIdentityLookup,
-) -> GatewayResult<()> {
-    Err("native_website_proxy_not_ready")
-}
-
-#[cfg(unix)]
-#[allow(dead_code)]
-pub(crate) async fn verify_removal_socket_peercred(
-    socket_path: &Path,
-    expected_pid: i32,
-) -> GatewayResult<()> {
-    let stream = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
-        tokio::net::UnixStream::connect(socket_path),
-    )
-    .await
-    .map_err(|_| "native_removal_not_ready")?
-    .map_err(|_| "native_removal_not_ready")?;
-    let cred = stream.peer_cred().map_err(|_| "native_removal_not_ready")?;
-    if cred.pid() != Some(expected_pid) {
-        return Err("native_removal_not_ready");
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-#[allow(dead_code)]
-pub(crate) async fn verify_removal_socket_peercred(
-    _socket_path: &Path,
-    _expected_pid: i32,
-) -> GatewayResult<()> {
-    Err("native_removal_not_ready")
 }
 
 #[cfg(test)]
@@ -2152,17 +1845,16 @@ mod tests {
         };
         let env_map = BTreeMap::new();
         let mut runner = FakeRunner::new();
+        let target = ComposeCommandTarget {
+            tree: &tree,
+            private_dir: &private_dir,
+            env_map: &env_map,
+            edge_free: true,
+            base_database: false,
+            profile: &profile,
+        };
 
-        fence_and_stop_writers(
-            &mut runner,
-            &www,
-            &tree,
-            &private_dir,
-            &env_map,
-            true,
-            &profile,
-        )
-        .unwrap();
+        fence_and_stop_writers(&mut runner, &www, &target).unwrap();
         assert_eq!(gateway_fence_state(&www), Ok(FenceState::FencedUpdate));
         assert_eq!(runner.calls.len(), 2);
         assert!(runner.calls[0].1.ends_with(&[
@@ -2183,33 +1875,12 @@ mod tests {
 
         // Must stay fenced if candidate private health fails.
         assert_eq!(
-            start_writers_and_unfence(
-                &mut runner,
-                &www,
-                &tree,
-                &private_dir,
-                &env_map,
-                true,
-                &profile,
-                true,
-                false,
-            ),
+            start_writers_and_unfence(&mut runner, &www, &target, true, false),
             Err("private_health_required_before_unfence")
         );
         assert_eq!(gateway_fence_state(&www), Ok(FenceState::FencedUpdate));
 
-        start_writers_and_unfence(
-            &mut runner,
-            &www,
-            &tree,
-            &private_dir,
-            &env_map,
-            true,
-            &profile,
-            true,
-            true,
-        )
-        .unwrap();
+        start_writers_and_unfence(&mut runner, &www, &target, true, true).unwrap();
         assert_eq!(gateway_fence_state(&www), Ok(FenceState::Unfenced));
     }
 

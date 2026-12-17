@@ -7,7 +7,7 @@ pub(super) fn validate(
     current_version: &str,
 ) -> Result<Value, &'static str> {
     let index = std::str::from_utf8(
-        *files
+        files
             .get("index.html")
             .ok_or("Required customer browser files are missing.")?,
     )

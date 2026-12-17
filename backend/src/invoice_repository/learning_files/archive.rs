@@ -41,10 +41,9 @@ pub(super) async fn restore(db: &mut PgConnection, p: Restore) -> Result<Value> 
         .scalar_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    if archived
-        && super::write_dao::restore(db).await? != 1 {
-            return Err(STALE);
-        }
+    if archived && super::write_dao::restore(db).await? != 1 {
+        return Err(STALE);
+    }
     require(
         db,
         crate::invoice_repository::row_dao::material_restore_file_deleted_at(),

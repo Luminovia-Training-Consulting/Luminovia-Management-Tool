@@ -341,11 +341,10 @@ async fn save_template(
         items: payload["items"].to_string(),
     };
     let update = if let Some(key) = key {
-        let current: i32 =
-            crate::invoice_repository::projection_dao::plan_ops_workflow_for_id(key)
-                .scalar_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
+        let current: i32 = crate::invoice_repository::projection_dao::plan_ops_workflow_for_id(key)
+            .scalar_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
         if current != version {
             return Err(STALE);
         }

@@ -1,73 +1,27 @@
 //! Offline provisioning for the dedicated file worker login. The HTTP
 //! reader/writer login has no relation to this service-only scope.
+#[path = "file_worker_dao.rs"]
+mod dao;
 use std::io::{self, Write};
 
-use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
+use sea_query::Expr;
 #[path = "file_worker/access.rs"]
 mod access;
 
 pub(super) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()> {
     crate::worker_login::validate_login(login)?;
-    let installation = access::installation(login).to_string(PostgresQueryBuilder);
-    writeln!(out,"create or replace view private.file_worker_installation with (security_barrier=true) as {installation};
-        revoke all on private.file_worker_installation from public,anon,authenticated,service_role;
-        grant select on private.file_worker_installation to service_role;")?;
-
-    // The website intake table is optional on dedicated installations. The
-    // worker only sees its boolean relationship to the exact wiki attachment.
-    let registry = Query::select()
-        .expr_as(
-            Expr::from(
-                Func::cust("pg_catalog.to_regclass").arg("private.website_enquiry_attachments"),
-            )
-            .is_not_null(),
-            "file_worker_website_registry",
-        )
-        .to_string(PostgresQueryBuilder);
-    let registered = Query::select()
-        .column("document_id")
-        .from(("private", "website_enquiry_attachments"))
-        .to_string(PostgresQueryBuilder);
-    let empty = Query::select()
-        .expr_as(
-            Expr::val(Option::<String>::None).cast_as("uuid"),
-            "document_id",
-        )
-        .and_where(Expr::val(false))
-        .to_string(PostgresQueryBuilder);
-    writeln!(
+    dao::write_read_view(
         out,
-        r#"{registry} \gset
-\if :file_worker_website_registry
-create or replace view private.file_worker_website_attachments with (security_barrier=true) as
-{registered};
-\else
-create or replace view private.file_worker_website_attachments with (security_barrier=true) as
-{empty};
-\endif
-revoke all on private.file_worker_website_attachments from public,anon,authenticated,service_role;"#
+        "file_worker_installation",
+        access::installation(login),
+        false,
     )?;
+    dao::write_website_attachments_ddl(out)?;
     for (name, query) in reads() {
-        let query = query.to_string(PostgresQueryBuilder);
-        writeln!(out,"create or replace view private.file_worker_{name} with (security_barrier=true) as {query};
-        revoke all on private.file_worker_{name} from public,anon,authenticated,service_role;
-        grant select on private.file_worker_{name} to service_role;")?;
+        dao::write_read_view(out, &format!("file_worker_{name}"), query, false)?;
     }
-    for (name, mut query, grants) in writes() {
-        let installed = Query::select()
-            .expr(1)
-            .from(("private", "file_worker_installation"))
-            .take();
-        let query = query
-            .and_where(Expr::exists(installed))
-            .to_string(PostgresQueryBuilder);
-        writeln!(
-            out,
-            "create or replace view private.file_worker_{name} with (security_barrier=true) as
-        {query} with local check option;
-        revoke all on private.file_worker_{name} from public,anon,authenticated,service_role;
-        grant {grants} on private.file_worker_{name} to service_role;"
-        )?;
+    for (name, query, grants) in writes() {
+        dao::write_scoped_mutation_view(out, name, query, grants)?;
     }
     version_guards(
         out,
@@ -83,14 +37,7 @@ pub(super) fn version_guards(
     source: &'static str,
     name: &'static str,
 ) -> io::Result<()> {
-    let query = access::guards(source).to_string(PostgresQueryBuilder);
-    writeln!(
-        out,
-        "create or replace view private.{name} with (security_barrier=true) as
-        {query};
-        revoke all on private.{name} from public,anon,authenticated,service_role;
-        grant select on private.{name} to service_role;"
-    )
+    dao::write_read_view(out, name, access::guards(source), true)
 }
 
 #[path = "file_worker/audits.rs"]

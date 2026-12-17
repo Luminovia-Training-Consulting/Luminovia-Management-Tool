@@ -3,9 +3,9 @@
 //! Direct port of the archive verification, path boundary, size cap, and
 //! atomic staging/swap helpers from `deploy/hostinger/updates/updater.py`.
 
-#[path = "../common/release_paths.rs"]
-mod release_paths;
-
+#[cfg(test)]
+use super::config::sha256_hex;
+use super::config::{is_sha256_hex, release_paths};
 use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,16 +18,12 @@ use std::path::{Path, PathBuf};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt, symlink};
 
 /// Maximum compressed `.tar.gz` archive size (64 MiB).
-#[allow(dead_code)]
 pub(super) const MAX_ARCHIVE: u64 = 64 * 1024 * 1024;
 /// Maximum sum of unpacked file sizes across an archive (512 MiB).
-#[allow(dead_code)]
 pub(super) const MAX_UNPACKED: u64 = 512 * 1024 * 1024;
 /// Maximum individual unpacked file size (64 MiB).
-#[allow(dead_code)]
 pub(super) const MAX_FILE: u64 = 64 * 1024 * 1024;
 /// Maximum release path length measured in UTF-16 code units.
-#[allow(dead_code)]
 pub(super) const MAX_RELEASE_PATH: usize = release_paths::MAX_PATH;
 
 const TAR_BLOCK_SIZE: usize = 512;
@@ -52,12 +48,6 @@ impl TarballError {
             detail: detail.into(),
         }
     }
-
-    /// Return the stable reason code.
-    #[allow(dead_code)]
-    pub(super) fn code(&self) -> &'static str {
-        self.code
-    }
 }
 
 impl fmt::Display for TarballError {
@@ -79,21 +69,14 @@ pub(super) struct ExpectedEntry {
 pub(super) type ExpectedFiles = BTreeMap<String, ExpectedEntry>;
 
 /// Summary of a verified and extracted `.tar.gz` release archive.
-#[allow(dead_code)]
+// Fields are asserted in unit tests while the orchestrator only checks Ok/Err.
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct VerifiedArchive {
     pub(super) archive_sha256: String,
     pub(super) archive_size: u64,
     pub(super) total_unpacked: u64,
     pub(super) extracted_files: BTreeSet<String>,
-}
-
-/// Validate a 64-character lowercase hexadecimal SHA-256 digest string.
-pub(super) fn is_valid_sha256_hex(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
 }
 
 /// Check whether a file path is within the allowed release tree and UTF-16 boundary.
@@ -121,12 +104,6 @@ pub(super) fn is_allowed_directory_path(path: &str, expected_files: &ExpectedFil
     }
     let prefix = format!("{path}/");
     expected_files.keys().any(|item| item.starts_with(&prefix))
-}
-
-/// Compute lowercase hexadecimal SHA-256 digest of an in-memory byte slice.
-#[allow(dead_code)]
-pub(super) fn sha256_bytes(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
 }
 
 fn open_regular_file_readonly(path: &Path) -> Result<File, TarballError> {
@@ -199,7 +176,7 @@ pub(super) fn verify_file_sha256(
     expected_hex: &str,
     max_bytes: u64,
 ) -> Result<u64, TarballError> {
-    if !is_valid_sha256_hex(expected_hex) {
+    if !is_sha256_hex(expected_hex) {
         return Err(TarballError::new(
             "invalid_release_identity",
             "expected archive sha256 must be 64 lowercase hex characters",
@@ -236,7 +213,7 @@ fn validate_expected_files(expected_files: &ExpectedFiles) -> Result<(), Tarball
                 format!("expected file size exceeds MAX_FILE: {path}"),
             ));
         }
-        if !is_valid_sha256_hex(&entry.sha256) {
+        if !is_sha256_hex(&entry.sha256) {
             return Err(TarballError::new(
                 "invalid_release_file_hash",
                 format!("invalid expected file sha256: {path}"),
@@ -1017,7 +994,7 @@ pub(super) fn unpack_verified_reader<R: Read>(
     expected_files: &ExpectedFiles,
     destination: &Path,
 ) -> Result<VerifiedArchive, TarballError> {
-    if !is_valid_sha256_hex(expected_archive_sha256) {
+    if !is_sha256_hex(expected_archive_sha256) {
         return Err(TarballError::new(
             "invalid_release_identity",
             "expected archive sha256 must be 64 lowercase hex characters",
@@ -1150,7 +1127,6 @@ pub(super) fn unpack_verified_reader<R: Read>(
 }
 
 /// Pre-verify `archive_path` SHA-256 and `MAX_ARCHIVE` bound, then safely extract into `destination`.
-#[allow(dead_code)]
 pub(super) fn unpack_verified(
     archive_path: &Path,
     expected_archive_sha256: &str,
@@ -1238,7 +1214,6 @@ fn create_temp_file(temporary: &Path) -> Result<File, TarballError> {
 }
 
 /// Atomically write `contents` to `path` via an exclusive sibling temporary file and `rename`.
-#[allow(dead_code)]
 pub(super) fn atomic_write_file(
     path: &Path,
     contents: &[u8],
@@ -1286,7 +1261,6 @@ pub(super) fn atomic_write_file(
 }
 
 /// Atomically replace `target` with the contents of regular file `source` via a sibling temporary file.
-#[allow(dead_code)]
 pub(super) fn atomic_replace_file(
     source: &Path,
     target: &Path,
@@ -1349,7 +1323,6 @@ pub(super) fn atomic_replace_file(
 }
 
 /// Validate that a `www/current` release symlink target points safely inside `releases/`.
-#[allow(dead_code)]
 pub(super) fn validate_release_symlink_target(target: &str) -> Result<(), TarballError> {
     if target.is_empty()
         || target.starts_with('/')
@@ -1376,7 +1349,6 @@ pub(super) fn validate_release_symlink_target(target: &str) -> Result<(), Tarbal
 }
 
 /// Atomically create or replace symlink `link_path` pointing to `target`.
-#[allow(dead_code)]
 pub(super) fn atomic_swap_symlink(link_path: &Path, target: &str) -> Result<(), TarballError> {
     if target.is_empty()
         || target.bytes().any(|b| b == 0)
@@ -1685,7 +1657,7 @@ mod tests {
                 (*path).to_string(),
                 ExpectedEntry {
                     size: data.len() as u64,
-                    sha256: sha256_bytes(data),
+                    sha256: sha256_hex(data),
                 },
             );
         }
@@ -1744,7 +1716,7 @@ mod tests {
             false,
         );
         let tgz = gzip_bytes(&tar);
-        let archive_sha = sha256_bytes(&tgz);
+        let archive_sha = sha256_hex(&tgz);
 
         let temp = tempfile::tempdir().unwrap();
         let archive_path = temp.path().join("release.tar.gz");
@@ -1794,7 +1766,7 @@ mod tests {
             let mut entry = TarEntryBuilder::file("placeholder", data);
             entry.pax_records.push(("path".to_string(), exact.clone()));
             let tgz = gzip_bytes(&build_tar_bytes(&[], &[entry], false));
-            let sha = sha256_bytes(&tgz);
+            let sha = sha256_hex(&tgz);
             let temp = tempfile::tempdir().unwrap();
             let dest = temp.path().join("stage_exact");
             assert!(unpack_verified_reader(&tgz[..], &sha, &expected, &dest).is_ok());
@@ -1814,7 +1786,7 @@ mod tests {
             &[TarEntryBuilder::file("site/index.html", data)],
             false,
         ));
-        let good_sha = sha256_bytes(&tgz);
+        let good_sha = sha256_hex(&tgz);
 
         let temp = tempfile::tempdir().unwrap();
         let archive_path = temp.path().join("release.tar.gz");
@@ -1861,7 +1833,7 @@ mod tests {
             "site/other.js".to_string(),
             ExpectedEntry {
                 size: 2,
-                sha256: sha256_bytes(b"ok"),
+                sha256: sha256_hex(b"ok"),
             },
         );
         assert_eq!(
@@ -1934,7 +1906,7 @@ mod tests {
             let mut bad = TarEntryBuilder::file("site/index.html", data);
             mutate(&mut bad);
             let tgz = gzip_bytes(&build_tar_bytes(&[], &[bad], false));
-            let sha = sha256_bytes(&tgz);
+            let sha = sha256_hex(&tgz);
             let temp = tempfile::tempdir().unwrap();
             let err = unpack_verified_reader(&tgz[..], &sha, &expected, &temp.path().join("dest"))
                 .unwrap_err();
@@ -1972,7 +1944,7 @@ mod tests {
                 .pax_records
                 .push(("path".to_string(), bad_path.to_string()));
             let tgz = gzip_bytes(&build_tar_bytes(&[], &[entry], false));
-            let sha = sha256_bytes(&tgz);
+            let sha = sha256_hex(&tgz);
             let temp = tempfile::tempdir().unwrap();
             assert!(
                 unpack_verified_reader(&tgz[..], &sha, &expected, &temp.path().join("d")).is_err(),
@@ -1994,7 +1966,7 @@ mod tests {
         assert_eq!(
             unpack_verified_reader(
                 &dup_tgz[..],
-                &sha256_bytes(&dup_tgz),
+                &sha256_hex(&dup_tgz),
                 &expected,
                 &temp.path().join("dup")
             )
@@ -2015,7 +1987,7 @@ mod tests {
         assert_eq!(
             unpack_verified_reader(
                 &bad_dir_tgz[..],
-                &sha256_bytes(&bad_dir_tgz),
+                &sha256_hex(&bad_dir_tgz),
                 &expected,
                 &temp.path().join("baddir")
             )
@@ -2031,7 +2003,7 @@ mod tests {
         assert_eq!(
             unpack_verified_reader(
                 &bad_cksum_tgz[..],
-                &sha256_bytes(&bad_cksum_tgz),
+                &sha256_hex(&bad_cksum_tgz),
                 &expected,
                 &temp.path().join("cksum")
             )
@@ -2047,7 +2019,7 @@ mod tests {
         assert_eq!(
             unpack_verified_reader(
                 &bad_magic_tgz[..],
-                &sha256_bytes(&bad_magic_tgz),
+                &sha256_hex(&bad_magic_tgz),
                 &expected,
                 &temp.path().join("magic")
             )
@@ -2065,7 +2037,7 @@ mod tests {
         assert_eq!(
             unpack_verified_reader(
                 &trailing_tgz[..],
-                &sha256_bytes(&trailing_tgz),
+                &sha256_hex(&trailing_tgz),
                 &expected,
                 &temp.path().join("trailing")
             )
@@ -2083,7 +2055,7 @@ mod tests {
         assert_eq!(
             unpack_verified_reader(
                 &global_bad_tgz[..],
-                &sha256_bytes(&global_bad_tgz),
+                &sha256_hex(&global_bad_tgz),
                 &expected,
                 &temp.path().join("global")
             )
@@ -2099,7 +2071,7 @@ mod tests {
         let small = temp.path().join("small.bin");
         fs::write(&small, b"123456").unwrap();
         assert_eq!(
-            verify_file_sha256(&small, &sha256_bytes(b"123456"), 5)
+            verify_file_sha256(&small, &sha256_hex(b"123456"), 5)
                 .unwrap_err()
                 .code,
             "archive_hash_or_size_mismatch"
@@ -2118,7 +2090,7 @@ mod tests {
         assert_eq!(
             unpack_verified_reader(
                 &dummy[..],
-                &sha256_bytes(&dummy),
+                &sha256_hex(&dummy),
                 &over_file,
                 &temp.path().join("over_file")
             )
@@ -2141,7 +2113,7 @@ mod tests {
         assert_eq!(
             unpack_verified_reader(
                 &dummy[..],
-                &sha256_bytes(&dummy),
+                &sha256_hex(&dummy),
                 &over_total,
                 &temp.path().join("over_total")
             )
@@ -2158,7 +2130,7 @@ mod tests {
         assert_eq!(
             unpack_verified_reader(
                 &header_over_tgz[..],
-                &sha256_bytes(&header_over_tgz),
+                &sha256_hex(&header_over_tgz),
                 &expected,
                 &temp.path().join("hdr_over")
             )

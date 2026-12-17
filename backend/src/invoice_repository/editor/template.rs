@@ -163,13 +163,15 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     } else {
         wire_read_dao::create(
             db,
-            label,
-            input.description,
-            input.syllabus,
-            input.prerequisites,
-            owner.as_deref(),
-            input.exam_required.unwrap_or(false),
-            archived,
+            wire_read_dao::CreateTemplateArgs {
+                title: label,
+                description: input.description,
+                syllabus: input.syllabus,
+                prerequisites: input.prerequisites,
+                owner: owner.as_deref(),
+                exam_required: input.exam_required.unwrap_or(false),
+                archived,
+            },
         )
         .await?
     };

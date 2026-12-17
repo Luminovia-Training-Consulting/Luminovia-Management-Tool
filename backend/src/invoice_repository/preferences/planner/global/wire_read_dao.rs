@@ -45,15 +45,18 @@ pub(super) async fn manager(db: &mut PgConnection) -> Result<Option<bool>, sqlx:
     Ok(row.map(|(manager,)| manager))
 }
 
-fn page_query(
-    from: String,
-    to: String,
-    manage: bool,
-    search: String,
-    before: Option<String>,
-    id: Option<String>,
-    limit: u16,
-) -> SelectStatement {
+/// Query parameters for listing paginated global planner events.
+pub(super) struct ListArgs {
+    pub(super) from: String,
+    pub(super) to: String,
+    pub(super) manage: bool,
+    pub(super) search: String,
+    pub(super) before: Option<String>,
+    pub(super) id: Option<String>,
+    pub(super) limit: u16,
+}
+
+fn page_query(args: ListArgs) -> SelectStatement {
     let mut query = Query::select();
     for column in ["id", "starts_at", "ends_at", "archived_at", "updated_at"] {
         query.expr_as(Expr::col(("e", column)).cast_as("text"), column);
@@ -69,26 +72,33 @@ fn page_query(
         ])
         .from_as(("private", "planner_global"), "e")
         .and_where(
-            Expr::col(("e", "starts_at")).lt(Expr::val(to).cast_as("text").cast_as("timestamptz")),
+            Expr::col(("e", "starts_at"))
+                .lt(Expr::val(args.to).cast_as("text").cast_as("timestamptz")),
         )
         .and_where(
-            Expr::col(("e", "ends_at")).gt(Expr::val(from).cast_as("text").cast_as("timestamptz")),
+            Expr::col(("e", "ends_at"))
+                .gt(Expr::val(args.from).cast_as("text").cast_as("timestamptz")),
         );
-    if !manage {
+    if !args.manage {
         query
             .and_where(Expr::col(("e", "published")))
             .and_where(Expr::col(("e", "archived_at")).is_null());
     }
-    if !search.is_empty() {
+    if !args.search.is_empty() {
         use sea_query::extension::postgres::PgExpr as _;
         let joined = Expr::col(("e", "title"))
             .concatenate(Expr::val(" "))
             .concatenate(Expr::col(("e", "description")));
         query.and_where(
-            Expr::from(Func::cust("strpos").arg(Func::lower(joined)).arg(search)).gt(0_i32),
+            Expr::from(
+                Func::cust("strpos")
+                    .arg(Func::lower(joined))
+                    .arg(args.search),
+            )
+            .gt(0_i32),
         );
     }
-    if let Some((at, key)) = before.zip(id) {
+    if let Some((at, key)) = args.before.zip(args.id) {
         query.and_where(
             Expr::tuple([Expr::col(("e", "updated_at")), Expr::col(("e", "id"))]).lt(Expr::tuple(
                 [
@@ -101,24 +111,19 @@ fn page_query(
     query
         .order_by(("e", "updated_at"), Order::Desc)
         .order_by(("e", "id"), Order::Desc)
-        .limit(u64::from(limit) + 1);
+        .limit(u64::from(args.limit) + 1);
     query
 }
 
 pub(super) async fn list(
     db: &mut PgConnection,
-    from: String,
-    to: String,
-    manage: bool,
-    search: String,
-    before: Option<String>,
-    id: Option<String>,
-    limit: u16,
+    input: ListArgs,
 ) -> Result<(Vec<PageRow>, bool), sqlx::Error> {
-    let (sql, args) = statement(&page_query(from, to, manage, search, before, id, limit));
+    let limit = usize::from(input.limit);
+    let (sql, args) = statement(&page_query(input));
     let mut rows = sqlx::query_with(sql, args).fetch_all(db).await?;
-    let more = rows.len() > usize::from(limit);
-    rows.truncate(usize::from(limit));
+    let more = rows.len() > limit;
+    rows.truncate(limit);
     let items = rows
         .iter()
         .map(PageRow::read)
@@ -146,15 +151,15 @@ mod tests {
     #[test]
     fn page_values_are_bound() {
         let search = "O'Brien Köln";
-        let (sql, _) = statement(&page_query(
-            "2026-01-01".into(),
-            "2026-02-01".into(),
-            false,
-            search.into(),
-            Some("2026-01-10".into()),
-            Some("00000000-0000-0000-0000-000000000001".into()),
-            50,
-        ));
+        let (sql, _) = statement(&page_query(ListArgs {
+            from: "2026-01-01".into(),
+            to: "2026-02-01".into(),
+            manage: false,
+            search: search.into(),
+            before: Some("2026-01-10".into()),
+            id: Some("00000000-0000-0000-0000-000000000001".into()),
+            limit: 50,
+        }));
         assert!(!sql.0.contains(search));
         assert!(sql.0.contains("$1"));
         assert!(sql.0.as_str().matches(" || ").count() == 2);

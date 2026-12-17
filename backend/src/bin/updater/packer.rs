@@ -6,6 +6,7 @@
 //! creates a deterministic `.tar.gz` archive over `flate2::write::GzEncoder` and
 //! publishes the archive and manifest exclusively.
 
+use super::config::{is_lower_hex as is_hex, release_paths, sha256_hex};
 use base64::{
     Engine as _,
     engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD},
@@ -32,22 +33,20 @@ use rustix::{
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 
+// Shared module with sibling maintenance binaries; not all items are used here.
 #[allow(dead_code)]
 #[path = "../common/database_mounts.rs"]
 mod database_mounts;
-#[allow(dead_code)]
 #[path = "../common/edge_inputs.rs"]
 mod edge_inputs;
+// Shared module with sibling maintenance binaries; not all items are used here.
 #[allow(dead_code)]
 #[path = "../common/native_inputs.rs"]
 mod native_inputs;
-#[allow(dead_code)]
-#[path = "../common/release_paths.rs"]
-mod release_paths;
+// Shared module with sibling maintenance binaries; not all items are used here.
 #[allow(dead_code)]
 #[path = "../common/retired_inputs.rs"]
 mod retired_inputs;
-#[allow(dead_code)]
 #[path = "../common/storage_pin.rs"]
 mod storage_pin;
 
@@ -172,6 +171,7 @@ struct ReleaseManifest {
     runtime: Value,
 }
 
+// Fields are asserted in unit tests while CLI `run_package` discards the value.
 #[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug)]
 struct ReleaseResult {
@@ -349,23 +349,22 @@ impl std::fmt::Debug for TestHooks {
 
 /// CLI entry point mirroring `deploy/hostinger/updates/package.mjs`.
 pub(super) fn run_package(args: &[OsString]) -> Result<(), String> {
-    if args.len() % 2 != 0 {
+    if !args.len().is_multiple_of(2) {
         return Err("Arguments require explicit values.".to_owned());
     }
     let mut commit: Option<String> = None;
     let mut output: Option<PathBuf> = None;
     let mut source_root: Option<PathBuf> = None;
 
-    for pair in args.chunks_exact(2) {
-        let flag = pair[0]
+    for [flag_os, val] in args.as_chunks::<2>().0 {
+        let flag = flag_os
             .to_str()
             .ok_or_else(|| "Unknown or repeated release argument.".to_owned())?;
-        let val = &pair[1];
         match flag {
             "--commit" if commit.is_none() => {
                 commit = Some(
                     val.to_str()
-                        .ok_or_else(|| "Expected an exact lowercase 40-character source commit.")?
+                        .ok_or("Expected an exact lowercase 40-character source commit.")?
                         .to_owned(),
                 );
             }
@@ -423,26 +422,13 @@ pub(super) fn run_package(args: &[OsString]) -> Result<(), String> {
     Ok(())
 }
 
-fn sha256_hex(data: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(data))
-}
-
-#[cfg_attr(
-    not(all(unix, target_os = "linux", target_arch = "x86_64")),
-    allow(dead_code)
-)]
+#[cfg(all(unix, target_os = "linux", target_arch = "x86_64"))]
 fn git_blob_oid(data: &[u8]) -> String {
     use sha1::Digest as _;
     let mut hasher = sha1::Sha1::new();
     hasher.update(format!("blob {}\0", data.len()).as_bytes());
     hasher.update(data);
     format!("{:x}", hasher.finalize())
-}
-
-fn is_hex(s: &str, len: usize) -> bool {
-    s.len() == len
-        && s.bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn random_hex(bytes_len: usize) -> Result<String, String> {
@@ -722,10 +708,9 @@ fn collect_tree(
 /// Minify a valid JSON value substring while preserving exact object key order.
 fn minify_json_slice(raw: &str) -> Result<String, String> {
     let mut out = String::with_capacity(raw.len());
-    let mut chars = raw.chars().peekable();
     let mut in_string = false;
     let mut escaped = false;
-    while let Some(ch) = chars.next() {
+    for ch in raw.chars() {
         if in_string {
             out.push(ch);
             if escaped {
@@ -2664,22 +2649,16 @@ fn reset_queries(source_root: &Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-#[cfg_attr(
-    not(all(unix, target_os = "linux", target_arch = "x86_64")),
-    allow(dead_code)
-)]
+#[cfg(all(unix, target_os = "linux", target_arch = "x86_64"))]
 struct TempDirGuard(PathBuf);
 
+#[cfg(all(unix, target_os = "linux", target_arch = "x86_64"))]
 impl Drop for TempDirGuard {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
 
-#[cfg_attr(
-    not(all(unix, target_os = "linux", target_arch = "x86_64")),
-    allow(dead_code)
-)]
 struct NativeBuildOutput {
     artifacts: BTreeMap<String, Vec<u8>>,
     runtime: Value,
@@ -5195,7 +5174,6 @@ mod tests {
             f.put(&format!("{upstream}{name}"), "development only");
         }
         f.put(&format!("{DATABASE_ROOT}init/data.sql"), b"");
-        #[cfg_attr(not(unix), allow(unused_variables))]
         let result = f.release().unwrap();
         assert_eq!(result.manifest.repository, REPOSITORY);
         assert_eq!(result.manifest.branch, "main");
@@ -5332,25 +5310,26 @@ mod tests {
         #[cfg(unix)]
         fs::set_permissions(&output, fs::Permissions::from_mode(0o755)).unwrap();
         fs::write(output.join("unrelated.keep"), "Fictional unrelated output").unwrap();
-        #[cfg_attr(not(unix), allow(unused_variables))]
-        let result = f.release().unwrap();
+        let _result = f.release().unwrap();
         #[cfg(unix)]
         {
             assert_eq!(fs::symlink_metadata(&output).unwrap().mode() & 0o777, 0o755);
             assert_eq!(
-                fs::symlink_metadata(&result.archive_path).unwrap().mode() & 0o777,
+                fs::symlink_metadata(&_result.archive_path).unwrap().mode() & 0o777,
                 0o600
             );
             assert_eq!(
-                fs::symlink_metadata(&result.manifest_path).unwrap().mode() & 0o777,
+                fs::symlink_metadata(&_result.manifest_path).unwrap().mode() & 0o777,
                 0o600
             );
             assert_eq!(
-                fs::symlink_metadata(&result.archive_path).unwrap().nlink(),
+                fs::symlink_metadata(&_result.archive_path).unwrap().nlink(),
                 1
             );
             assert_eq!(
-                fs::symlink_metadata(&result.manifest_path).unwrap().nlink(),
+                fs::symlink_metadata(&_result.manifest_path)
+                    .unwrap()
+                    .nlink(),
                 1
             );
         }
@@ -5622,7 +5601,6 @@ mod tests {
             f.put(&target, &bytes);
             expected.insert(target, bytes);
         }
-        #[cfg_attr(not(unix), allow(unused_variables))]
         let result = f.release().unwrap();
         let extracted = read_tar_gz(&result.archive_path);
         for (name, bytes) in expected {
@@ -5823,7 +5801,6 @@ mod tests {
                 .join("deploy/hostinger/selfhost/postgres-upgrade-provenance.json"),
         )
         .unwrap();
-        #[cfg_attr(not(unix), allow(unused_variables))]
         let result = f.release().unwrap();
         assert_eq!(result.manifest.runtime["requiresLiveDataPreflight"], true);
         assert_eq!(result.manifest.runtime["postgresCandidateProof"], PG_PROOF);

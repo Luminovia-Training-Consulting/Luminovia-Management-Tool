@@ -33,14 +33,16 @@ pub(super) async fn fill(db: &mut PgConnection, job: &str) -> Result<u64, sqlx::
         .rows_affected())
 }
 
-pub fn filled_job_activity_hooks() -> &'static [(
+type ActivityHook = (
     &'static str,
     &'static str,
     &'static str,
     &'static [&'static str],
-)] {
+);
+
+pub fn filled_job_activity_hooks() -> &'static [ActivityHook] {
     static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [filled_job_statement()]);
-    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+    static HOOKS: LazyLock<[ActivityHook; 1]> =
         LazyLock::new(|| [("public.jobs", "id", "all", &*COMMANDS)]);
     &*HOOKS
 }

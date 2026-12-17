@@ -134,34 +134,6 @@ pub(crate) async fn database_summary(
     verify_capture_plan_bytes(&bytes)
 }
 
-#[allow(dead_code)]
-pub(crate) async fn install_extension_recovery(
-    planner: &Path,
-    container_name: &str,
-    requested: &Value,
-    recovery: &Value,
-) -> Result<Value, String> {
-    let payload = serde_json::to_vec(&json!({
-        "container": container_name,
-        "requested": requested,
-        "recovery": recovery,
-    }))
-    .map_err(|_| "Failed to serialize extension recovery request.".to_string())?;
-    let stdout = collect_command(
-        planner,
-        &["install-restore-extensions"],
-        CommandOptions {
-            input: Some(payload),
-            ..CommandOptions::default()
-        },
-    )
-    .await?;
-    serde_json::from_str(&stdout)
-        .map_err(|_| "Extension recovery returned invalid JSON.".to_string())
-}
-
-/// Return a conservative age in seconds from the encrypted catalog's earliest capture time;
-/// legacy or future-dated timestamps return `None`.
 pub(crate) fn backup_age_seconds(
     started_at: Option<&str>,
     measured_at: jiff::Timestamp,
@@ -257,17 +229,32 @@ pub(crate) fn write_private_json_atomic(path: &Path, value: &Value) -> Result<()
     result
 }
 
+pub(crate) struct RestoreCompleteInput<'a> {
+    pub(crate) started_at_iso: &'a str,
+    pub(crate) completed_at: jiff::Timestamp,
+    pub(crate) duration_ms: u128,
+    pub(crate) catalog: &'a Value,
+    pub(crate) expected_image: &'a str,
+    pub(crate) extension_recovery: Value,
+    pub(crate) witness_bound: bool,
+    pub(crate) credentials: Value,
+    pub(crate) files: &'a Value,
+}
+
 pub(crate) fn build_restore_complete_result(
-    started_at_iso: &str,
-    completed_at: jiff::Timestamp,
-    duration_ms: u128,
-    catalog: &Value,
-    expected_image: &str,
-    extension_recovery: Value,
-    witness_bound: bool,
-    credentials: Value,
-    files: &Value,
+    input: RestoreCompleteInput<'_>,
 ) -> Result<Value, String> {
+    let RestoreCompleteInput {
+        started_at_iso,
+        completed_at,
+        duration_ms,
+        catalog,
+        expected_image,
+        extension_recovery,
+        witness_bound,
+        credentials,
+        files,
+    } = input;
     let databases = catalog
         .get("databases")
         .and_then(Value::as_array)
@@ -479,17 +466,17 @@ pub(crate) async fn restore_complete(options: RestoreCompleteOptions) -> Result<
 
         let completed_at = jiff::Timestamp::now();
         let duration_ms = start_instant.elapsed().as_millis();
-        let result = build_restore_complete_result(
-            &started_at_iso,
+        let result = build_restore_complete_result(RestoreCompleteInput {
+            started_at_iso: &started_at_iso,
             completed_at,
             duration_ms,
-            &catalog,
+            catalog: &catalog,
             expected_image,
             extension_recovery,
             witness_bound,
             credentials,
-            &files,
-        )?;
+            files: &files,
+        })?;
         write_private_json_atomic(&report_path, &result)?;
         Ok(result)
     }
@@ -642,17 +629,17 @@ mod tests {
         let creds = json!({"applicable": true, "savedFictionalAuthPasswordsVerified": 3});
         let ext = json!({"installerFiles": 0});
 
-        let result = build_restore_complete_result(
-            "2026-11-26T11:59:59.000Z",
-            completed,
-            42,
-            &catalog,
-            super::super::backup::CANDIDATE_DATABASE_IMAGE,
-            ext,
-            true,
-            creds,
-            &files,
-        )
+        let result = build_restore_complete_result(RestoreCompleteInput {
+            started_at_iso: "2026-11-26T11:59:59.000Z",
+            completed_at: completed,
+            duration_ms: 42,
+            catalog: &catalog,
+            expected_image: super::super::backup::CANDIDATE_DATABASE_IMAGE,
+            extension_recovery: ext,
+            witness_bound: true,
+            credentials: creds,
+            files: &files,
+        })
         .unwrap();
 
         assert_eq!(result["status"], "passed");

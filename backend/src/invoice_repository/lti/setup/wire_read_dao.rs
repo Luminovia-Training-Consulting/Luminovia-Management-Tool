@@ -3,28 +3,45 @@ use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::{Condition, Expr, ExprTrait, Query};
 use sqlx::PgConnection;
 
+/// Updated LTI placement configuration fields and optimistic lock version.
+pub(super) struct SaveUpdateArgs<'a> {
+    pub(super) title: &'a str,
+    pub(super) login: String,
+    pub(super) redirect: String,
+    pub(super) target: String,
+    pub(super) active: bool,
+    pub(super) expected: i32,
+    pub(super) next: i32,
+}
+
+/// Fields for inserting a new LTI placement registration.
+pub(super) struct SaveInsertArgs<'a> {
+    pub(super) reg: &'a str,
+    pub(super) run: &'a str,
+    pub(super) title: &'a str,
+    pub(super) client: String,
+    pub(super) login: String,
+    pub(super) redirect: String,
+    pub(super) target: String,
+    pub(super) active: bool,
+}
+
 pub(super) async fn save_update(
     db: &mut PgConnection,
-    title: &str,
-    login: String,
-    redirect: String,
-    target: String,
-    active: bool,
-    expected: i32,
-    next: i32,
+    input: SaveUpdateArgs<'_>,
 ) -> Result<Option<i32>, sqlx::Error> {
     let (sql, args) = statement(
         Query::update()
             .table(("private", "placement_save"))
             .values([
-                ("title", Expr::val(title.to_owned())),
-                ("login_uri", Expr::val(login)),
-                ("redirect_uri", Expr::val(redirect)),
-                ("target_uri", Expr::val(target)),
-                ("active", Expr::val(active)),
-                ("version", Expr::val(next)),
+                ("title", Expr::val(input.title.to_owned())),
+                ("login_uri", Expr::val(input.login)),
+                ("redirect_uri", Expr::val(input.redirect)),
+                ("target_uri", Expr::val(input.target)),
+                ("active", Expr::val(input.active)),
+                ("version", Expr::val(input.next)),
             ])
-            .and_where(Expr::col("version").eq(expected))
+            .and_where(Expr::col("version").eq(input.expected))
             .returning_col("version"),
     );
     sqlx::query_scalar_with(sql, args).fetch_optional(db).await
@@ -32,14 +49,7 @@ pub(super) async fn save_update(
 
 pub(super) async fn save_insert(
     db: &mut PgConnection,
-    reg: &str,
-    run: &str,
-    title: &str,
-    client: String,
-    login: String,
-    redirect: String,
-    target: String,
-    active: bool,
+    input: SaveInsertArgs<'_>,
 ) -> Result<i32, sqlx::Error> {
     let (sql, args) = statement(
         Query::insert()
@@ -55,14 +65,14 @@ pub(super) async fn save_insert(
                 "active",
             ])
             .values([
-                uuid(reg),
-                uuid(run),
-                Expr::val(title.to_owned()),
-                Expr::val(client),
-                Expr::val(login),
-                Expr::val(redirect),
-                Expr::val(target),
-                Expr::val(active),
+                uuid(input.reg),
+                uuid(input.run),
+                Expr::val(input.title.to_owned()),
+                Expr::val(input.client),
+                Expr::val(input.login),
+                Expr::val(input.redirect),
+                Expr::val(input.target),
+                Expr::val(input.active),
             ])
             .expect("eight placement columns and values")
             .returning_col("version"),

@@ -90,13 +90,12 @@ async fn ledger(db: &mut PgConnection, inventory: bool) -> Result<(Value, Option
         if baseline.is_some() && row.try_get::<Option<&str>, _>("dimensions")? != Some("[1:1]") {
             baseline = None;
         }
-        if let Some(current) = &mut baseline {
-            if hash
+        if let Some(current) = &mut baseline
+            && hash
                 .as_deref()
                 .is_none_or(|value| current.push(version, value).is_err())
-            {
-                baseline = None;
-            }
+        {
+            baseline = None;
         }
     }
     let storage_baseline = if inventory {

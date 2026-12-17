@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use super::config::{
     ALLOWED_REDIRECT_HOSTS, BRANCH, CMS_RELEASE_PREFIX, GITHUB_ACCEPT, GITHUB_API_VERSION,
     GITHUB_USER_AGENT, MAX_GITHUB_API_RESPONSE_BYTES, MAX_MANIFEST_DOWNLOAD_BYTES, MAX_REDIRECTS,
@@ -11,36 +9,36 @@ use reqwest::{
     header::{ACCEPT, LOCATION, USER_AGENT},
     redirect::Policy,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, OpenOptions},
     io::Write,
-    path::{Path, PathBuf},
+    path::Path,
     time::Duration,
 };
 
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ReleaseAsset {
-    pub(crate) name: String,
     pub(crate) browser_download_url: String,
-    pub(crate) state: String,
+    #[cfg(test)]
     pub(crate) size: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ReleaseCandidate {
     pub(crate) commit: String,
+    #[cfg(test)]
     pub(crate) tag_name: String,
     pub(crate) prerelease: bool,
     pub(crate) manifest_asset: ReleaseAsset,
     pub(crate) archive_asset: ReleaseAsset,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LatestRelease {
     pub(crate) commit: String,
@@ -49,8 +47,9 @@ pub(crate) struct LatestRelease {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DownloadedFile {
-    pub(crate) path: PathBuf,
+    #[cfg(test)]
     pub(crate) bytes_written: u64,
+    #[cfg(test)]
     pub(crate) sha256: String,
 }
 
@@ -269,6 +268,7 @@ impl GitHubClient {
 
         Ok(Some(ReleaseCandidate {
             commit: commit.to_owned(),
+            #[cfg(test)]
             tag_name,
             prerelease,
             manifest_asset,
@@ -277,6 +277,7 @@ impl GitHubClient {
     }
 
     /// Resolve `main` HEAD and fetch its verified release candidate if published.
+    #[cfg(test)]
     pub(crate) async fn fetch_latest_release(&self) -> Result<LatestRelease, UpdaterError> {
         let commit = self.fetch_main_commit().await?;
         let candidate = self.fetch_release_for_commit(&commit, false).await?;
@@ -338,9 +339,8 @@ impl GitHubClient {
             .map_err(|_| UpdaterError::new("missing_or_unsafe_release_asset"))?;
 
         Ok(ReleaseAsset {
-            name: asset_name.to_owned(),
             browser_download_url: url.to_owned(),
-            state: "uploaded".to_owned(),
+            #[cfg(test)]
             size: matched.size,
         })
     }
@@ -418,7 +418,7 @@ impl GitHubClient {
 
         let outcome = stream_verified_to_file(&mut response, &mut file, max_bytes).await;
         match outcome {
-            Ok((bytes_written, actual_sha256)) => {
+            Ok((_bytes_written, actual_sha256)) => {
                 if let Err(err) = file.flush().and_then(|()| file.sync_all()) {
                     drop(file);
                     let _ = fs::remove_file(destination);
@@ -433,8 +433,9 @@ impl GitHubClient {
                     return Err(UpdaterError::new("archive_hash_or_size_mismatch"));
                 }
                 Ok(DownloadedFile {
-                    path: destination.to_path_buf(),
-                    bytes_written,
+                    #[cfg(test)]
+                    bytes_written: _bytes_written,
+                    #[cfg(test)]
                     sha256: actual_sha256,
                 })
             }

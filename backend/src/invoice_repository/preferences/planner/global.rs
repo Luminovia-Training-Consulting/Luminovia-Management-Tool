@@ -125,8 +125,19 @@ pub(in super::super) async fn list(db: &mut PgConnection, p: Page) -> Result<Val
     let before = p.p_before_at.as_deref().map(moment).transpose()?.map(utc);
     let search = crate::invoice_repository::text_case::Case::term(db, &p.p_search).await?;
     let id = p.p_before_id.as_deref().map(key).transpose()?;
-    let (rows, more) =
-        wire_read_dao::list(db, from, to, p.p_manage, search, before, id, p.p_limit).await?;
+    let (rows, more) = wire_read_dao::list(
+        db,
+        wire_read_dao::ListArgs {
+            from,
+            to,
+            manage: p.p_manage,
+            search,
+            before,
+            id,
+            limit: p.p_limit,
+        },
+    )
+    .await?;
     let items = rows.iter().map(page_item).collect::<Result<Vec<_>>>()?;
     let cursor = if more {
         let last = items.last().ok_or(INVALID)?;

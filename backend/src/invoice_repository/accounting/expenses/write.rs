@@ -235,9 +235,10 @@ impl Input {
         };
         if matches!(action, "link" | "approve")
             && let Some(bill) = invoice.as_deref()
-            && !dao::validate_invoice(db, bill, row.try_get(2)?, key).await? {
-                return Err(DENIED);
-            }
+            && !dao::validate_invoice(db, bill, row.try_get(2)?, key).await?
+        {
+            return Err(DENIED);
+        }
         let review = dao::Review {
             revision,
             next,

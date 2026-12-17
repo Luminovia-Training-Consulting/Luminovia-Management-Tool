@@ -314,18 +314,20 @@ pub(super) async fn create_edit(
     Ok(())
 }
 
-pub fn invitation_edit_activity_hooks() -> &'static [(
+type ActivityHook = (
     &'static str,
     &'static str,
     &'static str,
     &'static [&'static str],
-)] {
+);
+
+pub fn invitation_edit_activity_hooks() -> &'static [ActivityHook] {
     use std::sync::LazyLock;
     static SQL: LazyLock<String> = LazyLock::new(|| {
         crate::invoice_repository::activity_dao::wire(create_edit_statement("", 0, ""))
     });
     static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
-    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> = LazyLock::new(|| {
+    static HOOKS: LazyLock<[ActivityHook; 1]> = LazyLock::new(|| {
         [(
             "private.global_event_invitations",
             "event_id",

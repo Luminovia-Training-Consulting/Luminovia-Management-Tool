@@ -252,13 +252,15 @@ async fn decide(
         c.finish(db, old.version, old.evidence.as_deref()).await?;
         wire_read_dao::attestation_event(
             &mut *db,
-            &c.user,
-            &c.topic,
-            old.version,
-            proof.as_deref(),
-            p.p_verified,
-            expiry.as_deref(),
-            basis,
+            wire_read_dao::AttestationEventArgs {
+                user: &c.user,
+                topic: &c.topic,
+                version: old.version,
+                proof: proof.as_deref(),
+                verified: p.p_verified,
+                expiry: expiry.as_deref(),
+                basis,
+            },
         )
         .await?;
         let detail = json!({"topic_id":c.topic,"previous_verified":old.verified,"previous_valid_until":old.expiry,"verified":p.p_verified,"valid_until":expiry,"basis":basis});

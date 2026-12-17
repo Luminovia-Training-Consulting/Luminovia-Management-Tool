@@ -63,17 +63,19 @@ pub(super) async fn settings(
     sqlx::query_as_with(sql, args).fetch_optional(db).await
 }
 
+/// Arguments for recording a premium settings event.
+pub(super) struct EventArgs<'a> {
+    pub(super) key: &'a str,
+    pub(super) req: &'a str,
+    pub(super) old: bool,
+    pub(super) enabled: bool,
+    pub(super) prior: i32,
+    pub(super) version: i32,
+    pub(super) status: &'a str,
+}
+
 /// Record the previous state and request outcome before the business audit.
-pub(super) async fn event(
-    db: &mut PgConnection,
-    key: &str,
-    req: &str,
-    old: bool,
-    enabled: bool,
-    prior: i32,
-    version: i32,
-    status: &str,
-) -> Result<(), sqlx::Error> {
+pub(super) async fn event(db: &mut PgConnection, event: EventArgs<'_>) -> Result<(), sqlx::Error> {
     let (sql, args) = statement(
         Query::insert()
             .into_table(("private", "catalogue_org_events"))
@@ -89,13 +91,13 @@ pub(super) async fn event(
             ])
             .values_panic([
                 Expr::from(Func::cust("auth.uid")),
-                uuid(key),
-                uuid(req),
-                Expr::val(old),
-                Expr::val(enabled),
-                Expr::val(prior),
-                Expr::val(version),
-                Expr::val(status),
+                uuid(event.key),
+                uuid(event.req),
+                Expr::val(event.old),
+                Expr::val(event.enabled),
+                Expr::val(event.prior),
+                Expr::val(event.version),
+                Expr::val(event.status),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;

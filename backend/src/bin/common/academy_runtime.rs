@@ -18,6 +18,8 @@ pub(crate) struct Runtime<'a> {
     backup_directory: String,
     pub browser_directory: String,
     #[serde(skip)]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    // Used by academy_registry and Linux-only setup::academy.
     pub host: String,
 }
 

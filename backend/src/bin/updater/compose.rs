@@ -2,6 +2,12 @@
 //! checks, systemd unit/worker verification, and digest-checked cleanup of
 //! retired database, Edge, and Compose files.
 
+#[cfg(test)]
+use super::config::sha256_hex;
+use super::config::{is_sha256_hex as is_hex_64, parse_environment};
+use super::gateway::active_writers as writers;
+#[cfg(test)]
+use super::gateway::allowed_release_path as allowed_path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -34,9 +40,6 @@ pub(super) const WEB_CONTAINER: &str = "luminovia-portal-web-1";
 pub(super) const REMOVAL_AUTH_SERVICE: &str = "removal-auth";
 pub(super) const MAIL_RELAY_SERVICE: &str = "mail-relay";
 pub(super) const NATIVE_PREFIX: &str = "deploy/hostinger/rust/";
-
-pub(super) const WRITERS: [&str; 6] =
-    ["auth", "rest", "realtime", "storage", "api-gw", "functions"];
 
 pub(super) const EDGE_WORKERS: [&str; 6] = [
     "entry",
@@ -78,7 +81,6 @@ pub(super) const PDF_LICENSE_HASH: &str =
     "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e5958a93";
 
 pub(super) const MAX_FILE: u64 = 64 * 1024 * 1024;
-pub(super) const MAX_RELEASE_PATH: usize = 250;
 const MAX_COMMAND_OUTPUT: usize = 16 * 1024 * 1024;
 const MAX_CONTAINER_INSPECT: usize = 16 * 1024;
 const MAX_BUILD_JSON: u64 = 16 * 1024;
@@ -308,12 +310,6 @@ pub(super) struct PlannedCleanup {
     pub(super) retirements: Vec<RetirementTargetInfo>,
 }
 
-pub(super) fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!("{:x}", hasher.finalize())
-}
-
 pub(super) fn digest_file(path: &Path) -> Result<String, ComposeError> {
     let mut file =
         File::open(path).map_err(|_| ComposeError::new("unsafe_existing_source_path"))?;
@@ -331,13 +327,7 @@ pub(super) fn digest_file(path: &Path) -> Result<String, ComposeError> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-pub(super) fn is_hex_64(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
+// Only called by Unix /proc inspection; unit-tested on all platforms.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(super) fn is_positive_pid(value: &str) -> bool {
     let bytes = value.as_bytes();
@@ -377,49 +367,6 @@ pub(super) fn is_postgres17_image(image: &str) -> bool {
     !tag_tail.is_empty() && !tag_tail.contains('@') && is_hex_64(digest)
 }
 
-pub(super) fn allowed_path(name: &str) -> bool {
-    if name.is_empty()
-        || name.len() > MAX_RELEASE_PATH
-        || name.encode_utf16().count() > MAX_RELEASE_PATH
-        || name.contains(['\\', '\0'])
-        || name.starts_with('/')
-    {
-        return false;
-    }
-    let parts: Vec<&str> = name.split('/').collect();
-    if parts.iter().any(|p| matches!(*p, "" | "." | "..")) {
-        return false;
-    }
-    if parts
-        .iter()
-        .any(|p| matches!(*p, "private" | ".local" | ".git" | "node_modules"))
-    {
-        return false;
-    }
-    if parts
-        .iter()
-        .any(|p| p.starts_with(".env") && *p != ".env.example")
-    {
-        return false;
-    }
-    if name.starts_with("site/") {
-        return !parts.iter().any(|p| p.starts_with(".env"));
-    }
-    name == "scripts/mail-relay.py"
-        || name.starts_with("supabase/functions/")
-        || name.starts_with("supabase/migrations/")
-        || name.starts_with("deploy/hostinger/")
-}
-
-fn valid_env_key(key: &str) -> bool {
-    let bytes = key.as_bytes();
-    !bytes.is_empty()
-        && bytes[0].is_ascii_uppercase()
-        && bytes
-            .iter()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || *b == b'_')
-}
-
 /// Read simple `KEY=VALUE` environment assignments as data without shell expansion.
 pub(super) fn read_environment(
     path: &Path,
@@ -427,42 +374,7 @@ pub(super) fn read_environment(
 ) -> Result<BTreeMap<String, String>, ComposeError> {
     let raw =
         fs::read_to_string(path).map_err(|_| ComposeError::new("invalid_private_environment"))?;
-    let mut result = BTreeMap::new();
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let Some((key, raw_value)) = trimmed.split_once('=') else {
-            return Err(ComposeError::new("invalid_private_environment"));
-        };
-        if !valid_env_key(key) {
-            return Err(ComposeError::new("invalid_private_environment"));
-        }
-        if result.contains_key(key) && unique_prefixes.iter().any(|prefix| key.starts_with(prefix))
-        {
-            return Err(ComposeError::new("duplicate_native_setting"));
-        }
-        let mut value = raw_value;
-        if value.len() >= 2
-            && ((value.starts_with('"') && value.ends_with('"'))
-                || (value.starts_with('\'') && value.ends_with('\'')))
-        {
-            value = &value[1..value.len() - 1];
-        }
-        if value.bytes().any(|b| b < 32) {
-            return Err(ComposeError::new("invalid_private_environment"));
-        }
-        result.insert(key.to_owned(), value.to_owned());
-    }
-    Ok(result)
-}
-
-pub(super) fn writers(no_edge: bool) -> Vec<&'static str> {
-    WRITERS
-        .into_iter()
-        .filter(|service| !no_edge || *service != "functions")
-        .collect()
+    parse_environment(&raw, unique_prefixes).map_err(|e| ComposeError::new(e.code()))
 }
 
 pub(super) fn mail_relay_services(tree: &Path) -> Result<Vec<&'static str>, ComposeError> {
@@ -1188,17 +1100,30 @@ async fn http_get_bounded(
     Ok(body)
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct ReleaseHealthParams<'a> {
+    pub(super) api_public_url: &'a str,
+    pub(super) publishable_key: &'a str,
+    pub(super) portal_app_origin: &'a str,
+    pub(super) rust_runtime: bool,
+    pub(super) private_api: bool,
+    pub(super) no_edge: bool,
+    pub(super) has_mail_relay: bool,
+    pub(super) expected_index: Option<&'a [u8]>,
+}
+
 pub(super) async fn check_release_health(
-    api_public_url: &str,
-    publishable_key: &str,
-    portal_app_origin: &str,
-    rust_runtime: bool,
-    private_api: bool,
-    no_edge: bool,
-    has_mail_relay: bool,
-    expected_index: Option<&[u8]>,
+    params: ReleaseHealthParams<'_>,
 ) -> Result<(), ComposeError> {
+    let ReleaseHealthParams {
+        api_public_url,
+        publishable_key,
+        portal_app_origin,
+        rust_runtime,
+        private_api,
+        no_edge,
+        has_mail_relay,
+        expected_index,
+    } = params;
     let states = inspect_container_facts(no_edge, has_mail_relay).await?;
     validate_container_states(&states, no_edge, has_mail_relay)?;
 
@@ -1913,6 +1838,8 @@ pub(super) fn guard_reintroduced_file(
     Ok(())
 }
 
+pub(super) type DeferredEdgeResult = (BTreeMap<String, String>, Vec<(String, bool)>);
+
 pub(super) fn deferred_edge_files(
     source_root: &Path,
     previous_deferred: &BTreeMap<String, String>,
@@ -1920,7 +1847,7 @@ pub(super) fn deferred_edge_files(
     incoming: &BTreeSet<String>,
     native_compose: bool,
     storage_only: bool,
-) -> Result<(BTreeMap<String, String>, Vec<(String, bool)>), ComposeError> {
+) -> Result<DeferredEdgeResult, ComposeError> {
     validate_deferred_edge_map(previous_deferred)?;
     let mut deferred = BTreeMap::new();
     let mut observations = Vec::new();
@@ -1988,22 +1915,40 @@ pub(super) fn legacy_pdf_assets(
     Ok(assets)
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct RetiredCleanupParams<'a> {
+    pub(super) source_root: &'a Path,
+    pub(super) rollback_root: &'a Path,
+    pub(super) installed: &'a BTreeSet<String>,
+    pub(super) incoming: &'a BTreeSet<String>,
+    pub(super) omitted: &'a BTreeSet<String>,
+    pub(super) installed_edge_hashes: &'a BTreeMap<String, String>,
+    pub(super) installed_delivery_hashes: &'a BTreeMap<String, String>,
+    pub(super) deferred: &'a mut BTreeMap<String, String>,
+    pub(super) storage_only: bool,
+    pub(super) no_edge: bool,
+    pub(super) native_compose: bool,
+    pub(super) delivery_only: bool,
+    pub(super) monitor_unit_verified: bool,
+}
+
 pub(super) fn plan_and_stage_retired_cleanups(
-    source_root: &Path,
-    rollback_root: &Path,
-    installed: &BTreeSet<String>,
-    incoming: &BTreeSet<String>,
-    omitted: &BTreeSet<String>,
-    installed_edge_hashes: &BTreeMap<String, String>,
-    installed_delivery_hashes: &BTreeMap<String, String>,
-    deferred: &mut BTreeMap<String, String>,
-    storage_only: bool,
-    no_edge: bool,
-    native_compose: bool,
-    delivery_only: bool,
-    monitor_unit_verified: bool,
+    params: RetiredCleanupParams<'_>,
 ) -> Result<PlannedCleanup, ComposeError> {
+    let RetiredCleanupParams {
+        source_root,
+        rollback_root,
+        installed,
+        incoming,
+        omitted,
+        installed_edge_hashes,
+        installed_delivery_hashes,
+        deferred,
+        storage_only,
+        no_edge,
+        native_compose,
+        delivery_only,
+        monitor_unit_verified,
+    } = params;
     let mut original = BTreeMap::new();
     let mut retirements = Vec::new();
     if !storage_only {
@@ -2587,21 +2532,21 @@ mod tests {
         let installed_delivery_hashes = BTreeMap::new();
         let mut deferred = BTreeMap::new();
 
-        let plan = plan_and_stage_retired_cleanups(
-            &source,
-            &rollback,
-            &installed,
-            &incoming,
-            &omitted,
-            &installed_edge_hashes,
-            &installed_delivery_hashes,
-            &mut deferred,
-            true,
-            true,
-            true,
-            false,
-            false,
-        )
+        let plan = plan_and_stage_retired_cleanups(RetiredCleanupParams {
+            source_root: &source,
+            rollback_root: &rollback,
+            installed: &installed,
+            incoming: &incoming,
+            omitted: &omitted,
+            installed_edge_hashes: &installed_edge_hashes,
+            installed_delivery_hashes: &installed_delivery_hashes,
+            deferred: &mut deferred,
+            storage_only: true,
+            no_edge: true,
+            native_compose: true,
+            delivery_only: false,
+            monitor_unit_verified: false,
+        })
         .unwrap();
 
         assert_eq!(plan.original.get(edge_mod), Some(&true));

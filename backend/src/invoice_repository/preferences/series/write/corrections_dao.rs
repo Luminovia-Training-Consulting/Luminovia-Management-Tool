@@ -45,20 +45,22 @@ pub(super) async fn prior_proposal(db: &mut PgConnection, client: &str) -> Resul
     .await
 }
 
-pub(super) async fn proposal(
-    db: &mut PgConnection,
-    claim: &str,
-    contract: &str,
-    version: i32,
-    currency: &str,
-    total: &str,
-    credited: &str,
-    payments: &[String],
-    basis: &str,
-    due: &str,
-    note: &str,
-    client: &str,
-) -> Result<String> {
+/// Fields for inserting a new series invoice correction proposal.
+pub(super) struct ProposalArgs<'a> {
+    pub(super) claim: &'a str,
+    pub(super) contract: &'a str,
+    pub(super) version: i32,
+    pub(super) currency: &'a str,
+    pub(super) total: &'a str,
+    pub(super) credited: &'a str,
+    pub(super) payments: &'a [String],
+    pub(super) basis: &'a str,
+    pub(super) due: &'a str,
+    pub(super) note: &'a str,
+    pub(super) client: &'a str,
+}
+
+pub(super) async fn proposal(db: &mut PgConnection, input: ProposalArgs<'_>) -> Result<String> {
     let (sql, args) = statement(
         Query::insert()
             .into_table(("private", "series_write_correction"))
@@ -77,20 +79,20 @@ pub(super) async fn proposal(
                 "client_id",
             ])
             .values_panic([
-                uuid(claim),
-                uuid(contract),
-                Expr::val(version),
-                Expr::val(currency.to_owned()),
-                cast(total, "numeric"),
-                cast(credited, "numeric"),
-                Expr::val(payments.to_vec())
+                uuid(input.claim),
+                uuid(input.contract),
+                Expr::val(input.version),
+                Expr::val(input.currency.to_owned()),
+                cast(input.total, "numeric"),
+                cast(input.credited, "numeric"),
+                Expr::val(input.payments.to_vec())
                     .cast_as("text[]")
                     .cast_as("uuid[]"),
-                cast(basis, "jsonb"),
-                cast(due, "date"),
-                Expr::val(note.to_owned()),
+                cast(input.basis, "jsonb"),
+                cast(input.due, "date"),
+                Expr::val(input.note.to_owned()),
                 actor(),
-                uuid(client),
+                uuid(input.client),
             ])
             .returning(Query::returning().expr(text("id"))),
     );

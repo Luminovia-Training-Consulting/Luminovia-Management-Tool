@@ -325,17 +325,19 @@ pub(in crate::invoice_repository::preferences) async fn propose(
     let v = version(db, &claim, &contract, &f).await?;
     let id = corrections_dao::proposal(
         db,
-        &claim,
-        &contract,
-        v,
-        &f.currency,
-        &decimal(total),
-        &decimal(f.credited),
-        &f.paid,
-        &f.basis()?.to_string(),
-        &due,
-        note,
-        &client,
+        corrections_dao::ProposalArgs {
+            claim: &claim,
+            contract: &contract,
+            version: v,
+            currency: &f.currency,
+            total: &decimal(total),
+            credited: &decimal(f.credited),
+            payments: &f.paid,
+            basis: &f.basis()?.to_string(),
+            due: &due,
+            note,
+            client: &client,
+        },
     )
     .await?;
     audit(

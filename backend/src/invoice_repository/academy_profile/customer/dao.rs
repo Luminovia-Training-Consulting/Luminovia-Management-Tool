@@ -95,16 +95,18 @@ fn create(org: &str, revision: i32, settings: &str) -> WithQuery {
     )
 }
 
-pub fn academy_customer_settings_hooks() -> &'static [(
+type Hook = (
     &'static str,
     &'static str,
     &'static str,
     &'static [&'static str],
-)] {
+);
+
+pub fn academy_customer_settings_hooks() -> &'static [Hook] {
     static SQL: LazyLock<[String; 2]> =
         LazyLock::new(|| [wire(create("", 0, "")), wire(update(0, ""))]);
     static STATEMENTS: LazyLock<[&str; 2]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
-    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+    static HOOKS: LazyLock<[Hook; 1]> =
         LazyLock::new(|| [("private.academy_customer_settings", "", "all", &*STATEMENTS)]);
     &*HOOKS
 }

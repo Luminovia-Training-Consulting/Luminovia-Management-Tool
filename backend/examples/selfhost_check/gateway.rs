@@ -108,6 +108,7 @@ fn write_private(path: &Path, contents: &str) -> Result<(), &'static str> {
 }
 
 fn prepare(here: &Path, directory: &Path, server: &Env) -> Result<(), &'static str> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = DirBuilder::new();
     #[cfg(unix)]
     {

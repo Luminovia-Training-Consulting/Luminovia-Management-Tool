@@ -191,8 +191,7 @@ impl Command {
             let joined_at = jiff::Timestamp::now().to_string();
             wire_read_dao::rejoin(db, room, &joined_at).await?;
         } else {
-            crate::invoice_repository::insert_dao::allocate_members(db, room, &self.person)
-                .await?;
+            crate::invoice_repository::insert_dao::allocate_members(db, room, &self.person).await?;
         }
         Ok(())
     }

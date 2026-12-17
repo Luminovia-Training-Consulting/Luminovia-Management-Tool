@@ -121,8 +121,7 @@ pub(super) async fn audit(
     member: &str,
     details: String,
 ) -> Result<()> {
-    crate::invoice_repository::journal_dao::academy_role_audit(db, actor, member, &details)
-        .await?;
+    crate::invoice_repository::journal_dao::academy_role_audit(db, actor, member, &details).await?;
     Ok(())
 }
 use crate::invoice_repository::activity_dao::{business, business_write, wire};

@@ -65,10 +65,10 @@ pub(super) fn signed(cmd: &Command) -> Result<(Terms, String, Option<String>)> {
         .as_deref()
         .map(|value| open(&key, value))
         .transpose()?;
-    if let Some(old) = previous.as_deref() {
-        if terms(cmd, old)?.issued_at >= t.issued_at {
-            return Err("academy_install_renewal_issue_time".into());
-        }
+    if let Some(old) = previous.as_deref()
+        && terms(cmd, old)?.issued_at >= t.issued_at
+    {
+        return Err("academy_install_renewal_issue_time".into());
     }
     Ok((t, current, previous))
 }

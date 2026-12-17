@@ -51,12 +51,8 @@ pub(super) async fn rotate(
     old: Vec<i64>,
     next: Vec<i64>,
 ) -> Result<u64> {
-    Ok(
-        luminovia_backend::invoice_repository::worker_receipts_dao::rotate_devices(
-            db, ids, old, next,
-        )
-        .await?,
-    )
+    luminovia_backend::invoice_repository::worker_receipts_dao::rotate_devices(db, ids, old, next)
+        .await
 }
 pub(super) async fn save(db: &mut PgConnection, key: String, enabled: bool) -> Result<u64> {
     let (s, v) = statement(

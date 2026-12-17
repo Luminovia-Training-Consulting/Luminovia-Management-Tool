@@ -60,13 +60,15 @@ pub(super) async fn save(db: &mut PgConnection, s: Save) -> Result<Value> {
         }
         wire_read_dao::save_update(
             db,
-            title,
-            s.p_login_uri,
-            s.p_redirect_uri,
-            s.p_target_uri,
-            s.p_active,
-            s.p_expected_version,
-            successor(s.p_expected_version)?,
+            wire_read_dao::SaveUpdateArgs {
+                title,
+                login: s.p_login_uri,
+                redirect: s.p_redirect_uri,
+                target: s.p_target_uri,
+                active: s.p_active,
+                expected: s.p_expected_version,
+                next: successor(s.p_expected_version)?,
+            },
         )
         .await?
         .ok_or(STALE)?
@@ -79,14 +81,16 @@ pub(super) async fn save(db: &mut PgConnection, s: Save) -> Result<Value> {
         }
         wire_read_dao::save_insert(
             db,
-            &reg,
-            &run,
-            title,
-            s.p_client_id,
-            s.p_login_uri,
-            s.p_redirect_uri,
-            s.p_target_uri,
-            s.p_active,
+            wire_read_dao::SaveInsertArgs {
+                reg: &reg,
+                run: &run,
+                title,
+                client: s.p_client_id,
+                login: s.p_login_uri,
+                redirect: s.p_redirect_uri,
+                target: s.p_target_uri,
+                active: s.p_active,
+            },
         )
         .await?
     };

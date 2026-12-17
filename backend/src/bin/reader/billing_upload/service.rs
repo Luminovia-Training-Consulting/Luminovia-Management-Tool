@@ -1,7 +1,12 @@
-//! Offline worker provisioning only. Use a dedicated NOINHERIT login
+//! Offline provisioning only. Use a dedicated NOINHERIT login
 //! that can SET ROLE service_role, never an HTTP reader or writer login.
+#[path = "service_dao.rs"]
+mod dao;
 use crate::worker_login::validate_login;
-use sea_query::PostgresQueryBuilder;
+use dao::{
+    GRANT_DOCUMENT_STATUS, GRANT_INSERT, GRANT_LOCK_ID, GRANT_SELECT, GRANT_VERSION_SCAN,
+    LOCAL_CHECK, ViewGrant, write_view,
+};
 use std::io::{self, Write};
 
 #[path = "audit.rs"]
@@ -19,48 +24,51 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
     validate_login(login)
         .map_err(|error| io::Error::new(error.kind(), "invalid billing worker login"))?;
     let definitions = [
-        ("scope", scope::statement(login), "select", ""),
-        ("authorized", authorized::statement(), "select", ""),
-        (
-            "profile",
-            locks::profile(),
-            "select,update(id)",
-            " with local check option",
-        ),
-        (
-            "lease",
-            locks::lease(),
-            "select,update(id)",
-            " with local check option",
-        ),
-        (
-            "document",
-            locks::document(),
-            "select,update(status)",
-            " with local check option",
-        ),
-        (
-            "version",
-            version::statement(),
-            "select,update(status,sha256,scanner_version)",
-            " with local check option",
-        ),
-        (
-            "audit",
-            audit::statement(),
-            "insert",
-            " with local check option",
-        ),
+        ViewGrant {
+            name: "scope",
+            query: scope::statement(login),
+            permissions: GRANT_SELECT,
+            check: "",
+        },
+        ViewGrant {
+            name: "authorized",
+            query: authorized::statement(),
+            permissions: GRANT_SELECT,
+            check: "",
+        },
+        ViewGrant {
+            name: "profile",
+            query: locks::profile(),
+            permissions: GRANT_LOCK_ID,
+            check: LOCAL_CHECK,
+        },
+        ViewGrant {
+            name: "lease",
+            query: locks::lease(),
+            permissions: GRANT_LOCK_ID,
+            check: LOCAL_CHECK,
+        },
+        ViewGrant {
+            name: "document",
+            query: locks::document(),
+            permissions: GRANT_DOCUMENT_STATUS,
+            check: LOCAL_CHECK,
+        },
+        ViewGrant {
+            name: "version",
+            query: version::statement(),
+            permissions: GRANT_VERSION_SCAN,
+            check: LOCAL_CHECK,
+        },
+        ViewGrant {
+            name: "audit",
+            query: audit::statement(),
+            permissions: GRANT_INSERT,
+            check: LOCAL_CHECK,
+        },
     ];
-    for (name, query, permissions, check) in definitions {
-        let query = query.to_string(PostgresQueryBuilder);
-        writeln!(
-            out,
-            "create or replace view private.billing_worker_{name} with (security_barrier=true) as
- {query}{check};
- revoke all on private.billing_worker_{name} from public,anon,authenticated,service_role;
- grant {permissions} on private.billing_worker_{name} to service_role;"
-        )?;
+    for view in definitions {
+        write_view(out, view)?;
     }
     Ok(())
 }

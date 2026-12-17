@@ -98,13 +98,15 @@ pub(super) async fn submit(db: &mut PgConnection, s: Submit) -> Result<Value> {
     }
     let id = wire_read_dao::save(
         &mut *db,
-        &run,
-        &teacher,
-        s.p_rating,
-        comment,
-        s.p_version,
-        next,
-        utc(now),
+        wire_read_dao::SaveReviewArgs {
+            run: &run,
+            teacher: &teacher,
+            rating: s.p_rating,
+            comment,
+            version: s.p_version,
+            next,
+            now: utc(now),
+        },
     )
     .await?
     .ok_or(ReadError::Conflict)?;

@@ -170,10 +170,10 @@ async fn validate(db: &mut PgConnection, id: &str, job: &PgRow) -> Attempt<&'sta
         if !content(db, id, job).await? {
             return Err(Blocked("22023"));
         }
-        if job.try_get::<bool, _>("company_internal")? {
-            if !dao::company(db).await? || !job.try_get::<bool, _>("roster")? {
-                return Err(Blocked("22023"));
-            }
+        if job.try_get::<bool, _>("company_internal")?
+            && (!dao::company(db).await? || !job.try_get::<bool, _>("roster")?)
+        {
+            return Err(Blocked("22023"));
         }
     }
     // Refresh after binding the publishing actor and locking the request.

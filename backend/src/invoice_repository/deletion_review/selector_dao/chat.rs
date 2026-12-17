@@ -68,14 +68,15 @@ pub(super) fn lower(input: &str) -> Result<Option<Expr>> {
     };
     if alias == "x"
         && let Some(id) = body.strip_prefix("message_id='").and_then(|s| s.get(..36))
-            && direct_reply(id).strip_prefix("x.") == Some(body) {
-                let key = builder::uuid(&uuid(id)?);
-                return Ok(Some(
-                    Expr::col(("x", "message_id"))
-                        .eq(key.clone())
-                        .or(Expr::col(("x", "reply_to_id")).eq(key)),
-                ));
-            }
+        && direct_reply(id).strip_prefix("x.") == Some(body)
+    {
+        let key = builder::uuid(&uuid(id)?);
+        return Ok(Some(
+            Expr::col(("x", "message_id"))
+                .eq(key.clone())
+                .or(Expr::col(("x", "reply_to_id")).eq(key)),
+        ));
+    }
     let (first, second) = match body.split_once(" or ") {
         Some((first, rest)) => (first, Some(rest)),
         None => (body, None),

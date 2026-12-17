@@ -12,7 +12,6 @@ use std::{
     collections::BTreeMap,
     env, fs,
     io::Read,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -188,9 +187,20 @@ fn files(out: &Path) -> Check<[PathBuf; 3]> {
         format!("{path}.notification.env").into(),
     ])
 }
+#[cfg(unix)]
+fn is_private_file(meta: &fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode() & 0o777 == 0o600
+}
+
+#[cfg(not(unix))]
+fn is_private_file(_meta: &fs::Metadata) -> bool {
+    false
+}
+
 fn read(path: &Path) -> Check<String> {
     let meta = fs::symlink_metadata(path).map_err(|_| "missing generated file")?;
-    if !meta.is_file() || meta.permissions().mode() & 0o777 != 0o600 || meta.len() > 1024 * 1024 {
+    if !meta.is_file() || !is_private_file(&meta) || meta.len() > 1024 * 1024 {
         return Err("unsafe generated file");
     }
     fs::read_to_string(path).map_err(|_| "unreadable generated configuration")
@@ -274,17 +284,28 @@ fn check_inputs(bin: &Path, dir: &Path, data: &Path) -> Check<()> {
     Ok(())
 }
 
+#[cfg(unix)]
+fn create_private_workspace() -> Check<tempfile::TempDir> {
+    use std::os::unix::fs::PermissionsExt;
+    tempfile::Builder::new()
+        .prefix("luminovia-selfhost-")
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .map_err(|_| "cannot create private workspace")
+}
+
+#[cfg(not(unix))]
+fn create_private_workspace() -> Check<tempfile::TempDir> {
+    Err("selfhost_check requires Unix file permissions and /dev/null")
+}
+
 fn validate(routing: bool) -> Check<()> {
+    let temp = create_private_workspace()?;
     let bin = binary()?;
     let here = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .join("deploy/hostinger/selfhost");
-    let temp = tempfile::Builder::new()
-        .prefix("luminovia-selfhost-")
-        .permissions(fs::Permissions::from_mode(0o700))
-        .tempdir()
-        .map_err(|_| "cannot create private workspace")?;
     let dir = temp.path();
     let data = dir.join("data");
     check_inputs(&bin, dir, &data)?;
@@ -388,7 +409,8 @@ mod tests {
     #[test]
     fn native_profile_rejects_edge_or_writable_cluster_mounts() {
         let base = serde_json::json!({"services":{"functions":{},"api-gw":{"image":"test"}}});
-        let mut native = serde_json::json!({"services":{"api-gw":{"image":"test","volumes":[{"type":"bind","read_only":true,"target":"/etc/envoy/cds.yaml","source":"/test/envoy/cds.native.yaml"}]}}});
+        let source = Path::new("/test").join("envoy/cds.native.yaml");
+        let mut native = serde_json::json!({"services":{"api-gw":{"image":"test","volumes":[{"type":"bind","read_only":true,"target":"/etc/envoy/cds.yaml","source":source.to_str().unwrap()}]}}});
         let validate = |v: &Value| validate_native(Path::new("/test"), &base, v);
         assert!(validate(&native).is_ok());
         assert!(validate(&base).is_err());

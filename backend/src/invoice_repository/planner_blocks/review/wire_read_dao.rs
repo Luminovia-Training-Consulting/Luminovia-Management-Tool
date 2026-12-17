@@ -52,18 +52,20 @@ pub(super) async fn save_template(
         .rows_affected())
 }
 
-pub fn block_edit_template_hooks() -> &'static [(
+type ActivityHook = (
     &'static str,
     &'static str,
     &'static str,
     &'static [&'static str],
-)] {
+);
+
+pub fn block_edit_template_hooks() -> &'static [ActivityHook] {
     use crate::invoice_repository::activity_dao::wire;
     use std::sync::LazyLock;
     static SQL: LazyLock<String> =
         LazyLock::new(|| wire(template_statement(String::new(), String::new())));
     static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
-    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+    static HOOKS: LazyLock<[ActivityHook; 1]> =
         LazyLock::new(|| [("public.course_templates", "id", "all", &*COMMANDS)]);
     &*HOOKS
 }

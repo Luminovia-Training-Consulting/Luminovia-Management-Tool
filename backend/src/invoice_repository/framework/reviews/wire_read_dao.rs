@@ -32,17 +32,22 @@ pub(super) async fn teacher(db: &mut PgConnection, run: &str, teacher: &str) -> 
         .is_some())
 }
 
+/// Fields for inserting or updating a course review.
+pub(super) struct SaveReviewArgs<'a> {
+    pub(super) run: &'a str,
+    pub(super) teacher: &'a str,
+    pub(super) rating: i32,
+    pub(super) comment: &'a str,
+    pub(super) version: i32,
+    pub(super) next: i32,
+    pub(super) now: String,
+}
+
 pub(super) async fn save(
     db: &mut PgConnection,
-    run: &str,
-    teacher: &str,
-    rating: i32,
-    comment: &str,
-    version: i32,
-    next: i32,
-    now: String,
+    input: SaveReviewArgs<'_>,
 ) -> Result<Option<String>> {
-    let (sql, args) = if version == 0 {
+    let (sql, args) = if input.version == 0 {
         statement(
             Query::insert()
                 .into_table(("private", "evaluation_own"))
@@ -55,10 +60,10 @@ pub(super) async fn save(
                 ])
                 .values_panic([
                     Func::cust("auth.uid").into(),
-                    uuid(run),
-                    uuid(teacher),
-                    rating.into(),
-                    comment.into(),
+                    uuid(input.run),
+                    uuid(input.teacher),
+                    input.rating.into(),
+                    input.comment.into(),
                 ])
                 .returning(Query::returning().expr(text("id"))),
         )
@@ -66,14 +71,14 @@ pub(super) async fn save(
         statement(
             Query::update()
                 .table(("private", "evaluation_own"))
-                .value("rating", rating)
-                .value("comment", comment)
-                .value("version", next)
+                .value("rating", input.rating)
+                .value("comment", input.comment)
+                .value("version", input.next)
                 .value("deleted_at", Expr::Constant(Option::<String>::None.into()))
-                .value("updated_at", timestamp(now))
-                .and_where(Expr::col("course_run_id").eq(uuid(run)))
-                .and_where(Expr::col("lecturer_id").eq(uuid(teacher)))
-                .and_where(Expr::col("version").eq(version))
+                .value("updated_at", timestamp(input.now))
+                .and_where(Expr::col("course_run_id").eq(uuid(input.run)))
+                .and_where(Expr::col("lecturer_id").eq(uuid(input.teacher)))
+                .and_where(Expr::col("version").eq(input.version))
                 .returning(Query::returning().expr(text("id"))),
         )
     };

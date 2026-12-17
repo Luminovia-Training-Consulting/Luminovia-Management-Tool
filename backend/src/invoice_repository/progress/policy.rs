@@ -153,7 +153,18 @@ async fn publish(db: &mut PgConnection, run: &str, p: &Value, revision: i32) -> 
         }
     }
     dao::publish(
-        db, run, revision, percent, assignment, pin, competency, level, require, target,
+        db,
+        dao::PublishArgs {
+            run,
+            revision,
+            percent,
+            assignment,
+            pin,
+            competency,
+            level,
+            require,
+            target,
+        },
     )
     .await?;
     Ok(())
@@ -279,7 +290,19 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
                 return Err(STALE);
             }
             revision = latest.checked_add(1).ok_or(STALE)?;
-            dao::decision(db, &run, &user, current, kind, revision, accepted, reason).await?;
+            dao::decision(
+                db,
+                dao::DecisionArgs {
+                    run: &run,
+                    user: &user,
+                    policy: current,
+                    kind,
+                    revision,
+                    accepted,
+                    reason,
+                },
+            )
+            .await?;
             requirement = Some(kind);
         }
         learner = Some(user);

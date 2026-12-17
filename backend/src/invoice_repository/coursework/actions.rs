@@ -203,13 +203,15 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
             require(db, crate::invoice_repository::row_dao::cw_submit_document()).await?;
             result = dao::submit_attempt(
                 db,
-                &key,
-                publication,
-                state.attempt + 1,
-                &file,
-                &name,
-                state.team,
-                state.rubric,
+                dao::SubmitAttemptArgs {
+                    key: &key,
+                    version: publication,
+                    attempt: state.attempt + 1,
+                    file: &file,
+                    name: &name,
+                    team: state.team,
+                    rubric: state.rubric,
+                },
             )
             .await?;
         }
@@ -261,13 +263,15 @@ async fn save(
     }
     dao::create_definition(
         db,
-        key,
-        next,
-        title,
-        instructions,
-        utc(deadline),
-        limit,
-        v["rubric"].to_string(),
+        dao::CreateDefinitionArgs {
+            key,
+            version: next,
+            title,
+            instructions,
+            due: utc(deadline),
+            max: limit,
+            rubric: v["rubric"].to_string(),
+        },
     )
     .await?;
     Ok(())

@@ -3,6 +3,8 @@
 //! retain their original triggers, including the upload transition predicate.
 #[path = "../../invoice_repository/oversight/actions.rs"]
 mod actions;
+#[path = "admin_activity_dao.rs"]
+mod dao;
 use super::{
     audit_producers::{self, Hook},
     commands::Definition,
@@ -42,24 +44,10 @@ fn activity<const N: usize>(columns: [&'static str; N], guard: Expr, restriction
 // Exact prior writer statements, expanded from 6600892.
 const PRIOR_ISSUE: &str = "df9fd3c800570a235837ff808db97373fe30e1659714966078fde58f06cbb644";
 const PRIOR_REVOKE: &str = "71c8af82e639d72d836893bfef973aeeef7c306f886a1a2de697ea900232e8da";
-const PRIOR_ENQUIRY: &str = "6f3f0705027d390e9c836f8a9e68609a1154dac6e4e8f4438f4fa8c8ba41ac77";
+const PRIOR_ENQUIRY: &str = "6f3f0705027d390e9c83609a1154dac6e4e8f4438f4fa8c8ba41ac77";
 const PRIOR_FILE: &str = "90f3ce768c79dc683b10c745535834429c2538339a69f33a444e39f5eb61ed91";
 const PRIOR_LEARNING: &str = "9c531884a7decadd292a54d166037f4afbba1b4a26441652dbe08b9c83537af1";
 const PRIOR_BILLING: &str = "5e931707d42de4b10c416758310aec6d753e90496c661f80cda8331d33b3a068";
-
-/// Bind the trigger and write to the same identity and statement test.
-fn gate<'a>(
-    login: &str,
-    role: &str,
-    pins: &[&'static str],
-    queries: impl Iterator<Item = &'a str>,
-) -> String {
-    let signed = audit_producers::signature_with_pins(pins, queries);
-    format!(
-        "({login}) and current_user='{role}'::name and pg_trigger_depth()=0
- and {signed}"
-    )
-}
 
 /// Preserve the original insert-only interface. The sibling can use RETURNING
 /// for generated IDs and timestamps only inside the approved
@@ -84,23 +72,19 @@ pub(super) fn source(
     {
         return Err(io::Error::other("unexpected audit source privileges"));
     }
-    let signed = gate(login, "authenticated", &[], statements);
-    writeln!(
+    let signed = dao::gate(login, "authenticated", &[], statements);
+    dao::write_source_view(
         out,
-        "create or replace view private.journal_{name} with (security_barrier=true) as
- select id,actor_id,action,resource_id,details,created_at from {table}
- where {signed} and ({permission}) and ({restriction}) with local check option;
- revoke all on private.journal_{name} from public,anon,authenticated,service_role;"
-    )?;
-    if enabled {
-        writeln!(
-            out,
-            "revoke select(details) on private.journal_{name} from authenticated;
- grant {expected},select(id,actor_id,action,resource_id,created_at)
- on private.journal_{name} to authenticated;"
-        )?;
-    }
-    Ok(())
+        dao::SourceView {
+            name,
+            table,
+            signed: &signed,
+            permission,
+            restriction,
+            expected: &expected,
+            enabled,
+        },
+    )
 }
 
 /// The same Rust catalogue drives dashboard filters and writes. Permissions
@@ -145,14 +129,7 @@ pub(super) fn commands(out: &mut impl Write, login: &str) -> io::Result<()> {
         signed,
         fields.is_null().or(branding).and(actor),
     );
-    writeln!(out,"create or replace view private.journal_actions with (security_barrier=true) as
- {labels};
- revoke all on private.journal_actions from public,anon,authenticated,service_role;
- grant select on private.journal_actions to authenticated;
- create or replace view private.journal_event with (security_barrier=true) as
- {event} with local check option;
- revoke all on private.journal_event from public,anon,authenticated,service_role;
- grant insert(id,actor_id,action,resource_id,created_at,changed_fields) on private.journal_event to authenticated;")?;
+    dao::write_command_views(out, &labels, &event)?;
     audit_producers::mark(out, "private.journal_event", login)?;
     audit_producers::install(out, login)?;
 
@@ -174,12 +151,12 @@ pub(super) fn commands(out: &mut impl Write, login: &str) -> io::Result<()> {
                 Expr::col("local_admin"),
             )),
     );
-    writeln!(
+    dao::write_journal_insert_view(
         out,
-        "create or replace view private.journal_support with (security_barrier=true) as
- {rows} with local check option;
- revoke all on private.journal_support from public,anon,authenticated,service_role;
- grant insert(actor_id,action,resource_id) on private.journal_support to authenticated;"
+        "journal_support",
+        &rows,
+        "actor_id,action,resource_id",
+        "authenticated",
     )?;
     Hook {
         table: "private.academy_support_grants",
@@ -216,12 +193,12 @@ pub(super) fn enquiry(out: &mut impl Write, login: &str) -> io::Result<()> {
             .and(Expr::col("resource_id").is_not_null())
             .and(Expr::exists(scope)),
     );
-    writeln!(
+    dao::write_journal_insert_view(
         out,
-        "create or replace view private.journal_enquiry with (security_barrier=true) as
- {rows} with local check option;
- revoke all on private.journal_enquiry from public,anon,authenticated,service_role;
- grant insert(action,resource_id) on private.journal_enquiry to service_role;"
+        "journal_enquiry",
+        &rows,
+        "action,resource_id",
+        "service_role",
     )?;
     Hook {
         table: "private.website_enquiries",
@@ -272,17 +249,7 @@ pub(super) fn upload(out: &mut impl Write, login: &str) -> io::Result<()> {
             .eq("document.uploaded")
             .and(Expr::col("resource_id").is_not_null()),
     );
-    writeln!(
-        out,
-        "create or replace view private.journal_upload_origin with (security_barrier=true) as
- {origin};
- revoke all on private.journal_upload_origin from public,anon,authenticated,service_role;
- grant select on private.journal_upload_origin to service_role;
- create or replace view private.journal_upload with (security_barrier=true) as
- {rows} with local check option;
- revoke all on private.journal_upload from public,anon,authenticated,service_role;
- grant insert(actor_id,action,resource_id) on private.journal_upload to service_role;"
-    )?;
+    dao::write_upload_views(out, &origin, &rows)?;
     Hook {
         table: "public.document_versions",
         event: "UPDATE OF status",
@@ -290,7 +257,8 @@ pub(super) fn upload(out: &mut impl Write, login: &str) -> io::Result<()> {
         routine: "admin_activity_record_upload",
         digest: "03f5a230a9b0d247ba82b21a37987838e4ff1416047f1e3600d43c825b29b5be",
         condition: "(((old.status IS DISTINCT FROM new.status) AND (new.status = 'clean'::text) AND (new.sha256 ~ '^[0-9a-f]{64}$'::text) AND (new.scanner_version IS NOT NULL)))",
-    }.install(out, login, &guard_text(&signed))
+    }
+    .install(out, login, &guard_text(&signed))
 }
 
 #[test]
@@ -298,7 +266,7 @@ fn historical_activity_pins_precede_current_statements_without_rehashing() {
     use sha2::{Digest, Sha256};
     let query = luminovia_backend::invoice_repository::scoped_worker_dao::scan_signature();
     let current = format!("{:x}", Sha256::digest(query.as_bytes()));
-    let rendered = gate(
+    let rendered = dao::gate(
         "source_guard",
         "service_role",
         &[PRIOR_FILE, PRIOR_LEARNING, PRIOR_BILLING],

@@ -186,6 +186,7 @@ mod tests {
             digest(Some(b"a"), Some(b"bc"))
         );
     }
+    #[cfg(unix)]
     #[test]
     fn storage_requires_matching_bytes_and_relative_path() {
         let dir = tempfile::tempdir().unwrap();
@@ -197,10 +198,13 @@ mod tests {
         fs::write(p.join("x"), b"abc").unwrap();
         fs::rename(p.join("x"), p.join("y")).unwrap();
         assert_ne!(original, storage(p).unwrap());
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(p.join("y"), p.join("z")).unwrap();
-            assert!(storage(p).is_err());
-        }
+        std::os::unix::fs::symlink(p.join("y"), p.join("z")).unwrap();
+        assert!(storage(p).is_err());
+    }
+    #[cfg(not(unix))]
+    #[test]
+    fn storage_snapshot_requires_unix() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(storage(dir.path()).is_err());
     }
 }

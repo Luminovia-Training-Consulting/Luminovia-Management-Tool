@@ -153,11 +153,9 @@ pub(super) async fn entitle(
         .acquire(&mut *db)
         .await?;
     if let Some(r) =
-        crate::invoice_repository::projection_dao::catalogue_org_history_for_request_id_details(
-            req,
-        )
-        .row_optional(&mut *db)
-        .await?
+        crate::invoice_repository::projection_dao::catalogue_org_history_for_request_id_details(req)
+            .row_optional(&mut *db)
+            .await?
     {
         if text(&r, "organisation_id")? != key
             || flag(&r, "requested_enabled")? != enabled
@@ -198,7 +196,19 @@ pub(super) async fn entitle(
     if created {
         result["organisation_created"] = json!(true);
     }
-    wire_read_dao::event(db, key, req, old, enabled, prior, version, status).await?;
+    wire_read_dao::event(
+        db,
+        wire_read_dao::EventArgs {
+            key,
+            req,
+            old,
+            enabled,
+            prior,
+            version,
+            status,
+        },
+    )
+    .await?;
     audit(db,key,&format!("company.premium.{status}"),json!({"requested_enabled":enabled,"previous_enabled":old,"expected_version":version,"actual_version":actual,"request_id":req})).await?;
     crate::invoice_repository::insert_dao::catalogue_org_history(
         db,

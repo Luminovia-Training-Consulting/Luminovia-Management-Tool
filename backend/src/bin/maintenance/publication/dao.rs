@@ -37,7 +37,7 @@ pub(super) async fn begin(
             .expr(Expr::from(slot))
             .from((NS, "identity")),
     );
-    Ok(sqlx::query_as_with(s, v).fetch_one(db).await?)
+    sqlx::query_as_with(s, v).fetch_one(db).await
 }
 pub(super) async fn finish(db: &mut PgConnection, kind: &str, slot: i64) -> Result<()> {
     let (s, v) = statement(
@@ -131,7 +131,7 @@ pub(super) async fn candidates(
             .limit(20)
             .lock_with_tables_behavior(LockType::NoKeyUpdate, ["r"], LockBehavior::SkipLocked),
     );
-    Ok(sqlx::query_as_with(s, v).fetch_all(db).await?)
+    sqlx::query_as_with(s, v).fetch_all(db).await
 }
 pub(super) async fn reviewer(db: &mut PgConnection) -> Result<Option<Option<String>>> {
     let (s, v) = statement(
@@ -142,7 +142,7 @@ pub(super) async fn reviewer(db: &mut PgConnection) -> Result<Option<Option<Stri
             .and_where(Expr::col("publish_at").lte(Func::cust("clock_timestamp")))
             .lock(LockType::Update),
     );
-    Ok(sqlx::query_scalar_with(s, v).fetch_optional(db).await?)
+    sqlx::query_scalar_with(s, v).fetch_optional(db).await
 }
 pub(super) async fn reviewed(db: &mut PgConnection, state: &'static str) -> Result<()> {
     let (s, v) = statement(
@@ -241,7 +241,7 @@ pub(super) async fn slots(db: &mut PgConnection) -> Result<Vec<PgRow>> {
             .from((NS, "slots"))
             .limit(50001),
     );
-    Ok(sqlx::query_with(s, v).fetch_all(db).await?)
+    sqlx::query_with(s, v).fetch_all(db).await
 }
 pub(super) async fn topics(
     db: &mut PgConnection,
@@ -254,7 +254,7 @@ pub(super) async fn topics(
             .from((NS, "topics"))
             .limit(50001),
     );
-    Ok(sqlx::query_as_with(s, v).fetch_all(db).await?)
+    sqlx::query_as_with(s, v).fetch_all(db).await
 }
 pub(super) async fn people(db: &mut PgConnection, cursor: Option<&str>) -> Result<Vec<PgRow>> {
     let mut q = Query::select();
@@ -278,7 +278,7 @@ pub(super) async fn people(db: &mut PgConnection, cursor: Option<&str>) -> Resul
     }
     q.order_by(("candidates", "id"), Order::Asc).limit(100);
     let (s, v) = statement(&q);
-    Ok(sqlx::query_with(s, v).fetch_all(db).await?)
+    sqlx::query_with(s, v).fetch_all(db).await
 }
 pub(super) async fn contracts(db: &mut PgConnection, ids: &[&str]) -> Result<Vec<PgRow>> {
     let mut q = Query::select();
@@ -294,7 +294,7 @@ pub(super) async fn contracts(db: &mut PgConnection, ids: &[&str]) -> Result<Vec
         .and_where(uuid_set("user_id", ids))
         .limit(50001);
     let (s, v) = statement(&q);
-    Ok(sqlx::query_with(s, v).fetch_all(db).await?)
+    sqlx::query_with(s, v).fetch_all(db).await
 }
 pub(super) async fn credentials(db: &mut PgConnection, ids: &[&str]) -> Result<Vec<PgRow>> {
     let (s, v) = statement(
@@ -308,7 +308,7 @@ pub(super) async fn credentials(db: &mut PgConnection, ids: &[&str]) -> Result<V
             .and_where(uuid_set("user_id", ids))
             .limit(50001),
     );
-    Ok(sqlx::query_with(s, v).fetch_all(db).await?)
+    sqlx::query_with(s, v).fetch_all(db).await
 }
 pub(super) async fn notify(db: &mut PgConnection, job: &str, ids: Vec<&str>) -> Result<()> {
     let mut q = Query::insert();

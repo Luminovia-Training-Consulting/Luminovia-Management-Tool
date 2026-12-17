@@ -165,15 +165,20 @@ pub(super) async fn lock_evidence(
     sqlx::query_with(sql, args).fetch_optional(db).await
 }
 
+/// Arguments for recording a qualification attestation event.
+pub(super) struct AttestationEventArgs<'a> {
+    pub(super) user: &'a str,
+    pub(super) topic: &'a str,
+    pub(super) version: i32,
+    pub(super) proof: Option<&'a str>,
+    pub(super) verified: bool,
+    pub(super) expiry: Option<&'a str>,
+    pub(super) basis: &'a str,
+}
+
 pub(super) async fn attestation_event(
     db: &mut PgConnection,
-    user: &str,
-    topic: &str,
-    version: i32,
-    proof: Option<&str>,
-    verified: bool,
-    expiry: Option<&str>,
-    basis: &str,
+    event: AttestationEventArgs<'_>,
 ) -> Result<(), sqlx::Error> {
     let (sql, args) = statement(
         Query::insert()
@@ -190,17 +195,17 @@ pub(super) async fn attestation_event(
                 "basis",
             ])
             .values_panic([
-                uuid(user),
-                uuid(topic),
+                uuid(event.user),
+                uuid(event.topic),
                 Expr::from(Func::cust("auth.uid")),
                 Expr::Constant("attest".into()),
-                Expr::val(version),
-                Expr::val(proof).cast_as("text").cast_as("uuid"),
-                Expr::val(verified),
-                Expr::val(expiry)
+                Expr::val(event.version),
+                Expr::val(event.proof).cast_as("text").cast_as("uuid"),
+                Expr::val(event.verified),
+                Expr::val(event.expiry)
                     .cast_as("text")
                     .cast_as("timestamptz"),
-                Expr::val(basis),
+                Expr::val(event.basis),
             ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;

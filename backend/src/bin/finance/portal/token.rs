@@ -80,12 +80,10 @@ fn error_status(code: &str) -> StatusCode {
     if code.len() == 5
         && code.starts_with("PT")
         && code[2..].bytes().all(|byte| byte.is_ascii_digit())
+        && let Ok(status) = code[2..].parse::<u16>()
+        && (400..=599).contains(&status)
     {
-        if let Ok(status) = code[2..].parse::<u16>() {
-            if (400..=599).contains(&status) {
-                return StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-            }
-        }
+        return StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     }
     match code {
         "42501" => StatusCode::FORBIDDEN,

@@ -526,6 +526,7 @@ fn internal_installation(id: &str) -> SelectStatement {
         .and_where(Expr::exists(role).not())
         .take()
 }
+#[cfg(unix)]
 pub(super) async fn installation_allowed(db: &mut PgConnection, id: &str) -> Result<bool> {
     let privilege =
         |function: sea_query::FunctionCall, table: &'static str, rights: &'static str| {

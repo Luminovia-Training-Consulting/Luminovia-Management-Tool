@@ -133,19 +133,21 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
         .ok_or(STALE)?;
     let after = dao::settings_update(
         db,
-        &run,
-        prefs.materials_required,
-        prefs.customer_required,
-        prefs.contact_required,
-        prefs.agreement_required,
-        prefs.instructions_required,
-        instructions,
-        prefs.instructions,
-        link,
-        deadline,
-        p.p_expected_version.checked_add(1).ok_or(STALE)?,
-        p.p_expected_version,
-        &crate::invoice_repository::period::write_time(),
+        dao::SettingsUpdateArgs {
+            run: &run,
+            materials: prefs.materials_required,
+            customer: prefs.customer_required,
+            contact: prefs.contact_required,
+            agreement: prefs.agreement_required,
+            required: prefs.instructions_required,
+            instruction_version: instructions,
+            instructions: prefs.instructions,
+            meeting_url: link,
+            deadline,
+            next: p.p_expected_version.checked_add(1).ok_or(STALE)?,
+            expected: p.p_expected_version,
+            now: &crate::invoice_repository::period::write_time(),
+        },
     )
     .await?
     .ok_or(STALE)?;

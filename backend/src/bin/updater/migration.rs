@@ -1,7 +1,13 @@
 //! Migration batch runner with strict per-lock/statement/transaction/batch
 //! timeouts and reviewed-migration ledger verification.
 
+use super::config::{
+    ensure_private_directory as ensure_config_private_directory, is_lower_hex,
+    is_valid_migration_name as is_migration_name, is_valid_migration_version as is_version_14,
+    sha256_hex,
+};
 use jiff::{SignedDuration, Timestamp};
+#[cfg(test)]
 use sea_query::{Expr, Func, Order, PostgresQueryBuilder, Query};
 use serde::{
     Deserialize, Deserializer, Serialize,
@@ -9,6 +15,8 @@ use serde::{
 };
 use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
+#[cfg(test)]
+use std::time::Duration;
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
@@ -16,11 +24,11 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 
 pub(crate) type MigrationResult<T> = Result<T, &'static str>;
 
@@ -37,11 +45,11 @@ pub(crate) const CONSUMED_PLAN_FORMAT: &str = "luminovia-consumed-migration-plan
 pub(crate) const REVIEWED_PLAN_MIN_TTL_SECONDS: i64 = 60;
 pub(crate) const REVIEWED_PLAN_MAX_TTL_SECONDS: i64 = 7_200;
 pub(crate) const REVIEWED_PLAN_MAX_BYTES: u64 = 2 * 1024 * 1024;
+#[cfg(test)]
 pub(crate) const MIN_FREE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 pub(crate) const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 pub(crate) const CAPTURE_PLAN_RELATIVE_PATH: &str =
     "deploy/hostinger/backups/database-queries.json";
-pub(crate) const DEFAULT_MAINTENANCE_LOCK_PATH: &str = "/run/lock/luminovia-maintenance.lock";
 
 /// Pinned SHA-256 of canonical `database-queries.json["updater"]`.
 pub(crate) const UPDATER_PLAN_SHA256: &str =
@@ -76,26 +84,6 @@ const LEGACY_WRAPPER_HASHES: [&str; 5] = [
     "a95b69fbca6231edc433a727a25988a81d9e9e2728c22ef7b01ca041a0cef76d",
     "e7f7c2952b40bc2f9416aef07f60f4c75e24e427398a5798f5d477c4ac1e094b",
 ];
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
-fn is_lower_hex(s: &str, len: usize) -> bool {
-    s.len() == len
-        && s.bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-fn is_version_14(s: &str) -> bool {
-    s.len() == 14 && s.bytes().all(|b| b.is_ascii_digit())
-}
-
-fn is_migration_name(s: &str) -> bool {
-    !s.is_empty()
-        && s.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-}
 
 fn is_canonical_uuid(s: &str) -> bool {
     let bytes = s.as_bytes();
@@ -588,6 +576,7 @@ pub(crate) struct UpdaterQueries {
 
 /// Build the canonical SeaQuery `"updater"` query payload matching
 /// `scripts/revamp/migration-history/src/capture_dao.rs::updater()`.
+#[cfg(test)]
 pub(crate) fn built_in_updater_queries() -> Value {
     let journal = ("supabase_migrations", "schema_migrations");
     let source = "journal-source";
@@ -711,7 +700,6 @@ pub(crate) fn verified_queries(queries: &Value) -> MigrationResult<UpdaterQuerie
     })
 }
 
-#[allow(dead_code)]
 pub(crate) fn installed_queries(source_dir: &Path) -> MigrationResult<UpdaterQueries> {
     let path = source_dir.join(CAPTURE_PLAN_RELATIVE_PATH);
     let mut opts = OpenOptions::new();
@@ -737,6 +725,11 @@ pub(crate) fn installed_queries(source_dir: &Path) -> MigrationResult<UpdaterQue
     let updater = doc.get("updater").ok_or("invalid_updater_queries")?;
     verified_queries(updater).map_err(|_| "invalid_updater_queries")
 }
+
+const TX_COMMIT_SQL: &str = "COMMIT;\n";
+const SET_LOCAL_LOCK_TIMEOUT: &str = "SET LOCAL lock_timeout";
+const SET_LOCAL_STATEMENT_TIMEOUT: &str = "SET LOCAL statement_timeout";
+const SET_LOCAL_TRANSACTION_TIMEOUT: &str = "SET LOCAL transaction_timeout";
 
 /// Wrap the exact migration SQL in a bounded transaction, advisory lock, and
 /// exact history entry.
@@ -770,12 +763,12 @@ pub(crate) fn migration_sql(
     command.push_str(&execution[..commit_start]);
     command.push('\n');
     command.push_str(&record);
-    command.push_str(concat!("COM", "MIT;\n"));
+    command.push_str(TX_COMMIT_SQL);
     let opening_end = match_migration_begin(&command)
         .ok_or("migration_transaction_delimiters_require_own_lines")?;
     let statement_timeout = MIGRATION_STATEMENT_TIMEOUT_MS.min(transaction_timeout_ms);
     let limits = format!(
-        "\nSET LOCAL lock_timeout = {MIGRATION_LOCK_TIMEOUT_MS};\nSET LOCAL statement_timeout = {statement_timeout};\nSET LOCAL transaction_timeout = {transaction_timeout_ms};\n{}\n",
+        "\n{SET_LOCAL_LOCK_TIMEOUT} = {MIGRATION_LOCK_TIMEOUT_MS};\n{SET_LOCAL_STATEMENT_TIMEOUT} = {statement_timeout};\n{SET_LOCAL_TRANSACTION_TIMEOUT} = {transaction_timeout_ms};\n{}\n",
         queries.lock
     );
     let mut wrapped = String::with_capacity(command.len() + limits.len());
@@ -1047,7 +1040,7 @@ pub(crate) fn migration_inventory(
     Ok(pending)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn plan_migrations(
     tree: &Path,
     manifest: &Value,
@@ -1172,37 +1165,7 @@ pub(crate) fn make_reviewed_migration_plan(
 }
 
 fn ensure_private_directory(dir: &Path) -> MigrationResult<()> {
-    match fs::symlink_metadata(dir) {
-        Ok(meta) => {
-            if meta.file_type().is_symlink() || !meta.is_dir() {
-                return Err("unsafe_private_directory");
-            }
-            #[cfg(unix)]
-            {
-                fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
-                    .map_err(|_| "unsafe_private_directory")?;
-            }
-            Ok(())
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            #[cfg(unix)]
-            {
-                let mut builder = fs::DirBuilder::new();
-                builder.recursive(true).mode(0o700);
-                builder
-                    .create(dir)
-                    .map_err(|_| "unsafe_private_directory")?;
-                fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
-                    .map_err(|_| "unsafe_private_directory")?;
-            }
-            #[cfg(not(unix))]
-            {
-                fs::create_dir_all(dir).map_err(|_| "unsafe_private_directory")?;
-            }
-            Ok(())
-        }
-        Err(_) => Err("unsafe_private_directory"),
-    }
+    ensure_config_private_directory(dir).map_err(|e| e.code())
 }
 
 fn valid_reviewed_plan_filename(name: &str) -> bool {
@@ -1332,11 +1295,6 @@ pub(crate) fn validate_reviewed_plan_time_at(
     Ok(())
 }
 
-#[allow(dead_code)]
-pub(crate) fn validate_reviewed_plan_time(plan: &ReviewedMigrationPlan) -> MigrationResult<()> {
-    validate_reviewed_plan_time_at(plan, Timestamp::now())
-}
-
 pub(crate) fn read_reviewed_migration_plan_at(
     root: &Path,
     path: &Path,
@@ -1388,7 +1346,7 @@ pub(crate) fn read_reviewed_migration_plan_at(
     Ok(plan)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn read_reviewed_migration_plan(
     root: &Path,
     path: &Path,
@@ -1397,16 +1355,30 @@ pub(crate) fn read_reviewed_migration_plan(
     read_reviewed_migration_plan_at(root, path, expected_root_uid, Timestamp::now())
 }
 
+pub(crate) struct ReviewedPlanCheckParams<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) path: &'a Path,
+    pub(crate) tree: &'a Path,
+    pub(crate) manifest: &'a Value,
+    pub(crate) current_commit: &'a str,
+    pub(crate) live_history: &'a BTreeMap<String, String>,
+    pub(crate) expected_root_uid: u32,
+    pub(crate) now: Timestamp,
+}
+
 pub(crate) fn validate_reviewed_migration_plan_at(
-    root: &Path,
-    path: &Path,
-    tree: &Path,
-    manifest: &Value,
-    current_commit: &str,
-    live_history: &BTreeMap<String, String>,
-    expected_root_uid: u32,
-    now: Timestamp,
+    params: ReviewedPlanCheckParams<'_>,
 ) -> MigrationResult<(ReviewedMigrationPlan, Vec<PendingMigration>)> {
+    let ReviewedPlanCheckParams {
+        root,
+        path,
+        tree,
+        manifest,
+        current_commit,
+        live_history,
+        expected_root_uid,
+        now,
+    } = params;
     let plan = read_reviewed_migration_plan_at(root, path, expected_root_uid, now)?;
     if plan.root != root.to_string_lossy() || plan.repository != REPOSITORY || plan.branch != BRANCH
     {
@@ -1443,7 +1415,6 @@ pub(crate) fn validate_reviewed_migration_plan_at(
     Ok((plan, pending))
 }
 
-#[allow(dead_code)]
 pub(crate) fn validate_reviewed_migration_plan(
     root: &Path,
     path: &Path,
@@ -1453,7 +1424,7 @@ pub(crate) fn validate_reviewed_migration_plan(
     live_history: &BTreeMap<String, String>,
     expected_root_uid: u32,
 ) -> MigrationResult<(ReviewedMigrationPlan, Vec<PendingMigration>)> {
-    validate_reviewed_migration_plan_at(
+    validate_reviewed_migration_plan_at(ReviewedPlanCheckParams {
         root,
         path,
         tree,
@@ -1461,8 +1432,8 @@ pub(crate) fn validate_reviewed_migration_plan(
         current_commit,
         live_history,
         expected_root_uid,
-        Timestamp::now(),
-    )
+        now: Timestamp::now(),
+    })
 }
 
 pub(crate) fn consume_reviewed_migration_plan_at(
@@ -1519,7 +1490,6 @@ pub(crate) fn consume_reviewed_migration_plan_at(
     Ok(record)
 }
 
-#[allow(dead_code)]
 pub(crate) fn consume_reviewed_migration_plan(
     root: &Path,
     plan: &ReviewedMigrationPlan,
@@ -1657,29 +1627,12 @@ pub(crate) fn parse_database_bytes(raw: &str) -> MigrationResult<u64> {
         .map_err(|_| "migration_database_size_unavailable")
 }
 
+#[cfg(test)]
 pub(crate) trait HeadroomChecker {
     fn free_bytes(&self, postgres_data_dir: &Path) -> MigrationResult<u64>;
 }
 
-#[allow(dead_code)]
-pub(crate) struct FsHeadroomChecker;
-
-impl HeadroomChecker for FsHeadroomChecker {
-    fn free_bytes(&self, postgres_data_dir: &Path) -> MigrationResult<u64> {
-        #[cfg(unix)]
-        {
-            let stats = rustix::fs::statvfs(postgres_data_dir)
-                .map_err(|_| "insufficient_database_migration_headroom")?;
-            Ok(stats.f_bavail.saturating_mul(stats.f_frsize))
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = postgres_data_dir;
-            Err("insufficient_database_migration_headroom")
-        }
-    }
-}
-
+#[cfg(test)]
 pub(crate) fn require_migration_headroom(
     postgres_data_dir: &Path,
     database_bytes: u64,
@@ -1698,6 +1651,7 @@ pub(crate) fn require_migration_headroom(
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) trait MigrationSqlRunner {
     fn execute_sql(&mut self, sql: &str) -> MigrationResult<String>;
 }
@@ -1706,26 +1660,33 @@ pub(crate) trait BatchClock {
     fn now(&self) -> Instant;
 }
 
-#[allow(dead_code)]
-pub(crate) struct MonotonicBatchClock;
-
-impl BatchClock for MonotonicBatchClock {
-    fn now(&self) -> Instant {
-        Instant::now()
-    }
+#[cfg(test)]
+pub(crate) struct ApplyMigrationsParams<'a> {
+    pub(crate) pending: &'a [PendingMigration],
+    pub(crate) postgres_data_dir: &'a Path,
+    pub(crate) queries: &'a UpdaterQueries,
+    pub(crate) db_size_probe_query: &'a str,
+    pub(crate) storage_only: bool,
+    pub(crate) operator_reviewed: bool,
+    pub(crate) headroom: &'a dyn HeadroomChecker,
+    pub(crate) clock: &'a dyn BatchClock,
 }
 
+#[cfg(test)]
 pub(crate) fn apply_pending_migrations_with(
-    pending: &[PendingMigration],
-    postgres_data_dir: &Path,
-    queries: &UpdaterQueries,
-    db_size_probe_query: &str,
-    storage_only: bool,
-    operator_reviewed: bool,
+    params: ApplyMigrationsParams<'_>,
     runner: &mut impl MigrationSqlRunner,
-    headroom: &dyn HeadroomChecker,
-    clock: &dyn BatchClock,
 ) -> MigrationResult<()> {
+    let ApplyMigrationsParams {
+        pending,
+        postgres_data_dir,
+        queries,
+        db_size_probe_query,
+        storage_only,
+        operator_reviewed,
+        headroom,
+        clock,
+    } = params;
     if pending.is_empty() {
         return Ok(());
     }
@@ -2318,16 +2279,16 @@ mod tests {
             mutate(&mut changed);
             fs::write(&fx.plan_path, serde_json::to_vec(&changed).unwrap()).unwrap();
             assert_eq!(
-                validate_reviewed_migration_plan_at(
-                    &fx.root,
-                    &fx.plan_path,
-                    &fx.stage,
-                    &fx.manifest,
-                    OLD_COMMIT,
-                    &fx.history,
-                    fx.uid,
+                validate_reviewed_migration_plan_at(ReviewedPlanCheckParams {
+                    root: &fx.root,
+                    path: &fx.plan_path,
+                    tree: &fx.stage,
+                    manifest: &fx.manifest,
+                    current_commit: OLD_COMMIT,
+                    live_history: &fx.history,
+                    expected_root_uid: fx.uid,
                     now,
-                ),
+                }),
                 Err(*expected)
             );
         }
@@ -2336,30 +2297,30 @@ mod tests {
         let mut changed_manifest = fx.manifest.clone();
         changed_manifest["runtime"]["reviewed"] = json!(false);
         assert_eq!(
-            validate_reviewed_migration_plan_at(
-                &fx.root,
-                &fx.plan_path,
-                &fx.stage,
-                &changed_manifest,
-                OLD_COMMIT,
-                &fx.history,
-                fx.uid,
+            validate_reviewed_migration_plan_at(ReviewedPlanCheckParams {
+                root: &fx.root,
+                path: &fx.plan_path,
+                tree: &fx.stage,
+                manifest: &changed_manifest,
+                current_commit: OLD_COMMIT,
+                live_history: &fx.history,
+                expected_root_uid: fx.uid,
                 now,
-            ),
+            }),
             Err("reviewed_plan_manifest_mismatch")
         );
 
         assert_eq!(
-            validate_reviewed_migration_plan_at(
-                &fx.root,
-                &fx.plan_path,
-                &fx.stage,
-                &fx.manifest,
-                &"e".repeat(40),
-                &fx.history,
-                fx.uid,
+            validate_reviewed_migration_plan_at(ReviewedPlanCheckParams {
+                root: &fx.root,
+                path: &fx.plan_path,
+                tree: &fx.stage,
+                manifest: &fx.manifest,
+                current_commit: &"e".repeat(40),
+                live_history: &fx.history,
+                expected_root_uid: fx.uid,
                 now,
-            ),
+            }),
             Err("reviewed_plan_commit_mismatch")
         );
     }
@@ -2495,6 +2456,12 @@ mod tests {
             executed: Vec::new(),
             db_size: "1000000".to_owned(),
         };
+        let db_size_probe = format!(
+            "{};",
+            Query::select()
+                .expr(Func::cust("pg_database_size").arg("postgres"))
+                .to_string(PostgresQueryBuilder)
+        );
         let clock = MockClock {
             base: Instant::now(),
             elapsed_secs: Cell::new(0),
@@ -2502,15 +2469,17 @@ mod tests {
         };
         assert_eq!(
             apply_pending_migrations_with(
-                &pending,
-                &pg_data,
-                &queries,
-                "SELECT pg_database_size('postgres');",
-                true,
-                true,
+                ApplyMigrationsParams {
+                    pending: &pending,
+                    postgres_data_dir: &pg_data,
+                    queries: &queries,
+                    db_size_probe_query: &db_size_probe,
+                    storage_only: true,
+                    operator_reviewed: true,
+                    headroom: &MockHeadroom(MIN_FREE_BYTES + 10_000_000),
+                    clock: &clock,
+                },
                 &mut runner,
-                &MockHeadroom(MIN_FREE_BYTES + 10_000_000),
-                &clock,
             ),
             Err("storage_only_disallows_migration_execution")
         );
@@ -2519,15 +2488,17 @@ mod tests {
         // Insufficient headroom aborts before issuing migration SQL.
         assert_eq!(
             apply_pending_migrations_with(
-                &pending,
-                &pg_data,
-                &queries,
-                "SELECT pg_database_size('postgres');",
-                false,
-                true,
+                ApplyMigrationsParams {
+                    pending: &pending,
+                    postgres_data_dir: &pg_data,
+                    queries: &queries,
+                    db_size_probe_query: &db_size_probe,
+                    storage_only: false,
+                    operator_reviewed: true,
+                    headroom: &MockHeadroom(MIN_FREE_BYTES + 500_000),
+                    clock: &clock,
+                },
                 &mut runner,
-                &MockHeadroom(MIN_FREE_BYTES + 500_000),
-                &clock,
             ),
             Err("insufficient_database_migration_headroom")
         );
@@ -2541,15 +2512,17 @@ mod tests {
             step_secs: 850,
         };
         apply_pending_migrations_with(
-            &pending,
-            &pg_data,
-            &queries,
-            "SELECT pg_database_size('postgres');",
-            false,
-            true,
+            ApplyMigrationsParams {
+                pending: &pending,
+                postgres_data_dir: &pg_data,
+                queries: &queries,
+                db_size_probe_query: &db_size_probe,
+                storage_only: false,
+                operator_reviewed: true,
+                headroom: &MockHeadroom(MIN_FREE_BYTES + 10_000_000),
+                clock: &near_deadline,
+            },
             &mut runner,
-            &MockHeadroom(MIN_FREE_BYTES + 10_000_000),
-            &near_deadline,
         )
         .unwrap();
         assert_eq!(runner.executed.len(), 2);
@@ -2566,15 +2539,17 @@ mod tests {
         };
         assert_eq!(
             apply_pending_migrations_with(
-                &pending,
-                &pg_data,
-                &queries,
-                "SELECT pg_database_size('postgres');",
-                false,
-                true,
+                ApplyMigrationsParams {
+                    pending: &pending,
+                    postgres_data_dir: &pg_data,
+                    queries: &queries,
+                    db_size_probe_query: &db_size_probe,
+                    storage_only: false,
+                    operator_reviewed: true,
+                    headroom: &MockHeadroom(MIN_FREE_BYTES + 10_000_000),
+                    clock: &expired,
+                },
                 &mut runner,
-                &MockHeadroom(MIN_FREE_BYTES + 10_000_000),
-                &expired,
             ),
             Err("migration_batch_timeout")
         );

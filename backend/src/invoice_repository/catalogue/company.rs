@@ -190,32 +190,20 @@ pub(super) async fn store(db: &mut PgConnection, key: &str, v: &Value, create: b
             .await?
     };
     let date = archived.then(|| old.unwrap_or_else(|| utc(Timestamp::now())));
+    let company = wire_read_dao::CompanyArgs {
+        key,
+        name,
+        country,
+        zone,
+        industry: field("industry", "", 200)?,
+        city: field("city", "", 200)?,
+        tags,
+        date,
+    };
     let affected = if create {
-        wire_read_dao::create(
-            &mut *db,
-            key,
-            name,
-            country,
-            zone,
-            field("industry", "", 200)?,
-            field("city", "", 200)?,
-            tags,
-            date,
-        )
-        .await?
+        wire_read_dao::create(&mut *db, company).await?
     } else {
-        wire_read_dao::update(
-            &mut *db,
-            key,
-            name,
-            country,
-            zone,
-            field("industry", "", 200)?,
-            field("city", "", 200)?,
-            tags,
-            date,
-        )
-        .await?
+        wire_read_dao::update(&mut *db, company).await?
     };
     if affected != 1 {
         return Err(STALE);

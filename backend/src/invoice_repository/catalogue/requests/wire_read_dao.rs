@@ -117,15 +117,17 @@ pub fn cancellation_signature() -> &'static str {
     SQL.as_str()
 }
 
-pub fn cancellation_hooks() -> &'static [(
+type Hook = (
     &'static str,
     &'static str,
     &'static str,
     &'static [&'static str],
-)] {
+);
+
+pub fn cancellation_hooks() -> &'static [Hook] {
     use std::sync::LazyLock;
     static QUERIES: LazyLock<[&str; 1]> = LazyLock::new(|| [cancellation_signature()]);
-    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+    static HOOKS: LazyLock<[Hook; 1]> =
         LazyLock::new(|| [("private.client_course_requests", "id", "all", &*QUERIES)]);
     &*HOOKS
 }

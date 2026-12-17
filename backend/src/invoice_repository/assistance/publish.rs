@@ -50,17 +50,19 @@ async fn save(db: &mut PgConnection, key: &str, version: i32, payload: Value) ->
     }
     let revision = wire_read_dao::save_revision(
         db,
-        key,
-        version,
-        d.title_de.trim_matches(' '),
-        d.title_en.trim_matches(' '),
-        d.body_de.trim_matches(' '),
-        d.body_en.trim_matches(' '),
-        d.important,
-        roles.clone(),
-        starts.to_string(),
-        ends.to_string(),
-        d.time_zone,
+        wire_read_dao::RevisionArgs {
+            key,
+            version,
+            title_de: d.title_de.trim_matches(' '),
+            title_en: d.title_en.trim_matches(' '),
+            body_de: d.body_de.trim_matches(' '),
+            body_en: d.body_en.trim_matches(' '),
+            important: d.important,
+            roles: roles.clone(),
+            starts: starts.to_string(),
+            ends: ends.to_string(),
+            zone: d.time_zone,
+        },
     )
     .await?;
     crate::invoice_repository::support_changes_dao::draft(

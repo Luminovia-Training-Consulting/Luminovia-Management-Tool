@@ -1,46 +1,15 @@
 //! Scoped exceptions for the offline command installer. Every trigger still
 //! runs outside its own exact writer statement, including nested writes.
+#[path = "taxonomy_dao.rs"]
+mod dao;
 use super::business_activity::sql;
 use luminovia_backend::invoice_repository::activity_fingerprint;
 use luminovia_backend::invoice_repository::taxonomy_prior as prior;
 use std::io::{self, Write};
 
-const OWNER_LOCK: &str = "select r.organisation_id::text,t.owner_organisation_id::text
- from private.taxonomy_changed_runs r join private.taxonomy_run_templates t on t.id=r.template_id
- where r.id=any($1::text[]::uuid[]) order by t.id for share of t";
-const TOPIC_LOCK: &str = "select archived_at is null from private.taxonomy_selected_topics t
- where t.id=any($1::text[]::uuid[]) order by t.id for share";
-
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
-    let [typed_topics, typed_owner] =
-        luminovia_backend::invoice_repository::taxonomy_lock_signatures();
-    let owner = OWNER_LOCK;
-    let topics = TOPIC_LOCK;
-    let actor = format!(
-        "session_user='{login}'::name and current_user='authenticated'::name
- and current_setting('request.method',true)='POST' and auth.uid() is not null"
-    );
-    writeln!(
-        out,
-        r#"create or replace view private.taxonomy_change_lock with(security_barrier=true) as
- select distinct 1 guard from public.topics where false;
-create or replace view private.taxonomy_selected_topics with(security_barrier=true) as
- select id,archived_at from public.topics where {actor}
- and current_query() collate "C" in ($topics${topics}$topics$, $topics${typed_topics}$topics$) with local check option;
-create or replace view private.taxonomy_changed_runs with(security_barrier=true) as
- select id,template_id,organisation_id from public.course_runs r where {actor}
- and current_query() collate "C" in ($owner${owner}$owner$, $owner${typed_owner}$owner$)
- and r.xmin in(select transactionid from pg_locks where locktype='transactionid'
- and granted and mode='ExclusiveLock' and pid=pg_backend_pid());
-create or replace view private.taxonomy_run_templates with(security_barrier=true) as
- select id,owner_organisation_id from public.course_templates
- where id in(select template_id from private.taxonomy_changed_runs) with local check option;
-revoke all on private.taxonomy_selected_topics,private.taxonomy_change_lock,
- private.taxonomy_changed_runs,private.taxonomy_run_templates from public,anon,authenticated,service_role;
-grant update on private.taxonomy_change_lock to authenticated;
-grant select,update(id) on private.taxonomy_selected_topics,private.taxonomy_run_templates to authenticated;
-grant select on private.taxonomy_changed_runs to authenticated;"#
-    )?;
+    dao::write_views(out, login)?;
+    let actor = dao::actor_when(login);
     for hook in HOOKS {
         hook.install(out, login, &actor)?;
     }
@@ -70,21 +39,6 @@ impl Hook {
             guard,
             previous,
         } = self;
-        let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
-        let call = format!("EXECUTE FUNCTION private.{function}()");
-        let legacy = if original.is_empty() {
-            String::new()
-        } else {
-            format!(" WHEN {original}")
-        };
-        let retained = if original.is_empty() {
-            String::new()
-        } else {
-            format!("{original} and ")
-        };
-        let seal = format!(
-            "'Luminovia Rust {name} {login} v1 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')"
-        );
         // Preserve the installed order. Only the current DAO statements need hashing.
         let current =
             previous
@@ -137,24 +91,20 @@ impl Hook {
             )
             .collect::<Vec<_>>()
             .join(",");
-        writeln!(
+        dao::write_hook_ddl(
             out,
-            r#"select (case when exists(select from pg_trigger t where t.tgrelid='{table}'::regclass
- and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid='private.{function}()'::regprocedure
- and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
- and (pg_get_triggerdef(t.oid)=$expected${shape}{legacy} {call}$expected$
- or (starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$)
- and obj_description(t.oid,'pg_trigger')=({seal}))))
- then '{login}' else '' end)::regrole;
-create or replace trigger {name} {event} on {table} for each row
- when ({retained}({actor} and pg_trigger_depth()=0 and ({guard})
- and current_setting('luminovia.taxonomy_statement',true) in ({allowed})
- and current_setting('luminovia.taxonomy_statement',true)=encode(sha256(convert_to(current_query(),'UTF8')),'hex')) is not true)
- {call};
-select format('comment on trigger {name} on {table} is %L',{seal})
- from pg_trigger t where t.tgrelid='{table}'::regclass and t.tgname='{name}'
- \gexec"#
+            dao::HookDdl {
+                login,
+                actor,
+                table,
+                event,
+                name,
+                function,
+                digest,
+                original,
+                guard,
+                allowed: &allowed,
+            },
         )
     }
 }

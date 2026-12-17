@@ -84,15 +84,20 @@ pub(super) async fn file_name(db: &mut PgConnection) -> Result<Option<String>, s
     );
     sqlx::query_scalar_with(s, a).fetch_optional(db).await
 }
+/// Arguments for inserting a coursework submission attempt.
+pub(super) struct SubmitAttemptArgs<'a> {
+    pub(super) key: &'a str,
+    pub(super) version: i32,
+    pub(super) attempt: i32,
+    pub(super) file: &'a str,
+    pub(super) name: &'a str,
+    pub(super) team: Option<String>,
+    pub(super) rubric: Option<String>,
+}
+
 pub(super) async fn submit_attempt(
     db: &mut PgConnection,
-    key: &str,
-    version: i32,
-    attempt: i32,
-    file: &str,
-    name: &str,
-    team: Option<String>,
-    rubric: Option<String>,
+    attempt: SubmitAttemptArgs<'_>,
 ) -> Result<String, sqlx::Error> {
     let (s, a) = statement(
         Query::insert()
@@ -108,14 +113,14 @@ pub(super) async fn submit_attempt(
                 "team_rubric",
             ])
             .values_panic([
-                uuid(key),
-                Expr::val(version),
+                uuid(attempt.key),
+                Expr::val(attempt.version),
                 sea_query::Func::cust("auth.uid").into(),
-                Expr::val(attempt),
-                uuid(file),
-                Expr::val(name),
-                Expr::val(team).cast_as("text").cast_as("uuid"),
-                Expr::val(rubric).cast_as("text").cast_as("jsonb"),
+                Expr::val(attempt.attempt),
+                uuid(attempt.file),
+                Expr::val(attempt.name),
+                Expr::val(attempt.team).cast_as("text").cast_as("uuid"),
+                Expr::val(attempt.rubric).cast_as("text").cast_as("jsonb"),
             ])
             .returning(Query::returning().expr(text("id"))),
     );
@@ -180,15 +185,20 @@ pub(super) async fn create_task(
     let (sql, args) = statement(&q);
     sqlx::query_with(sql, args).execute(db).await.map(|_| ())
 }
+/// Arguments for inserting a coursework assignment definition.
+pub(super) struct CreateDefinitionArgs<'a> {
+    pub(super) key: &'a str,
+    pub(super) version: i32,
+    pub(super) title: &'a str,
+    pub(super) instructions: &'a str,
+    pub(super) due: String,
+    pub(super) max: i32,
+    pub(super) rubric: String,
+}
+
 pub(super) async fn create_definition(
     db: &mut PgConnection,
-    key: &str,
-    version: i32,
-    title: &str,
-    instructions: &str,
-    due: String,
-    max: i32,
-    rubric: String,
+    definition: CreateDefinitionArgs<'_>,
 ) -> Result<(), sqlx::Error> {
     let q = Query::insert()
         .into_table(("private", "cw_assign_definitions"))
@@ -202,13 +212,17 @@ pub(super) async fn create_definition(
             "rubric",
         ])
         .values_panic([
-            uuid(key),
-            Expr::val(version),
-            Expr::val(title.to_owned()),
-            Expr::val(instructions.to_owned()),
-            Expr::val(due).cast_as("text").cast_as("timestamptz"),
-            Expr::val(max),
-            Expr::val(rubric).cast_as("text").cast_as("jsonb"),
+            uuid(definition.key),
+            Expr::val(definition.version),
+            Expr::val(definition.title.to_owned()),
+            Expr::val(definition.instructions.to_owned()),
+            Expr::val(definition.due)
+                .cast_as("text")
+                .cast_as("timestamptz"),
+            Expr::val(definition.max),
+            Expr::val(definition.rubric)
+                .cast_as("text")
+                .cast_as("jsonb"),
         ])
         .take();
     let (sql, args) = statement(&q);

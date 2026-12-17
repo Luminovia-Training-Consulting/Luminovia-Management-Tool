@@ -266,10 +266,12 @@ pub(super) async fn detail(db: &mut PgConnection, p: Job) -> Result<Value> {
     if !job.flag("visible")? {
         return job.render(false, Value::Null);
     }
-    if !job.flag("released")? && job.flag("assigned")?
-        && let Some(row) = dao::release(db, &key).await? {
-            job.reveal = release_time(db, &row).await?.filter(|t| *t > actor.now);
-        }
+    if !job.flag("released")?
+        && job.flag("assigned")?
+        && let Some(row) = dao::release(db, &key).await?
+    {
+        job.reveal = release_time(db, &row).await?.filter(|t| *t > actor.now);
+    }
     let summary = summaries(db, std::slice::from_ref(&key))
         .await?
         .remove(&key)

@@ -883,7 +883,8 @@ mod tests {
         let target = target_image();
         let source = source_image();
 
-        let mutations: Vec<Box<dyn Fn(&mut Value)>> = vec![
+        type Mutation = Box<dyn Fn(&mut Value)>;
+        let mutations: Vec<Mutation> = vec![
             Box::new({
                 let source = source.clone();
                 move |c| {
@@ -964,11 +965,10 @@ mod tests {
             json!({"version": "20260102000000", "statements": ["second SQL"]}),
         );
         let db = MockDb { lines: good_lines };
-        assert_eq!(
+        assert!(
             verify_restored_recovery_inventory(&db, &w, None)
                 .await
-                .unwrap(),
-            true
+                .unwrap()
         );
 
         let changed_lines = format!(
@@ -985,11 +985,10 @@ mod tests {
                 .is_err()
         );
 
-        assert_eq!(
-            verify_restored_recovery_inventory(&db, &json!({}), None)
+        assert!(
+            !verify_restored_recovery_inventory(&db, &json!({}), None)
                 .await
-                .unwrap(),
-            false
+                .unwrap()
         );
     }
 

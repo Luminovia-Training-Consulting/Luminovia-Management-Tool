@@ -149,11 +149,7 @@ pub(super) async fn insert_link(
         Query::insert()
             .into_table(("private", "path_port_evidence"))
             .columns(["entry_id", "revision", "version_id"])
-            .values_panic([
-                uuid(id),
-                Expr::val(revision),
-                uuid(file),
-            ]),
+            .values_panic([uuid(id), Expr::val(revision), uuid(file)]),
     );
     sqlx::query_with(s, a).execute(db).await?;
     Ok(())
@@ -188,12 +184,7 @@ pub(super) async fn insert_share(
         Query::insert()
             .into_table(("private", "path_port_shares"))
             .columns(["entry_id", "revision", "course_id", "teacher_id"])
-            .values_panic([
-                uuid(id),
-                Expr::val(revision),
-                uuid(run),
-                uuid(teacher),
-            ])
+            .values_panic([uuid(id), Expr::val(revision), uuid(run), uuid(teacher)])
             .returning(Query::returning().expr(Expr::col("id").cast_as("text"))),
     );
     Ok(sqlx::query_scalar_with(s, a).fetch_one(db).await?)

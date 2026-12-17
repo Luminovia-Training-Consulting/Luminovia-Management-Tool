@@ -57,17 +57,19 @@ fn settings_statement(run: &str) -> sea_query::WithQuery {
     )
 }
 
-pub fn settings_activity_hooks() -> &'static [(
+type ActivityHook = (
     &'static str,
     &'static str,
     &'static str,
     &'static [&'static str],
-)] {
+);
+
+pub fn settings_activity_hooks() -> &'static [ActivityHook] {
     use std::sync::LazyLock;
     static SQL: LazyLock<String> =
         LazyLock::new(|| crate::invoice_repository::activity_dao::wire(settings_statement("")));
     static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
-    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+    static HOOKS: LazyLock<[ActivityHook; 1]> =
         LazyLock::new(|| [("private.course_exam_settings", "run_id", "all", &*COMMANDS)]);
     &*HOOKS
 }

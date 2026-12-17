@@ -1,6 +1,8 @@
-#![allow(dead_code)]
+#[path = "../common/release_paths.rs"]
+pub(super) mod release_paths;
 
 use reqwest::Url;
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fmt,
@@ -40,7 +42,6 @@ pub(crate) const REBOOT_PENDING_PATH: &str = "/run/luminovia-reboot-pending";
 pub(crate) const MAINTENANCE_LOCK_PATH: &str = "/run/lock/luminovia-maintenance.lock";
 pub(crate) const REVIEWED_ROOT_UID: u32 = 0;
 pub(crate) const REVIEWED_PLAN_FORMAT: &str = "luminovia-reviewed-migration-plan-v1";
-pub(crate) const REVIEWED_PLAN_MAX_TTL_SECS: u64 = 7200;
 
 pub(crate) const CAPTURE_PLAN: &str = "deploy/hostinger/backups/database-queries.json";
 pub(crate) const CONTROLLER: &str = "deploy/hostinger/updates/updater.py";
@@ -53,10 +54,13 @@ pub(crate) const OLD_SUMMARY: &str = "deploy/hostinger/backups/database-summary.
 pub(crate) const OLD_SUMMARY_HASH: &str =
     "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b";
 
+#[cfg(test)]
 pub(crate) const DATABASE_PROBES_SHA256: &str =
     "c51a919c05470702089d193dbbe8c450810d1f6002eea536d0faf88abc4a055d";
+#[cfg(test)]
 pub(crate) const SCHEDULE_QUERY_SHA256: &str =
     "c3022275025ec656c57c6943bd4cdebfe8e2462781a12e32cb10876253e55319";
+#[cfg(test)]
 pub(crate) const STORAGE_HISTORY_QUERY_SHA256: &str =
     "f9a603ae3c4789f6b0a55fc871d821553ba909c0949c865e4207b2a9263266cd";
 pub(crate) const UPDATER_PLAN_SHA256: &str =
@@ -243,11 +247,6 @@ pub(crate) const RETIRED_EDGE_MODULES: &[&str] = &[
 pub(crate) const PDF_NOTICES: &str = "deploy/hostinger/licenses/DejaVu/";
 pub(crate) const PDF_LICENSE_HASH: &str =
     "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e5958a93";
-pub(crate) const LEGACY_DELIVERY_ENTRYPOINTS: &[&str] = &[
-    "deploy/hostinger/notification-mail/worker.py",
-    "deploy/hostinger/notification-push/worker.mjs",
-    "deploy/hostinger/company-course-webhook/worker.mjs",
-];
 pub(crate) const LEGACY_RELAY_INPUTS: &[&str] = &[
     "scripts/mail-relay.py",
     "deploy/hostinger/selfhost/migrate-mail-relay-env.mjs",
@@ -295,7 +294,6 @@ pub(crate) struct UpdaterConfig {
     pub(crate) maintenance_flag: PathBuf,
     pub(crate) postgres_data_dir: PathBuf,
     pub(crate) selfhost_env_file: PathBuf,
-    pub(crate) web_env_file: PathBuf,
     pub(crate) api_base_url: String,
     pub(crate) github_web_base_url: String,
     pub(crate) api_timeout: Duration,
@@ -337,7 +335,6 @@ impl UpdaterConfig {
         let maintenance_flag = www_dir.join("maintenance.enabled");
         let postgres_data_dir = abs_root.join("data").join("postgres");
         let selfhost_env_file = private_dir.join("selfhost.env");
-        let web_env_file = private_dir.join("web.env");
 
         Ok(Self {
             root: abs_root,
@@ -351,7 +348,6 @@ impl UpdaterConfig {
             maintenance_flag,
             postgres_data_dir,
             selfhost_env_file,
-            web_env_file,
             api_base_url: GITHUB_API_BASE.to_owned(),
             github_web_base_url: GITHUB_WEB_BASE.to_owned(),
             api_timeout: Duration::from_secs(GITHUB_API_TIMEOUT_SECS),
@@ -374,38 +370,6 @@ impl UpdaterConfig {
         require_free_disk(path, required_bytes, reason)
     }
 
-    /// Verify sufficient disk headroom before downloading a release archive.
-    pub(crate) fn ensure_download_disk_headroom(&self) -> Result<u64, UpdaterError> {
-        let required = MAX_ARCHIVE
-            .checked_add(MIN_FREE)
-            .ok_or_else(|| UpdaterError::new("insufficient_free_disk_for_release_download"))?;
-        self.check_disk_space(
-            &self.root,
-            required,
-            "insufficient_free_disk_for_release_download",
-        )
-    }
-
-    /// Verify sufficient disk headroom on PGDATA before executing database migrations.
-    pub(crate) fn ensure_migration_disk_headroom(
-        &self,
-        database_bytes: u64,
-    ) -> Result<u64, UpdaterError> {
-        let meta = fs::symlink_metadata(&self.postgres_data_dir)
-            .map_err(|_| UpdaterError::new("unexpected_migration_data_directory"))?;
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err(UpdaterError::new("unexpected_migration_data_directory"));
-        }
-        let required = MIN_FREE
-            .checked_add(database_bytes)
-            .ok_or_else(|| UpdaterError::new("insufficient_database_migration_headroom"))?;
-        self.check_disk_space(
-            &self.postgres_data_dir,
-            required,
-            "insufficient_database_migration_headroom",
-        )
-    }
-
     /// Read and validate `private/selfhost.env` as inert key-value data.
     pub(crate) fn read_selfhost_env(
         &self,
@@ -413,14 +377,11 @@ impl UpdaterConfig {
     ) -> Result<BTreeMap<String, String>, UpdaterError> {
         read_environment_file(&self.selfhost_env_file, unique_prefixes)
     }
+}
 
-    /// Read and validate `private/web.env` as inert key-value data.
-    pub(crate) fn read_web_env(
-        &self,
-        unique_prefixes: &[&str],
-    ) -> Result<BTreeMap<String, String>, UpdaterError> {
-        read_environment_file(&self.web_env_file, unique_prefixes)
-    }
+/// Compute lowercase hexadecimal SHA-256 digest of `bytes`.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 /// Return `true` when `s` is a lowercase 40-character hexadecimal Git SHA-1.
@@ -433,7 +394,7 @@ pub(crate) fn is_sha256_hex(s: &str) -> bool {
     is_lower_hex(s, 64)
 }
 
-fn is_lower_hex(s: &str, expected_len: usize) -> bool {
+pub(crate) fn is_lower_hex(s: &str, expected_len: usize) -> bool {
     s.len() == expected_len
         && s.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
@@ -532,6 +493,7 @@ pub(crate) fn allowed_release_path(name: &str) -> bool {
 }
 
 /// Validate that a `www/current` symlink target stays within `releases/<commit>`.
+#[cfg(test)]
 pub(crate) fn validate_previous_release_target(target: &str) -> Result<(), UpdaterError> {
     if target.is_empty()
         || target.starts_with('/')
@@ -718,11 +680,13 @@ pub(crate) fn read_environment_file(
 }
 
 /// Validate a URL against the strict HTTPS release allowlist (`SafeRedirect` parity).
+#[cfg(test)]
 pub(crate) fn validate_release_url(raw: &str) -> Result<Url, UpdaterError> {
     validate_url_with_hosts(raw, ALLOWED_REDIRECT_HOSTS, false)
 }
 
 /// Validate an exact GitHub release asset download URL for `tag_name` and `asset_name`.
+#[cfg(test)]
 pub(crate) fn validate_release_asset_url(
     raw: &str,
     tag_name: &str,

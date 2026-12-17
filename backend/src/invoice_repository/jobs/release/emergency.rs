@@ -201,13 +201,15 @@ impl Price {
         };
         let applied = wire_read_dao::offer(
             db,
-            &key,
-            money(o.gross.rate)?,
-            money(o.gross.total)?,
-            money(o.platform)?,
-            money(o.gross.total - o.net.total)?,
-            money(o.net.rate)?,
-            money(o.net.total)?,
+            wire_read_dao::OfferArgs {
+                key: &key,
+                gross: money(o.gross.rate)?,
+                gross_total: money(o.gross.total)?,
+                platform: money(o.platform)?,
+                platform_total: money(o.gross.total - o.net.total)?,
+                net: money(o.net.rate)?,
+                net_total: money(o.net.total)?,
+            },
         )
         .await?;
         if applied.rows_affected() != 1 {

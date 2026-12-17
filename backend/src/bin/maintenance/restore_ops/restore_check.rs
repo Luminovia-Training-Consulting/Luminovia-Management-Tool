@@ -746,12 +746,12 @@ pub(crate) async fn inspect_backup(
             .get("objects")
             .and_then(|o| o.get("files"))
             .and_then(Value::as_u64)
-            .is_some_and(|n| n <= (1u64 << 53) - 1)
+            .is_some_and(|n| n < (1u64 << 53))
         && manifest
             .get("objects")
             .and_then(|o| o.get("bytes"))
             .and_then(Value::as_u64)
-            .is_some_and(|n| n <= (1u64 << 53) - 1);
+            .is_some_and(|n| n < (1u64 << 53));
     if !valid_header {
         return Err("Unsupported or incomplete backup.".to_string());
     }
@@ -827,12 +827,11 @@ pub(crate) fn normalize_roles(source: &str, exclude: Option<&str>) -> Vec<String
             if line.is_empty() || line.starts_with("--") || line.starts_with('\\') {
                 return false;
             }
-            if let Some(op) = exclude {
-                if line == &format!("CREATE ROLE {op};")
-                    || line.starts_with(&format!("ALTER ROLE {op} "))
-                {
-                    return false;
-                }
+            if let Some(op) = exclude
+                && (line == &format!("CREATE ROLE {op};")
+                    || line.starts_with(&format!("ALTER ROLE {op} ")))
+            {
+                return false;
             }
             true
         })

@@ -222,12 +222,9 @@ pub(in crate::invoice_repository::jobs) async fn decide(
     if let Some(result) = draft::retry(db, &req, &payload).await? {
         return Ok(result);
     }
-    crate::invoice_repository::context_dao::Lock::key(format!(
-        "company-assignment-review:{}",
-        key
-    ))
-    .acquire(&mut *db)
-    .await?;
+    crate::invoice_repository::context_dao::Lock::key(format!("company-assignment-review:{}", key))
+        .acquire(&mut *db)
+        .await?;
     if r.try_get::<i32, _>("version")? != version || text(&r, "status")? != "submitted" {
         return Err(STALE);
     }

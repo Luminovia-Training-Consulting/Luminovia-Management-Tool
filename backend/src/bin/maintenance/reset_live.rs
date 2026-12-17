@@ -146,7 +146,7 @@ impl Uuid {
             return Err(ResetError::update("invalid_reset_identity"));
         }
         let mut out = [0u8; 16];
-        for (idx, pair) in hex.chunks_exact(2).enumerate() {
+        for (idx, pair) in hex.as_chunks::<2>().0.iter().enumerate() {
             let hi = hex_nibble(pair[0])?;
             let lo = hex_nibble(pair[1])?;
             out[idx] = (hi << 4) | lo;
@@ -3291,6 +3291,8 @@ mod tests {
         body: Option<Value>,
     }
 
+    type RecreateHook = Box<dyn Fn() -> Result<(), ResetError>>;
+
     struct RecordedUpdater {
         source: PathBuf,
         private: PathBuf,
@@ -3304,7 +3306,7 @@ mod tests {
         gateway: RefCell<Option<String>>,
         auth_responses: RefCell<VecDeque<Value>>,
         auth_calls: RefCell<Vec<AuthCall>>,
-        recreate_hook: RefCell<Option<Box<dyn Fn() -> Result<(), ResetError>>>>,
+        recreate_hook: RefCell<Option<RecreateHook>>,
         skip_start_backend: bool,
     }
 
@@ -3986,6 +3988,8 @@ mod tests {
         }
     }
 
+    type RecordedResetCall = (EnvMap, PathBuf, Vec<String>, (Uuid, Uuid), String, String);
+
     struct MockWebFlow {
         env: EnvMap,
         user: Uuid,
@@ -3995,7 +3999,7 @@ mod tests {
         auth_actor_user: RefCell<Uuid>,
         admin_checks: RefCell<Vec<(Uuid, Uuid, bool)>>,
         auth_calls: RefCell<Vec<(EnvMap, String, String)>>,
-        reset_calls: RefCell<Vec<(EnvMap, PathBuf, Vec<String>, (Uuid, Uuid), String, String)>>,
+        reset_calls: RefCell<Vec<RecordedResetCall>>,
     }
 
     impl WebResetFlow for MockWebFlow {

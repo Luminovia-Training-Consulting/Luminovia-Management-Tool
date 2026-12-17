@@ -43,9 +43,9 @@ async fn close(
         .apply(db)
         .await?
             != 1
-        {
-            return Err(STALE);
-        }
+    {
+        return Err(STALE);
+    }
     notice(db, key, "substitution_closed", users).await?;
     audit(db, key, action, details).await?;
     Ok(status(status_name))

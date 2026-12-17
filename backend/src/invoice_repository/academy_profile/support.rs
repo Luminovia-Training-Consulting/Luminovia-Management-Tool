@@ -270,7 +270,7 @@ async fn audit(
     for (id, actor, at) in dao::reads(db).await? {
         events.push((stamp(&at)?, id, "read", Some(actor)));
     }
-    events.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+    events.sort_by_key(|a| std::cmp::Reverse((a.0, a.1)));
     let mut reply = subject.decision("audit", &grant.id);
     reply["events"] = Value::Array(
         events

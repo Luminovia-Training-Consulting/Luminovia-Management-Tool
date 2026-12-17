@@ -59,29 +59,39 @@ pub(super) async fn other_team(
         .is_some())
 }
 
+/// Arguments for updating a coursework team.
+pub(super) struct UpdateTeamArgs<'a> {
+    pub(super) team: &'a str,
+    pub(super) title: &'a str,
+    pub(super) due: Option<String>,
+    pub(super) limit: Option<i32>,
+    pub(super) rubric: Option<String>,
+    pub(super) version: i32,
+    pub(super) expected: i32,
+}
+
 pub(super) async fn update(
     db: &mut PgConnection,
-    team: &str,
-    title: &str,
-    due: Option<String>,
-    limit: Option<i32>,
-    rubric: Option<String>,
-    version: i32,
-    expected: i32,
+    args_in: UpdateTeamArgs<'_>,
 ) -> Result<u64, sqlx::Error> {
     let (sql, args) = statement(
         Query::update()
             .table(("private", "cw_assign_teams"))
-            .value("title", title)
+            .value("title", args_in.title)
             .value(
                 "due_at",
-                Expr::val(due).cast_as("text").cast_as("timestamptz"),
+                Expr::val(args_in.due)
+                    .cast_as("text")
+                    .cast_as("timestamptz"),
             )
-            .value("max_attempts", limit)
-            .value("rubric", Expr::val(rubric).cast_as("text").cast_as("jsonb"))
-            .value("version", version)
-            .and_where(Expr::col("id").eq(uuid(team)))
-            .and_where(Expr::col("version").eq(expected)),
+            .value("max_attempts", args_in.limit)
+            .value(
+                "rubric",
+                Expr::val(args_in.rubric).cast_as("text").cast_as("jsonb"),
+            )
+            .value("version", args_in.version)
+            .and_where(Expr::col("id").eq(uuid(args_in.team)))
+            .and_where(Expr::col("version").eq(args_in.expected)),
     );
     Ok(sqlx::query_with(sql, args)
         .execute(db)

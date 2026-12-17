@@ -59,11 +59,9 @@ async fn assignment_snapshot(
         runs.insert(run);
     }
     let defaults = checked(
-        crate::invoice_repository::projection_dao::company_dispatch_settings_for_contact_id(
-            source,
-        )
-        .scalar_all::<String>(db)
-        .await?,
+        crate::invoice_repository::projection_dao::company_dispatch_settings_for_contact_id(source)
+            .scalar_all::<String>(db)
+            .await?,
     )?;
     same &= defaults.iter().all(|owner| owner == org);
     Ok(AssignmentSnapshot {
@@ -119,9 +117,9 @@ pub(in crate::invoice_repository) async fn run(
             || !contacts
                 .iter()
                 .any(|(k, company, active)| k == key && company == org && *active))
-        {
-            return Err(BAD);
-        }
+    {
+        return Err(BAD);
+    }
     let AssignmentSnapshot {
         review,
         versions,

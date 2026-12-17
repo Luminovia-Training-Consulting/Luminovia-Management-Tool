@@ -4,16 +4,20 @@ use sea_query::{Expr, ExprTrait, Query, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 
-fn create_company(
-    key: &str,
-    name: &str,
-    country: Option<&str>,
-    zone: &str,
-    industry: &str,
-    city: &str,
-    tags: Vec<String>,
-    date: Option<String>,
-) -> WithQuery {
+/// Arguments for creating or updating a company record.
+#[derive(Default)]
+pub(super) struct CompanyArgs<'a> {
+    pub(super) key: &'a str,
+    pub(super) name: &'a str,
+    pub(super) country: Option<&'a str>,
+    pub(super) zone: &'a str,
+    pub(super) industry: &'a str,
+    pub(super) city: &'a str,
+    pub(super) tags: Vec<String>,
+    pub(super) date: Option<String>,
+}
+
+fn create_company(company: CompanyArgs<'_>) -> WithQuery {
     let write = Query::insert()
         .into_table(("private", "catalogue_org_company"))
         .columns([
@@ -27,14 +31,16 @@ fn create_company(
             "archived_at",
         ])
         .values_panic([
-            builder::uuid(key),
-            Expr::val(name.to_owned()),
-            Expr::val(country.map(str::to_owned)),
-            Expr::val(zone.to_owned()),
-            Expr::val(industry.to_owned()),
-            Expr::val(city.to_owned()),
-            Expr::val(tags),
-            Expr::val(date).cast_as("text").cast_as("timestamptz"),
+            builder::uuid(company.key),
+            Expr::val(company.name.to_owned()),
+            Expr::val(company.country.map(str::to_owned)),
+            Expr::val(company.zone.to_owned()),
+            Expr::val(company.industry.to_owned()),
+            Expr::val(company.city.to_owned()),
+            Expr::val(company.tags),
+            Expr::val(company.date)
+                .cast_as("text")
+                .cast_as("timestamptz"),
         ])
         .returning(Query::returning().column("id"))
         .take();
@@ -47,47 +53,31 @@ fn create_company(
 
 pub(super) async fn create(
     db: &mut PgConnection,
-    key: &str,
-    name: &str,
-    country: Option<&str>,
-    zone: &str,
-    industry: &str,
-    city: &str,
-    tags: Vec<String>,
-    date: Option<String>,
+    company: CompanyArgs<'_>,
 ) -> Result<u64, sqlx::Error> {
-    let (sql, args) = builder::statement(&create_company(
-        key, name, country, zone, industry, city, tags, date,
-    ));
+    let (sql, args) = builder::statement(&create_company(company));
     Ok(sqlx::query_with(sql, args)
         .execute(db)
         .await?
         .rows_affected())
 }
 
-fn update_company(
-    key: &str,
-    name: &str,
-    country: Option<&str>,
-    zone: &str,
-    industry: &str,
-    city: &str,
-    tags: Vec<String>,
-    date: Option<String>,
-) -> WithQuery {
+fn update_company(company: CompanyArgs<'_>) -> WithQuery {
     let write = Query::update()
         .table(("private", "catalogue_org_company"))
-        .value("name", name.to_owned())
-        .value("country", Expr::val(country.map(str::to_owned)))
-        .value("time_zone", zone.to_owned())
-        .value("industry", industry.to_owned())
-        .value("city", city.to_owned())
-        .value("tags", Expr::val(tags))
+        .value("name", company.name.to_owned())
+        .value("country", Expr::val(company.country.map(str::to_owned)))
+        .value("time_zone", company.zone.to_owned())
+        .value("industry", company.industry.to_owned())
+        .value("city", company.city.to_owned())
+        .value("tags", Expr::val(company.tags))
         .value(
             "archived_at",
-            Expr::val(date).cast_as("text").cast_as("timestamptz"),
+            Expr::val(company.date)
+                .cast_as("text")
+                .cast_as("timestamptz"),
         )
-        .and_where(Expr::col("id").eq(builder::uuid(key)))
+        .and_where(Expr::col("id").eq(builder::uuid(company.key)))
         .returning_all()
         .to_owned();
     business_write(
@@ -99,18 +89,9 @@ fn update_company(
 
 pub(super) async fn update(
     db: &mut PgConnection,
-    key: &str,
-    name: &str,
-    country: Option<&str>,
-    zone: &str,
-    industry: &str,
-    city: &str,
-    tags: Vec<String>,
-    date: Option<String>,
+    company: CompanyArgs<'_>,
 ) -> Result<u64, sqlx::Error> {
-    let (sql, args) = builder::statement(&update_company(
-        key, name, country, zone, industry, city, tags, date,
-    ));
+    let (sql, args) = builder::statement(&update_company(company));
     Ok(sqlx::query_with(sql, args)
         .execute(db)
         .await?
@@ -126,9 +107,9 @@ type Hook = (
 
 pub fn company_activity_hooks() -> &'static [Hook] {
     static CREATE: LazyLock<String> =
-        LazyLock::new(|| wire(create_company("", "", None, "", "", "", vec![], None)));
+        LazyLock::new(|| wire(create_company(CompanyArgs::default())));
     static UPDATE: LazyLock<String> =
-        LazyLock::new(|| wire(update_company("", "", None, "", "", "", vec![], None)));
+        LazyLock::new(|| wire(update_company(CompanyArgs::default())));
     static QUERIES: LazyLock<[&str; 2]> = LazyLock::new(|| [CREATE.as_str(), UPDATE.as_str()]);
     static HOOKS: LazyLock<[Hook; 1]> =
         LazyLock::new(|| [("public.organisations", "id", "all", &*QUERIES)]);

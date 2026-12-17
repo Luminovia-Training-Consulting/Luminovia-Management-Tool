@@ -23,7 +23,7 @@ impl CatalogueRequest {
         placement: Option<String>,
         class: Option<String>,
     ) -> Self {
-        Self(Action::GrantRoles(Apply {
+        Self(Endpoint::GrantRoles(Apply {
             p_user_id: user,
             p_roles: roles,
             p_expected_roles: expected,
@@ -220,9 +220,10 @@ pub(super) async fn apply(db: &mut PgConnection, p: Apply) -> Result<Value> {
 const WINDOW: SignedDuration = SignedDuration::from_hours(14 * 24);
 async fn is_pending(db: &mut PgConnection, at: Timestamp) -> Result<bool> {
     if let Some(sent) = wire_read_dao::sent(&mut *db).await?
-        && stamp(&sent)? > at.checked_sub(WINDOW).map_err(|_| INVALID)? {
-            return Ok(true);
-        }
+        && stamp(&sent)? > at.checked_sub(WINDOW).map_err(|_| INVALID)?
+    {
+        return Ok(true);
+    }
     let expiry = wire_read_dao::expiry(db).await?;
     Ok(expiry
         .as_deref()

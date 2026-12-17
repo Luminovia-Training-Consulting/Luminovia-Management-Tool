@@ -84,14 +84,16 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
             attendance_register_status(previous_state, prior_register, state, prior_register);
         if !wire_read_dao::update(
             db,
-            state,
-            minutes,
-            register,
-            &user,
-            &session,
-            next_version(c.expected)?,
-            c.expected,
-            &jiff::Timestamp::now().to_string(),
+            wire_read_dao::UpdateArgs {
+                state,
+                minutes,
+                register,
+                user: &user,
+                session: &session,
+                next: next_version(c.expected)?,
+                expected: c.expected,
+                now: &jiff::Timestamp::now().to_string(),
+            },
         )
         .await?
         {

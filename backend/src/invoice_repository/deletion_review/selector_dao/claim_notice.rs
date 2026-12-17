@@ -54,10 +54,10 @@ fn leaf(input: &str) -> Option<(&'static str, Link, &str)> {
             .strip_prefix(alias)
             .and_then(|rule| rule.strip_prefix('.'))
             == Some(CONFIRM_KIND)
-            && id.len() == 36
-        {
-            return Some((alias, Link::Confirmation, id));
-        }
+        && id.len() == 36
+    {
+        return Some((alias, Link::Confirmation, id));
+    }
     let body = body.strip_prefix(SESSION_KIND)?.strip_prefix(" and ")?;
     let id = body
         .strip_prefix(alias)?

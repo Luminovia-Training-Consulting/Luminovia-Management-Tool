@@ -196,17 +196,19 @@ fn delegation_insert(member: &str, enable: bool, revision: i32, actor: &str) -> 
     )
 }
 
-/// The installer signs the same statement used by the delegation writer.
-pub fn academy_manage_delegation_hooks() -> &'static [(
+type Hook = (
     &'static str,
     &'static str,
     &'static str,
     &'static [&'static str],
-)] {
+);
+
+/// The installer signs the same statement used by the delegation writer.
+pub fn academy_manage_delegation_hooks() -> &'static [Hook] {
     use std::sync::LazyLock;
     static SQL: LazyLock<String> =
         LazyLock::new(|| statement(&delegation_insert("", false, 1, "")).0.0);
-    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> = LazyLock::new(|| {
+    static HOOKS: LazyLock<[Hook; 1]> = LazyLock::new(|| {
         static SIGNATURES: LazyLock<[&str; 1]> = LazyLock::new(|| [&SQL]);
         [(
             "private.academy_management_delegations",

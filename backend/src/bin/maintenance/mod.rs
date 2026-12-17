@@ -16,6 +16,10 @@ mod dao;
 pub(crate) mod database_dao;
 #[cfg(target_os = "linux")]
 pub(crate) mod database_socket;
+#[path = "../common/edge_inputs.rs"]
+mod edge_inputs;
+#[path = "../common/native_inputs.rs"]
+mod native_inputs;
 #[cfg(target_os = "linux")]
 pub(crate) mod update_backup;
 use dao::Batch;

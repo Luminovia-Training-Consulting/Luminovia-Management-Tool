@@ -1,11 +1,7 @@
 //! Only remove adapters whose ingress and worker handoff is already approved.
 //! The installed controller independently pins each sorted path group.
-#[path = "../common/delivery_inputs.rs"]
-mod delivery_inputs;
-#[path = "../common/edge_inputs.rs"]
-mod edge_inputs;
-use delivery_inputs::DELIVERY;
-use edge_inputs::GROUPS;
+use super::edge_inputs::GROUPS;
+use super::native_inputs::DELIVERY_GROUPS as DELIVERY;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::{self, Read},

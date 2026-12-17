@@ -31,18 +31,31 @@ pub(super) async fn has_certificate(db: &mut PgConnection) -> Result<bool> {
     let (s, a) = statement(Query::select().expr(Expr::exists(sub)));
     Ok(sqlx::query_scalar_with(s, a).fetch_one(db).await?)
 }
-pub(super) async fn publish(
-    db: &mut PgConnection,
-    run: &str,
-    revision: i32,
-    percent: i32,
-    assignment: Option<String>,
-    pin: Option<i32>,
-    competency: Option<String>,
-    level: Option<String>,
-    require: bool,
-    target: Option<String>,
-) -> Result<()> {
+/// Fields for publishing a course completion policy revision.
+pub(super) struct PublishArgs<'a> {
+    pub(super) run: &'a str,
+    pub(super) revision: i32,
+    pub(super) percent: i32,
+    pub(super) assignment: Option<String>,
+    pub(super) pin: Option<i32>,
+    pub(super) competency: Option<String>,
+    pub(super) level: Option<String>,
+    pub(super) require: bool,
+    pub(super) target: Option<String>,
+}
+
+/// Fields for recording a completion verification or exception decision.
+pub(super) struct DecisionArgs<'a> {
+    pub(super) run: &'a str,
+    pub(super) user: &'a str,
+    pub(super) policy: i32,
+    pub(super) kind: &'a str,
+    pub(super) revision: i32,
+    pub(super) accepted: bool,
+    pub(super) reason: &'a str,
+}
+
+pub(super) async fn publish(db: &mut PgConnection, input: PublishArgs<'_>) -> Result<()> {
     let (sql, args) = statement(
         Query::insert()
             .into_table(("private", "progress_set_policy"))
@@ -59,15 +72,15 @@ pub(super) async fn publish(
                 "created_by",
             ])
             .values_panic([
-                uuid(run),
-                Expr::val(revision),
-                Expr::val(percent),
-                Expr::val(assignment).cast_as("text").cast_as("uuid"),
-                Expr::val(pin),
-                Expr::val(competency).cast_as("text").cast_as("uuid"),
-                Expr::val(level).cast_as("text").cast_as("uuid"),
-                Expr::val(require),
-                Expr::val(target)
+                uuid(input.run),
+                Expr::val(input.revision),
+                Expr::val(input.percent),
+                Expr::val(input.assignment).cast_as("text").cast_as("uuid"),
+                Expr::val(input.pin),
+                Expr::val(input.competency).cast_as("text").cast_as("uuid"),
+                Expr::val(input.level).cast_as("text").cast_as("uuid"),
+                Expr::val(input.require),
+                Expr::val(input.target)
                     .cast_as("text")
                     .cast_as("timestamptz"),
                 sea_query::Func::cust("auth.uid").into(),
@@ -77,16 +90,7 @@ pub(super) async fn publish(
     Ok(())
 }
 
-pub(super) async fn decision(
-    db: &mut PgConnection,
-    run: &str,
-    user: &str,
-    policy: i32,
-    kind: &str,
-    revision: i32,
-    accepted: bool,
-    reason: &str,
-) -> Result<()> {
+pub(super) async fn decision(db: &mut PgConnection, input: DecisionArgs<'_>) -> Result<()> {
     let (sql, args) = statement(
         Query::insert()
             .into_table(("private", "progress_set_verification"))
@@ -101,13 +105,13 @@ pub(super) async fn decision(
                 "actor_id",
             ])
             .values_panic([
-                uuid(run),
-                uuid(user),
-                Expr::val(policy),
-                Expr::val(kind),
-                Expr::val(revision),
-                Expr::val(accepted),
-                Expr::val(reason),
+                uuid(input.run),
+                uuid(input.user),
+                Expr::val(input.policy),
+                Expr::val(input.kind),
+                Expr::val(input.revision),
+                Expr::val(input.accepted),
+                Expr::val(input.reason),
                 sea_query::Func::cust("auth.uid").into(),
             ]),
     );

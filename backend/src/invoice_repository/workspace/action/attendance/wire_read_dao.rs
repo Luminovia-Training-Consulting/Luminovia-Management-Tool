@@ -35,48 +35,40 @@ pub(super) async fn minutes(db: &mut PgConnection) -> Result<Vec<i64>> {
     Ok(sqlx::query_scalar_with(sql, args).fetch_all(db).await?)
 }
 
-fn update_statement(
-    state: &str,
-    minutes: i32,
-    register: Option<&str>,
-    user: &str,
-    session: &str,
-    next: i32,
-    expected: i32,
-    now: &str,
-) -> sea_query::UpdateStatement {
+/// Fields for updating an attendance snapshot with optimistic locking.
+#[derive(Default)]
+pub(super) struct UpdateArgs<'a> {
+    pub(super) state: &'a str,
+    pub(super) minutes: i32,
+    pub(super) register: Option<&'a str>,
+    pub(super) user: &'a str,
+    pub(super) session: &'a str,
+    pub(super) next: i32,
+    pub(super) expected: i32,
+    pub(super) now: &'a str,
+}
+
+fn update_statement(input: UpdateArgs<'_>) -> sea_query::UpdateStatement {
     Query::update()
         .table(("private", "ws_edit_attendance"))
-        .value("state", state.to_owned())
-        .value("minutes", minutes)
-        .value("register_status", register.map(str::to_owned))
-        .value("version", next)
+        .value("state", input.state.to_owned())
+        .value("minutes", input.minutes)
+        .value("register_status", input.register.map(str::to_owned))
+        .value("version", input.next)
         .value(
             "updated_at",
-            Expr::val(now.to_owned())
+            Expr::val(input.now.to_owned())
                 .cast_as("text")
                 .cast_as("timestamptz"),
         )
-        .and_where(Expr::col("user_id").eq(uuid(user)))
-        .and_where(Expr::col("session_id").eq(uuid(session)))
-        .and_where(Expr::col("version").eq(expected))
+        .and_where(Expr::col("user_id").eq(uuid(input.user)))
+        .and_where(Expr::col("session_id").eq(uuid(input.session)))
+        .and_where(Expr::col("version").eq(input.expected))
         .returning_col("version")
         .take()
 }
-pub(super) async fn update(
-    db: &mut PgConnection,
-    state: &str,
-    minutes: i32,
-    register: Option<&str>,
-    user: &str,
-    session: &str,
-    next: i32,
-    expected: i32,
-    now: &str,
-) -> Result<bool> {
-    let (sql, args) = statement(&update_statement(
-        state, minutes, register, user, session, next, expected, now,
-    ));
+pub(super) async fn update(db: &mut PgConnection, input: UpdateArgs<'_>) -> Result<bool> {
+    let (sql, args) = statement(&update_statement(input));
     Ok(sqlx::query_with(sql, args)
         .fetch_optional(db)
         .await?
@@ -123,12 +115,14 @@ pub(super) async fn create_certificate(
     Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
 }
 
-pub fn certificate_activity_hooks() -> &'static [(
+type ActivityHook = (
     &'static str,
     &'static str,
     &'static str,
     &'static [&'static str],
-)] {
+);
+
+pub fn certificate_activity_hooks() -> &'static [ActivityHook] {
     use std::sync::LazyLock;
     static SQL: LazyLock<String> = LazyLock::new(|| {
         crate::invoice_repository::activity_dao::wire(certificate_statement("", "", None))
@@ -137,7 +131,7 @@ pub fn certificate_activity_hooks() -> &'static [(
         crate::invoice_repository::activity_dao::wire(revoke_statement("", "", String::new()))
     });
     static COMMANDS: LazyLock<[&str; 2]> = LazyLock::new(|| [SQL.as_str(), REVOKE.as_str()]);
-    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> = LazyLock::new(|| {
+    static HOOKS: LazyLock<[ActivityHook; 1]> = LazyLock::new(|| {
         [(
             "private.course_completion_records",
             "run_id",
@@ -172,11 +166,8 @@ fn report_statement(session: &str) -> sea_query::InsertStatement {
 pub fn attendance_signatures() -> (&'static str, &'static str) {
     use std::sync::LazyLock;
     static REPORT: LazyLock<String> = LazyLock::new(|| statement(&report_statement("")).0.0);
-    static UPDATE: LazyLock<String> = LazyLock::new(|| {
-        statement(&update_statement("", 0, None, "", "", 0, 0, ""))
-            .0
-            .0
-    });
+    static UPDATE: LazyLock<String> =
+        LazyLock::new(|| statement(&update_statement(UpdateArgs::default())).0.0);
     (REPORT.as_str(), UPDATE.as_str())
 }
 pub(super) async fn report(db: &mut PgConnection, session: &str) -> Result<()> {

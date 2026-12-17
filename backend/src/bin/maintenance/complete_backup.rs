@@ -85,6 +85,9 @@ impl fmt::Display for BackupError {
 
 impl std::error::Error for BackupError {}
 
+type RecoveryPaths = (Vec<PathBuf>, Vec<Value>, Vec<Value>);
+type CaptureSnapshot = (Value, Vec<Value>, String, String, String, Value, Vec<Value>);
+
 enum CliAction {
     Run,
     VerifyCiphertext(PathBuf),
@@ -880,7 +883,7 @@ impl<'a> EncryptedPart<'a> {
             let mut header = [0u8; 22];
             f.read_exact(&mut header)
                 .map_err(|_| BackupError::new("invalid_ciphertext_header"))?;
-            if &header != AGE_HEADER {
+            if header.as_slice() != AGE_HEADER {
                 return Err(BackupError::new("invalid_ciphertext_header"));
             }
         }
@@ -1111,7 +1114,7 @@ fn verify_ciphertext_part(stream: &mut File, item: &Value) -> Result<(), BackupE
     stream
         .read_exact(&mut header)
         .map_err(|_| BackupError::new("invalid_ciphertext_header"))?;
-    if &header != AGE_HEADER {
+    if header.as_slice() != AGE_HEADER {
         return Err(BackupError::new("invalid_ciphertext_header"));
     }
     let expected_bytes = item
@@ -1311,34 +1314,34 @@ fn write_octal(buf: &mut [u8], value: u64) {
     buf[width] = 0;
 }
 
-#[allow(clippy::too_many_arguments)]
-fn write_tar_block_header(
-    out: &mut impl Write,
-    prefix: &str,
-    name: &str,
-    linkname: &str,
+struct TarBlockHeader<'a> {
+    prefix: &'a str,
+    name: &'a str,
+    linkname: &'a str,
     typeflag: u8,
     mode: u32,
     uid: u64,
     gid: u64,
     size: u64,
     mtime: u64,
-) -> io::Result<()> {
+}
+
+fn write_tar_block_header(out: &mut impl Write, hdr: &TarBlockHeader<'_>) -> io::Result<()> {
     let mut block = [0u8; 512];
-    let name_bytes = name.as_bytes();
+    let name_bytes = hdr.name.as_bytes();
     let name_len = name_bytes.len().min(100);
     block[..name_len].copy_from_slice(&name_bytes[..name_len]);
 
-    write_octal(&mut block[100..108], u64::from(mode & 0o7777));
-    write_octal(&mut block[108..116], uid.min(0o7777777));
-    write_octal(&mut block[116..124], gid.min(0o7777777));
-    write_octal(&mut block[124..136], size.min(0o77777777777));
-    write_octal(&mut block[136..148], mtime.min(0o77777777777));
+    write_octal(&mut block[100..108], u64::from(hdr.mode & 0o7777));
+    write_octal(&mut block[108..116], hdr.uid.min(0o7777777));
+    write_octal(&mut block[116..124], hdr.gid.min(0o7777777));
+    write_octal(&mut block[124..136], hdr.size.min(0o77777777777));
+    write_octal(&mut block[136..148], hdr.mtime.min(0o77777777777));
 
     block[148..156].fill(b' ');
-    block[156] = typeflag;
+    block[156] = hdr.typeflag;
 
-    let link_bytes = linkname.as_bytes();
+    let link_bytes = hdr.linkname.as_bytes();
     let link_len = link_bytes.len().min(100);
     block[157..157 + link_len].copy_from_slice(&link_bytes[..link_len]);
 
@@ -1347,7 +1350,7 @@ fn write_tar_block_header(
     write_octal(&mut block[329..337], 0);
     write_octal(&mut block[337..345], 0);
 
-    let prefix_bytes = prefix.as_bytes();
+    let prefix_bytes = hdr.prefix.as_bytes();
     let prefix_len = prefix_bytes.len().min(155);
     block[345..345 + prefix_len].copy_from_slice(&prefix_bytes[..prefix_len]);
 
@@ -1417,15 +1420,17 @@ fn write_tar_header_with_pax(out: &mut impl Write, entry: &TarEntryMeta<'_>) -> 
     let pax_name = format!("PaxHeader/{pax_short}");
     write_tar_block_header(
         out,
-        "",
-        &pax_name,
-        "",
-        b'x',
-        0o644,
-        0,
-        0,
-        pax.len() as u64,
-        0,
+        &TarBlockHeader {
+            prefix: "",
+            name: &pax_name,
+            linkname: "",
+            typeflag: b'x',
+            mode: 0o644,
+            uid: 0,
+            gid: 0,
+            size: pax.len() as u64,
+            mtime: 0,
+        },
     )?;
     out.write_all(&pax)?;
     write_tar_padding(out, pax.len() as u64)?;
@@ -1435,15 +1440,17 @@ fn write_tar_header_with_pax(out: &mut impl Write, entry: &TarEntryMeta<'_>) -> 
 
     write_tar_block_header(
         out,
-        prefix,
-        short_name,
-        short_link,
-        entry.typeflag,
-        entry.mode,
-        entry.uid,
-        entry.gid,
-        entry.size,
-        entry.mtime,
+        &TarBlockHeader {
+            prefix,
+            name: short_name,
+            linkname: short_link,
+            typeflag: entry.typeflag,
+            mode: entry.mode,
+            uid: entry.uid,
+            gid: entry.gid,
+            size: entry.size,
+            mtime: entry.mtime,
+        },
     )
 }
 
@@ -2114,7 +2121,7 @@ impl CompleteBackup {
     }
 
     /// Capture recovery roots and writable mounts while explicitly excluding reconstructible caches.
-    fn paths(&self) -> Result<(Vec<PathBuf>, Vec<Value>, Vec<Value>), BackupError> {
+    fn paths(&self) -> Result<RecoveryPaths, BackupError> {
         let mut paths = Vec::new();
         for name in [
             "source",
@@ -2391,13 +2398,12 @@ impl CompleteBackup {
             let found = self.stopped.iter().find(|n| {
                 n.ends_with(&suffix) && !(service == "auth" && n.ends_with("-removal-auth-1"))
             });
-            if let Some(name) = found {
-                if ops
+            if let Some(name) = found
+                && ops
                     .run_command(&["docker", "start", name], None, Duration::from_secs(300))
                     .is_err()
-                {
-                    failures.push(name.clone());
-                }
+            {
+                failures.push(name.clone());
             }
         }
 
@@ -2673,10 +2679,7 @@ impl CompleteBackup {
 
         let quiesce_deadline = Instant::now() + Duration::from_secs(180);
 
-        let capture_res = (|| -> Result<
-            (Value, Vec<Value>, String, String, String, Value, Vec<Value>),
-            BackupError,
-        > {
+        let capture_res = (|| -> Result<CaptureSnapshot, BackupError> {
             self.quiesce_with(ops)?;
             if Instant::now() > quiesce_deadline {
                 return Err(BackupError::new("quiescence_time_budget_exceeded"));
@@ -2715,15 +2718,26 @@ impl CompleteBackup {
             let mut img_cmd = vec!["docker", "image", "inspect"];
             let img_refs: Vec<&str> = images.iter().map(String::as_str).collect();
             img_cmd.extend_from_slice(&img_refs);
-            let img_inv: Value =
-                serde_json::from_slice(&ops.run_command(&img_cmd, None, Duration::from_secs(300))?)
-                    .map_err(|_| BackupError::new("command_failed_docker"))?;
+            let img_inv: Value = serde_json::from_slice(&ops.run_command(
+                &img_cmd,
+                None,
+                Duration::from_secs(300),
+            )?)
+            .map_err(|_| BackupError::new("command_failed_docker"))?;
 
             if Instant::now() > quiesce_deadline {
                 return Err(BackupError::new("quiescence_time_budget_exceeded"));
             }
             let globals_meta = encrypt_command(
-                &["docker", "exec", DB, "pg_dumpall", "-U", "supabase_admin", "--globals-only"],
+                &[
+                    "docker",
+                    "exec",
+                    DB,
+                    "pg_dumpall",
+                    "-U",
+                    "supabase_admin",
+                    "--globals-only",
+                ],
                 &partial.join("globals.sql.age"),
                 &recipient,
                 &self.age,
@@ -2780,8 +2794,12 @@ impl CompleteBackup {
             if Instant::now() > quiesce_deadline {
                 return Err(BackupError::new("quiescence_time_budget_exceeded"));
             }
-            let (files_meta, files) =
-                self.archive_files_with(&roots, &partial.join("files.tar.gz.age"), &recipient, ops)?;
+            let (files_meta, files) = self.archive_files_with(
+                &roots,
+                &partial.join("files.tar.gz.age"),
+                &recipient,
+                ops,
+            )?;
             catalog_parts.insert("files.tar.gz.age".to_owned(), files_meta);
 
             Ok((
@@ -3058,8 +3076,10 @@ mod tests {
 
     const GIB: u64 = 1024 * 1024 * 1024;
 
+    type OpsHandler = Box<dyn Fn(&[&str], Option<&[u8]>) -> Result<Vec<u8>, BackupError>>;
+
     struct MockOps {
-        handler: Box<dyn Fn(&[&str], Option<&[u8]>) -> Result<Vec<u8>, BackupError>>,
+        handler: OpsHandler,
         free: RefCell<u64>,
         on_sleep: Option<Box<dyn Fn(Duration)>>,
     }
@@ -3567,7 +3587,8 @@ mod tests {
             .checked_add(SignedDuration::from_mins(5))
             .unwrap()
             .to_string();
-        let cases: [(&str, Option<Result<&str, &[u8]>>); 5] = [
+        type CompletionCase<'a> = (&'a str, Option<Result<&'a str, &'a [u8]>>);
+        let cases: [CompletionCase<'_>; 5] = [
             ("malformed-json", Some(Err(b"{not-json"))),
             ("missing-time", None),
             ("invalid-time", Some(Ok("not-a-timestamp"))),

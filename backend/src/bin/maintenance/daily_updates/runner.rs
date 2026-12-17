@@ -59,12 +59,6 @@ pub(crate) fn storage_only_mode_with(value: Option<&str>) -> Result<bool, String
     }
 }
 
-#[allow(dead_code)]
-pub(crate) fn storage_only_mode() -> Result<bool, String> {
-    let val = env::var("PORTAL_RUST_STORAGE_ONLY").ok();
-    storage_only_mode_with(val.as_deref())
-}
-
 pub(crate) fn require_replay_mode_with(value: Option<&str>) -> Result<(), String> {
     if storage_only_mode_with(value)? {
         return Err(
@@ -370,7 +364,6 @@ pub(crate) fn maintenance_inventory(
     Ok(receipt)
 }
 
-#[allow(dead_code)]
 pub(crate) fn migration_inventory(
     root: &Path,
     proof_env: &ProofEnvironment,
@@ -1288,11 +1281,11 @@ fn append_env_file(path: &Path, content: &str) -> Result<(), String> {
 }
 
 fn parse_flag_pairs(args: &[OsString]) -> Result<BTreeMap<String, String>, String> {
-    if args.len() % 2 != 0 {
+    if !args.len().is_multiple_of(2) {
         return Err("Expected --flag value pairs.".to_owned());
     }
     let mut options = BTreeMap::new();
-    for pair in args.chunks_exact(2) {
+    for pair in args.as_chunks::<2>().0 {
         let key = pair[0]
             .to_str()
             .ok_or_else(|| "Invalid UTF-8 flag.".to_owned())?;
@@ -1674,8 +1667,10 @@ services:
         }
     }
 
+    type RecordedCommand = (String, Vec<String>);
+
     struct RecordingRunner {
-        calls: Arc<Mutex<Vec<(String, Vec<String>)>>>,
+        calls: Arc<Mutex<Vec<RecordedCommand>>>,
     }
     impl CommandRunner for RecordingRunner {
         fn run(&self, _root: &Path, executable: &str, args: &[&str]) -> Result<String, String> {

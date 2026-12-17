@@ -735,13 +735,13 @@ impl<C: DockerCommand> Docker<C> {
             if !matches!(record.state.status.as_str(), "exited" | "created") {
                 return fail("stop the entire dedicated Compose project before backup");
             }
-            if let Some(Some(service)) = record.config.labels.get("com.docker.compose.service") {
-                if matches!(service.as_str(), "db" | "storage" | "web" | "mailpit") {
-                    if services.contains_key(service.as_str()) {
-                        return fail("ambiguous service in dedicated Compose project");
-                    }
-                    services.insert(service.as_str(), record);
+            if let Some(Some(service)) = record.config.labels.get("com.docker.compose.service")
+                && matches!(service.as_str(), "db" | "storage" | "web" | "mailpit")
+            {
+                if services.contains_key(service.as_str()) {
+                    return fail("ambiguous service in dedicated Compose project");
                 }
+                services.insert(service.as_str(), record);
             }
         }
 
@@ -1178,36 +1178,37 @@ fn split_ustar_path(name: &str) -> Option<(&str, &str)> {
     None
 }
 
-fn write_tar_block_header(
-    out: &mut impl Write,
-    prefix: &str,
-    name: &str,
+struct TarBlockHeader<'a> {
+    prefix: &'a str,
+    name: &'a str,
     typeflag: u8,
     mode: u32,
     uid: u64,
     gid: u64,
     size: u64,
     mtime: u64,
-) -> io::Result<()> {
+}
+
+fn write_tar_block_header(out: &mut impl Write, hdr: &TarBlockHeader<'_>) -> io::Result<()> {
     let mut block = [0u8; 512];
-    let name_bytes = name.as_bytes();
+    let name_bytes = hdr.name.as_bytes();
     let name_len = name_bytes.len().min(100);
     block[..name_len].copy_from_slice(&name_bytes[..name_len]);
 
-    write_octal(&mut block[100..108], u64::from(mode & 0o7777));
-    write_octal(&mut block[108..116], uid.min(0o7777777));
-    write_octal(&mut block[116..124], gid.min(0o7777777));
-    write_octal(&mut block[124..136], size.min(0o77777777777));
-    write_octal(&mut block[136..148], mtime.min(0o77777777777));
+    write_octal(&mut block[100..108], u64::from(hdr.mode & 0o7777));
+    write_octal(&mut block[108..116], hdr.uid.min(0o7777777));
+    write_octal(&mut block[116..124], hdr.gid.min(0o7777777));
+    write_octal(&mut block[124..136], hdr.size.min(0o77777777777));
+    write_octal(&mut block[136..148], hdr.mtime.min(0o77777777777));
 
     block[148..156].fill(b' ');
-    block[156] = typeflag;
+    block[156] = hdr.typeflag;
     block[257..263].copy_from_slice(b"ustar\0");
     block[263..265].copy_from_slice(b"00");
     write_octal(&mut block[329..337], 0);
     write_octal(&mut block[337..345], 0);
 
-    let prefix_bytes = prefix.as_bytes();
+    let prefix_bytes = hdr.prefix.as_bytes();
     let prefix_len = prefix_bytes.len().min(155);
     block[345..345 + prefix_len].copy_from_slice(&prefix_bytes[..prefix_len]);
 
@@ -1263,7 +1264,19 @@ fn write_tar_entry(
             "PaxHeader/{}",
             header.name.chars().take(89).collect::<String>()
         );
-        write_tar_block_header(out, "", &pax_name, b'x', 0o644, 0, 0, pax.len() as u64, 0)?;
+        write_tar_block_header(
+            out,
+            &TarBlockHeader {
+                prefix: "",
+                name: &pax_name,
+                typeflag: b'x',
+                mode: 0o644,
+                uid: 0,
+                gid: 0,
+                size: pax.len() as u64,
+                mtime: 0,
+            },
+        )?;
         out.write_all(&pax)?;
         write_tar_padding(out, pax.len() as u64)?;
     }
@@ -1280,14 +1293,16 @@ fn write_tar_entry(
 
     write_tar_block_header(
         out,
-        prefix,
-        short_name,
-        header.typeflag,
-        header.mode,
-        header.uid,
-        header.gid,
-        header.size,
-        header.mtime,
+        &TarBlockHeader {
+            prefix,
+            name: short_name,
+            typeflag: header.typeflag,
+            mode: header.mode,
+            uid: header.uid,
+            gid: header.gid,
+            size: header.size,
+            mtime: header.mtime,
+        },
     )?;
 
     if header.size > 0 {
@@ -2130,12 +2145,12 @@ fn run_inner(args: &[OsString]) -> RecoveryResult<String> {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = args;
-        return fail("run recovery as the Linux installation administrator with sudo");
+        fail("run recovery as the Linux installation administrator with sudo")
     }
     #[cfg(target_os = "linux")]
     {
         if !rustix::process::geteuid().is_root() {
-            return fail("run recovery as the Linux installation administrator with sudo");
+            fail("run recovery as the Linux installation administrator with sudo")
         }
         let parsed = parse_cli_args(args)?;
         let root = root_directory(&parsed.runtime_root, parsed.saving)?;
@@ -2643,7 +2658,10 @@ mod tests {
             }],
         };
         assert_rejected(
-            Docker::<RealDockerCommand>::check_no_writers(&[container.clone()], &[root.clone()]),
+            Docker::<RealDockerCommand>::check_no_writers(
+                &[container.clone()],
+                std::slice::from_ref(&root),
+            ),
             "writable access",
         );
         container.mounts[0].rw = false;

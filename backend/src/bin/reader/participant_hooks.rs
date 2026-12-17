@@ -59,9 +59,9 @@ fn command_gate(digests: impl Iterator<Item = Cow<'static, str>>) -> String {
         if index != 0 {
             gate.push(',');
         }
-        gate.push_str("'");
+        gate.push('\'');
         gate.push_str(&digest);
-        gate.push_str("'");
+        gate.push('\'');
     }
     gate.push(')');
     gate

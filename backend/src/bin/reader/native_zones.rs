@@ -1,10 +1,11 @@
 //! Keep the original trigger for other clients and mutations. These digests
 //! come from the same final activity statements the authenticated writer runs.
+#[path = "native_zones_dao.rs"]
+mod dao;
 use super::business_activity::sql::*;
 use luminovia_backend::invoice_repository::activity_fingerprint;
 use std::io::{self, Write};
 
-const VALIDATOR: &str = "2dbb0a35fc7c2bfd27d048f018090771388d5a4ba720194a82631677d4fb53cf";
 const WRITES: &[(&str, &[&str])] = &[
     (
         "profiles",
@@ -152,34 +153,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
                 .map(|sql| format!("'{}'", activity_fingerprint(sql)))
                 .collect::<Vec<_>>()
                 .join(",");
-        let name = format!("{table}_time_zone");
-        let shape = format!(
-            "CREATE TRIGGER {name} BEFORE INSERT OR UPDATE OF time_zone ON public.{table} FOR EACH ROW"
-        );
-        let call = "EXECUTE FUNCTION private.validate_time_zone()";
-        let seal = format!(
-            "'Luminovia Rust zone {login} v1 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')"
-        );
-        writeln!(
-            out,
-            r#"select (case when exists(select from pg_trigger t
- where t.tgrelid='public.{table}'::regclass and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid=to_regprocedure('private.validate_time_zone()')
- and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{VALIDATOR}'
- and (pg_get_triggerdef(t.oid)=$expected${shape} {call}$expected$
- or (starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$)
- and obj_description(t.oid,'pg_trigger')=({seal}))))
- then '{login}' else '' end)::regrole;
-create or replace trigger {name} before insert or update of time_zone on public.{table} for each row
- when ((session_user='{login}'::name and current_user='authenticated'::name
- and pg_trigger_depth()=0 and current_setting('request.method',true)='POST' and auth.uid() is not null
- and (new.time_zone collate "C"='Europe/Berlin' or new.time_zone collate "C"=current_setting('luminovia.validated_zone',true))
- and encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({hashes})) is not true)
- {call};
-select format('comment on trigger {name} on public.{table} is %L',{seal})
- from pg_trigger t where t.tgrelid='public.{table}'::regclass and t.tgname='{name}'
- \gexec"#
-        )?;
+        dao::write_zone_trigger(out, login, table, &hashes)?;
     }
     Ok(())
 }

@@ -94,13 +94,15 @@ pub(super) async fn change(
     } else {
         let changed = wire_read_dao::update(
             &mut *db,
-            &team,
-            title,
-            due,
-            limit,
-            rubric,
-            expected.checked_add(1).ok_or(STALE)?,
-            expected,
+            wire_read_dao::UpdateTeamArgs {
+                team: &team,
+                title,
+                due,
+                limit,
+                rubric,
+                version: expected.checked_add(1).ok_or(STALE)?,
+                expected,
+            },
         )
         .await?;
         if changed != 1 {

@@ -62,11 +62,11 @@ async fn candidates(
             && (head.try_get::<&str, _>("run_id")? != row.try_get::<&str, _>("run_id")?
                 || head.try_get::<Option<&str>, _>("job_id")?
                     != row.try_get::<Option<&str>, _>("job_id")?)
-            {
-                record(index, &slots, head)?;
-                slots.clear();
-                first = None;
-            }
+        {
+            record(index, &slots, head)?;
+            slots.clear();
+            first = None;
+        }
         slots.push((
             stamp(row.try_get("starts_at")?)?,
             stamp(row.try_get("ends_at")?)?,

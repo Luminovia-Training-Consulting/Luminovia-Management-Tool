@@ -104,18 +104,20 @@ pub(super) async fn submit(
     Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
 }
 
-pub fn submission_hooks() -> &'static [(
+type Hook = (
     &'static str,
     &'static str,
     &'static str,
     &'static [&'static str],
-)] {
+);
+
+pub fn submission_hooks() -> &'static [Hook] {
     use crate::invoice_repository::activity_dao::wire;
     use std::sync::LazyLock;
     static SQL: LazyLock<String> =
         LazyLock::new(|| wire(submission_statement("", "", String::new())));
     static QUERIES: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
-    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+    static HOOKS: LazyLock<[Hook; 1]> =
         LazyLock::new(|| [("private.client_course_requests", "id", "all", &*QUERIES)]);
     &*HOOKS
 }

@@ -274,23 +274,25 @@ async fn write(
     }
     if let Some(row) = prior
         && v.get("resourceLinkId").is_some()
-            && row.try_get::<Option<&str>, _>("resource_link_id")? != link.as_deref()
-        {
-            return Err(BAD);
-        }
+        && row.try_get::<Option<&str>, _>("resource_link_id")? != link.as_deref()
+    {
+        return Err(BAD);
+    }
     let start = start.map(utc);
     let end = end.map(utc);
     let row = wire_read_dao::write(
         db,
-        prior.is_some(),
-        label,
-        &max.to_string(),
-        resource,
-        tag,
-        start.as_deref(),
-        end.as_deref(),
-        deployment,
-        link.as_deref(),
+        wire_read_dao::WriteItemArgs {
+            update: prior.is_some(),
+            label,
+            max: &max.to_string(),
+            resource,
+            tag,
+            start: start.as_deref(),
+            end: end.as_deref(),
+            deployment,
+            link: link.as_deref(),
+        },
     )
     .await?
     .ok_or(MISSING)?;
@@ -387,14 +389,16 @@ async fn score(
     } else {
         wire_read_dao::insert_score(
             db,
-            deployment,
-            key,
-            &subject,
-            &utc(at),
-            ratio.as_deref(),
-            activity,
-            grading,
-            comment,
+            wire_read_dao::InsertScoreArgs {
+                deployment,
+                key,
+                subject: &subject,
+                at: &utc(at),
+                ratio: ratio.as_deref(),
+                activity,
+                grading,
+                comment,
+            },
         )
         .await?;
     }

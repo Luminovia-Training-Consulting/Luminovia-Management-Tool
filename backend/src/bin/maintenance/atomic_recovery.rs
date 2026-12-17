@@ -300,7 +300,7 @@ impl RecoveryUpdater for HostUpdater {
         let stderr_pipe = child.stderr.take();
         let deadline = Instant::now() + Duration::from_secs(timeout_secs.unwrap_or(60));
 
-        let result = std::thread::scope(|scope| {
+        std::thread::scope(|scope| {
             let stdout_handle = scope.spawn(move || {
                 let mut buf = Vec::new();
                 if let Some(mut pipe) = stdout_pipe {
@@ -345,9 +345,7 @@ impl RecoveryUpdater for HostUpdater {
                 return Err(RecoveryError::new("recovery_command_failed"));
             }
             Ok(stdout)
-        });
-
-        result
+        })
     }
 
     fn compose(&self, kind: &str, args: &[&str]) -> Result<(), RecoveryError> {
@@ -1145,18 +1143,17 @@ fn create_checkpoint(updater: &(impl RecoveryUpdater + ?Sized)) -> Result<PathBu
     let mut stopped = false;
 
     let capture_result: Result<(), RecoveryError> = (|| {
-        for service in ["web"] {
-            if inspect(updater, WEB, service, "{{.State.Running}}")? != "true"
-                || inspect(updater, WEB, service, "{{.State.Paused}}")? != "false"
-            {
-                return Err(RecoveryError::new(
-                    "recovery_requires_running_unpaused_web_services",
-                ));
-            }
-            let name = container(WEB, service);
-            paused.push(name.clone());
-            updater.command(&["docker", "pause", &name], None)?;
+        let service = "web";
+        if inspect(updater, WEB, service, "{{.State.Running}}")? != "true"
+            || inspect(updater, WEB, service, "{{.State.Paused}}")? != "false"
+        {
+            return Err(RecoveryError::new(
+                "recovery_requires_running_unpaused_web_services",
+            ));
         }
+        let name = container(WEB, service);
+        paused.push(name.clone());
+        updater.command(&["docker", "pause", &name], None)?;
         stopped = true;
         updater.compose("backend", &["stop", "db", "mailpit"])?;
 
@@ -1179,7 +1176,7 @@ fn create_checkpoint(updater: &(impl RecoveryUpdater + ?Sized)) -> Result<PathBu
             ));
         }
 
-        for (item, fp) in mounts.iter_mut().zip(fingerprints.into_iter()) {
+        for (item, fp) in mounts.iter_mut().zip(fingerprints) {
             let source = Path::new(&item.source);
             let target = checkpoint.join("copies").join(&item.id);
             copy_tree(updater, source, &target)?;

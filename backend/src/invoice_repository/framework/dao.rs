@@ -233,12 +233,7 @@ pub(super) async fn acknowledge(
         Query::insert()
             .into_table(("private", "commercial_receipts"))
             .columns(["user_id", "contract_id", "client_id", "document_sha256"])
-            .values_panic([
-                actor(),
-                uuid(id),
-                uuid(client),
-                Expr::val(digest),
-            ])
+            .values_panic([actor(), uuid(id), uuid(client), Expr::val(digest)])
             .returning(Query::returning().expr(text("id"))),
     );
     sqlx::query_scalar_with(s, a).fetch_one(db).await

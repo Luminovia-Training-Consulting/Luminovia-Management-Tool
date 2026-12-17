@@ -89,18 +89,20 @@ pub(super) async fn update_profile(
     sqlx::query_with(sql, args).execute(db).await
 }
 
-pub fn profile_activity_hooks() -> &'static [(
+type Hook = (
     &'static str,
     &'static str,
     &'static str,
     &'static [&'static str],
-)] {
+);
+
+pub fn profile_activity_hooks() -> &'static [Hook] {
     use crate::invoice_repository::activity_dao::wire;
     use std::sync::LazyLock;
 
     static SQL: LazyLock<String> = LazyLock::new(|| wire(profile_statement("", "", "", "")));
     static COMMANDS: LazyLock<[&str; 1]> = LazyLock::new(|| [SQL.as_str()]);
-    static HOOKS: LazyLock<[(&str, &str, &str, &[&str]); 1]> =
+    static HOOKS: LazyLock<[Hook; 1]> =
         LazyLock::new(|| [("public.profiles", "id", "all", &*COMMANDS)]);
     &*HOOKS
 }

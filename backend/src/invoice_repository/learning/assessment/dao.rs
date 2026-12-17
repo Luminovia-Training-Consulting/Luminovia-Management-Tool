@@ -8,6 +8,8 @@ use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
 
+type VersionStream<'a> = BoxStream<'a, Result<(String, String, Option<i32>), sqlx::Error>>;
+
 #[derive(Clone, Copy)]
 pub(super) enum History {
     Grade,
@@ -34,7 +36,7 @@ impl History {
         self,
         db: &'a mut PgConnection,
         ids: &[String],
-    ) -> BoxStream<'a, Result<(String, String, Option<i32>), sqlx::Error>> {
+    ) -> VersionStream<'a> {
         let (sql, args) = statement(&self.metadata(ids));
         sqlx::query_as_with(sql, args).fetch(db)
     }

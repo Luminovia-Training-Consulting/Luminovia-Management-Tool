@@ -2,11 +2,14 @@
 //! statements can use this insert-only projection. The original source view
 //! still checks the exact route, actor, entitlement and resource. Every other
 //! caller, nested trigger, worker and non-migrated operation keeps its hook.
+#[path = "activity_facts_dao.rs"]
+mod dao;
 use super::commands::{Commands, uid};
 use sea_query::{BinOper, Expr, ExprTrait, Func};
 #[path = "worker_transitions.rs"]
 pub(super) mod worker_transitions;
 use crate::activity_wire::*;
+use dao::gate;
 use std::io::{self, Write};
 
 struct Hook {
@@ -137,21 +140,6 @@ pub(crate) fn trigger_pins() -> Vec<(String, String, String, String)> {
         .collect()
 }
 
-// Use the exact same gate for the trigger and the event insert. In particular
-// a query whose text differs on the wire cannot commit a duplicate event.
-fn gate(statements: impl Iterator<Item = &'static str>) -> String {
-    let sql = statements
-        .map(|s| {
-            assert!(!s.contains("$activity$"));
-            format!("$activity${s}$activity$")
-        })
-        .collect::<Vec<_>>()
-        .join(",\n");
-    format!(
-        "current_user='authenticated'::name and pg_trigger_depth()=0 and current_query() collate \"C\" in ({sql})"
-    )
-}
-
 fn replacements(table: &str) -> &'static [&'static str] {
     match table {
         "table_import_receipts" => {
@@ -259,9 +247,6 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     // Compare normalized DDL on a transaction-local probe on the locked source.
     // An unknown body, WHEN clause, disabled trigger or different login aborts
     // installation. Matching a version comment alone is not sufficient.
-    const PROBE: &str = "luminovia_activity_state_check";
-    const READINESS_PROBE: &str = "luminovia_activity_state_readiness_check";
-    const PRIOR_PROBE: &str = "luminovia_activity_state_prior_check";
     for h in HOOKS {
         if worker_transitions::paired(out, login, h)? {
             continue;
@@ -277,57 +262,32 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         let handled = gate(active(h));
         // The previous release already used typed settings writes but still
         // performed attendance confirmations through the original commands.
-        let readiness = *table == "course_readiness_settings";
-        if readiness {
-            let before = gate(
+        let readiness_before = (*table == "course_readiness_settings").then(|| {
+            gate(
                 statements
                     .iter()
                     .copied()
                     .filter(|s| !matches!(*s, SETTINGS_INSERT | SETTINGS_UPDATE))
                     .chain(replacements(table).iter().copied()),
-            );
-            writeln!(
-                out,
-                "create trigger {READINESS_PROBE} after {event} on private.{table} for each row when ((session_user='{login}'::name and {before}) is not true) execute function private.{routine}();"
-            )?;
-        }
+            )
+        });
         let migrating = !replacements(table).is_empty()
             || !luminovia_backend::invoice_repository::course_state_statements(table).is_empty();
-        if migrating {
-            let prior = gate(statements.iter().copied());
-            writeln!(
-                out,
-                "create trigger {PRIOR_PROBE} after {event} on private.{table} for each row when ((session_user='{login}'::name and {prior}) is not true) execute function private.{routine}();"
-            )?;
-        }
-        let body = format!(
-            "after {event} on private.{table} for each row when ((session_user='{login}'::name and {handled}) is not true) execute function private.{routine}()"
-        );
-        writeln!(
+        let migrating_prior = migrating.then(|| gate(statements.iter().copied()));
+        dao::write_hook_ddl(
             out,
-            r#"create trigger {PROBE} {body};
-select (case when exists(
- select from pg_trigger t join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname='{PROBE}'
- where t.tgrelid='private.{table}'::regclass and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid=to_regprocedure('private.{routine}()')
- and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
- and (pg_get_triggerdef(t.oid)=$expected$CREATE TRIGGER {name} AFTER {event} ON private.{table} FOR EACH ROW EXECUTE FUNCTION private.{routine}()$expected$
- or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER {PROBE} ','CREATE TRIGGER {name} ')
- or {readiness} and exists(select from pg_trigger old_ready where old_ready.tgrelid=t.tgrelid and old_ready.tgname='{READINESS_PROBE}'
- and pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(old_ready.oid),'CREATE TRIGGER {READINESS_PROBE} ','CREATE TRIGGER {name} '))
- or {migrating} and exists(select from pg_trigger prior where prior.tgrelid=t.tgrelid and prior.tgname='{PRIOR_PROBE}'
- and pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(prior.oid),'CREATE TRIGGER {PRIOR_PROBE} ','CREATE TRIGGER {name} '))))
- then '{login}' else '' end)::regrole;
-drop trigger {PROBE} on private.{table};
-create or replace trigger {name} {body};
-comment on trigger {name} on private.{table} is 'Luminovia Rust scoped administration activity v1';"#
+            &dao::HookDdl {
+                login,
+                table,
+                event,
+                name,
+                routine,
+                digest,
+                handled: &handled,
+                readiness_before: readiness_before.as_deref(),
+                migrating_prior: migrating_prior.as_deref(),
+            },
         )?;
-        if readiness {
-            writeln!(out, "drop trigger {READINESS_PROBE} on private.{table};")?;
-        }
-        if migrating {
-            writeln!(out, "drop trigger {PRIOR_PROBE} on private.{table};")?;
-        }
     }
     Ok(())
 }
