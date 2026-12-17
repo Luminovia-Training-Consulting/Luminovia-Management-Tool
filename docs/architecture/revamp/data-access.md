@@ -640,6 +640,28 @@ pins. The taxonomy installer adds current DAO signatures separately and
 keeps the previous ordering. The old avatar, enrolment and taxonomy SQL
 modules have been removed. This change does not drop installed triggers.
 
+### Chat archives and transactional effects
+
+The eleven archive projections, five archive command groups and six
+effect views now use typed builders. The writer-only message projection
+requires a matching transaction or a savepoint lock held by this backend.
+Retention, room visibility and personal hiding still constrain archive
+access. The database enforces a maximum retention window even when a
+caller supplies an older cutoff.
+
+The installer builds the six trigger conditions and catalog checks with
+SeaQuery. Static trigger DDL and the comparison against PostgreSQL's stock
+trigger signature remain. Rust owns the effects on its marked top-level
+writes. Unmarked and nested writes still require the installed functions.
+Removing those functions depends on verifying all remaining callers.
+
+Local PostgreSQL 17 checks against `b010223` compared 28 views across ten
+paths and ten states, plus 28 write attempts and 48 transaction and target
+checks. Six instrumented triggers matched the prior firing behavior in 36
+cases each on fresh installation and upgrade. Reinstallation succeeded.
+The instrumentation recorded invocations only. It did not validate the
+production function bodies or establish that external writers are absent.
+
 ### Messaging visibility and personal state
 
 The ten messaging read projections and eleven command groups now use
@@ -648,7 +670,7 @@ keys, course visibility and private member state remain independently
 scoped. The shared `commands::distinct` helper isolates the fixed PostgreSQL
 null-safe comparison used for both ownership and chat effect selection.
 The legacy effect marker remains compatible with the separate archive
-and trigger paths in `chat_effects.rs`. Those still require migration.
+and trigger paths in `chat_effects.rs`.
 
 Local PostgreSQL 17 checks against `ed8dd8b` compared 31 views (including
 two journal companions) over 14 paths and ten states. ACLs, types and
@@ -855,7 +877,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 721 files for review. The scanner matches in
+The current scan flagged 720 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

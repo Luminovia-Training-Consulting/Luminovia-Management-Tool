@@ -74,7 +74,7 @@ pub(super) type Definition<R = &'static str> =
 pub(super) struct Commands<'a, W> {
     out: &'a mut W,
     gate: String,
-    enabled: bool,
+    login: Option<String>,
     names: std::collections::BTreeSet<String>,
 }
 impl<'a, W: Write> Commands<'a, W> {
@@ -82,7 +82,7 @@ impl<'a, W: Write> Commands<'a, W> {
         Self {
             out,
             gate: login.map_or_else(|| "false".into(), |s| format!("session_user='{s}'::name")),
-            enabled: login.is_some(),
+            login: login.map(str::to_owned),
             names: Default::default(),
         }
     }
@@ -112,6 +112,32 @@ impl<'a, W: Write> Commands<'a, W> {
     ) -> io::Result<()> {
         for &definition in definitions {
             self.install_one(prefix, permission, definition)?;
+        }
+        Ok(())
+    }
+
+    /// Computed facts needed only by the mutation login, never a public read API.
+    pub(super) fn install_writer_read(
+        &mut self,
+        name: &'static str,
+        mut query: sea_query::SelectStatement,
+    ) -> io::Result<()> {
+        self.reserve(name)?;
+        let gate = self.login.as_ref().map_or_else(
+            || Expr::val(false),
+            |login| {
+                Expr::custom_keyword("SESSION_USER").eq(Expr::val(login.clone()).cast_as("name"))
+            },
+        );
+        let rows = query.and_where(gate).to_string(PostgresQueryBuilder);
+        writeln!(
+            self.out,
+            "create or replace view private.{name} with (security_barrier=true) as
+                {rows} with local check option;
+                revoke all on private.{name} from public,anon,service_role,authenticated;"
+        )?;
+        if self.login.is_some() {
+            writeln!(self.out, "grant select on private.{name} to authenticated;")?;
         }
         Ok(())
     }
@@ -155,7 +181,7 @@ impl<'a, W: Write> Commands<'a, W> {
             permission,
             &name,
             (suffix, fields, table, restriction, permissions),
-            self.enabled,
+            self.login.is_some(),
         )?;
         super::writers::activity_view(
             self.out,
@@ -163,9 +189,9 @@ impl<'a, W: Write> Commands<'a, W> {
             permission,
             &name,
             (suffix, fields, table, restriction, permissions),
-            self.enabled,
+            self.login.is_some(),
         )?;
-        if self.enabled {
+        if self.login.is_some() {
             writeln!(
                 self.out,
                 "grant {permissions} on private.{name} to authenticated;"
