@@ -34,6 +34,8 @@ mod restore_settings;
 mod roles_dao;
 mod runtime;
 mod startup_digest;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod storage_verify;
 mod summary;
 use migration_history::{History, sha256, write_new};
 use std::{env, ffi::OsStr, io, path::Path};
@@ -318,6 +320,10 @@ fn main() -> io::Result<()> {
             return Ok(());
         }
         [cmd] if cmd == "release-prefix" => return runtime::release_prefix(),
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        [cmd, archive, inventory, dest @ ..] if cmd == "verify-storage" && dest.len() <= 1 => {
+            return storage_verify::run(Path::new(archive), Path::new(inventory), dest.first().map(Path::new));
+        }
         [cmd, variant] if cmd == "candidate-query" => {
             let query = match variant.to_str() {
                 Some("capabilities") => candidate_dao::capabilities(),
@@ -384,7 +390,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: restore-acl | restore-databases | restore-database-plan | extension-targets | extension-plan | verify-recovery-image | verify-recovery-journal | restore-query summary|upgrade|journal | restore-summary [ROOT] | source-files DIRECTORY | source-inventory DIRECTORY | startup-digest ROOT | decode-prefix | academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | preview-delta COMMIT [PREVIOUS] | stage-workspace ROOT DEST | stage-migrations ROOT DEST | bootstrap-inventory OWNER JWT_SECONDS | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | package-history ROOT DEST tracked|absent|fixture | release-inputs mixed|storage-edge|native | release-bootstrap mixed|5 | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | capture-plan | candidate-query capabilities|one|one-revenue|two|two-revenue | reset-plan | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: restore-acl | restore-databases | restore-database-plan | extension-targets | extension-plan | verify-recovery-image | verify-recovery-journal | restore-query summary|upgrade|journal | restore-summary [ROOT] | source-files DIRECTORY | source-inventory DIRECTORY | startup-digest ROOT | decode-prefix | academy-inventory ROOT | academy-release-inventory COMMIT | academy-upgrade ROOT ID EDITION RUNTIME COMMIT LICENCE PUBLIC_KEY | academy-fixture ROOT ID EDITION CONTAINER DATABASE | preview-delta COMMIT [PREVIOUS] | stage-workspace ROOT DEST | stage-migrations ROOT DEST | bootstrap-inventory OWNER JWT_SECONDS | optional-service-inventory | maintenance-queries | maintenance-replay FILENAME TIMEOUT_MS | verify-journal prefix|complete | package-history ROOT DEST tracked|absent|fixture | release-inputs mixed|storage-edge|native | release-bootstrap mixed|5 | installed-sources ROOT BUILD tracked|absent|fixture storage|incremental | verify-installed-proof ROOT BUILD | verify-pg-proof structure|installed|candidate | database-summary | capture-plan | verify-storage ARCHIVE INVENTORY [DESTINATION] | candidate-query capabilities|one|one-revenue|two|two-revenue | reset-plan | release-prefix | release-targets | release-services | release-artifacts | release-runtime mixed|storage-edge|4|5 | compose 4|5 | zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | maintenance-inventory ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

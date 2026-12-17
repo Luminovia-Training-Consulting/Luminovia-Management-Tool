@@ -11,7 +11,7 @@ import {lstat, mkdir, open, readFile, realpath, rename, rm, statfs, writeFile,} 
 import {dirname, resolve} from "node:path";
 import {pipeline} from "node:stream/promises";
 import {setTimeout as delay} from "node:timers/promises";
-import {backupRoot, collectCommand, databaseImage, fileDigest, inventoryTotals, repository, reviewedDatabaseImages, startCommand,} from "./backup.mjs";
+import {backupRoot, collectCommand, databaseImage, fileDigest, repository, reviewedDatabaseImages, startCommand,} from "./backup.mjs";
 import {migrationPlanner} from "../../scripts/migration-history.mjs";
 import {validateRecoveryImageWitness} from "./backups/postgres_recovery_witness.mjs";
 
@@ -314,78 +314,13 @@ export async function streamIntoContainer(name, command, file, errorFile) {
     }
 }
 
-const validateStorageArchive = `import json,pathlib,sys,tarfile
-archive,inventory=sys.argv[1:]
-try:
- expected={}
- with open(inventory,encoding='utf8') as source:
-  for line in source:
-   row=json.loads(line);path=pathlib.PurePosixPath(row['path'])
-   if path.is_absolute() or '..' in path.parts or not path.parts or str(path)=='.':raise ValueError()
-   if str(path) in expected or len(row['sha256'])!=64 or any(c not in 'abcdef0123456789' for c in row['sha256']) or not isinstance(row['bytes'],int) or row['bytes']<0:raise ValueError()
-   expected[str(path)]=row['bytes']
- seen=set()
- with tarfile.open(archive,'r|') as tar:
-  for member in tar:
-   path=pathlib.PurePosixPath(member.name)
-   if path.is_absolute() or '..' in path.parts:raise ValueError()
-   if str(path)=='.':
-    if not member.isdir():raise ValueError()
-    continue
-   if member.isdir():continue
-   if not member.isfile() or str(path) not in expected or str(path) in seen or member.size!=expected[str(path)]:raise ValueError()
-   seen.add(str(path))
- if seen!=set(expected):raise ValueError()
- print(json.dumps({'files':len(expected),'bytes':sum(expected.values())}))
-except Exception:
- sys.stderr.write('Storage archive paths or inventory are invalid; private paths withheld.\\n');sys.exit(1)
-`;
-
-const extractPython = `import hashlib,json,os,pathlib,sqlite3,sys,tarfile
-os.umask(0o077)
-archive,inventory,destination=sys.argv[1:]
-root=pathlib.Path(destination)
-try:
- root.mkdir(mode=0o700)
- db=sqlite3.connect(str(root.parent/'object-verification.sqlite'))
- db.execute('create table expected(path text primary key,sha text not null,size integer not null,restored integer not null default 0)')
- count=0;size=0
- with open(inventory,encoding='utf8') as source:
-  for line in source:
-   row=json.loads(line);path=pathlib.PurePosixPath(row['path'])
-   if path.is_absolute() or '..' in path.parts or not path.parts or str(path)=='.':raise ValueError()
-   if len(row['sha256'])!=64 or any(c not in 'abcdef0123456789' for c in row['sha256']) or not isinstance(row['bytes'],int) or row['bytes']<0:raise ValueError()
-   db.execute('insert into expected(path,sha,size) values(?,?,?)',(str(path),row['sha256'],row['bytes']))
-   count+=1;size+=row['bytes']
- db.commit()
- with tarfile.open(archive,'r|') as tar:
-  for member in tar:
-   path=pathlib.PurePosixPath(member.name)
-   if path.is_absolute() or '..' in path.parts:raise ValueError()
-   if str(path)=='.':
-    if not member.isdir():raise ValueError()
-    continue
-   target=root.joinpath(*path.parts)
-   if member.isdir():target.mkdir(mode=0o700,parents=True,exist_ok=True);continue
-   if not member.isfile():raise ValueError()
-   expected=db.execute('select sha,size,restored from expected where path=?',(str(path),)).fetchone()
-   if not expected or expected[2] or member.size!=expected[1]:raise ValueError()
-   target.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
-   fd=os.open(target,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
-   h=hashlib.sha256();written=0
-   with os.fdopen(fd,'wb') as output,tar.extractfile(member) as source:
-    while True:
-     chunk=source.read(1024*1024)
-     if not chunk:break
-     output.write(chunk);h.update(chunk);written+=len(chunk)
-   if h.hexdigest()!=expected[0] or written!=expected[1]:raise ValueError()
-   db.execute('update expected set restored=1 where path=?',(str(path),))
- if db.execute('select count(*) from expected where restored=0').fetchone()[0]:raise ValueError()
- db.close()
- print(json.dumps({'files':count,'bytes':size}))
-except Exception:
- sys.stderr.write('Storage restore validation failed; private paths withheld.\\n');sys.exit(1)
-`;
+// The Rust verifier streams archive members and keeps its private index on disk.
+// Only the two aggregate counters are returned to this controller.
+async function verifyStorage(directory, destination) {
+    const args = ["verify-storage", resolve(directory, "storage.tar"), resolve(directory, "objects.jsonl")];
+    if (destination) args.push(destination);
+    return JSON.parse(await collectCommand(migrationPlanner(), args, {environment: {}}));
+}
 
 /** Read and validate the same file descriptor. Do not follow leaf symlinks or wait for FIFO writers. */
 export async function readBoundedOperatorFile(
@@ -507,7 +442,7 @@ export async function inspectBackup(directory) {
         );
     }
     assert.deepEqual(
-        await inventoryTotals(resolve(actual, "objects.jsonl")),
+        await verifyStorage(actual),
         manifest.objects,
     );
     return {actual, manifest};
@@ -526,15 +461,6 @@ export async function restoreCheck(directory, {candidateImage} = {}) {
             image !== candidateDatabaseImage)
     )
         throw new Error("Unsupported PostgreSQL upgrade path.");
-    const checkedObjects = JSON.parse(
-        await collectCommand("python3", [
-            "-c",
-            validateStorageArchive,
-            resolve(actual, "storage.tar"),
-            resolve(actual, "objects.jsonl"),
-        ]),
-    );
-    assert.deepEqual(checkedObjects, manifest.objects);
     const free = await statfs(actual);
     if (free.bavail * free.bsize < manifest.objects.bytes + 1024 * 1024 * 1024)
         throw new Error(
@@ -551,15 +477,7 @@ export async function restoreCheck(directory, {candidateImage} = {}) {
         "restore-error-" + randomUUID() + ".stderr",
     );
     try {
-        const objects = JSON.parse(
-            await collectCommand("python3", [
-                "-c",
-                extractPython,
-                resolve(actual, "storage.tar"),
-                resolve(actual, "objects.jsonl"),
-                resolve(temporary, "objects"),
-            ]),
-        );
+        const objects = await verifyStorage(actual, resolve(temporary, "objects"));
         assert.deepEqual(objects, manifest.objects);
         stage = "isolated-database-start";
         database = await createIsolatedDatabase(image);

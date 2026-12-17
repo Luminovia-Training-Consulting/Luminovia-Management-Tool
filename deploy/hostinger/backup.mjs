@@ -1,9 +1,9 @@
-/** Shared process, digest and inventory helpers for isolated validation. */
+/** Shared process, digest helpers for isolated validation. */
 import {spawn} from "node:child_process";
 import {createHash} from "node:crypto";
 import {createReadStream} from "node:fs";
 import {writeFile} from "node:fs/promises";
-import {dirname, posix, resolve} from "node:path";
+import {dirname, resolve} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 
 export const repository = resolve(
@@ -93,44 +93,6 @@ export async function fileDigest(file) {
         bytes += chunk.length;
     }
     return {sha256: hash.digest("hex"), bytes};
-}
-
-// Aggregate the line-oriented file inventory and verify its byte/hash fields.
-export async function inventoryTotals(file) {
-    let pending = "";
-    let files = 0;
-    let bytes = 0;
-    const consume = (line) => {
-        if (!line) return;
-        const item = JSON.parse(line);
-        if (
-            typeof item.path !== "string" ||
-            !item.path ||
-            posix.isAbsolute(item.path) ||
-            item.path === "." ||
-            item.path.split("/").includes("..") ||
-            !/^[a-f0-9]{64}$/.test(item.sha256) ||
-            !Number.isSafeInteger(item.bytes) ||
-            item.bytes < 0
-        )
-            throw new Error("Invalid private Storage inventory.");
-        files++;
-        bytes += item.bytes;
-        if (!Number.isSafeInteger(bytes))
-            throw new Error("Storage size exceeds numeric bounds.");
-    };
-    for await (const chunk of createReadStream(file, {encoding: "utf8"})) {
-        pending += chunk;
-        if (pending.length > 2 * 1024 * 1024)
-            throw new Error("Storage inventory line exceeds its safe bound.");
-        let newline;
-        while ((newline = pending.indexOf("\n")) >= 0) {
-            consume(pending.slice(0, newline));
-            pending = pending.slice(newline + 1);
-        }
-    }
-    consume(pending);
-    return {files, bytes};
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

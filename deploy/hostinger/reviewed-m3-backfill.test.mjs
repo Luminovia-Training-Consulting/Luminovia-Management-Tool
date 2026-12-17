@@ -115,7 +115,7 @@ test("historical restore inspects the opened private manifest if its path is rep
     };
     for (const name of ["database.dump", "roles.sql", "storage.tar", "objects.jsonl"]) {
         const artifact = resolve(directory, name);
-        await writeFile(artifact, "", {mode: 0o600});
+        await writeFile(artifact, name === "storage.tar" ? Buffer.alloc(1024) : "", {mode: 0o600});
         manifest.artifacts[name] = await fileDigest(artifact);
     }
     const path = resolve(directory, "manifest.json");
@@ -171,7 +171,7 @@ test("restore refuses malformed or unsafe manifests before creating a destinatio
     };
     for (const name of ["database.dump", "roles.sql", "storage.tar", "objects.jsonl"]) {
         const artifact = resolve(directory, name);
-        await writeFile(artifact, "", {mode: 0o600});
+        await writeFile(artifact, name === "storage.tar" ? Buffer.alloc(1024) : "", {mode: 0o600});
         manifest.artifacts[name] = await fileDigest(artifact);
     }
     const path = resolve(directory, "manifest.json");
