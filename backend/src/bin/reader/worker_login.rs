@@ -35,18 +35,7 @@ pub(super) fn validate_login(login: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn eligible(login: &str) -> SelectStatement {
-    let forbidden = Query::select()
-        .expr(1)
-        .from_as(("pg_catalog", "pg_auth_members"), "m")
-        .and_where(Expr::col(("m", "member")).equals(("r", "oid")))
-        .and_where(
-            Expr::col(("m", "roleid"))
-                .ne(Expr::val("service_role").cast_as("regrole"))
-                .or(Expr::col(("m", "inherit_option")))
-                .or(Expr::col(("m", "admin_option"))),
-        )
-        .take();
+fn restricted(login: &str) -> SelectStatement {
     let mut role = Query::select();
     role.expr(1)
         .from_as(("pg_catalog", "pg_roles"), "r")
@@ -62,6 +51,53 @@ fn eligible(login: &str) -> SelectStatement {
     ] {
         role.and_where(Expr::col(("r", flag)).not());
     }
+    role
+}
+
+/// Webhooks run as a standalone role with no inherited or delegated access.
+pub(super) fn webhook(login: &str) -> String {
+    let membership = Query::select()
+        .expr(1)
+        .from_as(("pg_catalog", "pg_auth_members"), "m")
+        .and_where(
+            Expr::col(("m", "member"))
+                .equals(("r", "oid"))
+                .or(Expr::col(("m", "roleid")).equals(("r", "oid"))),
+        )
+        .take();
+    let mut role = restricted(login);
+    role.and_where(Expr::exists(membership).not());
+    for table in [
+        "private.company_course_webhooks",
+        "private.company_course_webhook_deliveries",
+    ] {
+        let direct = Func::cust("pg_catalog.has_table_privilege")
+            .arg(Expr::col(("r", "oid")))
+            .arg(table)
+            .arg("SELECT,UPDATE,DELETE");
+        role.and_where(Expr::from(direct).not());
+    }
+    let create = Func::cust("pg_catalog.has_schema_privilege")
+        .arg(Expr::col(("r", "oid")))
+        .arg("private")
+        .arg("CREATE");
+    role.and_where(Expr::from(create).not());
+    crate::trigger_verification::role_check(login, Expr::exists(role))
+}
+
+fn eligible(login: &str) -> SelectStatement {
+    let forbidden = Query::select()
+        .expr(1)
+        .from_as(("pg_catalog", "pg_auth_members"), "m")
+        .and_where(Expr::col(("m", "member")).equals(("r", "oid")))
+        .and_where(
+            Expr::col(("m", "roleid"))
+                .ne(Expr::val("service_role").cast_as("regrole"))
+                .or(Expr::col(("m", "inherit_option")))
+                .or(Expr::col(("m", "admin_option"))),
+        )
+        .take();
+    let mut role = restricted(login);
     role.and_where(Expr::from(
         Func::cust("pg_catalog.pg_has_role")
             .arg(Expr::col(("r", "oid")))

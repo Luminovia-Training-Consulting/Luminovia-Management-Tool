@@ -175,12 +175,31 @@ impl Producer {
         )
     }
 
+    pub(super) fn service_command(&self) -> io::Result<sea_query::Expr> {
+        use sea_query::{ExprTrait, Func};
+        if self.role != SERVICE {
+            return Err(io::Error::other("expected service role producer"));
+        }
+        let query = self
+            .service_signature()
+            .ok_or_else(|| io::Error::other("missing journal DAO signature"))?;
+        let current = format!("{:x}", Sha256::digest(query.as_bytes()));
+        let hashes = self
+            .pins
+            .iter()
+            .copied()
+            .chain(std::iter::once(current.as_str()));
+        Ok(
+            crate::trigger_catalogue::signature_hash(Func::cust("pg_catalog.current_query").into())
+                .is_in(hashes),
+        )
+    }
+
     /// Build the sibling from the exact existing source projection. No
     /// additional SELECT on the original insert-only view is necessary.
     pub(super) fn source(&self, out: &mut impl Write, login: &str, rows: &str) -> io::Result<()> {
         let source = match self.view {
             "private.identity_journal_event" => "private.identity_journal_source",
-            "private.ciw_journal_event" => "private.ciw_journal_source",
             "private.removal_journal_event" => "private.removal_assignment_journal_source",
             "portal_publication.journal_event" => "portal_publication.journal_source",
             _ => return Err(io::Error::other("producer has no journal source")),
@@ -379,12 +398,12 @@ fn legacy_worker_pins_lead_only_their_own_signature_lists() {
 #[test]
 fn journal_sources_reject_unrelated_producers_and_projections() {
     let rows = "select actor_id,action,resource_id,details from public.audit_events where true";
-    for producer in [FILES, BILLING, REVIEW, LAUNCH] {
+    for producer in [FILES, BILLING, REVIEW, LAUNCH, INTEGRATION] {
         let mut output = Vec::new();
         assert!(producer.source(&mut output, "audit_login", rows).is_err());
         assert!(output.is_empty());
     }
-    for producer in [IDENTITY, INTEGRATION, REMOVAL, PUBLICATION] {
+    for producer in [IDENTITY, REMOVAL, PUBLICATION] {
         let mut output = Vec::new();
         assert!(
             producer
@@ -400,4 +419,21 @@ fn journal_sources_reject_unrelated_producers_and_projections() {
             }
         }
     }
+}
+
+#[test]
+fn integration_command_only_accepts_its_current_and_pinned_signatures() {
+    use sea_query::{PostgresQueryBuilder, Query};
+    let rendered = Query::select()
+        .expr(INTEGRATION.service_command().unwrap())
+        .to_string(PostgresQueryBuilder);
+    let current = Sha256::digest(INTEGRATION.service_signature().unwrap().as_bytes());
+    assert!(rendered.contains(&format!("'{current:x}'")));
+    assert!(rendered.contains("current_query"));
+    for worker in WORKERS {
+        for pin in worker.pins {
+            assert_eq!(rendered.contains(pin), worker.view == INTEGRATION.view);
+        }
+    }
+    assert!(PUBLICATION.service_command().is_err());
 }

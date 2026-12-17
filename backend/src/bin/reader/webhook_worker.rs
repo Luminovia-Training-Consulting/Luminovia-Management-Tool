@@ -1,88 +1,292 @@
-//! Private dispatcher. No public grants, raw integration keys, destination
-//! URLs or cross-installation credentials. Signing material is available only
-//! for the currently leased delivery, during the prepare call.
+//! Private dispatcher. Signing material is available only for the currently
+//! leased delivery. The queue never exposes the secret or destination.
+use crate::commands::{setting, setting_uuid};
+use sea_query::{
+    Expr, ExprTrait, Func,
+    JoinType::{InnerJoin, LeftJoin},
+    PostgresQueryBuilder, Query, SelectStatement,
+    extension::postgres::PgBinOper,
+};
 use std::io::{self, Write};
 
+fn column(alias: &'static str, field: &'static str) -> Expr {
+    Expr::col((alias, field))
+}
+
+fn scope(login: &str) -> Expr {
+    let installed = Query::select()
+        .expr(1)
+        .from(("private", "installation_identity"))
+        .and_where(Expr::col("singleton"))
+        .and_where(Expr::col("installation_id").eq(setting_uuid("luminovia.webhook_installation")))
+        .take();
+    Expr::custom_keyword("SESSION_USER")
+        .eq(Expr::val(login.to_owned()).cast_as("name"))
+        .and(Expr::custom_keyword("CURRENT_USER").eq(Expr::custom_keyword("SESSION_USER")))
+        .and(Expr::exists(installed))
+}
+
+fn deliveries() -> SelectStatement {
+    Query::select()
+        .from_as(("private", "company_course_webhook_deliveries"), "d")
+        .take()
+}
+fn pending() -> SelectStatement {
+    deliveries()
+        .join_as(
+            InnerJoin,
+            ("private", "company_course_webhooks"),
+            "s",
+            column("s", "id").equals(("d", "subscription_id")),
+        )
+        .and_where(column("d", "state").eq("pending"))
+        .take()
+}
+fn secret() -> SelectStatement {
+    pending()
+        .columns([("d", "id"), ("s", "signing_secret")])
+        .and_where(column("d", "id").eq(setting_uuid("luminovia.webhook_id")))
+        .and_where(column("d", "lease_token").eq(setting_uuid("luminovia.webhook_lease")))
+        .and_where(column("d", "available_at").gt(Func::cust("pg_catalog.clock_timestamp")))
+        .take()
+}
+fn roles(actor: (&'static str, &'static str)) -> SelectStatement {
+    Query::select()
+        .expr(1)
+        .from_as(("public", "user_roles"), "u")
+        .and_where(column("u", "user_id").equals(actor))
+        .take()
+}
+fn permission(actor: (&'static str, &'static str), key: &'static str) -> SelectStatement {
+    roles(actor)
+        .join_as(
+            InnerJoin,
+            ("public", "role_permissions"),
+            "permissions",
+            column("permissions", "role").equals(("u", "role")),
+        )
+        .and_where(column("permissions", "permission").eq(key))
+        .take()
+}
+fn facts() -> SelectStatement {
+    let staff = column("u", "role").is_in(["owner", "admin"]);
+    let issuer = roles(("p", "id")).and_where(staff.clone()).take();
+    let admin = permission(("p", "id"), "courses.manage")
+        .and_where(column("u", "role").eq("admin"))
+        .take();
+    let accounting = ("s", "accounting_issuer");
+    let accounting_staff = roles(accounting)
+        .join_as(
+            InnerJoin,
+            ("public", "profiles"),
+            "actor",
+            column("actor", "id")
+                .equals(("u", "user_id"))
+                .and(column("actor", "active")),
+        )
+        .and_where(staff)
+        .take();
+    let same_org = |alias| column(alias, "organisation_id").equals(("k", "organisation_id"));
+    pending()
+        .columns(
+            [
+                "id",
+                "attempts",
+                "available_at",
+                "occurred_at",
+                "state",
+                "event_type",
+                "event_id",
+                "course_id",
+                "invoice_id",
+                "premium_version",
+                "academy_release_commit",
+            ]
+            .map(|field| ("d", field)),
+        )
+        .columns([("s", "destination"), ("s", "integration_version")])
+        .expr_as(column("s", "revoked_at"), "subscription_revoked")
+        .column(("k", "organisation_id"))
+        .expr_as(column("k", "revoked_at"), "key_revoked")
+        .columns([("k", "expires_at"), ("k", "purpose")])
+        .expr_as(column("k", "version"), "key_version")
+        .expr_as(column("o", "archived_at"), "organisation_archived")
+        .column(accounting)
+        .expr_as(column("p", "active"), "issuer_active")
+        .column(("a", "email_confirmed_at"))
+        .expr_as(Expr::exists(issuer), "issuer_staff")
+        .expr_as(Expr::exists(admin), "academy_admin")
+        .expr_as(Expr::exists(accounting_staff), "accounting_staff")
+        .expr_as(
+            Expr::exists(permission(accounting, "finance.gross.read")),
+            "accounting_read",
+        )
+        .expr_as(column("r", "id"), "linked_run")
+        .column(("r", "published"))
+        .expr_as(column("r", "archived_at"), "run_archived")
+        .expr_as(column("v", "id"), "linked_invoice")
+        .column(("i", "edition"))
+        .expr_as(column("settings", "enabled"), "platform_lms")
+        .expr_as(column("m", "enabled"), "premium_enabled")
+        .columns([
+            ("m", "activation"),
+            ("m", "version"),
+            ("m", "webhook_access_epoch"),
+            ("ac", "release_commit"),
+        ])
+        .expr_as(
+            column("l", "terms").binary(PgBinOper::CastJsonField, "release_commit"),
+            "licensed_release",
+        )
+        .column(("l", "starts_at"))
+        .expr_as(column("l", "expires_at"), "licence_end")
+        .expr_as(
+            column("l", "terms").binary(PgBinOper::GetJsonField, "modules"),
+            "modules",
+        )
+        .join_as(
+            InnerJoin,
+            ("private", "company_integration_keys"),
+            "k",
+            column("k", "id").equals(("s", "integration_id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "organisations"),
+            "o",
+            column("o", "id").equals(("k", "organisation_id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "profiles"),
+            "p",
+            column("p", "id").equals(("k", "issued_by")),
+        )
+        .join_as(
+            LeftJoin,
+            ("auth", "users"),
+            "a",
+            column("a", "id").equals(("p", "id")),
+        )
+        .join_as(
+            LeftJoin,
+            ("public", "course_runs"),
+            "r",
+            column("r", "id")
+                .equals(("d", "course_id"))
+                .and(same_org("r")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "accounting_customer_invoices"),
+            "v",
+            column("v", "id")
+                .equals(("d", "invoice_id"))
+                .and(same_org("v")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "company_premium_settings"),
+            "m",
+            same_org("m"),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", "installation_identity"),
+            "i",
+            column("i", "singleton"),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "platform_lms_settings"),
+            "settings",
+            column("settings", "singleton").equals(("i", "singleton")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "academy_course_access"),
+            "ac",
+            column("ac", "installation_id").equals(("i", "installation_id")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "installation_verified_licence"),
+            "l",
+            column("l", "installation_id").equals(("i", "installation_id")),
+        )
+        .take()
+}
+
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    let preflight = crate::worker_login::webhook(login);
     writeln!(
         out,
-        r#"select (case when exists(
- select from pg_roles r where r.rolname='{login}' and r.rolcanlogin
- and not(r.rolsuper or r.rolinherit or r.rolcreaterole or r.rolcreatedb or r.rolreplication or r.rolbypassrls)
- and not exists(select from pg_auth_members m where m.member=r.oid or m.roleid=r.oid)
- and not has_table_privilege(r.oid,'private.company_course_webhooks','SELECT,UPDATE,DELETE')
- and not has_table_privilege(r.oid,'private.company_course_webhook_deliveries','SELECT,UPDATE,DELETE')
- and not has_schema_privilege(r.oid,'private','CREATE'))
- then '{login}' else '' end)::regrole;
+        r#"{preflight};
  grant usage on schema private to "{login}";"#
     )?;
-    let scope=format!("session_user='{login}'::name and current_user=session_user and exists(
- select from private.installation_identity i where i.singleton and i.installation_id=nullif(current_setting('luminovia.webhook_installation',true),'')::uuid)");
-    // The row-locked projection has only the fields needed for leasing, expiry
-    // and completion. No event payload, foreign key or recipient can be changed.
-    for (name, query, grants) in [
+    let queue = deliveries()
+        .columns(
+            [
+                "id",
+                "subscription_id",
+                "available_at",
+                "occurred_at",
+                "state",
+                "lease_token",
+                "attempts",
+            ]
+            .map(|field| ("d", field)),
+        )
+        .take();
+    let expiry = Expr::from(
+        Func::cust("NULLIF")
+            .arg(setting("luminovia.webhook_expiry"))
+            .arg(""),
+    )
+    .cast_as("timestamptz");
+    let stale = deliveries()
+        .columns([("d", "id"), ("d", "occurred_at")])
+        .and_where(column("d", "occurred_at").lt(expiry))
+        .take();
+    for (name, mut query, grants) in [
         (
             "queue",
-            r#"select d.id,d.subscription_id,d.available_at,d.occurred_at,d.state,d.lease_token,d.attempts
- from private.company_course_webhook_deliveries d"#,
+            queue,
             "select,update(available_at,state,lease_token,attempts)",
         ),
-        (
-            "stale",
-            r#"select d.id,d.occurred_at from private.company_course_webhook_deliveries d
- where d.occurred_at<nullif(current_setting('luminovia.webhook_expiry',true),'')::timestamptz"#,
-            "select,delete",
-        ),
-        (
-            "facts",
-            r#"select d.id,d.attempts,d.available_at,d.occurred_at,d.state,d.event_type,d.event_id,d.course_id,d.invoice_id,
- d.premium_version,d.academy_release_commit,s.destination,s.integration_version,s.revoked_at subscription_revoked,
- k.organisation_id,k.revoked_at key_revoked,k.expires_at,k.purpose,k.version key_version,o.archived_at organisation_archived,
- s.accounting_issuer,p.active issuer_active,a.email_confirmed_at,
- exists(select from public.user_roles u where u.user_id=p.id and u.role in ('owner','admin')) issuer_staff,
- exists(select from public.user_roles u join public.role_permissions r using(role)
-    where u.user_id=p.id and u.role='admin' and r.permission='courses.manage') academy_admin,
- exists(select from public.profiles actor join public.user_roles u on u.user_id=actor.id
-    where actor.id=s.accounting_issuer and actor.active and u.role in ('owner','admin')) accounting_staff,
- exists(select from public.user_roles u join public.role_permissions r using(role)
-    where u.user_id=s.accounting_issuer and r.permission='finance.gross.read') accounting_read,
- r.id linked_run,r.published,r.archived_at run_archived,v.id linked_invoice,
- i.edition,settings.enabled platform_lms,m.enabled premium_enabled,m.activation,m.version,m.webhook_access_epoch,
- ac.release_commit,l.terms->>'release_commit' licensed_release,l.starts_at,l.expires_at licence_end,l.terms->'modules' modules
- from private.company_course_webhook_deliveries d
- join private.company_course_webhooks s on s.id=d.subscription_id
- join private.company_integration_keys k on k.id=s.integration_id
- join public.organisations o on o.id=k.organisation_id
- join public.profiles p on p.id=k.issued_by
- left join auth.users a on a.id=p.id
- left join public.course_runs r on r.id=d.course_id and r.organisation_id=k.organisation_id
- left join private.accounting_customer_invoices v on v.id=d.invoice_id and v.organisation_id=k.organisation_id
- left join private.company_premium_settings m on m.organisation_id=k.organisation_id
- join private.installation_identity i on i.singleton
- left join private.platform_lms_settings settings using(singleton)
- left join private.academy_course_access ac on ac.installation_id=i.installation_id
- left join private.installation_verified_licence l on l.installation_id=i.installation_id
- where d.state='pending'"#,
-            "select",
-        ),
-        (
-            "secret",
-            r#"select d.id,s.signing_secret from private.company_course_webhook_deliveries d
- join private.company_course_webhooks s on s.id=d.subscription_id
- where d.state='pending' and d.id=nullif(current_setting('luminovia.webhook_id',true),'')::uuid
- and d.lease_token=nullif(current_setting('luminovia.webhook_lease',true),'')::uuid
- and d.available_at>clock_timestamp()"#,
-            "select",
-        ),
+        ("stale", stale, "select,delete"),
+        ("facts", facts(), "select"),
+        ("secret", secret(), "select"),
     ] {
-        let join = if name == "queue" { "where" } else { "and" };
+        let query = query
+            .and_where(scope(login))
+            .to_string(PostgresQueryBuilder);
         writeln!(
             out,
             r#"create or replace view private.webhook_{name} with(security_barrier=true) as
- {query} {join} ({scope});
+ {query};
  revoke all on private.webhook_{name} from public,anon,authenticated,service_role;
  grant {grants} on private.webhook_{name} to "{login}";"#
         )?;
     }
     super::delivery_events::install(out, login, false)
+}
+
+#[test]
+fn signing_material_requires_a_live_exact_lease() {
+    let sql = secret().to_string(PostgresQueryBuilder);
+    for marker in [
+        "webhook_id",
+        "webhook_lease",
+        "clock_timestamp",
+        "pending",
+        "signing_secret",
+    ] {
+        assert!(sql.contains(marker), "{marker}");
+    }
+    assert!(
+        !facts()
+            .to_string(PostgresQueryBuilder)
+            .contains("signing_secret")
+    );
 }

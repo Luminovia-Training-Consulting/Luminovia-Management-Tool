@@ -708,6 +708,25 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Company integration and webhook delivery
+
+Rust builds 22 company integration views, the signed audit source and four
+webhook views with SeaQuery. Both integration audit paths use the same
+enrolment predicate. The journal additionally checks the worker session,
+trigger depth and current or pinned command digest. The webhook login
+must have no role memberships in either direction and no direct access
+to modify or read the queue via the checked privileges.
+
+Isolated PostgreSQL 17 fixtures compared column types, grants and view
+options with the previous installer. Twenty-one company cases covered
+the index, report and enrolment scopes, including mismatched proof,
+installation, expiry, inactive profiles and request counts of 60 and 61.
+Five webhook comparisons covered pending and delivered states, lease
+mismatch, expiry and installation isolation. Seventeen role cases agreed
+across installers. The mail installer produced identical output.
+No external deliveries or production changes were performed. The capacity
+and activity hooks still require separate retirement evidence.
+
 ### Mail and push relay
 
 All 26 relay projections for transport tests, credentials, queue access,
@@ -1561,7 +1580,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 680 files for review. The scanner matches in
+The current scan flagged 681 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
