@@ -3930,8 +3930,7 @@ Executed focused evidence:
   protection, DE/EN filters, denial/offline handling and DST/session conversion.
 - `npm test`: all 233 tests in 50 files pass on this branch baseline. Shared
   routing/inbox integration and the combined source still require their own gates.
-- `node deploy/hostinger/selfhost/validate.mjs --gateway-routing`: 14 actual
-  isolated networkless Envoy route cases and configuration/security checks pass.
+- `cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example selfhost_check -- --gateway-routing` now exercises 66 cases. The historical pass covered 14 routes.
 
 The canonical runner discovers `scripts/enquiries-api-check.mjs`, which starts its
 own loopback Deno listener with the exact deployed environment adapter against

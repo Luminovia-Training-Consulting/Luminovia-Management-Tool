@@ -204,3 +204,8 @@ test = true
 name = "course_registry_fixture"
 required-features = ["finance-db"]
 test = true
+
+[[example]]
+name = "selfhost_check"
+required-features = ["finance-db"]
+test = true

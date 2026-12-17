@@ -502,6 +502,7 @@ test("actual default runner retains all quality, Edge, operational, SQL/API and 
         "deploy/academy",
         "deploy/hostinger/updates/package.test.mjs",
         "deploy/hostinger/reviewed-backup.test.mjs",
+        "selfhost_check",
         "--gateway-routing",
         "deploy/hostinger/selfhost/course-documents.test.mjs",
         "scripts/hostinger-caddy-check.mjs",

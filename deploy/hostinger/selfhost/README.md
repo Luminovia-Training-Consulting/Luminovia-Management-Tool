@@ -170,11 +170,11 @@ Keep service keys out of browser configuration.
 
 ## Verification and limits
 
-Run the offline check:
+From the repository root with Rust, GNU timeout and Docker Compose installed, run the configuration check:
 
-    node deploy/hostinger/selfhost/validate.mjs
+    cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example selfhost_check
 
-It verifies actual HMAC/ECDSA signatures and opaque-key checksums, /backend mail URL resolution, public-secret separation, exclusive 0600 writes, Compose bind sources and the no-public-backend-port/Auth configuration. It does not start containers or contact Supabase Cloud.
+It renders both the compatibility and native profiles and verifies actual HMAC/ECDSA signatures and opaque-key checksums, /backend mail URL resolution, public-secret separation, exclusive 0600 writes, Compose bind sources and the no-public-backend-port/Auth configuration. It does not start containers or contact Supabase Cloud. Append `-- --gateway-routing` to additionally start the pinned Envoy container without networking and exercise the route matrix.
 
 Historical hosted acceptance on this instance included TOTP/AAL2 before the product changed to password-only authentication. That record does not verify the current no-MFA configuration or current release. Re-run the current hosted acceptance after its forward migration and reviewed release. Earlier evidence, including private invitations, RLS rejection, format validation, complete job claims, file persistence and WSS revocation, remains historical and is documented
 in [HOSTINGER_DEVELOPMENT](../README.md).

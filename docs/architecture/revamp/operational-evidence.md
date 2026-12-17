@@ -171,7 +171,7 @@ create its pinned Edge Runtime fixture, and the daemon returned `no space left
 on device` while creating its layer. The root overlay was 32 GiB, 100% used,
 with 0 bytes available (`df -h / /tmp`); `/dev/shm` had 7.9 GiB available.
 Consequently this is not a pass for the Edge Runtime test. The broad suite was
-not rerun. `deploy/hostinger/selfhost/validate.mjs` also invokes `docker compose
+not rerun. The self-host validator (now the Rust example `selfhost_check`) also invokes `docker compose
 config`, so it was deliberately not run under the no-Docker-action constraint.
 
 The updater's read-only CLI help parsed successfully and describes
@@ -230,3 +230,22 @@ starting. Local PostgreSQL replay and focused performance measurements are
 recorded in [Linux replay evidence](replay-evidence.md). Complete supported
 installation, cross-edition compatibility, service-level recovery and
 representative performance remain open.
+
+
+### Native self-host configuration and routing check
+
+The Rust `selfhost_check` example replaces both Node validation scripts.
+The actual maintenance binary generated disposable files and Docker Compose
+rendered the nine-service compatibility and eight-service native profiles.
+Five Rust tests cover the listener fixture, route header matching, invalid
+environment records and native mount checks. Twelve delivery policy tests
+passed after quoting an Academy workflow command ending in two colons.
+
+For local route evidence the Envoy 1.40.2 executable was extracted from the
+pinned Linux amd64 image after verifying the index, manifest and layer digests.
+A local test adapter replaced container lifecycle commands with a subprocess,
+bound the listener to an ephemeral loopback port and directed upstreams to
+unused loopback addresses. All 66 HTTP probes passed against real Envoy.
+This does not validate Docker isolation, container permissions, successful
+application responses, queue ownership or the live deployment. Run the
+documented `--gateway-routing` command with Docker for container acceptance.

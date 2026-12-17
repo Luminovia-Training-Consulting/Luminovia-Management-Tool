@@ -423,8 +423,9 @@ try {
                 process.execPath,
                 ["--test", ...releaseTests],
             );
-            await step("Private self-hosted gateway routes", process.execPath, [
-                "deploy/hostinger/selfhost/validate.mjs",
+            await step("Private self-hosted gateway routes", "cargo", [
+                "run", "--locked", "--manifest-path", "backend/Cargo.toml",
+                "--features", "finance-db", "--example", "selfhost_check", "--",
                 "--gateway-routing",
             ]);
             // Exercise the shipped font in the pinned, read-only Edge Runtime.

@@ -181,7 +181,7 @@ jobs:
           CARGO_PROFILE_TEST_DEBUG: "0"
           CARGO_INCREMENTAL: "0"
           CARGO_BUILD_JOBS: "2"
-        run: cargo test --locked --features finance-db,calendar-api --bin luminovia-academy -- --ignored academy_export::host::tests::
+        run: "cargo test --locked --features finance-db,calendar-api --bin luminovia-academy -- --ignored academy_export::host::tests::"
       - name: Complete isolated local verification
         id: application
         if: needs.scope.outputs.profile == 'full'
