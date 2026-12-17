@@ -708,6 +708,26 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed finance access
+
+All 33 finance input views registered in reader/access.rs now use typed
+builders. The 23 converted here cover company demand, invoices, payments,
+earnings, commissions and staff reporting. The management and gross-read
+permissions are distinct. A lecturer can see their own eligible earnings.
+Internal staff reporting additionally requires an internal installation
+and an admin or management role. Staff platform adjustments must match
+both the claim and the ledger currency.
+
+A local PostgreSQL 17 fixture replaced the 0a9af700 views in place and
+compared 33 results across each of 18 scenarios. The same 594 comparisons
+ran again without the current-query restriction in the fixture, exposing
+the underlying rows for independent checks. They included an inactive
+invoice holder, an interim invoice, currency mismatch, an internal course
+with zero personal fee, missing gross-read permission and an Academy
+installation. Generated statement restrictions and grants were unchanged.
+This verifies synthetic cases only. The production ledger still needs
+reconciliation.
+
 ### Typed forecast and account inputs
 
 Ten forecast views share typed permission and claim predicates. The
@@ -1808,7 +1828,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 684 files for review. The scanner matches in
+The current scan flagged 683 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

@@ -8,28 +8,9 @@ use sea_query::{
     extension::postgres::PgBinOper,
 };
 
-fn permission(name: &'static str) -> Expr {
-    Expr::exists(
-        Query::select()
-            .expr(1)
-            .from(("private", "reader_grants"))
-            .and_where(Expr::col("permission").eq(name))
-            .take(),
-    )
-}
+use super::{assignment, gross, manage};
 fn manager() -> Expr {
-    scalar_field("dashboard_reader", "authorized").and(permission("finance.manage"))
-}
-fn gross() -> Expr {
-    permission("finance.gross.read")
-}
-
-fn assignment(claim: Expr) -> SelectStatement {
-    Query::select()
-        .expr(1)
-        .from(("public", "assignment_sessions"))
-        .and_where(Expr::col("claim_id").eq(claim))
-        .take()
+    scalar_field("dashboard_reader", "authorized").and(manage())
 }
 
 // A released assignment still counts as history. Only jobs with planned
