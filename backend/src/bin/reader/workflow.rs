@@ -1,98 +1,310 @@
-//! Workflow commands use the same visible task scope as the workbench.
-//! Task edits are delegated to the shared task writer in the same transaction.
-use super::{Projection, commands::Commands};
+//! Use the same task visibility as the workbench. Actual task edits go
+//! through the shared task writer in the same transaction.
+use crate::{
+    Projection,
+    commands::{Commands, filtered_member, member, path, setting_uuid, uid},
+};
+use sea_query::{
+    Expr, ExprTrait, Func,
+    JoinType::{InnerJoin, LeftJoin},
+    Query, SelectStatement,
+};
+const CLOSE: &str = "/rpc/set_course_closeout_followup_state";
+const ESCALATE: &str = "/rpc/set_training_escalation_state";
+const BULK: &str = "/rpc/bulk_work_task_state";
+const HISTORY: &str = "/rpc/work_task_history";
+const SAVE: &str = "/rpc/save_work_template";
+const APPLY: &str = "/rpc/apply_work_template";
+const WITHDRAW: &str = "/rpc/withdraw_resource_comment";
+const ACTOR: &str = "workflow_actor";
+const SCOPE: &str = "workflow_task_scope";
 
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "workflow_actor",
-        r#"select a.id,a.staff,a.jobs,a.courses,p.time_zone,
- nullif(current_setting('luminovia.workflow_task',true),'')::uuid task_id,
- nullif(current_setting('luminovia.workflow_template',true),'')::uuid template_id,
- nullif(current_setting('luminovia.workflow_template_request',true),'')::uuid request_id,
- current_setting('request.path',true) path
- from private.work_actor a join public.profiles p on p.id=a.id
- where a.internal and current_setting('request.path',true) in (
-   '/rpc/set_course_closeout_followup_state','/rpc/set_training_escalation_state','/rpc/bulk_work_task_state',
-   '/rpc/work_task_detail','/rpc/work_task_history','/rpc/save_work_template','/rpc/apply_work_template',
-   '/rpc/withdraw_resource_comment')"#,
-    ),
-    Projection::new(
-        "workflow_task_scope",
-        r#"select t.id,coalesce(o.run_id,e.run_id) run_id,r.organisation_id,
- a.jobs or a.id in (t.creator_id,t.assignee_id) can_update,a.path
- from private.workflow_actor a join private.work_visible t on t.id=a.task_id
- left join private.work_closeout o on o.id=t.id and a.path='/rpc/set_course_closeout_followup_state'
- left join private.work_escalations e on e.id=t.id and a.path='/rpc/set_training_escalation_state'
- left join public.course_runs r on r.id=o.run_id
- where a.path in ('/rpc/bulk_work_task_state','/rpc/work_task_history') or o.id is not null or e.id is not null"#,
-    ),
-    Projection::new(
-        "workflow_history",
-        r#"select h.id,h.created_at,h.before_state,h.after_state
- from private.workflow_task_scope t join private.work_task_history h on h.task_id=t.id
- where t.path='/rpc/work_task_history'"#,
-    ),
-    Projection::new(
-        "workflow_owned_templates",
-        r#"select true owned from private.workflow_actor a join private.work_task_templates w on w.creator_id=a.id where a.path='/rpc/save_work_template'"#,
-    ),
+    built_view!("workflow_actor", actor()),
+    built_view!("workflow_task_scope", scope()),
+    built_view!("workflow_history", history()),
+    built_view!("workflow_owned_templates", templates()),
 ];
 
-pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install(
-       "workflow_closeout_",
-       "exists(select from private.workflow_task_scope where path='/rpc/set_course_closeout_followup_state')",
-       &[
-          ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
-          ("run","id","public.course_runs","id in(select run_id from private.workflow_task_scope) and archived_at is null","select,update(id)"),
-          ("platform","enabled","private.platform_lms_settings","singleton and enabled","select,update(enabled)"),
-          ("company","id","public.organisations","id in(select organisation_id from private.workflow_task_scope) and archived_at is null","select,update(id)"),
-          ("premium","organisation_id","private.company_premium_settings",
-           "organisation_id in(select organisation_id from private.workflow_task_scope) and enabled and activation",
-           "select,update(organisation_id)"),
-       ],
-    )?;
-    c.install(
-       "workflow_update_",
-       "exists(select from private.workflow_actor where path in ('/rpc/set_course_closeout_followup_state',
-         '/rpc/set_training_escalation_state','/rpc/bulk_work_task_state'))",
-       &[
-          ("task","id","private.work_tasks","id in(select id from private.workflow_task_scope where can_update or path='/rpc/bulk_work_task_state')",
-           "select,update(id)"),
-       ],
-    )?;
-    c.install(
-       "workflow_template_write_",
-       "exists(select from private.workflow_actor where path='/rpc/save_work_template')",
-       &[
-          ("row","id,creator_id,title,shared,archived,items,version","private.work_task_templates",
-           "(id,creator_id) in(select template_id,id from private.workflow_actor) and (not shared or exists(select from private.workflow_actor where jobs))",
-           "select,insert(id,creator_id,title,shared,archived,items),update(title,shared,archived,items,version)"),
-       ],
-    )?;
-    c.install(
-       "workflow_template_apply_",
-       "exists(select from private.workflow_actor where path='/rpc/apply_work_template')",
-       &[
-          ("row","id,items,version","private.work_task_templates",
-           "not archived and exists(select from private.workflow_actor a where a.template_id=work_task_templates.id
-            and (creator_id=a.id or (shared and a.staff)))","select,update(id)"),
-          ("receipt","user_id,client_id,template_id,template_version,task_ids","private.work_template_runs",
-           "(user_id,client_id) in(select id,request_id from private.workflow_actor)","select,insert"),
-       ],
-    )?;
-    c.install(
-       "workflow_comment_",
-       "exists(select from private.workflow_actor where path='/rpc/withdraw_resource_comment')",
-       &[
-          ("row","id,body,deleted_at,version,updated_at","private.resource_comments",
-           "author_id=auth.uid() and id in(select comment_id from private.comment_resource_scope)","select,update(body,deleted_at,version,updated_at)"),
-          ("revision","comment_id,version,actor_id,previous_body,action","private.resource_comment_revisions",
-           "actor_id=auth.uid() and action='withdraw' and comment_id in(select id from private.workflow_comment_row where deleted_at is null)",
-           "insert"),
-          ("audit","actor_id,action,resource_id","public.audit_events",
-           "actor_id=auth.uid() and action='comment.withdrawn' and resource_id in(select id from private.workflow_comment_row where deleted_at is not null)",
-           "insert"),
-       ],
+fn col(a: &'static str, k: &'static str) -> Expr {
+    Expr::col((a, k))
+}
+fn actor() -> SelectStatement {
+    Query::select()
+        .columns([
+            ("a", "id"),
+            ("a", "staff"),
+            ("a", "jobs"),
+            ("a", "courses"),
+            ("p", "time_zone"),
+        ])
+        .expr_as(setting_uuid("luminovia.workflow_task"), "task_id")
+        .expr_as(setting_uuid("luminovia.workflow_template"), "template_id")
+        .expr_as(
+            setting_uuid("luminovia.workflow_template_request"),
+            "request_id",
+        )
+        .expr_as(path(), "path")
+        .from_as(("private", "work_actor"), "a")
+        .join_as(
+            InnerJoin,
+            ("public", "profiles"),
+            "p",
+            col("p", "id").equals(("a", "id")),
+        )
+        .and_where(col("a", "internal"))
+        .and_where(path().is_in([
+            CLOSE,
+            ESCALATE,
+            BULK,
+            "/rpc/work_task_detail",
+            HISTORY,
+            SAVE,
+            APPLY,
+            WITHDRAW,
+        ]))
+        .take()
+}
+fn scope() -> SelectStatement {
+    let task = |alias, route: &'static str| {
+        col(alias, "id")
+            .equals(("t", "id"))
+            .and(col("a", "path").eq(route))
+    };
+    Query::select()
+        .column(("t", "id"))
+        .expr_as(
+            Func::coalesce([col("o", "run_id"), col("e", "run_id")]),
+            "run_id",
+        )
+        .column(("r", "organisation_id"))
+        .expr_as(
+            col("a", "jobs")
+                .or(col("a", "id").is_in([col("t", "creator_id"), col("t", "assignee_id")])),
+            "can_update",
+        )
+        .column(("a", "path"))
+        .from_as(("private", ACTOR), "a")
+        .join_as(
+            InnerJoin,
+            ("private", "work_visible"),
+            "t",
+            col("t", "id").equals(("a", "task_id")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "work_closeout"),
+            "o",
+            task("o", CLOSE),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "work_escalations"),
+            "e",
+            task("e", ESCALATE),
+        )
+        .join_as(
+            LeftJoin,
+            ("public", "course_runs"),
+            "r",
+            col("r", "id").equals(("o", "run_id")),
+        )
+        .and_where(
+            col("a", "path")
+                .is_in([BULK, HISTORY])
+                .or(col("o", "id").is_not_null())
+                .or(col("e", "id").is_not_null()),
+        )
+        .take()
+}
+fn history() -> SelectStatement {
+    Query::select()
+        .columns(["id", "created_at", "before_state", "after_state"].map(|k| ("h", k)))
+        .from_as(("private", SCOPE), "t")
+        .join_as(
+            InnerJoin,
+            ("private", "work_task_history"),
+            "h",
+            col("h", "task_id").equals(("t", "id")),
+        )
+        .and_where(col("t", "path").eq(HISTORY))
+        .take()
+}
+fn templates() -> SelectStatement {
+    Query::select()
+        .expr_as(Expr::val(true), "owned")
+        .from_as(("private", ACTOR), "a")
+        .join_as(
+            InnerJoin,
+            ("private", "work_task_templates"),
+            "w",
+            col("w", "creator_id").equals(("a", "id")),
+        )
+        .and_where(col("a", "path").eq(SAVE))
+        .take()
+}
+fn gate(view: &'static str, condition: Expr) -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", view))
+            .and_where(condition)
+            .take(),
     )
+}
+fn pair(source: [&'static str; 2], fields: [&'static str; 2]) -> Expr {
+    Expr::tuple(source.map(Expr::col)).in_subquery(
+        Query::select()
+            .columns(fields)
+            .from(("private", ACTOR))
+            .take(),
+    )
+}
+fn applicable() -> Expr {
+    let own = col("work_task_templates", "creator_id").equals(("a", "id"));
+    let shared = col("work_task_templates", "shared").and(col("a", "staff"));
+    Expr::col("archived").not().and(Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", ACTOR), "a")
+            .and_where(col("a", "template_id").equals(("work_task_templates", "id")))
+            .and_where(own.or(shared))
+            .take(),
+    ))
+}
+
+pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    let route = |r: &'static str| gate(ACTOR, Expr::col("path").eq(r));
+    let active = || Expr::col("archived_at").is_null();
+    let actor = || Expr::col("actor_id").eq(uid());
+    let defs = [
+        (
+            "profile",
+            "id",
+            "public.profiles",
+            Expr::col("id").eq(uid()).and(Expr::col("active")),
+            "select,update(id)",
+        ),
+        (
+            "run",
+            "id",
+            "public.course_runs",
+            member("id", SCOPE, "run_id").and(active()),
+            "select,update(id)",
+        ),
+        (
+            "platform",
+            "enabled",
+            "private.platform_lms_settings",
+            Expr::col("singleton").and(Expr::col("enabled")),
+            "select,update(enabled)",
+        ),
+        (
+            "company",
+            "id",
+            "public.organisations",
+            member("id", SCOPE, "organisation_id").and(active()),
+            "select,update(id)",
+        ),
+        (
+            "premium",
+            "organisation_id",
+            "private.company_premium_settings",
+            member("organisation_id", SCOPE, "organisation_id")
+                .and(Expr::col("enabled"))
+                .and(Expr::col("activation")),
+            "select,update(organisation_id)",
+        ),
+    ];
+    c.install_built(
+        "workflow_closeout_",
+        gate(SCOPE, Expr::col("path").eq(CLOSE)),
+        &defs,
+    )?;
+    let defs = [(
+        "task",
+        "id",
+        "private.work_tasks",
+        filtered_member(
+            "id",
+            SCOPE,
+            "id",
+            Expr::col("can_update").or(Expr::col("path").eq(BULK)),
+        ),
+        "select,update(id)",
+    )];
+    c.install_built(
+        "workflow_update_",
+        gate(ACTOR, Expr::col("path").is_in([CLOSE, ESCALATE, BULK])),
+        &defs,
+    )?;
+    let defs = [(
+        "row",
+        "id,creator_id,title,shared,archived,items,version",
+        "private.work_task_templates",
+        pair(["id", "creator_id"], ["template_id", "id"])
+            .and(Expr::col("shared").not().or(gate(ACTOR, Expr::col("jobs")))),
+        "select,insert(id,creator_id,title,shared,archived,items),update(title,shared,archived,items,version)",
+    )];
+    c.install_built("workflow_template_write_", route(SAVE), &defs)?;
+    let defs = [
+        (
+            "row",
+            "id,items,version",
+            "private.work_task_templates",
+            applicable(),
+            "select,update(id)",
+        ),
+        (
+            "receipt",
+            "user_id,client_id,template_id,template_version,task_ids",
+            "private.work_template_runs",
+            pair(["user_id", "client_id"], ["id", "request_id"]),
+            "select,insert",
+        ),
+    ];
+    c.install_built("workflow_template_apply_", route(APPLY), &defs)?;
+    let defs = [
+        (
+            "row",
+            "id,body,deleted_at,version,updated_at",
+            "private.resource_comments",
+            Expr::col("author_id").eq(uid()).and(member(
+                "id",
+                "comment_resource_scope",
+                "comment_id",
+            )),
+            "select,update(body,deleted_at,version,updated_at)",
+        ),
+        (
+            "revision",
+            "comment_id,version,actor_id,previous_body,action",
+            "private.resource_comment_revisions",
+            actor()
+                .and(Expr::col("action").eq("withdraw"))
+                .and(filtered_member(
+                    "comment_id",
+                    "workflow_comment_row",
+                    "id",
+                    Expr::col("deleted_at").is_null(),
+                )),
+            "insert",
+        ),
+        (
+            "audit",
+            "actor_id,action,resource_id",
+            "public.audit_events",
+            actor()
+                .and(Expr::col("action").eq("comment.withdrawn"))
+                .and(filtered_member(
+                    "resource_id",
+                    "workflow_comment_row",
+                    "id",
+                    Expr::col("deleted_at").is_not_null(),
+                )),
+            "insert",
+        ),
+    ];
+    c.install_built("workflow_comment_", route(WITHDRAW), &defs)?;
+    Ok(())
 }

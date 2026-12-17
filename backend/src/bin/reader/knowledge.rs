@@ -89,7 +89,7 @@ fn runs() -> SelectStatement {
 
 // A template without an owner must have runs in exactly the caller's company.
 // A run with an unknown organisation prevents inferring exclusive ownership.
-fn client() -> Expr {
+pub(super) fn template_client() -> Expr {
     let direct = col("t", "owner_organisation_id").in_subquery(
         Query::select()
             .column("organisation_id")
@@ -171,7 +171,11 @@ fn courses() -> SelectStatement {
             "a",
             Expr::val(true),
         )
-        .and_where(col("a", "courses").or(client()).or(Expr::exists(scoped)))
+        .and_where(
+            col("a", "courses")
+                .or(template_client())
+                .or(Expr::exists(scoped)),
+        )
         .take()
 }
 fn module() -> SelectStatement {

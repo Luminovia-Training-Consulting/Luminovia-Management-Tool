@@ -708,6 +708,21 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed course library, teaching comments and task workflows
+
+SeaQuery now builds 22 catalogue, seven comment and four workflow
+projections and 36 command targets. Editing or withdrawing a comment
+derives its target from the stored comment. Template access reuses the
+knowledge reader's organisation check. Teaching permits recheck the slot,
+lecturer, times and zone against current assignments. The existing typed
+outline reader retains file restrictions.
+
+On PostgreSQL 17, 14,640 results matched 3cace67 across 61 readable views,
+15 scenarios and 16 routes. Each build passed 22 write checks and seven
+additional template visibility cases. Each of 25 separately populated
+dependency groups blocked reassignment of an otherwise movable course.
+The local fixture exercised metadata access without fetching file bytes.
+
 ### Typed wiki, knowledge and forum access
 
 SeaQuery builds 24 views and 33 command targets. Wiki readers and editors
@@ -2028,7 +2043,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 663 files for review. The scanner matches in
+The current scan flagged 661 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
