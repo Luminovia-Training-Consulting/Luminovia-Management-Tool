@@ -708,6 +708,22 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed coursework, exams and support
+
+Coursework, assessment, exam, grading and assistance register 77 reads
+and 24 command groups through typed SeaQuery builders. The PostgreSQL 17
+JSON_TABLE expansion preserves array positions with ordinality. Companies
+can see published results without submission filenames or version IDs.
+Exam scheduling, time allowances, grade changes and PDF sharing retain
+separate permissions.
+
+An isolated PostgreSQL 17 upgrade from 1bded7c compared 209 definitions
+and their grants, including 1,618 column attributes. Across 184 readable
+views and 27 request contexts, 4,968 comparisons matched. Both versions
+also passed 36 targeted access cases and 14 allowed and 14 denied writes.
+The upgrade caught a missing team_title alias before release. Refresh
+the Reader views during deployment and verify production separately.
+
 ### Typed pathways, workspace and participants
 
 These three reader modules use typed builders for 92 more projections
@@ -2211,7 +2227,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 632 files for review. The scanner matches in
+The current scan flagged 627 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

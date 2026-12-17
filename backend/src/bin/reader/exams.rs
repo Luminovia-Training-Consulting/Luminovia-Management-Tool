@@ -1,222 +1,629 @@
 //! Course membership, paper ownership and result visibility are independent.
 //! These projections expose no document contents, paths or storage credentials.
-use super::{Projection, commands::Commands};
+use super::{
+    Projection,
+    commands::{path, setting_uuid, uid},
+    reader_scope::{any_role, grant, role, teaching_role},
+};
+use sea_query::{
+    Asterisk, Expr, ExprTrait, Func,
+    JoinType::{InnerJoin, LeftJoin},
+    Query, SelectStatement,
+};
+#[path = "exams/write.rs"]
+mod write;
+pub(super) use write::commands;
+
+const STATE: &str = "/rpc/course_exam_state";
+const EXTRA: &str = "/rpc/set_course_exam_extra_time";
+const SCHEDULE: &str = "/rpc/save_course_exam_schedule";
+const SAVE: &str = "/rpc/save_course_exam_grades";
+const IMPORT: &str = "/rpc/import_course_exam_grades";
+const SHARE: &str = "/rpc/share_course_exam_pdf";
+const REMOVE: &str = "/rpc/remove_course_exam_pdf";
+const WITHOUT: &str = "/rpc/confirm_course_without_exam";
+const SCOPE: &str = "timed_scope";
+const WRITER: &str = "timed_writer";
+const PREPARATION: &str = "timed_preparation_v2";
+const KEYS: &str = "timed_keys";
+const RESULTS: &str = "course_exam_results";
+const EXAMS: &str = "course_timed_exams";
+const SETTINGS: &str = "course_exam_settings";
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "timed_keys",
-        r#"select a.id,a.operational,current_setting('request.path',true) route,
- nullif(current_setting('luminovia.timed_user',true),'')::uuid person,
- nullif(current_setting('luminovia.timed_run',true),'')::uuid run_key,
- nullif(current_setting('luminovia.timed_version',true),'')::uuid version_key,
- nullif(current_setting('luminovia.timed_paper',true),'')::uuid paper_key
- from private.reader_identity a where a.operational or a.participant"#,
-    ),
-    Projection::new(
-        "timed_scope",
-        r#"select c.id,c.organisation_id,c.manager,c.teacher,c.client,c.learner,c.edition='internal' internal,
- c.writable,k.route,k.person,k.version_key,k.paper_key
- from private.learning_file_context c join private.timed_keys k on k.run_key=c.id
- where c.premium and (c.teacher or c.manager or c.client or c.learner)
- and k.route in ('/rpc/course_exam_state','/rpc/set_course_exam_extra_time','/rpc/save_course_exam_schedule',
- '/rpc/save_course_exam_grades','/rpc/import_course_exam_grades','/rpc/share_course_exam_pdf','/rpc/remove_course_exam_pdf')"#,
-    ),
-    Projection::new(
-        "timed_writer",
-        r#"select * from private.timed_scope c where c.writable and
- ((c.route='/rpc/set_course_exam_extra_time' and c.manager)
- or (c.route in ('/rpc/save_course_exam_grades','/rpc/import_course_exam_grades') and (c.manager or c.teacher))
- or (c.route in ('/rpc/save_course_exam_schedule','/rpc/share_course_exam_pdf','/rpc/remove_course_exam_pdf') and (c.manager or c.teacher or c.client)))"#,
-    ),
-    Projection::new(
-        "timed_results",
-        r#"select r.run_id,c.title course,c.organisation_id,t.title,r.score,t.pass_percent,t.published_at
- from private.timed_keys k join private.course_exam_results r on r.participant_id=k.person
- join private.learning_file_context c on c.id=r.run_id and c.premium
- join private.course_timed_exams t on t.run_id=r.run_id and t.published_at is not null
- join private.course_exam_settings s on s.run_id=r.run_id and s.required
- join public.course_enrolments e on e.course_run_id=r.run_id and e.user_id=r.participant_id and e.status in ('enrolled','completed')
- where k.route='/rpc/published_course_exam_results' and r.score is not null and
- (c.manager or c.teacher or (c.learner and r.participant_id=k.id)
- or (c.client and exists(select from public.profiles p join public.user_roles u on u.user_id=p.id and u.role='participant'
- join private.company_participant_memberships m on m.user_id=p.id and m.organisation_id=c.organisation_id and m.status='active'
- where p.id=r.participant_id and p.active)))"#,
-    ),
-    Projection::new(
-        "timed_schedule_base",
-        r#"select t.title,t.visible_from,t.starts_at,t.ends_at,t.pass_percent,t.version,
- s.required,t.published_at is not null published,c.manager,c.teacher,c.client,c.learner,c.writable,r.submitted_at,
- exists(select from public.course_enrolments e where e.course_run_id=c.id and e.user_id=auth.uid() and e.status='enrolled') enrolled
- from private.timed_scope c join private.course_timed_exams t on t.run_id=c.id
- left join private.course_exam_settings s on s.run_id=c.id
- left join private.course_exam_results r on r.run_id=c.id and r.participant_id=auth.uid()"#,
-    ),
-    Projection::new(
-        "timed_own_versions",
-        "select x.revision,x.extra_minutes from private.timed_scope c
- join private.course_exam_time_revisions x on x.run_id=c.id and x.participant_id=auth.uid()
- where c.route='/rpc/course_exam_state'",
-    ),
-    Projection::new(
-        "timed_allowance_versions",
-        r#"select x.participant_id,x.revision,x.extra_minutes,c.manager,e.status='enrolled' enrolled
- from private.timed_scope c
- join public.course_enrolments e on e.course_run_id=c.id and e.status in ('enrolled','completed')
- join private.course_exam_time_revisions x on x.run_id=c.id and x.participant_id=e.user_id
- where (c.teacher or c.manager) and c.route in
- ('/rpc/course_exam_state','/rpc/save_course_exam_grades','/rpc/import_course_exam_grades')"#,
-    ),
-    Projection::new(
-        "timed_roster_base",
-        r#"select e.user_id participant_id,p.display_name name,e.status='enrolled' enrolled,r.submitted_at,r.score,
- case when c.manager or c.teacher then r.submitted_version_id end version_id,
- case when c.manager or c.teacher then v.original_name end file_name,
- case when c.manager or c.teacher then active.eligible end eligible
- from private.timed_scope c join private.course_exam_settings s on s.run_id=c.id and s.required
- join private.course_timed_exams t on t.run_id=c.id
- join public.course_enrolments e on e.course_run_id=c.id and e.status in ('enrolled','completed')
- join public.profiles p on p.id=e.user_id
- left join private.course_exam_results r on r.run_id=c.id and r.participant_id=e.user_id
- left join public.document_versions v on v.id=r.submitted_version_id
- cross join lateral (select p.active and exists(select from public.user_roles u where u.user_id=p.id and u.role='participant')
- and exists(select from private.company_participant_memberships m where m.user_id=p.id and m.organisation_id=c.organisation_id and m.status='active') eligible) active
- where c.manager or c.teacher or (c.client and t.published_at is not null and r.score is not null and active.eligible)"#,
-    ),
+    built_view!("timed_keys", keys()),
+    built_view!("timed_scope", scope()),
+    built_view!("timed_writer", writer()),
+    built_view!("timed_results", results()),
+    built_view!("timed_schedule_base", schedule()),
+    built_view!("timed_own_versions", own_versions()),
+    built_view!("timed_allowance_versions", allowances()),
+    built_view!("timed_roster_base", roster()),
     built_view!(
         "timed_student_versions",
         crate::exam_papers::versions(crate::exam_papers::Scope::Learner)
     ),
-    // A separate storage guard prevents draft metadata from being disclosed
-    // outside a live paper. This intermediate has no direct reader grant.
-    Projection::new(
-        "timed_student_paper",
-        r#"select x.id from private.timed_scope c
- join private.course_exam_documents x on x.run_id=c.id and x.audience='students' and x.removed_at is null
- join public.document_versions v on v.id=x.version_id and v.status='clean' and v.sha256 is not null and v.mime_type='application/pdf'
- join public.documents d on d.id=v.document_id and d.deleted_at is null
- where c.learner and c.route='/rpc/course_exam_state' and not exists(select from private.learning_file_fences f where f.id=d.id)
- and not exists(select from public.document_versions next_version join private.course_exam_documents later
- on later.version_id=next_version.id and later.run_id=c.id and later.audience='students'
- where next_version.document_id=d.id and next_version.version>v.version)"#,
-    ),
-    Projection::new(
-        "timed_draft",
-        r#"select v.id version_id,v.original_name name,v.created_at
- from private.timed_scope c join private.course_submissions s on s.run_id=c.id and s.is_exam and s.withdrawn_at is null
- join public.document_versions v on v.id=s.version_id and v.uploaded_by=auth.uid() and v.status='clean' and v.sha256=s.expected_sha256
- join public.documents d on d.id=v.document_id and d.current_version_id=v.id and d.owner_id=auth.uid() and d.status='clean' and d.deleted_at is null
- where c.learner and c.route='/rpc/course_exam_state' and not exists(select from private.learning_file_fences f where f.id=d.id)
- and exists(select from private.timed_student_paper)"#,
-    ),
-    Projection::new(
-        "timed_days",
-        r#"select r.time_zone,s.starts_at,s.ends_at from private.timed_writer c
- join public.course_runs r on r.id=c.id join public.course_sessions s on s.course_run_id=r.id where c.route='/rpc/save_course_exam_schedule'"#,
-    ),
-    Projection::new(
-        "timed_schedule_evidence",
-        r#"select c.id from private.timed_writer c where c.route='/rpc/save_course_exam_schedule'
- and (exists(select from private.course_exam_results r where r.run_id=c.id)
- or exists(select from private.course_submissions s where s.run_id=c.id and s.is_exam and s.withdrawn_at is null))"#,
-    ),
-    Projection::new(
-        "timed_preparation_v2",
-        r#"select r.id,s.required,
- exists(select from private.course_text_exam_versions t where t.run_id=r.id) written,
- exists(select from private.course_timed_exams t where t.run_id=r.id) timed
- from private.timed_keys k join public.course_runs r on r.id=k.run_key and r.archived_at is null
- left join private.course_exam_settings s on s.run_id=r.id
- where k.route='/rpc/confirm_course_without_exam' and k.operational and exists(select from private.reader_installation where edition='internal')
- and exists(select from public.course_sessions t where t.course_run_id=r.id and t.ends_at>now())
- and (exists(select from private.reader_grants where permission='courses.manage')
- or (exists(select from public.jobs j join public.job_claims c on c.job_id=j.id and c.lecturer_id=k.id and c.status='confirmed'
- join public.assignment_sessions a on a.claim_id=c.id and a.released_at is null where j.course_run_id=r.id and j.status<>'archived')
- and (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))
- or (exists(select from private.reader_roles where role='admin') and exists(select from private.reader_grants where permission='jobs.manage')))))"#,
-    ),
+    // The installer withholds a direct grant on this guard.
+    built_view!("timed_student_paper", student_paper()),
+    built_view!("timed_draft", draft()),
+    built_view!("timed_days", days()),
+    built_view!("timed_schedule_evidence", evidence()),
+    built_view!("timed_preparation_v2", preparation()),
     built_view!(
         "timed_paper_versions",
         crate::exam_papers::versions(crate::exam_papers::Scope::Preparation)
     ),
-    Projection::new(
-        "timed_owned_pdf",
-        r#"select x.version_id from private.timed_writer c join private.course_exam_documents x
- on x.id=c.paper_key and x.run_id=c.id and x.removed_at is null and x.created_by=auth.uid()
- join public.document_versions v on v.id=x.version_id join public.documents d on d.id=v.document_id and d.owner_id=auth.uid()
- where not c.internal and c.route='/rpc/remove_course_exam_pdf' and (c.manager or c.teacher
- or (x.audience='students' and c.client and not exists(select from private.reader_roles where role in ('management','lecturer','senior_lecturer'))))"#,
-    ),
+    built_view!("timed_owned_pdf", owned_pdf()),
     // The installer appends the optional website attachment registry exclusion.
     built_view!("timed_exam_source", timed_exam_source()),
 ];
-pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install("timed_lock_","exists(select from private.timed_writer) or exists(select from private.timed_preparation_v2)",&[
- ("install","singleton","private.installation_identity","singleton and edition<>'internal'","select,update(singleton)"),
- ("platform","singleton","private.platform_lms_settings","singleton and enabled","select,update(singleton)"),
- ("run","id","public.course_runs","id=(select id from private.timed_writer) and archived_at is null","select,update(id)"),
- ("org","id","public.organisations","id=(select organisation_id from private.timed_writer) and archived_at is null","select,update(id)"),
- ("premium","organisation_id","private.company_premium_settings","organisation_id=(select organisation_id from private.timed_writer) and enabled and activation","select,update(organisation_id)"),
- ("auth","id","auth.users","id=auth.uid()","select,update(id)"),
- ("actor","id","public.profiles","id=auth.uid() and active","select,update(id)"),
- ("roles","user_id,role","public.user_roles","user_id=auth.uid()","select,update(user_id)"),
- ("client","user_id","public.client_organisation_memberships","user_id=auth.uid() and organisation_id=(select organisation_id from private.timed_writer)","select,update(user_id)"),
- ("audit","actor_id,action,resource_id,details","public.audit_events",r#"actor_id=auth.uid() and exists(select from private.timed_keys k where
- (resource_id=k.run_key and ((k.route='/rpc/confirm_course_without_exam' and action='course.no_exam_confirmed')
- or (k.route='/rpc/save_course_exam_schedule' and action='course_exam.schedule_saved')
- or (k.route='/rpc/set_course_exam_extra_time' and action='course_exam.time_allowance_revised')
- or (k.route in ('/rpc/save_course_exam_grades','/rpc/import_course_exam_grades') and action='course_exam.grades_saved')
- or (k.route='/rpc/save_course_exam_grades' and action='course_exam.grades_published')))
- or (resource_id=k.paper_key and ((k.route='/rpc/share_course_exam_pdf' and action='course.exam_pdf_shared')
- or (k.route='/rpc/remove_course_exam_pdf' and action='course.exam_pdf_removed'))))"#,"insert")
- ])?;
-    c.install(
-        "timed_without_",
-        "exists(select from private.timed_preparation_v2)",
-        &[
-            (
-                "run",
-                "id",
-                "public.course_runs",
-                "id=(select id from private.timed_preparation_v2) and archived_at is null",
-                "select,update(id)",
-            ),
-            (
-                "settings",
-                "run_id,version,required,without_exam_version,updated_by,updated_at",
-                "private.course_exam_settings",
-                "run_id=(select id from private.timed_preparation_v2)",
-                "select,insert(run_id),update(version,without_exam_version,updated_by,updated_at)",
-            ),
-        ],
-    )?;
-    c.install("timed_schedule_","exists(select from private.timed_writer where route='/rpc/save_course_exam_schedule')",&[
- ("exam","run_id,title,visible_from,starts_at,ends_at,pass_percent,version","private.course_timed_exams","run_id=(select id from private.timed_writer)","select,insert(run_id,title,visible_from,starts_at,ends_at,pass_percent),update(title,visible_from,starts_at,ends_at,pass_percent,version)"),
- ("settings","run_id,required,version,updated_by,updated_at,allow_untimed_papers","private.course_exam_settings","run_id=(select id from private.timed_writer)","select,insert(run_id,required,version,updated_by),update(required,version,updated_by,updated_at,allow_untimed_papers)")
- ])?;
-    c.install("timed_extra_","exists(select from private.timed_writer where route='/rpc/set_course_exam_extra_time' and manager)",&[
- ("enrolment","user_id","public.course_enrolments","course_run_id=(select id from private.timed_writer) and user_id=(select person from private.timed_writer) and status='enrolled'","select,update(user_id)"),
- ("exam","run_id,starts_at,published_at","private.course_timed_exams","run_id=(select id from private.timed_writer) and exists(select from private.timed_schedule_base where required)","select,update(run_id)"),
- ("allowances","run_id,participant_id,revision,extra_minutes","private.course_exam_time_revisions","run_id=(select id from private.timed_writer) and participant_id=(select person from private.timed_writer)","select,insert")
- ])?;
-    c.install("timed_import_","exists(select from private.timed_writer where route='/rpc/import_course_exam_grades' and (teacher or manager))",&[
- ("profiles","id","public.profiles","id in(select participant_id from private.timed_roster_base) and active","select,update(id)"),
- ("roles","user_id","public.user_roles","user_id in(select participant_id from private.timed_roster_base) and role='participant'","select,update(user_id)"),
- ("members","user_id","private.company_participant_memberships","user_id in(select participant_id from private.timed_roster_base) and organisation_id=(select organisation_id from private.timed_writer) and status='active'","select,update(user_id)"),
- ("enrolments","user_id","public.course_enrolments","course_run_id=(select id from private.timed_writer) and status in ('enrolled','completed')","select,update(user_id)")
- ])?;
-    c.install("timed_grade_","exists(select from private.timed_writer where route in ('/rpc/import_course_exam_grades','/rpc/save_course_exam_grades') and (teacher or manager))",&[
- ("results","run_id,participant_id,score","private.course_exam_results","run_id=(select id from private.timed_writer) and participant_id in(select participant_id from private.timed_roster_base)","select,insert,update(score)"),
- ("exam","run_id,version,published_at","private.course_timed_exams","run_id=(select id from private.timed_writer)","select,update(version,published_at)")
- ])?;
-    c.install("timed_pdf_","exists(select from private.timed_writer where route in ('/rpc/share_course_exam_pdf','/rpc/remove_course_exam_pdf'))",&[
- ("document","id","public.documents","owner_id=auth.uid() and id in (select v.document_id from public.document_versions v join private.timed_writer c on c.version_key=v.id)","select,update(id)"),
- ("version","id","public.document_versions","id=(select version_key from private.timed_writer) and document_id in (select id from private.timed_pdf_document)","select,update(id)"),
- ("links","id,run_id,version_id,audience,created_by,removed_at","private.course_exam_documents",r#"exists(select from private.timed_writer c where c.id=course_exam_documents.run_id
- and ((c.route='/rpc/share_course_exam_pdf' and c.version_key=course_exam_documents.version_id)
- or (c.route='/rpc/remove_course_exam_pdf' and c.paper_key=course_exam_documents.id and (c.internal or course_exam_documents.created_by=auth.uid()))))"#,
- "select,insert(run_id,version_id,audience,created_by),update(removed_at)")
- ])
+fn col(alias: &'static str, field: &'static str) -> Expr {
+    Expr::col((alias, field))
 }
-
+fn c(field: &'static str) -> Expr {
+    col("c", field)
+}
+fn staff() -> Expr {
+    c("manager").or(c("teacher"))
+}
+fn keys() -> SelectStatement {
+    Query::select()
+        .columns([("a", "id"), ("a", "operational")])
+        .expr_as(path(), "route")
+        .expr_as(setting_uuid("luminovia.timed_user"), "person")
+        .expr_as(setting_uuid("luminovia.timed_run"), "run_key")
+        .expr_as(setting_uuid("luminovia.timed_version"), "version_key")
+        .expr_as(setting_uuid("luminovia.timed_paper"), "paper_key")
+        .from_as(("private", "reader_identity"), "a")
+        .and_where(col("a", "operational").or(col("a", "participant")))
+        .take()
+}
+fn scope() -> SelectStatement {
+    Query::select()
+        .columns(
+            [
+                "id",
+                "organisation_id",
+                "manager",
+                "teacher",
+                "client",
+                "learner",
+            ]
+            .map(|k| ("c", k)),
+        )
+        .expr_as(c("edition").eq("internal"), "internal")
+        .columns([
+            ("c", "writable"),
+            ("k", "route"),
+            ("k", "person"),
+            ("k", "version_key"),
+            ("k", "paper_key"),
+        ])
+        .from_as(("private", "learning_file_context"), "c")
+        .join_as(
+            InnerJoin,
+            ("private", KEYS),
+            "k",
+            col("k", "run_key").eq(c("id")),
+        )
+        .and_where(c("premium"))
+        .and_where(staff().or(c("client")).or(c("learner")))
+        .and_where(col("k", "route").is_in([STATE, EXTRA, SCHEDULE, SAVE, IMPORT, SHARE, REMOVE]))
+        .take()
+}
+fn writer() -> SelectStatement {
+    let extra = c("route").eq(EXTRA).and(c("manager"));
+    let grades = c("route").is_in([SAVE, IMPORT]).and(staff());
+    let paper = c("route")
+        .is_in([SCHEDULE, SHARE, REMOVE])
+        .and(staff().or(c("client")));
+    Query::select()
+        .column(("c", Asterisk))
+        .from_as(("private", SCOPE), "c")
+        .and_where(c("writable"))
+        .and_where(extra.or(grades).or(paper))
+        .take()
+}
+fn eligible() -> Expr {
+    let learner = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "user_roles"), "u")
+            .and_where(col("u", "user_id").equals(("p", "id")))
+            .and_where(col("u", "role").eq("participant"))
+            .take(),
+    );
+    let active = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "company_participant_memberships"), "m")
+            .and_where(col("m", "user_id").equals(("p", "id")))
+            .and_where(col("m", "organisation_id").eq(c("organisation_id")))
+            .and_where(col("m", "status").eq("active"))
+            .take(),
+    );
+    col("p", "active").and(learner).and(active)
+}
+fn enrolled() -> Expr {
+    col("e", "course_run_id")
+        .eq(c("id"))
+        .and(col("e", "status").is_in(["enrolled", "completed"]))
+}
+fn results() -> SelectStatement {
+    let client = c("client").and(Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "profiles"), "p")
+            .and_where(col("p", "id").equals(("r", "participant_id")))
+            .and_where(eligible())
+            .take(),
+    ));
+    let own = c("learner").and(col("r", "participant_id").equals(("k", "id")));
+    Query::select()
+        .column(("r", "run_id"))
+        .expr_as(c("title"), "course")
+        .columns([
+            ("c", "organisation_id"),
+            ("t", "title"),
+            ("r", "score"),
+            ("t", "pass_percent"),
+            ("t", "published_at"),
+        ])
+        .from_as(("private", KEYS), "k")
+        .join_as(
+            InnerJoin,
+            ("private", RESULTS),
+            "r",
+            col("r", "participant_id").equals(("k", "person")),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", "learning_file_context"),
+            "c",
+            c("id").equals(("r", "run_id")).and(c("premium")),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", EXAMS),
+            "t",
+            col("t", "run_id")
+                .eq(c("id"))
+                .and(col("t", "published_at").is_not_null()),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", SETTINGS),
+            "s",
+            col("s", "run_id").eq(c("id")).and(col("s", "required")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "course_enrolments"),
+            "e",
+            enrolled().and(col("e", "user_id").equals(("r", "participant_id"))),
+        )
+        .and_where(col("k", "route").eq("/rpc/published_course_exam_results"))
+        .and_where(col("r", "score").is_not_null())
+        .and_where(staff().or(own).or(client))
+        .take()
+}
+fn schedule() -> SelectStatement {
+    let active = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "course_enrolments"), "e")
+            .and_where(col("e", "course_run_id").eq(c("id")))
+            .and_where(col("e", "user_id").eq(uid()))
+            .and_where(col("e", "status").eq("enrolled"))
+            .take(),
+    );
+    Query::select()
+        .columns(
+            [
+                "title",
+                "visible_from",
+                "starts_at",
+                "ends_at",
+                "pass_percent",
+                "version",
+            ]
+            .map(|k| ("t", k)),
+        )
+        .column(("s", "required"))
+        .expr_as(col("t", "published_at").is_not_null(), "published")
+        .columns([
+            ("c", "manager"),
+            ("c", "teacher"),
+            ("c", "client"),
+            ("c", "learner"),
+            ("c", "writable"),
+            ("r", "submitted_at"),
+        ])
+        .expr_as(active, "enrolled")
+        .from_as(("private", SCOPE), "c")
+        .join_as(
+            InnerJoin,
+            ("private", EXAMS),
+            "t",
+            col("t", "run_id").eq(c("id")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", SETTINGS),
+            "s",
+            col("s", "run_id").eq(c("id")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", RESULTS),
+            "r",
+            col("r", "run_id")
+                .eq(c("id"))
+                .and(col("r", "participant_id").eq(uid())),
+        )
+        .take()
+}
+fn revision(user: Expr) -> Expr {
+    col("x", "run_id")
+        .eq(c("id"))
+        .and(col("x", "participant_id").eq(user))
+}
+fn own_versions() -> SelectStatement {
+    Query::select()
+        .columns([("x", "revision"), ("x", "extra_minutes")])
+        .from_as(("private", SCOPE), "c")
+        .join_as(
+            InnerJoin,
+            ("private", "course_exam_time_revisions"),
+            "x",
+            revision(uid()),
+        )
+        .and_where(c("route").eq(STATE))
+        .take()
+}
+fn allowances() -> SelectStatement {
+    Query::select()
+        .columns([
+            ("x", "participant_id"),
+            ("x", "revision"),
+            ("x", "extra_minutes"),
+            ("c", "manager"),
+        ])
+        .expr_as(col("e", "status").eq("enrolled"), "enrolled")
+        .from_as(("private", SCOPE), "c")
+        .join_as(InnerJoin, ("public", "course_enrolments"), "e", enrolled())
+        .join_as(
+            InnerJoin,
+            ("private", "course_exam_time_revisions"),
+            "x",
+            revision(col("e", "user_id")),
+        )
+        .and_where(staff())
+        .and_where(c("route").is_in([STATE, SAVE, IMPORT]))
+        .take()
+}
+fn roster() -> SelectStatement {
+    let eligibility = Query::select().expr_as(eligible(), "eligible").take();
+    let client = c("client")
+        .and(col("t", "published_at").is_not_null())
+        .and(col("r", "score").is_not_null())
+        .and(col("active", "eligible"));
+    Query::select()
+        .expr_as(col("e", "user_id"), "participant_id")
+        .expr_as(col("p", "display_name"), "name")
+        .expr_as(col("e", "status").eq("enrolled"), "enrolled")
+        .columns([("r", "submitted_at"), ("r", "score")])
+        .expr_as(
+            Expr::case(staff(), col("r", "submitted_version_id")),
+            "version_id",
+        )
+        .expr_as(Expr::case(staff(), col("v", "original_name")), "file_name")
+        .expr_as(Expr::case(staff(), col("active", "eligible")), "eligible")
+        .from_as(("private", SCOPE), "c")
+        .join_as(
+            InnerJoin,
+            ("private", SETTINGS),
+            "s",
+            col("s", "run_id").eq(c("id")).and(col("s", "required")),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", EXAMS),
+            "t",
+            col("t", "run_id").eq(c("id")),
+        )
+        .join_as(InnerJoin, ("public", "course_enrolments"), "e", enrolled())
+        .join_as(
+            InnerJoin,
+            ("public", "profiles"),
+            "p",
+            col("p", "id").equals(("e", "user_id")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", RESULTS),
+            "r",
+            col("r", "run_id")
+                .eq(c("id"))
+                .and(col("r", "participant_id").equals(("e", "user_id"))),
+        )
+        .join_as(
+            LeftJoin,
+            ("public", "document_versions"),
+            "v",
+            col("v", "id").equals(("r", "submitted_version_id")),
+        )
+        .join_lateral(InnerJoin, eligibility, "active", Expr::val(true))
+        .and_where(staff().or(client))
+        .take()
+}
+fn unfenced() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "learning_file_fences"), "f")
+            .and_where(col("f", "id").equals(("d", "id")))
+            .take(),
+    )
+    .not()
+}
+fn student_paper() -> SelectStatement {
+    // Even a removed newer version prevents a stale paper from reappearing.
+    let later = Query::select()
+        .expr(1)
+        .from_as(("public", "document_versions"), "n")
+        .join_as(
+            InnerJoin,
+            ("private", "course_exam_documents"),
+            "later",
+            col("later", "version_id")
+                .equals(("n", "id"))
+                .and(col("later", "run_id").eq(c("id")))
+                .and(col("later", "audience").eq("students")),
+        )
+        .and_where(col("n", "document_id").equals(("d", "id")))
+        .and_where(col("n", "version").gt(col("v", "version")))
+        .take();
+    Query::select()
+        .column(("x", "id"))
+        .from_as(("private", SCOPE), "c")
+        .join_as(
+            InnerJoin,
+            ("private", "course_exam_documents"),
+            "x",
+            col("x", "run_id")
+                .eq(c("id"))
+                .and(col("x", "audience").eq("students"))
+                .and(col("x", "removed_at").is_null()),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            col("v", "id")
+                .equals(("x", "version_id"))
+                .and(col("v", "status").eq("clean"))
+                .and(col("v", "sha256").is_not_null())
+                .and(col("v", "mime_type").eq("application/pdf")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "documents"),
+            "d",
+            col("d", "id")
+                .equals(("v", "document_id"))
+                .and(col("d", "deleted_at").is_null()),
+        )
+        .and_where(c("learner"))
+        .and_where(c("route").eq(STATE))
+        .and_where(unfenced())
+        .and_where(Expr::exists(later).not())
+        .take()
+}
+fn submitted() -> Expr {
+    col("s", "run_id")
+        .eq(c("id"))
+        .and(col("s", "is_exam"))
+        .and(col("s", "withdrawn_at").is_null())
+}
+fn draft() -> SelectStatement {
+    Query::select()
+        .expr_as(col("v", "id"), "version_id")
+        .expr_as(col("v", "original_name"), "name")
+        .column(("v", "created_at"))
+        .from_as(("private", SCOPE), "c")
+        .join_as(
+            InnerJoin,
+            ("private", "course_submissions"),
+            "s",
+            submitted(),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            col("v", "id")
+                .equals(("s", "version_id"))
+                .and(col("v", "uploaded_by").eq(uid()))
+                .and(col("v", "status").eq("clean"))
+                .and(col("v", "sha256").equals(("s", "expected_sha256"))),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "documents"),
+            "d",
+            col("d", "id")
+                .equals(("v", "document_id"))
+                .and(col("d", "current_version_id").equals(("v", "id")))
+                .and(col("d", "owner_id").eq(uid()))
+                .and(col("d", "status").eq("clean"))
+                .and(col("d", "deleted_at").is_null()),
+        )
+        .and_where(c("learner"))
+        .and_where(c("route").eq(STATE))
+        .and_where(unfenced())
+        .and_where(Expr::exists(
+            Query::select()
+                .expr(1)
+                .from(("private", "timed_student_paper"))
+                .take(),
+        ))
+        .take()
+}
+fn days() -> SelectStatement {
+    Query::select()
+        .columns([("r", "time_zone"), ("s", "starts_at"), ("s", "ends_at")])
+        .from_as(("private", WRITER), "c")
+        .join_as(
+            InnerJoin,
+            ("public", "course_runs"),
+            "r",
+            col("r", "id").eq(c("id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "course_sessions"),
+            "s",
+            col("s", "course_run_id").equals(("r", "id")),
+        )
+        .and_where(c("route").eq(SCHEDULE))
+        .take()
+}
+fn evidence() -> SelectStatement {
+    let results = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", RESULTS), "r")
+            .and_where(col("r", "run_id").eq(c("id")))
+            .take(),
+    );
+    let papers = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "course_submissions"), "s")
+            .and_where(submitted())
+            .take(),
+    );
+    Query::select()
+        .column(("c", "id"))
+        .from_as(("private", WRITER), "c")
+        .and_where(c("route").eq(SCHEDULE))
+        .and_where(results.or(papers))
+        .take()
+}
+fn preparation() -> SelectStatement {
+    let has = |table: &'static str| {
+        Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("private", table), "t")
+                .and_where(col("t", "run_id").equals(("r", "id")))
+                .take(),
+        )
+    };
+    let internal = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "reader_installation"))
+            .and_where(Expr::col("edition").eq("internal"))
+            .take(),
+    );
+    let upcoming = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "course_sessions"), "t")
+            .and_where(col("t", "course_run_id").equals(("r", "id")))
+            .and_where(col("t", "ends_at").gt(Func::cust("pg_catalog.now")))
+            .take(),
+    );
+    let assigned = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "jobs"), "j")
+            .join_as(
+                InnerJoin,
+                ("public", "job_claims"),
+                "c",
+                c("job_id")
+                    .equals(("j", "id"))
+                    .and(c("lecturer_id").equals(("k", "id")))
+                    .and(c("status").eq("confirmed")),
+            )
+            .join_as(
+                InnerJoin,
+                ("public", "assignment_sessions"),
+                "a",
+                col("a", "claim_id")
+                    .eq(c("id"))
+                    .and(col("a", "released_at").is_null()),
+            )
+            .and_where(col("j", "course_run_id").equals(("r", "id")))
+            .and_where(col("j", "status").ne("archived"))
+            .take(),
+    );
+    let teacher = teaching_role().or(role("admin").and(grant("jobs.manage")));
+    Query::select()
+        .columns([("r", "id"), ("s", "required")])
+        .expr_as(has("course_text_exam_versions"), "written")
+        .expr_as(has(EXAMS), "timed")
+        .from_as(("private", KEYS), "k")
+        .join_as(
+            InnerJoin,
+            ("public", "course_runs"),
+            "r",
+            col("r", "id")
+                .equals(("k", "run_key"))
+                .and(col("r", "archived_at").is_null()),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", SETTINGS),
+            "s",
+            col("s", "run_id").equals(("r", "id")),
+        )
+        .and_where(col("k", "route").eq(WITHOUT))
+        .and_where(col("k", "operational"))
+        .and_where(internal)
+        .and_where(upcoming)
+        .and_where(grant("courses.manage").or(assigned.and(teacher)))
+        .take()
+}
+fn owned_pdf() -> SelectStatement {
+    let client = col("x", "audience")
+        .eq("students")
+        .and(c("client"))
+        .and(any_role(&["management", "lecturer", "senior_lecturer"]).not());
+    Query::select()
+        .column(("x", "version_id"))
+        .from_as(("private", WRITER), "c")
+        .join_as(
+            InnerJoin,
+            ("private", "course_exam_documents"),
+            "x",
+            col("x", "id")
+                .eq(c("paper_key"))
+                .and(col("x", "run_id").eq(c("id")))
+                .and(col("x", "removed_at").is_null())
+                .and(col("x", "created_by").eq(uid())),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "document_versions"),
+            "v",
+            col("v", "id").equals(("x", "version_id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "documents"),
+            "d",
+            col("d", "id")
+                .equals(("v", "document_id"))
+                .and(col("d", "owner_id").eq(uid())),
+        )
+        .and_where(c("internal").not())
+        .and_where(c("route").eq(REMOVE))
+        .and_where(staff().or(client))
+        .take()
+}
 fn timed_exam_source() -> sea_query::SelectStatement {
     use crate::commands::uid;
     use sea_query::{Expr, ExprTrait, Func, JoinType, Query, extension::postgres::PgBinOper};
@@ -371,4 +778,37 @@ fn timed_exam_source() -> sea_query::SelectStatement {
         .and_where(crate::file_receipts::unfenced())
         .and_where(personal.or(job_file))
         .take()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_query::PostgresQueryBuilder;
+    #[test]
+    fn roster_keeps_paper_identifiers_and_eligibility_staff_only() {
+        let sql = roster().to_string(PostgresQueryBuilder);
+        assert_eq!(sql.matches("CASE WHEN").count(), 3);
+        for field in ["version_id", "file_name", "eligible"] {
+            assert!(sql.contains(&format!("END) AS \"{field}\"")), "{field}");
+        }
+        assert!(sql.contains(r#""t"."published_at" IS NOT NULL"#));
+        assert!(sql.contains(r#""r"."score" IS NOT NULL"#));
+    }
+    #[test]
+    fn draft_needs_a_live_paper_and_the_owners_clean_version() {
+        let sql = draft().to_string(PostgresQueryBuilder);
+        for term in [
+            "timed_student_paper",
+            "learning_file_fences",
+            "expected_sha256",
+            "current_version_id",
+            "owner_id",
+            "uploaded_by",
+        ] {
+            assert!(sql.contains(term), "{term}");
+        }
+        let paper = student_paper().to_string(PostgresQueryBuilder);
+        assert!(paper.contains(r#""n"."version" > "v"."version""#));
+        assert!(paper.contains("application/pdf"));
+    }
 }
