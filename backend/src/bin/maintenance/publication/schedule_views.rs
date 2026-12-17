@@ -7,17 +7,7 @@ use sea_query::{
     Query, SelectStatement, UnionType,
 };
 
-fn setting(name: &'static str) -> Expr {
-    Func::cust("pg_catalog.current_setting")
-        .args([Expr::val(name), Expr::val(true)])
-        .into()
-}
-fn parameter(name: &'static str, ty: &'static str) -> Expr {
-    Expr::from(Func::cust("NULLIF").args([setting(name), Expr::val("")])).cast_as(ty)
-}
-fn session() -> Expr {
-    Expr::custom_keyword("SESSION_USER")
-}
+use super::super::scheduler::{self, parameter, setting};
 fn clock() -> Expr {
     Func::cust("pg_catalog.clock_timestamp").into()
 }
@@ -39,62 +29,22 @@ fn scheduled(family: &'static str) -> Expr {
     )
 }
 pub(super) fn legacy() -> SelectStatement {
-    let calls = |routine: &'static str| {
-        Expr::from(
-            Func::cust("pg_catalog.strpos")
-                .args([Func::lower(Expr::col("command")).into(), Expr::val(routine)]),
-        )
-        .gt(0)
-    };
-    Query::select()
-        .distinct()
-        .expr_as(true, "marker")
-        .from(("cron", "job"))
-        .and_where(Expr::col("active"))
-        .and_where(Expr::col("database").eq(Func::cust("pg_catalog.current_database")))
-        .and_where(
-            Expr::col("jobname")
-                .is_in([
-                    "portal-job-publication",
-                    "portal-course-curriculum-publication",
-                ])
-                .or(calls("run_scheduled_job_publications"))
-                .or(calls("run_scheduled_course_publications")),
-        )
-        .take()
+    scheduler::legacy(
+        "marker",
+        [
+            (
+                "portal-job-publication".into(),
+                "run_scheduled_job_publications",
+            ),
+            (
+                "portal-course-curriculum-publication".into(),
+                "run_scheduled_course_publications",
+            ),
+        ],
+    )
 }
 pub(super) fn identity() -> SelectStatement {
-    let owner = Query::select()
-        .column("relowner")
-        .from(("pg_catalog", "pg_class"))
-        .and_where(Expr::col("oid").eq(Expr::val("portal_publication.legacy").cast_as("regclass")))
-        .take();
-    let trusted = Expr::exists(
-        Query::select()
-            .expr(1)
-            .from(("pg_catalog", "pg_roles"))
-            .and_where(Expr::col("rolsuper"))
-            .and_where(Expr::col("oid").eq(subquery(owner)))
-            .take(),
-    );
-    let ready = session()
-        .eq(Expr::val(LOGIN).cast_as("name"))
-        .and(Expr::custom_keyword("CURRENT_USER").eq(session()))
-        .and(setting("role").eq("none"))
-        .and(setting("session_replication_role").eq("origin"))
-        .and(
-            Expr::from(Func::cust("pg_catalog.current_database")).eq(setting("cron.database_name")),
-        )
-        .and(trusted)
-        .and(
-            Expr::exists(
-                Query::select()
-                    .expr(1)
-                    .from(("portal_publication", "legacy"))
-                    .take(),
-            )
-            .not(),
-        )
+    let ready = scheduler::trusted("portal_publication", LOGIN)
         .and(
             Expr::exists(
                 Query::select()
@@ -111,11 +61,9 @@ pub(super) fn identity() -> SelectStatement {
         .expr_as(Expr::col("edition").eq("internal"), "internal")
         .expr_as(ready, "ready")
         .from(("private", "installation_identity"))
-        .and_where(Expr::col("singleton"))
-        .and_where(
-            Expr::col("installation_id")
-                .eq(parameter("luminovia.publication_installation", "uuid")),
-        )
+        .and_where(scheduler::current_installation(
+            "luminovia.publication_installation",
+        ))
         .take()
 }
 pub(super) fn cursor() -> SelectStatement {

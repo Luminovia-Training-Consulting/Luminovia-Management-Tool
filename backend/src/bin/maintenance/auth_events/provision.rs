@@ -8,25 +8,27 @@ const PRIOR_ACK: &str = "c05447729b94d235cbbb6c827c0cab80f16d569311838a859eaa608
 const PRIOR_WRITE: &str = "090d114883bc6dd1fbaf8f5cccd8582ab153bac16d5350388d803bcd00fd13d7";
 const PRIOR_CONSUME: &str = "a3df58f60fc67b0877353c7fc6db4023b37378058abfcf0f0bc38c20443da92d";
 
+#[path = "clear_views.rs"]
+mod clear_views;
+#[path = "event_views.rs"]
+mod event_views;
+#[path = "identity_view.rs"]
+mod identity_view;
+
+use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, SelectStatement};
 use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 include!("policy.rs");
 
-const LEGACY: &str = r#"t.tgrelid='auth.audit_log_entries'::regclass and t.tgname='capture_auth_account_activity'
- and not t.tgisinternal and t.tgfoid='private.capture_auth_account_activity()'::regprocedure
- and pg_get_triggerdef(t.oid)='CREATE TRIGGER capture_auth_account_activity AFTER INSERT ON auth.audit_log_entries FOR EACH ROW EXECUTE FUNCTION private.capture_auth_account_activity()'
- and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='8c14cfd6e2a15a2e8f4ca0f5e4c3bf696284b53c990f30b3e9b483297cbea541'"#;
-const NO_LEGACY_CLEAR: &str = r#"not exists(select from pg_proc p join pg_namespace n on n.oid=p.pronamespace
- where n.nspname in ('public','private') and p.proname='clear_administration_activity'
- and (has_function_privilege('anon',p.oid,'EXECUTE') or has_function_privilege('authenticated',p.oid,'EXECUTE')
- or has_function_privilege('service_role',p.oid,'EXECUTE')))"#;
-const RESTRICTED: &str = r#"r.rolcanlogin and not (r.rolinherit or r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
- and not exists(select from pg_auth_members m where m.member=r.oid or m.roleid=r.oid)
- and not exists(select from pg_namespace n where n.nspname in ('private','auth','public','portal_auth_events') and has_schema_privilege(r.oid,n.oid,'CREATE'))
- and not exists(select from pg_class c join pg_namespace n on n.oid=c.relnamespace
- where (n.nspname in ('auth','private','portal_auth_events') and c.relkind in('r','p'))
- and (r.oid=c.relowner or has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES') or has_table_privilege(r.oid,c.oid,'DELETE,TRUNCATE,TRIGGER')))"#;
+fn predicate(expr: Expr) -> String {
+    use sea_query::QueryBuilder;
+    let mut sql = String::new();
+    PostgresQueryBuilder.prepare_expr(&expr, &mut sql);
+    sql
+}
 fn begin(w: &mut impl Write, refresh: bool) -> io::Result<()> {
+    let legacy = predicate(identity_view::trigger_match());
+    let restricted = predicate(identity_view::restricted_role());
     let gate = if refresh {
         "t.tgenabled in ('O','D')"
     } else {
@@ -40,8 +42,8 @@ set local lock_timeout='3s';
 set local statement_timeout='45s';
 select (case when current_user=session_user and current_setting('session_replication_role')='origin'
  and exists(select from pg_roles where rolname=session_user and rolsuper)
- and exists(select from pg_roles r where r.rolname='{LOGIN}' and {RESTRICTED})
- and exists(select from pg_trigger t where {LEGACY} and {gate})
+ and exists(select from pg_roles r where r.rolname='{LOGIN}' and ({restricted}))
+ and exists(select from pg_trigger t where ({legacy}) and {gate})
  and exists(select from pg_constraint c join pg_attribute a on a.attrelid=c.conrelid and a.attname='id'
  where c.conrelid='auth.audit_log_entries'::regclass and c.contype='p' and c.conkey=array[a.attnum])
  and exists(select from private.installation_identity where singleton and installation_id=:'installation'::uuid)
@@ -49,11 +51,15 @@ select (case when current_user=session_user and current_setting('session_replica
     )?;
     verify_activity(w, LOGIN)
 }
-fn rolling_gate(previous: &'static str, current: &str) -> String {
-    let gate =
-        |pin: &str| format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex')='{pin}'");
+fn rolling_gate(previous: &'static str, current: &str) -> Expr {
     let digest = format!("{:x}", Sha256::digest(current.as_bytes()));
-    format!("({} or {})", gate(previous), gate(&digest))
+    let source = Func::cust("pg_catalog.convert_to")
+        .arg(Func::cust("pg_catalog.current_query"))
+        .arg("UTF8");
+    let hash = Func::cust("pg_catalog.encode")
+        .arg(Func::cust("pg_catalog.sha256").arg(source))
+        .arg("hex");
+    Expr::from(hash).is_in([Expr::val(previous), Expr::val(digest)])
 }
 
 pub(crate) fn emit(w: &mut impl Write) -> io::Result<()> {
@@ -75,11 +81,12 @@ revoke all on portal_auth_events.schedule,portal_auth_events.receipts from publi
 /// Update existing gates without reseeding receipts or switching trigger ownership.
 pub(crate) fn refresh(w: &mut impl Write) -> io::Result<()> {
     begin(w, true)?;
+    let legacy = predicate(identity_view::trigger_match());
     writeln!(
         w,
         r#"lock table portal_auth_events.schedule in access exclusive mode;
 select (case when exists(
- select from portal_auth_events.schedule s join pg_trigger t on ({LEGACY})
+ select from portal_auth_events.schedule s join pg_trigger t on (({legacy}))
  where s.singleton and s.installation_id=:'installation'::uuid
  and ((s.enabled and t.tgenabled='D') or (not s.enabled and t.tgenabled='O')))
  and exists(select from pg_namespace n join pg_roles r on r.oid=n.nspowner
@@ -90,29 +97,26 @@ select (case when exists(
     )?;
     projections(w)
 }
+fn view(
+    w: &mut impl Write,
+    schema: &str,
+    name: &str,
+    query: SelectStatement,
+    write_check: bool,
+) -> io::Result<()> {
+    let check = if write_check {
+        " with local check option"
+    } else {
+        ""
+    };
+    writeln!(
+        w,
+        "create or replace view {schema}.{name} with(security_barrier=true) as\n {}{check};",
+        query.to_string(PostgresQueryBuilder),
+    )
+}
+
 fn projections(w: &mut impl Write) -> io::Result<()> {
-    let sources = EVENTS
-        .iter()
-        .map(|(tag, _, _)| format!("'{tag}'"))
-        .collect::<Vec<_>>()
-        .join(",");
-    let accounts = EVENTS
-        .iter()
-        .filter(|(_, _, actor)| *actor)
-        .map(|(tag, _, _)| format!("'{tag}'"))
-        .collect::<Vec<_>>()
-        .join(",");
-    let labels = EVENTS
-        .iter()
-        .map(|(_, label, _)| format!("'{label}'"))
-        .collect::<Vec<_>>()
-        .join(",");
-    let anonymous = EVENTS
-        .iter()
-        .filter(|(_, _, actor)| !*actor)
-        .map(|(_, label, _)| format!("'{label}'"))
-        .collect::<Vec<_>>()
-        .join(",");
     let [typed_read, typed_ack, typed_write] = dao::signatures();
     let read = rolling_gate(PRIOR_READ, &typed_read);
     let ack = rolling_gate(PRIOR_ACK, &typed_ack);
@@ -121,56 +125,34 @@ fn projections(w: &mut impl Write) -> io::Result<()> {
         PRIOR_CONSUME,
         &luminovia_backend::invoice_repository::auth_clear_signature(),
     );
+    for (name, query, check) in [
+        ("source_lock", event_views::source_lock(), false),
+        ("identity", identity_view::identity(), false),
+        ("pending", event_views::pending(read), false),
+        ("acknowledge", event_views::acknowledge(ack), true),
+        ("orphans", event_views::orphans(), false),
+        ("journal", event_views::journal(write), true),
+    ] {
+        view(w, "portal_auth_events", name, query, check)?;
+    }
     writeln!(
         w,
-        r#"create or replace view portal_auth_events.source_lock with(security_barrier=true) as
- select distinct true as lock_only from auth.audit_log_entries where false;
-create or replace view portal_auth_events.identity with(security_barrier=true) as
- select current_user=session_user and session_user='{LOGIN}'::name and current_setting('role')='none'
- and current_setting('session_replication_role')='origin'
- and exists(select from pg_roles r where r.rolname=session_user and {RESTRICTED})
- and exists(select from pg_trigger t where {LEGACY} and t.tgenabled='D')
- and {NO_LEGACY_CLEAR} and s.enabled as ready
- from portal_auth_events.schedule s join private.installation_identity i using(installation_id)
- where i.singleton and s.singleton and i.installation_id=nullif(current_setting('luminovia.auth_event_installation',true),'')::uuid;
-create or replace view portal_auth_events.pending with(security_barrier=true) as
- select a.id,case when a.payload->>'action' collate "C" in ({sources}) then a.payload->>'action' end tag,
- case when a.payload->>'action' collate "C" in ({accounts})
- and a.payload->>'actor_id' collate "C" ~ '^[0-9a-fA-F]{{8}}(-[0-9a-fA-F]{{4}}){{3}}-[0-9a-fA-F]{{12}}$'
- then a.payload->>'actor_id' end actor,a.created_at occurred
- from auth.audit_log_entries a where {read} and (select ready from portal_auth_events.identity)
- and not exists(select from portal_auth_events.receipts s where s.id=a.id);
-create or replace view portal_auth_events.acknowledge with(security_barrier=true) as
- select id from portal_auth_events.receipts s where {ack} and (select ready from portal_auth_events.identity)
- and exists(select from auth.audit_log_entries a where a.id=s.id) with local check option;
-create or replace view portal_auth_events.orphans with(security_barrier=true) as
- select id from portal_auth_events.receipts s where (select ready from portal_auth_events.identity)
- and not exists(select from auth.audit_log_entries a where a.id=s.id);
-create or replace view portal_auth_events.journal with(security_barrier=true) as
- select actor_id,action,created_at from private.administration_activity
- where {write} and (select ready from portal_auth_events.identity)
- and action in ({labels}) and (actor_id is null or action not in ({anonymous}))
- and created_at<=clock_timestamp() with local check option;
-revoke all on all tables in schema portal_auth_events from public,anon,authenticated,service_role,{LOGIN};
+        r#"revoke all on all tables in schema portal_auth_events from public,anon,authenticated,service_role,{LOGIN};
 grant select on portal_auth_events.identity,portal_auth_events.pending to {LOGIN};
 grant update,select on portal_auth_events.source_lock to {LOGIN};
 grant insert on portal_auth_events.journal,portal_auth_events.acknowledge to {LOGIN};
-grant select,delete on portal_auth_events.orphans to {LOGIN};
-
-create or replace view private.auth_clear_gate with(security_barrier=true) as
- select s.enabled from portal_auth_events.schedule s join private.installation_identity i using(installation_id)
- where s.singleton and i.singleton and {clear}
- and current_user='authenticated'::name and current_setting('request.method',true)='POST'
- and current_setting('request.path',true)='/rpc/clear_administration_activity'
- and obj_description(to_regclass('private.journal_event'),'pg_class') collate "C"='Luminovia Rust audit producer v1 '||session_user::text
- and exists(select from private.oversight_actor where can_clear);
-create or replace view private.auth_clear_pending with(security_barrier=true) as
- select a.id from auth.audit_log_entries a where (select enabled from private.auth_clear_gate)
- and not exists(select from portal_auth_events.receipts s where s.id=a.id);
-create or replace view private.auth_clear_receipts with(security_barrier=true) as
- select id from portal_auth_events.receipts s where (select enabled from private.auth_clear_gate)
- and exists(select from auth.audit_log_entries a where a.id=s.id) with local check option;
-revoke all on private.auth_clear_gate,private.auth_clear_pending,private.auth_clear_receipts from public,anon,authenticated,service_role,{LOGIN};
+grant select,delete on portal_auth_events.orphans to {LOGIN};"#,
+    )?;
+    for (name, query, check) in [
+        ("auth_clear_gate", clear_views::clear_gate(clear), false),
+        ("auth_clear_pending", clear_views::clear_pending(), false),
+        ("auth_clear_receipts", clear_views::clear_receipts(), true),
+    ] {
+        view(w, "private", name, query, check)?;
+    }
+    writeln!(
+        w,
+        r#"revoke all on private.auth_clear_gate,private.auth_clear_pending,private.auth_clear_receipts from public,anon,authenticated,service_role,{LOGIN};
 grant select on private.auth_clear_gate,private.auth_clear_pending to authenticated;
 grant insert on private.auth_clear_receipts to authenticated;
 commit;"#
@@ -178,14 +160,16 @@ commit;"#
 }
 
 pub(crate) fn handoff(w: &mut impl Write) -> io::Result<()> {
+    let legacy = predicate(identity_view::trigger_match());
+    let no_clear = predicate(identity_view::no_legacy_clear());
     begin(w, false)?;
     writeln!(
         w,
         r#"lock table portal_auth_events.schedule in access exclusive mode;
 lock table auth.audit_log_entries in share row exclusive mode;
 select (case when :'confirm'='handoff-auth-events-v1'
- and {NO_LEGACY_CLEAR}
- and exists(select from pg_trigger t where {LEGACY} and t.tgenabled='O')
+ and ({no_clear})
+ and exists(select from pg_trigger t where ({legacy}) and t.tgenabled='O')
  and exists(select from portal_auth_events.schedule where singleton and not enabled and installation_id=:'installation'::uuid)
  and not exists(select from portal_auth_events.receipts)
  and obj_description('private.journal_event'::regclass,'pg_class') collate "C"='Luminovia Rust audit producer v1 '||:'command_login'
@@ -213,10 +197,22 @@ fn refresh_keeps_each_pair_of_grants_and_all_receipts() {
     let current = dao::signatures()
         .into_iter()
         .chain([luminovia_backend::invoice_repository::auth_clear_signature()]);
-    for (prior, current) in previous.into_iter().zip(current) {
-        assert!(script.contains(&rolling_gate(prior, &current)));
-        assert!(script.contains(&format!("='{prior}'")));
-        assert!(script.contains(&format!("='{:x}'", Sha256::digest(current.as_bytes()))));
+    for ((name, prior), current) in ["pending", "acknowledge", "journal", "auth_clear_gate"]
+        .into_iter()
+        .zip(previous)
+        .zip(current)
+    {
+        let marker = format!(".{name} with(security_barrier=true)");
+        let body = script
+            .split_once(&marker)
+            .unwrap()
+            .1
+            .split(';')
+            .next()
+            .unwrap();
+        assert!(body.contains(&format!("'{prior}'")));
+        assert!(body.contains(&format!("'{:x}'", Sha256::digest(current.as_bytes()))));
+        assert_eq!(body.matches("pg_catalog.current_query()").count(), 1);
     }
     for forbidden in [
         "disable trigger",

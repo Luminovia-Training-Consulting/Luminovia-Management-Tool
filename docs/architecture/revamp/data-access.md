@@ -708,6 +708,33 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Shared worker installation guards
+
+The maintenance binary builds access checks for retention, course alerts,
+publication and local push setup through a shared SeaQuery module. Auth
+event installation and runtime checks share the role restrictions, trigger
+fingerprint and retired clear-function check. Only scheduled workers
+require the cron database. The push operator remains socket-only. These
+are print-only provisioning commands. They never enable a live timer.
+
+Local PostgreSQL 17 checks compared 32c537c with the new definitions.
+All 37 views in the retention, core alert, auth event and push fixture
+accepted replacement with matching grants and signature pins. Across
+455 reads, the old and new results matched. Four alert writes exercised
+a valid staff notice and rejection of an inactive recipient, incorrect
+deadline and incorrect stage. The publication fixture separately matched
+560 reads. Reader output stayed byte-identical after sharing the exam
+builders. The scanner flags 30 candidate statements across these worker
+provisioning modules, down from 79. It includes DDL and trigger text.
+
+The operator tests covered inherited roles, memberships in both directions,
+role creation, replication, login and RLS bypass flags. The positive cron
+catalogue case used a fixture extension name. Auth identity tests used
+a fixture trigger digest. Neither substitutes for checking the installed
+pg_cron extension, trigger body, effective privileges or queue ownership
+on KVM 1. The installer retains transaction control, DDL, grants, the
+auth handoff and server-enforced row and time limits.
+
 ### Typed publication scheduler
 
 The maintenance binary builds all 36 publication views from SeaQuery
@@ -2269,7 +2296,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 625 files for review. The scanner matches in
+The current scan flagged 627 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

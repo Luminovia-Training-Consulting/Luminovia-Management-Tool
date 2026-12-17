@@ -4,21 +4,19 @@
 mod projection_dao;
 use super::{HORIZON, LOGIN, LOOKBACK, PREPARATION_LEAD, START_LEAD};
 use crate::training_dao::Scope;
-use sea_query::PostgresQueryBuilder;
+#[path = "window.rs"]
+mod window;
+use super::super::scheduler::{self, Access::*};
+use sea_query::{Expr, ExprTrait, Query};
 use std::io::{self, Write};
 
 pub(crate) fn emit(w: &mut impl Write) -> io::Result<()> {
+    let preflight = super::super::scheduler::cron_install(LOGIN);
     writeln!(
         w,
         r#"begin;
 set local search_path=pg_catalog;
-select (case when current_user=session_user and exists(select from pg_roles where rolname=session_user and rolsuper)
- and current_database()=current_setting('cron.database_name',true)
- and exists(select from pg_extension where extname='pg_cron')
- and exists(select from pg_roles r where r.rolname='{LOGIN}' and r.rolcanlogin
- and not (r.rolinherit or r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
- and not exists(select from pg_auth_members m where m.member=r.oid or m.roleid=r.oid))
- then '{LOGIN}' else '' end)::regrole;
+{preflight};
 create schema portal_alerts;
 revoke all on schema portal_alerts from public,anon,authenticated,service_role;
 grant usage on schema portal_alerts to {LOGIN};
@@ -27,206 +25,85 @@ create table portal_alerts.schedule(singleton boolean primary key default true c
 revoke all on portal_alerts.schedule from public,anon,authenticated,service_role,{LOGIN};
 insert into portal_alerts.schedule default values;"#
     )?;
-    view(
-        w,
-        "legacy",
-        r#"select distinct true marker from cron.job where active and database=current_database()
-        and (jobname='portal-course-start-alerts' or position('send_course_start_alerts' in lower(command))>0)"#,
-        "select,update",
-    )?;
-    view(
-        w,
-        "identity",
-        r#"select session_user='luminovia_alerts'::name and current_user=session_user
-        and current_setting('role')='none' and current_setting('session_replication_role')='origin'
-        and current_database()=current_setting('cron.database_name',true)
-        and exists(select from pg_roles where oid=(select relowner from pg_class where oid='portal_alerts.legacy'::regclass) and rolsuper)
-        and not exists(select from portal_alerts.legacy)
-        and exists(select from portal_alerts.schedule where singleton and enabled) ready
-        from private.installation_identity i where i.singleton
-        and i.installation_id=nullif(current_setting('luminovia.alert_installation',true),'')::uuid"#,
-        "select",
-    )?;
-    view(
-        w,
-        "cursor",
-        "select last_slot from portal_alerts.schedule where enabled
-        and (select ready from portal_alerts.identity) with local check option",
-        "select,update(last_slot)",
-    )?;
-    // The operator cannot grant the login write access outside the alert window
-    // through this installer. Only runs with a first session in scope are visible.
-    view(
-        w,
-        "windowed",
-        &format!(
-            r#"select r.id,s.starts_at,c.preparation_deadline from public.course_runs r
-        cross join lateral (select starts_at from public.course_sessions where course_run_id=r.id order by starts_at limit 1) s
-        left join private.course_readiness_settings c on c.course_run_id=r.id
-        where exists(select from portal_alerts.cursor) and r.archived_at is null
-        and (r.published or exists(select from public.jobs j where j.course_run_id=r.id and j.status in('published','filled')))
-        and s.starts_at between now()-interval '{LOOKBACK} hours' and now()+interval '{HORIZON} hours'
-        and (s.starts_at<=now()+interval '{START_LEAD} hours' or c.preparation_deadline<=now()+interval '{PREPARATION_LEAD} hours')"#
+    let enabled = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("portal_alerts", "schedule"))
+            .and_where(Expr::col("singleton"))
+            .and_where(Expr::col("enabled"))
+            .take(),
+    );
+    let identity = Query::select()
+        .expr_as(
+            scheduler::trusted("portal_alerts", LOGIN).and(enabled),
+            "ready",
+        )
+        .from(("private", "installation_identity"))
+        .and_where(scheduler::current_installation(
+            "luminovia.alert_installation",
+        ))
+        .take();
+    let cursor = Query::select()
+        .column("last_slot")
+        .from(("portal_alerts", "schedule"))
+        .and_where(Expr::col("enabled"))
+        .and_where(scheduler::ready("portal_alerts"))
+        .take();
+    let legacy = scheduler::legacy(
+        "marker",
+        [(
+            "portal-course-start-alerts".into(),
+            "send_course_start_alerts",
+        )],
+    );
+    let scope = Scope::Alerts;
+    for (name, query, access) in [
+        ("legacy", legacy, Legacy),
+        ("identity", identity, Read),
+        ("cursor", cursor, Cursor),
+        ("windowed", window::windowed(), Read),
+        ("runs", window::runs(), Lock),
+        ("policies", window::policies(), AlertPolicy),
+        ("target", window::target(), Read),
+        ("staff", projection_dao::staff(), Read),
+        ("alerts", window::alerts(), AlertEvent),
+        ("notices", window::notices(), Insert),
+        ("training_slots", scope.training_slots(), Read),
+        ("training_staff_slots", scope.training_staff_slots(), Read),
+        ("training_allocations", scope.training_allocations(), Read),
+        ("start_contacts", scope.start_contacts(), Read),
+        (
+            "training_access_checks",
+            scope.training_access_checks(),
+            Read,
         ),
-        "select",
-    )?;
-    view(
-        w,
-        "runs",
-        "select id,true lock_only from public.course_runs
-        where id in(select id from portal_alerts.windowed)",
-        "select,update(lock_only)",
-    )?;
-    view(
-        w,
-        "policies",
-        r#"select course_run_id,responsible_user_id,backup_user_id,version,checked_at
-        from private.course_start_policies where course_run_id in(select id from portal_alerts.windowed)
-        with local check option"#,
-        "select,insert(course_run_id),update(checked_at)",
-    )?;
-    view(
-        w,
-        "target",
-        r#"select r.id,r.organisation_id,r.time_zone,r.venue,r.delivery_type,w.starts_at,
-        w.preparation_deadline from public.course_runs r join portal_alerts.windowed w on w.id=r.id
-        join portal_alerts.policies p on p.course_run_id=r.id and p.checked_at=transaction_timestamp()
-        where r.id=nullif(current_setting('luminovia.alert_target',true),'')::uuid"#,
-        "select",
-    )?;
-    view(
-        w,
-        "staff",
-        &projection_dao::staff().to_string(PostgresQueryBuilder),
-        "select",
-    )?;
-    view(
-        w,
-        "alerts",
-        &format!(
-            r#"select id,course_run_id,deadline,stage,xmin=pg_current_xact_id_if_assigned()::xid created_here from private.course_start_alerts a
-        where exists(select from portal_alerts.target t where t.id=a.course_run_id
-        and a.deadline=least(t.preparation_deadline,t.starts_at-interval '{PREPARATION_LEAD} hours')
-        and ((a.deadline<=now() and a.stage='course_start_escalated') or (a.deadline>now() and a.stage='course_start_due')))
-        with local check option"#
+        ("training_prepared", scope.training_prepared(), Read),
+        (
+            "training_outlines",
+            crate::outline_dao::training_outlines(scope),
+            Internal,
         ),
-        "select,insert(course_run_id,deadline,stage)",
-    )?;
-    view(
-        w,
-        "notices",
-        r#"select user_id,kind,resource_id from public.notifications n
-        where exists(select from portal_alerts.alerts a where a.created_here and a.id=n.resource_id and a.stage=n.kind)
-        and exists(select from portal_alerts.staff s where s.id=n.user_id)
-        with local check option"#,
-        "insert",
-    )?;
-    view(
-        w,
-        "training_slots",
-        &Scope::Alerts
-            .training_slots()
-            .to_string(PostgresQueryBuilder),
-        "select",
-    )?;
-    view(
-        w,
-        "training_staff_slots",
-        &Scope::Alerts
-            .training_staff_slots()
-            .to_string(PostgresQueryBuilder),
-        "select",
-    )?;
-    view(
-        w,
-        "training_allocations",
-        &Scope::Alerts
-            .training_allocations()
-            .to_string(PostgresQueryBuilder),
-        "select",
-    )?;
-    view(
-        w,
-        "start_contacts",
-        &Scope::Alerts
-            .start_contacts()
-            .to_string(PostgresQueryBuilder),
-        "select",
-    )?;
-    view(
-        w,
-        "training_access_checks",
-        &Scope::Alerts
-            .training_access_checks()
-            .to_string(PostgresQueryBuilder),
-        "select",
-    )?;
-    view(
-        w,
-        "training_prepared",
-        &Scope::Alerts
-            .training_prepared()
-            .to_string(PostgresQueryBuilder),
-        "select",
-    )?;
-    view(
-        w,
-        "training_outlines",
-        &crate::outline_dao::training_outlines(Scope::Alerts).to_string(PostgresQueryBuilder),
-        "",
-    )?;
-    view(
-        w,
-        "training_exam_settings",
-        &crate::exam_papers::ALERT_SETTINGS,
-        "select",
-    )?;
-    view(
-        w,
-        "training_paper_versions",
-        &crate::exam_papers::ALERT_PAPERS,
-        "select",
-    )?;
-    view(
-        w,
-        "start_allocations",
-        &projection_dao::start_allocations().to_string(PostgresQueryBuilder),
-        "select",
-    )?;
-    view(
-        w,
-        "start_delivery",
-        &projection_dao::start_delivery().to_string(PostgresQueryBuilder),
-        "select",
-    )?;
-    view(
-        w,
-        "start_delivery_slots",
-        &projection_dao::start_delivery_slots().to_string(PostgresQueryBuilder),
-        "select",
-    )?;
-    view(
-        w,
-        "start_settings",
-        &projection_dao::start_settings().to_string(PostgresQueryBuilder),
-        "select",
-    )?;
-    view(
-        w,
-        "start_people",
-        &projection_dao::start_people().to_string(PostgresQueryBuilder),
-        "select",
-    )?;
-    writeln!(w, "commit;")
-}
-pub(super) fn view(w: &mut impl Write, name: &str, body: &str, rights: &str) -> io::Result<()> {
-    writeln!(
-        w,
-        "create view portal_alerts.{name} with(security_barrier=true) as {body};
-        revoke all on portal_alerts.{name} from public,anon,authenticated,service_role;"
-    )?;
-    if !rights.is_empty() {
-        writeln!(w, "grant {rights} on portal_alerts.{name} to {LOGIN};")?;
+        ("training_exam_settings", scope.exam_settings(), Read),
+        (
+            "training_paper_versions",
+            crate::exam_papers::versions(crate::exam_papers::Scope::Alerts),
+            Read,
+        ),
+        (
+            "start_allocations",
+            projection_dao::start_allocations(),
+            Read,
+        ),
+        ("start_delivery", projection_dao::start_delivery(), Read),
+        (
+            "start_delivery_slots",
+            projection_dao::start_delivery_slots(),
+            Read,
+        ),
+        ("start_settings", projection_dao::start_settings(), Read),
+        ("start_people", projection_dao::start_people(), Read),
+    ] {
+        scheduler::view(w, "portal_alerts", LOGIN, name, query, access)?;
     }
-    Ok(())
+    writeln!(w, "commit;")
 }

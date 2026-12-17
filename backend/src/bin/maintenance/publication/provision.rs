@@ -6,17 +6,12 @@ mod audit_producers;
 use std::io::{self, Write};
 
 pub(crate) fn emit(w: &mut impl Write) -> io::Result<()> {
+    let preflight = super::super::scheduler::cron_install(LOGIN);
     writeln!(
         w,
         r#"begin;
 set local search_path=pg_catalog;
-select (case when current_user=session_user and exists(select from pg_roles where rolname=session_user and rolsuper)
- and current_database()=current_setting('cron.database_name',true)
- and exists(select from pg_extension where extname='pg_cron')
- and exists(select from pg_roles r where r.rolname='{LOGIN}' and r.rolcanlogin
- and not (r.rolinherit or r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
- and not exists(select from pg_auth_members m where m.member=r.oid or m.roleid=r.oid))
- then '{LOGIN}' else '' end)::regrole;
+{preflight};
 create schema portal_publication;
 revoke all on schema portal_publication from public,anon,authenticated,service_role;
 grant usage on schema portal_publication to {LOGIN};
@@ -48,7 +43,7 @@ insert into portal_publication.schedule(family) values ('course'),('job');"#
         ("licence", courses::licence(), Read),
         ("course_authority", courses::course_authority(), Internal),
         ("review", courses::review(), State),
-        ("draft", courses::draft(), Draft),
+        ("draft", courses::draft(), DeleteLocked),
         ("revisions", courses::revisions(), Insert),
         ("enrolments", courses::enrolments(), Enrolment),
         ("audit", audit, Insert),
@@ -87,71 +82,14 @@ fn audit_views(w: &mut impl Write) -> io::Result<()> {
     audit_producers::PUBLICATION.target(w, LOGIN)?;
     audit_producers::install(w, LOGIN)
 }
-#[derive(Clone, Copy)]
-pub(super) enum Access {
-    Legacy,
-    Cursor,
-    Lock,
-    Draft,
-    Enrolment,
-    Internal,
-    Read,
-    State,
-    Publish,
-    Receipt,
-    Insert,
-}
-
-impl Access {
-    fn grants(self) -> &'static str {
-        match self {
-            Self::Legacy => "select,update",
-            Self::Cursor => "select,update(last_slot)",
-            Self::Lock => "select,update(lock_only)",
-            Self::Draft => "select,delete,update(lock_only)",
-            Self::Enrolment => "select,update(course_content_version)",
-            Self::Internal => "",
-            Self::Read => "select",
-            Self::State => "select,update(state)",
-            Self::Publish => "select,update(status,lifecycle_version)",
-            Self::Receipt => "select(payload),insert",
-            Self::Insert => "insert",
-        }
-    }
-
-    fn requires_check(self) -> bool {
-        matches!(
-            self,
-            Self::Cursor
-                | Self::State
-                | Self::Publish
-                | Self::Receipt
-                | Self::Insert
-                | Self::Enrolment
-        )
-    }
-}
-
+pub(super) use super::super::scheduler::Access;
 pub(super) fn view(
     w: &mut impl Write,
     name: &'static str,
     query: sea_query::SelectStatement,
     access: Access,
 ) -> io::Result<()> {
-    let rights = access.grants();
-    let mut body = query.to_string(sea_query::PostgresQueryBuilder);
-    if access.requires_check() {
-        body.push_str(" with local check option");
-    }
-    writeln!(
-        w,
-        "create view portal_publication.{name} with(security_barrier=true) as {body};
-        revoke all on portal_publication.{name} from public,anon,authenticated,service_role;"
-    )?;
-    if !rights.is_empty() {
-        writeln!(w, "grant {rights} on portal_publication.{name} to {LOGIN};")?;
-    }
-    Ok(())
+    super::super::scheduler::view(w, "portal_publication", LOGIN, name, query, access)
 }
 
 /// Print an atomic update for an existing, paused scheduler. Never recreate

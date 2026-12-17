@@ -1,7 +1,8 @@
 //! Only scope-bound revision facts cross the reader boundary. Retain removed
 //! and unclean revisions so Rust cannot resurrect an older exam by accident.
-use sea_query::{Expr, ExprTrait, Func, JoinType, PostgresQueryBuilder, Query, SelectStatement};
-use std::sync::LazyLock;
+#[cfg(test)]
+use sea_query::PostgresQueryBuilder;
+use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
 
 // The maintenance binary only installs Alerts. The reader installs all scopes.
 #[allow(dead_code)]
@@ -103,15 +104,6 @@ pub(crate) fn versions(scope: Scope) -> SelectStatement {
         .and_where(Expr::col(("x", "audience")).eq("students"))
         .take()
 }
-
-pub(crate) static ALERT_PAPERS: LazyLock<String> =
-    LazyLock::new(|| versions(Scope::Alerts).to_string(PostgresQueryBuilder));
-
-pub(crate) static ALERT_SETTINGS: LazyLock<String> = LazyLock::new(|| {
-    crate::training_dao::Scope::Alerts
-        .exam_settings()
-        .to_string(PostgresQueryBuilder)
-});
 
 #[cfg(test)]
 mod tests {

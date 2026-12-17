@@ -129,8 +129,11 @@ drop view pg_temp.lv_enabled_scope,pg_temp.lv_disabled_scope;
 /// Only extend an existing owner-installed alert scope. Never create its
 /// account, activate the timer or change the scheduling cursor here.
 pub(super) fn alert_papers(out: &mut impl Write) -> io::Result<()> {
-    let settings = crate::exam_papers::ALERT_SETTINGS.as_str();
-    let papers = crate::exam_papers::ALERT_PAPERS.as_str();
+    let settings = crate::training_dao::Scope::Alerts
+        .exam_settings()
+        .to_string(sea_query::PostgresQueryBuilder);
+    let papers = crate::exam_papers::versions(crate::exam_papers::Scope::Alerts)
+        .to_string(sea_query::PostgresQueryBuilder);
     writeln!(
         out,
         r#"select to_regclass('portal_alerts.training_settings') is not null as old_exam_alerts,

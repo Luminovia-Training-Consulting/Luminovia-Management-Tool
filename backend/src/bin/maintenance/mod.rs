@@ -23,6 +23,8 @@ pub(crate) mod relay_env;
 pub(crate) mod release_health;
 pub(crate) mod runtime_images;
 mod schedule_dao;
+mod scheduler;
+mod retention;
 #[cfg(target_os = "linux")]
 pub(crate) mod setup;
 pub(crate) use provision::emit;

@@ -1,29 +1,50 @@
 //! Installation only. No runtime execution.
+use super::super::scheduler;
 use super::LOGIN;
+use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
 use std::io::{self, Write};
 pub(crate) fn emit(w: &mut impl Write) -> io::Result<()> {
+    let preflight = super::super::scheduler::local_install(LOGIN);
+    let internal = Query::select()
+        .expr(1)
+        .from(("private", "installation_identity"))
+        .and_where(scheduler::current_installation(
+            "luminovia.push_installation",
+        ))
+        .and_where(Expr::col("edition").eq("internal"))
+        .take();
+    let configuration = Query::select()
+        .columns(["singleton", "public_key", "enabled"])
+        .from(("private", "push_configuration"))
+        .and_where(Expr::col("singleton"))
+        .and_where(scheduler::login(LOGIN))
+        .and_where(Expr::from(Func::cust("pg_catalog.inet_server_addr")).is_null())
+        .and_where(Expr::exists(internal))
+        .to_string(PostgresQueryBuilder);
+    let devices = Query::select()
+        .columns(["id", "active", "updated_at", "consent_generation"])
+        .from(("private", "push_subscriptions"))
+        .and_where(Expr::exists(
+            Query::select()
+                .expr(1)
+                .from(("portal_push", "configuration"))
+                .take(),
+        ))
+        .to_string(PostgresQueryBuilder);
     writeln!(
         w,
         r#"begin;
 set local search_path=pg_catalog;
 set local lock_timeout='5s';
-select (case when current_user=session_user and exists(select from pg_roles where rolname=session_user and rolsuper)
- and exists(select from pg_roles r where r.rolname='{LOGIN}' and r.rolcanlogin
- and not (r.rolinherit or r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
- and not exists(select from pg_auth_members m where m.member=r.oid or m.roleid=r.oid))
- then '{LOGIN}' else '' end)::regrole;
+{preflight};
 create schema portal_push;
 revoke all on schema portal_push from public,anon,authenticated,service_role;
 grant usage on schema portal_push to {LOGIN};
 create view portal_push.configuration with(security_barrier=true) as
- select singleton,public_key,enabled from private.push_configuration
- where singleton and session_user='{LOGIN}'::name and current_user=session_user
- and inet_server_addr() is null and exists(select from private.installation_identity i
- where i.singleton and i.edition='internal' and i.installation_id=nullif(current_setting('luminovia.push_installation',true),'')::uuid)
+ {configuration}
  with local check option;
 create view portal_push.devices with(security_barrier=true) as
- select id,active,updated_at,consent_generation from private.push_subscriptions
- where exists(select from portal_push.configuration)
+ {devices}
  with local check option;
 revoke all on portal_push.configuration,portal_push.devices from public,anon,authenticated,service_role;
 grant select,update(public_key,enabled) on portal_push.configuration to {LOGIN};
