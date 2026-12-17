@@ -708,6 +708,19 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed course editor, classes and series
+
+SeaQuery builds 26 projections and 37 write targets. Company authors
+can edit their own uncommitted drafts. A linked job blocks direct run
+edits even for managers. Directory visibility and series access use
+separate edition and membership rules. Series revisions check the
+anchor and actor. Copy operations retain the existing column order.
+
+Local PostgreSQL 17 matched 7,290 results against 458c077 across
+54 readable views, 15 scenarios and nine routes. Grants matched and
+both builds passed 26 write checks covering class notes, exams, run
+edits, series changes, class assignments and copied tasks.
+
 ### Typed course library, teaching comments and task workflows
 
 SeaQuery now builds 22 catalogue, seven comment and four workflow
@@ -2043,7 +2056,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 661 files for review. The scanner matches in
+The current scan flagged 658 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

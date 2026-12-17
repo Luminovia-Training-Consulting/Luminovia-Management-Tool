@@ -1,53 +1,208 @@
-use super::Projection;
+//! Class directories and series have different membership and edition rules.
+use crate::{
+    Projection,
+    commands::{Commands, filtered_member, path, scalar_field, uid},
+    reader_scope::{grant, operational},
+};
+use sea_query::{
+    Expr, ExprTrait,
+    JoinType::{InnerJoin, LeftJoin},
+    Query, SelectStatement,
+};
 pub(super) const PROJECTIONS: &[Projection] = &[
-    Projection::new(
-        "class_premium",
-        r#"select o.id,o.name,p.enabled,p.version,p.updated_at from public.organisations o
- left join private.company_premium_settings p on p.organisation_id=o.id where (select companies from private.catalogue_actor)"#,
-    ),
-    Projection::new(
-        "class_organisations",
-        r#"select o.id,i.edition,i.enabled,
- exists(select from private.reader_grants where permission='courses.manage') courses,
- exists(select from private.reader_grants where permission in ('jobs.manage','organisations.manage')) staff,
- exists(select from private.dashboard_memberships m where m.organisation_id=o.id) member,
- not exists(select from private.dashboard_memberships m where m.organisation_id<>o.id) single_company
- from public.organisations o cross join private.reader_installation i where o.archived_at is null and (select operational from private.reader_identity)
- and (exists(select from private.reader_grants where permission in ('jobs.manage','organisations.manage','courses.manage'))
- or exists(select from private.dashboard_memberships where organisation_id=o.id))"#,
-    ),
-    Projection::new(
-        "class_directory",
-        r#"select id,enabled,staff from private.class_organisations where edition='internal' and (staff or (member and single_company))"#,
-    ),
-    Projection::new(
-        "class_entries",
-        r#"select c.id,c.name,c.meeting_url,c.organisation_id from private.course_classes c
- join private.class_directory d on d.id=c.organisation_id and d.enabled"#,
-    ),
-    Projection::new(
-        "class_series",
-        r#"select c.id,c.name,c.organisation_id from private.course_classes c join private.class_organisations o on o.id=c.organisation_id
- where (o.edition<>'internal' and o.courses) or (o.enabled and o.edition='internal' and (o.courses or (o.member and o.single_company)))"#,
-    ),
-    Projection::new(
-        "class_contacts",
-        r#"select c.id,c.organisation_id,c.name,c.email,c.phone from public.organisation_contacts c
- join private.class_directory d on d.id=c.organisation_id where c.archived_at is null"#,
-    ),
-    Projection::new(
-        "class_defaults",
-        r#"select s.organisation_id,s.contact_id from private.company_dispatch_settings s join private.class_directory d on d.id=s.organisation_id"#,
-    ),
+    built_view!("class_premium", premium()),
+    built_view!("class_organisations", organisations()),
+    built_view!("class_directory", directory()),
+    built_view!("class_entries", entries()),
+    built_view!("class_series", series()),
+    built_view!("class_contacts", contacts()),
+    built_view!("class_defaults", defaults()),
 ];
-pub(super) fn commands(
-    c: &mut super::commands::Commands<'_, impl std::io::Write>,
-) -> std::io::Result<()> {
-    c.install("class_write_","current_setting('request.path',true) in ('/rpc/add_company_class_note','/rpc/save_company_dispatch_class','/rpc/save_company_dispatch_settings') and exists(select from private.class_directory d where d.id=(select target from private.catalogue_actor) and (d.enabled or current_setting('request.path',true)='/rpc/save_company_dispatch_settings'))",&[
- ("company","id","public.organisations","id=(select target from private.catalogue_actor) and archived_at is null","select,update(id)"),
- ("classes","id,organisation_id,name,meeting_url","private.course_classes","organisation_id=(select target from private.catalogue_actor)","select,insert(organisation_id,name,meeting_url),update(name,meeting_url)"),
- ("contacts","id,organisation_id,name,email,phone,archived_at","public.organisation_contacts","organisation_id=(select target from private.catalogue_actor) and archived_at is null","select,insert(organisation_id,name,email,phone),update(id)"),
- ("defaults","organisation_id,contact_id","private.company_dispatch_settings","organisation_id=(select target from private.catalogue_actor)","select,insert,update(contact_id)"),
- ("notes","id,class_id,organisation_id,author_id,request_id,comment","private.company_class_notes","organisation_id=(select target from private.catalogue_actor) and author_id=auth.uid() and class_id in(select id from private.class_entries where organisation_id=(select target from private.catalogue_actor))","select,insert(class_id,organisation_id,author_id,request_id,comment)")
- ])
+
+fn premium() -> SelectStatement {
+    Query::select()
+        .columns([
+            ("o", "id"),
+            ("o", "name"),
+            ("p", "enabled"),
+            ("p", "version"),
+            ("p", "updated_at"),
+        ])
+        .from_as(("public", "organisations"), "o")
+        .join_as(
+            LeftJoin,
+            ("private", "company_premium_settings"),
+            "p",
+            Expr::col(("p", "organisation_id")).equals(("o", "id")),
+        )
+        .and_where(scalar_field("catalogue_actor", "companies"))
+        .take()
+}
+fn membership(condition: Expr) -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "dashboard_memberships"))
+            .and_where(condition)
+            .take(),
+    )
+}
+fn organisations() -> SelectStatement {
+    let courses = grant("courses.manage");
+    let staff = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "reader_grants"))
+            .and_where(Expr::col("permission").is_in(["jobs.manage", "organisations.manage"]))
+            .take(),
+    );
+    let company = Expr::col(("o", "id"));
+    let member = membership(Expr::col("organisation_id").eq(company.clone()));
+    let single = membership(Expr::col("organisation_id").ne(company)).not();
+    Query::select()
+        .columns([("o", "id"), ("i", "edition"), ("i", "enabled")])
+        .expr_as(courses.clone(), "courses")
+        .expr_as(staff.clone(), "staff")
+        .expr_as(member.clone(), "member")
+        .expr_as(single, "single_company")
+        .from_as(("public", "organisations"), "o")
+        .from_as(("private", "reader_installation"), "i")
+        .and_where(Expr::col(("o", "archived_at")).is_null())
+        .and_where(operational())
+        .and_where(courses.or(staff).or(member))
+        .take()
+}
+fn directory() -> SelectStatement {
+    Query::select()
+        .columns(["id", "enabled", "staff"])
+        .from(("private", "class_organisations"))
+        .and_where(Expr::col("edition").eq("internal"))
+        .and_where(Expr::col("staff").or(Expr::col("member").and(Expr::col("single_company"))))
+        .take()
+}
+fn listed(schema: &'static str, table: &'static str) -> SelectStatement {
+    Query::select()
+        .from_as((schema, table), "c")
+        .join_as(
+            InnerJoin,
+            ("private", "class_directory"),
+            "d",
+            Expr::col(("d", "id")).equals(("c", "organisation_id")),
+        )
+        .take()
+}
+fn entries() -> SelectStatement {
+    listed("private", "course_classes")
+        .columns(["id", "name", "meeting_url", "organisation_id"].map(|k| ("c", k)))
+        .and_where(Expr::col(("d", "enabled")))
+        .take()
+}
+fn series() -> SelectStatement {
+    let courses = Expr::col(("o", "courses"));
+    let dedicated = Expr::col(("o", "member")).and(Expr::col(("o", "single_company")));
+    let internal = Expr::col(("o", "edition"))
+        .eq("internal")
+        .and(Expr::col(("o", "enabled")))
+        .and(courses.clone().or(dedicated));
+    Query::select()
+        .columns(["id", "name", "organisation_id"].map(|k| ("c", k)))
+        .from_as(("private", "course_classes"), "c")
+        .join_as(
+            InnerJoin,
+            ("private", "class_organisations"),
+            "o",
+            Expr::col(("o", "id")).equals(("c", "organisation_id")),
+        )
+        .and_where(
+            Expr::col(("o", "edition"))
+                .ne("internal")
+                .and(courses)
+                .or(internal),
+        )
+        .take()
+}
+fn contacts() -> SelectStatement {
+    listed("public", "organisation_contacts")
+        .columns(["id", "organisation_id", "name", "email", "phone"].map(|k| ("c", k)))
+        .and_where(Expr::col(("c", "archived_at")).is_null())
+        .take()
+}
+fn defaults() -> SelectStatement {
+    listed("private", "company_dispatch_settings")
+        .columns([("c", "organisation_id"), ("c", "contact_id")])
+        .take()
+}
+fn target(key: &'static str) -> Expr {
+    Expr::col(key).eq(scalar_field("catalogue_actor", "target"))
+}
+fn own_company() -> Expr {
+    target("organisation_id")
+}
+fn gate() -> Expr {
+    const SETTINGS: &str = "/rpc/save_company_dispatch_settings";
+    let allowed = Query::select()
+        .expr(1)
+        .from(("private", "class_directory"))
+        .and_where(target("id"))
+        .and_where(Expr::col("enabled").or(path().eq(SETTINGS)))
+        .take();
+    path()
+        .is_in([
+            "/rpc/add_company_class_note",
+            "/rpc/save_company_dispatch_class",
+            SETTINGS,
+        ])
+        .and(Expr::exists(allowed))
+}
+pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    let active = Expr::col("archived_at").is_null();
+    let note = own_company()
+        .and(Expr::col("author_id").eq(uid()))
+        .and(filtered_member(
+            "class_id",
+            "class_entries",
+            "id",
+            own_company(),
+        ));
+    c.install_built(
+        "class_write_",
+        gate(),
+        &[
+            (
+                "company",
+                "id",
+                "public.organisations",
+                target("id").and(active.clone()),
+                "select,update(id)",
+            ),
+            (
+                "classes",
+                "id,organisation_id,name,meeting_url",
+                "private.course_classes",
+                own_company(),
+                "select,insert(organisation_id,name,meeting_url),update(name,meeting_url)",
+            ),
+            (
+                "contacts",
+                "id,organisation_id,name,email,phone,archived_at",
+                "public.organisation_contacts",
+                own_company().and(active),
+                "select,insert(organisation_id,name,email,phone),update(id)",
+            ),
+            (
+                "defaults",
+                "organisation_id,contact_id",
+                "private.company_dispatch_settings",
+                own_company(),
+                "select,insert,update(contact_id)",
+            ),
+            (
+                "notes",
+                "id,class_id,organisation_id,author_id,request_id,comment",
+                "private.company_class_notes",
+                note,
+                "select,insert(class_id,organisation_id,author_id,request_id,comment)",
+            ),
+        ],
+    )
 }
