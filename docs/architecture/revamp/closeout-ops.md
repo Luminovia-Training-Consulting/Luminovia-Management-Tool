@@ -125,3 +125,9 @@ Der statische Rust-Client `luminovia-storage-export` läuft im Storage-Container
 | Zurücksetzen | `deploy/hostinger/reset-live.py` und die zugehörigen Systemd-Dateien sind für ältere Profile vorgesehen. Storage-Pakete schließen diese drei Pfade sowie `deploy/hostinger/reset-queries.json` aus. Der Rust-Paketbau stellt die Datenbankoperationen für das gemischte Profil mit `migration-history reset-plan` bereit. Der Python-Prozess prüft vor der ersten Nutzung die SHA-256-Summe und verwendet während des gesamten Vorgangs dieselbe Version. Der bisherige Ablauf benötigt weiterhin die historische Migration und den Python-Prozess. |
 
 Die genannten Programme sind Teil des Betriebs oder der Paketierung. Welche davon auf einem konkreten Host aktiv sind, ergibt sich aus den installierten Units und dem freigegebenen Manifest.
+
+## Finanzdaten beim Versionswechsel
+
+`migration-history candidate-query` erzeugt über SeaQuery die Katalogprüfung und vier schreibgeschützte Finanzabfragen. Für einen oder zwei Aufträge wird das Provisionsjournal nur bei vorhandener Tabelle gelesen. Die Auswahl richtet sich nach dem jeweils installierten Schema. So erkennt der Vergleich auch unbeabsichtigte Provisionen nach einem Update.
+
+`candidate-upgrade-probe.mjs` steuert weiterhin den isolierten Test mit Anmeldung, Upload und Rechnungsablauf. Es übergibt die geprüften UUIDs als separate psql-Variablen und die Abfrage über die Standardeingabe. Doppelte Auftrags-IDs und fremde Provisionszuordnungen brechen die Prüfung ab. Auf PostgreSQL 17 stimmten die acht Kombinationen aus leeren oder befüllten Testtabellen, Auftragszahl und Journalverfügbarkeit bytegenau mit dem bisherigen Ergebnis überein. Der Abgleich mit KVM 1 steht aus.

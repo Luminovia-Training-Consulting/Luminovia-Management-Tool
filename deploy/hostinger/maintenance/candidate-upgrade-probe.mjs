@@ -6,7 +6,7 @@ import {execFileSync} from "node:child_process";
 import {createHash, randomUUID} from "node:crypto";
 import {closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, unlinkSync, writeFileSync,} from "node:fs";
 import {createClient} from "@supabase/supabase-js";
-import {requireReplayMode} from "../../../scripts/migration-history.mjs";
+import {migrationPlanner, requireReplayMode} from "../../../scripts/migration-history.mjs";
 import {readPrivateJson} from "../../../scripts/testing/private-state.mjs";
 import {assertPasswordOnly} from "../../../scripts/testing/password-only.mjs";
 import {setTimeout as delay} from "node:timers/promises";
@@ -141,35 +141,34 @@ export function financialProbePdf(text) {
     );
 }
 
-/** Read only exact fixture rows. No SET ROLE/JWT, writes, business bootstrap or candidate policy changes. */
-export function financialSnapshotSql(
-    ids,
-    revenueAvailable = Boolean(ids.commissionedClaimId),
-) {
-    for (const id of [
-        ids.actorId,
-        ids.contractId,
-        ids.invoiceId,
-        ...ids.claimIds,
-    ])
-        assert.match(id, uuid);
-    const claims = ids.claimIds.map((id) => `'${id}'::uuid`).join(",");
-    assert(claims && ids.claimIds.length <= 2);
-    const rows = (table, where, order) =>
-        `(select coalesce(jsonb_agg(to_jsonb(r) order by ${order}), '[]'::jsonb) from ${table} r where ${where})`;
-    return `begin read only;
-select jsonb_build_object(
- 'claims',${rows("public.job_claims", `r.id in (${claims}) and r.lecturer_id='${ids.actorId}'::uuid`, "r.id")},
- 'sessions',${rows("public.assignment_sessions", `r.claim_id in (${claims})`, "r.id")},
- 'contracts',${rows("public.contracts", `r.id='${ids.contractId}'::uuid`, "r.id")},
- 'receipts',${rows("public.contract_acceptances", `r.contract_id='${ids.contractId}'::uuid`, "r.id")},
- 'invoices',${rows("public.invoices", `r.id='${ids.invoiceId}'::uuid`, "r.id")},
- 'items',${rows("public.invoice_items", `r.invoice_id='${ids.invoiceId}'::uuid`, "r.claim_id")},
- 'payments',${rows("public.payment_records", `r.invoice_id='${ids.invoiceId}'::uuid`, "r.id")},
- 'versions',${rows("public.document_versions", `r.id in (select document_version_id from public.contracts where id='${ids.contractId}'::uuid union select document_version_id from public.invoices where id='${ids.invoiceId}'::uuid)`, "r.id")},
- 'revenue',${revenueAvailable ? rows("private.claim_revenue_ledger", `r.claim_id in (${claims})`, "r.claim_id") : "'[]'::jsonb"}
-)::text;
-commit;`;
+// The planner only receives a fixed query variant. UUIDs travel separately as
+// quoted psql variables and never enter the generated statement or planner.
+function candidateQuery(variant) {
+    return execFileSync(migrationPlanner(), ["candidate-query", variant], {
+        env: {}, encoding: "utf8", timeout: 5000, maxBuffer: 64 * 1024,
+    }).trim();
+}
+
+export function financialSnapshotPlan(ids, revenueAvailable = Boolean(ids.commissionedClaimId)) {
+    assert(Array.isArray(ids.claimIds) && [1, 2].includes(ids.claimIds.length));
+    assert.equal(typeof revenueAvailable, "boolean");
+    const variables = {
+        actorId: canonicalProbeUuid(ids.actorId),
+        contractId: canonicalProbeUuid(ids.contractId),
+        invoiceId: canonicalProbeUuid(ids.invoiceId),
+        claim1: canonicalProbeUuid(ids.claimIds[0]),
+    };
+    const two = ids.claimIds.length === 2;
+    if (two) {
+        variables.claim2 = canonicalProbeUuid(ids.claimIds[1]);
+        assert.notEqual(variables.claim1, variables.claim2);
+    }
+    if (ids.commissionedClaimId != null) {
+        const commissioned = canonicalProbeUuid(ids.commissionedClaimId);
+        assert(commissioned === variables.claim1 || commissioned === variables.claim2);
+    }
+    const variant = (two ? "two" : "one") + (revenueAvailable ? "-revenue" : "");
+    return {statement: candidateQuery(variant), variables};
 }
 
 /** Added schema columns may appear after upgrading; every pre-existing value must survive exactly. */
@@ -543,12 +542,12 @@ export async function runUpgradeProbe(mode) {
     const filesEndpoint = url.href.replace(/\/$/, "") + "/functions/v1/files";
     // This connection only observes physical snapshot rows. All business writes
     // below use authenticated callers and the normal password/RPC/file boundaries.
-    const readDatabase = (statement) =>
+    const readDatabase = ({statement, variables = {}}) =>
         JSON.parse(
             execFileSync(
                 "docker",
                 [
-                    "exec",
+                    "exec", "-i",
                     "supabase_db_" + owner,
                     "psql",
                     "-X",
@@ -561,15 +560,13 @@ export async function runUpgradeProbe(mode) {
                     "postgres",
                     "-d",
                     "postgres",
-                    "-c",
-                    statement,
+                    ...Object.entries(variables).flatMap(([name, value]) => ["-v", name + "=" + value]),
+                    "-f", "-",
                 ],
-                {encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 15000},
+                {input: statement, encoding: "utf8", timeout: 15000},
             ).trim(),
         );
-    const capabilities = readDatabase(
-        "begin read only; select json_build_object('invoices',to_regclass('public.invoices') is not null,'commission',to_regclass('private.claim_revenue_ledger') is not null,'jobOffers',to_regprocedure('public.job_offers()') is not null,'rolePricing',to_regclass('private.compensation_policy') is not null); commit;",
-    );
+    const capabilities = readDatabase({statement: candidateQuery("capabilities")});
     assert(
         capabilities.invoices,
         "The retained upgrade baseline must support the existing invoice business API",
@@ -638,7 +635,7 @@ export async function runUpgradeProbe(mode) {
             )
             : [];
         const database = readDatabase(
-            financialSnapshotSql(ids, capabilities.commission),
+            financialSnapshotPlan(ids, capabilities.commission),
         );
         const acceptedDigests = database.claims.map((claim) => ({
             claimId: claim.id,

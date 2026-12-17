@@ -10,7 +10,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
 import {readPrivateJson} from "../../../scripts/testing/private-state.mjs";
-import {assertFinancialWitness, assertRetainedFinancialWitness, assertRetainedPrivateEvent, canonicalProbeUuid, createFinancialWitness, financialProbePdf, financialSnapshotSql, writeUpgradeProbeLedger,} from "./candidate-upgrade-probe.mjs";
+import {assertFinancialWitness, assertRetainedFinancialWitness, assertRetainedPrivateEvent, canonicalProbeUuid, createFinancialWitness, financialProbePdf, financialSnapshotPlan, writeUpgradeProbeLedger,} from "./candidate-upgrade-probe.mjs";
 
 // Deterministic fictional IDs make cross-record relationships visible without real accounts.
 const id = (n) => `f7000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -459,29 +459,32 @@ for (const [label, change] of [
         assert.throws(() => assertRetainedFinancialWitness(before, after));
     });
 
-test("snapshot SQL only observes exact fixture IDs in a read-only transaction", () => {
-    const sql = financialSnapshotSql(fixture().ids);
-    assert.match(sql, /^begin read only;/);
-    assert.match(sql, /private\.claim_revenue_ledger/);
-    assert.match(sql, /public\.invoices/);
-    assert(!/set_config|set role|insert into|update |delete from/i.test(sql));
-    assert.throws(() =>
-        financialSnapshotSql({
-            ...fixture().ids,
-            invoiceId: "'; delete from public.invoices; --",
-        }),
-    );
-    assert(
-        !financialSnapshotSql(fixture(false).ids).includes(
-            "private.claim_revenue_ledger",
-        ),
-    );
-    assert(
-        financialSnapshotSql(fixture(false).ids, true).includes(
-            "private.claim_revenue_ledger",
-        ),
-        "A newly present ledger must not hide guessed legacy revenue rows after upgrade",
-    );
+test("financial snapshot separates UUIDs from the read-only plan for every baseline", () => {
+    for (const commissioned of [true, false]) {
+        const {ids} = fixture(commissioned);
+        for (const ledger of [false, true]) {
+            const {statement, variables} = financialSnapshotPlan(ids, ledger);
+            assert.match(statement, /^begin read only;/i);
+            assert.equal(statement.includes("claim_revenue_ledger"), ledger);
+            assert.match(statement, /invoices/);
+            assert(!/set_config|set role|insert into|update |delete from/i.test(statement));
+            assert.deepEqual(Object.values(variables), [ids.actorId, ids.contractId, ids.invoiceId, ...ids.claimIds]);
+            for (const [key, value] of Object.entries(variables)) {
+                assert(statement.includes(":'" + key + "'"));
+                assert(!statement.includes(value));
+            }
+        }
+        assert.equal(financialSnapshotPlan(ids).statement.includes("claim_revenue_ledger"), commissioned);
+    }
+});
+
+test("snapshot rejects malformed IDs, duplicate claims and unbounded input", () => {
+    const {ids} = fixture();
+    for (const changes of [
+        {invoiceId: "'; delete from public.invoices; --"},
+        {commissionedClaimId: id(99)}, {claimIds: []}, {claimIds: [id(1), id(1)]},
+        {claimIds: [id(1), id(2), id(3)]}, {claimIds: [id(1), undefined]},
+    ]) assert.throws(() => financialSnapshotPlan({...ids, ...changes}));
 });
 
 test("financial PDFs have actual object/xref offsets and bounded text", () => {
