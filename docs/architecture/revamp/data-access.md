@@ -708,6 +708,25 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed deletion index and activity
+
+The Reader accepts only builder-backed projections. The installer creates
+the login gate first and reserves its name for both reads and commands.
+The former string-based command entry point has been removed. The activity
+writer checks the actor, authenticated role, trigger depth and exact
+statement signature. The installed trigger definitions remain unchanged.
+
+On local PostgreSQL 17, an upgrade from 3d50ee2 matched 97 deletion
+queries across resource, operation and status routes. The fixture covered
+company membership, account rank, private messages, retained course data,
+inactive accounts and edition restrictions. The internal course candidate
+view still has no direct grant to authenticated users. PostgreSQL decoded
+the same 49 approved activity statements in each profile. Apart from the
+three deletion views and the activity writer, both installer outputs were
+byte-identical to their respective baselines. This check covers the
+Reader registration paths only. Technical DDL, trigger bodies and other
+application access paths require separate review.
+
 ### Typed coursework, exams and support
 
 Coursework, assessment, exam, grading and assistance register 77 reads
@@ -2227,7 +2246,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 627 files for review. The scanner matches in
+The current scan flagged 625 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is

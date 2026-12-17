@@ -14,10 +14,20 @@ mod operations;
 mod resources;
 pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("deletion_index_actor", actor()),
-    Projection::new("reader_deletion_courses", courses::ROWS),
-    Projection::new("deletion_index_resources", resources::ROWS),
-    Projection::new("deletion_index_operations", operations::ROWS),
+    built_view!("reader_deletion_courses", courses::rows()),
+    built_view!("deletion_index_resources", resources::rows()),
+    built_view!("deletion_index_operations", operations::rows()),
 ];
+
+fn exists(table: (&'static str, &'static str), alias: &'static str, predicate: Expr) -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(table, alias)
+            .and_where(predicate)
+            .take(),
+    )
+}
 
 fn actor() -> SelectStatement {
     let manager = Expr::exists(

@@ -421,37 +421,21 @@ impl RenderedProjection {
     }
 }
 
-enum ProjectionRows {
-    Literal(&'static str),
-    Built(&'static std::sync::LazyLock<RenderedProjection>),
-}
 struct Projection {
     name: &'static str,
-    source: ProjectionRows,
+    source: &'static std::sync::LazyLock<RenderedProjection>,
 }
 impl Projection {
-    const fn new(name: &'static str, rows: &'static str) -> Self {
-        Self { name, source: ProjectionRows::Literal(rows) }
-    }
-    const fn built(name: &'static str, query: &'static std::sync::LazyLock<RenderedProjection>) -> Self {
-        Self { name, source: ProjectionRows::Built(query) }
+    const fn built(name: &'static str, source: &'static std::sync::LazyLock<RenderedProjection>) -> Self {
+        Self { name, source }
     }
     fn rows(&self) -> &'static str {
-        match self.source {
-            ProjectionRows::Literal(rows) => rows,
-            ProjectionRows::Built(query) => &query.base,
-        }
+        &self.source.base
     }
     fn excluding_attachments(&self) -> Option<&'static str> {
-        match self.source {
-            ProjectionRows::Built(query) => query.guarded.as_deref(),
-            ProjectionRows::Literal(_) => None,
-        }
+        self.source.guarded.as_deref()
     }
-    fn emit(&self, out: &mut impl Write, login: &str) -> io::Result<()> {
-        if self.name == "dashboard_reader" {
-            return self.emit_rows(out, &access::authorized(login, None));
-        }
+    fn emit(&self, out: &mut impl Write) -> io::Result<()> {
         self.emit_rows(out, self.rows())
     }
     fn emit_rows(&self, out: &mut impl Write, rows: &str) -> io::Result<()> {
@@ -462,9 +446,7 @@ impl Projection {
         )?;
         // Never allow an ordinary authenticated gateway connection to use the
         // internal projections, including those installed on earlier releases.
-        if name == "dashboard_reader" {
-            writeln!(out, "{rows};")?;
-        } else if let Some(predicate) = revision_compat::predicate(
+        if let Some(predicate) = revision_compat::predicate(
             name,
             luminovia_backend::invoice_repository::revision_statements(name),
         )? {
@@ -908,7 +890,6 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
     // Keep view dependency order explicit without a nested iterator type
     // whose trait resolution grows with every additional feature.
     let groups: &[&[Projection]] = &[
-        access::LOGIN,
         identity::PROJECTIONS,
         access::MEMBERSHIPS,
         audience::PROJECTIONS,
@@ -1044,9 +1025,10 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
     projection_refresh::close_previous_shapes(&mut out, writer.is_some())?;
     projection_refresh::alert_papers(&mut out)?;
     writeln!(out, r"{} \gset", website_registry::capabilities())?;
+    access::install_gate(&mut out, &login, writer.as_deref())?;
     for &view in &ordered {
         if view.name == "reader_identity" {
-            identity::factors(&mut out, &login)?;
+            identity::factors(&mut out)?;
         }
         if view.name == "academy_staff_boundaries" {
             view.emit_rows(
@@ -1058,16 +1040,12 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
             continue;
         }
         if view.name == "placement_session" {
-            lti::session(&mut out, &login)?;
+            lti::session(&mut out)?;
             continue;
         }
-        if view.name == "dashboard_reader"
-            && let Some(writer) = &writer
-        {
-            view.emit_rows(&mut out, &access::authorized(&login, Some(writer)))?;
-        } else if view.name == "notice_enquiries" {
+        if view.name == "notice_enquiries" {
             writeln!(out, r"\if :website_relation")?;
-            view.emit(&mut out, &login)?;
+            view.emit(&mut out)?;
             writeln!(out, r"\else")?;
             view.emit_rows(&mut out, &website_registry::empty_enquiries())?;
             writeln!(out, r"\endif")?;
@@ -1075,15 +1053,16 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
             writeln!(out, r"\if :website_registry")?;
             view.emit_rows(&mut out, guarded)?;
             writeln!(out, r"\else")?;
-            view.emit(&mut out, &login)?;
+            view.emit(&mut out)?;
             writeln!(out, r"\endif")?;
         } else {
-            view.emit(&mut out, &login)?;
+            view.emit(&mut out)?;
         }
     }
-    api_access::install(&mut out, &login)?;
-    enquiries::install(&mut out, &login, writer.as_deref())?;
+    api_access::install(&mut out)?;
+    enquiries::install(&mut out, writer.as_deref())?;
     let mut access = commands::Commands::new(&mut out, writer.as_deref());
+    access.reserve(access::GATE)?;
     for view in ordered {
         access.reserve(view.name)?;
     }

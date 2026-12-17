@@ -81,7 +81,7 @@ fn facts(auth: NativeAuth) -> SelectStatement {
         .take()
 }
 
-pub(super) fn factors(out: &mut impl Write, login: &str) -> io::Result<()> {
+pub(super) fn factors(out: &mut impl Write) -> io::Result<()> {
     let view = built_view!("reader_mfa", facts(NativeAuth::SessionsAndFactors));
     let present = |name: &'static str| {
         Expr::from(Func::cust("pg_catalog.to_regclass").arg(name)).is_not_null()
@@ -96,7 +96,7 @@ pub(super) fn factors(out: &mut impl Write, login: &str) -> io::Result<()> {
 \if :native_factors
 \if :native_sessions"
     )?;
-    view.emit(out, login)?;
+    view.emit(out)?;
     writeln!(out, r"\else")?;
     view.emit_rows(
         out,

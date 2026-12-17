@@ -11,17 +11,17 @@ mod metadata;
 #[path = "api_access/write.rs"]
 mod write;
 
-pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+pub(super) fn install(out: &mut impl Write) -> io::Result<()> {
     let target = built_view!("api_account", account::account(true));
     writeln!(out, r"\if :native_factors")?;
-    target.emit(out, login)?;
+    target.emit(out)?;
     writeln!(out, r"\else")?;
     target.emit_rows(
         out,
         &account::account(false).to_string(PostgresQueryBuilder),
     )?;
     writeln!(out, r"\endif")?;
-    built_view!("api_token_metadata", metadata::statement()).emit(out, login)
+    built_view!("api_token_metadata", metadata::statement()).emit(out)
 }
 
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {

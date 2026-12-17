@@ -2,26 +2,26 @@
 use super::Projection;
 #[cfg(test)]
 use super::commands::Commands;
-#[path = "readiness_dao.rs"]
-mod dao;
 #[path = "readiness_actor.rs"]
 mod actor;
 #[path = "readiness_allocations.rs"]
 mod allocations;
-#[path = "readiness_delivery.rs"]
-mod delivery;
-#[path = "readiness_policies.rs"]
-mod policies;
-#[path = "readiness_index.rs"]
-mod index;
-#[path = "readiness_people.rs"]
-mod people;
 #[path = "readiness_contacts.rs"]
 mod contacts;
-#[path = "readiness_meeting.rs"]
-mod meeting;
+#[path = "readiness_dao.rs"]
+mod dao;
+#[path = "readiness_delivery.rs"]
+mod delivery;
 #[path = "readiness_files.rs"]
 mod files;
+#[path = "readiness_index.rs"]
+mod index;
+#[path = "readiness_meeting.rs"]
+mod meeting;
+#[path = "readiness_people.rs"]
+mod people;
+#[path = "readiness_policies.rs"]
+mod policies;
 pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("start_actor", actor::start_actor()),
     built_view!("start_allowed", actor::start_allowed()),
@@ -31,7 +31,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("start_policies", policies::start_policies()),
     built_view!("start_allocations", allocations::start_allocations()),
     built_view!("start_delivery", delivery::start_delivery()),
-    built_view!("start_delivery_slots", crate::training_dao::Scope::Readiness.start_delivery_slots()),
+    built_view!(
+        "start_delivery_slots",
+        crate::training_dao::Scope::Readiness.start_delivery_slots()
+    ),
     built_view!("start_settings", dao::start_settings()),
     built_view!("start_tasks", dao::start_tasks()),
     built_view!("start_people", people::start_people()),
@@ -78,11 +81,6 @@ fn confirmation_timestamps_are_writable_only_in_writer_installations() {
 #[test]
 fn readiness_and_training_only_install_built_projections() {
     for projection in PROJECTIONS.iter().chain(super::training::PROJECTIONS) {
-        assert!(
-            matches!(projection.source, super::ProjectionRows::Built(_)),
-            "{} bypasses the typed projection builder",
-            projection.name,
-        );
         // Render during the test too, including the optional edition branches.
         assert!(!projection.rows().is_empty());
     }

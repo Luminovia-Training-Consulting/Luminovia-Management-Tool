@@ -33,18 +33,15 @@ git grep -cE '\bProjection::new\(|\bc\.install\(' -- 'backend/src/bin/reader/*.r
 Der frühere Schätzwert von 428 lässt sich ohne dieselbe Abfrage und Revision
 nicht direkt vergleichen. Die obige Zählung ergab 385 Treffer bei 8b86fb5,
 328 bei 8e15731, 284 bei 0415d94 und 216 bei caec6bf. Nach der Umstellung
-bei 1bded7c waren es 109. Nach der Umstellung von Aufgaben und Prüfungen bleiben acht Treffer.
+bei 1bded7c waren es 109, bei 3d50ee2 acht. Jetzt gibt es für diese
+beiden Aufrufmuster **keine Treffer mehr**. Die drei Löschansichten und
+der Ereignisbefehl verwenden typisierte Builder. Der Reader installiert
+die Zugangsprüfung vor allen Ansichten. Drei Testeinträge verwenden nun
+ebenfalls typisierte Abfragen.
 
-| Paket | Module | Treffer |
-| --- | --- | ---: |
-| Löschung, Ereignisse und Registrierungen | deletion_index, activity_facts, access, ordering, website_registry | 8 |
-
-Je Paket zuerst die gemeinsam genutzten Rollen und Mandantengrenzen
-festlegen, dann Ansichten und Schreibregeln auf SeaQuery umstellen.
-Vor dem Entfernen der alten Definitionen Ergebnisse, Schreibrechte und
-Ablehnungen unter PostgreSQL vergleichen. Die vier leeren Registrierungen
-und Testeinträge im letzten Paket separat behandeln. Signierte Bedingungen
-für Ereignisse müssen mit den zugehörigen Triggern übereinstimmen.
+Der [lokale Vergleich](data-access.md#typed-deletion-index-and-activity)
+deckt beide Reader-Profile ab. Die Prüfung weiterer SQL-Quellen, der
+installierten Rechte und der Produktionsdaten bleibt separat erforderlich.
 
 ## Technische Prüfkriterien
 

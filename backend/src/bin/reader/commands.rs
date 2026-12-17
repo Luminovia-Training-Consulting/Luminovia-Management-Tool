@@ -108,8 +108,7 @@ pub(super) fn filtered_member(
 
 // Only the row restriction varies. Relation, column and grant descriptors
 // are fixed at compile time, including in the signed journal companions.
-pub(super) type Definition<R = &'static str> =
-    (&'static str, &'static str, &'static str, R, &'static str);
+pub(super) type Definition<R> = (&'static str, &'static str, &'static str, R, &'static str);
 
 pub(super) struct Commands<'a, W> {
     out: &'a mut W,
@@ -155,18 +154,6 @@ impl<'a, W: Write> Commands<'a, W> {
         grant select on private.{name} to authenticated;"
         )
     }
-    pub(super) fn install(
-        &mut self,
-        prefix: &str,
-        permission: &str,
-        definitions: &[Definition],
-    ) -> io::Result<()> {
-        for &definition in definitions {
-            self.install_one(prefix, permission, definition)?;
-        }
-        Ok(())
-    }
-
     /// Computed facts needed only by the mutation login, never a public read API.
     pub(super) fn install_writer_read(
         &mut self,

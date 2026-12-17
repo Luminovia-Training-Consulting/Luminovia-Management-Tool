@@ -61,24 +61,17 @@ pub(super) fn ordered<'a>(groups: &[&'a [Projection]]) -> io::Result<Vec<&'a Pro
     let mut by_name = BTreeMap::new();
     for (index, view) in views.iter().enumerate() {
         name(view.name)?;
-        if by_name.insert(view.name, index).is_some() {
+        if view.name == super::access::GATE || by_name.insert(view.name, index).is_some() {
             return Err(duplicate(view.name));
         }
     }
     // Only references to registered private views participate. Table names,
     // helper views provisioned by their own modules and other schemas do not.
-    // The dashboard gate is implicit in Projection::emit_rows.
-    let gate = *by_name
-        .get("dashboard_reader")
-        .ok_or_else(|| io::Error::other("missing reader gate"))?;
     let mut waiting = vec![0usize; views.len()];
     let mut consumers = vec![Vec::new(); views.len()];
     let mut ready = BTreeSet::new();
     for (index, view) in views.iter().enumerate() {
         let mut deps = BTreeSet::new();
-        if index != gate {
-            deps.insert(gate);
-        }
         for suffix in dependencies(view.rows())?.split("private.").skip(1) {
             let symbol = suffix
                 .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
@@ -133,13 +126,15 @@ fn quoted_builder_dependencies_precede_their_consumers() {
                 .from(("private", "exam_source"))
                 .take()
         ),
-        Projection::new("exam_source", ""),
-        Projection::new("dashboard_reader", ""),
+        built_view!(
+            "exam_source",
+            sea_query::Query::select().expr_as(1, "run_id").take()
+        ),
     ];
     let order = ordered(&[&views]).unwrap();
     assert_eq!(
         order.iter().map(|view| view.name).collect::<Vec<_>>(),
-        ["dashboard_reader", "exam_source", "exam_reader"]
+        ["exam_source", "exam_reader"]
     );
 }
 
@@ -149,4 +144,15 @@ fn quoted_guard_text_cannot_create_a_false_dependency() {
     let visible = dependencies(source).unwrap();
     assert!(!visible.contains("not_a_dependency"));
     assert!(visible.contains("private.exam_source"));
+}
+
+#[test]
+fn login_gate_cannot_be_shadowed() {
+    let views = [built_view!(
+        "dashboard_reader",
+        sea_query::Query::select()
+            .expr_as(true, "authorized")
+            .take()
+    )];
+    assert!(ordered(&[&views]).is_err());
 }

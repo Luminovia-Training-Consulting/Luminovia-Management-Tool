@@ -2,7 +2,8 @@
 //! statements can use this insert-only projection. The original source view
 //! still checks the exact route, actor, entitlement and resource. Every other
 //! caller, nested trigger, worker and non-migrated operation keeps its hook.
-use super::commands::Commands;
+use super::commands::{Commands, uid};
+use sea_query::{BinOper, Expr, ExprTrait, Func};
 #[path = "worker_transitions.rs"]
 pub(super) mod worker_transitions;
 use crate::activity_wire::*;
@@ -199,19 +200,40 @@ fn active(hook: &Hook) -> impl Iterator<Item = &'static str> + '_ {
         .chain((hook.table == "course_resources").then(luminovia_backend::invoice_repository::material_statements).into_iter().flatten())
 }
 
+fn command_gate(statements: impl Iterator<Item = &'static str>) -> Expr {
+    Expr::custom_keyword("CURRENT_USER")
+        .eq(Expr::val("authenticated").cast_as("name"))
+        .and(Expr::from(Func::cust("pg_catalog.pg_trigger_depth")).eq(0))
+        .and(
+            Expr::from(Func::cust("pg_catalog.current_query"))
+                .binary(BinOper::Custom("COLLATE"), Expr::col("C"))
+                .is_in(statements),
+        )
+}
+
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
-    let permission = gate(HOOKS.iter().flat_map(active));
-    c.install(
+    c.install_built(
         "state_activity_",
-        &permission,
+        command_gate(HOOKS.iter().flat_map(active)),
         &[(
             "event",
             "actor_id,action,resource_id",
             "private.administration_activity",
-            "actor_id=auth.uid()",
+            Expr::col("actor_id").eq(uid()),
             "insert(actor_id,action,resource_id)",
         )],
     )
+}
+
+#[test]
+fn command_gate_keeps_exact_signature_and_trigger_depth() {
+    let source = "select 'value'\nfrom private.scoped";
+    let (sql, values) = sea_query::Query::select()
+        .expr(command_gate([source].into_iter()))
+        .build(sea_query::PostgresQueryBuilder);
+    assert!(sql.contains(r#"COLLATE "C""#));
+    assert!(sql.contains("pg_catalog.pg_trigger_depth() = $2"));
+    assert_eq!(values.0, vec!["authenticated".into(), 0.into(), source.into()]);
 }
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {

@@ -127,8 +127,7 @@ pub(super) fn material_deletion<const N: usize>(
 mod tests {
     use super::*;
     use crate::{
-        ProjectionRows, access_files, attendance, coursework, discussions, files_admin,
-        learning_scan, pathways,
+        access_files, attendance, coursework, discussions, files_admin, learning_scan, pathways,
     };
 
     #[test]
@@ -146,7 +145,6 @@ mod tests {
             (pathways::PROJECTIONS, "paths_files"),
         ] {
             let view = group.iter().find(|view| view.name == name).unwrap();
-            assert!(matches!(view.source, ProjectionRows::Built(_)), "{name}");
             let query = view.rows();
             for receipt in [SCANNER_PREFIX, FILE_VALIDATION_RECEIPT] {
                 assert!(query.contains(receipt), "{name} missing {receipt}");

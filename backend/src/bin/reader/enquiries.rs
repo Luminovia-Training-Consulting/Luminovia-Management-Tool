@@ -6,7 +6,7 @@ mod views;
 mod write;
 use std::io::{self, Write};
 // Website intake is optional on installations that only host the Academy.
-pub(super) fn install(out: &mut impl Write, login: &str, writer: Option<&str>) -> io::Result<()> {
+pub(super) fn install(out: &mut impl Write, writer: Option<&str>) -> io::Result<()> {
     let website_relation = Query::select()
         .expr_as(
             Expr::from(Func::cust("pg_catalog.to_regclass").arg("private.website_enquiries"))
@@ -16,7 +16,7 @@ pub(super) fn install(out: &mut impl Write, login: &str, writer: Option<&str>) -
         .to_string(PostgresQueryBuilder);
     writeln!(out, "{website_relation} \\gset\n\\if :website_relation")?;
     for view in PROJECTIONS {
-        view.emit(out, login)?;
+        view.emit(out)?;
     }
     let mut access = Commands::new(out, writer);
     write::commands(&mut access)?;

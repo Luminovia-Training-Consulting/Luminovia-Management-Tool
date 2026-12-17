@@ -31,7 +31,7 @@ pub(super) fn key(out: &mut impl Write, login: &str) -> io::Result<()> {
     )
 }
 
-pub(super) fn session(out: &mut impl Write, login: &str) -> io::Result<()> {
+pub(super) fn session(out: &mut impl Write) -> io::Result<()> {
     let available =
         sea_query::Expr::from(sea_query::Func::cust("pg_catalog.to_regclass").arg("auth.sessions"))
             .is_not_null();
@@ -43,7 +43,7 @@ pub(super) fn session(out: &mut impl Write, login: &str) -> io::Result<()> {
         r"{probe} \gset
 \if :native_sessions"
     )?;
-    SESSION.emit(out, login)?;
+    SESSION.emit(out)?;
     writeln!(out, r"\else")?;
     SESSION.emit_rows(
         out,
@@ -88,7 +88,7 @@ const EXPORT: Projection = built_view!(
 #[test]
 fn placement_session_installs_empty_uuid_view_when_auth_sessions_are_absent() {
     let mut output = Vec::new();
-    session(&mut output, "placement_test").unwrap();
+    session(&mut output).unwrap();
     let sql = String::from_utf8(output).unwrap();
     let (active, fallback) = sql.split_once(r"\else").unwrap();
     assert!(active.contains("to_regclass('auth.sessions')"));

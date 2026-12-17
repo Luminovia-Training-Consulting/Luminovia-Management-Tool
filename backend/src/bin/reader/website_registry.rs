@@ -105,6 +105,7 @@ pub(super) fn validate(views: &[&super::Projection]) -> std::io::Result<()> {
 
 #[test]
 fn rejects_unprotected_document_projections() {
-    let literal = super::Projection::new("filing_shared", "");
-    assert!(validate(&[&literal]).is_err());
+    let mut unprotected = built_view!("other", sea_query::Query::select().expr(1).take());
+    unprotected.name = "filing_shared";
+    assert!(validate(&[&unprotected]).is_err());
 }

@@ -39,11 +39,25 @@ fn assignment(claim: Expr) -> SelectStatement {
 #[path = "access/forecast.rs"]
 mod forecast;
 
-// Dependency-free registry entry. The validated login names are only known
-// at installation time, so the emitter builds its query then.
-pub(super) const LOGIN: &[Projection] = &[Projection::new("dashboard_reader", "")];
+pub(super) const GATE: &str = "dashboard_reader";
 
-pub(super) fn authorized(login: &str, writer: Option<&str>) -> String {
+// Build once from the validated installation logins, before any consumer.
+pub(super) fn install_gate(
+    out: &mut impl std::io::Write,
+    login: &str,
+    writer: Option<&str>,
+) -> std::io::Result<()> {
+    let rows = authorized(login, writer);
+    writeln!(
+        out,
+        "create or replace view private.{GATE} with (security_barrier=true) as
+{rows};
+revoke all on private.{GATE} from public, anon, service_role, authenticated;
+grant select on private.{GATE} to authenticated;"
+    )
+}
+
+fn authorized(login: &str, writer: Option<&str>) -> String {
     use sea_query::PostgresQueryBuilder;
     let identity = |value: &str| Expr::val(value.to_owned()).cast_as("name");
     let session = Expr::custom_keyword("SESSION_USER");
