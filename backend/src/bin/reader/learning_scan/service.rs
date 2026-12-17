@@ -36,27 +36,7 @@ fn existence_query(
 }
 
 pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()> {
-    if login.is_empty()
-        || login.len() > 63
-        || !login.starts_with(|c: char| c.is_ascii_lowercase())
-        || !login
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-        || matches!(
-            login,
-            "anon"
-                | "postgres"
-                | "supabase_admin"
-                | "authenticated"
-                | "authenticator"
-                | "service_role"
-        )
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "invalid learning worker login",
-        ));
-    }
+    crate::file_worker::validate_login(login)?;
     let uploader = intake::uploader(login).to_string(sea_query::PostgresQueryBuilder);
     writeln!(out,"create or replace view private.scan_worker_uploader with (security_barrier=true) as {uploader};
  revoke all on private.scan_worker_uploader from public,anon,authenticated,service_role;

@@ -17,11 +17,7 @@ fn upload(login: &str) -> SelectStatement {
             "v",
             Expr::col(("v", "document_id")).equals(("d", "id")),
         )
-        .and_where(
-            Expr::custom_keyword("SESSION_USER").eq(Expr::val(login.to_owned()).cast_as("name")),
-        )
-        .and_where(Expr::custom_keyword("CURRENT_USER").eq("service_role"))
-        .and_where(setting("role").eq("service_role"))
+        .and_where(crate::file_worker::worker_session(login))
         .and_where(Expr::col(("i", "singleton")))
         .take()
 }

@@ -708,6 +708,24 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### General file worker
+
+Rust now builds the installation, optional website attachment registry,
+nine read projections, sixteen scoped write projections and the shared
+version guards with SeaQuery. Both file services use the same validated
+login and role predicate. The installation gate is appended centrally to
+every write before rendering the local check option. The offline installer
+retains its psql registry branch, view DDL, revocations and column grants.
+
+Local PostgreSQL 17 fixtures compared the prior and current installers
+with and without the website table. Metadata and privileges matched.
+65 comparisons covered licences, uploads, leases, contract retention,
+attachment exclusions, storage paths and download audits. Ten rolled-back
+write checks exercised allowed and denied operations using the service role.
+The unchanged learning scope emitted identical statements. Reader tests
+passed 142 cases and the DAO audit suite passed 12. Live role and storage
+verification on KVM 1 remains outstanding.
+
 ### Learning overview and scan worker writes
 
 Fourteen learning projections use typed SeaQuery builders. Customer visibility
