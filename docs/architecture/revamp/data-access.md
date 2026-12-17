@@ -708,6 +708,19 @@ course, document and assessment state. Authenticated checks covered private
 workflows, mismatched creators, secondary roles, malformed digests and
 restricted contacts. No installed data was involved.
 
+### Typed enrolments, invitations and upload reservations
+
+SeaQuery builds 33 additional projections and 33 write targets.
+The existing typed welcome file projection remains in place. Enrolment
+updates pin both the person and the course. Replies require an active
+invitation for the current event revision. Reservation access distinguishes
+personal files, course chat, support, contracts and financial documents.
+
+On PostgreSQL 17, 7,320 results matched 27e09f0 across 61 distinct readable
+views, 15 scenarios and eight routes. Grants matched. Both builds passed
+23 write checks. The invitations test inspects generated view DDL and
+accounts for a scanner finding.
+
 ### Typed course editor, classes and series
 
 SeaQuery builds 26 projections and 37 write targets. Company authors
@@ -2056,7 +2069,7 @@ the allowlist to work around an installation mismatch.
 
 The optional `--repository` scan enumerates tracked code and configuration
 files through Git and checks source text for likely DDL and data operations.
-The current scan flagged 658 files for review. The scanner matches in
+The current scan flagged 656 files for review. The scanner matches in
 `preflight_dao.rs` and `preflight_catalogue.rs` are assertions on generated output. Thirteen of these files contain
 course, academic, chat, archive, appeal, receipt and document ownership fingerprints and their comparison tests. The previous amendment
 signature file has been removed. The new test-only `fixture_dao.rs` is
