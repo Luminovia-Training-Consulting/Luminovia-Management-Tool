@@ -21,8 +21,20 @@ pub(super) const MOUNTS: [&str; 9] = [
 // pg_net, Logflare and Supavisor belong only to the mixed source profile.
 pub(super) const OPTIONAL_SERVICE_MOUNTS: [&str; 3] = [MOUNTS[1], MOUNTS[6], MOUNTS[7]];
 
+// Even outside the volumes list (e.g. an entrypoint or a second
+// service), a retired initializer must never enter a standalone release.
+pub(crate) fn mentions_optional_initializer(text: &str) -> bool {
+    OPTIONAL_SERVICE_MOUNTS.iter().any(|mount| {
+        let source = mount.split_once(':').expect("static source and target").0;
+        text.contains(source.rsplit('/').next().expect("static filename"))
+    })
+}
+
 pub(crate) fn check_database_mounts(text: &str, native: bool) -> io::Result<()> {
     let bad = || io::Error::other("unreviewed database initialization mounts");
+    if native && mentions_optional_initializer(text) {
+        return Err(bad());
+    }
     let mut db = false;
     let mut keys = BTreeSet::new();
     let mut volumes = false;

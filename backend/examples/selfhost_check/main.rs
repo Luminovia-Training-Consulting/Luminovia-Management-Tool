@@ -5,6 +5,7 @@ mod gateway;
 mod keys;
 mod policy;
 mod routes;
+mod standalone;
 
 use serde_json::Value;
 use std::{
@@ -32,6 +33,11 @@ fn docker(args: &[&str], timeout_seconds: u64) -> Check<String> {
         .env_remove("PORTAL_TOTP_SECURITY_MAIL_ENABLED")
         .env_remove("COMPOSE_PROFILES")
         .env_remove("COMPOSE_FILE")
+        .env_remove("PORTAL_RUST_STORAGE_ONLY")
+        .env_remove("PORTAL_RUST_INSTALLATION_ID")
+        .env_remove("PORTAL_RUST_MAIL_GID")
+        .env_remove("PORTAL_RUST_REMOVAL_GID")
+        .env_remove("PORTAL_RUST_REMOVAL_UID")
         .env("PORTAL_DOMAIN", "portal.example.invalid")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -63,17 +69,23 @@ fn text(path: &Path) -> Check<&str> {
 fn render(here: &Path, file: Option<&Path>, native: bool) -> Check<Value> {
     let conf = here.join("compose.yml");
     let overlay = here.join("compose.native.yml");
+    let mut files = vec![conf.as_path()];
+    if native {
+        files.push(&overlay);
+    }
+    render_stack(here, file, &files)
+}
+
+fn render_stack(here: &Path, file: Option<&Path>, files: &[&Path]) -> Check<Value> {
     let mut args = vec![
         "compose",
         "--project-directory",
         text(here)?,
         "--env-file",
         text(file.unwrap_or(Path::new("/dev/null")))?,
-        "-f",
-        text(&conf)?,
     ];
-    if native {
-        args.extend(["-f", text(&overlay)?]);
+    for file in files {
+        args.extend(["-f", text(file)?]);
     }
     args.extend(["config", "--format", "json"]);
     serde_json::from_str(&docker(&args, 60)?).map_err(|_| "invalid rendered Compose document")
@@ -108,33 +120,32 @@ fn binary() -> Check<PathBuf> {
         }
         return Ok(path);
     }
+    artifact(
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+        "luminovia-maintenance",
+        &["--features", "finance-db"],
+    )
+}
+
+fn artifact(dir: &Path, name: &str, options: &[&str]) -> Check<PathBuf> {
     // Cargo supplies the selected target directory and toolchain. Resolve
     // the actual artifact from its build messages instead of guessing it.
     let output = Command::new(env!("CARGO"))
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args([
-            "build",
-            "--locked",
-            "--features",
-            "finance-db",
-            "--bin",
-            "luminovia-maintenance",
-            "--message-format=json",
-        ])
+        .current_dir(dir)
+        .args(["build", "--locked", "--bin", name, "--message-format=json"])
+        .args(options)
         .output()
         .map_err(|_| "could not start Cargo")?;
     if !output.status.success() {
-        return Err("build luminovia-maintenance with finance-db first");
+        return Err("failed to build selfhost verification tool");
     }
     output
         .stdout
         .split(|b| *b == b'\n')
         .filter_map(|line| serde_json::from_slice::<Value>(line).ok())
-        .find(|row| {
-            row["reason"] == "compiler-artifact" && row["target"]["name"] == "luminovia-maintenance"
-        })
+        .find(|row| row["reason"] == "compiler-artifact" && row["target"]["name"] == name)
         .and_then(|row| row["executable"].as_str().map(PathBuf::from))
-        .ok_or("missing maintenance artifact")
+        .ok_or("missing verification artifact")
 }
 fn generate(
     bin: &Path,
@@ -214,6 +225,10 @@ fn validate_native(here: &Path, legacy: &Value, native: &Value) -> Check<()> {
             return Err("unexpected Edge mount in native profile");
         }
     }
+    gateway_mount(here, native)
+}
+
+fn gateway_mount(here: &Path, native: &Value) -> Check<()> {
     let source = here.join("envoy/cds.native.yaml");
     let mounts = native["services"]["api-gw"]["volumes"]
         .as_array()
@@ -324,6 +339,7 @@ fn validate(routing: bool) -> Check<()> {
         let native = render(&here, Some(&out), true)?;
         validate_native(&here, &base, &native)?;
         compose::auth(&native["services"]["auth"]["environment"], false, false)?;
+        standalone::check(&bin, &here, &out, dir, &base)?;
         if routing {
             let image = base["services"]["api-gw"]["image"]
                 .as_str()
@@ -348,7 +364,7 @@ fn main() -> Check<()> {
     };
     validate(routing)?;
     println!(
-        "PASS: private generation, JWT signatures, public key separation, legacy and native Compose, authentication and web isolation"
+        "PASS: private generation, JWT signatures, public key separation, legacy, transitional and schema-5 Compose, authentication and web isolation"
     );
     Ok(())
 }

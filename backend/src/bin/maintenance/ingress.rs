@@ -138,9 +138,6 @@ fn validate_native_compose(raw: &str) -> Result<(), &'static str> {
         return Err(BAD);
     }
     for forbidden in [
-        "webhooks.sql",
-        "logs.sql",
-        "pooler.sql",
         "supabase/edge-runtime",
         "deno-cache",
         "/home/deno/",
@@ -331,6 +328,12 @@ mod tests {
         );
         assert_eq!(super::validate_native_compose(&native), Ok(()));
         for file in ["webhooks.sql", "logs.sql", "pooler.sql", "extra.sql"] {
+            if file != "extra.sql" {
+                assert_eq!(
+                    super::validate_native_compose(&format!("{native}# {file}\n")),
+                    Err(BAD)
+                );
+            }
             let changed = native.replace("/db/_supabase.sql:", &format!("/db/{file}:"));
             assert_eq!(super::validate_native_compose(&changed), Err(BAD));
         }

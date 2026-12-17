@@ -236,9 +236,9 @@ representative performance remain open.
 
 The Rust `selfhost_check` example replaces both Node validation scripts.
 The actual maintenance binary generated disposable files and Docker Compose
-rendered the nine-service compatibility and eight-service native profiles.
-Five Rust tests cover the listener fixture, route header matching, invalid
-environment records and native mount checks. Twelve delivery policy tests
+rendered the nine-service compatibility and eight-service transitional profiles.
+The Rust tests cover the listener fixture, route header matching, invalid
+environment records and mount checks. Twelve delivery policy tests
 passed after quoting an Academy workflow command ending in two colons.
 
 For local route evidence the Envoy 1.40.2 executable was extracted from the
@@ -249,3 +249,17 @@ unused loopback addresses. All 66 HTTP probes passed against real Envoy.
 This does not validate Docker isolation, container permissions, successful
 application responses, queue ownership or the live deployment. Run the
 documented `--gateway-routing` command with Docker for container acceptance.
+
+
+### Standalone schema-5 verification
+
+The self-host check also passes the source Compose definition and reviewed
+relay and health fragments to the actual Rust package renderer. It validates
+the plan with `luminovia-maintenance --verify-native-compose`, matches both
+overlay digests and applies the removal, mail, mail administration, gateway
+and database socket overlays using Docker Compose with disposable settings.
+The effective plan had nine services including the Rust account removal bridge.
+The database health command used readiness only. The installer retained
+the pinned system database, JWT, Realtime and role initializers. The three
+optional sources were absent. This is a local configuration result. Running
+services, production routines and external callers require separate evidence.

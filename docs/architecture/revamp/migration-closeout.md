@@ -77,6 +77,8 @@ Der Rust-Paketbau liefert die SeaQuery-Abfragen als geprüftes Abfragepaket aus.
 
 ## Sieben eigenständige SQL-Dateien verbleiben
 
+Der Paketbau und die Aktivierung verwenden dieselbe Liste der drei optionalen Initialisierer. Der [lokale Konfigurationstest](../../../backend/examples/selfhost_check/standalone.rs) prüft anhand des Paketmanifests, dass nach dem Anwenden der Overlays nur die vier vorgesehenen Quellen an ihren bisherigen Zielen eingebunden sind. Die sieben Dateien gehören zum geprüften Supabase-Quellstand. Ob auf KVM 1 Dienste oder externe Aufrufer die optionalen Datenbankobjekte nutzen, bleibt zu prüfen.
+
 Gezählt mit `git ls-files` und Endung `.sql`. Die ersten sieben Pfade sind relativ zu `deploy/hostinger/supabase/upstream/`. Die Zuständigkeiten beschreiben die fachliche Abnahme. Die Tageshonorar-Prüfung wurde nach dem Vergleich aller 5.768 Fälle durch einen Rust-Test ersetzt.
 
 | Datei | Zuständigkeit | Ersatz und Nachweis vor Entfernung |
@@ -176,7 +178,7 @@ Für jeden Punkt einen datierten Beleg mit Commit, Umgebung, Prüfbefehl, Ergebn
 - [Lernpakete, LTI und xAPI](data-access.md#typed-learning-packages-and-lti) verwenden 27 typisierte Ansichten und 66 Befehlsziele. Der xAPI-Export prüft die tatsächliche Abfrage des Rust-DAO. Lokal wurden acht Ereignisarten, gesperrte Zugriffe und die Zeilengrenze geprüft. Für die Umstellung müssen die Reader-Ansichten auf PostgreSQL 17 aktualisiert werden.
 - [Integration, Kursverwaltung und Aufträge](data-access.md#typed-portal-and-order-access) verwenden weitere 45 typisierte Ansichten und 72 Befehlsziele. Der Paketbau übergibt das Prüfen und Bereitstellen der Cargo-Quellen an Rust.
 - [Lastmessung für isolierte Testsysteme](../../../deploy/hostinger/monitoring/README.md) mit 15 oder 25 Sitzungen läuft über Rust. Der lokale HTTP-Test verwendet synthetische Antworten. Der bestehende Systemtest benötigt weiterhin die lokale Supabase-Umgebung mit Edge.
-- [Selfhost-Prüfung](../../../deploy/hostinger/selfhost/README.md#verification-and-limits) in Rust ersetzt zwei Node-Skripte. Beide Compose-Profile wurden lokal gerendert. Alle 66 Routen wurden mit Envoy 1.40.2 über Loopback geprüft. Der Containerstart und KVM 1 bleiben separat nachzuweisen.
+- [Selfhost-Prüfung](../../../deploy/hostinger/selfhost/README.md#verification-and-limits) in Rust ersetzt zwei Node-Skripte. Der lokale Test rendert das Kompatibilitätsprofil, den Übergang mit deaktiviertem Edge-Dienst und das eigenständige Schema-5-Profil. Alle 66 Routen wurden mit Envoy 1.40.2 über Loopback geprüft. Der Containerstart und KVM 1 bleiben separat nachzuweisen.
 - [Dienstkonten und Zeitpläne](data-access.md#shared-worker-installation-guards) nutzen gemeinsame typisierte Rollenprüfungen. Für Wartung, Kursstart, Auth-Ereignisse und Push stimmen 455 lokale Lesevergleiche überein. Die aktive Konfiguration auf KVM 1 bleibt offen.
 - [Geplante Veröffentlichungen](data-access.md#typed-publication-scheduler) verwenden 36 typisierte Ansichten. Die lokale Prüfung umfasst 560 Lesevergleiche sowie neun erlaubte und neun abgelehnte Schreibzugriffe. Der aktive Zeitplan auf KVM 1 ist separat zu prüfen.
 - [Benachrichtigungen und Veröffentlichungen](data-access.md#typed-notification-and-publication-checks) nutzen typisierte Filter für 17 Quellen. Lokal stimmten 180 Leseergebnisse und alle geprüften Rechte überein. Beide Versionen bestanden je sechs Schreibprüfungen. Die Trigger sind weiterhin vorhanden.

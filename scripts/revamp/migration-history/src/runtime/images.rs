@@ -41,7 +41,8 @@ pub(super) fn collect(
 
 #[path = "../../../../../backend/src/bin/common/database_mounts.rs"]
 mod database_mounts;
-pub(crate) use database_mounts::check_database_mounts;
+pub(crate) use database_mounts::{check_database_mounts, mentions_optional_initializer};
+pub(crate) const OPTIONAL_SERVICE_MOUNTS: &[&str] = &database_mounts::OPTIONAL_SERVICE_MOUNTS;
 
 fn collect_compose(text: &str, images: &mut BTreeMap<String, String>) -> io::Result<()> {
     let mut in_services = false;
@@ -147,7 +148,7 @@ fn invalid(message: &'static str) -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use super::database_mounts::{MOUNTS, OPTIONAL_SERVICE_MOUNTS};
+    use super::database_mounts::MOUNTS;
     use super::*;
     const BASE: &str = include_str!("../../../../../deploy/hostinger/selfhost/compose.yml");
     const WEB: &str = include_str!("../../../../../deploy/hostinger/compose.yml");
@@ -179,7 +180,7 @@ mod tests {
             .fold(BASE.to_owned(), |body, mount| {
                 body.replace(&format!("      - {mount}\n"), "")
             });
-        for mount in OPTIONAL_SERVICE_MOUNTS {
+        for &mount in OPTIONAL_SERVICE_MOUNTS {
             let removed = BASE.replace(&format!("      - {mount}\n"), "");
             assert!(check_database_mounts(&removed, false).is_err());
             let restored =
