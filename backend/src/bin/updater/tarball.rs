@@ -1588,10 +1588,19 @@ mod tests {
     #[test]
     fn enforces_utf16_max_release_path_boundary() {
         for suffix in ["ä", "甲", "😀"] {
-            let exact = format!(
-                "site/{}{suffix}",
-                "甲".repeat(MAX_RELEASE_PATH - 5 - suffix.encode_utf16().count())
-            );
+            let suffix_units = suffix.encode_utf16().count();
+            let mut rem = MAX_RELEASE_PATH - 5 - suffix_units;
+            let mut parts = Vec::new();
+            while rem > 41 {
+                parts.push("甲".repeat(40));
+                rem -= 41;
+            }
+            if rem > 0 {
+                parts.push(format!("{}{suffix}", "甲".repeat(rem)));
+            } else {
+                parts.push(suffix.to_owned());
+            }
+            let exact = format!("site/{}", parts.join("/"));
             assert_eq!(exact.encode_utf16().count(), MAX_RELEASE_PATH);
             assert!(is_allowed_release_path(&exact), "{exact}");
 

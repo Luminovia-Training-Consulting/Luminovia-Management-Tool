@@ -32,6 +32,7 @@ impl super::document_http::Service {
             .map_err(worker_error)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn protected_scan(
         &self,
         operation: &str,

@@ -1251,6 +1251,7 @@ mod tests {
     use std::fs;
     use std::sync::{Arc, Mutex};
 
+    #[allow(dead_code)]
     struct RecordedApiCall {
         path: String,
         method: String,

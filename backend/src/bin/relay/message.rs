@@ -5,12 +5,10 @@ use serde_json::Value;
 use std::time::SystemTime;
 const LEASE: &str = "X-Luminovia-Notification-Lease";
 
+type PreparedMessage = (Vec<u8>, Option<(String, String)>);
+
 /// Validate bounded headers, replace From, and extract a single academy lease.
-pub(super) fn prepare(
-    raw: &[u8],
-    settings: &Value,
-    academy: bool,
-) -> Outcome<(Vec<u8>, Option<(String, String)>)> {
+pub(super) fn prepare(raw: &[u8], settings: &Value, academy: bool) -> Outcome<PreparedMessage> {
     if raw.is_empty() || raw.len() > MAX_MESSAGE {
         return Err(Failure::Protocol);
     }

@@ -98,6 +98,7 @@ impl RecoveryError {
         Self(Cow::Borrowed(reason))
     }
 
+    #[allow(dead_code)]
     fn reason(&self) -> &str {
         &self.0
     }

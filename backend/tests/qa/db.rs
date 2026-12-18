@@ -245,7 +245,18 @@ impl SqlBackend {
             Self::Sqlx { .. } => {
                 let pool = self.pool_for(database).await?;
                 let mut conn = pool.acquire().await?;
-                execute_raw_sql_on(&mut conn, text).await
+                let res = execute_raw_sql_on(&mut conn, text).await;
+                if res.is_err() {
+                    let cleanup = timeout(
+                        Duration::from_secs(5),
+                        sqlx::raw_sql("rollback").execute(&mut *conn),
+                    )
+                    .await;
+                    if !matches!(cleanup, Ok(Ok(_))) {
+                        let _ = conn.detach().close().await;
+                    }
+                }
+                res
             }
             Self::DockerPsql { container, verbose } => {
                 run_docker_psql(container, database, text, *verbose).await
@@ -255,16 +266,24 @@ impl SqlBackend {
 }
 
 async fn execute_raw_sql_on(conn: &mut PgConnection, text: &str) -> Result<String, QaError> {
-    let mut stream = sqlx::raw_sql(sqlx::AssertSqlSafe(text.to_owned())).fetch_many(conn);
     let mut lines = Vec::new();
-    while let Some(item) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
-        match item? {
-            Either::Left(_) => {}
-            Either::Right(row) => {
-                lines.push(format_pg_row(&row)?);
+    let result: Result<(), sqlx::Error> = async {
+        let mut stream = sqlx::raw_sql(sqlx::AssertSqlSafe(text.to_owned())).fetch_many(conn);
+        while let Some(item) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+            match item? {
+                Either::Left(_) => {}
+                Either::Right(row) => match format_pg_row(&row) {
+                    Ok(line) => lines.push(line),
+                    Err(e) => {
+                        return Err(sqlx::Error::Protocol(e.to_string()));
+                    }
+                },
             }
         }
+        Ok(())
     }
+    .await;
+    result?;
     Ok(lines.join("\n").trim().to_owned())
 }
 

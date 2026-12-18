@@ -174,7 +174,7 @@ mod tests {
              "auth_method":"scram-sha-256", "same_file":true, "no_error":true}
         ]});
         assert!(validate(&[settings.clone(), hba.clone()], false).is_ok());
-        assert!(validate(&[settings.clone()], false).is_err());
+        assert!(validate(std::slice::from_ref(&settings), false).is_err());
         let mut bad = hba;
         bad["rules"][0]["auth_method"] = Value::String("trust".into());
         assert!(validate(&[settings, bad], false).is_err());

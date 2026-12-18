@@ -193,7 +193,7 @@ pub(super) async fn replay_migrations(
                 .map_err(|_| "Invalid database size response.".to_owned())?;
             #[cfg(unix)]
             {
-                let stats = rustix::fs::statvfs(&scratch.join("runtime-data/postgres"))
+                let stats = rustix::fs::statvfs(scratch.join("runtime-data/postgres"))
                     .map_err(|_| "Failed to stat postgres headroom.".to_owned())?;
                 let avail = u128::from(stats.f_bavail).saturating_mul(u128::from(stats.f_frsize));
                 if avail < db_bytes + MIGRATION_RESERVE_BYTES {

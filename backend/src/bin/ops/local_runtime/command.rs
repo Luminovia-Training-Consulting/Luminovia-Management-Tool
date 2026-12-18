@@ -526,7 +526,8 @@ mod tests {
         opts.kill_grace = Duration::from_millis(60);
         opts.cancel = Some(ctrl.signal());
 
-        let handle = tokio::spawn(run_command(&trap_cancel, &[], opts));
+        let trap_cancel_spawn = trap_cancel.clone();
+        let handle = tokio::spawn(async move { run_command(&trap_cancel_spawn, &[], opts).await });
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         while !marker.exists() && std::time::Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(10)).await;

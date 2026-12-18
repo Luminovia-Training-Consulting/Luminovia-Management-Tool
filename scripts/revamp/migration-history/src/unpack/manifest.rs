@@ -130,7 +130,7 @@ pub(super) fn open(backup: &Path, name: &str, part: &Value) -> io::Result<File> 
     }
     let mut header = [0u8; 22];
     file.read_exact(&mut header).map_err(|_| error(CHECKSUM))?;
-    if &header != AGE_HEADER {
+    if header != AGE_HEADER {
         return Err(error("invalid ciphertext header"));
     }
     file.seek(SeekFrom::Start(0))?;
@@ -292,6 +292,8 @@ mod tests {
     #[test]
     fn reads_only_pinned_complete_private_manifest() {
         let backup = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        fs::set_permissions(backup.path(), fs::Permissions::from_mode(0o700)).unwrap();
         let parts = manifest_parts();
         let bytes = serde_json::to_vec(&json!({
             "format": FORMAT,
@@ -309,7 +311,8 @@ mod tests {
             .unwrap();
         file.write_all(&bytes).unwrap();
         drop(file);
-        assert!(read(backup.path(), Some(&migration_history::sha256(&bytes))).is_ok());
+        read(backup.path(), Some(&migration_history::sha256(&bytes)))
+            .expect("manifest read failed");
         assert!(read(backup.path(), Some(&"0".repeat(64))).is_err());
     }
 

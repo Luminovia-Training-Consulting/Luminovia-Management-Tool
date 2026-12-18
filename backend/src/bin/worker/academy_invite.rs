@@ -202,21 +202,21 @@ pub(super) async fn handle(
                     return receipt(201, &user);
                 }
             }
-            Err(InviteError::Rejected) if mode == "invite" => {
-                if store
-                    .identity(
-                        "academy_reject_invitation_delivery",
-                        &json!({"p_creation_id":creation}),
-                    )
-                    .await
-                    == Ok(Value::Bool(true))
-                {
-                    return if company {
-                        requested()
-                    } else {
-                        reply(502, "creation_failed")
-                    };
-                }
+            Err(InviteError::Rejected)
+                if mode == "invite"
+                    && store
+                        .identity(
+                            "academy_reject_invitation_delivery",
+                            &json!({"p_creation_id":creation}),
+                        )
+                        .await
+                        == Ok(Value::Bool(true)) =>
+            {
+                return if company {
+                    requested()
+                } else {
+                    reply(502, "creation_failed")
+                };
             }
             _ => {}
         }

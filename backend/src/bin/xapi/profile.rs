@@ -63,7 +63,7 @@ fn score(v: &Value, integer: bool) -> bool {
     let (Some(s), Some(r)) = (num(&v["scaled"]), num(&v["raw"])) else {
         return false;
     };
-    s >= 0.0 && s <= 1.0 && r >= 0.0 && r <= 100.0 && (!integer || r.fract() == 0.0)
+    (0.0..=1.0).contains(&s) && (0.0..=100.0).contains(&r) && (!integer || r.fract() == 0.0)
 }
 fn scored(v: &Value, integer: bool) -> bool {
     exact(v, &["score", "success"]) && score(&v["score"], integer) && v["success"].is_boolean()

@@ -337,7 +337,10 @@ fn certificate_args_require_leaf_ca_false_for_rustls_and_openssl() {
 
 #[test]
 fn generate_candidate_env_produces_rust_native_selfhost_configuration() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("luminovia-candidate-")
+        .tempdir()
+        .unwrap();
     let env_file = dir.path().join("selfhost.env");
     let mut secrets = Vec::new();
     let server = generate_candidate_env(

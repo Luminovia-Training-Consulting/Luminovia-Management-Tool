@@ -261,7 +261,12 @@ describe("online, authenticated document transfers", () => {
   it("downloads the published SCORM bytes using the course and version grant", async () => {
     const signal = new AbortController().signal;
     const bytes = new Blob(["Fictional scanned archive"]);
-    const fetch = vi.fn().mockResolvedValue(new Response(bytes));
+    const fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      blob: vi.fn().mockResolvedValue(bytes),
+    });
     vi.stubGlobal("fetch", fetch);
     await expect(
       downloadCourseScormPackage("course", "checked", signal),

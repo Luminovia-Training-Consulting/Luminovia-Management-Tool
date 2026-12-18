@@ -331,14 +331,7 @@ fn browser_inventory_unix_builds_sbom_strips_maps_and_rejects_lockfile_mismatch(
         br#"{"sources":["/private/node_modules/fixture-worker/index.js"]}"#,
     );
     let trace = json!({
-        runtime: {
-            "type": "chunk",
-            "fileName": runtime,
-            "modules": {
-                "/private/node_modules/fixture-ui/index.js": { "renderedLength": 12 },
-                "/private/node_modules/fixture-unused/index.js": { "renderedLength": 0 }
-            }
-        }
+        runtime: ["/private/node_modules/fixture-ui/index.js"]
     });
     write_tree_file(
         root,
@@ -391,6 +384,16 @@ fn browser_inventory_unix_builds_sbom_strips_maps_and_rejects_lockfile_mismatch(
 
     write_tree_file(
         root,
+        "dist/sw.js.map",
+        br#"{"sources":["/private/temporary/worker-source.js"]}"#,
+    );
+    write_tree_file(
+        root,
+        &format!("dist/{worker}.map"),
+        br#"{"sources":["/private/node_modules/fixture-worker/index.js"]}"#,
+    );
+    write_tree_file(
+        root,
         "node_modules/fixture-ui/package.json",
         br#"{"name":"fixture-ui","version":"2.0.0","license":"MIT"}"#,
     );
@@ -402,7 +405,11 @@ fn browser_inventory_unix_builds_sbom_strips_maps_and_rejects_lockfile_mismatch(
         None,
     );
     assert!(!mismatch.status.success());
-    assert!(String::from_utf8_lossy(&mismatch.stderr).contains("dependency metadata"));
+    assert!(
+        String::from_utf8_lossy(&mismatch.stderr).contains("dependency metadata"),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&mismatch.stderr)
+    );
 }
 
 #[test]

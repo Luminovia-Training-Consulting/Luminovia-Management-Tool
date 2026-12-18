@@ -23,6 +23,7 @@ const EXPECTED_SERVICES: [&str; 10] = [
     "web",
 ];
 
+#[allow(dead_code)]
 pub(super) fn expected_service_names() -> &'static [&'static str] {
     &EXPECTED_SERVICES
 }

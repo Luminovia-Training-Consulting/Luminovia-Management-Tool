@@ -131,7 +131,6 @@ impl CommandRunner for SystemRunner {
             .stderr(Stdio::piped());
         #[cfg(unix)]
         {
-            use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
 

@@ -363,15 +363,18 @@ exit 77
             )
         };
         let exit_code = if phase == "failed" { 1 } else { 0 };
-        let sup_script = format!(
-            "STATE_FILE='{}'\ntrap '{term_write}; exit {exit_code}' TERM\nprintf '{{\"pid\":%s,\"session\":\"%s\",\"phase\":\"ready\"}}\\n' \"$$\" \"{session}\" > \"$STATE_FILE\"\nsleep 5 &\nwait $!\n",
-            state_file.display()
+        let sup_script_path = root.join("bin/fake-supervisor.sh");
+        write_exec(
+            &sup_script_path,
+            &format!(
+                "#!/bin/sh\nSTATE_FILE='{}'\non_term() {{\n  {term_write}\n  exit {exit_code}\n}}\ntrap on_term TERM\nprintf '{{\"pid\":%s,\"session\":\"%s\",\"phase\":\"ready\"}}\\n' \"$$\" \"{session}\" > \"$STATE_FILE\"\nsleep 5 &\nwait $!\n",
+                state_file.display()
+            ),
         );
         let canon = fs::canonicalize(root).unwrap();
         let mut child = Command::new("/bin/sh")
             .args([
-                "-c",
-                &sup_script,
+                sup_script_path.to_str().unwrap(),
                 "--runtime-supervisor",
                 "--checkout",
                 canon.to_str().unwrap(),

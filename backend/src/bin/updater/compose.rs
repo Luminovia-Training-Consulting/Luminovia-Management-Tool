@@ -1604,7 +1604,7 @@ pub(super) async fn verify_process_binary_and_env(
     }
     if let Some(expected) = expected_env {
         let proc_env = PathBuf::from(format!("/proc/{pid}/environ"));
-        let mut file = File::open(&proc_env)
+        let file = File::open(&proc_env)
             .map_err(|_| ComposeError::new("native_only_service_unavailable"))?;
         let mut raw = Vec::new();
         file.take((MAX_PROC_ENVIRON + 1) as u64)

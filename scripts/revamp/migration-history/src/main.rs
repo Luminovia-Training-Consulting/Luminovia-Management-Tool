@@ -23,16 +23,14 @@ mod preflight_dao;
 mod preflight_digest_dao;
 mod preview_delta;
 mod preview_policy;
+mod private_file;
 #[path = "../../../../backend/src/bin/maintenance/probe_queries.rs"]
 mod probe_queries;
 mod readiness_dao;
+mod recovered_credentials;
 mod release_git;
 mod replay;
 mod reset_dao;
-mod private_file;
-#[cfg(unix)]
-mod unpack;
-mod recovered_credentials;
 mod restore_acl;
 mod restore_dao;
 mod restore_probe;
@@ -43,6 +41,8 @@ mod startup_digest;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod storage_verify;
 mod summary;
+#[cfg(unix)]
+mod unpack;
 use migration_history::{History, sha256, write_new};
 use std::{env, ffi::OsStr, io, path::Path};
 
@@ -125,10 +125,14 @@ fn main() -> io::Result<()> {
     let (history, pin) = match args.as_slice() {
         #[cfg(target_os = "linux")]
         [cmd, rest @ ..] if cmd == "recovery-reader" => return unpack::reader::run(rest),
-        [cmd] if cmd == "install-restore-extensions" => return extension_restore::isolated::install(),
+        [cmd] if cmd == "install-restore-extensions" => {
+            return extension_restore::isolated::install();
+        }
         #[cfg(unix)]
         [cmd] if cmd == "unpack-complete" => return unpack::run(),
-        [cmd] if cmd == "restore-isolated-cluster" => return extension_restore::isolated::restore(),
+        [cmd] if cmd == "restore-isolated-cluster" => {
+            return extension_restore::isolated::restore();
+        }
         [cmd] if cmd == "restore-fixture-query" => return recovered_credentials::fixture(true),
         [cmd] if cmd == "verify-restore-fixture" => return recovered_credentials::fixture(false),
         [cmd] if cmd == "restore-credential-query" => return recovered_credentials::run(true),

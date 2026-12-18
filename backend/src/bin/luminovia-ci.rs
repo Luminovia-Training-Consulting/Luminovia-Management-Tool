@@ -1,6 +1,6 @@
 //! CI, pull-request verification, metadata, and security-scan CLI entrypoint for `luminovia-ci`.
 
-#[cfg_attr(not(unix), allow(dead_code))]
+#[allow(dead_code)]
 mod ci;
 
 #[tokio::main(flavor = "current_thread")]

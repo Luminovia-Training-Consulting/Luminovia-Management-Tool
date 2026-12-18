@@ -2050,7 +2050,7 @@ fn run_inner(args: &[OsString]) -> RecoveryResult<String> {
     #[cfg(target_os = "linux")]
     {
         if !rustix::process::geteuid().is_root() {
-            fail("run recovery as the Linux installation administrator with sudo")
+            return fail("run recovery as the Linux installation administrator with sudo");
         }
         let parsed = parse_cli_args(args)?;
         let root = root_directory(&parsed.runtime_root, parsed.saving)?;

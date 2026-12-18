@@ -112,7 +112,7 @@ pub(crate) fn install() -> io::Result<()> {
 
 fn stage(id: &str, (tar, report): (Vec<u8>, Value)) -> io::Result<Value> {
     if report["installerFiles"] != 0 {
-        let share = docker(&["exec", &id, "pg_config", "--sharedir"], vec![], 4096)?;
+        let share = docker(&["exec", id, "pg_config", "--sharedir"], vec![], 4096)?;
         let dest = container::destination(share.trim_end_matches(['\r', '\n']))?;
         docker(&["cp", "-", &format!("{id}:{dest}")], tar, 4096)?;
     }

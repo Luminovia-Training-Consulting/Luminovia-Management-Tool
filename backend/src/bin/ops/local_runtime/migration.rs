@@ -9,7 +9,7 @@ use luminovia_backend::hex::sha256_hex;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::fs::{self, File};
+use std::fs;
 use std::future::Future;
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -153,7 +153,7 @@ fn read_regular_bounded(path: &Path, limit: usize) -> Result<Vec<u8>, RuntimeErr
             .map_err(err_io)?
     };
     #[cfg(not(unix))]
-    let file = File::open(path).map_err(err_io)?;
+    let file = fs::File::open(path).map_err(err_io)?;
 
     let opened = file.metadata().map_err(err_io)?;
     if !opened.is_file() || opened.len() > limit as u64 {

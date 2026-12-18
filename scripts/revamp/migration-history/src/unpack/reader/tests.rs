@@ -155,7 +155,7 @@ fn pins_and_replicates_only_verified_ciphertext_then_checks_freshness_offline() 
     let idempotent = execute("replicate", &fixture.config).unwrap();
     assert_eq!(idempotent["manifestSha256"], receipt["manifestSha256"]);
     assert_eq!(
-        fs::read_dir(&fixture.replicas.join(BACKUP_NAME))
+        fs::read_dir(fixture.replicas.join(BACKUP_NAME))
             .unwrap()
             .count(),
         PARTS.len() + 1

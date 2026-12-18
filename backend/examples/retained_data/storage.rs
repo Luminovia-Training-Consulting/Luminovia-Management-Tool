@@ -171,7 +171,7 @@ mod unix {
         Ok(())
     }
 
-    pub(super) fn storage(root: &Path) -> Result<Vec<Fingerprint>> {
+    pub(in super::super) fn storage(root: &Path) -> Result<Vec<Fingerprint>> {
         let mut files = vec![];
         let mut stamps = vec![];
         let mut buffer = vec![0; 128 * 1024];
