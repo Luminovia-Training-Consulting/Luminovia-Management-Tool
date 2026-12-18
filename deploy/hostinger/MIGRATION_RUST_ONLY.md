@@ -47,9 +47,9 @@ Dieses Betriebshandbuch beschreibt die manuelle Überführung der Produktivinsta
    - **`deploy/hostinger/updates/`** (`--features revamp-tools`): `luminovia-release-check`.
    - **`/usr/local/libexec/luminovia-native-database`**: separat geprüfter Root-Build (`0700`) von `luminovia-maintenance` (`finance-db`) für `--runtime-checkpoint`, `--update-backup`, `--postgres-preflight` und `--database-socket`, gepinnt über `PORTAL_RUST_CHECKPOINT_SHA256` und `PORTAL_RUST_DB_GUARD_SHA256`.
    - **Distroless-Container `mail-relay`**: `gcr.io/distroless/cc-debian13:nonroot` mit Readonly-Bind-Mount von `../rust/luminovia-worker` (`--mail-relay`, `--mail-relay-health`), im Network-Namespace von `auth` `[Verifiziert: backend/src/bin/maintenance/native-relay.yml]`.
-3. **Verbleibendes Node.js (ausschließlich Frontend-Build & optionale Alt-Tools in CI)** `[Verifiziert: .github/workflows/ci.yml, .github/workflows/automatic-cms-release.yml]`
-   - Auf KVM 1 läuft **kein Node.js mehr**.
-   - Das Vite/TypeScript-Frontend (`npm run build` bzw. `npx vite build` mit Node `26.13.1` aus `.node-version`) wird weiterhin in GitHub Actions (oder auf einer separaten Build-Maschine) gebaut und als statische Assets unter `site/` ausgeliefert.
+3. **Verbleibendes Node.js (ausschließlich Frontend-Build, Frontend-Statikchecks & Playwright-Browsertests in CI)** `[Verifiziert: .github/workflows/ci.yml, .github/workflows/automatic-cms-release.yml]`
+   - Auf KVM 1 und in allen Backend-/Ops-Tools läuft **kein Node.js mehr**.
+   - Das Vite/TypeScript-Frontend (`npm run build` bzw. `npx vite build` mit Node `26.13.1` aus `.node-version`) wird weiterhin in GitHub Actions (oder auf einer separaten Build-Maschine) gebaut und als statische Assets unter `site/` ausgeliefert; Node/npm dient darüber hinaus ausschließlich für `tests/frontend-checks/` und Playwright-Browsertests (`tests/e2e/`).
 4. **Neue CI-, Test- und Release-Gates `[Verifiziert: .github/workflows/ci.yml, .github/workflows/auto-merge.yml, backend/Cargo.toml]`**
    - `luminovia-ci` (`--features ci-tools`): Subcommands `change-scope`, `pr-check`, `pr-auto-merge`, `pr-metadata`, `pr-previews`, `security-inventory`, `security-source-scan`.
    - `luminovia-ops` (`--features finance-db`): Subcommands `--runtime-test`, `--caddy-check`, `--local-seed`, `--local-api-check`, `--local-invite-check`, `--worker-dispatch`, `--memory-pressure`, `--validate-portal-registry`, etc.
@@ -65,8 +65,8 @@ Dieses Betriebshandbuch beschreibt die manuelle Überführung der Produktivinsta
    Der reale Schalter heißt `luminovia-maintenance --edge-retirement` `[Verifiziert: backend/src/bin/luminovia-maintenance.rs]`, **nicht** `--edition-retirement`.
 4. **`PRÜFEN` — Zwei Monitor-Unit-Dateien im Repo:**
    Sowohl `deploy/hostinger/maintenance/luminovia-deployment-monitor.service` (`TimeoutStartSec=5min`) als auch `deploy/hostinger/maintenance/luminovia-deployment-monitor-native.service` (`TimeoutStartSec=6min`) rufen identisch `luminovia-maintenance --deployment-monitor --once --recover-stateless` auf. `compose.rs` erwartet als Manifestpfad `deploy/hostinger/maintenance/luminovia-deployment-monitor.service` (während `packer.rs` in nativen Releases die `-native.service`-Variante unter diesem Manifestpfad verpackt) `[Verifiziert: backend/src/bin/updater/compose.rs, backend/src/bin/updater/packer.rs]`.
-5. **`PRÜFEN` — Laufende Node->Rust-Testmigration & ausstehende Live-KVM-1-Abnahme:**
-   Einzelne Hilfsskripte unter `scripts/` (insbesondere Release-Shellskripte wie `scripts/verify-cms-release.sh`, `scripts/reconcile-cms-release.sh` sowie noch im Übergang befindliche Node-Restskripte) werden laufend durch `luminovia-ci`, `luminovia-ops` und `backend/tests/*` (z. B. `ops_runtime_1` mit `docs_and_policy`, `qa_smoke`) abgelöst. Unabhängig von lokalen grünen Docker-Tests steht die reale Live-Abnahme auf KVM 1 laut [Migrationsabschluss](../../docs/architecture/revamp/migration-closeout.md) noch aus.
+5. **`PRÜFEN` — Abgeschlossene Node→Rust-Testmigration & ausstehende Live-KVM-1-Abnahme:**
+   Die früheren Node-/Python-Skripte (`scripts/*.mjs`, `*.py`) sind vollständig entfernt und durch `luminovia-ci`, `luminovia-ops` sowie `backend/tests/*` (z. B. `ops_runtime_1` mit `docs_and_policy`, `qa_smoke`) abgelöst; unter `scripts/` verbleiben neben den Rust-Werkzeugen (`scripts/revamp/migration-history`) nur noch gezielte Shell-Hilfsskripte (`scripts/verify-cms-release.sh`, `scripts/reconcile-cms-release.sh`, `scripts/db-test.sh`). Unabhängig von lokalen grünen Docker-Tests steht die reale Live-Abnahme auf KVM 1 laut [Migrationsabschluss](../../docs/architecture/revamp/migration-closeout.md) noch aus.
 
 ---
 

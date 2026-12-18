@@ -7,7 +7,6 @@ use super::runtime_test_config::{collect_e2e_files, is_valid_age_version, progra
 use super::runtime_test_evidence::{browser_acceptance, browser_failure, browser_plan};
 use super::runtime_test_exec::run_command;
 use super::runtime_test_phase::PhasePlan;
-use super::runtime_test_snapshot::run_bounded;
 use luminovia_backend::sysutil::now_utc_iso;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -100,31 +99,20 @@ impl RunnerContext {
     }
 
     pub(super) async fn run_portal_action(&self, action: &str) -> Result<String, String> {
-        let cli = self.scratch.join("scripts/runtime-cli.mjs");
         let label = if action == "start" {
             "Start complete isolated services"
         } else {
             "Stop isolated services"
         };
-        if cli.exists() {
-            self.step(
-                label,
-                &program_name("node"),
-                &["scripts/runtime-cli.mjs".into(), action.into()],
-                &[],
-                DEFAULT_TIMEOUT,
-            )
-            .await
-        } else {
-            self.step(
-                label,
-                &self.scratch.join("portal"),
-                &[action.into()],
-                &[],
-                DEFAULT_TIMEOUT,
-            )
-            .await
-        }
+        let exe = std::env::current_exe().unwrap_or_else(|_| self.ops_exe.clone());
+        self.step(
+            label,
+            &exe,
+            &["--portal".into(), action.into()],
+            &[],
+            DEFAULT_TIMEOUT,
+        )
+        .await
     }
 
     pub(super) async fn browser_stage(
@@ -284,7 +272,7 @@ pub(super) async fn run_system_prechecks(
     }
 
     let mut runtime_tests: Vec<String> = Vec::new();
-    for dir in ["scripts", "tests/frontend-checks"] {
+    for dir in ["tests/frontend-checks"] {
         for entry in fs::read_dir(ctx.scratch.join(dir))
             .into_iter()
             .flatten()
@@ -427,20 +415,15 @@ pub(super) async fn run_system_stack_stages(
     let template_name = format!("portal_test_template_{run_id}");
     ctx.env
         .insert("PORTAL_TEST_DB_TEMPLATE".into(), template_name.clone());
-    if ctx
-        .scratch
-        .join("scripts/testing/prepare-database-template.mjs")
-        .exists()
-    {
-        ctx.step(
-            "Create one isolated migration snapshot for PostgreSQL fixtures",
-            &program_name("node"),
-            &["scripts/testing/prepare-database-template.mjs".into()],
-            &[],
-            DEFAULT_TIMEOUT,
-        )
-        .await?;
-    }
+    let exe = std::env::current_exe().unwrap_or_else(|_| ctx.ops_exe.clone());
+    ctx.step(
+        "Create one isolated migration snapshot for PostgreSQL fixtures",
+        &exe,
+        &["--prepare-database-template".into()],
+        &[],
+        DEFAULT_TIMEOUT,
+    )
+    .await?;
     ctx.step(
         "PostgreSQL, RLS and 50 concurrent claims",
         &program_name("npm"),
@@ -450,71 +433,40 @@ pub(super) async fn run_system_stack_stages(
     )
     .await?;
 
-    let mut db_suites: Vec<String> = fs::read_dir(ctx.scratch.join("scripts"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            name.ends_with("-db-tests.mjs").then_some(name)
-        })
-        .collect();
-    db_suites.sort();
-    if !db_suites.is_empty() {
-        let max_workers = if std::env::var("CI").ok().as_deref() == Some("true") {
-            4
-        } else {
-            2
-        };
-        let cpus = std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1);
-        let workers = max_workers.min(cpus).max(1);
-        let ctx_ref = Arc::new(ctx.env.clone());
-        let scratch = ctx.scratch.clone();
-        let cancel_rx = ctx.cancel_rx.clone();
-        run_bounded(db_suites, workers, move |script| {
-            let env = ctx_ref.clone();
-            let scratch = scratch.clone();
-            let cancel = cancel_rx.clone();
-            async move {
-                println!("\n[TEST] Additional SQL security cases {script}");
-                run_command(
-                    &program_name("node"),
-                    &[format!("scripts/{script}")],
-                    &scratch,
-                    &env,
-                    DEFAULT_TIMEOUT,
-                    false,
-                    Some(cancel),
-                )
-                .await
-                .map(|_| ())
-            }
-        })
-        .await?;
-    }
-
-    let mut api_suites: Vec<String> = fs::read_dir(ctx.scratch.join("scripts"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            name.ends_with("-api-check.mjs").then_some(name)
-        })
-        .collect();
-    api_suites.sort();
-    for script in api_suites {
-        ctx.step(
-            &format!("Real API {script}"),
-            &program_name("node"),
-            &[format!("scripts/{script}")],
-            &[],
-            DEFAULT_TIMEOUT,
-        )
-        .await?;
-    }
+    ctx.step(
+        "Additional SQL security cases",
+        Path::new("cargo"),
+        &[
+            "test".into(),
+            "--locked".into(),
+            "--manifest-path".into(),
+            "backend/Cargo.toml".into(),
+            "--features".into(),
+            "finance-db,calendar-api".into(),
+            "--test".into(),
+            "db".into(),
+        ],
+        &[],
+        DB_TIMEOUT,
+    )
+    .await?;
+    ctx.step(
+        "Real API checks",
+        Path::new("cargo"),
+        &[
+            "test".into(),
+            "--locked".into(),
+            "--manifest-path".into(),
+            "backend/Cargo.toml".into(),
+            "--features".into(),
+            "finance-db,calendar-api".into(),
+            "--test".into(),
+            "api".into(),
+        ],
+        &[],
+        DEFAULT_TIMEOUT,
+    )
+    .await?;
 
     ctx.step(
         "Local QA load safeguards",

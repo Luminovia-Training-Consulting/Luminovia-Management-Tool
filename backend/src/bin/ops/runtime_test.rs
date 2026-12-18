@@ -5,9 +5,7 @@
 use super::local_ops::{clean_environment, private_directory, private_write, read_env_file};
 use super::runtime_h5p_fixture::prepare_h5p_browser_runtime;
 use super::runtime_test_browser::run_browser_stages;
-use super::runtime_test_config::{
-    hash_source_tree, program_name, rewrite_test_supabase_config, tool_bin,
-};
+use super::runtime_test_config::{hash_source_tree, rewrite_test_supabase_config, tool_bin};
 use super::runtime_test_evidence::browser_project_selection;
 use super::runtime_test_exec::{copy_dir_filtered, link_node_modules, run_command};
 use super::runtime_test_lock::{
@@ -224,28 +222,15 @@ async fn run_runtime_test_impl(args: &[String]) -> Result<(), String> {
             format!("supabase_db_{project}"),
         );
 
-        if scratch
-            .join("scripts/runtime-persistence-check.mjs")
-            .exists()
-        {
-            ctx.step(
-                "Real stop/start persistence including password Auth, profiles and Storage",
-                &program_name("node"),
-                &["scripts/runtime-persistence-check.mjs".into()],
-                &[],
-                DEFAULT_TIMEOUT,
-            )
-            .await?;
-        } else {
-            ctx.step(
-                "Real stop/start persistence including password Auth, profiles and Storage",
-                &ctx.ops_exe,
-                &["--persistence-check".into()],
-                &[],
-                DEFAULT_TIMEOUT,
-            )
-            .await?;
-        }
+        let exe = std::env::current_exe().unwrap_or_else(|_| ctx.ops_exe.clone());
+        ctx.step(
+            "Real stop/start persistence including password Auth, profiles and Storage",
+            &exe,
+            &["--persistence-check".into()],
+            &[],
+            DEFAULT_TIMEOUT,
+        )
+        .await?;
         ctx.step(
             "Fictional commercial test configuration",
             &ctx.ops_exe,
@@ -280,15 +265,9 @@ async fn run_runtime_test_impl(args: &[String]) -> Result<(), String> {
         rt.close().await;
     }
     if ctx.env.contains_key("PORTAL_TEST_DB_TEMPLATE")
-        && scratch
-            .join("scripts/testing/prepare-database-template.mjs")
-            .exists()
         && let Err(e) = run_command(
-            &program_name("node"),
-            &[
-                "scripts/testing/prepare-database-template.mjs".into(),
-                "--drop".into(),
-            ],
+            &std::env::current_exe().unwrap_or_else(|_| ctx.ops_exe.clone()),
+            &["--prepare-database-template".into(), "--drop".into()],
             &scratch,
             &ctx.env,
             Duration::from_secs(30),

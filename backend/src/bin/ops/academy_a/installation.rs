@@ -21,7 +21,6 @@ use std::process::Command;
 pub const RELEASE_CHECKOUT_SCOPE: &[&str] = &[
     "supabase/migrations",
     "supabase/migration-history.gz",
-    "scripts/migration-history.mjs",
     "deploy/academy",
     "deploy/hostinger/selfhost",
     "backend/src/bin/ops/academy_a.rs",

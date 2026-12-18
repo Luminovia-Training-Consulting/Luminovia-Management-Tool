@@ -128,9 +128,8 @@ impl GitHubPreview {
                     && let Ok(cmd_bytes) = fs::read(format!("/proc/{pid}/cmdline"))
                 {
                     let cmd = String::from_utf8_lossy(&cmd_bytes);
-                    let sup = self.source.join("scripts/runtime-supervisor.mjs");
-                    if (cmd.contains(sup.to_string_lossy().as_ref())
-                        || cmd.contains("luminovia-ops"))
+                    if cmd.contains("--runtime-supervisor")
+                        && cmd.contains("luminovia-ops")
                         && cmd.contains(session)
                     {
                         alive = true;

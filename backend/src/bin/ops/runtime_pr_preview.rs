@@ -321,30 +321,23 @@ pub async fn run_runtime_pr_preview(args: &[String]) -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let cli_mjs = preview.source.join("scripts/runtime-cli.mjs");
-    let res = if cli_mjs.exists() {
-        run_command(
-            Path::new("node"),
-            &[cli_mjs.to_string_lossy().into_owned(), action.to_owned()],
-            &preview.source,
-            &pr_preview_env(),
-            Duration::from_secs(720),
-            false,
-            None,
-        )
-        .await
-    } else {
-        run_command(
-            &preview.source.join("portal"),
-            &[action.to_owned()],
-            &preview.source,
-            &pr_preview_env(),
-            Duration::from_secs(720),
-            false,
-            None,
-        )
-        .await
+    let ops_exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(err) => {
+            eprintln!("current_exe error: {err}");
+            return ExitCode::FAILURE;
+        }
     };
+    let res = run_command(
+        &ops_exe,
+        &["--portal".into(), action.to_owned()],
+        &preview.source,
+        &pr_preview_env(),
+        Duration::from_secs(720),
+        false,
+        None,
+    )
+    .await;
 
     match res {
         Ok(_) => ExitCode::SUCCESS,

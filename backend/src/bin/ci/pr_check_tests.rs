@@ -2,7 +2,7 @@
 
 use super::CiError;
 use super::pr_check::{
-    ImagePullCache, PrCheckOptions, pr_check_plan, pr_sql_shard_count, run_pr_check,
+    ImagePullCache, PrCheckOptions, SqlSuite, pr_check_plan, pr_sql_shard_count, run_pr_check,
 };
 use super::pr_check_runner::{CancelSignal, CommandRunner, RunOptions, clean_environment};
 use super::pr_check_sql::run_pr_sql_checks;
@@ -67,37 +67,62 @@ impl CommandRunner for SqlFixture {
             has_signal: options.signal.is_some(),
         });
         let first = args.first().map(String::as_str).unwrap_or("");
-        if first == "run" {
-            let label_idx = args.iter().position(|a| a == "--label").unwrap();
-            let tok = args[label_idx + 1].split('=').nth(1).unwrap().to_owned();
-            *self.token.lock().unwrap() = Some(tok);
-            assert!(args.iter().any(|a| a == "none"));
-            assert!(!args.iter().any(|a| a == "--publish" || a == "-p"));
-            assert!(args.iter().any(|a| a == "postgres"));
+        if file == "docker" {
+            if first == "run" {
+                let label_idx = args.iter().position(|a| a == "--label").unwrap();
+                let tok = args[label_idx + 1].split('=').nth(1).unwrap().to_owned();
+                *self.token.lock().unwrap() = Some(tok);
+                assert!(args.iter().any(|a| a == "none"));
+                assert!(!args.iter().any(|a| a == "--publish" || a == "-p"));
+                assert!(args.iter().any(|a| a == "postgres"));
+            }
+            if self.fail_startup == Some(first) {
+                return Err(CiError::Subprocess(format!("fictional {first} failure")));
+            }
+            if first == "inspect" {
+                assert!(options.signal.is_none());
+                let tok = self.token.lock().unwrap().clone().unwrap();
+                let label = if self.foreign { "foreign" } else { &tok };
+                return Ok(json!([{
+                    "Id": "a".repeat(64),
+                    "Config": { "Labels": { "org.luminovia.pr-sql": label } }
+                }])
+                .to_string());
+            }
+            if first == "rm" {
+                assert!(options.signal.is_none());
+                assert_eq!(args, &["rm", "--force", "--volumes", &"a".repeat(64)]);
+            }
         }
-        if self.fail_startup == Some(first) {
-            return Err(CiError::Subprocess(format!("fictional {first} failure")));
-        }
-        if file == "node" {
+        if file == "cargo" {
             let tok = self.token.lock().unwrap().clone().unwrap();
             assert_eq!(
                 options.env.get("PORTAL_DB_CONTAINER").map(String::as_str),
                 Some(format!("supabase_db_luminovia-portal-test-{tok}").as_str())
             );
-            if first == "scripts/testing/prepare-database-template.mjs" {
-                if args.get(1).map(String::as_str) == Some("--drop") {
-                    return Ok(String::new());
-                }
+            assert_eq!(
+                options.env.get("PORTAL_TEST_MODE").map(String::as_str),
+                Some("1")
+            );
+            assert_eq!(
+                options
+                    .env
+                    .get("PORTAL_TEST_DB_TEMPLATE")
+                    .map(String::as_str),
+                Some(format!("portal_test_template_{}", &tok[..8]).as_str())
+            );
+            if args == expected_ops_args(&["--prepare-database-template"]) {
                 *self.prepared.lock().unwrap() = true;
                 if self.fail_startup == Some("template") {
                     return Err(CiError::Subprocess("fictional template failure".to_owned()));
                 }
-            } else if matches!(
-                first,
-                "scripts/native-rpc-catalogue.mjs" | "scripts/generate-api-reference.mjs"
-            ) {
+            } else if args == expected_ops_args(&["--prepare-database-template", "--drop"]) {
+                return Ok(String::new());
+            } else if args == expected_ops_args(&["--native-rpc-catalogue"])
+                || args == expected_ops_args(&["--generate-api-reference"])
+            {
                 assert!(*self.prepared.lock().unwrap());
-            } else if first == "scripts/db-rpc-tests.mjs" || first.ends_with("-db-tests.mjs") {
+            } else if first == "test" {
                 assert!(*self.prepared.lock().unwrap());
                 if self.cancel_on_suite {
                     self.signal.cancel();
@@ -105,24 +130,42 @@ impl CommandRunner for SqlFixture {
                 if self.fail_suite || self.cancel_on_suite {
                     return Err(CiError::Subprocess("fictional SQL failure".to_owned()));
                 }
+            } else {
+                panic!("unexpected cargo invocation: {args:?}");
             }
-        }
-        if first == "inspect" {
-            assert!(options.signal.is_none());
-            let tok = self.token.lock().unwrap().clone().unwrap();
-            let label = if self.foreign { "foreign" } else { &tok };
-            return Ok(json!([{
-                "Id": "a".repeat(64),
-                "Config": { "Labels": { "org.luminovia.pr-sql": label } }
-            }])
-            .to_string());
-        }
-        if first == "rm" {
-            assert!(options.signal.is_none());
-            assert_eq!(args, &["rm", "--force", "--volumes", &"a".repeat(64)]);
         }
         Ok(String::new())
     }
+}
+
+fn expected_ops_args(ops_args: &[&str]) -> Vec<String> {
+    let mut args = vec![
+        "run".to_owned(),
+        "--quiet".to_owned(),
+        "--locked".to_owned(),
+        "--manifest-path".to_owned(),
+        "backend/Cargo.toml".to_owned(),
+        "--features".to_owned(),
+        "finance-db,calendar-api".to_owned(),
+        "--bin".to_owned(),
+        "luminovia-ops".to_owned(),
+        "--".to_owned(),
+    ];
+    args.extend(ops_args.iter().map(|s| (*s).to_owned()));
+    args
+}
+
+fn expected_sql_test_args(extra: &[&str]) -> Vec<String> {
+    let mut args = vec![
+        "test".to_owned(),
+        "--locked".to_owned(),
+        "--manifest-path".to_owned(),
+        "backend/Cargo.toml".to_owned(),
+        "--features".to_owned(),
+        "finance-db,calendar-api".to_owned(),
+    ];
+    args.extend(extra.iter().map(|s| (*s).to_owned()));
+    args
 }
 
 fn repo_root() -> std::path::PathBuf {
@@ -137,15 +180,12 @@ fn sql_fixture_root(real_root: &Path) -> tempfile::TempDir {
         .prefix("luminovia-ci-sql-fixture-")
         .tempdir()
         .unwrap();
-    let scripts_dir = dir.path().join("scripts");
-    std::fs::create_dir_all(&scripts_dir).unwrap();
-    for name in [
-        "db-rpc-tests.mjs",
-        "alpha-db-tests.mjs",
-        "beta-db-tests.mjs",
-        "gamma-db-tests.mjs",
-    ] {
-        std::fs::write(scripts_dir.join(name), "").unwrap();
+    let tests_dir = dir.path().join("backend/tests");
+    let db_dir = tests_dir.join("db");
+    std::fs::create_dir_all(&db_dir).unwrap();
+    std::fs::write(tests_dir.join("db_rpc.rs"), "").unwrap();
+    for name in ["main.rs", "alpha.rs", "beta.rs", "gamma.rs"] {
+        std::fs::write(db_dir.join(name), "").unwrap();
     }
     let lock_rel = Path::new("deploy/hostinger/supabase/images.lock.json");
     let lock_dst = dir.path().join(lock_rel);
@@ -158,31 +198,64 @@ fn sql_fixture_root(real_root: &Path) -> tempfile::TempDir {
 fn pr_plans_discover_suites_without_repeating_frontend_gates() {
     let root = repo_root();
     let plan = pr_check_plan(&root, "node").unwrap();
-    let mut entries: Vec<String> = std::fs::read_dir(root.join("scripts"))
+    let mut db_mods: Vec<String> = std::fs::read_dir(root.join("backend/tests/db"))
         .unwrap()
         .filter_map(|e| {
-            e.ok()
-                .and_then(|d| d.file_name().to_str().map(str::to_owned))
+            let name = e.ok()?.file_name().to_str()?.to_owned();
+            (name != "main.rs")
+                .then(|| name.strip_suffix(".rs").map(str::to_owned))
+                .flatten()
         })
         .collect();
-    entries.sort();
+    db_mods.sort();
     let mut expected_sql = Vec::new();
-    if root.join("scripts/db-rpc-tests.mjs").exists() {
-        expected_sql.push("scripts/db-rpc-tests.mjs".to_owned());
+    if root.join("backend/tests/db_rpc.rs").is_file() {
+        expected_sql.push(SqlSuite {
+            name: "db_rpc".to_owned(),
+            args: expected_sql_test_args(&["--test", "db_rpc"]),
+        });
     }
-    expected_sql.extend(
-        entries
-            .iter()
-            .filter(|n| n.ends_with("-db-tests.mjs"))
-            .map(|n| format!("scripts/{n}")),
-    );
+    expected_sql.extend(db_mods.into_iter().map(|mod_name| {
+        let filter = format!("{mod_name}::");
+        SqlSuite {
+            name: format!("db::{mod_name}"),
+            args: expected_sql_test_args(&["--test", "db", "--", &filter]),
+        }
+    }));
     assert_eq!(plan.sql, expected_sql);
+    assert!(!plan.sql.iter().any(|s| s.name == "db::main"));
+
+    let fixture = sql_fixture_root(&root);
+    let fixture_plan = pr_check_plan(fixture.path(), "node").unwrap();
+    assert_eq!(
+        fixture_plan.sql,
+        vec![
+            SqlSuite {
+                name: "db_rpc".to_owned(),
+                args: expected_sql_test_args(&["--test", "db_rpc"]),
+            },
+            SqlSuite {
+                name: "db::alpha".to_owned(),
+                args: expected_sql_test_args(&["--test", "db", "--", "alpha::"]),
+            },
+            SqlSuite {
+                name: "db::beta".to_owned(),
+                args: expected_sql_test_args(&["--test", "db", "--", "beta::"]),
+            },
+            SqlSuite {
+                name: "db::gamma".to_owned(),
+                args: expected_sql_test_args(&["--test", "db", "--", "gamma::"]),
+            },
+        ]
+    );
+
     let args: Vec<&str> = plan
         .guards
         .iter()
         .flat_map(|(_, a)| a.iter().map(String::as_str))
         .collect();
     assert!(args.contains(&"--audit-level=low"));
+    assert!(!args.iter().any(|a| a.starts_with("scripts/")));
     for dup in [
         "typecheck",
         "build",
@@ -285,16 +358,20 @@ async fn sql_and_catalogue_modes_prepare_template_bootstrap_roles_and_cleanup() 
     .unwrap();
     {
         let calls = fix.calls.lock().unwrap();
-        let node_scripts: Vec<&str> = calls
+        assert!(!calls.iter().any(|c| c.file == "node"));
+        let cargo_calls: Vec<Vec<String>> = calls
             .iter()
-            .filter(|c| c.file == "node")
-            .map(|c| c.args[0].as_str())
+            .filter(|c| c.file == "cargo")
+            .map(|c| c.args.clone())
             .collect();
         let expected_plan = pr_check_plan(&root, "node").unwrap();
-        let mut expected_node = vec!["scripts/testing/prepare-database-template.mjs"];
-        expected_node.extend(expected_plan.sql.iter().map(String::as_str));
-        expected_node.push("scripts/testing/prepare-database-template.mjs");
-        assert_eq!(node_scripts, expected_node);
+        let mut expected_cargo = vec![expected_ops_args(&["--prepare-database-template"])];
+        expected_cargo.extend(expected_plan.sql.iter().map(|s| s.args.clone()));
+        expected_cargo.push(expected_ops_args(&[
+            "--prepare-database-template",
+            "--drop",
+        ]));
+        assert_eq!(cargo_calls, expected_cargo);
         assert!(calls.iter().any(|c| {
             c.file == "docker"
                 && c.args.first().map(String::as_str) == Some("exec")
@@ -326,21 +403,20 @@ async fn sql_and_catalogue_modes_prepare_template_bootstrap_roles_and_cleanup() 
     )
     .await
     .unwrap();
-    let cat_scripts: Vec<String> = fix2
-        .calls
-        .lock()
-        .unwrap()
+    let cat_calls = fix2.calls.lock().unwrap();
+    assert!(!cat_calls.iter().any(|c| c.file == "node"));
+    let cat_cargo: Vec<Vec<String>> = cat_calls
         .iter()
-        .filter(|c| c.file == "node")
-        .map(|c| c.args[0].clone())
+        .filter(|c| c.file == "cargo")
+        .map(|c| c.args.clone())
         .collect();
     assert_eq!(
-        cat_scripts,
+        cat_cargo,
         vec![
-            "scripts/testing/prepare-database-template.mjs",
-            "scripts/native-rpc-catalogue.mjs",
-            "scripts/generate-api-reference.mjs",
-            "scripts/testing/prepare-database-template.mjs",
+            expected_ops_args(&["--prepare-database-template"]),
+            expected_ops_args(&["--native-rpc-catalogue"]),
+            expected_ops_args(&["--generate-api-reference"]),
+            expected_ops_args(&["--prepare-database-template", "--drop"]),
         ]
     );
     assert!(
@@ -476,20 +552,21 @@ async fn sql_shards_share_pinned_pull_partition_suites_and_abort_peers_on_failur
         })
         .await;
         assert_eq!(res.is_err(), fail);
-        let cmds: Vec<String> = fixtures
+        let docker_cmds: Vec<String> = fixtures
             .iter()
             .flat_map(|f| {
                 f.calls
                     .lock()
                     .unwrap()
                     .iter()
+                    .filter(|c| c.file == "docker")
                     .map(|c| c.args[0].clone())
                     .collect::<Vec<_>>()
             })
             .collect();
-        assert_eq!(cmds.iter().filter(|a| *a == "pull").count(), 1);
+        assert_eq!(docker_cmds.iter().filter(|a| *a == "pull").count(), 1);
         assert_eq!(
-            cmds.iter().filter(|a| *a == "run").count(),
+            docker_cmds.iter().filter(|a| *a == "run").count(),
             if fail { 0 } else { 4 }
         );
         if !fail {
@@ -498,8 +575,11 @@ async fn sql_shards_share_pinned_pull_partition_suites_and_abort_peers_on_failur
             let mut count = 0usize;
             for f in &fixtures {
                 for c in f.calls.lock().unwrap().iter() {
-                    if c.file == "node" && plan.sql.contains(&c.args[0]) {
-                        assert!(ran.insert(c.args[0].clone()));
+                    if c.file == "cargo"
+                        && c.args.first().map(String::as_str) == Some("test")
+                        && plan.sql.iter().any(|s| s.args == c.args)
+                    {
+                        assert!(ran.insert(c.args.clone()));
                         count += 1;
                     }
                 }

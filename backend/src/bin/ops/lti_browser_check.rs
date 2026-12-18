@@ -25,14 +25,6 @@ use tokio::sync::watch;
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(360);
 
-fn program_name(name: &str) -> PathBuf {
-    #[cfg(windows)]
-    if matches!(name, "npm" | "npx") {
-        return PathBuf::from(format!("{name}.cmd"));
-    }
-    PathBuf::from(name)
-}
-
 fn tool_bin(root: &Path, name: &str) -> PathBuf {
     #[cfg(windows)]
     let path = root.join("node_modules/.bin").join(format!("{name}.cmd"));
@@ -144,6 +136,7 @@ async fn run_lti_browser_check_impl() -> Result<(), String> {
         let _ = cancel_tx.send(true);
     });
 
+    let ops_exe = std::env::current_exe().map_err(|e| format!("current_exe error: {e}"))?;
     let mut started = false;
     let mut failure: Option<String> = None;
 
@@ -176,32 +169,17 @@ async fn run_lti_browser_check_impl() -> Result<(), String> {
         )?;
 
         started = true;
-        let cli_mjs = cwd.join("scripts/runtime-cli.mjs");
-        if cli_mjs.exists() {
-            run_command(
-                &program_name("node"),
-                &["scripts/runtime-cli.mjs".into(), "start".into()],
-                &cwd,
-                &env,
-                CHECK_TIMEOUT,
-                false,
-                Some(cancel_rx.clone()),
-            )
-            .await?;
-        } else {
-            run_command(
-                &cwd.join("portal"),
-                &["start".into()],
-                &cwd,
-                &env,
-                CHECK_TIMEOUT,
-                false,
-                Some(cancel_rx.clone()),
-            )
-            .await?;
-        }
+        run_command(
+            &ops_exe,
+            &["--portal".into(), "start".into()],
+            &cwd,
+            &env,
+            CHECK_TIMEOUT,
+            false,
+            Some(cancel_rx.clone()),
+        )
+        .await?;
 
-        let ops_exe = std::env::current_exe().map_err(|e| format!("current_exe error: {e}"))?;
         let mut seed_env = env.clone();
         seed_env.insert("PORTAL_DB_CONTAINER".into(), format!("supabase_db_{project}"));
         run_command(
@@ -244,30 +222,16 @@ async fn run_lti_browser_check_impl() -> Result<(), String> {
     }
 
     if started {
-        let cli_mjs = cwd.join("scripts/runtime-cli.mjs");
-        let stop_res = if cli_mjs.exists() {
-            run_command(
-                &program_name("node"),
-                &["scripts/runtime-cli.mjs".into(), "stop".into()],
-                &cwd,
-                &env,
-                CHECK_TIMEOUT,
-                false,
-                None,
-            )
-            .await
-        } else {
-            run_command(
-                &cwd.join("portal"),
-                &["stop".into()],
-                &cwd,
-                &env,
-                CHECK_TIMEOUT,
-                false,
-                None,
-            )
-            .await
-        };
+        let stop_res = run_command(
+            &ops_exe,
+            &["--portal".into(), "stop".into()],
+            &cwd,
+            &env,
+            CHECK_TIMEOUT,
+            false,
+            None,
+        )
+        .await;
         if let Err(e) = stop_res {
             failure.get_or_insert(e);
         }

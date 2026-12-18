@@ -7,7 +7,6 @@ use std::{env, fs, io, path::Path};
 const SCOPE: &[&str] = &[
     "supabase/migrations",
     "supabase/migration-history.gz",
-    "scripts/migration-history.mjs",
     "deploy/academy",
     "deploy/hostinger/selfhost",
     "backend/src/bin/ops/academy_a.rs",

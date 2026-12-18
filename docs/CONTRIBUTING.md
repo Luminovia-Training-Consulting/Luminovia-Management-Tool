@@ -12,7 +12,7 @@ External contributors use a fork; contributors with write access can use an owne
 
 ## Set up and check
 
-Use Linux, the Node version in [.node-version](../.node-version), npm and Docker/Compose. Complete verification additionally needs Python 3, util-linux `flock` and `age`/`age-keygen`; see [local setup](README.md#run-locally).
+Use Linux, Rust `1.100.1`, Docker/Compose, util-linux `flock` and `age`/`age-keygen` for the backend and isolated runtime checks, plus the Node version in [.node-version](../.node-version) and npm strictly for the React/Vite frontend and Playwright browser tests (no Python 3, no Edge Functions, and no Node.js in the backend); see [local setup](README.md#run-locally).
 
 ```sh
 npm ci

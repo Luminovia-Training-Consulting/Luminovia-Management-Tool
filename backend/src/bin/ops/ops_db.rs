@@ -6,18 +6,22 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 
 use flate2::read::GzDecoder;
 use luminovia_backend::hex::{is_lower_hex, sha256_hex};
 use luminovia_backend::identifiers::random_uuid_v4;
 use serde_json::Value;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::time::timeout;
 
 use super::local_ops::clean_environment;
+
+const MIGRATION_LOCK_KEY_1: i32 = 1_129_740_097;
+const MIGRATION_LOCK_KEY_2: i32 = 2048;
+const MIGRATION_REPLAY_TIMEOUT: Duration = Duration::from_secs(600);
 
 const CHECKOUT_PAYLOAD_SHA256: &str =
     "d4d4ad2f3864f30503f37fcf3b2bb615d13424711d578f2344da18103c4fdea3";
@@ -200,7 +204,12 @@ pub fn migration_source_inventory(root: &Path) -> Result<(usize, String, String)
     Ok((count, latest_version, fingerprint))
 }
 
-async fn psql_exec(container: &str, database: &str, sql_input: &str) -> Result<String, String> {
+async fn psql_exec_with_timeout(
+    container: &str,
+    database: &str,
+    sql_input: &str,
+    wait: Duration,
+) -> Result<String, String> {
     let mut env = clean_environment();
     env.retain(|(k, _)| k != "DOCKER_CONTEXT");
     let mut child = Command::new("docker")
@@ -232,7 +241,7 @@ async fn psql_exec(container: &str, database: &str, sql_input: &str) -> Result<S
             .await
             .map_err(|e| format!("failed to write psql stdin: {e}"))?;
     }
-    let output = timeout(Duration::from_secs(120), child.wait_with_output())
+    let output = timeout(wait, child.wait_with_output())
         .await
         .map_err(|_| "psql command timed out".to_owned())?
         .map_err(|e| format!("psql failed: {e}"))?;
@@ -242,6 +251,251 @@ async fn psql_exec(container: &str, database: &str, sql_input: &str) -> Result<S
         return Err(if stderr.is_empty() { stdout } else { stderr });
     }
     Ok(stdout)
+}
+
+async fn psql_exec(container: &str, database: &str, sql_input: &str) -> Result<String, String> {
+    psql_exec_with_timeout(container, database, sql_input, Duration::from_secs(120)).await
+}
+
+async fn with_migration_replay_lock<T, F, Fut>(container: &str, run: F) -> Result<T, String>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<T, String>>,
+{
+    validate_container(container)?;
+    let mut env = clean_environment();
+    env.retain(|(k, _)| k != "DOCKER_CONTEXT");
+    let mut child = Command::new("docker")
+        .args([
+            "exec",
+            "-i",
+            container,
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "postgres",
+            "-X",
+            "-qAt",
+            "-v",
+            "ON_ERROR_STOP=1",
+        ])
+        .env_clear()
+        .envs(env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("failed to spawn migration lock psql: {e}"))?;
+
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "Failed to open migration lock stdin".to_owned())?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "Failed to open migration lock stdout".to_owned())?;
+    let mut stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "Failed to open migration lock stderr".to_owned())?;
+
+    let mut reader = BufReader::new(stdout).lines();
+    let stderr_task = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        let _ = stderr.read_to_end(&mut buf).await;
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+
+    stdin
+        .write_all(
+            format!(
+                "select pg_catalog.pg_advisory_lock({MIGRATION_LOCK_KEY_1},{MIGRATION_LOCK_KEY_2}) is null;\n"
+            )
+            .as_bytes(),
+        )
+        .await
+        .map_err(|e| format!("failed to write migration lock sql: {e}"))?;
+    stdin
+        .flush()
+        .await
+        .map_err(|e| format!("failed to flush migration lock sql: {e}"))?;
+
+    let acquired = loop {
+        match reader.next_line().await.map_err(|e| e.to_string())? {
+            Some(line) if line == "t" || line == "f" => break true,
+            Some(_) => {}
+            None => break false,
+        }
+    };
+    if !acquired {
+        let _ = child.wait().await;
+        let err_text = stderr_task.await.unwrap_or_default();
+        return Err(if err_text.trim().is_empty() {
+            "Migration lock closed early".to_owned()
+        } else {
+            err_text.trim().to_owned()
+        });
+    }
+
+    let run_res = run().await;
+
+    let mut release_err: Option<String> = None;
+    let alive = child.try_wait().map_err(|e| e.to_string())?.is_none();
+    if !alive {
+        release_err = Some("Migration lock was lost during replay".to_owned());
+    } else {
+        let unlock_cmd = format!(
+            "select pg_catalog.pg_advisory_unlock({MIGRATION_LOCK_KEY_1},{MIGRATION_LOCK_KEY_2});\n\\q\n"
+        );
+        if let Err(err) = stdin.write_all(unlock_cmd.as_bytes()).await {
+            release_err = Some(err.to_string());
+        } else {
+            let _ = stdin.shutdown().await;
+            let mut released = false;
+            while let Ok(Some(line)) = reader.next_line().await {
+                if line == "t" {
+                    released = true;
+                }
+            }
+            let status = child.wait().await.map_err(|e| e.to_string())?;
+            let err_text = stderr_task.await.unwrap_or_default();
+            if !status.success() || !released {
+                release_err = Some(if err_text.trim().is_empty() {
+                    "Migration lock ended without confirming release".to_owned()
+                } else {
+                    err_text.trim().to_owned()
+                });
+            }
+        }
+    }
+
+    let value = run_res?;
+    if let Some(err) = release_err {
+        return Err(err);
+    }
+    Ok(value)
+}
+
+/// Replays the checked-in migration set once into a uniquely owned disposable template database.
+pub async fn prepare_test_database_template(
+    container: &str,
+    template: &str,
+) -> Result<String, String> {
+    let name = validate_owned_template(template)?;
+    validate_container(container)?;
+    let init_res = async {
+        psql_exec(
+            container,
+            "postgres",
+            &format!("create database {name} template template0 encoding 'UTF8' lc_ctype 'C.UTF-8';"),
+        )
+        .await?;
+        psql_exec(
+            container,
+            name,
+            "create schema if not exists auth;
+             create schema if not exists extensions;
+             create table if not exists auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,created_at timestamptz default clock_timestamp());
+             create table if not exists auth.audit_log_entries(instance_id uuid,id uuid primary key,payload json,created_at timestamptz,ip_address varchar(64) not null default '');
+             create or replace function auth.uid() returns uuid language sql stable as $$
+               select (nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'sub')::uuid
+             $$;
+             create or replace function auth.jwt() returns jsonb language sql stable as $$
+               select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb)
+             $$;
+             grant usage on schema auth to authenticated,anon,service_role;
+             grant execute on all functions in schema auth to authenticated,anon,service_role;",
+        )
+        .await?;
+        let migrations = load_migrations(&repo_root())?;
+        let mut script = String::new();
+        for (idx, (_, sql)) in migrations.into_iter().enumerate() {
+            if idx > 0 {
+                script.push_str("\n\\connect -\n");
+            }
+            script.push_str(&sql);
+            script.push_str("\n;\n");
+        }
+        with_migration_replay_lock(container, || async {
+            psql_exec_with_timeout(container, name, &script, MIGRATION_REPLAY_TIMEOUT).await?;
+            Ok(())
+        })
+        .await?;
+        Ok::<(), String>(())
+    }
+    .await;
+    if let Err(err) = init_res {
+        let _ = psql_exec(
+            container,
+            "postgres",
+            &format!("drop database if exists {name} with (force);"),
+        )
+        .await;
+        return Err(err);
+    }
+    Ok(name.to_owned())
+}
+
+/// Drops an owned template database inside the isolated test container.
+pub async fn drop_test_database_template(container: &str, template: &str) -> Result<(), String> {
+    let name = validate_owned_template(template)?;
+    validate_container(container)?;
+    psql_exec(
+        container,
+        "postgres",
+        &format!("drop database if exists {name} with (force);"),
+    )
+    .await?;
+    Ok(())
+}
+
+/// CLI entrypoint for `--prepare-database-template [--drop]`.
+pub async fn run_prepare_database_template(args: &[String]) -> ExitCode {
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        eprintln!("Usage: luminovia-ops --prepare-database-template [--drop]");
+        return ExitCode::SUCCESS;
+    }
+    match run_prepare_database_template_impl(args).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("{err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run_prepare_database_template_impl(args: &[String]) -> Result<(), String> {
+    if std::env::var("PORTAL_TEST_MODE").ok().as_deref() != Some("1") {
+        return Err("SQL template mutations require the isolated portal test mode.".to_owned());
+    }
+    let container = std::env::var("PORTAL_DB_CONTAINER")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| {
+            "The owned database container and random template name are required.".to_owned()
+        })?;
+    let template = std::env::var("PORTAL_TEST_DB_TEMPLATE")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| {
+            "The owned database container and random template name are required.".to_owned()
+        })?;
+    match args {
+        [] => {
+            let name = prepare_test_database_template(&container, &template).await?;
+            println!("{name}");
+            Ok(())
+        }
+        [flag] if flag == "--drop" => {
+            drop_test_database_template(&container, &template).await?;
+            println!("PASS owned SQL fixture template removed.");
+            Ok(())
+        }
+        _ => Err("Use no arguments to prepare, or --drop to clean up.".to_owned()),
+    }
 }
 
 pub struct OpsDatabase {

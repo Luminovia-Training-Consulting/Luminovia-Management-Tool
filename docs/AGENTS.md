@@ -235,13 +235,13 @@ Do not mark a phase accepted until its roadmap gate is met.
 | `src/features/dashboard/`, `src/features/notifications/`, `src/features/audit/` | Personal summaries, own inbox/preferences and reduced administrative audit projection.                          |
 | `src/lib/`                                                                      | Types, query keys, browser client, dates/time zones and localisation.                                           |
 | `src/components/`, `src/styles.css`                                             | UI primitives, shared fields/states and global styles; feature styles live beside their modules.                |
-| `supabase/migrations/`                                                          | Released SQL history: schema, constraints, RLS, grants, transactions and RPCs. |
+| `vite-plugins/`                                                                 | Vite build, OpenAPI contract emission and Academy asset/brand plugins.                                          |
+| `supabase/migration-history.gz`, `supabase/migrations/`                         | Archived and forward SQL history: schema, constraints, RLS, grants, transactions and RPCs.                      |
 | `backend/src/bin/`                                                              | Rust backend HTTP API (`luminovia-api`), workers (`luminovia-worker`, `luminovia-notices`, `luminovia-push`, `luminovia-webhook`, `luminovia-website-enquiry`), maintenance/updater (`luminovia-maintenance`, `luminovia-updater`), ops (`luminovia-ops`), and Academy (`luminovia-academy`). |
 | `supabase/config.toml`, `supabase/templates/`                                   | Local service/Auth configuration and bilingual authentication emails.                                           |
-| `portal`, `scripts/runtime-*.mjs`                                               | Local startup, process/network ownership, persistent GitHub preview and isolated verification.                  |
-| `backend/tests/` (`db`, `api`, `qa_smoke`)                                       | Rust PostgreSQL/Auth/REST/Storage/Realtime integration suites (`PORTAL_TEST_MODE=1`) and checked cleanup.      |
-| `scripts/*-db-tests.mjs`, `scripts/*-api-check.mjs`, `scripts/testing/`         | Legacy JS/MJS DB and API fixtures being migrated into `backend/tests/`.                                         |
-| `tests/e2e/`, `src/**/*.test.*`                                                 | Real desktop/mobile browser journeys and unit/component regressions.                                            |
+| `portal`, `backend/src/bin/luminovia-ops.rs`                                    | Rust-backed local startup, process/network ownership, persistent GitHub preview and isolated verification.      |
+| `backend/tests/` (`db`, `api`, `qa_smoke`, `ops_runtime_1`)                     | Rust PostgreSQL/Auth/REST/Storage/Realtime/policy integration suites (`PORTAL_TEST_MODE=1`) and checked cleanup. |
+| `tests/e2e/`, `tests/frontend-checks/`, `src/**/*.test.*`                       | Playwright desktop/mobile browser journeys, static frontend/AST/bundle checks and Vitest regressions.           |
 | `deploy/hostinger/`                                                             | Selfhost development, scanner, update packages, backups and recovery.                                           |
 | `deploy/hostinger/supabase/upstream/`                                           | Provenance-bound upstream source; not an ordinary local editing surface.                                        |
 | `.github/`                                                                      | CI/security, daily component maintenance, Dependabot, PR/issue templates and governance sources.                |
@@ -342,9 +342,7 @@ are permitted for combined acceptance; they do not replace focused PRs targeting
 after their current required CI succeeds; coordinate actual main-merge collisions
 while preserving independent feature development and all existing gates.
 
-[Local setup](README.md#run-locally) lists prerequisites. Use the Node version in `.node-version` and exact
-`package-lock.json` dependencies through `npm ci`. Full operating/recovery checks
-also require Docker/Compose, Python 3, Linux `flock` and `age`/`age-keygen`.
+[Local setup](README.md#run-locally) lists prerequisites. Use Rust `1.100.1` for the backend and `./portal` CLI, and use the Node version in `.node-version` with exact `package-lock.json` dependencies through `npm ci` strictly for the React/Vite frontend, static frontend checks and Playwright browser tests (no Python 3, Edge Functions or Node.js backend services). Full operating/recovery checks also require Docker/Compose, Linux `flock` and `age`/`age-keygen`.
 
 ```sh
 npm ci

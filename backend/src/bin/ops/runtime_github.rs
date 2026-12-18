@@ -495,29 +495,16 @@ impl GitHubPreview {
         } else {
             Duration::from_secs(720)
         };
-        let cli_mjs = dir.join("scripts/runtime-cli.mjs");
-        if cli_mjs.exists() {
-            run_command(
-                Path::new("node"),
-                &[cli_mjs.to_string_lossy().into_owned(), action.to_owned()],
-                dir,
-                &runtime_environment(),
-                timeout,
-                false,
-                None,
-            )
-            .await
-        } else {
-            run_command(
-                &dir.join("portal"),
-                &[action.to_owned()],
-                dir,
-                &runtime_environment(),
-                timeout,
-                false,
-                None,
-            )
-            .await
-        }
+        let ops_exe = std::env::current_exe().map_err(|e| format!("current_exe error: {e}"))?;
+        run_command(
+            &ops_exe,
+            &["--portal".into(), action.to_owned()],
+            dir,
+            &runtime_environment(),
+            timeout,
+            false,
+            None,
+        )
+        .await
     }
 }

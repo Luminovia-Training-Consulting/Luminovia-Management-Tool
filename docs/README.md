@@ -1,6 +1,6 @@
 # Luminovia Portal
 
-<img src="public/brand/luminovia-logo-full.webp" alt="Luminovia Training &amp; Consulting" width="240">
+<img src="../public/brand/luminovia-logo-full.webp" alt="Luminovia Training &amp; Consulting" width="240">
 
 [![CMS and LMS](https://img.shields.io/badge/CMS%20%2F%20LMS-172b4b)](#what-the-application-covers)
 [![Installable PWA](https://img.shields.io/badge/Installable-PWA-172b4b)](#install-the-app)
@@ -15,7 +15,7 @@ This repository contains the application and its local/self-hosted tooling. The 
 
 The [browser configuration example](../deploy/local/.env.example) contains public settings only. Keep local overrides in the project root and out of Git.
 
-Use Linux, the Node version in [.node-version](../.node-version), npm, Docker Engine and Docker Compose. Complete acceptance also requires Python 3, util-linux `flock`, and `age`/`age-keygen`.
+Use Linux, Rust `1.100.1`, Docker Engine and Docker Compose for the backend and local runtime, plus the Node version in [.node-version](../.node-version) and npm strictly for the React/Vite frontend and Playwright browser tests. Complete acceptance also requires util-linux `flock` and `age`/`age-keygen`. The backend is 100% Rust + Supabase (no Python 3, no Edge Functions, and no Node.js in the backend).
 
 ```sh
 git clone https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool.git
@@ -23,7 +23,7 @@ cd Luminovia-Management-Tool
 ./portal start
 ```
 
-Open [the local portal](http://127.0.0.1:5173). The launcher installs locked dependencies when needed and starts PostgreSQL, Supabase Auth/Storage/Realtime, Edge Functions, Mailpit and Vite. It preserves existing data. First initialization seeds fictional accounts; use `./portal credentials` to list the fictional email addresses and verify each available local password. Local authentication emails go to [Mailpit](http://127.0.0.1:54324).
+Open [the local portal](http://127.0.0.1:5173). The launcher delegates to the Rust CLI (`luminovia-ops`), installs locked frontend dependencies when needed, and starts PostgreSQL, Supabase Auth/Storage/Realtime, the Rust backend API and workers, Mailpit and Vite. It preserves existing data. First initialization seeds fictional accounts; use `./portal credentials` to list the fictional email addresses and verify each available local password. Local authentication emails go to [Mailpit](http://127.0.0.1:54324).
 
 ```sh
 ./portal status
@@ -83,7 +83,14 @@ The lifecycle and notification client APIs have 100% file-specific coverage gate
 
 For a frontend build, set the public `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` values. Synthetic values verify compilation only.
 
-The frontend uses React, TypeScript, Vite, Tailwind/shadcn-style primitives, Router, TanStack Query, React Hook Form/Zod and i18next. Supabase supplies Auth, PostgreSQL, Storage and Realtime. Compatibility deployments also run Edge Functions. The [native gateway](../deploy/hostinger/finance/README.md#native-gateway-without-the-edge-container) serves the same application endpoints without an Edge container. The [native deployment](../deploy/hostinger/finance/README.md) runs business commands and reporting in Rust. The [storage-only profile](architecture/revamp/native-only-preflight.md) requires the native services and an explicit host handoff.
+The frontend uses React, TypeScript, Vite, Tailwind/shadcn-style primitives, Router, TanStack Query, React Hook Form/Zod and i18next; Node.js and npm (`.node-version`) are strictly for the React/Vite frontend build, static frontend checks, and Playwright browser tests.
+
+The backend is 100% Rust (`1.100.1`) + Supabase (PostgreSQL, Auth, Storage, Realtime), with no Python 3, no Edge Functions, and no Node.js backend services. The [native gateway](../deploy/hostinger/finance/README.md#native-gateway-without-the-edge-container) and [native deployment](../deploy/hostinger/finance/README.md) run all HTTP endpoints, workers, business commands, and reporting in Rust. The [storage-only profile](architecture/revamp/native-only-preflight.md) and [Hostinger Rust-only migration guide (DE)](../deploy/hostinger/MIGRATION_RUST_ONLY.md) document the production cutover.
+
+### Repository layout
+
+- **Frontend:** `src/` (React/TypeScript PWA), `vite-plugins/` (Vite build, OpenAPI, and brand/asset plugins), `tests/e2e/` (Playwright desktop/mobile browser journeys), `tests/frontend-checks/` (static AST, export, bundle budget, theme contrast, and standalone Playwright checks).
+- **Backend:** `backend/` (Rust `1.100.1` workspace for `luminovia-api`, workers, `luminovia-maintenance`, `luminovia-updater`, `luminovia-ops`, `luminovia-academy`, and `db`/`api`/`qa_smoke`/`ops_runtime_1` integration suites), `supabase/` (archived SQL history in `supabase/migration-history.gz`, forward migrations, service config, and auth email templates).
 
 ## Documentation
 
@@ -92,7 +99,7 @@ The frontend uses React, TypeScript, Vite, Tailwind/shadcn-style primitives, Rou
 - [Production-readiness evidence and implementation backlog](PRODUCTION-READINESS.md)
 - [User guide](GUIDE.md) and [feature catalogue](FEATURES.md)
 - [Design QA notes](design-qa.md)
-- [Hosted CMS](../deploy/hostinger/README.md) and [customer Academy](../deploy/academy/README.md)
+- [Hosted CMS](../deploy/hostinger/README.md), [Rust-only KVM 1 migration guide (DE)](../deploy/hostinger/MIGRATION_RUST_ONLY.md) and [customer Academy](../deploy/academy/README.md)
 - [API reference](API_REFERENCE.md)
 
 ## Scope, contribution and operation

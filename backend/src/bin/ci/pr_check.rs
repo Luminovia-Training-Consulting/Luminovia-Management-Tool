@@ -16,36 +16,53 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(600);
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(30);
 const READY_TIMEOUT: Duration = Duration::from_secs(40);
 
+/// One discovered Rust SQL integration test target or module filter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SqlSuite {
+    pub name: String,
+    pub args: Vec<String>,
+}
+
 /// Discovered PR check plan for `guards` and `sql` modes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrCheckPlan {
     pub guards: Vec<(String, Vec<String>)>,
-    pub sql: Vec<String>,
+    pub sql: Vec<SqlSuite>,
 }
 
-/// Discover maintained suites under `scripts/` and `tests/frontend-checks/` on each invocation.
-pub fn pr_check_plan(cwd: &Path, node_executable: &str) -> Result<PrCheckPlan, CiError> {
-    let entries = std::fs::read_dir(cwd.join("scripts"))
-        .map_err(|e| CiError::Io(format!("Unable to list scripts directory: {e}")))?;
-    let mut names = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|e| CiError::Io(format!("Directory read error: {e}")))?;
-        if let Some(name) = entry.file_name().to_str() {
-            names.push(name.to_owned());
-        }
-    }
-    names.sort();
+fn ops_run_args(ops_args: &[&str]) -> Vec<String> {
+    let mut args = vec![
+        "run".to_owned(),
+        "--quiet".to_owned(),
+        "--locked".to_owned(),
+        "--manifest-path".to_owned(),
+        "backend/Cargo.toml".to_owned(),
+        "--features".to_owned(),
+        "finance-db,calendar-api".to_owned(),
+        "--bin".to_owned(),
+        "luminovia-ops".to_owned(),
+        "--".to_owned(),
+    ];
+    args.extend(ops_args.iter().map(|s| (*s).to_owned()));
+    args
+}
 
+fn sql_test_args(extra: &[&str]) -> Vec<String> {
+    let mut args = vec![
+        "test".to_owned(),
+        "--locked".to_owned(),
+        "--manifest-path".to_owned(),
+        "backend/Cargo.toml".to_owned(),
+        "--features".to_owned(),
+        "finance-db,calendar-api".to_owned(),
+    ];
+    args.extend(extra.iter().map(|s| (*s).to_owned()));
+    args
+}
+
+/// Discover maintained suites under `tests/frontend-checks/` and `backend/tests/` on each invocation.
+pub fn pr_check_plan(cwd: &Path, node_executable: &str) -> Result<PrCheckPlan, CiError> {
     let mut runtime_tests = Vec::new();
-    let mut db_tests = Vec::new();
-    for name in &names {
-        if name.starts_with("runtime-") && name.ends_with(".test.mjs") {
-            runtime_tests.push(format!("scripts/{name}"));
-        }
-        if name.ends_with("-db-tests.mjs") {
-            db_tests.push(format!("scripts/{name}"));
-        }
-    }
     if let Ok(frontend_entries) = std::fs::read_dir(cwd.join("tests/frontend-checks")) {
         let mut fc_names = Vec::new();
         for entry in frontend_entries {
@@ -78,10 +95,33 @@ pub fn pr_check_plan(cwd: &Path, node_executable: &str) -> Result<PrCheckPlan, C
     ));
 
     let mut sql = Vec::new();
-    if cwd.join("scripts/db-rpc-tests.mjs").exists() {
-        sql.push("scripts/db-rpc-tests.mjs".to_owned());
+    if cwd.join("backend/tests/db_rpc.rs").is_file() {
+        sql.push(SqlSuite {
+            name: "db_rpc".to_owned(),
+            args: sql_test_args(&["--test", "db_rpc"]),
+        });
     }
-    sql.extend(db_tests);
+    let db_entries = std::fs::read_dir(cwd.join("backend/tests/db"))
+        .map_err(|e| CiError::Io(format!("Unable to list backend/tests/db directory: {e}")))?;
+    let mut db_mods = Vec::new();
+    for entry in db_entries {
+        let entry = entry.map_err(|e| CiError::Io(format!("Directory read error: {e}")))?;
+        if let Some(name) = entry.file_name().to_str()
+            && name != "main.rs"
+            && let Some(mod_name) = name.strip_suffix(".rs")
+            && !mod_name.is_empty()
+        {
+            db_mods.push(mod_name.to_owned());
+        }
+    }
+    db_mods.sort();
+    for mod_name in db_mods {
+        let filter = format!("{mod_name}::");
+        sql.push(SqlSuite {
+            name: format!("db::{mod_name}"),
+            args: sql_test_args(&["--test", "db", "--", &filter]),
+        });
+    }
 
     Ok(PrCheckPlan { guards, sql })
 }
@@ -364,8 +404,8 @@ where
 
         opts.runner
             .run(
-                opts.node_executable,
-                &["scripts/testing/prepare-database-template.mjs".to_owned()],
+                "cargo",
+                &ops_run_args(&["--prepare-database-template"]),
                 RunOptions {
                     cwd: opts.cwd,
                     env: &env,
@@ -377,14 +417,11 @@ where
             .await?;
 
         if mode == "catalogue" {
-            for script in [
-                "scripts/native-rpc-catalogue.mjs",
-                "scripts/generate-api-reference.mjs",
-            ] {
+            for flag in ["--native-rpc-catalogue", "--generate-api-reference"] {
                 opts.runner
                     .run(
-                        opts.node_executable,
-                        &[script.to_owned()],
+                        "cargo",
+                        &ops_run_args(&[flag]),
                         RunOptions {
                             cwd: opts.cwd,
                             env: &env,
@@ -403,8 +440,8 @@ where
                 let started = Instant::now();
                 opts.runner
                     .run(
-                        opts.node_executable,
-                        std::slice::from_ref(suite),
+                        "cargo",
+                        &suite.args,
                         RunOptions {
                             cwd: opts.cwd,
                             env: &env,
@@ -416,12 +453,13 @@ where
                     .await?;
                 let seconds = format!("{:.2}", started.elapsed().as_secs_f64());
                 (opts.report)(&format!(
-                    "[PR SQL {}/{}] {suite}: {seconds}s",
+                    "[PR SQL {}/{}] {}: {seconds}s",
                     opts.sql_shard + 1,
-                    opts.sql_shards
+                    opts.sql_shards,
+                    suite.name
                 ));
                 (opts.record_timing)(SuiteTiming {
-                    suite: suite.clone(),
+                    suite: suite.name.clone(),
                     seconds,
                     worker: opts.sql_shard + 1,
                     workers: opts.sql_shards,
@@ -439,11 +477,8 @@ where
     let drop_res = opts
         .runner
         .run(
-            opts.node_executable,
-            &[
-                "scripts/testing/prepare-database-template.mjs".to_owned(),
-                "--drop".to_owned(),
-            ],
+            "cargo",
+            &ops_run_args(&["--prepare-database-template", "--drop"]),
             RunOptions {
                 cwd: opts.cwd,
                 env: &env,

@@ -19,6 +19,7 @@ use tokio::task::JoinSet;
 const GIB: u64 = 1024 * 1024 * 1024;
 
 /// Runs independent tasks with bounded concurrency, stopping scheduling on first failure.
+#[allow(dead_code)]
 pub async fn run_bounded<T, F, Fut>(items: Vec<T>, limit: usize, op: F) -> Result<(), String>
 where
     T: Send + 'static,
