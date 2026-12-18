@@ -1,10 +1,10 @@
 use aes_gcm::{Aes128Gcm, KeyInit, Nonce, aead::Aead};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use getrandom::{SysRng, rand_core::UnwrapErr};
 use hkdf::Hkdf;
-use p256::elliptic_curve::sec1::ToEncodedPoint;
-use p256::{EncodedPoint, PublicKey, SecretKey, ecdh::diffie_hellman};
-use rand::RngCore;
-use rand::rngs::OsRng;
+use p256::elliptic_curve::Generate;
+use p256::elliptic_curve::sec1::ToSec1Point;
+use p256::{PublicKey, Sec1Point, SecretKey, ecdh::diffie_hellman};
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
@@ -20,10 +20,10 @@ pub fn encrypt(p256dh: &str, auth: &str, payload: &[u8]) -> Result<Vec<u8>, ()> 
     if ua_bytes.len() != 65 || auth_bytes.len() != 16 || ua_bytes[0] != 4 {
         return Err(());
     }
-    let ua_point = EncodedPoint::from_bytes(&ua_bytes).map_err(|_| ())?;
+    let ua_point = Sec1Point::from_bytes(&ua_bytes).map_err(|_| ())?;
     let ua_key = PublicKey::from_sec1_bytes(ua_point.as_bytes()).map_err(|_| ())?;
-    let ephemeral = SecretKey::random(&mut OsRng);
-    let as_public = ephemeral.public_key().to_encoded_point(false);
+    let ephemeral = SecretKey::generate_from_rng(&mut UnwrapErr(SysRng));
+    let as_public = ephemeral.public_key().to_sec1_point(false);
     let shared = diffie_hellman(ephemeral.to_nonzero_scalar(), ua_key.as_affine());
 
     let mut key_info = b"WebPush: info\x00".to_vec();
@@ -34,7 +34,7 @@ pub fn encrypt(p256dh: &str, auth: &str, payload: &[u8]) -> Result<Vec<u8>, ()> 
     auth_hkdf.expand(&key_info, &mut ikm[..]).map_err(|_| ())?;
 
     let mut salt = [0u8; 16];
-    OsRng.fill_bytes(&mut salt);
+    getrandom::fill(&mut salt).map_err(|_| ())?;
     let content_hkdf = Hkdf::<Sha256>::new(Some(&salt), &ikm[..]);
     let mut cek = Zeroizing::new([0u8; 16]);
     let mut nonce = Zeroizing::new([0u8; 12]);

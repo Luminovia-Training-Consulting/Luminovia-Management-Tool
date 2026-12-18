@@ -83,17 +83,9 @@ const CHECKOUT_MAX_PAYLOAD: usize = 10 * 1024 * 1024;
 const MIGRATION_HEADER: &str = "luminovia-migrations-v1\nversion\tfilename\tsize\tsha256\n";
 const MAX_MIGRATION_MANIFEST: usize = 2 * 1024 * 1024;
 const MAX_BOOTSTRAP_SCRIPT_BYTES: u64 = 64 * 1024;
-const HTTP_ECE_LICENSE_HASH: &str =
-    "717363ac0c7f0883042868db171cfed1f4b423119249eac9bce5131291017ea8";
 
 const CONTRACTS_ACCOUNTS_JSON: &str = include_str!("../../contracts/accounts.json");
 const CONTRACTS_PORTAL_JSON: &str = include_str!("../../contracts/portal.json");
-
-const BUILD_PUSH: &str = r#"
-import {rolldown} from 'rolldown';
-const bundle=await rolldown({input:'scripts/notification-push-worker.mjs',preserveEntrySignatures:'strict',platform:'node',external:id=>id.startsWith('node:'),plugins:[{name:'luminovia-no-proxy',resolveId(id){if(id==='https-proxy-agent')return '\0luminovia-no-proxy';},load(id){if(id==='\0luminovia-no-proxy')return 'export class HttpsProxyAgent { constructor() { throw new Error("Proxy support is disabled in the finite Luminovia worker"); } }';}}]});
-try{const result=await bundle.generate({format:'esm',codeSplitting:false,comments:false,legalComments:'none'});if(result.output.length!==1||result.output[0].type!=='chunk')throw new Error('single_worker_chunk_required');const chunk=result.output[0];process.stdout.write(JSON.stringify({code:chunk.code,exports:chunk.exports,modules:Object.keys(chunk.modules),imports:chunk.imports,dynamicImports:chunk.dynamicImports}));}finally{await bundle.close();}
-"#;
 
 #[derive(Debug, Clone, Default)]
 struct PublicConfig {
@@ -322,12 +314,6 @@ impl Switches {
 }
 
 #[cfg(test)]
-type WorkerArtifactsHook = std::sync::Arc<
-    dyn Fn(&Path, Option<&BTreeSet<String>>) -> Result<BTreeMap<String, Vec<u8>>, String>
-        + Send
-        + Sync,
->;
-#[cfg(test)]
 type BytesHook = std::sync::Arc<dyn Fn() -> Result<Vec<u8>, String> + Send + Sync>;
 #[cfg(test)]
 type StepHook = std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
@@ -339,7 +325,6 @@ type PathHookRef<'a> = &'a dyn Fn(&Path) -> Result<(), String>;
 #[cfg(test)]
 #[derive(Clone, Default)]
 struct TestHooks {
-    worker_artifacts: Option<WorkerArtifactsHook>,
     capture_plan: Option<BytesHook>,
     reset_plan: Option<BytesHook>,
     after_output_stat: Option<StepHook>,
@@ -1705,477 +1690,6 @@ fn release_history(
         }
     }
     installed_sources(root, tracked, baseline, false)
-}
-
-fn is_license_filename(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    for prefix in ["license", "licence", "copying", "copyright"] {
-        if let Some(rest) = lower.strip_prefix(prefix) {
-            return rest.is_empty() || rest.starts_with('.') || rest.starts_with('-');
-        }
-    }
-    false
-}
-
-fn is_node_builtin(name: &str) -> bool {
-    if let Some(sub) = name.strip_prefix("node:") {
-        return !sub.is_empty() && !sub.contains('\\');
-    }
-    matches!(
-        name,
-        "assert"
-            | "assert/strict"
-            | "async_hooks"
-            | "buffer"
-            | "child_process"
-            | "cluster"
-            | "console"
-            | "constants"
-            | "crypto"
-            | "dgram"
-            | "diagnostics_channel"
-            | "dns"
-            | "dns/promises"
-            | "domain"
-            | "events"
-            | "fs"
-            | "fs/promises"
-            | "http"
-            | "http2"
-            | "https"
-            | "inspector"
-            | "module"
-            | "net"
-            | "os"
-            | "path"
-            | "path/posix"
-            | "path/win32"
-            | "perf_hooks"
-            | "process"
-            | "punycode"
-            | "querystring"
-            | "readline"
-            | "readline/promises"
-            | "repl"
-            | "stream"
-            | "stream/consumers"
-            | "stream/promises"
-            | "stream/web"
-            | "string_decoder"
-            | "sys"
-            | "timers"
-            | "timers/promises"
-            | "tls"
-            | "trace_events"
-            | "tty"
-            | "url"
-            | "util"
-            | "util/types"
-            | "v8"
-            | "vm"
-            | "wasi"
-            | "worker_threads"
-            | "zlib"
-    )
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GeneratedWorkerBundle {
-    code: String,
-    exports: Vec<String>,
-    modules: Vec<String>,
-    imports: Vec<String>,
-    dynamic_imports: Vec<String>,
-}
-
-#[derive(Debug, Serialize)]
-struct WorkerSourceDigest {
-    path: String,
-    sha256: String,
-}
-
-#[derive(Debug, Serialize)]
-struct WorkerModuleDigest {
-    path: String,
-    sha256: String,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WorkerDependencyRecord {
-    name: String,
-    version: String,
-    integrity: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    license: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    license_source: Option<String>,
-    modules: Vec<WorkerModuleDigest>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WorkerProvenance {
-    schema_version: u64,
-    format: String,
-    sources: Vec<WorkerSourceDigest>,
-    tool: Value,
-    proxy_support: bool,
-    imports: Vec<String>,
-    dependencies: Vec<WorkerDependencyRecord>,
-    bundle_sha256: String,
-}
-
-fn validate_and_assemble_worker_artifacts(
-    source_root: &Path,
-    tracked: Option<&BTreeSet<String>>,
-    lock: &Value,
-    mut sources: Vec<WorkerSourceDigest>,
-    generated: GeneratedWorkerBundle,
-    #[cfg(test)] on_stat: Option<PathHookRef<'_>>,
-) -> Result<BTreeMap<String, Vec<u8>>, String> {
-    if generated.code.is_empty()
-        || generated.imports.iter().any(|name| !is_node_builtin(name))
-        || !generated.dynamic_imports.is_empty()
-    {
-        return Err("Push worker must be standalone with Node builtins only.".to_owned());
-    }
-
-    let lock_packages = lock.get("packages").and_then(Value::as_object);
-    let mut artifacts = BTreeMap::new();
-    let mut dependencies: BTreeMap<String, WorkerDependencyRecord> = BTreeMap::new();
-    let entry_canon = fs::canonicalize(source_root.join("scripts/notification-push-worker.mjs"))
-        .map_err(|_| "Unexpected worker source module.".to_owned())?;
-
-    for module in &generated.modules {
-        if module.starts_with('\0') {
-            continue;
-        }
-        let normalized = module.replace('\\', "/");
-        let Some(marker) = normalized.rfind("/node_modules/") else {
-            let mod_canon = fs::canonicalize(module)
-                .map_err(|_| "Unexpected worker source module.".to_owned())?;
-            if mod_canon != entry_canon {
-                return Err("Unexpected worker source module.".to_owned());
-            }
-            continue;
-        };
-        let suffix = &normalized[marker + 14..];
-        let mut segments = suffix.split('/');
-        let first = segments
-            .next()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| "Worker dependency is missing exact lock integrity.".to_owned())?;
-        let name = if first.starts_with('@') {
-            let second = segments
-                .next()
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| "Worker dependency is missing exact lock integrity.".to_owned())?;
-            format!("{first}/{second}")
-        } else {
-            first.to_owned()
-        };
-        let package_root_raw = format!("{}{}", &normalized[..marker + 14], name);
-        let package_root_native = if let Some(rest) = package_root_raw.strip_prefix("//?/") {
-            format!("\\\\?\\{}", rest.replace('/', "\\"))
-        } else {
-            package_root_raw.clone()
-        };
-        let package_root = Path::new(&package_root_native);
-        let meta_bytes = read_worker_input(
-            &package_root.join("package.json"),
-            #[cfg(test)]
-            on_stat,
-        )?;
-        let metadata: Value = serde_json::from_slice(&meta_bytes)
-            .map_err(|_| "Worker dependency is missing exact lock integrity.".to_owned())?;
-        let pkg_version = metadata
-            .get("version")
-            .and_then(Value::as_str)
-            .ok_or_else(|| "Worker dependency is missing exact lock integrity.".to_owned())?;
-
-        let exact_key = format!("node_modules/{name}");
-        let suffix_key = format!("/node_modules/{name}");
-        let candidates: Vec<&str> = lock_packages
-            .into_iter()
-            .flatten()
-            .filter(|(k, v)| {
-                (*k == &exact_key || k.ends_with(&suffix_key))
-                    && v.get("version").and_then(Value::as_str) == Some(pkg_version)
-            })
-            .filter_map(|(_, v)| v.get("integrity").and_then(Value::as_str))
-            .collect();
-        let unique_integrity: BTreeSet<&str> = candidates.iter().copied().collect();
-        if metadata.get("name").and_then(Value::as_str) != Some(name.as_str())
-            || candidates.is_empty()
-            || unique_integrity.len() != 1
-        {
-            return Err("Worker dependency is missing exact lock integrity.".to_owned());
-        }
-        let integrity = candidates[0].to_owned();
-
-        if !dependencies.contains_key(&name) {
-            let mut record = WorkerDependencyRecord {
-                name: name.clone(),
-                version: pkg_version.to_owned(),
-                integrity,
-                license: metadata.get("license").cloned(),
-                license_source: None,
-                modules: Vec::new(),
-            };
-            let mut licenses: Vec<String> = fs::read_dir(package_root)
-                .map_err(|_| "Worker dependency license is missing.".to_owned())?
-                .filter_map(|e| e.ok())
-                .filter_map(|e| e.file_name().into_string().ok())
-                .filter(|f| is_license_filename(f))
-                .collect();
-            licenses.sort();
-            if licenses.is_empty() && name == "http_ece" {
-                let fallback = "deploy/hostinger/notification-push/licenses/http_ece-LICENSE.txt";
-                let fallback_path = source_root.join(fallback);
-                plain_file(&fallback_path, source_root)?;
-                if tracked.is_some_and(|t| !t.contains(fallback)) {
-                    return Err("Worker license fallback is not tracked.".to_owned());
-                }
-                let bytes = read_worker_input(
-                    &fallback_path,
-                    #[cfg(test)]
-                    on_stat,
-                )?;
-                if sha256_hex(&bytes) != HTTP_ECE_LICENSE_HASH {
-                    return Err("Reviewed http_ece license source differs.".to_owned());
-                }
-                artifacts.insert(fallback.to_owned(), bytes);
-                record.license_source = Some(
-                    "https://raw.githubusercontent.com/martinthomson/encrypted-content-encoding/v1.2.1/LICENSE"
-                        .to_owned(),
-                );
-            } else if licenses.is_empty() {
-                return Err("Worker dependency license is missing.".to_owned());
-            }
-            for file in licenses {
-                let license_path = package_root.join(&file);
-                let dest = format!(
-                    "deploy/hostinger/notification-push/licenses/{}-{}",
-                    name.replace('/', "_"),
-                    file.replace(' ', "_")
-                );
-                let bytes = read_worker_input(
-                    &license_path,
-                    #[cfg(test)]
-                    on_stat,
-                )?;
-                artifacts.insert(dest, bytes);
-            }
-            dependencies.insert(name.clone(), record);
-        }
-
-        let mod_path = Path::new(module);
-        let mod_canon = fs::canonicalize(mod_path)
-            .map_err(|_| "Unexpected worker source module.".to_owned())?;
-        let pkg_canon = fs::canonicalize(package_root)
-            .map_err(|_| "Unexpected worker source module.".to_owned())?;
-        let rel_mod = mod_canon
-            .strip_prefix(&pkg_canon)
-            .map_err(|_| "Unexpected worker source module.".to_owned())?
-            .to_string_lossy()
-            .replace('\\', "/");
-        let mod_bytes = read_worker_input(
-            mod_path,
-            #[cfg(test)]
-            on_stat,
-        )?;
-        dependencies
-            .get_mut(&name)
-            .expect("inserted above")
-            .modules
-            .push(WorkerModuleDigest {
-                path: rel_mod,
-                sha256: sha256_hex(&mod_bytes),
-            });
-    }
-
-    let tool_root = fs::canonicalize(source_root.join("node_modules/rolldown"))
-        .map_err(|_| "Worker bundler differs from lockfile.".to_owned())?;
-    let tool_meta: Value = serde_json::from_slice(&read_worker_input(
-        &tool_root.join("package.json"),
-        #[cfg(test)]
-        on_stat,
-    )?)
-    .map_err(|_| "Worker bundler differs from lockfile.".to_owned())?;
-    let lock_rolldown = lock_packages
-        .and_then(|p| p.get("node_modules/rolldown"))
-        .ok_or_else(|| "Worker bundler differs from lockfile.".to_owned())?;
-    if tool_meta.get("version") != lock_rolldown.get("version") {
-        return Err("Worker bundler differs from lockfile.".to_owned());
-    }
-    artifacts.insert(
-        "deploy/hostinger/notification-push/licenses/rolldown-LICENSE".to_owned(),
-        read_worker_input(
-            &tool_root.join("LICENSE"),
-            #[cfg(test)]
-            on_stat,
-        )?,
-    );
-    artifacts.insert(
-        "deploy/hostinger/notification-push/worker.mjs".to_owned(),
-        generated.code.as_bytes().to_vec(),
-    );
-
-    let webhook_path = "scripts/company-course-webhook-worker.mjs";
-    let webhook_full = source_root.join(webhook_path);
-    if tracked.is_some_and(|t| t.contains(webhook_path)) || webhook_full.exists() {
-        plain_file(&webhook_full, source_root)?;
-        if tracked.is_some_and(|t| !t.contains(webhook_path)) {
-            return Err("Webhook worker source is not tracked by release commit.".to_owned());
-        }
-        let bytes = read_worker_input(
-            &webhook_full,
-            #[cfg(test)]
-            on_stat,
-        )?;
-        let source = std::str::from_utf8(&bytes).map_err(|_| {
-            "Webhook worker import does not match the reviewed push bundle.".to_owned()
-        })?;
-        let local = "from \"./notification-push-worker.mjs\"";
-        if source.matches(local).count() != 1
-            || !["publicAddress", "readWorkerResponse", "nativeWebhookRpc"]
-                .iter()
-                .all(|req| generated.exports.iter().any(|exp| exp == req))
-        {
-            return Err(
-                "Webhook worker import does not match the reviewed push bundle.".to_owned(),
-            );
-        }
-        let rewritten = source.replacen(local, "from \"../notification-push/worker.mjs\"", 1);
-        artifacts.insert(
-            "deploy/hostinger/company-course-webhook/worker.mjs".to_owned(),
-            rewritten.into_bytes(),
-        );
-        sources.push(WorkerSourceDigest {
-            path: webhook_path.to_owned(),
-            sha256: sha256_hex(&bytes),
-        });
-    }
-
-    let mut deps_sorted: Vec<WorkerDependencyRecord> = dependencies.into_values().collect();
-    deps_sorted.sort_by(|a, b| a.name.cmp(&b.name));
-    for dep in &mut deps_sorted {
-        dep.modules.sort_by(|a, b| a.path.cmp(&b.path));
-    }
-
-    let provenance = WorkerProvenance {
-        schema_version: 1,
-        format: "luminovia-standalone-push-worker-v1".to_owned(),
-        sources: sources
-            .iter()
-            .map(|s| WorkerSourceDigest {
-                path: s.path.clone(),
-                sha256: s.sha256.clone(),
-            })
-            .collect(),
-        tool: json!({
-            "name": tool_meta.get("name").cloned().unwrap_or(Value::Null),
-            "version": tool_meta.get("version").cloned().unwrap_or(Value::Null),
-            "integrity": lock_rolldown.get("integrity").cloned().unwrap_or(Value::Null),
-        }),
-        proxy_support: false,
-        imports: generated.imports,
-        dependencies: deps_sorted,
-        bundle_sha256: sha256_hex(generated.code.as_bytes()),
-    };
-    let mut prov_bytes = serde_json::to_vec_pretty(&provenance)
-        .map_err(|e| format!("Failed to serialize worker provenance: {e}"))?;
-    prov_bytes.push(b'\n');
-    artifacts.insert(
-        "deploy/hostinger/notification-push/provenance.json".to_owned(),
-        prov_bytes,
-    );
-
-    for source in &sources {
-        let current = read_worker_input(
-            &source_root.join(&source.path),
-            #[cfg(test)]
-            on_stat,
-        )?;
-        if sha256_hex(&current) != source.sha256 {
-            return Err("Worker source changed during packaging.".to_owned());
-        }
-    }
-    Ok(artifacts)
-}
-
-fn worker_artifacts(
-    source_root: &Path,
-    tracked: Option<&BTreeSet<String>>,
-    #[cfg(test)] on_stat: Option<PathHookRef<'_>>,
-) -> Result<BTreeMap<String, Vec<u8>>, String> {
-    let source_names = [
-        "scripts/notification-push-worker.mjs",
-        "scripts/notification-mail-worker.py",
-        "scripts/mail-relay.py",
-        "package-lock.json",
-        "package.json",
-    ];
-    let mut sources = Vec::with_capacity(source_names.len());
-    for path in source_names {
-        let full = source_root.join(path);
-        plain_file(&full, source_root)?;
-        if tracked.is_some_and(|t| !t.contains(path)) {
-            return Err("Worker source is not tracked by release commit.".to_owned());
-        }
-        let bytes = read_worker_input(
-            &full,
-            #[cfg(test)]
-            on_stat,
-        )?;
-        sources.push(WorkerSourceDigest {
-            path: path.to_owned(),
-            sha256: sha256_hex(&bytes),
-        });
-    }
-
-    let lock_bytes = read_worker_input(
-        &source_root.join("package-lock.json"),
-        #[cfg(test)]
-        on_stat,
-    )?;
-    let lock: Value = serde_json::from_slice(&lock_bytes)
-        .map_err(|_| "Reviewed exact web-push lock version required.".to_owned())?;
-    if lock
-        .get("packages")
-        .and_then(|p| p.get("node_modules/web-push"))
-        .and_then(|w| w.get("version"))
-        .and_then(Value::as_str)
-        != Some("4.0.0")
-    {
-        return Err("Reviewed exact web-push lock version required.".to_owned());
-    }
-
-    let out = Command::new("node")
-        .args(["--input-type=module", "-e", BUILD_PUSH])
-        .current_dir(source_root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|e| format!("Failed to bundle push worker: {e}"))?;
-    if !out.status.success() {
-        return Err("Failed to bundle push worker.".to_owned());
-    }
-    let generated: GeneratedWorkerBundle = serde_json::from_slice(&out.stdout)
-        .map_err(|_| "Push worker must be standalone with Node builtins only.".to_owned())?;
-
-    validate_and_assemble_worker_artifacts(
-        source_root,
-        tracked,
-        &lock,
-        sources,
-        generated,
-        #[cfg(test)]
-        on_stat,
-    )
 }
 
 fn is_valid_image(value: &str) -> bool {
@@ -3988,7 +3502,7 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
     }
 
     let bootstrap = collect_bootstrap_files(&source_root, &mut collected, native_compose)?;
-    let bundle_delivery = collect_runtime_files(
+    collect_runtime_files(
         &source_root,
         &mut collected,
         no_edge,
@@ -4000,30 +3514,7 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
         return Err("Invalid private-value exclusion configuration.".to_owned());
     }
 
-    let mut generated: BTreeMap<String, Vec<u8>> = if bundle_delivery {
-        #[cfg(test)]
-        if let Some(f) = options
-            .hooks
-            .as_ref()
-            .and_then(|h| h.worker_artifacts.as_ref())
-        {
-            f(&source_root, tracked.as_ref())?
-        } else {
-            worker_artifacts(
-                &source_root,
-                tracked.as_ref(),
-                options
-                    .hooks
-                    .as_ref()
-                    .and_then(|h| h.on_worker_input_stat.as_deref())
-                    .map(|f| f as PathHookRef<'_>),
-            )?
-        }
-        #[cfg(not(test))]
-        worker_artifacts(&source_root, tracked.as_ref())?
-    } else {
-        BTreeMap::new()
-    };
+    let mut generated: BTreeMap<String, Vec<u8>> = BTreeMap::new();
 
     if !rust {
         #[cfg(test)]
@@ -4497,10 +3988,6 @@ mod tests {
         ]
     }
 
-    const HTTP_ECE_LICENSE_FIXTURE: &[u8] = include_bytes!(
-        "../../../../deploy/hostinger/notification-push/licenses/http_ece-LICENSE.txt"
-    );
-
     fn extract_database_volumes() -> String {
         let mut out = String::from("    volumes:\n");
         for mount in database_mounts::MOUNTS {
@@ -4749,23 +4236,6 @@ mod tests {
                 fs::read(repo_root().join("deploy/hostinger/selfhost/compose.native.yml")).unwrap(),
             );
             self.put(
-                "package.json",
-                r#"{"name":"luminovia-fixture","private":true}"#,
-            );
-            self.put(
-                "package-lock.json",
-                serde_json::to_string(&json!({
-                    "name": "luminovia-fixture",
-                    "lockfileVersion": 3,
-                    "packages": {
-                        "node_modules/web-push": {
-                            "version": "4.0.0"
-                        }
-                    }
-                }))
-                .unwrap(),
-            );
-            self.put(
                 "src/lib/canonical-png.ts",
                 "export const canonicalPng = () => new Uint8Array();\n",
             );
@@ -4773,14 +4243,6 @@ mod tests {
             self.put(
                 "scripts/notification-mail-worker.py",
                 "# fictional notification mail worker fixture\n",
-            );
-            self.put(
-                "scripts/notification-push-worker.mjs",
-                "export default {};\n",
-            );
-            self.put(
-                "deploy/hostinger/notification-push/licenses/http_ece-LICENSE.txt",
-                HTTP_ECE_LICENSE_FIXTURE,
             );
             for name in [
                 "deploy/hostinger/notification-mail/luminovia-notification-mail.service",
@@ -4823,48 +4285,6 @@ mod tests {
 
         fn default_hooks(&self) -> TestHooks {
             TestHooks {
-                worker_artifacts: Some(Arc::new(|src_root, _tracked| {
-                    let mail_src = fs::read(src_root.join("scripts/notification-mail-worker.py"))
-                        .map_err(|e| e.to_string())?;
-                    let relay_src = fs::read(src_root.join("scripts/mail-relay.py"))
-                        .map_err(|e| e.to_string())?;
-                    let push_src = fs::read(src_root.join("scripts/notification-push-worker.mjs"))
-                        .map_err(|e| e.to_string())?;
-                    let http_ece_license =
-                        fs::read(src_root.join(
-                            "deploy/hostinger/notification-push/licenses/http_ece-LICENSE.txt",
-                        ))
-                        .map_err(|e| e.to_string())?;
-                    let bundle_code = b"export const publicAddress = () => {}; export const readWorkerResponse = () => {}; export const nativeWebhookRpc = () => {};\n".to_vec();
-                    let prov = json!({
-                        "schemaVersion": 1,
-                        "format": "luminovia-standalone-push-worker-v1",
-                        "sources": [
-                            {"path": "scripts/notification-push-worker.mjs", "sha256": sha256_hex(&push_src)},
-                            {"path": "scripts/notification-mail-worker.py", "sha256": sha256_hex(&mail_src)},
-                            {"path": "scripts/mail-relay.py", "sha256": sha256_hex(&relay_src)},
-                        ],
-                        "proxySupport": false,
-                        "bundleSha256": sha256_hex(&bundle_code),
-                    });
-                    let mut prov_bytes = serde_json::to_vec_pretty(&prov).unwrap();
-                    prov_bytes.push(b'\n');
-                    Ok(BTreeMap::from([
-                        (
-                            "deploy/hostinger/notification-push/worker.mjs".to_owned(),
-                            bundle_code,
-                        ),
-                        (
-                            "deploy/hostinger/notification-push/provenance.json".to_owned(),
-                            prov_bytes,
-                        ),
-                        (
-                            "deploy/hostinger/notification-push/licenses/http_ece-LICENSE.txt"
-                                .to_owned(),
-                            http_ece_license,
-                        ),
-                    ]))
-                })),
                 capture_plan: Some(Arc::new(|| Ok(b"{\"capture\":\"fixture\"}\n".to_vec()))),
                 reset_plan: Some(Arc::new(|| Ok(b"{\"reset\":\"fixture\"}\n".to_vec()))),
                 ..TestHooks::default()
@@ -4996,7 +4416,6 @@ mod tests {
             service.as_str(),
             "scripts/mail-relay.py",
             "scripts/notification-mail-worker.py",
-            "scripts/notification-push-worker.mjs",
             "deploy/hostinger/maintenance/atomic_recovery.py",
             "deploy/hostinger/backups/complete_backup.py",
             "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc",
@@ -6128,171 +5547,6 @@ mod tests {
                 }
             }
             let _ = fs::remove_file(&license);
-        }
-    }
-
-    #[test]
-    fn worker_lock_mismatch_missing_license_and_unexpected_import_fail_closed() {
-        let setup_fake_node_modules = |f: &Fixture| {
-            f.put(
-                "node_modules/rolldown/package.json",
-                r#"{"name":"rolldown","version":"1.0.0"}"#,
-            );
-            f.put("node_modules/rolldown/LICENSE", "MIT");
-            f.put(
-                "node_modules/web-push/package.json",
-                r#"{"name":"web-push","version":"4.0.0","license":"MIT"}"#,
-            );
-            f.put("node_modules/web-push/LICENSE", "MIT License");
-            f.put("node_modules/web-push/src/index.js", "export default {};\n");
-        };
-
-        // 1. Lock mismatch
-        {
-            let f = Fixture::new();
-            setup_fake_node_modules(&f);
-            let mut lock: Value =
-                serde_json::from_slice(&fs::read(f.root.join("package-lock.json")).unwrap())
-                    .unwrap();
-            lock["packages"]["node_modules/web-push"]["version"] = json!("0.0.0");
-            f.put("package-lock.json", serde_json::to_string(&lock).unwrap());
-            let mut opts = f.options();
-            let mut hooks = f.default_hooks();
-            hooks.worker_artifacts = None;
-            opts.hooks = Some(hooks);
-            assert!(create_release(opts).unwrap_err().contains("lock version"));
-        }
-
-        // 2. http_ece fallback license mismatch
-        {
-            let f = Fixture::new();
-            setup_fake_node_modules(&f);
-            f.put(
-                "node_modules/http_ece/package.json",
-                r#"{"name":"http_ece","version":"1.2.1","license":"MIT"}"#,
-            );
-            f.put("node_modules/http_ece/ece.js", "export default {};\n");
-            f.put(
-                "deploy/hostinger/notification-push/licenses/http_ece-LICENSE.txt",
-                "Wrong license source",
-            );
-            let lock = json!({
-                "packages": {
-                    "node_modules/rolldown": {"version": "1.0.0", "integrity": "sha512-tool"},
-                    "node_modules/http_ece": {"version": "1.2.1", "integrity": "sha512-ece"},
-                }
-            });
-            let bundle = GeneratedWorkerBundle {
-                code: "export const ok = 1;".to_owned(),
-                exports: vec![],
-                modules: vec![
-                    f.root
-                        .join("node_modules/http_ece/ece.js")
-                        .to_string_lossy()
-                        .into_owned(),
-                ],
-                imports: vec!["node:crypto".to_owned()],
-                dynamic_imports: vec![],
-            };
-            let err =
-                validate_and_assemble_worker_artifacts(&f.root, None, &lock, vec![], bundle, None)
-                    .unwrap_err();
-            assert!(err.contains("license source differs"), "{err}");
-        }
-
-        // 3. Unexpected local import
-        {
-            let f = Fixture::new();
-            setup_fake_node_modules(&f);
-            f.put(
-                "scripts/unreviewed-helper.mjs",
-                "console.log('unreviewed');",
-            );
-            let lock = json!({
-                "packages": {
-                    "node_modules/rolldown": {"version": "1.0.0", "integrity": "sha512-tool"},
-                }
-            });
-            let bundle = GeneratedWorkerBundle {
-                code: "export const ok = 1;".to_owned(),
-                exports: vec![],
-                modules: vec![
-                    f.root
-                        .join("scripts/unreviewed-helper.mjs")
-                        .to_string_lossy()
-                        .into_owned(),
-                ],
-                imports: vec![],
-                dynamic_imports: vec![],
-            };
-            let err =
-                validate_and_assemble_worker_artifacts(&f.root, None, &lock, vec![], bundle, None)
-                    .unwrap_err();
-            assert!(err.contains("Unexpected worker source module"), "{err}");
-        }
-
-        // 4. Valid bundle assembly & license + provenance generation
-        {
-            let f = Fixture::new();
-            f.put(
-                "scripts/notification-push-worker.mjs",
-                "export default {};\n",
-            );
-            setup_fake_node_modules(&f);
-            f.put(
-                "node_modules/http_ece/package.json",
-                r#"{"name":"http_ece","version":"1.2.1","license":"MIT"}"#,
-            );
-            f.put("node_modules/http_ece/ece.js", "export default {};\n");
-            let lock = json!({
-                "packages": {
-                    "node_modules/rolldown": {"version": "1.0.0", "integrity": "sha512-tool"},
-                    "node_modules/web-push": {"version": "4.0.0", "integrity": "sha512-wp"},
-                    "node_modules/http_ece": {"version": "1.2.1", "integrity": "sha512-ece"},
-                }
-            });
-            let bundle = GeneratedWorkerBundle {
-                code: "export function publicAddress() {} export function readWorkerResponse() {} export function nativeWebhookRpc() {}".to_owned(),
-                exports: vec![
-                    "publicAddress".to_owned(),
-                    "readWorkerResponse".to_owned(),
-                    "nativeWebhookRpc".to_owned(),
-                ],
-                modules: vec![
-                    f.root
-                        .join("scripts/notification-push-worker.mjs")
-                        .to_string_lossy()
-                        .into_owned(),
-                    f.root
-                        .join("node_modules/web-push/src/index.js")
-                        .to_string_lossy()
-                        .into_owned(),
-                    f.root
-                        .join("node_modules/http_ece/ece.js")
-                        .to_string_lossy()
-                        .into_owned(),
-                ],
-                imports: vec!["node:crypto".to_owned()],
-                dynamic_imports: vec![],
-            };
-            let artifacts =
-                validate_and_assemble_worker_artifacts(&f.root, None, &lock, vec![], bundle, None)
-                    .unwrap();
-            assert!(artifacts.contains_key("deploy/hostinger/notification-push/worker.mjs"));
-            assert!(artifacts.contains_key("deploy/hostinger/notification-push/provenance.json"));
-            assert!(
-                artifacts
-                    .contains_key("deploy/hostinger/notification-push/licenses/web-push-LICENSE")
-            );
-            assert!(
-                artifacts.contains_key(
-                    "deploy/hostinger/notification-push/licenses/http_ece-LICENSE.txt"
-                )
-            );
-            assert!(
-                artifacts
-                    .contains_key("deploy/hostinger/notification-push/licenses/rolldown-LICENSE")
-            );
         }
     }
 

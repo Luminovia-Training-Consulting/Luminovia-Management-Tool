@@ -6,13 +6,13 @@ use p256::{
     PublicKey, SecretKey,
     ecdh::diffie_hellman,
     ecdsa::{Signature, VerifyingKey, signature::Verifier},
-    elliptic_curve::sec1::ToEncodedPoint,
+    elliptic_curve::sec1::ToSec1Point,
 };
 use sha2::Sha256;
 
 fn key(bytes: u8) -> (SecretKey, String) {
     let secret = SecretKey::from_slice(&[bytes; 32]).unwrap();
-    let public = B64.encode(secret.public_key().to_encoded_point(false));
+    let public = B64.encode(secret.public_key().to_sec1_point(false));
     (secret, public)
 }
 
