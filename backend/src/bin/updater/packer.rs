@@ -2347,9 +2347,7 @@ fn rust_artifacts(
         ],
     ] {
         let mut cmd = Command::new(&cargo_path);
-        cmd.args(args)
-            .current_dir(&tool_cwd)
-            .env("CARGO_PROFILE_DEV_DEBUG", "0");
+        cmd.args(args).current_dir(&tool_cwd);
         apply_build_env(&mut cmd);
         cmd.env("CARGO_PROFILE_DEV_DEBUG", "0");
         let st = cmd

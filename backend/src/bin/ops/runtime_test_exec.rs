@@ -139,9 +139,9 @@ fn signal_process_group(pid: Option<u32>, sig: rustix::process::Signal) {
         return;
     };
     if pgid_i32 > 1
-        && let Some(pgid) = rustix::process::Pid::from_raw(-pgid_i32)
+        && let Some(pgid) = rustix::process::Pid::from_raw(pgid_i32)
     {
-        let _ = rustix::process::kill_process(pgid, sig);
+        let _ = rustix::process::kill_process_group(pgid, sig);
     }
 }
 
@@ -216,14 +216,14 @@ pub async fn run_command(
         _ = tokio::time::sleep(timeout) => {
             termination = Some("timed out");
             #[cfg(unix)]
-            signal_process_group(pid, rustix::process::Signal::Term);
+            signal_process_group(pid, rustix::process::Signal::TERM);
             #[cfg(not(unix))]
             let _ = child.start_kill();
             tokio::select! {
                 res = child.wait() => res,
                 _ = tokio::time::sleep(KILL_GRACE) => {
                     #[cfg(unix)]
-                    signal_process_group(pid, rustix::process::Signal::Kill);
+                    signal_process_group(pid, rustix::process::Signal::KILL);
                     #[cfg(not(unix))]
                     let _ = child.kill().await;
                     child.wait().await
@@ -243,14 +243,14 @@ pub async fn run_command(
         } => {
             termination = Some("cancelled");
             #[cfg(unix)]
-            signal_process_group(pid, rustix::process::Signal::Term);
+            signal_process_group(pid, rustix::process::Signal::TERM);
             #[cfg(not(unix))]
             let _ = child.start_kill();
             tokio::select! {
                 res = child.wait() => res,
                 _ = tokio::time::sleep(KILL_GRACE) => {
                     #[cfg(unix)]
-                    signal_process_group(pid, rustix::process::Signal::Kill);
+                    signal_process_group(pid, rustix::process::Signal::KILL);
                     #[cfg(not(unix))]
                     let _ = child.kill().await;
                     child.wait().await

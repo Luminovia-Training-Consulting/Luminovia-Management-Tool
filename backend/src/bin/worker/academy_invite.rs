@@ -27,10 +27,10 @@ pub(super) async fn handle(
     if (company || retry.is_some()) && obj.contains_key("password") {
         return reply(400, "invalid_request");
     }
-    if let Some(id) = retry {
-        if !uuid(id) {
-            return reply(400, "invalid_request");
-        }
+    if let Some(id) = retry
+        && !uuid(id)
+    {
+        return reply(400, "invalid_request");
     }
 
     let kind = if company {
@@ -142,10 +142,10 @@ pub(super) async fn handle(
             (status, json!({"status":"created","user_id":user}))
         }
     };
-    if record["status"] == "created" {
-        if let Some(user) = record["user_id"].as_str().filter(|s| uuid(s)) {
-            return receipt(200, user);
-        }
+    if record["status"] == "created"
+        && let Some(user) = record["user_id"].as_str().filter(|s| uuid(s))
+    {
+        return receipt(200, user);
     }
     if record["status"] == "in_progress" {
         return if company {
@@ -187,18 +187,19 @@ pub(super) async fn handle(
                     )
                     .await;
                 denied = matches!(completion, Err(403));
-                if let Ok(done) = completion {
-                    if done["status"] == "created" && done["user_id"] == user {
-                        if mode == "password" {
-                            let mail = auth.access_mail(&invitation.email).await;
-                            return (
-                                201,
-                                json!({"status":"created","user_id":user,
-                                "access_email":if mail {"requested"} else {"failed"}}),
-                            );
-                        }
-                        return receipt(201, &user);
+                if let Ok(done) = completion
+                    && done["status"] == "created"
+                    && done["user_id"] == user
+                {
+                    if mode == "password" {
+                        let mail = auth.access_mail(&invitation.email).await;
+                        return (
+                            201,
+                            json!({"status":"created","user_id":user,
+                            "access_email":if mail {"requested"} else {"failed"}}),
+                        );
                     }
+                    return receipt(201, &user);
                 }
             }
             Err(InviteError::Rejected) if mode == "invite" => {
@@ -238,36 +239,36 @@ pub(super) async fn handle(
             };
         }
     };
-    if cleanup["status"] == "created" {
-        if let Some(user) = cleanup["user_id"].as_str().filter(|s| uuid(s)) {
-            return receipt(200, user);
-        }
+    if cleanup["status"] == "created"
+        && let Some(user) = cleanup["user_id"].as_str().filter(|s| uuid(s))
+    {
+        return receipt(200, user);
     }
-    if cleanup["status"] == "cleanup" {
-        if let Some(user) = cleanup["user_id"].as_str().filter(|s| uuid(s)) {
-            if auth.remove(user).await.is_ok() {
-                let discarded = store
-                    .identity(
-                        "finish_academy_account",
-                        &json!({
-                            "p_creation_id":creation,"p_user_id":user,"p_decision":"discard",
-                        }),
-                    )
-                    .await;
-                if !discarded.is_ok_and(|v| v["status"] == "failed") {
-                    return if company {
-                        requested()
-                    } else {
-                        reply(502, "creation_failed")
-                    };
-                }
-            } else {
+    if cleanup["status"] == "cleanup"
+        && let Some(user) = cleanup["user_id"].as_str().filter(|s| uuid(s))
+    {
+        if auth.remove(user).await.is_ok() {
+            let discarded = store
+                .identity(
+                    "finish_academy_account",
+                    &json!({
+                        "p_creation_id":creation,"p_user_id":user,"p_decision":"discard",
+                    }),
+                )
+                .await;
+            if !discarded.is_ok_and(|v| v["status"] == "failed") {
                 return if company {
                     requested()
                 } else {
                     reply(502, "creation_failed")
                 };
             }
+        } else {
+            return if company {
+                requested()
+            } else {
+                reply(502, "creation_failed")
+            };
         }
     }
     if company {

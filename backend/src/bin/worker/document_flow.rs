@@ -263,13 +263,11 @@ fn digest(value: Option<&str>) -> bool {
 }
 
 fn error_response(status: u16, error: &str) -> Response {
-    let response = (
+    (
         StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
         axum::Json(json!({"error":error})),
     )
-        .into_response();
-
-    response
+        .into_response()
 }
 
 fn file_response(bytes: Vec<u8>, mime: &str, filename: &str) -> Response {

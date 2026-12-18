@@ -385,18 +385,20 @@ export function Dashboard() {
                 </p>
               )}
               <div className="dashboard-jobs">
-                {suggested.slice(0, 2).map((job, index) =>
-                  staff ? (
-                    <JobCard key={job.id} job={job} index={index} />
-                  ) : (
-                    <CompanyOfferCard
-                      key={job.id}
-                      job={job}
-                      index={index}
-                      language={i18n.language}
-                    />
-                  ),
-                )}
+                {suggested
+                  .slice(0, 2)
+                  .map((job, index) =>
+                    staff ? (
+                      <JobCard key={job.id} job={job} index={index} />
+                    ) : (
+                      <CompanyOfferCard
+                        key={job.id}
+                        job={job}
+                        index={index}
+                        language={i18n.language}
+                      />
+                    ),
+                  )}
               </div>
             </>
           ) : (

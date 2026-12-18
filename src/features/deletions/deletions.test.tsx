@@ -16,10 +16,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import i18n from "../../lib/i18n";
-import {
-  PermanentDeleteAction,
-  PermanentDeletionProvider,
-} from "./deletions";
+import { PermanentDeleteAction, PermanentDeletionProvider } from "./deletions";
 import {
   deletionAccessQuery,
   deletionPreviewQuery,

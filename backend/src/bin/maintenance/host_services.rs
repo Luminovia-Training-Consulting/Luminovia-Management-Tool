@@ -191,12 +191,11 @@ pub(super) async fn quiesce() -> Result<Quiesced, &'static str> {
 
 async fn restore_backend(db: &str, mailpit: &str) -> Result<(), &'static str> {
     for (service, id) in [("db", db), ("mailpit", mailpit)] {
-        match inspect(BACKEND, service, Some(id)).await {
-            Ok(state) if !state.running => {
-                // Starting one container must not prevent attempting the other.
-                let _ = docker(&["start", id], None, 40).await;
-            }
-            _ => {}
+        if let Ok(state) = inspect(BACKEND, service, Some(id)).await
+            && !state.running
+        {
+            // Starting one container must not prevent attempting the other.
+            let _ = docker(&["start", id], None, 40).await;
         }
     }
     tokio::time::timeout(Duration::from_secs(120), async {

@@ -89,7 +89,7 @@ async fn stream_and_wait(
     seconds: u64,
 ) -> Result<Value, &'static str> {
     let mut stdout = child.stdout.take().ok_or(ERROR)?;
-    let result = timeout(Duration::from_secs(seconds), async {
+    timeout(Duration::from_secs(seconds), async {
         let mut hash = Sha256::new();
         let mut bytes = 0u64;
         let mut buffer = vec![0u8; BUFFER_BYTES];
@@ -119,8 +119,7 @@ async fn stream_and_wait(
         Ok(json!({"sha256": format!("{:x}", hash.finalize()), "size": bytes}))
     })
     .await
-    .unwrap_or(Err(ERROR));
-    result
+    .unwrap_or(Err(ERROR))
 }
 
 fn docker_arguments(db: &str, role_dump: bool) -> Vec<String> {

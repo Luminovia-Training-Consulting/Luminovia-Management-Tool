@@ -1048,9 +1048,10 @@ describe("role-aware dashboard previews", () => {
     });
     expect(openMetric).toHaveAttribute("href", "/courses");
     expect(within(openMetric).getByText("2")).toBeVisible();
-    expect(
-      screen.getByRole("link", { name: /Aktive Kurse/ }),
-    ).toHaveAttribute("href", "/courses");
+    expect(screen.getByRole("link", { name: /Aktive Kurse/ })).toHaveAttribute(
+      "href",
+      "/courses",
+    );
     expect(
       screen.getByRole("link", { name: /Deine nächsten Termine/ }),
     ).toHaveAttribute("href", "/calendar");

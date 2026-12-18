@@ -1113,15 +1113,12 @@ it.each([
   ["lecturer", "/changes/fictional"],
   ["client", "/changes"],
   ["client", "/changes/fictional"],
-])(
-  "redirects %s away from %s to /",
-  async (role, path) => {
-    access.roles = [role];
-    setup(path, false);
-    expect(await screen.findByText("Private workspace")).toBeVisible();
-    expect(screen.queryByLabelText("Fixture location")).toBeNull();
-  },
-);
+])("redirects %s away from %s to /", async (role, path) => {
+  access.roles = [role];
+  setup(path, false);
+  expect(await screen.findByText("Private workspace")).toBeVisible();
+  expect(screen.queryByLabelText("Fixture location")).toBeNull();
+});
 
 it.each([
   { roles: ["lecturer"], personal: true, platform: false },

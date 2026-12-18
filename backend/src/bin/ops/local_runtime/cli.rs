@@ -315,7 +315,7 @@ pub async fn stop_portal(checkout: &Path, report: bool) -> Result<(), RuntimeErr
             && let Ok(pid_i32) = i32::try_from(pid_i64)
             && let Some(pid) = rustix::process::Pid::from_raw(pid_i32)
         {
-            let _ = rustix::process::kill_process(pid, rustix::process::Signal::Term);
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
         }
         let deadline = Instant::now() + Duration::from_secs(125);
         while read_state(checkout)

@@ -1210,7 +1210,8 @@ export function ChangeRequestsPage() {
     ),
     enabled:
       online &&
-      (requestedDraft || (!id && !history && (edit === null || needCaseCandidates))),
+      (requestedDraft ||
+        (!id && !history && (edit === null || needCaseCandidates))),
   });
   const selected = id && detail.isSuccess ? detail.data[0] : undefined;
   const options = candidates.isSuccess ? candidates.data : [];

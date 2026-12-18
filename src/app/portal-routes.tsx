@@ -350,11 +350,7 @@ function PortalLogin() {
 }
 
 /** Gate route branches before any of their feature pages (or loaders) mount. */
-function PortalAudience({
-  area,
-}: {
-  area: "enquiries" | "learning";
-}) {
+function PortalAudience({ area }: { area: "enquiries" | "learning" }) {
   const actor = useAuth().session!.user.id;
   const [params] = useSearchParams();
   const programmeView =

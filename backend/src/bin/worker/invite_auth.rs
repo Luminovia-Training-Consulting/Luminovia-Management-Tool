@@ -290,10 +290,10 @@ impl InviteAuth {
         {
             return None;
         }
-        if let Some(key) = creation {
-            if user.id != Self::reserved_id(key) || user.app_metadata["portal_creation_id"] != key {
-                return None;
-            }
+        if let Some(key) = creation
+            && (user.id != Self::reserved_id(key) || user.app_metadata["portal_creation_id"] != key)
+        {
+            return None;
         }
         Some(user.id.to_ascii_lowercase())
     }
@@ -349,10 +349,10 @@ impl InviteAuth {
                 return Err(InviteError::Rejected);
             }
         }
-        if let Some(key) = creation {
-            if let Some(id) = self.reserved_user(key, email).await {
-                return Ok(id);
-            }
+        if let Some(key) = creation
+            && let Some(id) = self.reserved_user(key, email).await
+        {
+            return Ok(id);
         }
         Err(InviteError::Uncertain)
     }

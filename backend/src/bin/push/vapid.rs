@@ -40,7 +40,7 @@ impl Vapid {
             return Err(());
         }
         let signing = SigningKey::from_slice(&private_bytes).map_err(|_| ())?;
-        if signing.verifying_key().to_encoded_point(false).as_bytes() != public_bytes {
+        if signing.verifying_key().to_sec1_point(false).as_bytes() != public_bytes {
             return Err(());
         }
         Ok(Self {

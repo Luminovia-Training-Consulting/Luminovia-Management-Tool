@@ -57,7 +57,7 @@ fn subscriber_decrypts_only_binding_and_verifies_provider_scoped_vapid() {
     let shared = diffie_hellman(client.to_nonzero_scalar(), sender.as_affine());
     let info = [
         b"WebPush: info\0".as_slice(),
-        client.public_key().to_encoded_point(false).as_bytes(),
+        client.public_key().to_sec1_point(false).as_bytes(),
         &body[21..86],
     ]
     .concat();

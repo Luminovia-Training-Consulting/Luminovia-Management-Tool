@@ -74,12 +74,11 @@ async fn smtp(
         }
         let mut last = None;
         for address in addresses {
-            match timeout(Duration::from_secs(8), TcpStream::connect(address)).await {
-                Ok(Ok(stream)) => {
-                    last = Some(stream);
-                    break;
-                }
-                _ => {}
+            if let Ok(Ok(stream)) =
+                timeout(Duration::from_secs(8), TcpStream::connect(address)).await
+            {
+                last = Some(stream);
+                break;
             }
         }
         let stream = last.ok_or(())?;

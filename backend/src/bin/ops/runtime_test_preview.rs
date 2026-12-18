@@ -166,7 +166,7 @@ pub fn stop_test_preview(root: &Path) -> Result<(), String> {
             && let Ok(pid_i32) = i32::try_from(record.pid)
             && let Some(pid) = rustix::process::Pid::from_raw(pid_i32)
         {
-            let _ = rustix::process::kill_process(pid, rustix::process::Signal::Term);
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
         }
     }
     #[cfg(not(target_os = "linux"))]

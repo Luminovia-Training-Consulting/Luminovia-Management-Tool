@@ -40,9 +40,11 @@ jobs:
           fetch-depth: 2
       - name: Classify the exact merge result conservatively
         id: scope
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           rustup toolchain install 1.100.1 --profile minimal --no-self-update
-          cargo +1.100.1 run --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- change-scope
+          cargo +1.100.1 run --locked --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- change-scope
   quality:
     # Independent diagnostics remain visible when another gate fails.
     name: ${{ matrix.name }}
@@ -84,9 +86,10 @@ jobs:
         if: matrix.name == 'Code quality'
         env:
           GH_TOKEN: ${{ github.token }}
+          CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           rustup toolchain install 1.100.1 --profile minimal --no-self-update
-          cargo +1.100.1 run --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-auto-merge --probe-source "$GITHUB_RUN_ID"
+          cargo +1.100.1 run --locked --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-auto-merge --probe-source "$GITHUB_RUN_ID"
       - name: Run ${{ matrix.name }}
         # Public, fictional build values; PRs need no repository configuration.
         env:
@@ -184,7 +187,9 @@ jobs:
           cargo test --locked --manifest-path ../scripts/revamp/migration-history/Cargo.toml
       - name: PR runtime, Edge and dependency checks
         if: needs.scope.outputs.profile != 'full'
-        run: cargo run --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-check guards
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: cargo run --locked --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-check guards
       - name: Install official backup encryption test dependency
         if: needs.scope.outputs.profile == 'full'
         run: sudo apt-get update -qq && sudo apt-get install -y age
@@ -373,7 +378,8 @@ jobs:
         # Runner-local only, with no executable cache restored from another run.
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/portal-sql-${{ github.run_id }}-${{ github.run_attempt }}
-        run: cargo run --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-check sql
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: cargo run --locked --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-check sql
       - name: Explain documentation-only verification
         if: needs.scope.outputs.profile == 'docs'
         run: echo 'Documentation-only merge; source/runtime/security gates run, SQL and native acceptance are not claimed.' >> "$GITHUB_STEP_SUMMARY"

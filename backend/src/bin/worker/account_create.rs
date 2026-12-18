@@ -87,10 +87,10 @@ pub(super) async fn handle(
     if !failed {
         return (503, json!({"error":"service_unavailable"}));
     }
-    if let Some(user_id) = created_id.as_deref().filter(|id| super::uuid(id)) {
-        if auth.remove(user_id).await.is_err() {
-            return (503, json!({"error":"creation_unavailable"}));
-        }
+    if let Some(user_id) = created_id.as_deref().filter(|id| super::uuid(id))
+        && auth.remove(user_id).await.is_err()
+    {
+        return (503, json!({"error":"creation_unavailable"}));
     }
     (502, json!({"error":"creation_failed"}))
 }

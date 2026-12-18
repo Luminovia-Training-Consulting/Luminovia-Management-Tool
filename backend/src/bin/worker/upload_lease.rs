@@ -12,7 +12,7 @@ impl super::document_http::Service {
             .worker
             .file_command("deletion_upload_begin", &request)
             .await
-            .map_err(|e| worker_error(e))?;
+            .map_err(worker_error)?;
         value
             .as_str()
             .filter(|s| valid_uuid(s))
@@ -29,7 +29,7 @@ impl super::document_http::Service {
             .file_command("deletion_upload_end", &request)
             .await
             .map(|_| ())
-            .map_err(|e| worker_error(e))
+            .map_err(worker_error)
     }
 
     pub(super) async fn protected_scan(
@@ -59,7 +59,7 @@ impl super::document_http::Service {
             .worker
             .file_command(operation, &request)
             .await
-            .map_err(|e| worker_error(e))?;
+            .map_err(worker_error)?;
         value
             .as_str()
             .filter(|s| valid_uuid(s) && lease_id.is_none_or(|lease| lease == *s))

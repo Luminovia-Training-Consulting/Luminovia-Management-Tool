@@ -329,8 +329,7 @@ it("does not expose company change creation to client accounts", async () => {
     if (name === "get_my_permissions") return response([]);
     if (name === "session_directory" && args?.p_lookup === "roles")
       return response(state.roles);
-    if (name === "assignment_change_cases_page")
-      return response(casePage([]));
+    if (name === "assignment_change_cases_page") return response(casePage([]));
     if (name === "assignment_withdrawal_cases")
       return response({ items: [], next_cursor: null });
     return response([]);
@@ -929,7 +928,8 @@ it("displays group progress and waits for every required approval before offerin
 it.each([false, true])(
   "uses the selected assignment's exact instants after switching (refresh: %s)",
   async (refresh) => {
-    candidates[0].current.course_run_id = "ed000000-0000-4000-8000-000000000013";
+    candidates[0].current.course_run_id =
+      "ed000000-0000-4000-8000-000000000013";
     candidates[0].schedule_editable = true;
     const secondClaim = "ed000000-0000-4000-8000-000000000013";
     const sessions = [

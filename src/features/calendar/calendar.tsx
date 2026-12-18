@@ -1168,8 +1168,7 @@ export function CalendarPage() {
       const label = eventTimeLabel(event.id);
       const lecturers = (
         (event.extendedProps.lecturers as
-          | { id: string; display_name: string }[]
-          | undefined) ?? []
+          { id: string; display_name: string }[] | undefined) ?? []
       )
         .map((lecturer) => lecturer.display_name)
         .filter(Boolean)
