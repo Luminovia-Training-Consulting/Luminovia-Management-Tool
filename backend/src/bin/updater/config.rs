@@ -554,7 +554,7 @@ pub(crate) fn ensure_private_directory(path: &Path) -> Result<(), UpdaterError> 
 #[cfg(unix)]
 pub(crate) fn disk_free_bytes(path: &Path) -> Result<u64, UpdaterError> {
     let stats = statvfs(path).map_err(|_| UpdaterError::new("disk_space_check_failed"))?;
-    Ok(u64::from(stats.f_bavail).saturating_mul(u64::from(stats.f_frsize)))
+    Ok(stats.f_bavail.saturating_mul(stats.f_frsize))
 }
 
 /// Fallback for non-Unix targets where POSIX `statvfs` is unavailable without unsafe FFI.

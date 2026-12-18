@@ -12,13 +12,12 @@ pub(super) async fn parse(
     logo: bool,
 ) -> Result<BrandUpload, (u16, &'static str)> {
     if logo {
-        if content_type
+        if !content_type
             .split(';')
             .next()
             .unwrap_or("")
             .trim()
             .eq_ignore_ascii_case("image/png")
-            == false
         {
             return Err((415, "unsupported_type"));
         }

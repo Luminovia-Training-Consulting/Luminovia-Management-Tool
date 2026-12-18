@@ -307,8 +307,8 @@ mod linux {
             ] {
                 assert!(!valid_token(bad));
             }
-            assert!(is_hex_key64(&vec![b'a'; 64]));
-            assert!(!is_hex_key64(&vec![b'g'; 64]));
+            assert!(is_hex_key64(&[b'a'; 64]));
+            assert!(!is_hex_key64(&[b'g'; 64]));
         }
         #[test]
         fn secret_file_rejects_symlink_nonregular_and_unsafe_mode() {

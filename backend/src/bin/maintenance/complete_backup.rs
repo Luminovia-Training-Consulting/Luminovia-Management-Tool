@@ -1480,8 +1480,11 @@ fn read_xattrs(path: &Path) -> Result<BTreeMap<String, String>, BackupError> {
     {
         let mut attrs = BTreeMap::new();
         let list_bytes = loop {
-            let size = llistxattr_query(path)
-                .map_err(|_| BackupError::new("extended_attribute_capture_failed"))?;
+            let size = match llistxattr_query(path) {
+                Ok(size) => size,
+                Err(Errno::OPNOTSUPP | Errno::NOSYS) => return Ok(attrs),
+                Err(_) => return Err(BackupError::new("extended_attribute_capture_failed")),
+            };
             if size == 0 {
                 return Ok(attrs);
             }
@@ -1492,6 +1495,7 @@ fn read_xattrs(path: &Path) -> Result<BTreeMap<String, String>, BackupError> {
                     break buf;
                 }
                 Err(Errno::RANGE) => continue,
+                Err(Errno::OPNOTSUPP | Errno::NOSYS) => return Ok(attrs),
                 Err(_) => return Err(BackupError::new("extended_attribute_capture_failed")),
             }
         };
@@ -1502,9 +1506,17 @@ fn read_xattrs(path: &Path) -> Result<BTreeMap<String, String>, BackupError> {
             }
             let key = std::str::from_utf8(raw_key)
                 .map_err(|_| BackupError::new("extended_attribute_capture_failed"))?;
+            let mut skipped = false;
             let val_bytes = loop {
-                let size = lgetxattr_query(path, key)
-                    .map_err(|_| BackupError::new("extended_attribute_capture_failed"))?;
+                let size = match lgetxattr_query(path, key) {
+                    Ok(size) => size,
+                    Err(Errno::NODATA) => {
+                        skipped = true;
+                        break Vec::new();
+                    }
+                    Err(Errno::OPNOTSUPP | Errno::NOSYS) => return Ok(attrs),
+                    Err(_) => return Err(BackupError::new("extended_attribute_capture_failed")),
+                };
                 if size == 0 {
                     break Vec::new();
                 }
@@ -1515,9 +1527,17 @@ fn read_xattrs(path: &Path) -> Result<BTreeMap<String, String>, BackupError> {
                         break buf;
                     }
                     Err(Errno::RANGE) => continue,
+                    Err(Errno::NODATA) => {
+                        skipped = true;
+                        break Vec::new();
+                    }
+                    Err(Errno::OPNOTSUPP | Errno::NOSYS) => return Ok(attrs),
                     Err(_) => return Err(BackupError::new("extended_attribute_capture_failed")),
                 }
             };
+            if skipped {
+                continue;
+            }
             attrs.insert(key.to_owned(), BASE64_STANDARD.encode(&val_bytes));
         }
         Ok(attrs)

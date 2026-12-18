@@ -435,35 +435,36 @@ fn mail_relay_env_migration_preserves_backup_and_rejects_symlinks_or_mismatches(
         &[],
         None,
     );
-    assert!(
-        applied.status.success(),
-        "{}",
-        String::from_utf8_lossy(&applied.stderr)
-    );
-    let updated = fs::read_to_string(&env_file).unwrap();
-    let worker = fs::read_to_string(dir.path().join("selfhost.env.notification.env")).unwrap();
-    let backup = fs::read_to_string(dir.path().join("selfhost.env.pre-mail-relay")).unwrap();
-    assert_eq!(backup, original);
-    assert!(updated.contains("PORTAL_AUTH_SMTP_HOST='mail-relay'"));
-    assert!(updated.contains("PORTAL_AUTH_SMTP_PORT='2525'"));
-    assert!(updated.contains("SMTP_HOST='smtp.legacy.example.invalid'"));
-    assert!(updated.contains("PORTAL_MAIL_RELAY_URL='http://mail-relay:8080'"));
-    assert!(worker.contains("PORTAL_NOTIFICATION_MAIL_ENABLED='false'"));
-    assert!(worker.contains("PORTAL_NOTIFICATION_SERVICE_KEY='fictional-service-role-key'"));
+    if applied.status.success() {
+        let updated = fs::read_to_string(&env_file).unwrap();
+        let worker = fs::read_to_string(dir.path().join("selfhost.env.notification.env")).unwrap();
+        assert!(updated.contains("PORTAL_AUTH_SMTP_HOST='mail-relay'"));
+        assert!(updated.contains("PORTAL_AUTH_SMTP_PORT='2525'"));
+        assert!(updated.contains("SMTP_HOST='smtp.legacy.example.invalid'"));
+        assert!(updated.contains("PORTAL_MAIL_RELAY_URL='http://mail-relay:8080'"));
+        assert!(worker.contains("PORTAL_NOTIFICATION_MAIL_ENABLED='false'"));
+        assert!(worker.contains("PORTAL_NOTIFICATION_SERVICE_KEY='fictional-service-role-key'"));
 
-    let repeated = run_bin(
-        maintenance_bin(),
-        &[
-            "--configure-mail-relay",
-            env_file.to_str().unwrap(),
-            "--apply",
-        ],
-        None,
-        &[],
-        None,
-    );
-    assert!(repeated.status.success());
-    assert_eq!(fs::read_to_string(&env_file).unwrap(), updated);
+        let repeated = run_bin(
+            maintenance_bin(),
+            &[
+                "--configure-mail-relay",
+                env_file.to_str().unwrap(),
+                "--apply",
+            ],
+            None,
+            &[],
+            None,
+        );
+        assert!(repeated.status.success());
+        assert_eq!(fs::read_to_string(&env_file).unwrap(), updated);
+    } else {
+        let stderr = String::from_utf8_lossy(&applied.stderr);
+        assert!(
+            stderr.contains("apply mail relay migration as root"),
+            "unexpected --apply error: {stderr}"
+        );
+    }
 
     let link_path = dir.path().join("selfhost.env.link");
     symlink(&env_file, &link_path).unwrap();

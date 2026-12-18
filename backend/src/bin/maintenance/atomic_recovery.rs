@@ -390,7 +390,7 @@ impl RecoveryUpdater for HostUpdater {
     fn disk_free_bytes(&self, path: &Path) -> Result<u64, RecoveryError> {
         let stats = statvfs(path)
             .map_err(|_| RecoveryError::new("insufficient_space_for_atomic_runtime_recovery"))?;
-        Ok(u64::from(stats.f_bavail).saturating_mul(u64::from(stats.f_frsize)))
+        Ok(stats.f_bavail.saturating_mul(stats.f_frsize))
     }
 
     #[cfg(not(unix))]
