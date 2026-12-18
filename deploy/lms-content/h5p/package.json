@@ -7,11 +7,10 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "node build.mjs",
-    "build:native": "node build.mjs"
+    "build": "cargo run --quiet --locked --manifest-path ../../../backend/Cargo.toml --features h5p-runtime --bin luminovia-h5p -- --build",
+    "build:native": "cargo run --quiet --locked --manifest-path ../../../backend/Cargo.toml --features h5p-runtime --bin luminovia-h5p -- --build"
   },
   "dependencies": {
-    "@zip.js/zip.js": "2.25.0",
     "h5p-standalone": "3.8.2"
   }
 }

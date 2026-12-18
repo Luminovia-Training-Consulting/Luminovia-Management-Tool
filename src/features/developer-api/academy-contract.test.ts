@@ -3,7 +3,7 @@ import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { internalInstallationBrand } from "../../lib/installation-brand";
 import { academyExplorerOpenApi, academyOpenApi } from "./academy-contract";
-import { academyWorkflowIndex } from "../../../scripts/academy-workflows";
+import { academyWorkflowIndex } from "../../../vite-plugins/academy-workflows";
 import { portalOpenApi } from "./contract";
 import { isDocumentedRequest } from "./test/internal-explorer";
 import { humanAuthPaths } from "./human-auth-contract";

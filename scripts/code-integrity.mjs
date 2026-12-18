@@ -6,7 +6,7 @@ import {existsSync, readdirSync, readFileSync, statSync} from "node:fs";
 import {dirname, join, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import ts from "typescript";
-import editionModules from "./edition-modules.json" with {type: "json"};
+import editionModules from "../vite-plugins/edition-modules.json" with {type: "json"};
 
 const extensions = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".json", ".css"];
 const script = /\.(?:tsx?|jsx?|mjs)$/;

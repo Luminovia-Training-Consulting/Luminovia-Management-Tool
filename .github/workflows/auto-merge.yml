@@ -23,7 +23,7 @@ jobs:
   preflight:
     name: Find pending main or pull request work
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     outputs:
       has_work: ${{ steps.work.outputs.has_work }}
     steps:
@@ -31,15 +31,13 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: ".node-version"
       - name: Check exact main and open pull requests with the read token
         id: work
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          has_work="$(node scripts/pr-auto-merge.mjs --has-work)"
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          has_work="$(cargo +1.100.1 run --quiet --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-auto-merge --has-work)"
           case "$has_work" in true|false) ;; *) exit 1 ;; esac
           printf 'has_work=%s\n' "$has_work" >> "$GITHUB_OUTPUT"
   merge:
@@ -50,7 +48,7 @@ jobs:
       # Reuse protected credentials without creating automatic deployments.
       deployment: false
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       # Privileged workflow: execute only trusted default-branch code. Never
       # restore PR artifacts/caches, install packages, or check out a PR revision.
@@ -58,9 +56,6 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: ".node-version"
       - name: Check protected merge App configuration
         id: app
         env:
@@ -96,4 +91,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PROMOTION_TOKEN: ${{ steps.promotion.outputs.token }}
-        run: node scripts/pr-auto-merge.mjs --apply
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          cargo +1.100.1 run --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-auto-merge --apply

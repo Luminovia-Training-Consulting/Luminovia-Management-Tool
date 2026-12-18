@@ -5,7 +5,7 @@ Install the matching `luminovia-academy` binary before updating the registry scr
 Use the [approved Academy draft](README.md#review-a-private-customer-academy-draft), its [signed runtime handoff](RUNTIME-HANDOFF.md), and an issued licence for the same installation and source release. Enter the customer agreement reference in the licence request. Export both signed files into the private registry before delivering them through the agreed channel. Obtain the issuer public keys independently of the delivery artifacts.
 
 ```sh
-node scripts/academy-customer-draft.mjs fulfilment-status \
+luminovia-ops --academy-customer-draft fulfilment-status \
   "$private_registry" "$draft_request_id" "$trusted_handoff_public_key" "$trusted_licence_public_key"
 ```
 
@@ -26,9 +26,9 @@ After the recipient acknowledges the exact delivery, store the reviewed referenc
 ```
 
 ```sh
-node scripts/academy-customer-draft.mjs preview-fulfilment \
+luminovia-ops --academy-customer-draft preview-fulfilment \
   "$private_registry" "$private_handover_request" "$trusted_handoff_public_key" "$trusted_licence_public_key"
-node scripts/academy-customer-draft.mjs confirm-fulfilment \
+luminovia-ops --academy-customer-draft confirm-fulfilment \
   "$private_registry" "$private_handover_request" "$trusted_handoff_public_key" "$trusted_licence_public_key" "$exact_confirmation"
 ```
 

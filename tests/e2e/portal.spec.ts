@@ -17,7 +17,7 @@ const configured = Boolean(
 );
 test.skip(
     !configured,
-    "Real local Supabase fixtures required. Run scripts/local-start.sh and scripts/local-seed.mjs.",
+    "Real local Supabase fixtures required. Run ./portal start.",
 );
 
 /** Creates a local SDK test client with its own nonpersistent Auth session. */

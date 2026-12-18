@@ -2,10 +2,32 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { offlineAcademyOperator } from "./academy-operator-bin.mjs";
+import { fileURLToPath } from "node:url";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
-const binary = offlineAcademyOperator();
+const binary =
+  process.env.PORTAL_ACADEMY_OPERATOR_BIN ??
+  (() => {
+    const res = spawnSync(
+      "cargo",
+      [
+        "run",
+        "--quiet",
+        "--locked",
+        "--manifest-path",
+        fileURLToPath(new URL("../backend/Cargo.toml", import.meta.url)),
+        "--features",
+        "finance-db",
+        "--bin",
+        "luminovia-ops",
+        "--",
+        "--academy-operator-bin",
+      ],
+      { encoding: "utf8" },
+    );
+    if (res.error || res.status !== 0) throw new Error("Academy operator unavailable");
+    return res.stdout.trim();
+  })();
 
 function operator(mode, input) {
   const { error, status, stdout } = spawnSync(binary, [mode], {

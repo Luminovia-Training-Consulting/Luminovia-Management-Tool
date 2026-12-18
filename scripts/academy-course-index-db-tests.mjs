@@ -11,12 +11,12 @@ import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { z } from "zod";
 import { academyOpenApi } from "../src/features/developer-api/academy-contract.ts";
-import { academyClientAssets } from "./academy-client-assets.mjs";
+import { academyClientAssets } from "../vite-plugins/academy-client-assets.ts";
 import {
   configureAcademyCourseAccess,
   prepareAcademyInstallation,
 } from "./testing/academy-installation.mjs";
-import { signAcademyLicence } from "./academy-licence.mjs";
+import { signAcademyLicence } from "./testing/academy-installation.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

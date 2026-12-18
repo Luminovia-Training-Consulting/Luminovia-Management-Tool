@@ -1,7 +1,10 @@
 use reqwest::Url;
-use std::{collections::HashSet, ffi::OsString, path::PathBuf};
+use std::path::PathBuf;
+#[cfg(target_os = "linux")]
+use std::{collections::HashSet, ffi::OsString};
 
 pub(super) struct Options {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(super) output: PathBuf,
     pub(super) portal: String,
     pub(super) api: String,
@@ -34,6 +37,80 @@ fn checked_url(value: &str, root_only: bool) -> Result<Url, &'static str> {
     Ok(url)
 }
 
+fn valid_data_dir(data: &str, allow_platform_absolute: bool) -> bool {
+    if data.len() >= 2
+        && data.starts_with('/')
+        && data[1..]
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-'))
+    {
+        return true;
+    }
+    #[cfg(not(unix))]
+    if allow_platform_absolute {
+        return std::path::Path::new(data).is_absolute()
+            && !data.contains(['\'', '\r', '\n', '\0']);
+    }
+    let _ = allow_platform_absolute;
+    false
+}
+
+pub(super) struct BuildRequest<'a> {
+    pub(super) output: PathBuf,
+    pub(super) portal_raw: &'a str,
+    pub(super) api_raw: &'a str,
+    pub(super) data: String,
+    pub(super) network: String,
+    pub(super) authenticator: bool,
+    pub(super) security_notices: bool,
+    pub(super) allow_platform_absolute: bool,
+}
+
+pub(super) fn build(req: BuildRequest<'_>) -> Result<Options, &'static str> {
+    let BuildRequest {
+        output,
+        portal_raw,
+        api_raw,
+        data,
+        network,
+        authenticator,
+        security_notices,
+        allow_platform_absolute,
+    } = req;
+    let portal = checked_url(portal_raw, true)?;
+    let api = checked_url(api_raw, false)?;
+    if !valid_data_dir(&data, allow_platform_absolute) {
+        return Err("Data directory must be an absolute path without shell/control characters.");
+    }
+    if network.is_empty()
+        || network.len() > 63
+        || !network.as_bytes()[0].is_ascii_alphanumeric()
+        || !network
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+    {
+        return Err("Invalid Docker network name.");
+    }
+    if security_notices && !authenticator {
+        return Err("Authenticator security notices require authenticator transport.");
+    }
+    let api = api.as_str().trim_end_matches('/').to_owned();
+    let api_url = Url::parse(&api).map_err(|_| "Expected an absolute HTTPS URL.")?;
+    let path = api_url.path().trim_end_matches('/');
+    let verify_path = format!("{path}/auth/v1/verify");
+    Ok(Options {
+        output,
+        portal: portal.origin().ascii_serialization(),
+        api,
+        verify_path,
+        data,
+        network,
+        authenticator,
+        security_notices,
+    })
+}
+
+#[cfg(target_os = "linux")]
 pub(super) fn parse(args: &[OsString]) -> Result<Options, &'static str> {
     let mut values = std::collections::HashMap::<String, String>::new();
     let mut flags = HashSet::new();
@@ -61,60 +138,30 @@ pub(super) fn parse(args: &[OsString]) -> Result<Options, &'static str> {
             .get("--output")
             .ok_or("A private output filename is required.")?,
     );
-    let portal = checked_url(
-        values
-            .get("--portal-origin")
-            .ok_or("Expected an absolute HTTPS URL.")?,
-        true,
-    )?;
-    let api = checked_url(
-        values
-            .get("--api-origin")
-            .ok_or("Expected an absolute HTTPS URL.")?,
-        false,
-    )?;
+    let portal = values
+        .get("--portal-origin")
+        .ok_or("Expected an absolute HTTPS URL.")?;
+    let api = values
+        .get("--api-origin")
+        .ok_or("Expected an absolute HTTPS URL.")?;
     let data = values
         .get("--data-dir")
         .ok_or("Data directory must be an absolute path without shell/control characters.")?
         .clone();
-    if !data.starts_with('/')
-        || data.len() < 2
-        || !data[1..]
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-'))
-    {
-        return Err("Data directory must be an absolute path without shell/control characters.");
-    }
     let network = values
         .get("--network")
         .cloned()
         .unwrap_or_else(|| "luminovia-portal-backend".into());
-    if network.is_empty()
-        || network.len() > 63
-        || !network.as_bytes()[0].is_ascii_alphanumeric()
-        || !network
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
-    {
-        return Err("Invalid Docker network name.");
-    }
     let authenticator = flags.contains("--enable-authenticator");
     let security_notices = flags.contains("--enable-authenticator-security-notices");
-    if security_notices && !authenticator {
-        return Err("Authenticator security notices require authenticator transport.");
-    }
-    let api = api.as_str().trim_end_matches('/').to_owned();
-    let api_url = Url::parse(&api).map_err(|_| "Expected an absolute HTTPS URL.")?;
-    let path = api_url.path().trim_end_matches('/');
-    let verify_path = format!("{path}/auth/v1/verify");
-    Ok(Options {
+    build(BuildRequest {
         output,
-        portal: portal.origin().ascii_serialization(),
-        api,
-        verify_path,
+        portal_raw: portal,
+        api_raw: api,
         data,
         network,
         authenticator,
         security_notices,
+        allow_platform_absolute: false,
     })
 }

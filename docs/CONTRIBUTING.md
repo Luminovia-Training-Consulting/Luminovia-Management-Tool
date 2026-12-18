@@ -45,7 +45,7 @@ Public docs, examples, filenames, commits and screenshots must be customer-neutr
 
 Run a single frontend file with `npm test -- src/path/example.test.ts`. Use `// @vitest-environment node` for pure logic that needs no browser APIs. Keep components and browser integrations in the default DOM environment. Prefer a controlled promise for pending requests so assertions do not depend on a timer.
 
-The system runner discovers `scripts/*-db-tests.mjs` automatically. The standalone `scripts/db-test.sh` uses the same convention inside an owned test cluster. It creates and removes a disposable template only when the caller has not supplied one. Use `./portal test --phase system` to manage the cluster lifecycle.
+The system runner and `luminovia-maintenance --daily-updates candidate-check` execute the Rust integration test targets under `backend/tests/` (`db`, `api`, `qa_smoke`) with `PORTAL_TEST_MODE=1` and `luminovia-ops` (`--local-seed`, `--local-api-check`, `--local-invite-check`) without Node. The standalone `scripts/db-test.sh` uses an owned test cluster and creates/removes a disposable template only when the caller has not supplied one. Use `./portal test --phase system` to manage the cluster lifecycle.
 
 ## Find the current database schema
 

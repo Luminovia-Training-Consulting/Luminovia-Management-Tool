@@ -39,7 +39,6 @@ mod provision;
 pub(crate) mod publication;
 pub(crate) mod push;
 pub(crate) mod recovery_key;
-#[cfg(unix)]
 pub(crate) mod relay_env;
 pub(crate) mod release_health;
 #[cfg_attr(not(unix), allow(dead_code))]
@@ -50,7 +49,6 @@ mod retention;
 pub(crate) mod runtime_images;
 mod schedule_dao;
 mod scheduler;
-#[cfg(target_os = "linux")]
 pub(crate) mod setup;
 pub(crate) use provision::emit;
 

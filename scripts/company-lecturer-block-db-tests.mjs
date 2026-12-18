@@ -12,7 +12,7 @@ import {
   configureAcademyCourseAccess,
   prepareAcademyInstallation,
 } from "./testing/academy-installation.mjs";
-import { signAcademyLicence } from "./academy-licence.mjs";
+import { signAcademyLicence } from "./testing/academy-installation.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
 const list = "company_lecturer_blocks";

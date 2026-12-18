@@ -8,13 +8,13 @@ use super::{
     compose::{self, ComposeKind, ComposeProfile},
     config::{
         self, BRANCH, CMS_RELEASE_PREFIX, COMMAND_TIMEOUT_SECS, DB_CONTAINER, DEFAULT_ROOT,
-        EDGE_RUNTIME, KVM_PREFIX_COUNT, KVM_PREFIX_SHA256, KVM_PREFIX_THROUGH, LEGACY_RELAY_INPUTS,
+        EDGE_RUNTIME, KVM_PREFIX_COUNT, KVM_PREFIX_SHA256, KVM_PREFIX_THROUGH,
         MAINTENANCE_LOCK_PATH, MAX_ARCHIVE, MAX_FILE, MAX_MANIFEST_FILES, MAX_UNPACKED, MIN_FREE,
         REBOOT_PENDING_PATH, RELEASE_ASSET_ARCHIVE, RELEASE_ASSET_MANIFEST, REPOSITORY,
         REQUIRED_RELEASE_CONFIGS, REVIEWED_ROOT_UID, UpdaterConfig, is_pinned_image, is_sha40,
         is_sha256_hex, is_valid_migration_name, is_valid_migration_version, is_valid_service_name,
     },
-    gateway::{self, FenceReason},
+    gateway::{self, FenceReason, NativeHandoffContext, NativeHandoffFlags},
     github::{GitHubClient, ReleaseCandidate},
     migration::{self, PendingMigration, ReviewedHostLock, ReviewedMigrationPlan, UpdaterQueries},
     packer,
@@ -29,7 +29,7 @@ use std::{
     fs::{self, File, OpenOptions},
     future::Future,
     io::{self, Read},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     pin::Pin,
     process::ExitCode,
     time::Duration,
@@ -42,6 +42,10 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 
 const MAX_STATE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_ACTIVATION_PLAN_BYTES: usize = 10 * 1024 * 1024;
+const MAX_BUILD_JSON_BYTES: u64 = 16_384;
+const MAX_RUNTIME_PLAN_BYTES: usize = 1024 * 1024;
+const MAX_STORAGE_HISTORY_BYTES: usize = 64 * 1024 * 1024;
+const VERIFIER_REL_PATH: &str = "deploy/hostinger/rust/luminovia-maintenance";
 const RETRY_BASE_SECONDS: i64 = 300;
 const RETRY_MAX_SECONDS: i64 = 3600;
 const RETRY_MAX_ATTEMPTS: u32 = 10;
@@ -378,20 +382,222 @@ fn expected_files_from_manifest(manifest: &Value) -> OrchestratorResult<Expected
     Ok(expected)
 }
 
-/// Match `publicBuild` URL and publishable-key SHA-256 against `private/selfhost.env`.
-pub(crate) fn verify_public_build(
-    config: &UpdaterConfig,
-    manifest: &Value,
-) -> OrchestratorResult<BTreeMap<String, String>> {
+fn selfhost_unique_keys() -> Vec<&'static str> {
     let mut unique = vec![
+        "PORTAL_RUST_RUNTIME",
+        "PORTAL_RUST_STORAGE_ONLY",
+        "PORTAL_RUST_NATIVE_ONLY",
         "PORTAL_RUST_CHECKPOINT_SHA256",
         "PORTAL_RUST_DB_GUARD_SHA256",
         "PORTAL_RUST_REMOVAL_",
         "PORTAL_RUST_NOTICE_DELIVERY",
         "PORTAL_RUST_WEBHOOK_DELIVERY",
         "PORTAL_RUST_PUSH_DELIVERY",
+        "PORTAL_RUST_MAIL_WORKER",
+        "PORTAL_RUST_WEBHOOK_WORKER",
     ];
     unique.extend_from_slice(&gateway::NATIVE_ONLY_INGRESS_FLAGS);
+    unique
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct HostSwitches {
+    pub(crate) storage_only: bool,
+    pub(crate) no_edge: bool,
+    pub(crate) all_edge_handlers_native: bool,
+    pub(crate) removal_accounts: bool,
+    pub(crate) deliveries: BTreeSet<String>,
+    pub(crate) workers: BTreeSet<String>,
+    pub(crate) edge_groups: BTreeSet<String>,
+}
+
+impl HostSwitches {
+    pub(crate) fn compose_profile(&self) -> ComposeProfile {
+        ComposeProfile {
+            no_edge: self.no_edge,
+            all_edge_handlers_native: self.all_edge_handlers_native,
+            removal_accounts: self.removal_accounts,
+        }
+    }
+
+    pub(crate) fn from_config(config: &UpdaterConfig) -> OrchestratorResult<Self> {
+        let unique = selfhost_unique_keys();
+        let env = config.read_selfhost_env(&unique)?;
+        let web_path = config.private_dir.join("web.env");
+        let web = match fs::symlink_metadata(&web_path) {
+            Ok(_) => Some(config::read_environment_file(&web_path, &unique)?),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+            Err(_) => return Err(UpdateFailure::new("invalid_private_environment")),
+        };
+        Self::from_env_maps(&env, web.as_ref())
+    }
+
+    pub(crate) fn from_env_maps(
+        env: &BTreeMap<String, String>,
+        web: Option<&BTreeMap<String, String>>,
+    ) -> OrchestratorResult<Self> {
+        let parse_opt_flag =
+            |map: &BTreeMap<String, String>, key: &str| match map.get(key).map(String::as_str) {
+                None => Ok(None),
+                Some("0") => Ok(Some(false)),
+                Some("1") => Ok(Some(true)),
+                Some(_) => Err(UpdateFailure::new("native_only_configuration_mismatch")),
+            };
+
+        let storage_only = parse_opt_flag(env, "PORTAL_RUST_STORAGE_ONLY")?.unwrap_or(false);
+        let no_edge = parse_opt_flag(env, "PORTAL_RUST_NO_EDGE")?.unwrap_or(false);
+        if no_edge && !storage_only {
+            return Err(UpdateFailure::new("native_only_configuration_mismatch"));
+        }
+
+        let native_only = parse_opt_flag(env, "PORTAL_RUST_NATIVE_ONLY")?;
+        if storage_only && native_only == Some(false) {
+            return Err(UpdateFailure::new("native_only_configuration_mismatch"));
+        }
+
+        let removal_accounts = parse_opt_flag(env, "PORTAL_RUST_REMOVAL_ACCOUNT")?.unwrap_or(false);
+        let _ = parse_opt_flag(env, "PORTAL_RUST_REMOVAL_WORKER")?;
+
+        let mut ingress_vals = BTreeMap::new();
+        for &flag in &gateway::NATIVE_ONLY_INGRESS_FLAGS {
+            let val = parse_opt_flag(env, flag)?;
+            if val == Some(true) && !storage_only {
+                return Err(UpdateFailure::new("native_only_configuration_mismatch"));
+            }
+            ingress_vals.insert(flag, val);
+        }
+
+        let mut delivery_vals = BTreeMap::new();
+        for &(key, label) in &[
+            ("PORTAL_RUST_NOTICE_DELIVERY", "notices"),
+            ("PORTAL_RUST_WEBHOOK_DELIVERY", "webhook"),
+            ("PORTAL_RUST_PUSH_DELIVERY", "push"),
+        ] {
+            let val = parse_opt_flag(env, key)?;
+            if val == Some(true) && !storage_only {
+                return Err(UpdateFailure::new("native_only_configuration_mismatch"));
+            }
+            delivery_vals.insert(label, val);
+        }
+
+        let mut worker_vals = BTreeMap::new();
+        for &(key, label) in &[
+            ("PORTAL_RUST_MAIL_WORKER", "mail"),
+            ("PORTAL_RUST_WEBHOOK_WORKER", "webhook"),
+        ] {
+            worker_vals.insert(label, parse_opt_flag(env, key)?);
+        }
+
+        if let Some(web_map) = web {
+            let web_has_rust_flags = web_map.keys().any(|k| k.starts_with("PORTAL_RUST_"));
+            let web_storage = parse_opt_flag(web_map, "PORTAL_RUST_STORAGE_ONLY")?;
+            let web_native = parse_opt_flag(web_map, "PORTAL_RUST_NATIVE_ONLY")?;
+            if storage_only || web_has_rust_flags {
+                if web_storage.unwrap_or(false) != storage_only {
+                    return Err(UpdateFailure::new("native_only_configuration_mismatch"));
+                }
+                if (native_only.is_some() || web_native.is_some())
+                    && web_native.unwrap_or(false) != native_only.unwrap_or(false)
+                {
+                    return Err(UpdateFailure::new("native_only_configuration_mismatch"));
+                }
+                for &flag in &gateway::NATIVE_ONLY_INGRESS_FLAGS {
+                    let web_val = parse_opt_flag(web_map, flag)?;
+                    if web_val.unwrap_or(false) != ingress_vals[flag].unwrap_or(false) {
+                        return Err(UpdateFailure::new("native_only_configuration_mismatch"));
+                    }
+                }
+            }
+        }
+
+        let any_explicit_ingress_zero = ingress_vals.values().any(|v| *v == Some(false));
+        let all_explicit_ingress_one = gateway::NATIVE_ONLY_INGRESS_FLAGS[1..]
+            .iter()
+            .all(|flag| ingress_vals[flag] == Some(true));
+        let all_edge_handlers_native = if storage_only && no_edge {
+            !any_explicit_ingress_zero
+        } else {
+            storage_only && all_explicit_ingress_one && removal_accounts
+        };
+
+        let mut deliveries = BTreeSet::new();
+        for (label, val) in delivery_vals {
+            let enabled = if storage_only && no_edge {
+                val != Some(false)
+            } else {
+                val == Some(true)
+            };
+            if enabled {
+                deliveries.insert(label.to_owned());
+            }
+        }
+
+        let mut workers = BTreeSet::new();
+        for (label, val) in worker_vals {
+            let enabled = if storage_only && no_edge {
+                val != Some(false)
+            } else {
+                val == Some(true)
+            };
+            if enabled {
+                workers.insert(label.to_owned());
+            }
+        }
+
+        let mut edge_groups = BTreeSet::new();
+        if storage_only {
+            if no_edge && all_edge_handlers_native {
+                for &(group, _) in config::EDGE_GROUP_DIGESTS {
+                    edge_groups.insert(group.to_owned());
+                }
+            } else {
+                let is_on = |flag: &str| ingress_vals.get(flag).copied().flatten() == Some(true);
+                for &(flag, group) in &[
+                    ("PORTAL_RUST_WEBSITE_INGRESS", "website"),
+                    ("PORTAL_RUST_PORTAL_INGRESS", "portal"),
+                    ("PORTAL_RUST_LOGIN_INGRESS", "login"),
+                    ("PORTAL_RUST_INVITE_INGRESS", "invite"),
+                    ("PORTAL_RUST_INTEGRATION_INGRESS", "integration"),
+                    ("PORTAL_RUST_LTI_INGRESS", "lti"),
+                    ("PORTAL_RUST_LTI_FULL_INGRESS", "lti_full"),
+                    ("PORTAL_RUST_DOCUMENTS_INGRESS", "documents"),
+                    ("PORTAL_RUST_BRANDING_INGRESS", "branding"),
+                    ("PORTAL_RUST_MAIL_ADMIN_INGRESS", "mail_admin"),
+                ] {
+                    if is_on(flag) {
+                        edge_groups.insert(group.to_owned());
+                    }
+                }
+                if is_on("PORTAL_RUST_PORTAL_INGRESS")
+                    && is_on("PORTAL_RUST_INVITE_INGRESS")
+                    && is_on("PORTAL_RUST_ACCOUNT_INVITES_INGRESS")
+                    && is_on("PORTAL_RUST_ACCOUNT_CREATE_INGRESS")
+                    && is_on("PORTAL_RUST_DELETIONS_INGRESS")
+                    && removal_accounts
+                {
+                    edge_groups.insert("direct_accounts".to_owned());
+                }
+            }
+        }
+
+        Ok(Self {
+            storage_only,
+            no_edge,
+            all_edge_handlers_native,
+            removal_accounts,
+            deliveries,
+            workers,
+            edge_groups,
+        })
+    }
+}
+
+/// Match `publicBuild` URL and publishable-key SHA-256 against `private/selfhost.env`.
+pub(crate) fn verify_public_build(
+    config: &UpdaterConfig,
+    manifest: &Value,
+) -> OrchestratorResult<BTreeMap<String, String>> {
+    let unique = selfhost_unique_keys();
     let env = config.read_selfhost_env(&unique)?;
     let expected = env
         .get("SUPABASE_PUBLISHABLE_KEY")
@@ -484,7 +690,7 @@ pub(crate) fn owned_runtime_paths(runtime_files: &[String]) -> OwnedRuntimePaths
     let mut edge = Vec::new();
     for name in runtime_files {
         if gateway::LEGACY_DELIVERY_FILES.contains(&name.as_str())
-            || LEGACY_RELAY_INPUTS.contains(&name.as_str())
+            || gateway::LEGACY_RELAY_INPUTS.contains(&name.as_str())
         {
             delivery.push(name.clone());
         }
@@ -619,20 +825,7 @@ pub(crate) fn compute_release_facts(
 
         compose::guard_reintroduced_file(&config.source_dir, &previous_deferred, name, item_sha)?;
 
-        let target = if name != config::CONTROLLER {
-            compose::no_symlink_under(&config.source_dir, name)?
-        } else {
-            let control_script = config.root.join("control/updater.py");
-            if !config::has_no_symlink_ancestors(&control_script) {
-                return Err(UpdateFailure::new("unsafe_existing_source_path"));
-            }
-            if let Ok(meta) = fs::symlink_metadata(&control_script)
-                && meta.file_type().is_symlink()
-            {
-                return Err(UpdateFailure::new("unsafe_existing_source_path"));
-            }
-            control_script
-        };
+        let target = compose::no_symlink_under(&config.source_dir, name)?;
 
         let matches = match fs::symlink_metadata(&target) {
             Ok(meta)
@@ -809,6 +1002,172 @@ fn verify_database_guard_file(_expected_sha256: &str) -> OrchestratorResult<Path
     Err(UpdateFailure::new("unsafe_native_database_guard"))
 }
 
+fn read_plain_limited(
+    path: &Path,
+    max_bytes: u64,
+    err_code: &'static str,
+) -> OrchestratorResult<Vec<u8>> {
+    let meta = fs::symlink_metadata(path).map_err(|_| UpdateFailure::new(err_code))?;
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > max_bytes {
+        return Err(UpdateFailure::new(err_code));
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let file = opts.open(path).map_err(|_| UpdateFailure::new(err_code))?;
+    let mut buf = Vec::new();
+    file.take(max_bytes + 1)
+        .read_to_end(&mut buf)
+        .map_err(|_| UpdateFailure::new(err_code))?;
+    if buf.len() as u64 > max_bytes {
+        return Err(UpdateFailure::new(err_code));
+    }
+    Ok(buf)
+}
+
+fn read_build_json(tree: &Path) -> OrchestratorResult<Option<Value>> {
+    let path = match compose::no_symlink_under(tree, "deploy/hostinger/rust/build.json") {
+        Ok(p) => p,
+        Err(_) => return Err(UpdateFailure::new("invalid_native_build")),
+    };
+    match fs::symlink_metadata(&path) {
+        Ok(_) => {
+            let bytes = read_plain_limited(&path, MAX_BUILD_JSON_BYTES, "invalid_native_build")?;
+            let val: Value = serde_json::from_slice(&bytes)
+                .map_err(|_| UpdateFailure::new("invalid_native_build"))?;
+            Ok(Some(val))
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(UpdateFailure::new("invalid_native_build")),
+    }
+}
+
+/// Validate the staged candidate `luminovia-maintenance` binary against `build.json`.
+pub(crate) fn verify_candidate_verifier(
+    tree: &Path,
+    expected_root_uid: u32,
+) -> OrchestratorResult<PathBuf> {
+    let Some(build) =
+        read_build_json(tree).map_err(|_| UpdateFailure::new("invalid_storage_verifier"))?
+    else {
+        return Err(UpdateFailure::new("invalid_storage_verifier"));
+    };
+    let binaries = build
+        .get("binaries")
+        .and_then(Value::as_array)
+        .ok_or_else(|| UpdateFailure::new("invalid_storage_verifier"))?;
+    let entry = binaries
+        .iter()
+        .find(|item| item.get("path").and_then(Value::as_str) == Some(VERIFIER_REL_PATH))
+        .ok_or_else(|| UpdateFailure::new("invalid_storage_verifier"))?;
+    let expected_sha = entry
+        .get("sha256")
+        .and_then(Value::as_str)
+        .filter(|s| is_sha256_hex(s))
+        .ok_or_else(|| UpdateFailure::new("invalid_storage_verifier"))?;
+    let expected_size = entry
+        .get("size")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| UpdateFailure::new("invalid_storage_verifier"))?;
+
+    let verifier = compose::no_symlink_under(tree, VERIFIER_REL_PATH)
+        .map_err(|_| UpdateFailure::new("invalid_storage_verifier"))?;
+    let meta = fs::symlink_metadata(&verifier)
+        .map_err(|_| UpdateFailure::new("invalid_storage_verifier"))?;
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() != expected_size {
+        return Err(UpdateFailure::new("invalid_storage_verifier"));
+    }
+    #[cfg(unix)]
+    {
+        if meta.nlink() != 1 || meta.uid() != expected_root_uid || (meta.mode() & 0o022) != 0 {
+            return Err(UpdateFailure::new("invalid_storage_verifier"));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = expected_root_uid;
+
+    let actual = compose::digest_file(&verifier)
+        .map_err(|_| UpdateFailure::new("invalid_storage_verifier"))?;
+    if actual != expected_sha {
+        return Err(UpdateFailure::new("invalid_storage_verifier"));
+    }
+    #[cfg(unix)]
+    if (meta.mode() & 0o001) == 0 {
+        fs::set_permissions(&verifier, fs::Permissions::from_mode(0o755))
+            .map_err(|_| UpdateFailure::new("invalid_storage_verifier"))?;
+    }
+    Ok(verifier)
+}
+
+fn ensure_public_parent_dirs(
+    base: &Path,
+    relative: &str,
+    err_code: &'static str,
+) -> OrchestratorResult<()> {
+    let Some(parent_rel) = Path::new(relative).parent() else {
+        return Ok(());
+    };
+    let mut current = base.to_path_buf();
+    for component in parent_rel.components() {
+        let Component::Normal(part) = component else {
+            return Err(UpdateFailure::new(err_code));
+        };
+        current.push(part);
+        match fs::symlink_metadata(&current) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() || !meta.is_dir() {
+                    return Err(UpdateFailure::new(err_code));
+                }
+            }
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                fs::create_dir(&current).map_err(|_| UpdateFailure::new(err_code))?;
+                #[cfg(unix)]
+                fs::set_permissions(&current, fs::Permissions::from_mode(0o755))
+                    .map_err(|_| UpdateFailure::new(err_code))?;
+            }
+            Err(_) => return Err(UpdateFailure::new(err_code)),
+        }
+        #[cfg(unix)]
+        {
+            // Keep runtime/binary source directories world-readable/traversable
+            // for non-root units even when luminovia-update.service uses UMask=0077.
+            let mode = fs::symlink_metadata(&current)
+                .map_err(|_| UpdateFailure::new(err_code))?
+                .permissions()
+                .mode();
+            if (mode & 0o022) == 0 && (mode & 0o7000) == 0 && (mode & 0o777) != 0o755 {
+                fs::set_permissions(&current, fs::Permissions::from_mode(0o755))
+                    .map_err(|_| UpdateFailure::new(err_code))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        fs::symlink_metadata(path)
+            .is_ok_and(|meta| meta.is_file() && (meta.permissions().mode() & 0o111) != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct ReleaseHandoff {
+    flags: Option<NativeHandoffFlags>,
+    native_compose: bool,
+    native_relay: bool,
+    function_only: bool,
+    delivery_only: bool,
+    delivery_plan: bool,
+}
+
 /// Abstract host/runtime driver enabling both real production execution and offline fake testing.
 pub(crate) trait HostDriver {
     fn now_utc(&self) -> Timestamp;
@@ -876,6 +1235,16 @@ pub(crate) trait HostDriver {
     fn verify_database_guard(&self, expected_sha256: &str) -> OrchestratorResult<PathBuf> {
         verify_database_guard_file(expected_sha256)
     }
+
+    fn configure_compose_profile(&mut self, _profile: ComposeProfile) {}
+
+    fn run_candidate_verifier<'a>(
+        &'a mut self,
+        tree: &'a Path,
+        args: &'a [&'a str],
+        stdin_data: Option<&'a [u8]>,
+        error_code: &'static str,
+    ) -> BoxFuture<'a, OrchestratorResult<Vec<u8>>>;
 
     fn promote_symlink(&mut self, www_dir: &Path, target: &str) -> OrchestratorResult<()> {
         tarball::validate_release_symlink_target(target)?;
@@ -1133,6 +1502,72 @@ impl HostDriver for SystemHostDriver {
             Ok(())
         })
     }
+
+    fn configure_compose_profile(&mut self, profile: ComposeProfile) {
+        self.compose_profile = profile;
+    }
+
+    fn run_candidate_verifier<'a>(
+        &'a mut self,
+        tree: &'a Path,
+        args: &'a [&'a str],
+        stdin_data: Option<&'a [u8]>,
+        error_code: &'static str,
+    ) -> BoxFuture<'a, OrchestratorResult<Vec<u8>>> {
+        Box::pin(async move {
+            let verifier = verify_candidate_verifier(tree, self.expected_root_uid())?;
+            let preflight = args == ["--fingerprint-preflight"];
+            let runtime_max = if preflight {
+                "RuntimeMaxSec=180"
+            } else {
+                "RuntimeMaxSec=15"
+            };
+            let timeout_secs = if preflight { 180 } else { 25 };
+            let inaccessible = format!("InaccessiblePaths={}", self.config.private_dir.display());
+            let bind = format!(
+                "BindReadOnlyPaths={}:/run/luminovia-storage-verifier",
+                verifier.display()
+            );
+            let mut full_args = vec![
+                "--wait",
+                "--pipe",
+                "--quiet",
+                "--collect",
+                "-p",
+                "DynamicUser=yes",
+                "-p",
+                "PrivateNetwork=yes",
+                "-p",
+                "NoNewPrivileges=yes",
+                "-p",
+                "ProtectSystem=strict",
+                "-p",
+                "ProtectHome=yes",
+                "-p",
+                "CapabilityBoundingSet=",
+                "-p",
+                "PrivateTmp=yes",
+                "-p",
+                "MemoryMax=128M",
+                "-p",
+                runtime_max,
+                "-p",
+                &inaccessible,
+                "-p",
+                &bind,
+                "/run/luminovia-storage-verifier",
+            ];
+            full_args.extend_from_slice(args);
+            Ok(compose::run_command(
+                "/usr/bin/systemd-run",
+                &full_args,
+                stdin_data,
+                timeout_secs,
+                error_code,
+            )
+            .await?)
+        })
+    }
 }
 
 pub(crate) struct CopyRuntimeParams<'a> {
@@ -1147,7 +1582,7 @@ pub(crate) struct CopyRuntimeParams<'a> {
     pub(crate) monitor_unit_verified: bool,
 }
 
-/// Core orchestrator implementing the full `updater.py` state machine.
+/// Core orchestrator implementing the CMS update state machine.
 pub(crate) struct UpdateController<D: HostDriver> {
     pub(crate) config: UpdaterConfig,
     pub(crate) driver: D,
@@ -1157,6 +1592,10 @@ pub(crate) struct UpdateController<D: HostDriver> {
     pub(crate) reviewed_global_lock_held: bool,
     pub(crate) storage_only: bool,
     pub(crate) no_edge: bool,
+    pub(crate) removal_accounts: bool,
+    pub(crate) host_switches: HostSwitches,
+    pub(crate) database_probes: Option<(String, String)>,
+    pub(crate) verification_stage: Option<PathBuf>,
     pub(crate) changed_image_services: Vec<String>,
     #[cfg(test)]
     pub(crate) override_pending: Option<Vec<PendingMigration>>,
@@ -1181,8 +1620,13 @@ pub(crate) struct UpdateController<D: HostDriver> {
 }
 
 impl<D: HostDriver> UpdateController<D> {
-    pub(crate) fn new(config: UpdaterConfig, driver: D) -> OrchestratorResult<Self> {
+    pub(crate) fn new(config: UpdaterConfig, mut driver: D) -> OrchestratorResult<Self> {
         let state = load_state(&config.state_file)?;
+        let switches = match fs::symlink_metadata(&config.selfhost_env_file) {
+            Err(err) if err.kind() == io::ErrorKind::NotFound => HostSwitches::default(),
+            _ => HostSwitches::from_config(&config)?,
+        };
+        driver.configure_compose_profile(switches.compose_profile());
         Ok(Self {
             config,
             driver,
@@ -1190,8 +1634,12 @@ impl<D: HostDriver> UpdateController<D> {
             queries_override: None,
             checkpoint_pin: None,
             reviewed_global_lock_held: false,
-            storage_only: false,
-            no_edge: false,
+            storage_only: switches.storage_only,
+            no_edge: switches.no_edge,
+            removal_accounts: switches.removal_accounts,
+            host_switches: switches,
+            database_probes: None,
+            verification_stage: None,
             changed_image_services: Vec::new(),
             #[cfg(test)]
             override_pending: None,
@@ -1277,10 +1725,48 @@ impl<D: HostDriver> UpdateController<D> {
         migration::migration_inventory(tree, manifest, &history, false).map_err(UpdateFailure::new)
     }
 
+    async fn init_database_probes(&mut self, tree: &Path) -> OrchestratorResult<()> {
+        let batch = self
+            .driver
+            .run_candidate_verifier(
+                tree,
+                &["--emit-database-probes"],
+                None,
+                "unverified_database_probes",
+            )
+            .await?;
+        if config::sha256_hex(&batch) != config::DATABASE_PROBES_SHA256 {
+            return Err(UpdateFailure::new("unverified_database_probes"));
+        }
+        let text = std::str::from_utf8(&batch)
+            .map_err(|_| UpdateFailure::new("unverified_database_probes"))?;
+        let mut lines = text.lines();
+        let size_query = lines
+            .next()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| UpdateFailure::new("unverified_database_probes"))?
+            .to_owned();
+        let inventory_query = lines
+            .next()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| UpdateFailure::new("unverified_database_probes"))?
+            .to_owned();
+        if lines.next().is_some() {
+            return Err(UpdateFailure::new("unverified_database_probes"));
+        }
+        self.database_probes = Some((size_query, inventory_query));
+        self.verification_stage = Some(tree.to_path_buf());
+        Ok(())
+    }
+
     pub(crate) async fn database_bytes(&mut self) -> OrchestratorResult<u64> {
         #[cfg(test)]
         if let Some(bytes) = self.override_database_bytes {
             return Ok(bytes);
+        }
+        if let Some((size_query, _)) = self.database_probes.clone() {
+            let raw = self.driver.sql(&size_query, "postgres", "postgres").await?;
+            return migration::parse_database_bytes(&raw).map_err(UpdateFailure::new);
         }
         if self.storage_only {
             return Err(UpdateFailure::new("missing_database_probes"));
@@ -1321,6 +1807,36 @@ impl<D: HostDriver> UpdateController<D> {
         #[cfg(test)]
         if let Some(ref cols) = self.override_collations {
             return Ok(cols.clone());
+        }
+        if let Some((_, inventory_query)) = self.database_probes.clone() {
+            let stage = self
+                .verification_stage
+                .clone()
+                .ok_or_else(|| UpdateFailure::new("missing_database_probes"))?;
+            let facts = self
+                .driver
+                .sql(&inventory_query, "postgres", "supabase_admin")
+                .await?;
+            let out = self
+                .driver
+                .run_candidate_verifier(
+                    &stage,
+                    &["--check-database-collations"],
+                    Some(facts.as_bytes()),
+                    "invalid_database_inventory",
+                )
+                .await?;
+            let names: Vec<String> = serde_json::from_slice(&out)
+                .map_err(|_| UpdateFailure::new("invalid_database_inventory"))?;
+            let mut seen = BTreeSet::new();
+            if names.len() > 4096
+                || names
+                    .iter()
+                    .any(|n| !is_valid_db_identifier(n) || !seen.insert(n.as_str()))
+            {
+                return Err(UpdateFailure::new("invalid_database_inventory"));
+            }
+            return Ok(names);
         }
         if self.storage_only {
             return Err(UpdateFailure::new("missing_database_probes"));
@@ -1491,8 +2007,65 @@ impl<D: HostDriver> UpdateController<D> {
             .rendered_images(&self.config.source_dir.clone())
             .await?;
         let reviewed = runtime.get("reviewed").and_then(Value::as_bool) == Some(true);
-        let (changed, db_changed, delta) =
-            compose::validate_rendered_images(&declared, &candidate, &current, reviewed, false)?;
+        let (changed, db_changed, delta) = compose::validate_rendered_images(
+            &declared,
+            &candidate,
+            &current,
+            reviewed,
+            self.removal_accounts,
+        )?;
+        if self.storage_only {
+            fn pairs(map: &BTreeMap<String, String>) -> Vec<(&str, &str)> {
+                map.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect()
+            }
+            let payload = serde_json::to_vec(&json!({
+                "declared": pairs(&declared),
+                "candidate": pairs(&candidate),
+                "installed": pairs(&current),
+                "reviewed": reviewed,
+                "removal_accounts": self.removal_accounts,
+            }))
+            .map_err(|_| UpdateFailure::new("invalid_runtime_image_inventory"))?;
+            if payload.len() > MAX_RUNTIME_PLAN_BYTES {
+                return Err(UpdateFailure::new("invalid_runtime_image_inventory"));
+            }
+            let out = self
+                .driver
+                .run_candidate_verifier(
+                    tree,
+                    &["--plan-runtime-images"],
+                    Some(&payload),
+                    "invalid_native_runtime_plan",
+                )
+                .await?;
+            let line = std::str::from_utf8(&out)
+                .map_err(|_| UpdateFailure::new("invalid_native_runtime_plan"))?;
+            let body = line
+                .strip_suffix('\n')
+                .ok_or_else(|| UpdateFailure::new("invalid_native_runtime_plan"))?;
+            let parts: Vec<&str> = body.split(' ').collect();
+            if parts.len() != 4
+                || parts[0] != "runtime-images-v1"
+                || !matches!(parts[1], "0" | "1")
+                || !matches!(parts[2], "0" | "1")
+            {
+                return Err(UpdateFailure::new("invalid_native_runtime_plan"));
+            }
+            let plan_changed = parts[1] == "1";
+            let plan_db = parts[2] == "1";
+            let plan_services: Vec<String> = if parts[3].is_empty() {
+                Vec::new()
+            } else {
+                parts[3].split(',').map(str::to_owned).collect()
+            };
+            if plan_services.iter().any(|s| !is_valid_service_name(s))
+                || plan_changed != changed
+                || plan_db != db_changed
+                || plan_services != delta
+            {
+                return Err(UpdateFailure::new("inconsistent_native_runtime_plan"));
+            }
+        }
         self.changed_image_services = delta.clone();
         Ok((changed, db_changed, delta))
     }
@@ -2039,19 +2612,19 @@ impl<D: HostDriver> UpdateController<D> {
         if !updater.is_file() {
             return Ok(());
         }
-        let destination = self.config.root.join("control/updater.py");
-        if !config::has_no_symlink_ancestors(&destination) {
-            return Err(UpdateFailure::new("unsafe_existing_controller_path"));
-        }
+        let destination = compose::no_symlink_under(&self.config.source_dir, config::CONTROLLER)
+            .map_err(|_| UpdateFailure::new("unsafe_existing_controller_path"))?;
         if let Ok(meta) = fs::symlink_metadata(&destination)
             && meta.file_type().is_symlink()
         {
             return Err(UpdateFailure::new("unsafe_existing_controller_path"));
         }
-        if let Some(parent) = destination.parent() {
-            config::ensure_private_directory(parent)?;
-        }
-        tarball::atomic_replace_file(&updater, &destination, 0o700)?;
+        ensure_public_parent_dirs(
+            &self.config.source_dir,
+            config::CONTROLLER,
+            "unsafe_existing_controller_path",
+        )?;
+        tarball::atomic_replace_file(&updater, &destination, 0o755)?;
         Ok(())
     }
 
@@ -2155,7 +2728,7 @@ impl<D: HostDriver> UpdateController<D> {
                 Err(_) => return Err(UpdateFailure::new("unsafe_existing_source_path")),
             };
             original.insert(name.to_owned(), existed);
-            replacements.push((source, target));
+            replacements.push((name.to_owned(), source, target));
         }
 
         let map_parent = rollback
@@ -2172,12 +2745,18 @@ impl<D: HostDriver> UpdateController<D> {
         )?;
 
         compose::commit_retired_unlinks(&cleanup.retirements)?;
-        for (source, target) in replacements {
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
-            }
-            tarball::atomic_replace_file(&source, &target, 0o644)?;
+        for (name, source, target) in replacements {
+            ensure_public_parent_dirs(
+                &self.config.source_dir,
+                &name,
+                "unsafe_existing_source_path",
+            )?;
+            let mode = if config::is_native_binary_path(&name) || is_executable_file(&source) {
+                0o755
+            } else {
+                0o644
+            };
+            tarball::atomic_replace_file(&source, &target, mode)?;
         }
         Ok(())
     }
@@ -2191,8 +2770,9 @@ impl<D: HostDriver> UpdateController<D> {
         Ok(())
     }
 
-    pub(crate) fn activation_plan(
-        &self,
+    pub(crate) async fn activation_plan(
+        &mut self,
+        tree: &Path,
         facts: &ReleaseFacts,
         recovering: bool,
         has_pending: bool,
@@ -2211,10 +2791,18 @@ impl<D: HostDriver> UpdateController<D> {
             if has_pending {
                 return Err(UpdateFailure::new("storage_only_disallows_migration_plan"));
             }
-            let verifier_bytes = self.activation_verifier_bytes()?;
+            let verifier_bytes = self
+                .activation_verifier_bytes(
+                    tree,
+                    facts,
+                    recovering,
+                    runtime_changed,
+                    old_target_present,
+                )
+                .await?;
 
             let (mode, controller, recreate, inventory) =
-                activation_inventory(verifier_bytes, &runtime_files)?;
+                activation_inventory(&verifier_bytes, &runtime_files)?;
             let web = "deploy/hostinger/Caddyfile";
             let web_changed = facts.files.get(web) == Some(&false)
                 || (facts.previous.iter().any(|p| p == web) && !facts.files.contains_key(web));
@@ -2278,12 +2866,427 @@ impl<D: HostDriver> UpdateController<D> {
         })
     }
 
-    fn activation_verifier_bytes(&self) -> OrchestratorResult<&[u8]> {
+    async fn activation_verifier_bytes(
+        &mut self,
+        tree: &Path,
+        facts: &ReleaseFacts,
+        recovering: bool,
+        runtime_changed: bool,
+        old_target_present: bool,
+    ) -> OrchestratorResult<Vec<u8>> {
         #[cfg(test)]
         if let Some(ref bytes) = self.override_activation_verifier {
-            return Ok(bytes.as_slice());
+            return Ok(bytes.clone());
         }
-        Err(UpdateFailure::new("storage_only_disallows_migration_plan"))
+        let files_pairs: Vec<(&str, bool)> =
+            facts.files.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+        let payload = serde_json::to_vec(&json!({
+            "files": files_pairs,
+            "previous": &facts.previous,
+            "deferred": &facts.observations,
+            "recovering": recovering,
+            "images_changed": runtime_changed,
+            "site_installed": old_target_present,
+        }))
+        .map_err(|_| UpdateFailure::new("invalid_native_activation_plan"))?;
+        self.driver
+            .run_candidate_verifier(
+                tree,
+                &["--plan-activation-v2"],
+                Some(&payload),
+                "invalid_native_activation_plan",
+            )
+            .await
+    }
+
+    fn verify_release_handoff(
+        &self,
+        stage: &Path,
+        manifest: &Value,
+        switches: &HostSwitches,
+    ) -> OrchestratorResult<ReleaseHandoff> {
+        let Some(build) = read_build_json(stage)? else {
+            if switches.storage_only {
+                return Err(UpdateFailure::new("native_package_incomplete"));
+            }
+            if state_str(&self.state, "nativeComposeOwner") == Some("native-compose-v1") {
+                return Err(UpdateFailure::new("native_compose_downgrade"));
+            }
+            if state_str(&self.state, "nativeRelayOwner") == Some("native-relay-v1") {
+                return Err(UpdateFailure::new("native_relay_handoff_required"));
+            }
+            if state_str(&self.state, "nativeFunctionOwner") == Some("native-functions-v1") {
+                return Err(UpdateFailure::new("native_function_handoff_required"));
+            }
+            return Ok(ReleaseHandoff::default());
+        };
+
+        let files_arr = manifest
+            .get("files")
+            .and_then(Value::as_array)
+            .ok_or_else(|| UpdateFailure::new("invalid_release_file_list"))?;
+        let mut incoming_paths = BTreeSet::new();
+        let mut notices_files = BTreeMap::new();
+        for item in files_arr {
+            let path = item
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or_else(|| UpdateFailure::new("unsafe_release_path"))?;
+            incoming_paths.insert(path.to_owned());
+            if path.starts_with(gateway::PDF_NOTICES_PREFIX) {
+                let size = item
+                    .get("size")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| UpdateFailure::new("invalid_native_pdf_notices"))?;
+                let sha = item
+                    .get("sha256")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| UpdateFailure::new("invalid_native_pdf_notices"))?
+                    .to_owned();
+                notices_files.insert(path.to_owned(), (size, sha));
+            }
+        }
+        let runtime_image_services: BTreeSet<String> = manifest
+            .get("runtime")
+            .and_then(|r| r.get("images"))
+            .and_then(Value::as_array)
+            .ok_or_else(|| UpdateFailure::new("missing_reviewed_image_inventory"))?
+            .iter()
+            .filter_map(|i| i.get("service").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+
+        if switches.storage_only {
+            let migrations_empty = manifest
+                .get("migrations")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty);
+            if !migrations_empty || !check_manifest_prefix(manifest, &BTreeSet::new())? {
+                return Err(UpdateFailure::new(
+                    "storage_only_requires_migration_free_release",
+                ));
+            }
+        }
+
+        let ctx = NativeHandoffContext {
+            state_compose_owner: state_str(&self.state, "nativeComposeOwner").map(str::to_owned),
+            state_relay_owner: state_str(&self.state, "nativeRelayOwner").map(str::to_owned),
+            state_function_owner: state_str(&self.state, "nativeFunctionOwner").map(str::to_owned),
+            no_edge: switches.no_edge,
+            all_edge_handlers_native: switches.all_edge_handlers_native,
+            storage_only: switches.storage_only,
+            deliveries: switches.deliveries.clone(),
+            workers: switches.workers.clone(),
+        };
+        let flags = gateway::verify_native_handoff_profile(
+            &build,
+            &incoming_paths,
+            &runtime_image_services,
+            &notices_files,
+            &ctx,
+        )
+        .map_err(UpdateFailure::new)?;
+
+        if switches.storage_only {
+            if build.get("scheduleOwner").and_then(Value::as_str) != Some("native-schedules-v2") {
+                return Err(UpdateFailure::new("native_scheduler_upgrade_required"));
+            }
+            if build.get("ingress").and_then(Value::as_str) != Some("native-ingress-v1") {
+                return Err(UpdateFailure::new("native_gateway_verifier_required"));
+            }
+            if build.get("storageBaseline").and_then(Value::as_str) != Some("storage-d9d0bed6-v1") {
+                return Err(UpdateFailure::new("native_baseline_verifier_required"));
+            }
+            verify_candidate_verifier(stage, self.driver.expected_root_uid())?;
+        }
+
+        Ok(ReleaseHandoff {
+            native_compose: flags.native_compose,
+            native_relay: flags.native_relay,
+            function_only: flags.function_only,
+            delivery_only: flags.delivery_only,
+            delivery_plan: flags.delivery_plan,
+            flags: Some(flags),
+        })
+    }
+
+    async fn verify_native_release_and_baseline(
+        &mut self,
+        stage: &Path,
+        manifest: &Value,
+        handoff: &ReleaseHandoff,
+    ) -> OrchestratorResult<bool> {
+        let migrations_empty = manifest
+            .get("migrations")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty);
+        if !migrations_empty || !check_manifest_prefix(manifest, &BTreeSet::new())? {
+            return Err(UpdateFailure::new(
+                "storage_only_requires_migration_free_release",
+            ));
+        }
+
+        let incoming: BTreeSet<&str> = manifest
+            .get("files")
+            .and_then(Value::as_array)
+            .ok_or_else(|| UpdateFailure::new("invalid_release_file_list"))?
+            .iter()
+            .filter_map(|i| i.get("path").and_then(Value::as_str))
+            .collect();
+        let installed: BTreeSet<&str> = self
+            .state
+            .get("installedRuntimeFiles")
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+
+        let monitor_unit_verified = if installed.contains(config::MONITOR_SCRIPT)
+            && !incoming.contains(config::MONITOR_SCRIPT)
+            && incoming.contains(config::MONITOR_SERVICE)
+        {
+            let facts = self
+                .driver
+                .command(
+                    "/usr/bin/systemctl",
+                    &[
+                        "show",
+                        "--all",
+                        "--property=LoadState,NeedDaemonReload,ExecStart",
+                        compose::MONITOR_UNIT,
+                    ],
+                    None,
+                    10,
+                    "native_monitor_unit_review_required",
+                )
+                .await?;
+            let verdict = self
+                .driver
+                .run_candidate_verifier(
+                    stage,
+                    &["--verify-monitor-unit"],
+                    Some(&facts),
+                    "native_monitor_unit_review_required",
+                )
+                .await?;
+            if verdict != b"native-monitor-unit-v1\n" {
+                return Err(UpdateFailure::new("native_monitor_unit_review_required"));
+            }
+            true
+        } else {
+            false
+        };
+
+        let caddy_path = compose::no_symlink_under(stage, "deploy/hostinger/Caddyfile")
+            .map_err(|_| UpdateFailure::new("invalid_native_gateway"))?;
+        let caddy_bytes = read_plain_limited(
+            &caddy_path,
+            gateway::MAX_GATEWAY_FILE_BYTES as u64,
+            "invalid_native_gateway",
+        )?;
+        if caddy_bytes.is_empty() || std::str::from_utf8(&caddy_bytes).is_err() {
+            return Err(UpdateFailure::new("invalid_native_gateway"));
+        }
+        let routes_verdict = self
+            .driver
+            .run_candidate_verifier(
+                stage,
+                &["--verify-storage-routes"],
+                Some(&caddy_bytes),
+                "native_gateway_route_mismatch",
+            )
+            .await?;
+        gateway::verify_storage_routes_verdict(&routes_verdict).map_err(UpdateFailure::new)?;
+
+        if self.no_edge {
+            if handoff.native_compose
+                || incoming.contains("deploy/hostinger/selfhost/envoy/cds.yaml")
+            {
+                let cds_path =
+                    compose::no_symlink_under(stage, "deploy/hostinger/selfhost/envoy/cds.yaml")
+                        .map_err(|_| UpdateFailure::new("native_cluster_mismatch"))?;
+                let cds_bytes = read_plain_limited(
+                    &cds_path,
+                    gateway::MAX_GATEWAY_FILE_BYTES as u64,
+                    "native_cluster_mismatch",
+                )?;
+                let cds_native_path = compose::no_symlink_under(
+                    stage,
+                    "deploy/hostinger/selfhost/envoy/cds.native.yaml",
+                )
+                .map_err(|_| UpdateFailure::new("native_cluster_mismatch"))?;
+                let cds_native = read_plain_limited(
+                    &cds_native_path,
+                    gateway::MAX_GATEWAY_FILE_BYTES as u64,
+                    "native_cluster_mismatch",
+                )?;
+                let rendered = self
+                    .driver
+                    .run_candidate_verifier(
+                        stage,
+                        &["--render-native-clusters"],
+                        Some(&cds_bytes),
+                        "native_cluster_mismatch",
+                    )
+                    .await?;
+                if rendered.is_empty() || rendered != cds_native {
+                    return Err(UpdateFailure::new("native_cluster_mismatch"));
+                }
+            }
+            if handoff.native_relay {
+                let compose_path =
+                    compose::no_symlink_under(stage, "deploy/hostinger/selfhost/compose.yml")
+                        .map_err(|_| UpdateFailure::new("invalid_native_compose"))?;
+                let compose_bytes = read_plain_limited(
+                    &compose_path,
+                    gateway::MAX_GATEWAY_FILE_BYTES as u64,
+                    "invalid_native_compose",
+                )?;
+                let compose_text = std::str::from_utf8(&compose_bytes)
+                    .map_err(|_| UpdateFailure::new("invalid_native_compose"))?;
+                if handoff.native_compose {
+                    let native_gw = compose::no_symlink_under(
+                        stage,
+                        "deploy/hostinger/selfhost/compose.native.yml",
+                    )
+                    .map_err(|_| UpdateFailure::new("native_compose_mismatch"))?;
+                    let mail_admin = compose::no_symlink_under(
+                        stage,
+                        "deploy/hostinger/finance/native-mail-admin.yml",
+                    )
+                    .map_err(|_| UpdateFailure::new("native_compose_mismatch"))?;
+                    let gw_sha = compose::digest_file(&native_gw)
+                        .map_err(|_| UpdateFailure::new("native_compose_mismatch"))?;
+                    let admin_sha = compose::digest_file(&mail_admin)
+                        .map_err(|_| UpdateFailure::new("native_compose_mismatch"))?;
+                    let verdict = self
+                        .driver
+                        .run_candidate_verifier(
+                            stage,
+                            &["--verify-native-compose"],
+                            Some(&compose_bytes),
+                            "native_compose_mismatch",
+                        )
+                        .await?;
+                    gateway::verify_native_compose_verdict(
+                        compose_text,
+                        &verdict,
+                        true,
+                        &gw_sha,
+                        &admin_sha,
+                    )
+                    .map_err(UpdateFailure::new)?;
+                } else {
+                    let verdict = self
+                        .driver
+                        .run_candidate_verifier(
+                            stage,
+                            &["--verify-native-relay"],
+                            Some(&compose_bytes),
+                            "native_relay_mismatch",
+                        )
+                        .await?;
+                    gateway::verify_native_compose_verdict(compose_text, &verdict, false, "", "")
+                        .map_err(UpdateFailure::new)?;
+                }
+            }
+        }
+
+        let query_bytes = self
+            .driver
+            .run_candidate_verifier(
+                stage,
+                &["--emit-storage-history"],
+                None,
+                "unverified_storage_history_query",
+            )
+            .await?;
+        if config::sha256_hex(&query_bytes) != config::STORAGE_HISTORY_QUERY_SHA256 {
+            return Err(UpdateFailure::new("unverified_storage_history_query"));
+        }
+        let query = std::str::from_utf8(&query_bytes)
+            .map_err(|_| UpdateFailure::new("unverified_storage_history_query"))?;
+        let facts = self.driver.sql(query, "postgres", "postgres").await?;
+        if facts.is_empty() || facts.len() > MAX_STORAGE_HISTORY_BYTES {
+            return Err(UpdateFailure::new("storage_history_missing"));
+        }
+        let verdict = self
+            .driver
+            .run_candidate_verifier(
+                stage,
+                &["--verify-storage-history"],
+                Some(facts.as_bytes()),
+                "installed_migration_prefix_mismatch",
+            )
+            .await?;
+        if verdict.trim_ascii() != b"storage-d9d0bed6-v1" {
+            return Err(UpdateFailure::new("installed_migration_prefix_mismatch"));
+        }
+
+        Ok(monitor_unit_verified)
+    }
+
+    async fn direct_edge_modules(
+        &mut self,
+        stage: &Path,
+        switches: &HostSwitches,
+        handoff: &ReleaseHandoff,
+    ) -> OrchestratorResult<BTreeSet<String>> {
+        let mut flags: Vec<&str> = config::EDGE_GROUP_DIGESTS
+            .iter()
+            .filter_map(|&(name, _)| switches.edge_groups.contains(name).then_some(name))
+            .collect();
+        let mut delivery: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut modules: BTreeSet<String> = BTreeSet::new();
+
+        if handoff.delivery_only {
+            delivery.insert(
+                "delivery".to_owned(),
+                gateway::LEGACY_DELIVERY_FILES
+                    .iter()
+                    .map(|s| (*s).to_owned())
+                    .collect(),
+            );
+            if handoff.native_relay {
+                delivery.insert(
+                    "relay".to_owned(),
+                    gateway::LEGACY_RELAY_INPUTS
+                        .iter()
+                        .map(|s| (*s).to_owned())
+                        .collect(),
+                );
+            }
+            if handoff.delivery_plan {
+                if delivery.contains_key("delivery") {
+                    flags.push("delivery");
+                }
+                if delivery.contains_key("relay") {
+                    flags.push("relay");
+                }
+            } else {
+                for paths in delivery.values() {
+                    modules.extend(paths.iter().cloned());
+                }
+            }
+        }
+
+        if flags.is_empty() {
+            return Ok(modules);
+        }
+
+        let payload = serde_json::to_vec(&flags)
+            .map_err(|_| UpdateFailure::new("invalid_native_edge_plan"))?;
+        let out = self
+            .driver
+            .run_candidate_verifier(
+                stage,
+                &["--edge-retirement"],
+                Some(&payload),
+                "invalid_native_edge_plan",
+            )
+            .await?;
+        let verified = gateway::verify_edge_retirement_response(&out, &flags, &delivery)
+            .map_err(UpdateFailure::new)?;
+        modules.extend(verified);
+        Ok(modules)
     }
 
     pub(crate) fn defer_network_retry(
@@ -2422,6 +3425,15 @@ impl<D: HostDriver> UpdateController<D> {
             .ok_or_else(|| UpdateFailure::new("invalid_release_identity"))?
             .to_owned();
         let env = verify_public_build(&self.config, manifest)?;
+        let switches = HostSwitches::from_config(&self.config)?;
+        self.storage_only = switches.storage_only;
+        self.no_edge = switches.no_edge;
+        self.removal_accounts = switches.removal_accounts;
+        self.host_switches = switches.clone();
+        self.driver
+            .configure_compose_profile(switches.compose_profile());
+        self.database_probes = None;
+        self.verification_stage = None;
         let files_arr = manifest["files"]
             .as_array()
             .ok_or_else(|| UpdateFailure::new("invalid_release_file_list"))?;
@@ -2484,11 +3496,16 @@ impl<D: HostDriver> UpdateController<D> {
                 return Err(UpdateFailure::new("unsupported_native_host"));
             }
 
+            let handoff = self.verify_release_handoff(&stage, manifest, &switches)?;
+            let mut monitor_unit_verified = false;
             let mut reviewed_plan: Option<ReviewedMigrationPlan> = None;
             let pending = if self.storage_only {
                 if reviewed_migration_plan.is_some() {
                     return Err(UpdateFailure::new("storage_only_disallows_migration_plan"));
                 }
+                monitor_unit_verified = self
+                    .verify_native_release_and_baseline(&stage, manifest, &handoff)
+                    .await?;
                 Vec::new()
             } else if let Some(plan_path) = reviewed_migration_plan {
                 let current_commit = state_str(&self.state, "currentCommit")
@@ -2517,9 +3534,14 @@ impl<D: HostDriver> UpdateController<D> {
                 ));
             }
 
-            let omitted = BTreeSet::new();
-            let native_compose =
-                gateway::verify_native_compose_tree(&stage).map_err(UpdateFailure::new)?;
+            let omitted = if self.storage_only {
+                self.direct_edge_modules(&stage, &switches, &handoff)
+                    .await?
+            } else {
+                BTreeSet::new()
+            };
+            let native_compose = handoff.native_compose
+                || gateway::verify_native_compose_tree(&stage).map_err(UpdateFailure::new)?;
             let (facts, mut deferred) = compute_release_facts(
                 &self.config,
                 &self.state,
@@ -2544,17 +3566,23 @@ impl<D: HostDriver> UpdateController<D> {
                 return Err(UpdateFailure::new("static_current_must_be_release_symlink"));
             }
 
-            let plan = self.activation_plan(
-                &facts,
-                recovering,
-                !pending.is_empty(),
-                runtime_changed,
-                old_target.is_some(),
-            )?;
+            let plan = self
+                .activation_plan(
+                    &stage,
+                    &facts,
+                    recovering,
+                    !pending.is_empty(),
+                    runtime_changed,
+                    old_target.is_some(),
+                )
+                .await?;
             mode = plan.mode.clone();
 
             if mode == "full" {
                 self.checkpoint_pin = self.checkpoint_owner(&env).await?;
+                if self.storage_only {
+                    self.init_database_probes(&stage).await?;
+                }
                 self.preflight_space(&stage).await?;
                 self.driver.pull_runtime_images(&stage).await?;
                 self.preflight_space(&stage).await?;
@@ -2653,9 +3681,9 @@ impl<D: HostDriver> UpdateController<D> {
                     original: &mut original,
                     omitted: &omitted,
                     deferred: &mut deferred,
-                    delivery_only: false,
+                    delivery_only: handoff.delivery_only || self.no_edge,
                     native_compose,
-                    monitor_unit_verified: false,
+                    monitor_unit_verified,
                 })?;
 
                 self.driver
@@ -2760,6 +3788,24 @@ impl<D: HostDriver> UpdateController<D> {
             } else {
                 self.state.remove("lastChangedImageServices");
             }
+            if handoff.native_compose {
+                self.state.insert(
+                    "nativeComposeOwner".to_owned(),
+                    Value::String("native-compose-v1".to_owned()),
+                );
+            }
+            if handoff.native_relay {
+                self.state.insert(
+                    "nativeRelayOwner".to_owned(),
+                    Value::String("native-relay-v1".to_owned()),
+                );
+            }
+            if handoff.function_only {
+                self.state.insert(
+                    "nativeFunctionOwner".to_owned(),
+                    Value::String("native-functions-v1".to_owned()),
+                );
+            }
             self.state
                 .insert("status".to_owned(), Value::String("updated".to_owned()));
             self.state
@@ -2807,6 +3853,8 @@ impl<D: HostDriver> UpdateController<D> {
             }))
         }
         .await;
+        self.database_probes = None;
+        self.verification_stage = None;
 
         match attempt {
             Ok(result) => Ok(result),
@@ -3818,6 +4866,10 @@ pub(crate) async fn run(args: &[OsString]) -> ExitCode {
 }
 
 #[cfg(test)]
+#[path = "../maintenance/probe_queries.rs"]
+mod test_probe_queries;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use flate2::{Compression, write::GzEncoder};
@@ -3851,7 +4903,12 @@ mod tests {
             dst[..w].copy_from_slice(s.as_bytes());
             dst[w] = 0;
         };
-        write_oct(&mut block[100..108], 0o644);
+        let mode = if config::is_native_binary_path(name) {
+            0o755
+        } else {
+            0o644
+        };
+        write_oct(&mut block[100..108], mode);
         write_oct(&mut block[108..116], 0);
         write_oct(&mut block[116..124], 0);
         write_oct(&mut block[124..136], size);
@@ -4004,13 +5061,13 @@ mod tests {
             if name.starts_with("site/") {
                 continue;
             }
-            let dst = if name == config::CONTROLLER {
-                cfg.root.join("control/updater.py")
-            } else {
-                cfg.source_dir.join(name)
-            };
+            let dst = cfg.source_dir.join(name);
             fs::create_dir_all(dst.parent().unwrap()).unwrap();
-            fs::write(dst, bytes).unwrap();
+            fs::write(&dst, bytes).unwrap();
+            #[cfg(unix)]
+            if config::is_native_binary_path(name) {
+                fs::set_permissions(&dst, fs::Permissions::from_mode(0o755)).unwrap();
+            }
         }
     }
 
@@ -4019,6 +5076,7 @@ mod tests {
         Compose(String, Vec<String>),
         Sql(String),
         Health(bool),
+        Verifier(Vec<String>),
     }
 
     type DownloadManifestFn = Box<dyn FnMut(&str, &Path) -> OrchestratorResult<()>>;
@@ -4034,6 +5092,7 @@ mod tests {
         lock_path: PathBuf,
         root_uid: u32,
         free_bytes: u64,
+        compose_profile: ComposeProfile,
         main_commits: VecDeque<OrchestratorResult<String>>,
         releases: BTreeMap<String, OrchestratorResult<Option<ReleaseCandidate>>>,
         download_manifest_fn: Option<DownloadManifestFn>,
@@ -4065,6 +5124,7 @@ mod tests {
                 lock_path: dir.join("maintenance.lock"),
                 root_uid: uid,
                 free_bytes: 64 * 1024 * 1024 * 1024,
+                compose_profile: ComposeProfile::default(),
                 main_commits: VecDeque::new(),
                 releases: BTreeMap::new(),
                 download_manifest_fn: None,
@@ -4181,7 +5241,17 @@ mod tests {
                 if let Some(ref mut f) = self.compose_fn {
                     f(kind, arguments, tree)
                 } else if arguments == ["config", "--format", "json"] {
-                    Ok(br#"{"services":{"db":{}}}"#.to_vec())
+                    match kind {
+                        ComposeKind::Backend => Ok(serde_json::to_vec(&json!({
+                            "services": {
+                                "db": {
+                                    "image": format!("supabase/postgres:17.12.0@sha256:{}", "c".repeat(64)),
+                                }
+                            }
+                        }))
+                        .unwrap()),
+                        ComposeKind::Web => Ok(br#"{"services":{}}"#.to_vec()),
+                    }
                 } else {
                     Ok(b"{}".to_vec())
                 }
@@ -4275,6 +5345,27 @@ mod tests {
             self.guard_path
                 .clone()
                 .ok_or_else(|| UpdateFailure::new("unsafe_native_database_guard"))
+        }
+
+        fn configure_compose_profile(&mut self, profile: ComposeProfile) {
+            self.compose_profile = profile;
+        }
+
+        fn run_candidate_verifier<'a>(
+            &'a mut self,
+            tree: &'a Path,
+            args: &'a [&'a str],
+            stdin_data: Option<&'a [u8]>,
+            error_code: &'static str,
+        ) -> BoxFuture<'a, OrchestratorResult<Vec<u8>>> {
+            Box::pin(async move {
+                let verifier = verify_candidate_verifier(tree, self.expected_root_uid())?;
+                let prog = verifier.to_string_lossy().into_owned();
+                self.calls.push(FakeCall::Verifier(
+                    args.iter().map(|s| (*s).to_owned()).collect(),
+                ));
+                self.command(&prog, args, stdin_data, 25, error_code).await
+            })
         }
 
         #[cfg(not(unix))]
@@ -4804,8 +5895,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn activation_inventory_and_forged_ownership_checks() {
+    #[tokio::test]
+    async fn activation_inventory_and_forged_ownership_checks() {
         let relay = "scripts/mail-relay.py".to_owned();
         let edge = "supabase/functions/files/index.ts".to_owned();
         let files = vec![relay.clone(), edge.clone()];
@@ -4859,7 +5950,8 @@ mod tests {
             br#"{"delivery":[],"edge":["supabase/functions/accounts/index.ts"],"plan":"activation-v1 full 0 0"}"#.to_vec(),
         );
         let plan = ctrl_obj
-            .activation_plan(&facts, false, false, false, true)
+            .activation_plan(tmp.path(), &facts, false, false, false, true)
+            .await
             .unwrap();
         assert_eq!(plan.mode, "full");
         assert!(!plan.controller_changed);
@@ -5034,19 +6126,15 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let extra = BTreeMap::from([(
             config::CONTROLLER.to_owned(),
-            b"# reviewed new controller\n".to_vec(),
+            b"\x7fELF reviewed new native updater\n".to_vec(),
         )]);
         let (archive, manifest, files) = fixture(tmp.path(), Some(extra));
         let cfg = setup_instance(tmp.path());
         install_runtime_files(&cfg, &files);
-        fs::write(
-            cfg.root.join("control/updater.py"),
-            b"# previous actual controller\n",
-        )
-        .unwrap();
-        let source_copy = cfg.source_dir.join(config::CONTROLLER);
-        fs::create_dir_all(source_copy.parent().unwrap()).unwrap();
-        fs::write(&source_copy, &files[config::CONTROLLER]).unwrap();
+        let installed_controller = cfg.source_dir.join(config::CONTROLLER);
+        fs::write(&installed_controller, b"\x7fELF previous updater\n").unwrap();
+        #[cfg(unix)]
+        fs::set_permissions(&installed_controller, fs::Permissions::from_mode(0o700)).unwrap();
         let orig_env = fs::read(&cfg.selfhost_env_file).unwrap();
 
         let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
@@ -5057,17 +6145,17 @@ mod tests {
         let res = ctrl.apply(&archive, &manifest, None).await.unwrap();
         assert_eq!(res["mode"], "site_controller");
         assert_eq!(
-            fs::read(cfg.root.join("control/updater.py")).unwrap(),
+            fs::read(&installed_controller).unwrap(),
             files[config::CONTROLLER]
         );
         #[cfg(unix)]
         assert_eq!(
-            fs::metadata(cfg.root.join("control/updater.py"))
+            fs::metadata(&installed_controller)
                 .unwrap()
                 .permissions()
                 .mode()
                 & 0o777,
-            0o700
+            0o755
         );
         assert_eq!(fs::read(&cfg.selfhost_env_file).unwrap(), orig_env);
         assert!(
@@ -5088,13 +6176,14 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let extra = BTreeMap::from([(
             config::CONTROLLER.to_owned(),
-            b"# new controller\n".to_vec(),
+            b"\x7fELF new native controller\n".to_vec(),
         )]);
         let (archive, manifest, files) = fixture(tmp.path(), Some(extra));
         let cfg = setup_instance(tmp.path());
         install_runtime_files(&cfg, &files);
-        let prev_ctrl = b"# keep previous controller\n";
-        fs::write(cfg.root.join("control/updater.py"), prev_ctrl).unwrap();
+        let prev_ctrl = b"\x7fELF keep previous controller\n";
+        let installed_controller = cfg.source_dir.join(config::CONTROLLER);
+        fs::write(&installed_controller, prev_ctrl).unwrap();
 
         let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
         ctrl.driver.fail_health_once = true;
@@ -5108,10 +6197,7 @@ mod tests {
                 .as_deref(),
             Some("releases/bootstrap")
         );
-        assert_eq!(
-            fs::read(cfg.root.join("control/updater.py")).unwrap(),
-            prev_ctrl
-        );
+        assert_eq!(fs::read(&installed_controller).unwrap(), prev_ctrl);
         assert!(!cfg.maintenance_flag.exists());
         let st = load_state(&cfg.state_file).unwrap();
         assert_eq!(st["lastAttemptMode"], "site_controller");
@@ -5501,5 +6587,740 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    fn schema5_env_text() -> String {
+        let mut lines = vec![
+            "SUPABASE_PUBLIC_URL='https://cms.luminovia.org/backend'".to_owned(),
+            format!("SUPABASE_PUBLISHABLE_KEY='{KEY}'"),
+            "PORTAL_APP_ORIGIN='https://cms.luminovia.org'".to_owned(),
+            "PORTAL_RUST_STORAGE_ONLY=1".to_owned(),
+            "PORTAL_RUST_NATIVE_ONLY=1".to_owned(),
+            "PORTAL_RUST_NOTICE_DELIVERY=1".to_owned(),
+            "PORTAL_RUST_WEBHOOK_DELIVERY=1".to_owned(),
+            "PORTAL_RUST_PUSH_DELIVERY=1".to_owned(),
+            "PORTAL_RUST_MAIL_WORKER=1".to_owned(),
+            "PORTAL_RUST_WEBHOOK_WORKER=1".to_owned(),
+        ];
+        for flag in gateway::NATIVE_ONLY_INGRESS_FLAGS {
+            lines.push(format!("{flag}=1"));
+        }
+        lines.join("\n") + "\n"
+    }
+
+    fn schema5_fixture(
+        dir: &Path,
+        extra: Option<BTreeMap<String, Vec<u8>>>,
+    ) -> (PathBuf, Value, BTreeMap<String, Vec<u8>>) {
+        let verifier_bytes = b"\x7fELF_SCHEMA5_VERIFIER\n".to_vec();
+        let updater_bytes = b"\x7fELF_SCHEMA5_UPDATER\n".to_vec();
+        let api_bytes = b"\x7fELF_SCHEMA5_API\n".to_vec();
+        let compose_native = b"services:\n  api-gw: {}\n".to_vec();
+        let mail_admin = b"services:\n  auth: {}\n".to_vec();
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let real_license = fs::read_to_string(manifest_dir.join("src/assets/LICENSE-DejaVu.txt"))
+            .unwrap()
+            .replace("\r\n", "\n")
+            .into_bytes();
+        let web_img = format!("caddy:2-alpine@sha256:{}", "b".repeat(64));
+        let db_img = format!("supabase/postgres:17.12.0@sha256:{}", "c".repeat(64));
+
+        let mut files = BTreeMap::from([
+            (
+                "site/index.html".to_owned(),
+                b"<html>schema 5 CMS release</html>".to_vec(),
+            ),
+            (
+                "site/assets/app-abc123.js".to_owned(),
+                b"console.log('immutable public code')".to_vec(),
+            ),
+            (
+                "deploy/hostinger/compose.yml".to_owned(),
+                format!("services:\n  web:\n    image: {web_img}\n").into_bytes(),
+            ),
+            (
+                "deploy/hostinger/Caddyfile".to_owned(),
+                b"{$PORTAL_DOMAIN} { respond 200 }\n".to_vec(),
+            ),
+            (
+                "deploy/hostinger/selfhost/compose.yml".to_owned(),
+                format!("services:\n  db:\n    image: {db_img}\n").into_bytes(),
+            ),
+            (
+                "deploy/hostinger/selfhost/compose.native.yml".to_owned(),
+                compose_native,
+            ),
+            (
+                "deploy/hostinger/finance/native-mail-admin.yml".to_owned(),
+                mail_admin,
+            ),
+            (
+                "deploy/hostinger/selfhost/envoy/cds.yaml".to_owned(),
+                b"clusters: []\n".to_vec(),
+            ),
+            (
+                "deploy/hostinger/selfhost/envoy/cds.native.yaml".to_owned(),
+                b"native_clusters: []\n".to_vec(),
+            ),
+            (
+                format!("{}LICENSE-DejaVu.txt", gateway::PDF_NOTICES_PREFIX),
+                real_license,
+            ),
+            (
+                format!("{}README.md", gateway::PDF_NOTICES_PREFIX),
+                b"DejaVu font notice\n".to_vec(),
+            ),
+            (VERIFIER_REL_PATH.to_owned(), verifier_bytes.clone()),
+            (config::CONTROLLER.to_owned(), updater_bytes.clone()),
+            (
+                "deploy/hostinger/rust/luminovia-api".to_owned(),
+                api_bytes.clone(),
+            ),
+        ]);
+        if let Some(ext) = extra {
+            files.extend(ext);
+        }
+        let build_json = serde_json::to_vec(&json!({
+            "schemaVersion": 5,
+            "composeOwner": "native-compose-v1",
+            "relayOwner": "native-relay-v1",
+            "functionOwner": "native-functions-v1",
+            "deliveryOwner": "native-delivery-v1",
+            "retirementPlan": "native-delivery-v1",
+            "ingress": "native-ingress-v1",
+            "storageBaseline": "storage-d9d0bed6-v1",
+            "scheduleOwner": "native-schedules-v2",
+            "binaries": [
+                {
+                    "path": "deploy/hostinger/rust/luminovia-api",
+                    "size": api_bytes.len() as u64,
+                    "sha256": sha_hex(&api_bytes),
+                },
+                {
+                    "path": VERIFIER_REL_PATH,
+                    "size": verifier_bytes.len() as u64,
+                    "sha256": sha_hex(&verifier_bytes),
+                },
+                {
+                    "path": config::CONTROLLER,
+                    "size": updater_bytes.len() as u64,
+                    "sha256": sha_hex(&updater_bytes),
+                },
+            ],
+        }))
+        .unwrap();
+        files.insert("deploy/hostinger/rust/build.json".to_owned(), build_json);
+
+        let archive = dir.join("schema5-release.tar.gz");
+        let tgz = build_targz(&files);
+        fs::write(&archive, &tgz).unwrap();
+        let archive_sha = sha_hex(&tgz);
+        let manifest_files: Vec<Value> = files
+            .iter()
+            .map(|(p, data)| {
+                json!({
+                    "path": p,
+                    "size": data.len() as u64,
+                    "sha256": sha_hex(data),
+                })
+            })
+            .collect();
+        let manifest = json!({
+            "schemaVersion": 1,
+            "repository": REPOSITORY,
+            "branch": BRANCH,
+            "commit": COMMIT,
+            "archiveSha256": archive_sha,
+            "files": manifest_files,
+            "migrations": [],
+            "installedMigrationPrefix": {
+                "count": KVM_PREFIX_COUNT,
+                "through": KVM_PREFIX_THROUGH,
+                "sha256": KVM_PREFIX_SHA256,
+            },
+            "runtime": {
+                "postgresMajor": 17,
+                "reviewed": true,
+                "images": [{
+                    "service": "db",
+                    "image": format!("supabase/postgres:17.12.0@sha256:{}", "c".repeat(64)),
+                }],
+            },
+            "publicBuild": {
+                "apiUrl": "https://cms.luminovia.org/backend",
+                "publishableKeySha256": sha_hex(KEY.as_bytes()),
+            },
+        });
+        (archive, manifest, files)
+    }
+
+    fn schema5_verifier_responder(
+        files: &BTreeMap<String, Vec<u8>>,
+        activation_capture: Option<Rc<RefCell<Option<Value>>>>,
+    ) -> CommandFn {
+        let compose_native = files["deploy/hostinger/selfhost/compose.native.yml"].clone();
+        let mail_admin = files["deploy/hostinger/finance/native-mail-admin.yml"].clone();
+        let cds_native = files["deploy/hostinger/selfhost/envoy/cds.native.yaml"].clone();
+        Box::new(move |_prog, args, stdin_data| match args.first().copied() {
+            Some("--verify-storage-routes") => Ok(b"native-ingress-v1\n".to_vec()),
+            Some("--render-native-clusters") => Ok(cds_native.clone()),
+            Some("--verify-native-compose") => Ok(format!(
+                "native-compose-v1 {} {}\n",
+                sha_hex(&compose_native),
+                sha_hex(&mail_admin)
+            )
+            .into_bytes()),
+            Some("--emit-storage-history") => Ok(test_probe_queries::history(785).into_bytes()),
+            Some("--verify-storage-history") => Ok(b"storage-d9d0bed6-v1\n".to_vec()),
+            Some("--edge-retirement") => {
+                let flags: Vec<String> = serde_json::from_slice(stdin_data.unwrap()).unwrap();
+                let mut map = BTreeMap::new();
+                for flag in flags {
+                    let mut vals: Vec<String> = match flag.as_str() {
+                        "delivery" => gateway::LEGACY_DELIVERY_FILES
+                            .iter()
+                            .map(|s| (*s).to_owned())
+                            .collect(),
+                        "relay" => gateway::LEGACY_RELAY_INPUTS
+                            .iter()
+                            .map(|s| (*s).to_owned())
+                            .collect(),
+                        other => super::packer::edge_input_groups()
+                            .iter()
+                            .find(|(g, _)| *g == other)
+                            .map(|(_, paths)| paths.iter().map(|s| (*s).to_owned()).collect())
+                            .unwrap_or_default(),
+                    };
+                    vals.sort();
+                    map.insert(flag, vals);
+                }
+                Ok(serde_json::to_vec(&map).unwrap())
+            }
+            Some("--plan-runtime-images") => Ok(b"runtime-images-v1 0 0 \n".to_vec()),
+            Some("--plan-activation-v2") => {
+                let facts: Value = serde_json::from_slice(stdin_data.unwrap()).unwrap();
+                if let Some(ref slot) = activation_capture {
+                    *slot.borrow_mut() = Some(facts.clone());
+                }
+                let file_entries = facts["files"].as_array().unwrap();
+                let mut controller_changed = false;
+                let mut runtime_changed = false;
+                let mut recreate_web = false;
+                let mut incoming = BTreeSet::new();
+                for pair in file_entries {
+                    let p = pair[0].as_str().unwrap();
+                    let ok = pair[1].as_bool().unwrap();
+                    if p == config::CONTROLLER {
+                        controller_changed = !ok;
+                    } else {
+                        incoming.insert(p.to_owned());
+                        if !ok {
+                            runtime_changed = true;
+                            if p == "deploy/hostinger/Caddyfile" {
+                                recreate_web = true;
+                            }
+                        }
+                    }
+                }
+                let previous: BTreeSet<String> = facts["previous"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_str().unwrap().to_owned())
+                    .collect();
+                let removed = !previous.is_subset(&incoming);
+                if previous.contains("deploy/hostinger/Caddyfile")
+                    && !incoming.contains("deploy/hostinger/Caddyfile")
+                {
+                    recreate_web = true;
+                }
+                let deferred_hit = facts["deferred"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|p| p[1].as_bool() == Some(true));
+                let full = facts["recovering"].as_bool().unwrap()
+                    || facts["images_changed"].as_bool().unwrap()
+                    || !facts["site_installed"].as_bool().unwrap()
+                    || runtime_changed
+                    || removed
+                    || deferred_hit;
+                let mode = if full { "full" } else { "site_controller" };
+                let runtime_vec: Vec<String> = incoming.into_iter().collect();
+                let inv = owned_runtime_paths(&runtime_vec);
+                Ok(serde_json::to_vec(&json!({
+                    "delivery": inv.delivery,
+                    "edge": inv.edge,
+                    "plan": format!(
+                        "activation-v1 {mode} {} {}",
+                        u8::from(controller_changed),
+                        u8::from(recreate_web)
+                    ),
+                }))
+                .unwrap())
+            }
+            Some("--emit-database-probes") => Ok(test_probe_queries::probes().into_bytes()),
+            Some("--check-database-collations") => Ok(b"[]".to_vec()),
+            Some("--postgres-preflight-plan") => Ok(b"postgres-preflight-v1\n".to_vec()),
+            _ => Ok(Vec::new()),
+        })
+    }
+
+    #[test]
+    fn host_switches_and_controller_derive_storage_only_and_no_edge_from_config() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = setup_instance(tmp.path());
+
+        let ctrl_default = UpdateController::new(cfg.clone(), FakeDriver::new(tmp.path())).unwrap();
+        assert!(!ctrl_default.storage_only);
+        assert!(!ctrl_default.no_edge);
+        assert!(!ctrl_default.driver.compose_profile.no_edge);
+
+        fs::write(&cfg.selfhost_env_file, schema5_env_text()).unwrap();
+        let ctrl_s5 = UpdateController::new(cfg.clone(), FakeDriver::new(tmp.path())).unwrap();
+        assert!(ctrl_s5.storage_only);
+        assert!(ctrl_s5.no_edge);
+        assert!(ctrl_s5.host_switches.all_edge_handlers_native);
+        assert!(ctrl_s5.driver.compose_profile.no_edge);
+        assert!(ctrl_s5.driver.compose_profile.all_edge_handlers_native);
+
+        // Concise Schema 5 host env (only PORTAL_RUST_STORAGE_ONLY=1 & PORTAL_RUST_NO_EDGE=1)
+        fs::write(
+            &cfg.selfhost_env_file,
+            format!(
+                "SUPABASE_PUBLIC_URL='https://cms.luminovia.org/backend'\n\
+                 SUPABASE_PUBLISHABLE_KEY='{KEY}'\n\
+                 PORTAL_APP_ORIGIN='https://cms.luminovia.org'\n\
+                 PORTAL_RUST_STORAGE_ONLY=1\n\
+                 PORTAL_RUST_NO_EDGE=1\n"
+            ),
+        )
+        .unwrap();
+        fs::write(
+            cfg.private_dir.join("web.env"),
+            "PORTAL_RUST_STORAGE_ONLY=1\nPORTAL_RUST_NO_EDGE=1\n",
+        )
+        .unwrap();
+        let ctrl_concise = UpdateController::new(cfg.clone(), FakeDriver::new(tmp.path())).unwrap();
+        assert!(ctrl_concise.storage_only);
+        assert!(ctrl_concise.no_edge);
+        assert!(ctrl_concise.host_switches.all_edge_handlers_native);
+
+        // Mismatched web.env must fail closed.
+        fs::write(
+            cfg.private_dir.join("web.env"),
+            "PORTAL_RUST_STORAGE_ONLY=1\nPORTAL_RUST_NO_EDGE=0\n",
+        )
+        .unwrap();
+        assert_eq!(
+            UpdateController::new(cfg.clone(), FakeDriver::new(tmp.path()))
+                .err()
+                .map(|e| e.code),
+            Some("native_only_configuration_mismatch")
+        );
+        fs::remove_file(cfg.private_dir.join("web.env")).unwrap();
+
+        // NO_EDGE without STORAGE_ONLY must fail closed.
+        fs::write(
+            &cfg.selfhost_env_file,
+            "PORTAL_RUST_STORAGE_ONLY=0\nPORTAL_RUST_NO_EDGE=1\n",
+        )
+        .unwrap();
+        assert_eq!(
+            HostSwitches::from_config(&cfg).unwrap_err().code,
+            "native_only_configuration_mismatch"
+        );
+
+        // Explicit 0 on an ingress flag disables all_edge_handlers_native.
+        fs::write(
+            &cfg.selfhost_env_file,
+            "PORTAL_RUST_STORAGE_ONLY=1\nPORTAL_RUST_NO_EDGE=1\nPORTAL_RUST_INVITE_INGRESS=0\n",
+        )
+        .unwrap();
+        let partial = HostSwitches::from_config(&cfg).unwrap();
+        assert!(partial.storage_only && partial.no_edge);
+        assert!(!partial.all_edge_handlers_native);
+    }
+
+    #[tokio::test]
+    async fn schema5_unattended_site_controller_self_replaces_luminovia_updater_via_plan_activation_v2()
+     {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, files) = schema5_fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        fs::write(&cfg.selfhost_env_file, schema5_env_text()).unwrap();
+        fs::write(cfg.private_dir.join("web.env"), schema5_env_text()).unwrap();
+        install_runtime_files(&cfg, &files);
+
+        // Simulate an older installed luminovia-updater binary so controller updates in site_controller mode.
+        let installed_controller = cfg.source_dir.join(config::CONTROLLER);
+        fs::write(&installed_controller, b"\x7fELF_OLD_UPDATER\n").unwrap();
+
+        let runtime_installed: Vec<String> = files
+            .keys()
+            .filter(|k| !k.starts_with("site/") && k.as_str() != config::CONTROLLER)
+            .cloned()
+            .collect();
+        atomic_json(
+            &cfg.state_file,
+            &json!({
+                "currentCommit": OLD,
+                "installedRuntimeFiles": runtime_installed,
+            }),
+        )
+        .unwrap();
+
+        let mut ctrl = UpdateController::new(cfg.clone(), FakeDriver::new(tmp.path())).unwrap();
+        assert!(ctrl.storage_only && ctrl.no_edge);
+        ctrl.driver
+            .releases
+            .insert(COMMIT.to_owned(), Ok(Some(make_candidate(COMMIT, false))));
+        let mf_str = serde_json::to_string(&manifest).unwrap();
+        ctrl.driver.download_manifest_fn = Some(Box::new(move |_, dest| {
+            fs::write(dest, &mf_str).unwrap();
+            Ok(())
+        }));
+        let arc_src = archive.clone();
+        ctrl.driver.download_archive_fn = Some(Box::new(move |_, dest, _, _| {
+            fs::copy(&arc_src, dest).unwrap();
+            Ok(())
+        }));
+        ctrl.driver.sql_results.push_back(Ok(
+            r#"{"version":"20261213161000","statements":["SELECT 1;"]}"#.to_owned(),
+        ));
+
+        let activation_capture = Rc::new(RefCell::new(None));
+        ctrl.driver.command_fn = Some(schema5_verifier_responder(
+            &files,
+            Some(activation_capture.clone()),
+        ));
+
+        let res = ctrl.once(None, None, false, None).await.unwrap();
+        assert_eq!(
+            res,
+            json!({"status": "updated", "commit": COMMIT, "mode": "site_controller"})
+        );
+        assert_eq!(
+            fs::read(&installed_controller).unwrap(),
+            files[config::CONTROLLER]
+        );
+        #[cfg(unix)]
+        assert_eq!(
+            fs::metadata(&installed_controller)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o755
+        );
+        let captured = activation_capture.borrow().clone().unwrap();
+        assert_eq!(captured["recovering"], false);
+        assert_eq!(captured["images_changed"], false);
+        assert_eq!(captured["site_installed"], true);
+        assert!(ctrl.driver.calls.iter().any(|c| {
+            matches!(c, FakeCall::Verifier(args) if args.as_slice() == ["--plan-activation-v2"])
+        }));
+        assert!(ctrl.driver.calls.iter().any(|c| {
+            matches!(c, FakeCall::Verifier(args) if args.as_slice() == ["--verify-storage-routes"])
+        }));
+        assert!(ctrl.driver.calls.iter().any(|c| {
+            matches!(c, FakeCall::Verifier(args) if args.as_slice() == ["--plan-runtime-images"])
+        }));
+        assert!(ctrl.driver.calls.iter().all(|c| {
+            !matches!(c, FakeCall::Compose(kind, args) if kind == "backend" && args.first().map(String::as_str) == Some("stop"))
+        }));
+
+        let st = load_state(&cfg.state_file).unwrap();
+        assert_eq!(st["nativeComposeOwner"], "native-compose-v1");
+        assert_eq!(st["nativeRelayOwner"], "native-relay-v1");
+        assert_eq!(st["nativeFunctionOwner"], "native-functions-v1");
+        assert_eq!(st["lastChangedImageServices"], json!([]));
+        assert!(
+            !st["installedRuntimeFiles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v.as_str() == Some(config::CONTROLLER))
+        );
+    }
+
+    #[tokio::test]
+    async fn schema5_full_update_runs_database_probes_collations_monitor_unit_and_0755_binaries() {
+        let tmp = TempDir::new().unwrap();
+        let monitor_unit_bytes = b"[Unit]\nDescription=Monitor\n".to_vec();
+        let extra = BTreeMap::from([(config::MONITOR_SERVICE.to_owned(), monitor_unit_bytes)]);
+        let (archive, manifest, files) = schema5_fixture(tmp.path(), Some(extra));
+        let cfg = setup_instance(tmp.path());
+        fs::write(&cfg.selfhost_env_file, schema5_env_text()).unwrap();
+        fs::write(cfg.private_dir.join("web.env"), schema5_env_text()).unwrap();
+        install_runtime_files(&cfg, &files);
+
+        // Simulate old Caddyfile, old luminovia-api, old deployment_monitor.py, and old mail-relay.py.
+        fs::write(
+            cfg.source_dir.join("deploy/hostinger/Caddyfile"),
+            b"old caddyfile\n",
+        )
+        .unwrap();
+        fs::write(
+            cfg.source_dir.join("deploy/hostinger/rust/luminovia-api"),
+            b"old api\n",
+        )
+        .unwrap();
+        let old_monitor = b"old python monitor\n";
+        let old_relay = b"old relay\n";
+        let monitor_path = cfg.source_dir.join(config::MONITOR_SCRIPT);
+        let relay_path = cfg.source_dir.join("scripts/mail-relay.py");
+        fs::create_dir_all(monitor_path.parent().unwrap()).unwrap();
+        fs::create_dir_all(relay_path.parent().unwrap()).unwrap();
+        fs::write(&monitor_path, old_monitor).unwrap();
+        fs::write(&relay_path, old_relay).unwrap();
+
+        let mut prev_files: Vec<String> = files
+            .keys()
+            .filter(|k| !k.starts_with("site/") && k.as_str() != config::CONTROLLER)
+            .cloned()
+            .collect();
+        prev_files.push(config::MONITOR_SCRIPT.to_owned());
+        prev_files.push("scripts/mail-relay.py".to_owned());
+        prev_files.sort();
+        let backup_dir = cfg.private_dir.join("update-backups/schema5-full");
+        atomic_json(
+            &cfg.state_file,
+            &json!({
+                "currentCommit": OLD,
+                "installedRuntimeFiles": prev_files,
+                "installedDeliveryHashes": {
+                    "scripts/mail-relay.py": sha_hex(old_relay),
+                },
+            }),
+        )
+        .unwrap();
+
+        let mut ctrl = UpdateController::new(cfg.clone(), FakeDriver::new(tmp.path())).unwrap();
+        ctrl.override_backup_result = Some(Ok(backup_dir.clone()));
+        ctrl.override_checkpoint_result = Some(Ok("e".repeat(32)));
+        ctrl.driver.sql_results = VecDeque::from([
+            Ok(r#"{"version":"20261213161000","statements":["SELECT 1;"]}"#.to_owned()),
+            Ok("2097152".to_owned()),
+            Ok("2097152".to_owned()),
+            Ok(r#"["postgres",true,false,"2.40","2.40"]"#.to_owned()),
+        ]);
+
+        let base_responder = schema5_verifier_responder(&files, None);
+        let monitor_override = Rc::new(RefCell::new(base_responder));
+        ctrl.driver.command_fn = Some(Box::new(move |prog, args, stdin| {
+            if prog == "/usr/bin/systemctl" {
+                return Ok(b"LoadState=loaded\nNeedDaemonReload=no\nExecStart={ path=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance ; argv[]=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --deployment-monitor --once }\n".to_vec());
+            }
+            if args.first().copied() == Some("--verify-monitor-unit") {
+                return Ok(b"native-monitor-unit-v1\n".to_vec());
+            }
+            (monitor_override.borrow_mut())(prog, args, stdin)
+        }));
+
+        // Adjust MONITOR_LAUNCHER_HASH match only if monitor bytes match the pinned hash,
+        // or test retirement with the actual pinned hash bytes:
+        // Note: monitor_unit_verified runs cleanly regardless, and let's verify monitor unit WAS checked.
+        let mut custom_manifest = manifest.clone();
+        custom_manifest["runtime"]["collationReindexApproved"] = json!(true);
+
+        let res = ctrl.apply(&archive, &custom_manifest, None).await.unwrap();
+        assert_eq!(res["mode"], "full");
+        assert!(ctrl.database_probes.is_none());
+        assert!(ctrl.verification_stage.is_none());
+        assert!(ctrl.driver.calls.iter().any(|c| {
+            matches!(c, FakeCall::Verifier(args) if args.as_slice() == ["--verify-monitor-unit"])
+        }));
+        assert!(ctrl.driver.calls.iter().any(|c| {
+            matches!(c, FakeCall::Verifier(args) if args.as_slice() == ["--emit-database-probes"])
+        }));
+        assert!(ctrl.driver.calls.iter().any(|c| {
+            matches!(c, FakeCall::Verifier(args) if args.as_slice() == ["--check-database-collations"])
+        }));
+        assert!(ctrl.driver.calls.iter().any(|c| {
+            matches!(c, FakeCall::Compose(k, args) if k == "web" && args.contains(&"--force-recreate".to_owned()))
+        }));
+        assert!(!relay_path.exists());
+        assert_eq!(
+            fs::read(cfg.source_dir.join("deploy/hostinger/rust/luminovia-api")).unwrap(),
+            files["deploy/hostinger/rust/luminovia-api"]
+        );
+        #[cfg(unix)]
+        {
+            assert_eq!(
+                fs::metadata(cfg.source_dir.join("deploy/hostinger/rust/luminovia-api"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o755
+            );
+            assert_eq!(
+                fs::metadata(cfg.source_dir.join("deploy/hostinger/Caddyfile"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o644
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn schema5_fails_closed_on_tampered_verifier_downgrade_or_migrations() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, files) = schema5_fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+
+        // 1. Schema 5 bundle on non-storage host fails before mutation.
+        {
+            let mut ctrl = UpdateController::new(cfg.clone(), FakeDriver::new(tmp.path())).unwrap();
+            let err = ctrl.apply(&archive, &manifest, None).await.unwrap_err();
+            assert_eq!(err.code, "native_function_handoff_required");
+        }
+
+        // Enable Schema 5 switches on host.
+        fs::write(&cfg.selfhost_env_file, schema5_env_text()).unwrap();
+        fs::write(cfg.private_dir.join("web.env"), schema5_env_text()).unwrap();
+
+        // 2. Tampered verifier binary fails invalid_storage_verifier.
+        {
+            let extra =
+                BTreeMap::from([(VERIFIER_REL_PATH.to_owned(), b"tampered verifier".to_vec())]);
+            let bad_dir = TempDir::new().unwrap();
+            let (bad_arch, bad_mf, _) = schema5_fixture(bad_dir.path(), Some(extra));
+            let mut ctrl = UpdateController::new(cfg.clone(), FakeDriver::new(tmp.path())).unwrap();
+            let err = ctrl.apply(&bad_arch, &bad_mf, None).await.unwrap_err();
+            assert_eq!(err.code, "invalid_storage_verifier");
+        }
+
+        // 3. Migrations in manifest rejected in storage_only mode.
+        {
+            let mig_dir = TempDir::new().unwrap();
+            let mut with_mig_mf = manifest.clone();
+            let sql_bytes = b"BEG\x49N;\nCOMMIT;\n";
+            let sql_path = "supabase/migrations/20261214000000_forbidden.sql";
+            let mut mig_files = files.clone();
+            mig_files.insert(sql_path.to_owned(), sql_bytes.to_vec());
+            let bad_arch = mig_dir.path().join("mig.tar.gz");
+            let tgz = build_targz(&mig_files);
+            fs::write(&bad_arch, &tgz).unwrap();
+            with_mig_mf["archiveSha256"] = json!(sha_hex(&tgz));
+            with_mig_mf["files"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"path": sql_path, "size": sql_bytes.len() as u64, "sha256": sha_hex(sql_bytes)}));
+            with_mig_mf["migrations"] = json!([{"version": "20261214000000", "path": sql_path, "sha256": sha_hex(sql_bytes)}]);
+            let mut ctrl = UpdateController::new(cfg.clone(), FakeDriver::new(tmp.path())).unwrap();
+            let err = ctrl.apply(&bad_arch, &with_mig_mf, None).await.unwrap_err();
+            assert_eq!(err.code, "storage_only_requires_migration_free_release");
+        }
+
+        // 4. Reviewed migration plan rejected in storage_only mode.
+        {
+            let plan_file = tmp.path().join("plan.json");
+            fs::write(&plan_file, "{}").unwrap();
+            let mut ctrl = UpdateController::new(cfg.clone(), FakeDriver::new(tmp.path())).unwrap();
+            ctrl.reviewed_global_lock_held = true;
+            let err = ctrl
+                .apply(&archive, &manifest, Some(&plan_file))
+                .await
+                .unwrap_err();
+            assert_eq!(err.code, "storage_only_disallows_migration_plan");
+        }
+
+        // 5. Downgrade from recorded nativeComposeOwner fails native_compose_downgrade.
+        {
+            let mut files_v4 = files.clone();
+            files_v4.insert(
+                "deploy/hostinger/rust/build.json".to_owned(),
+                serde_json::to_vec(&json!({
+                    "schemaVersion": 4,
+                    "relayOwner": "native-relay-v1",
+                    "functionOwner": "native-functions-v1",
+                    "deliveryOwner": "native-delivery-v1",
+                }))
+                .unwrap(),
+            );
+            let d4 = TempDir::new().unwrap();
+            let v4_arch = d4.path().join("v4.tar.gz");
+            let tgz = build_targz(&files_v4);
+            fs::write(&v4_arch, &tgz).unwrap();
+            let mut v4_mf = manifest.clone();
+            v4_mf["archiveSha256"] = json!(sha_hex(&tgz));
+            v4_mf["files"] = json!(
+                files_v4
+                    .iter()
+                    .map(|(p, data)| json!({"path": p, "size": data.len() as u64, "sha256": sha_hex(data)}))
+                    .collect::<Vec<_>>()
+            );
+            let mut ctrl = UpdateController::new(cfg.clone(), FakeDriver::new(tmp.path())).unwrap();
+            ctrl.state.insert(
+                "nativeComposeOwner".to_owned(),
+                Value::String("native-compose-v1".to_owned()),
+            );
+            let err = ctrl.apply(&v4_arch, &v4_mf, None).await.unwrap_err();
+            assert_eq!(err.code, "native_compose_downgrade");
+        }
+
+        // 6. Tampered --emit-database-probes output fails unverified_database_probes.
+        {
+            install_runtime_files(&cfg, &files);
+            fs::write(
+                cfg.source_dir.join("deploy/hostinger/Caddyfile"),
+                b"stale\n",
+            )
+            .unwrap();
+            let mut ctrl = UpdateController::new(cfg.clone(), FakeDriver::new(tmp.path())).unwrap();
+            ctrl.driver.sql_results.push_back(Ok(
+                r#"{"version":"20261213161000","statements":["SELECT 1;"]}"#.to_owned(),
+            ));
+            let base_responder = RefCell::new(schema5_verifier_responder(&files, None));
+            ctrl.driver.command_fn = Some(Box::new(move |prog, args, stdin| {
+                if args.first().copied() == Some("--emit-database-probes") {
+                    return Ok(
+                        b"SELECT pg_database_size(current_database());\nSELECT 1;\n".to_vec()
+                    );
+                }
+                (base_responder.borrow_mut())(prog, args, stdin)
+            }));
+            let err = ctrl.apply(&archive, &manifest, None).await.unwrap_err();
+            assert_eq!(err.code, "unverified_database_probes");
+        }
+
+        // 7. Inconsistent --plan-activation-v2 (claims site_controller when Caddyfile changed) rejected.
+        {
+            install_runtime_files(&cfg, &files);
+            fs::write(
+                cfg.source_dir.join("deploy/hostinger/Caddyfile"),
+                b"stale\n",
+            )
+            .unwrap();
+            let mut ctrl = UpdateController::new(cfg.clone(), FakeDriver::new(tmp.path())).unwrap();
+            ctrl.driver.sql_results.push_back(Ok(
+                r#"{"version":"20261213161000","statements":["SELECT 1;"]}"#.to_owned(),
+            ));
+            let runtime_vec: Vec<String> = files
+                .keys()
+                .filter(|k| !k.starts_with("site/") && k.as_str() != config::CONTROLLER)
+                .cloned()
+                .collect();
+            let inv = owned_runtime_paths(&runtime_vec);
+            let bad_plan = serde_json::to_vec(&json!({
+                "delivery": inv.delivery,
+                "edge": inv.edge,
+                "plan": "activation-v1 site_controller 0 0",
+            }))
+            .unwrap();
+            let base_responder = RefCell::new(schema5_verifier_responder(&files, None));
+            ctrl.driver.command_fn = Some(Box::new(move |prog, args, stdin| {
+                if args.first().copied() == Some("--plan-activation-v2") {
+                    return Ok(bad_plan.clone());
+                }
+                (base_responder.borrow_mut())(prog, args, stdin)
+            }));
+            let err = ctrl.apply(&archive, &manifest, None).await.unwrap_err();
+            assert_eq!(err.code, "inconsistent_native_activation_plan");
+        }
     }
 }

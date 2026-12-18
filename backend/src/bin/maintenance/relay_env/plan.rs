@@ -1,13 +1,16 @@
+#[cfg(unix)]
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+#[cfg(unix)]
 use luminovia_backend::hex::encode_lower;
 use reqwest::Url;
 
+#[cfg(unix)]
 pub(super) struct Plan {
     pub(super) server: String,
     pub(super) notification: String,
 }
 
-pub(super) fn parse(
+pub(crate) fn parse(
     original: &str,
 ) -> Result<std::collections::BTreeMap<String, String>, &'static str> {
     if original.is_empty() || original.len() > 1024 * 1024 {
@@ -36,6 +39,7 @@ pub(super) fn parse(
     }
     Ok(values)
 }
+#[cfg(unix)]
 pub(super) fn plan(original: &str) -> Result<Plan, &'static str> {
     let values = parse(original)?;
     for key in ["SERVICE_ROLE_KEY", "SUPABASE_PUBLIC_URL", "SITE_URL"] {

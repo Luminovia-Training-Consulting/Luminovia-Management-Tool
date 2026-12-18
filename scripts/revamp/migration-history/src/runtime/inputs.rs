@@ -43,7 +43,6 @@ const OPTIONAL_FILES: &[&str] = &[
     "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer",
 ];
 const LEGACY_RUNTIME_INPUTS: &[&str] = &[
-    "deploy/hostinger/updates/updater.py",
     "deploy/hostinger/maintenance/atomic_recovery.py",
     "deploy/hostinger/backups/complete_backup.py",
     "scripts/mail-relay.py",

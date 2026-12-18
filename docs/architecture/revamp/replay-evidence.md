@@ -104,12 +104,12 @@ Run the repeatable harness against an owned SQL fixture using
 ## Repeat the inventory
 
 Use the repository's isolated PostgreSQL SQL fixture setup documented in
-[`ci-pr-check.mjs`](../../../scripts/ci-pr-check.mjs) and
+[`pr_check.rs`](../../../backend/src/bin/ci/pr_check.rs) and
 [`prepare-database-template.mjs`](../../../scripts/testing/prepare-database-template.mjs).
 Point the commands at the disposable migrated template only.
 
 ```sh
-node scripts/revamp/source-inventory.mjs --revision 01a7b2f512d329649772b5e13e0a2bd8f2a9e8e6 > source.json
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --source-inventory --revision 01a7b2f512d329649772b5e13e0a2bd8f2a9e8e6 > source.json
 cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_inventory -- "$PGHOST" "$PGDATABASE" > catalogue.json
 cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_dependencies -- "$PGHOST" "$PGDATABASE" > catalogue-dependencies.json
 cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_access -- "$PGHOST" "$PGDATABASE" > catalogue-routine-access.json

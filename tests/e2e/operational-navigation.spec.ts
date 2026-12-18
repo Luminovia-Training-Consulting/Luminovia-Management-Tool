@@ -1,6 +1,6 @@
 /** Native operational navigation covers retained links and the signed class log. */
 import {expect, test} from "@playwright/test";
-import {withApiFixture} from "../../scripts/testing/api.mjs";
+import {withApiFixture} from "./helpers/api";
 import {login} from "./helpers/accounts-support";
 
 test("legacy links redirect, the class log opens directly, and collapsed header search works", async ({

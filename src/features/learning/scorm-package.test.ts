@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   scormFixtureManifest,
   scormFixtureZip,
-} from "../../../scripts/testing/scorm-fixture.ts";
+} from "../../../tests/e2e/helpers/scorm-fixture";
 import { reviewScormPackage, scormPackageMaxBytes } from "./scorm-package";
 
 beforeEach(() => vi.stubGlobal("crypto", webcrypto));

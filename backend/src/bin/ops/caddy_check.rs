@@ -1,0 +1,811 @@
+//! Owned Caddy container routing, security header, log redaction, and boundary check.
+//! Ported from `scripts/hostinger-caddy-check.mjs` without Node.
+
+#[path = "caddy_check_http.rs"]
+mod http;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use http::{CaddyClient, raw_http_request, start_mock_api};
+use luminovia_backend::hex::random_hex;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::process::Command;
+use tokio::time::{sleep, timeout};
+
+use super::local_ops::{assert_local_docker, clean_environment};
+
+const CADDY_IMAGE: &str =
+    "caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
+const LABEL: &str = "org.luminovia.caddy-check";
+
+fn repo_root() -> PathBuf {
+    if let Ok(cwd) = std::env::current_dir()
+        && cwd.join("deploy/hostinger/Caddyfile").is_file()
+    {
+        return cwd;
+    }
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    if let Some(parent) = manifest_dir.parent()
+        && parent.join("deploy/hostinger/Caddyfile").is_file()
+    {
+        return parent.to_path_buf();
+    }
+    std::env::current_dir().unwrap_or(manifest_dir)
+}
+
+async fn docker(docker_host: &str, args: &[&str]) -> Result<String, String> {
+    let mut env = clean_environment();
+    env.retain(|(k, _)| k != "DOCKER_CONTEXT" && k != "DOCKER_HOST");
+    env.push(("DOCKER_HOST".to_owned(), docker_host.to_owned()));
+    let mut cmd = Command::new("docker");
+    cmd.args(args)
+        .env_clear()
+        .envs(env)
+        .stdin(std::process::Stdio::null());
+    let output = timeout(Duration::from_secs(180), cmd.output())
+        .await
+        .map_err(|_| format!("docker {} timed out", args.join(" ")))?
+        .map_err(|e| format!("failed to spawn docker: {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    if !output.status.success() {
+        return Err(if stderr.is_empty() { stdout } else { stderr });
+    }
+    Ok(stdout)
+}
+
+async fn docker_logs_combined(docker_host: &str, container: &str) -> Result<String, String> {
+    let mut env = clean_environment();
+    env.retain(|(k, _)| k != "DOCKER_CONTEXT" && k != "DOCKER_HOST");
+    env.push(("DOCKER_HOST".to_owned(), docker_host.to_owned()));
+    let output = timeout(
+        Duration::from_secs(10),
+        Command::new("docker")
+            .args(["logs", container])
+            .env_clear()
+            .envs(env)
+            .output(),
+    )
+    .await
+    .map_err(|_| "docker logs timed out".to_owned())?
+    .map_err(|e| format!("docker logs failed: {e}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+    }
+    Ok(format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    ))
+}
+
+fn write_fixture_file(dir: &Path, rel: &str, content: &str) -> Result<(), String> {
+    let path = dir.join(rel);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(&path, content).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn create_symlink(target: &str, link: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link).map_err(|e| e.to_string())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (target, link);
+        Err("Caddy symlink check requires a Unix host with Docker.".to_owned())
+    }
+}
+
+fn route_hosts(route: &Value) -> Vec<&str> {
+    route
+        .get("match")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m.get("host").and_then(Value::as_array))
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+async fn adapt_caddyfile(
+    docker_host: &str,
+    mount: &str,
+    profile: Option<&str>,
+) -> Result<Vec<Value>, String> {
+    let mut args = vec![
+        "run".to_owned(),
+        "--rm".to_owned(),
+        "--network".to_owned(),
+        "none".to_owned(),
+        "-e".to_owned(),
+        "PORTAL_DOMAIN=training.example.invalid".to_owned(),
+    ];
+    if let Some(p) = profile {
+        args.push("-e".to_owned());
+        args.push(format!("PORTAL_CADDY_ALIAS_PROFILE={p}"));
+    }
+    args.extend([
+        "--mount".to_owned(),
+        mount.to_owned(),
+        CADDY_IMAGE.to_owned(),
+        "caddy".to_owned(),
+        "adapt".to_owned(),
+        "--config".to_owned(),
+        "/etc/caddy/Caddyfile".to_owned(),
+        "--adapter".to_owned(),
+        "caddyfile".to_owned(),
+    ]);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let raw = docker(docker_host, &refs).await?;
+    let parsed: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    let servers = parsed["apps"]["http"]["servers"]
+        .as_object()
+        .ok_or_else(|| "missing servers in adapted Caddy config".to_owned())?
+        .values()
+        .cloned()
+        .collect::<Vec<_>>();
+    Ok(servers)
+}
+
+async fn check_caddy_adapt(docker_host: &str, reviewed_caddyfile: &Path) -> Result<(), String> {
+    let mount = format!(
+        "type=bind,src={},dst=/etc/caddy/Caddyfile,readonly",
+        reviewed_caddyfile.display()
+    );
+    for profile in [None, Some("academy_no_aliases")] {
+        let academy = adapt_caddyfile(docker_host, &mount, profile).await?;
+        let hosts: Vec<&str> = academy
+            .iter()
+            .filter_map(|s| s["routes"].as_array())
+            .flatten()
+            .flat_map(route_hosts)
+            .collect();
+        if hosts != ["training.example.invalid"] {
+            return Err(format!("Unexpected Academy Caddy hosts: {hosts:?}"));
+        }
+    }
+    let cms = adapt_caddyfile(docker_host, &mount, Some("cms_legacy_aliases")).await?;
+    let mut aliases = ["lms.luminovia.org", "portal.luminovia.org"];
+    aliases.sort();
+    for port in [":80", ":443"] {
+        let redirects: Vec<&Value> = cms
+            .iter()
+            .filter(|s| {
+                s["listen"]
+                    .as_array()
+                    .is_some_and(|l| l.iter().any(|v| v == port))
+            })
+            .filter_map(|s| s["routes"].as_array())
+            .flatten()
+            .filter(|r| route_hosts(r).iter().any(|h| aliases.contains(h)))
+            .collect();
+        let mut found: Vec<&str> = redirects.iter().flat_map(|r| route_hosts(r)).collect();
+        found.sort();
+        if found != aliases {
+            return Err(format!("Missing CMS legacy aliases on {port}: {found:?}"));
+        }
+        for redirect in redirects {
+            let resp = &redirect["handle"][0]["routes"][0]["handle"][0];
+            if resp["status_code"].as_u64() != Some(308)
+                || resp["headers"]["Location"]
+                    != json!(["https://cms.luminovia.org{http.request.uri}"])
+            {
+                return Err("Legacy alias redirect mismatch".to_owned());
+            }
+        }
+    }
+    println!("PASS Dedicated Academy never provisions internal CMS aliases");
+    Ok(())
+}
+
+async fn check_error_logs(
+    docker_host: &str,
+    caddy: &str,
+    client: &CaddyClient<'_>,
+) -> Result<(), String> {
+    let m1 = "FICTIONAL_CALENDAR_ERROR_SENTINEL";
+    let m2 = "FICTIONAL_RECOVERY_ERROR_SENTINEL";
+    let err_paths = [
+        format!("/backend/functions/v1/calendar-feed?token={m1}&arbitrary_private_key={m1}"),
+        format!("/backend/auth/v1/recover?token_hash={m2}&code={m2}"),
+    ];
+    let referer = format!("https://portal.test/return?token={m1}");
+    for path in &err_paths {
+        let r = client
+            .send(
+                path,
+                "GET",
+                &[("Referer", &referer), ("X-Fictional-Credential", m2)],
+                None,
+            )
+            .await?;
+        if r.status != 502 {
+            return Err(format!("Expected 502 on {path}, got {}", r.status));
+        }
+    }
+    sleep(Duration::from_millis(100)).await;
+    let err_logs = docker_logs_combined(docker_host, caddy).await?;
+    if err_logs.contains(m1) || err_logs.contains(m2) {
+        return Err("Error logs retained capability or recovery query values".to_owned());
+    }
+    let records: Vec<Value> = err_logs
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|r| {
+            r["logger"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("http.log.error"))
+        })
+        .collect();
+    for path in &err_paths {
+        let pathname = path.split('?').next().unwrap_or("");
+        let rec = records
+            .iter()
+            .find(|r| r["request"]["uri"].as_str() == Some(pathname))
+            .ok_or_else(|| format!("Missing error diagnostic record for {pathname}"))?;
+        if rec["status"].as_u64() != Some(502)
+            || !rec["msg"].is_string()
+            || rec["request"].get("headers").is_some()
+        {
+            return Err(format!("Unexpected error log record for {pathname}"));
+        }
+    }
+    Ok(())
+}
+
+async fn check_maintenance_and_promotion(
+    dir: &Path,
+    client: &CaddyClient<'_>,
+) -> Result<(), String> {
+    let marker = dir.join("site/maintenance.enabled");
+    fs::write(&marker, "fictional update window").map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&marker, fs::Permissions::from_mode(0o600))
+            .map_err(|e| e.to_string())?;
+    }
+    let maint = client
+        .send(
+            "/backend/rest/v1/rpc/check",
+            "POST",
+            &[],
+            Some("must-not-reach-api"),
+        )
+        .await?;
+    if maint.status != 503
+        || maint.headers.get("retry-after").map(String::as_str) != Some("60")
+        || maint.headers.get("cache-control").map(String::as_str) != Some("no-store, private")
+        || client.send("/", "GET", &[], None).await?.status != 200
+    {
+        return Err("Maintenance fence failed".to_owned());
+    }
+    fs::remove_file(&marker).map_err(|e| e.to_string())?;
+    if client
+        .send("/backend/rest/v1/probe", "GET", &[], None)
+        .await?
+        .status
+        != 200
+    {
+        return Err("Backend did not recover after maintenance marker removal".to_owned());
+    }
+    println!(
+        "PASS owner-only maintenance marker blocks backend writes while preserving the frontend"
+    );
+
+    write_fixture_file(
+        dir,
+        "site/releases/second/index.html",
+        "<!doctype html><title>Second fictional release</title>",
+    )?;
+    create_symlink("releases/second", &dir.join("site/current.next"))?;
+    fs::rename(dir.join("site/current.next"), dir.join("site/current"))
+        .map_err(|e| e.to_string())?;
+    if !client
+        .send("/", "GET", &[], None)
+        .await?
+        .body
+        .contains("Second fictional release")
+        || !client
+            .send("/assets/fictional-a1b2c3.js", "GET", &[], None)
+            .await?
+            .body
+            .contains("fictional public asset")
+        || client
+            .send("/assets/missing-old-chunk.js", "GET", &[], None)
+            .await?
+            .status
+            != 404
+    {
+        return Err("Atomic release promotion failed".to_owned());
+    }
+    create_symlink("releases/first", &dir.join("site/current.previous"))?;
+    fs::rename(dir.join("site/current.previous"), dir.join("site/current"))
+        .map_err(|e| e.to_string())?;
+    if !client
+        .send("/", "GET", &[], None)
+        .await?
+        .body
+        .contains("Fictional portal shell")
+    {
+        return Err("Atomic release rollback failed".to_owned());
+    }
+    println!("PASS release promotion is atomic inside the mounted parent and old assets remain");
+    Ok(())
+}
+
+async fn run_live_checks(
+    docker_host: &str,
+    caddy: &str,
+    dir: &Path,
+    binding: &str,
+) -> Result<usize, String> {
+    let mut passed = 1usize;
+    let client = CaddyClient { binding };
+
+    for path in [
+        "/demo",
+        "/demo/",
+        "/demo/courses?from=bookmark",
+        "/DEMO",
+        "/%64emo",
+    ] {
+        let r = client.send(path, "GET", &[], None).await?;
+        if r.status != 404 || r.headers.get("cache-control").map(String::as_str) != Some("no-store")
+        {
+            return Err(format!(
+                "Retired demo URL failed: {path} status={}",
+                r.status
+            ));
+        }
+    }
+    let help = client.send("/help", "GET", &[], None).await?;
+    if help.status != 200 || !help.body.contains("Fictional portal shell") {
+        return Err("Ordinary SPA route /help failed".to_owned());
+    }
+    passed += 1;
+    println!("PASS Retired demo URLs return an uncached 404 before SPA fallback");
+
+    let alias_binding = docker(docker_host, &["port", caddy, "80/tcp"]).await?;
+    let legacy_path = "/help?topic=calendar&source=fictional%20bookmark";
+    for host in ["lms.luminovia.org", "portal.luminovia.org"] {
+        let r = raw_http_request(&alias_binding, "GET", legacy_path, host, &[], None).await?;
+        if r.status != 308
+            || r.headers.get("location").map(String::as_str)
+                != Some(&format!("https://cms.luminovia.org{legacy_path}"))
+        {
+            return Err(format!("Legacy host redirect failed for {host}"));
+        }
+    }
+    passed += 1;
+    println!("PASS legacy HTTP hostnames preserve deep links and query strings");
+
+    for path in [
+        "auth/v1/token",
+        "rest/v1/rpc/check",
+        "realtime/v1/websocket",
+        "storage/v1/object/test",
+        "functions/v1/files",
+    ] {
+        let r = client
+            .send(
+                &format!("/backend/{path}?fictional=one"),
+                "POST",
+                &[],
+                Some("fictional-payload"),
+            )
+            .await?;
+        let parsed: Value = serde_json::from_str(&r.body).map_err(|e| e.to_string())?;
+        if r.status != 200
+            || parsed
+                != json!({ "method": "POST", "path": format!("/{path}?fictional=one"), "body": "fictional-payload" })
+        {
+            return Err(format!("Allowed API proxy failed for {path}"));
+        }
+    }
+    passed += 1;
+    println!("PASS allowed APIs strip exactly one backend prefix and preserve method/body/query");
+
+    if client
+        .send("/backend/rest/v1/probe", "GET", &[], None)
+        .await?
+        .headers
+        .get("cache-control")
+        .map(String::as_str)
+        != Some("no-store, private")
+    {
+        return Err("Backend response overrode no-store, private".to_owned());
+    }
+    passed += 1;
+    println!("PASS backend replies cannot override private no-store with upstream public caching");
+
+    for path in [
+        "admin",
+        "pg",
+        "api/platform",
+        "rest/v1evil/probe",
+        "functions/v1evil/probe",
+    ] {
+        let r = client
+            .send(&format!("/backend/{path}"), "GET", &[], None)
+            .await?;
+        if r.status != 404 || r.body.contains("Fictional portal shell") {
+            return Err(format!("Management/evil path leaked: {path}"));
+        }
+    }
+    passed += 1;
+    println!("PASS Studio and management routes stay outside the public API allowlist");
+
+    for (name, text) in [
+        ("invite", "invitation"),
+        ("recovery", "recovery"),
+        ("authenticator-enrolled", "factor added"),
+        ("authenticator-unenrolled", "factor removed"),
+    ] {
+        let r = client
+            .send(&format!("/mail-templates/{name}.html"), "GET", &[], None)
+            .await?;
+        if r.status != 200
+            || r.headers.get("cache-control").map(String::as_str) != Some("no-store")
+            || !r.body.contains(&format!("Fictional {text} template"))
+        {
+            return Err(format!("Mail template check failed: {name}"));
+        }
+    }
+    if client
+        .send("/mail-templates/unapproved.html", "GET", &[], None)
+        .await?
+        .status
+        != 404
+    {
+        return Err("Unapproved mail template was not 404".to_owned());
+    }
+    passed += 1;
+    println!("PASS approved Auth mail templates are public and never cached");
+
+    let spa = client.send("/jobs/fictional-id", "GET", &[], None).await?;
+    if spa.status != 200
+        || !spa.body.contains("Fictional portal shell")
+        || spa.headers.get("cache-control").map(String::as_str)
+            != Some("no-cache, no-store, must-revalidate")
+    {
+        return Err("SPA fallback failed".to_owned());
+    }
+    passed += 1;
+    println!("PASS SPA deep links fall back to an uncached shell");
+
+    for path in ["/sw.js", "/manifest.webmanifest"] {
+        let r = client.send(path, "GET", &[], None).await?;
+        if r.status != 200
+            || r.headers.get("cache-control").map(String::as_str)
+                != Some("no-cache, no-store, must-revalidate")
+        {
+            return Err(format!("Uncached metadata failed: {path}"));
+        }
+    }
+    if client
+        .send("/assets/fictional-a1b2c3.js", "GET", &[], None)
+        .await?
+        .headers
+        .get("cache-control")
+        .map(String::as_str)
+        != Some("public, max-age=31536000, immutable")
+    {
+        return Err("Hashed asset cache-control mismatch".to_owned());
+    }
+    passed += 1;
+    println!(
+        "PASS service worker/manifest update metadata stay uncached and hashed assets immutable"
+    );
+
+    for path in [
+        "/.env.local",
+        "/%2eenv.local",
+        "/.git/config",
+        "/supabase/config.toml",
+        "/deploy/probe",
+        "/private/probe",
+    ] {
+        let r = client.send(path, "GET", &[], None).await?;
+        if r.status != 404 || r.body.contains("FICTIONAL_PRIVATE_FIXTURE") {
+            return Err(format!("Private path exposed: {path}"));
+        }
+    }
+    passed += 1;
+    println!("PASS private/config paths remain denied even when real files exist");
+
+    let log_sentinel = "FICTIONAL_AUTH_LOG_SENTINEL";
+    let auth_cb = client
+        .send(
+            &format!("/auth/callback?token_hash={log_sentinel}"),
+            "GET",
+            &[],
+            None,
+        )
+        .await?;
+    if auth_cb.headers.get("referrer-policy").map(String::as_str) != Some("no-referrer")
+        || auth_cb.headers.get("x-frame-options").map(String::as_str) != Some("DENY")
+        || auth_cb
+            .headers
+            .get("x-content-type-options")
+            .map(String::as_str)
+            != Some("nosniff")
+        || !auth_cb
+            .headers
+            .get("content-security-policy")
+            .is_some_and(|v| v.contains("connect-src 'self' wss://portal.test"))
+    {
+        return Err("Security headers mismatch on /auth/callback".to_owned());
+    }
+    sleep(Duration::from_millis(100)).await;
+    if docker_logs_combined(docker_host, caddy)
+        .await?
+        .contains(log_sentinel)
+    {
+        return Err("Auth query sentinel appeared in Caddy logs".to_owned());
+    }
+    let adapted_raw = docker(
+        docker_host,
+        &[
+            "exec",
+            caddy,
+            "caddy",
+            "adapt",
+            "--config",
+            "/etc/caddy/Caddyfile",
+            "--adapter",
+            "caddyfile",
+        ],
+    )
+    .await?;
+    let adapted: Value = serde_json::from_str(&adapted_raw).map_err(|e| e.to_string())?;
+    if !adapted["apps"]["http"]["servers"]
+        .as_object()
+        .is_some_and(|m| m.values().all(|s| s.get("logs").is_none()))
+    {
+        return Err("Caddy HTTP server access logs must be disabled".to_owned());
+    }
+    passed += 1;
+    println!(
+        "PASS auth query strings are absent from Caddy access logs and security headers present"
+    );
+
+    check_error_logs(docker_host, caddy, &client).await?;
+    passed += 1;
+    println!(
+        "PASS upstream transport errors retain diagnostics but strip calendar and recovery query credentials"
+    );
+
+    check_maintenance_and_promotion(dir, &client).await?;
+    passed += 2;
+    Ok(passed)
+}
+
+pub async fn run_caddy_check(args: &[String]) -> ExitCode {
+    if !args.is_empty() {
+        eprintln!("Usage: luminovia-ops --caddy-check");
+        return ExitCode::FAILURE;
+    }
+    match run_impl().await {
+        Ok(passed) => {
+            println!("{passed} Caddy HTTP checks passed; owned containers/network removed.");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("Caddy check failed: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run_impl() -> Result<usize, String> {
+    let docker_host = assert_local_docker(false)?;
+    let id = random_hex(8).map_err(|e| format!("random hex failed: {e}"))?;
+    let network = format!("portal-caddy-check-{id}");
+    let caddy = format!("{network}-web");
+    let temp = TempDir::new().map_err(|e| format!("tempdir failed: {e}"))?;
+    let dir = temp.path();
+
+    let source = fs::read_to_string(repo_root().join("deploy/hostinger/Caddyfile"))
+        .map_err(|e| format!("failed to read Caddyfile: {e}"))?;
+    if source.split("{$PORTAL_DOMAIN} {").count() != 2 || source.split("\tadmin off").count() != 2 {
+        return Err("Unexpected Caddyfile structure".to_owned());
+    }
+    let test_caddyfile = source
+        .replace("\tadmin off", "\tadmin off\n\tauto_https off")
+        .replace("{$PORTAL_DOMAIN} {", "http://:8080 {");
+    write_fixture_file(dir, "Caddyfile", &test_caddyfile)?;
+    write_fixture_file(dir, "Reviewed.Caddyfile", &source)?;
+    check_caddy_adapt(&docker_host, &dir.join("Reviewed.Caddyfile")).await?;
+
+    write_fixture_file(
+        dir,
+        "site/releases/first/index.html",
+        "<!doctype html><title>Fictional portal shell</title>",
+    )?;
+    write_fixture_file(
+        dir,
+        "site/assets/fictional-a1b2c3.js",
+        "console.log('fictional public asset');",
+    )?;
+    write_fixture_file(
+        dir,
+        "site/releases/first/sw.js",
+        "// fictional service worker",
+    )?;
+    write_fixture_file(
+        dir,
+        "site/releases/first/manifest.webmanifest",
+        r#"{"name":"Fictional portal"}"#,
+    )?;
+    create_symlink("releases/first", &dir.join("site/current"))?;
+    for name in [
+        ".env.local",
+        ".git/config",
+        "supabase/config.toml",
+        "deploy/probe",
+        "private/probe",
+    ] {
+        write_fixture_file(
+            dir,
+            &format!("site/releases/first/{name}"),
+            "FICTIONAL_PRIVATE_FIXTURE_MUST_NEVER_BE_SERVED",
+        )?;
+    }
+    write_fixture_file(
+        dir,
+        "templates/invite.html",
+        "<p>Fictional invitation template</p>",
+    )?;
+    write_fixture_file(
+        dir,
+        "templates/recovery.html",
+        "<p>Fictional recovery template</p>",
+    )?;
+    write_fixture_file(
+        dir,
+        "templates/authenticator-enrolled.html",
+        "<p>Fictional factor added template</p>",
+    )?;
+    write_fixture_file(
+        dir,
+        "templates/authenticator-unenrolled.html",
+        "<p>Fictional factor removed template</p>",
+    )?;
+    write_fixture_file(
+        dir,
+        "templates/unapproved.html",
+        "UNAPPROVED_TEMPLATE_MUST_NEVER_BE_SERVED",
+    )?;
+
+    let (api_port, shutdown_tx) = start_mock_api().await?;
+    let label_kv = format!("{LABEL}={id}");
+    let upstream_env = format!("PORTAL_API_UPSTREAM=host.docker.internal:{api_port}");
+    let caddy_mount = format!(
+        "type=bind,src={},dst=/etc/caddy/Caddyfile,readonly",
+        dir.join("Caddyfile").display()
+    );
+    let site_mount = format!(
+        "type=bind,src={},dst=/srv,readonly",
+        dir.join("site").display()
+    );
+    let tpl_mount = format!(
+        "type=bind,src={},dst=/mail-templates,readonly",
+        dir.join("templates").display()
+    );
+
+    let res = async {
+        docker(
+            &docker_host,
+            &["network", "create", "--label", &label_kv, &network],
+        )
+        .await?;
+        docker(
+            &docker_host,
+            &[
+                "run",
+                "-d",
+                "--name",
+                &caddy,
+                "--label",
+                &label_kv,
+                "--network",
+                &network,
+                "--add-host=host.docker.internal:host-gateway",
+                "-p",
+                "127.0.0.1::8080",
+                "-p",
+                "127.0.0.1::80",
+                "-e",
+                "PORTAL_DOMAIN=portal.test",
+                "-e",
+                "PORTAL_CADDY_ALIAS_PROFILE=cms_legacy_aliases",
+                "-e",
+                &upstream_env,
+                "-e",
+                "NO_PROXY=api,host.docker.internal",
+                "-e",
+                "no_proxy=api,host.docker.internal",
+                "--mount",
+                &caddy_mount,
+                "--mount",
+                &site_mount,
+                "--mount",
+                &tpl_mount,
+                CADDY_IMAGE,
+            ],
+        )
+        .await?;
+        let binding = docker(&docker_host, &["port", &caddy, "8080/tcp"]).await?;
+        let mut ready = 0u16;
+        for n in 0..60 {
+            if let Ok(r) = raw_http_request(
+                &binding,
+                "GET",
+                "/backend/rest/v1/readiness",
+                "portal.test",
+                &[],
+                None,
+            )
+            .await
+            {
+                ready = r.status;
+                if ready == 200 || (ready == 404 && n > 2) {
+                    break;
+                }
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+        if ready != 200 {
+            return Err("Caddy must proxy the allowed backend before its 404 fallback".to_owned());
+        }
+        run_live_checks(&docker_host, &caddy, dir, &binding).await
+    }
+    .await;
+
+    let _ = shutdown_tx.send(());
+    if let Ok(owner) = docker(
+        &docker_host,
+        &[
+            "inspect",
+            "--format",
+            &format!("{{{{index .Config.Labels \"{LABEL}\"}}}}"),
+            &caddy,
+        ],
+    )
+    .await
+        && owner == id
+    {
+        let _ = docker(&docker_host, &["rm", "-f", &caddy]).await;
+    }
+    if let Ok(owner) = docker(
+        &docker_host,
+        &[
+            "network",
+            "inspect",
+            "--format",
+            &format!("{{{{index .Labels \"{LABEL}\"}}}}"),
+            &network,
+        ],
+    )
+    .await
+        && owner == id
+    {
+        let _ = docker(&docker_host, &["network", "rm", &network]).await;
+    }
+    res
+}

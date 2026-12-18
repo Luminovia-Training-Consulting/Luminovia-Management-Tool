@@ -1,6 +1,6 @@
 /** Exercise native date jumps across display zones without an event mutation. */
 import { expect, test } from "@playwright/test";
-import { withApiFixture } from "../../scripts/testing/api.mjs";
+import { withApiFixture } from "./helpers/api";
 import { login } from "./helpers/accounts-support";
 
 test("calendar jumps to a civil date, keeps the view and restores keyboard focus", async ({

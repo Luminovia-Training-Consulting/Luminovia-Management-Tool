@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { loadAcademyBrand } from "../../scripts/academy-brand-config";
+import { loadAcademyBrand } from "../../vite-plugins/academy-brand-config";
 import { portalOpenApi } from "../features/developer-api/contract";
 
 let root: string;

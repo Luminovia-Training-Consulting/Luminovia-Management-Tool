@@ -675,7 +675,7 @@ Under **Werkzeugberechtigungen / Tool permissions**, configure the provider’s 
 
 Under **Inhalte auswählen / Select content**, open the registered Deep Linking picker. The selection must return to the active course and signed tool deployment. Review the proposed title, exact resource URL and optional grade column before publishing the link. Withdraw the published link to remove it from the course. For a provider that supports Dynamic Registration, a course manager can prepare a one-use registration for the reviewed issuer and signing-key endpoint and approve the proposed configuration before use.
 
-Run the synthetic native browser fixture with `node scripts/lti-browser-check.mjs`. It creates short-lived signing keys and uses a loopback tool that verifies the launch signature.
+Run the synthetic native browser fixture with `cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- --lti-browser-check`. It creates short-lived signing keys and uses a loopback tool that verifies the launch signature.
 
 ### Course completion status
 
@@ -722,7 +722,7 @@ The preflight limits ZIPs to 10 MiB, 512 entries and 64 MiB declared unpacked si
 
 Each SCORM progress write uses the currently checked token from the lesson's originating Auth session. After switching accounts or sessions, reopen the lesson in the new session to continue recording progress.
 
-The browser can display self-contained static lessons in a sandbox. Interactive SCOs require the isolated runtime under `scorm-runtime/`. Set `VITE_SCORM_RUNTIME_DOMAIN` when building the portal and match it with `PORTAL_SCORM_RUNTIME_DOMAIN` on the HTTPS ingress. Run `node scorm-runtime/host.mjs` on the runtime host with `SCORM_RUNTIME_DOMAIN` and the exact `SCORM_PORTAL_ORIGIN`. Use `scorm-runtime/Caddyfile` with the wildcard certificate and key paths. The cookie-free runtime uses a separate site, a per-launch origin and the SCORM 1.2 API adapter. The runtime serves reviewed local documents, scripts, styles and media from the active launch in browser memory. It supports links, nested course frames and script-driven navigation between local package files. It blocks external resources. The Basic Run-Time Calls reference package passed checksum and manifest review, launch and navigation between two content pages in Chromium. [ADL SCORM 1.2 package requirements](https://lms.technology/for/scorm/1.2/standards/SCORM_1.2_ConformanceReq.pdf) · [ADL cross-domain runtime guidance](https://adlnet.gov/assets/uploads/ADL_CrossDomainScripting_1_0.pdf)
+The browser can display self-contained static lessons in a sandbox. Interactive SCOs require the isolated runtime under `scorm-runtime/`. Set `VITE_SCORM_RUNTIME_DOMAIN` when building the portal and match it with `PORTAL_SCORM_RUNTIME_DOMAIN` on the HTTPS ingress. Run `cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- --scorm-host` on the runtime host with `SCORM_RUNTIME_DOMAIN` and the exact `SCORM_PORTAL_ORIGIN`. Use `scorm-runtime/Caddyfile` with the wildcard certificate and key paths. The cookie-free runtime uses a separate site, a per-launch origin and the SCORM 1.2 API adapter. The runtime serves reviewed local documents, scripts, styles and media from the active launch in browser memory. It supports links, nested course frames and script-driven navigation between local package files. It blocks external resources. The Basic Run-Time Calls reference package passed checksum and manifest review, launch and navigation between two content pages in Chromium. [ADL SCORM 1.2 package requirements](https://lms.technology/for/scorm/1.2/standards/SCORM_1.2_ConformanceReq.pdf) · [ADL cross-domain runtime guidance](https://adlnet.gov/assets/uploads/ADL_CrossDomainScripting_1_0.pdf)
 
 ### Course assignments and feedback
 
@@ -2050,13 +2050,13 @@ The typed frontend contract is `src/features/operations/building-blocks-api.ts`.
 ## Reproduce and maintain the import
 
 ```bash
-node scripts/course-catalogue.mjs
-node scripts/course-catalogue.mjs --source-dir "/path/to/the/provided/Building Blocks"
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --course-catalogue
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --course-catalogue --source-dir "/path/to/the/provided/Building Blocks"
 ```
 
 The second command reads originals with system Poppler `pdftotext`, checks every PDF hash and curriculum mapping and compares the reviewed artifact. It does not change a PDF or database. `--write` explicitly rewrites the catalogue artifact only after a human-readable diff review. The disposable candidate runner uses `--sql` to emit one transaction of plain inserts and missing default links. The generator checks the reviewed identities and source pages locally. It leaves existing template text untouched. The historical label change is sealed in the migration archive and cannot be regenerated from a new curriculum. Changes to a course code or the primary source of a used template require a separate version review.
 
-Use `scripts/course-catalogue.mjs` with `data/course-building-blocks.json` and `data/course-catalogue-identities.json`. The original PDF files stay outside the repository. The running portal does not depend on their paths.
+Use `luminovia-ops --course-catalogue` (`backend/src/bin/ops/course_catalogue.rs`) with `data/course-building-blocks.json` and `data/course-catalogue-identities.json`. The original PDF files stay outside the repository. The running portal does not depend on their paths.
 
 Company-owned course templates are separate from the customer-neutral catalogue. Choose the company explicitly before editing a template. Use the authorised wiki API to link an existing article draft to that template. The server checks current membership and template ownership, including for accounts with multiple company memberships. A draft or a course run cannot use a foreign company's template through a saved reference. Global editorial access remains a separate capability.
 

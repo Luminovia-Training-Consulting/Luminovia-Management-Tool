@@ -169,6 +169,15 @@ pub fn repo_root() -> PathBuf {
     cwd
 }
 
+/// Resolves the active isolated test workspace root (`PORTAL_TEST_ROOT` when
+/// explicitly set, otherwise [`repo_root`]).
+pub fn test_workspace_root() -> PathBuf {
+    if let Some(configured) = std::env::var_os("PORTAL_TEST_ROOT").filter(|v| !v.is_empty()) {
+        return PathBuf::from(configured);
+    }
+    repo_root()
+}
+
 /// Incremental UTF-8 stream decoder mirroring `scripts/testing/utf8-stream.mjs`,
 /// buffering incomplete multi-byte sequences split across read chunks.
 #[derive(Default)]
@@ -600,14 +609,23 @@ pub struct LoopbackHttpUrl {
     pub base_path: String,
 }
 
-/// Validates that `raw` is a credential-free `http://` URL targeting
-/// `127.0.0.1`, `localhost`, or `[::1]`, returning normalized origin and port.
-pub fn parse_loopback_http_url(raw: &str, label: &str) -> Result<LoopbackHttpUrl, QaError> {
-    let rest = raw.strip_prefix("http://").ok_or_else(|| {
-        QaError::new(format!(
-            "{label} must be a credential-free loopback HTTP URL."
-        ))
-    })?;
+/// Validates that `raw` is a credential-free `http://` (or `https://` when
+/// `allow_https` is true) URL targeting `127.0.0.1`, `localhost`, or `[::1]`.
+pub fn parse_loopback_url(
+    raw: &str,
+    label: &str,
+    allow_https: bool,
+) -> Result<LoopbackHttpUrl, QaError> {
+    let (scheme, rest) = if let Some(rest) = raw.strip_prefix("http://") {
+        ("http", rest)
+    } else if allow_https && let Some(rest) = raw.strip_prefix("https://") {
+        ("https", rest)
+    } else {
+        let kind = if allow_https { "HTTP/HTTPS" } else { "HTTP" };
+        return Err(QaError::new(format!(
+            "{label} must be a credential-free loopback {kind} URL."
+        )));
+    };
     let (authority, path_part) = match rest.find(['/', '?', '#']) {
         Some(idx) => (&rest[..idx], &rest[idx..]),
         None => (rest, ""),
@@ -617,6 +635,7 @@ pub fn parse_loopback_http_url(raw: &str, label: &str) -> Result<LoopbackHttpUrl
             "{label} must be a credential-free loopback HTTP URL."
         )));
     }
+    let default_port = if scheme == "https" { 443 } else { 80 };
     let (host, port) = if let Some(after_bracket) = authority.strip_prefix('[') {
         let close = after_bracket.find(']').ok_or_else(|| {
             QaError::new(format!(
@@ -626,7 +645,7 @@ pub fn parse_loopback_http_url(raw: &str, label: &str) -> Result<LoopbackHttpUrl
         let host = format!("[{}]", &after_bracket[..close]);
         let tail = &after_bracket[close + 1..];
         let port = if tail.is_empty() {
-            80
+            default_port
         } else if let Some(p) = tail.strip_prefix(':') {
             p.parse::<u16>()
                 .map_err(|_| QaError::new(format!("{label} has invalid port")))?
@@ -640,12 +659,12 @@ pub fn parse_loopback_http_url(raw: &str, label: &str) -> Result<LoopbackHttpUrl
             .map_err(|_| QaError::new(format!("{label} has invalid port")))?;
         (h.to_owned(), port)
     } else {
-        (authority.to_owned(), 80)
+        (authority.to_owned(), default_port)
     };
     if !matches!(host.as_str(), "127.0.0.1" | "localhost" | "[::1]") {
         return Err(QaError::new(format!("{label} must target loopback")));
     }
-    let origin = format!("http://{authority}");
+    let origin = format!("{scheme}://{authority}");
     let base_path = path_part.split(['?', '#']).next().unwrap_or("").to_owned();
     Ok(LoopbackHttpUrl {
         origin,
@@ -653,4 +672,31 @@ pub fn parse_loopback_http_url(raw: &str, label: &str) -> Result<LoopbackHttpUrl
         port,
         base_path,
     })
+}
+
+/// Validates that `raw` is a credential-free `http://` URL targeting
+/// `127.0.0.1`, `localhost`, or `[::1]`, returning normalized origin and port.
+pub fn parse_loopback_http_url(raw: &str, label: &str) -> Result<LoopbackHttpUrl, QaError> {
+    parse_loopback_url(raw, label, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_loopback_url_supports_http_and_candidate_https() {
+        let http = parse_loopback_http_url("http://127.0.0.1:55321", "SUPABASE_URL").unwrap();
+        assert_eq!(http.origin, "http://127.0.0.1:55321");
+        assert_eq!(http.port, 55321);
+
+        assert!(parse_loopback_http_url("https://127.0.0.1:44001", "SUPABASE_URL").is_err());
+
+        let https = parse_loopback_url("https://127.0.0.1:44001", "SUPABASE_URL", true).unwrap();
+        assert_eq!(https.origin, "https://127.0.0.1:44001");
+        assert_eq!(https.port, 44001);
+        assert_eq!(https.host, "127.0.0.1");
+
+        assert!(parse_loopback_url("https://example.invalid:44001", "SUPABASE_URL", true).is_err());
+    }
 }

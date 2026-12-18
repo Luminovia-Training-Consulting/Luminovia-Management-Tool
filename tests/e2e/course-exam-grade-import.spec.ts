@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { enablePremiumAndLinkParticipant } from "../../scripts/testing/company-participant.mjs";
+import { enablePremiumAndLinkParticipant } from "./helpers/company-participant";
 import { actor, api, checked, login } from "./helpers/accounts-support";
 import { fillWorkbookCell } from "./helpers/spreadsheet";
 

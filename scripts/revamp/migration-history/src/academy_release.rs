@@ -3,21 +3,17 @@ use crate::release_git::git;
 use sha1::{Digest, Sha1};
 use std::{env, fs, io, path::Path};
 
-// Keep this list aligned with the pre-build guard in academy-installation.mjs.
+// Keep this list aligned with RELEASE_CHECKOUT_SCOPE in backend/src/bin/ops/academy_a/installation.rs.
 const SCOPE: &[&str] = &[
     "supabase/migrations",
     "supabase/migration-history.gz",
     "scripts/migration-history.mjs",
     "deploy/academy",
     "deploy/hostinger/selfhost",
-    "scripts/academy-installation.mjs",
-    "scripts/academy-target.mjs",
-    "scripts/academy-mail-profile.mjs",
-    "scripts/native-maintenance.mjs",
-    "scripts/academy-licence.mjs",
-    "scripts/academy-operator-bin.mjs",
-    "scripts/academy-staging-plan.mjs",
-    "scripts/academy-install-browser.mjs",
+    "backend/src/bin/ops/academy_a.rs",
+    "backend/src/bin/ops/academy_a",
+    "backend/src/bin/ops/local_ops.rs",
+    "backend/src/bin/ops/academy_cli_b",
     "backend/src/bin/luminovia-maintenance.rs",
     "backend/src/bin/maintenance/academy",
     "backend/src/bin/luminovia-academy.rs",
@@ -95,18 +91,17 @@ mod tests {
     use super::*;
     #[test]
     fn prebuild_and_native_guards_cover_the_same_paths() {
-        let js = include_str!("../../../../scripts/academy-installation.mjs");
-        let paths = js
-            .split_once("\"--untracked-files=all\",")
+        let rs = include_str!("../../../../backend/src/bin/ops/academy_a/installation.rs");
+        let paths = rs
+            .split_once("pub const RELEASE_CHECKOUT_SCOPE: &[&str] = &[")
             .unwrap()
             .1
-            .split_once("])")
+            .split_once("];")
             .unwrap()
             .0
             .lines()
             .map(str::trim)
             .filter_map(|line| line.strip_prefix('"')?.strip_suffix("\","))
-            .filter(|s| *s != "--")
             .collect::<Vec<_>>();
         assert_eq!(paths, SCOPE);
     }
@@ -118,9 +113,9 @@ mod tests {
         let run = |args: &[&str]| git(&root, args, &[]);
         run(&["init", "-q"])?;
         fs::create_dir_all(root.join("supabase/migrations"))?;
-        fs::create_dir_all(root.join("scripts"))?;
+        fs::create_dir_all(root.join("backend/src/bin/ops"))?;
         fs::write(root.join(".gitignore"), "*.sql\n")?;
-        let source = root.join("scripts/academy-installation.mjs");
+        let source = root.join("backend/src/bin/ops/academy_a.rs");
         fs::write(&source, "first")?;
         run(&["add", "."])?;
         run(&[
@@ -136,7 +131,7 @@ mod tests {
         let commit = head.trim();
         check_checkout(&root, commit)?;
         assert!(check(&root, commit).is_err());
-        assert!(check_checkout(&root.join("scripts"), commit).is_err());
+        assert!(check_checkout(&root.join("backend"), commit).is_err());
         assert!(check_checkout(&root, &"a".repeat(40)).is_err());
         assert!(check_checkout(&root, &"A".repeat(40)).is_err());
         fs::write(root.join("unrelated"), "ok")?;
@@ -152,14 +147,14 @@ mod tests {
         run(&[
             "update-index",
             "--assume-unchanged",
-            "scripts/academy-installation.mjs",
+            "backend/src/bin/ops/academy_a.rs",
         ])?;
         fs::write(&source, "other")?;
         assert!(check_checkout(&root, commit).is_err());
         run(&[
             "update-index",
             "--no-assume-unchanged",
-            "scripts/academy-installation.mjs",
+            "backend/src/bin/ops/academy_a.rs",
         ])?;
         run(&["add", "."])?;
         assert!(check_checkout(&root, commit).is_err());

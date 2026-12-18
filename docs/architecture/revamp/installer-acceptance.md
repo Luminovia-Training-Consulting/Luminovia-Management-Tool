@@ -5,8 +5,9 @@
 The current Compose-pinned Supabase PostgreSQL 17.12 image initialized an
 isolated fixture using its stock PostgreSQL bootstrap and the project's
 Compose SQL initialization files. The pinned GoTrue and Storage executables
-applied their own migrations. The repository's
-`migrationWithHistory` (`deploy/hostinger/maintenance/selfhost-candidate-check.mjs`)
+applied their own migrations. The repository's `migrationWithHistory`
+(now implemented in Rust via `luminovia-maintenance --daily-updates candidate-check`,
+replacing the retired `deploy/hostinger/maintenance/selfhost-candidate-check.mjs`)
 applied all 772 application migrations as the native `postgres` role. Every
 version and source SHA-256 matched the database ledger. The latest version
 was `20261211113100`. The [native receipt](native-runtime-evidence.json)

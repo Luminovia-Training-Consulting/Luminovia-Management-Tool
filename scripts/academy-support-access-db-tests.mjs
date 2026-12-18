@@ -6,7 +6,7 @@ import {
   configureAcademyCourseAccess,
   prepareAcademyInstallation,
 } from "./testing/academy-installation.mjs";
-import { signAcademyLicence } from "./academy-licence.mjs";
+import { signAcademyLicence } from "./testing/academy-installation.mjs";
 import {
   academySupportReply,
   academySupportRequest,

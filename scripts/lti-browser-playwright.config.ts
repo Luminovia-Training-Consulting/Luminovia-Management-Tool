@@ -7,7 +7,7 @@ if (
   !process.env.E2E_BASE_URL
 ) {
   throw new Error(
-    "Start the isolated LTI browser fixture via node scripts/lti-browser-check.mjs.",
+    "Start the isolated LTI browser fixture via cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- --lti-browser-check.",
   );
 }
 

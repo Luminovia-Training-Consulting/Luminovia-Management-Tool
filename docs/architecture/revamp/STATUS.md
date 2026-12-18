@@ -1012,8 +1012,8 @@ The native gateway embeds `backend/src/contracts/portal.json` directly.
 The Rust loader rejects duplicate keys and unsupported methods and preserves
 the ordered action methods for OPTIONS. The maintenance binary checks the
 registered paths against the native RPC inventory before cutover. After
-editing either contract, run `node scripts/revamp/generate-portal-registry.mjs`
-to refresh the two compatibility modules for mixed hosts.
+editing either contract, run `cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --validate-portal-registry`
+to validate the portal and accounts contracts.
 GET route metadata can be reused for 30 seconds.
 This cache excludes token routes, credentials, permissions and response data.
 
@@ -1367,7 +1367,7 @@ See the [revamp roadmap](../../REVAMP_ROADMAP.md) for all acceptance gates.
 
 ## Verified Windows development increment
 
-The [source inventory tool](../../../scripts/revamp/source-inventory.mjs) scans
+The [source inventory tool](../../../backend/src/bin/ops/source_inventory.rs) scans
 a pinned Git tree and reports candidate RPC, Edge and Realtime call sites. It
 keeps dynamic arguments visible. Static matches still require reconciliation
 with the actual database catalogue and consumers.
@@ -1699,7 +1699,7 @@ For a reproducible source check, run the following from the repository root
 with the pending reference commit available locally.
 
 ```sh
-node scripts/revamp/source-inventory.mjs --revision 6dd22a5e8b3f2316c44099a0699915491d938b68
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --source-inventory --revision 6dd22a5e8b3f2316c44099a0699915491d938b68
 cargo run --locked --manifest-path backend/Cargo.toml --example runtime_inventory -- 6dd22a5e8b3f2316c44099a0699915491d938b68
 cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example revamp_check -- docs/architecture/revamp/control
 ```

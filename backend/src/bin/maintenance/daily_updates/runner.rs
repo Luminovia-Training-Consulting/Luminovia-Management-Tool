@@ -2,11 +2,11 @@
 
 use super::{
     ALLOWED_FILE_COUNT, API_BASE, BACKEND_COMPOSE, CandidateFile, CandidatePatch, ComponentChange,
-    ComponentResult, FILE_TYPE_SOURCE, IMAGE_POLICIES, JOSE_SOURCE, MaintenancePlan,
-    MaintenanceQueries, MigrationEntry, MigrationInventoryReceipt, NODE_VERSION, PG_PROOF,
-    PlanComponent, REPOSITORY, SDK_FILES, WEB_COMPOSE, compare_versions, compose_images,
-    has_exact_import, is_allowed_file, is_semver_3, is_sha64_lower, is_valid_npm_name,
-    package_group, percent_encode_component, save_json, stable_version, validate_plan,
+    ComponentResult, IMAGE_POLICIES, MaintenancePlan, MaintenanceQueries, MigrationEntry,
+    MigrationInventoryReceipt, NODE_VERSION, PG_PROOF, PlanComponent, REPOSITORY, SDK_FILES,
+    WEB_COMPOSE, compare_versions, compose_images, has_exact_import, is_allowed_file, is_semver_3,
+    is_sha64_lower, is_valid_npm_name, package_group, percent_encode_component, save_json,
+    stable_version, validate_plan,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use jiff::Timestamp;
@@ -868,58 +868,6 @@ pub(crate) async fn discover<M: MetadataClient>(
         }));
     }
 
-    // JSR @panva/jose discovery.
-    let jsr_outcome: Result<(), ()> = async {
-        let text = fs::read_to_string(root.join(JOSE_SOURCE)).map_err(|_| ())?;
-        let from = extract_jsr_jose_version(&text).ok_or(())?;
-        let registry = metadata
-            .fetch_json(
-                "https://jsr.io/@panva/jose/meta.json",
-                false,
-                DEFAULT_FETCH_LIMIT,
-            )
-            .await
-            .map_err(|_| ())?;
-        let latest = registry.get("latest").and_then(Value::as_str).ok_or(())?;
-        let yanked = registry
-            .get("versions")
-            .and_then(|v| v.get(latest))
-            .and_then(|v| v.get("yanked"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        if !stable_version(latest) || yanked {
-            return Err(());
-        }
-        plan.observations.push(json!({
-            "component": "jsr:@panva/jose",
-            "current": from,
-            "latest": latest,
-        }));
-        if from != latest
-            && (from.split('.').count() < 3 || compare_versions(latest, from) == Ordering::Greater)
-        {
-            plan.components.push(PlanComponent {
-                id: "jsr-jose".to_owned(),
-                kind: "jsr".to_owned(),
-                label: Some("@panva/jose".to_owned()),
-                requires_live_data_preflight: None,
-                changes: vec![ComponentChange::Jsr {
-                    file: JOSE_SOURCE.to_owned(),
-                    from: from.to_owned(),
-                    to: latest.to_owned(),
-                }],
-            });
-        }
-        Ok(())
-    }
-    .await;
-    if jsr_outcome.is_err() {
-        plan.held.push(json!({
-            "component": "jsr:@panva/jose",
-            "reason": "stable_jsr_metadata_unavailable",
-        }));
-    }
-
     // Node compiler discovery.
     let node_outcome: Result<(), ()> = async {
         let current = fs::read_to_string(root.join(NODE_VERSION))
@@ -982,21 +930,6 @@ pub(crate) async fn discover<M: MetadataClient>(
     Ok(plan)
 }
 
-fn extract_jsr_jose_version(text: &str) -> Option<&str> {
-    let prefix = "jsr:@panva/jose@";
-    let start = text.find(prefix)? + prefix.len();
-    let rest = &text[start..];
-    let end = rest
-        .find(|c: char| !c.is_ascii_digit() && c != '.')
-        .unwrap_or(rest.len());
-    let ver = &rest[..end];
-    if super::is_1_to_3_part_version(ver) {
-        Some(ver)
-    } else {
-        None
-    }
-}
-
 /// Apply only selected validated components and let package resolution update the real lockfile.
 pub(crate) fn apply_plan<R: CommandRunner>(
     plan: &MaintenancePlan,
@@ -1049,7 +982,6 @@ pub(crate) fn apply_plan<R: CommandRunner>(
                     manifest_changed = true;
                     let imports: &[&str] = match name.as_str() {
                         "@supabase/supabase-js" => &SDK_FILES,
-                        "file-type" => &[FILE_TYPE_SOURCE],
                         _ => &[],
                     };
                     for file in imports {
@@ -1076,18 +1008,6 @@ pub(crate) fn apply_plan<R: CommandRunner>(
                     }
                     fs::write(&path, format!("{to}\n"))
                         .map_err(|e| format!("Failed to write .node-version: {e}"))?;
-                }
-                ComponentChange::Jsr { from, to, .. } => {
-                    let path = root.join(JOSE_SOURCE);
-                    let text = fs::read_to_string(&path)
-                        .map_err(|e| format!("Failed to read JSR source: {e}"))?;
-                    let old_pin = format!("jsr:@panva/jose@{from}");
-                    if !has_exact_import(&text, &old_pin) || text.matches(&old_pin).count() != 1 {
-                        return Err("JSR source pin changed.".to_owned());
-                    }
-                    let next_text = text.replacen(&old_pin, &format!("jsr:@panva/jose@{to}"), 1);
-                    fs::write(&path, next_text)
-                        .map_err(|e| format!("Failed to write JSR source: {e}"))?;
                 }
                 ComponentChange::Image { file, from, to, .. } => {
                     let path = root.join(file);
@@ -1554,14 +1474,6 @@ services:
         for (rel, content) in [
             (BACKEND_COMPOSE, backend_compose),
             (WEB_COMPOSE, web_compose),
-            (
-                JOSE_SOURCE,
-                "import * as jose from \"jsr:@panva/jose@6\";\n",
-            ),
-            (
-                FILE_TYPE_SOURCE,
-                "import { fileTypeFromBuffer } from \"npm:file-type@19.6.0\";\n",
-            ),
             (NODE_VERSION, "26.13.1\n"),
             ("README.md", "Fixture\n"),
         ] {
@@ -1761,9 +1673,6 @@ services:
                     { "version": "v26.13.1" }
                 ]));
             }
-            if url == "https://jsr.io/@panva/jose/meta.json" {
-                return Ok(json!({ "latest": "6.2.17", "versions": { "6.2.17": {} } }));
-            }
             if url.starts_with("https://registry.npmjs.org/") {
                 let parsed = reqwest::Url::parse(url).unwrap();
                 let encoded = parsed.path_segments().unwrap().nth_back(1).unwrap();
@@ -1828,7 +1737,6 @@ services:
         assert!(
             matches!(&pg.changes[0], ComponentChange::Image { to, .. } if to.contains("17.13.0.000"))
         );
-        assert!(plan.components.iter().any(|c| c.id == "jsr-jose"));
         let node = plan
             .components
             .iter()
@@ -1887,49 +1795,30 @@ services:
             repository: REPOSITORY.to_owned(),
             base_commit: context.base.clone(),
             checked_at: None,
-            components: vec![
-                PlanComponent {
-                    id: "npm-import-pins".to_owned(),
-                    kind: "npm".to_owned(),
-                    label: None,
-                    requires_live_data_preflight: None,
-                    changes: vec![
-                        ComponentChange::Npm {
-                            section: "dependencies".to_owned(),
-                            name: "@supabase/supabase-js".to_owned(),
-                            from: "2.49.1".to_owned(),
-                            to: "999.0.0".to_owned(),
-                        },
-                        ComponentChange::Npm {
-                            section: "devDependencies".to_owned(),
-                            name: "file-type".to_owned(),
-                            from: "19.6.0".to_owned(),
-                            to: "999.0.0".to_owned(),
-                        },
-                    ],
-                },
-                PlanComponent {
-                    id: "jsr-jose".to_owned(),
-                    kind: "jsr".to_owned(),
-                    label: None,
-                    requires_live_data_preflight: None,
-                    changes: vec![ComponentChange::Jsr {
-                        file: JOSE_SOURCE.to_owned(),
-                        from: "6".to_owned(),
-                        to: "6.2.17".to_owned(),
-                    }],
-                },
-            ],
+            components: vec![PlanComponent {
+                id: "npm-import-pins".to_owned(),
+                kind: "npm".to_owned(),
+                label: None,
+                requires_live_data_preflight: None,
+                changes: vec![
+                    ComponentChange::Npm {
+                        section: "dependencies".to_owned(),
+                        name: "@supabase/supabase-js".to_owned(),
+                        from: "2.49.1".to_owned(),
+                        to: "999.0.0".to_owned(),
+                    },
+                    ComponentChange::Npm {
+                        section: "devDependencies".to_owned(),
+                        name: "file-type".to_owned(),
+                        from: "19.6.0".to_owned(),
+                        to: "999.0.0".to_owned(),
+                    },
+                ],
+            }],
             held: Vec::new(),
             observations: Vec::new(),
         };
-        let changed = apply_plan(
-            &plan,
-            &["npm-import-pins", "jsr-jose"],
-            context.root(),
-            &runner,
-        )
-        .unwrap();
+        let changed = apply_plan(&plan, &["npm-import-pins"], context.root(), &runner).unwrap();
         assert!(changed.contains(&"package.json".to_owned()));
         let recorded = calls.lock().unwrap();
         assert_eq!(recorded.len(), 1);
@@ -1943,16 +1832,10 @@ services:
                     .contains("npm:@supabase/supabase-js@999.0.0")
             );
         }
-        assert!(
-            fs::read_to_string(context.root().join(FILE_TYPE_SOURCE))
-                .unwrap()
-                .contains("npm:file-type@999.0.0")
-        );
-        assert!(
-            fs::read_to_string(context.root().join(JOSE_SOURCE))
-                .unwrap()
-                .contains("jsr:@panva/jose@6.2.17")
-        );
+        let updated_pkg: Value =
+            serde_json::from_str(&fs::read_to_string(context.root().join("package.json")).unwrap())
+                .unwrap();
+        assert_eq!(updated_pkg["devDependencies"]["file-type"], "999.0.0");
     }
 
     #[test]

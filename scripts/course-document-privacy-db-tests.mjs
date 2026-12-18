@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
 import {randomUUID} from "node:crypto";
-import {buildOfflineRustTool} from "./academy-operator-bin.mjs";
+import {buildOfflineRustTool} from "./testing/academy-installation.mjs";
 import { migrationNames, readMigrationText } from "./testing/migration-files.mjs";
 import {applyPasswordOnlyPermissionPolicy, quoteSql as q, withTestDatabase,} from "./testing/database.mjs";
 

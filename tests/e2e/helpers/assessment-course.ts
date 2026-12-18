@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { enablePremiumAndLinkParticipant } from "../../../scripts/testing/company-participant.mjs";
+import { enablePremiumAndLinkParticipant } from "./company-participant";
 import { actor, api, checked } from "./accounts-support";
 
 /** Give fixture RPCs the same role-scoped Auth sessions as their browser actors. */

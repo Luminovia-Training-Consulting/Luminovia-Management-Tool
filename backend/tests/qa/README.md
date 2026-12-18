@@ -60,6 +60,8 @@ PORTAL_TEST_MODE=1 PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-<hex> \
 | `PORTAL_TEST_DB_TEMPLATE` | Pre-migrated template DB (`^portal_test_template_[a-f0-9]{8}$`). When set and `migrations_through` is `None`, `TestDatabase` clones via `CREATE DATABASE ... TEMPLATE ...`. |
 | `PORTAL_TEST_DATABASE_URL` / `DATABASE_URL` | Optional Postgres URL. When set, `qa::db` uses `sqlx` pools directly; otherwise it falls back to `docker exec -i <container> psql`. |
 | `PORTAL_TEST_RANDOM_SERVICE_PORTS` | When `"1"`, `ApiFixture` verifies randomized Kong & Mailpit ports via `supabase/config.toml` and `docker port`. |
+| `PORTAL_TEST_ROOT` | Optional workspace root override (used by `candidate-check` to point `supabase/config.toml` and `.env.test.local` at the isolated scratch tree). |
+| `PORTAL_CANDIDATE_OWNER` | Candidate project ID (`luminovia-portal-test-<24hex>`); switches `ApiFixture` to HTTPS candidate mode, checks `org.luminovia.candidate` container label, and reads `PORTAL_APP_ORIGIN` / `E2E_MAILPIT_URL` / `SSL_CERT_FILE`. |
 
 ---
 

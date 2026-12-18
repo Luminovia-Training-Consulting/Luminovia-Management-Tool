@@ -12,6 +12,7 @@ Treat this host and its backups as containing real customer data. Use isolated l
 - `supabase/`: reviewed Supabase subset, pinned image digests, licence and [source and local checksums](supabase/upstream-provenance.json).
 - `instance.json`: nonsecret deployment identity and current capacity.
 - [Reviewed updates](maintenance/README.md): exact-source incremental migrations with backup, health verification and recovery.
+- [Rust-only backend migration guide (DE)](MIGRATION_RUST_ONLY.md): manual Hostinger KVM 1 cutover to the Schema 5 Rust + Supabase backend without Edge, Python or Node workers.
 
 Generate secrets once with the selfhost generator into ignored private files. Keep server keys separate from the two public Vite build variables. Preserve existing secrets when changing URLs. Never place environment files, database dumps or account handoffs in a release artifact, the public `www/` directory or Git. Caddy mounts the stable VM directory `/opt/luminovia-portal/www` and serves its `current` release symlink; shared immutable assets remain available to older loaded clients.
 

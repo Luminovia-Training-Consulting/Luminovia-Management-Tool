@@ -3,7 +3,7 @@ import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
-import {withApiFixture} from "../../scripts/testing/api.mjs";
+import {withApiFixture} from "./helpers/api";
 import {adminLogin, login} from "./helpers/accounts-support";
 
 async function accessible(page: Page) {

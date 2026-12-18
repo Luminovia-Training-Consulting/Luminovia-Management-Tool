@@ -5,7 +5,7 @@ For native verification, set `PORTAL_ACADEMY_OPERATOR_BIN` to the absolute path 
 The private draft registry records the approved installation. The issuer can export an Ed25519-signed handoff once the draft is approved.
 
 ```sh
-node scripts/academy-customer-draft.mjs export-runtime-handoff \
+luminovia-ops --academy-customer-draft export-runtime-handoff \
   "$private_registry" "$approved_request_id" "$private_signing_key"
 ```
 
@@ -18,7 +18,8 @@ Deliver the handoff file privately. The receiving operator selects the trusted i
 Confirm the agreed absolute runtime directory on the destination machine and choose its local IPv4 bind address. The operator must have permission to create the directory under the selected local parent. The command verifies the independent directory argument against the signed target before writing.
 
 ```sh
-node scripts/academy-runtime-config.mjs from-handoff \
+cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- \
+  --academy-runtime-config from-handoff \
   "$confirmed_runtime_root" "$private_handoff" "$trusted_vendor_public_key" \
   "$local_ipv4"
 ```

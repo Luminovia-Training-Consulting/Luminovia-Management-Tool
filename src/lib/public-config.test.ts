@@ -4,7 +4,7 @@
  * configuration checks do not replace native Auth/RLS acceptance.
  */
 import { describe, expect, it } from "vitest";
-import { validatePublicConfig } from "../../scripts/public-config";
+import { validatePublicConfig } from "../../vite-plugins/public-config";
 
 const jwt = (role: string) =>
   `header.${btoa(JSON.stringify({ role })).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_")}.signature`;

@@ -6,7 +6,7 @@
 //! creates a deterministic `.tar.gz` archive over `flate2::write::GzEncoder` and
 //! publishes the archive and manifest exclusively.
 
-use super::config::{is_lower_hex as is_hex, release_paths, sha256_hex};
+use super::config::{is_lower_hex as is_hex, is_native_binary_path, release_paths, sha256_hex};
 use base64::{
     Engine as _,
     engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD},
@@ -39,6 +39,10 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 mod database_mounts;
 #[path = "../common/edge_inputs.rs"]
 mod edge_inputs;
+#[cfg(test)]
+pub(super) fn edge_input_groups() -> &'static [(&'static str, &'static [&'static str])] {
+    edge_inputs::GROUPS
+}
 // Shared module with sibling maintenance binaries; not all items are used here.
 #[allow(dead_code)]
 #[path = "../common/native_inputs.rs"]
@@ -856,7 +860,7 @@ fn extract_json_field_raw(raw: &str, target_key: &str) -> Result<Option<String>,
 /// Generate the exact Edge compatibility adapters from `backend/src/contracts/`.
 fn compatibility_contracts() -> Result<BTreeMap<&'static str, String>, String> {
     let header =
-        "// Generated from backend/src/contracts by scripts/revamp/generate-portal-registry.mjs.\n";
+        "// Generated from backend/src/contracts by luminovia-ops --validate-portal-registry.\n";
     let accounts_min = minify_json_slice(CONTRACTS_ACCOUNTS_JSON.trim())?;
     let methods = extract_json_field_raw(CONTRACTS_PORTAL_JSON, "portalHttpMethods")?
         .ok_or_else(|| "Missing portalHttpMethods.".to_owned())?;
@@ -1208,7 +1212,6 @@ fn collect_runtime_files(
         "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer",
     ];
     const LEGACY_RUNTIME_INPUTS: &[&str] = &[
-        "deploy/hostinger/updates/updater.py",
         "deploy/hostinger/maintenance/atomic_recovery.py",
         "deploy/hostinger/backups/complete_backup.py",
         "scripts/mail-relay.py",
@@ -3908,7 +3911,7 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
             )?;
             if input != expected.as_bytes() {
                 return Err(
-                    "Refresh Edge contracts with node scripts/revamp/generate-portal-registry.mjs"
+                    "Refresh Edge contracts with luminovia-ops --validate-portal-registry"
                         .to_owned(),
                 );
             }
@@ -4143,13 +4146,6 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
             }
             runtime_inputs.insert("bootstrap".to_owned(), Value::Object(boot_map));
             if !no_edge {
-                runtime_inputs.insert(
-                    "controller".to_owned(),
-                    Value::String(reviewed_str(
-                        "deploy/hostinger/updates/updater.py",
-                        &mut reviewed_bytes,
-                    )?),
-                );
                 runtime_inputs.insert("deliveryOnly".to_owned(), Value::Bool(delivery_only));
                 let paths: Vec<Value> = collected
                     .keys()
@@ -4159,15 +4155,6 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
                     .collect();
                 runtime_inputs.insert("paths".to_owned(), Value::Array(paths));
             } else {
-                if native_compose && collected.contains_key("deploy/hostinger/updates/updater.py") {
-                    runtime_inputs.insert(
-                        "nativeController".to_owned(),
-                        Value::String(reviewed_str(
-                            "deploy/hostinger/updates/updater.py",
-                            &mut reviewed_bytes,
-                        )?),
-                    );
-                }
                 drop(reviewed_bytes);
                 checked_inputs.remove(COMPOSE_FILE);
                 collected.remove(COMPOSE_FILE);
@@ -4243,7 +4230,12 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
     for name in &all_paths {
         safe_path_profile(name, no_edge)?;
         let (data, expected_size, mode) = if let Some(bytes) = generated.get(name) {
-            (bytes.clone(), bytes.len() as u64, 0o644u32)
+            let mode = if is_native_binary_path(name) {
+                0o755u32
+            } else {
+                0o644u32
+            };
+            (bytes.clone(), bytes.len() as u64, mode)
         } else {
             let path = &collected[name];
             let info = plain_file(path, &source_root)?;
@@ -4517,8 +4509,8 @@ mod tests {
         out
     }
 
-    /// Pure-Rust `.tar.gz` reader for test verification across Windows & Linux.
-    fn read_tar_gz(archive: &Path) -> BTreeMap<String, Vec<u8>> {
+    /// Pure-Rust `.tar.gz` reader returning `(content, mode)` per entry for test verification across Windows & Linux.
+    fn read_tar_gz_with_modes(archive: &Path) -> BTreeMap<String, (Vec<u8>, u32)> {
         let file = File::open(archive).unwrap();
         let mut gz = ReadGzDecoder::new(file);
         let mut tar_bytes = Vec::new();
@@ -4542,6 +4534,10 @@ mod tests {
                 .map(|&b| u32::from(b))
                 .sum();
             assert_eq!(recorded_sum, computed_sum, "tar header checksum mismatch");
+            let mode_str = std::str::from_utf8(&hdr[100..108])
+                .unwrap()
+                .trim_end_matches(['\0', ' ']);
+            let mode = u32::from_str_radix(mode_str, 8).unwrap();
             let name_raw = std::str::from_utf8(&hdr[..100])
                 .unwrap()
                 .trim_end_matches('\0');
@@ -4558,11 +4554,18 @@ mod tests {
                 .trim_end_matches(['\0', ' ']);
             let size = usize::from_str_radix(size_str, 8).unwrap();
             let content = tar_bytes[offset..offset + size].to_vec();
-            out.insert(path, content);
+            out.insert(path, (content, mode));
             let padded = size.div_ceil(512) * 512;
             offset += padded;
         }
         out
+    }
+
+    fn read_tar_gz(archive: &Path) -> BTreeMap<String, Vec<u8>> {
+        read_tar_gz_with_modes(archive)
+            .into_iter()
+            .map(|(k, (data, _))| (k, data))
+            .collect()
     }
 
     struct Fixture {
@@ -4735,10 +4738,6 @@ mod tests {
                 "#!/bin/sh\nexec envoy\n",
             );
             self.put("deploy/hostinger/reset-live.py", "print('fixture reset')\n");
-            self.put(
-                "deploy/hostinger/updates/updater.py",
-                "print('fixture updater')\n",
-            );
             for name in new_runtime_files() {
                 self.put(name, "# fictional selected runtime fixture\n");
             }
@@ -4998,7 +4997,6 @@ mod tests {
             "scripts/mail-relay.py",
             "scripts/notification-mail-worker.py",
             "scripts/notification-push-worker.mjs",
-            "deploy/hostinger/updates/updater.py",
             "deploy/hostinger/maintenance/atomic_recovery.py",
             "deploy/hostinger/backups/complete_backup.py",
             "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc",
@@ -6513,5 +6511,36 @@ mod tests {
             run_package(&args(&["--commit", TEST_COMMIT])).unwrap_err(),
             "A release output directory is required."
         );
+    }
+
+    #[test]
+    fn pack_archive_writes_0755_mode_for_native_binaries_and_0644_for_configs() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("release.tar.gz");
+        let entries = vec![
+            ArchiveEntry {
+                path: super::super::config::CONTROLLER,
+                mode: if is_native_binary_path(super::super::config::CONTROLLER) {
+                    0o755
+                } else {
+                    0o644
+                },
+                data: b"\x7fELF_UPDATER",
+            },
+            ArchiveEntry {
+                path: "deploy/hostinger/rust/build.json",
+                mode: if is_native_binary_path("deploy/hostinger/rust/build.json") {
+                    0o755
+                } else {
+                    0o644
+                },
+                data: b"{}",
+            },
+        ];
+        let mut out_file = File::create(&out).unwrap();
+        write_ustar_gz(&mut out_file, &entries).unwrap();
+        let members = read_tar_gz_with_modes(&out);
+        assert_eq!(members[super::super::config::CONTROLLER].1, 0o755);
+        assert_eq!(members["deploy/hostinger/rust/build.json"].1, 0o644);
     }
 }

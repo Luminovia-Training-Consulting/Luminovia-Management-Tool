@@ -19,7 +19,7 @@ pub(super) fn generate() -> Result<BTreeMap<String, String>, &'static str> {
             break k;
         }
     };
-    let point = signing.verifying_key().to_encoded_point(false);
+    let point = signing.verifying_key().to_sec1_point(false);
     let mut raw_kid = random(16)?;
     raw_kid[6] = (raw_kid[6] & 0x0f) | 0x40;
     raw_kid[8] = (raw_kid[8] & 0x3f) | 0x80;

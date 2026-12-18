@@ -13,7 +13,7 @@ import {
   login,
   adminLogin,
 } from "./helpers/accounts-support";
-import { accountingTestPdf } from "../../scripts/testing/accounting-pdf.mjs";
+import { accountingTestPdf } from "./helpers/accounting-pdf";
 
 /** Only the existing random, loopback canonical stack receives private ledger
  * fixtures. UUIDs and known fictional values are passed through stdin to psql. */

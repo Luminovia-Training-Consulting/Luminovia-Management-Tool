@@ -28,8 +28,14 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.area == 'dependencies'
         with:
           node-version-file: .node-version
+      - name: Install Rust toolchain
+        if: matrix.area != 'dependencies'
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
       - name: Scan immutable inputs
         env:
           AREA: ${{ matrix.area }}

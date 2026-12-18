@@ -1,16 +1,22 @@
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::{
     collections::HashMap,
     fs, io,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
 struct Asset {
     path: PathBuf,
+    #[cfg(unix)]
     device: u64,
+    #[cfg(unix)]
     inode: u64,
     length: u64,
+    #[cfg(unix)]
     changed: (i64, i64),
+    #[cfg(not(unix))]
+    modified: Option<std::time::SystemTime>,
     mime: &'static str,
 }
 
@@ -55,21 +61,43 @@ impl Assets {
         let Some(asset) = self.files.get(route) else {
             return Ok(None);
         };
-        // O_NOFOLLOW rejects a swapped final-component symlink; O_NONBLOCK
-        // prevents a swapped FIFO from hanging the request. The identity check
-        // catches replacement of any intermediate path component as well.
-        let file = tokio::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&asset.path)
-            .await?;
+        #[cfg(unix)]
+        let file = {
+            // O_NOFOLLOW rejects a swapped final-component symlink; O_NONBLOCK
+            // prevents a swapped FIFO from hanging the request. The identity check
+            // catches replacement of any intermediate path component as well.
+            tokio::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(&asset.path)
+                .await?
+        };
+        #[cfg(not(unix))]
+        let file = {
+            let link_meta = fs::symlink_metadata(&asset.path)?;
+            if link_meta.file_type().is_symlink() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "symlink asset refused",
+                ));
+            }
+            tokio::fs::OpenOptions::new()
+                .read(true)
+                .open(&asset.path)
+                .await?
+        };
         let metadata = file.metadata().await?;
-        if !metadata.is_file()
-            || metadata.dev() != asset.device
-            || metadata.ino() != asset.inode
-            || metadata.len() != asset.length
-            || (metadata.ctime(), metadata.ctime_nsec()) != asset.changed
-        {
+        #[cfg(unix)]
+        let unchanged = metadata.is_file()
+            && metadata.dev() == asset.device
+            && metadata.ino() == asset.inode
+            && metadata.len() == asset.length
+            && (metadata.ctime(), metadata.ctime_nsec()) == asset.changed;
+        #[cfg(not(unix))]
+        let unchanged = metadata.is_file()
+            && metadata.len() == asset.length
+            && metadata.modified().ok() == asset.modified;
+        if !unchanged {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "asset changed",
@@ -106,10 +134,15 @@ fn index(path: PathBuf, route: &str, metadata: &fs::Metadata, files: &mut HashMa
         route.to_owned(),
         Asset {
             path,
+            #[cfg(unix)]
             device: metadata.dev(),
+            #[cfg(unix)]
             inode: metadata.ino(),
             length: metadata.len(),
+            #[cfg(unix)]
             changed: (metadata.ctime(), metadata.ctime_nsec()),
+            #[cfg(not(unix))]
+            modified: metadata.modified().ok(),
             mime,
         },
     );

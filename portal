@@ -1,19 +1,11 @@
 #!/usr/bin/env bash
 # Public Linux entry point for the local portal runtime.
-# Check Node before startup; exec forwards signals and exit status to the CLI.
+# exec forwards signals and exit status to the native Rust CLI.
 set -euo pipefail
 cd "$(dirname "$0")"
 if [[ "${1:-}" == "reset-live" ]]; then
   shift
   exec cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --reset-live "$@"
-fi
-if ! command -v node >/dev/null 2>&1; then
-  echo 'Node.js >=22.12 and Docker are required. See docs/README.md.' >&2
-  exit 1
-fi
-if ! node -e 'const [major,minor]=process.versions.node.split(".").map(Number);process.exit(major>22||(major===22&&minor>=12)?0:1)'; then
-  echo 'Node.js >=22.12 is required; please update Node.js.' >&2
-  exit 1
 fi
 # Keep heavy QA descendants out of the desktop application's memory group.
 if [[ "${CI:-}" != "true" && "${1:-}" =~ ^(check|test)$ && -r /proc/self/cgroup ]] \
@@ -22,6 +14,6 @@ if [[ "${CI:-}" != "true" && "${1:-}" =~ ^(check|test)$ && -r /proc/self/cgroup 
   && systemctl --user show-environment >/dev/null 2>&1; then
   exec systemd-run --user --scope --quiet --slice=background.slice \
     -p MemoryHigh=3G -p MemoryMax=5G -p MemorySwapMax=768M \
-    node scripts/runtime-cli.mjs "$@"
+    cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- --portal "$@"
 fi
-exec node scripts/runtime-cli.mjs "$@"
+exec cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- --portal "$@"

@@ -66,7 +66,9 @@ pub(super) fn historical_inputs() -> &'static [&'static str] {
 
 pub(super) fn plan(input: &Value) -> io::Result<Value> {
     let retired: BTreeSet<_> = historical_inputs().iter().copied().collect();
-    verify_controller(input["controller"].as_str().ok_or_else(invalid)?, &retired)?;
+    if let Some(controller) = input.get("controller") {
+        verify_controller(controller.as_str().ok_or_else(invalid)?, &retired)?;
+    }
     let delivery = input["deliveryOnly"].as_bool().ok_or_else(invalid)?;
     let mut paths = BTreeSet::new();
     for item in input["paths"].as_array().ok_or_else(invalid)? {

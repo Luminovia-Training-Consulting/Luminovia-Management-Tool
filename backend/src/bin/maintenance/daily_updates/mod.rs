@@ -22,8 +22,6 @@ pub(crate) const REPOSITORY: &str = "Luminovia-Training-Consulting/Luminovia-Man
 pub(crate) const API_BASE: &str = "https://api.github.com";
 pub(crate) const BACKEND_COMPOSE: &str = "deploy/hostinger/selfhost/compose.yml";
 pub(crate) const WEB_COMPOSE: &str = "deploy/hostinger/compose.yml";
-pub(crate) const FILE_TYPE_SOURCE: &str = "supabase/functions/files/validation.ts";
-pub(crate) const JOSE_SOURCE: &str = "deploy/hostinger/selfhost/runtime/index.ts";
 pub(crate) const PG_PROOF: &str = "deploy/hostinger/selfhost/postgres-candidate-proof.json";
 pub(crate) const NODE_VERSION: &str = ".node-version";
 
@@ -177,11 +175,6 @@ pub(crate) enum ComponentChange {
         from: String,
         to: String,
     },
-    Jsr {
-        file: String,
-        from: String,
-        to: String,
-    },
     Image {
         file: String,
         service: String,
@@ -260,14 +253,12 @@ pub(crate) fn is_allowed_file(path: &str) -> bool {
             | "package-lock.json"
             | BACKEND_COMPOSE
             | WEB_COMPOSE
-            | FILE_TYPE_SOURCE
-            | JOSE_SOURCE
             | PG_PROOF
             | NODE_VERSION
     ) || SDK_FILES.contains(&path)
 }
 
-pub(crate) const ALLOWED_FILE_COUNT: usize = 14;
+pub(crate) const ALLOWED_FILE_COUNT: usize = 13;
 
 pub(crate) fn is_sha40_lower(value: &str) -> bool {
     is_lower_hex(value, 40)
@@ -287,18 +278,6 @@ pub(crate) fn stable_version(value: &str) -> bool {
         count += 1;
     }
     (2..=4).contains(&count)
-}
-
-/// Accept 1 to 3 dot-separated numeric parts (`^\d+(?:\.\d+){0,2}$`).
-pub(crate) fn is_1_to_3_part_version(value: &str) -> bool {
-    let mut count = 0usize;
-    for part in value.split('.') {
-        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
-            return false;
-        }
-        count += 1;
-    }
-    (1..=3).contains(&count)
 }
 
 /// Accept exact 3-part numeric version (`^\d+\.\d+\.\d+$`).
@@ -483,10 +462,7 @@ pub(crate) fn validate_plan(plan: &MaintenancePlan) -> Result<(), String> {
                 .id
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-        let valid_kind = matches!(
-            item.kind.as_str(),
-            "npm" | "image" | "lock" | "jsr" | "node"
-        );
+        let valid_kind = matches!(item.kind.as_str(), "npm" | "image" | "lock" | "node");
         if !valid_id || !ids.insert(item.id.as_str()) || !valid_kind {
             return Err("Invalid maintenance component descriptor.".to_owned());
         }
@@ -515,11 +491,6 @@ pub(crate) fn validate_plan(plan: &MaintenancePlan) -> Result<(), String> {
                         || compare_versions(to, from) != Ordering::Greater
                     {
                         return Err("Invalid node component change.".to_owned());
-                    }
-                }
-                ComponentChange::Jsr { file, from, to } => {
-                    if file != JOSE_SOURCE || !is_1_to_3_part_version(from) || !stable_version(to) {
-                        return Err("Invalid jsr component change.".to_owned());
                     }
                 }
                 ComponentChange::Image {

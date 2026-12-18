@@ -33,7 +33,7 @@ jobs:
       (github.event_name == 'pull_request' && github.event.pull_request.state == 'open') ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     steps:
       # Only trusted default-branch code runs, including for forks. Never
       # check out a contribution ref here. PR metadata is input data only;
@@ -46,4 +46,6 @@ jobs:
       - name: Check current PR labels as data
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/pr-metadata.mjs
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          cargo +1.100.1 run --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-metadata

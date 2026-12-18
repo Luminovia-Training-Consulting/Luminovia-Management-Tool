@@ -74,6 +74,8 @@ cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,cale
   --baseline-commit 1de544d872706eebc95a942a1956254ed87ae40d
 ```
 
+The candidate check runs wholly in Rust (Docker, OpenSSL, and Cargo; no Node dependency): it generates isolated self-host configuration via `maintenance::setup`, executes `luminovia-ops --local-seed`, `--local-api-check`, and `--local-invite-check`, runs the retained-data probe (`--daily-updates probe --create` / `--verify`), restores canonical public curriculum rows, and executes the `backend/tests/` Rust integration targets (`db`, `api`, `qa_smoke`) with `PORTAL_TEST_MODE=1`.
+
 Record the exact tested candidate commit, baseline, discovered migration/API-suite
 counts, both equal financial receipts and checked owned cleanup. The 36-migration
 native run is still pending. An unchanged database image is a retained-data/source

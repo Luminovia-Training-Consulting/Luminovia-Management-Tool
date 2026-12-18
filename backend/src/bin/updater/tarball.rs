@@ -359,6 +359,7 @@ fn parse_pax_records(bytes: &[u8], global: bool) -> Result<PaxOverrides, Tarball
 struct ParsedMember {
     name: String,
     is_dir: bool,
+    mode: u32,
     size: u64,
 }
 
@@ -570,7 +571,12 @@ fn next_tar_member(reader: &mut impl Read) -> Result<Option<ParsedMember>, Tarba
             raw_name
         };
 
-        return Ok(Some(ParsedMember { name, is_dir, size }));
+        return Ok(Some(ParsedMember {
+            name,
+            is_dir,
+            mode,
+            size,
+        }));
     }
 }
 
@@ -774,6 +780,7 @@ fn extract_member_to_file(
     reader: &mut impl Read,
     target: &Path,
     expected: &ExpectedEntry,
+    member_mode: u32,
 ) -> Result<(), TarballError> {
     let mut output = open_exclusive_extracted_file(target)?;
     let outcome = (|| -> Result<(), TarballError> {
@@ -812,11 +819,20 @@ fn extract_member_to_file(
         }
 
         #[cfg(unix)]
-        output
-            .set_permissions(fs::Permissions::from_mode(0o644))
-            .map_err(|e| {
-                TarballError::new("extraction_io_error", format!("chmod 0644 failed: {e}"))
-            })?;
+        {
+            let file_mode = if member_mode & 0o111 != 0 {
+                0o755
+            } else {
+                0o644
+            };
+            output
+                .set_permissions(fs::Permissions::from_mode(file_mode))
+                .map_err(|e| {
+                    TarballError::new("extraction_io_error", format!("chmod failed: {e}"))
+                })?;
+        }
+        #[cfg(not(unix))]
+        let _ = member_mode;
 
         Ok(())
     })();
@@ -913,7 +929,7 @@ pub(super) fn unpack_verified_reader<R: Read>(
         }
 
         let target = ensure_safe_parent_dirs(destination, &member.name)?;
-        extract_member_to_file(&mut tar_stream, &target, expected)?;
+        extract_member_to_file(&mut tar_stream, &target, expected, member.mode)?;
 
         let pad =
             (TAR_BLOCK_SIZE as u64 - (member.size % TAR_BLOCK_SIZE as u64)) % TAR_BLOCK_SIZE as u64;
@@ -1504,6 +1520,9 @@ mod tests {
             .pax_records
             .push(("mtime".to_string(), "1734440000.123".to_string()));
 
+        let mut exec_entry = TarEntryBuilder::file("scripts/mail-relay.py", relay);
+        exec_entry.mode = 0o755;
+
         let tar = build_tar_bytes(
             &[(
                 "comment".to_string(),
@@ -1518,7 +1537,7 @@ mod tests {
                 TarEntryBuilder::file("deploy/hostinger/compose.yml", compose),
                 ustar_split,
                 TarEntryBuilder::file("supabase/migrations/20260101000000_init.sql", migration),
-                TarEntryBuilder::file("scripts/mail-relay.py", relay),
+                exec_entry,
             ],
             false,
         );
@@ -1554,6 +1573,14 @@ mod tests {
                     .mode()
                     & 0o777,
                 0o644
+            );
+            assert_eq!(
+                fs::metadata(dest.join("scripts/mail-relay.py"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o755
             );
         }
     }

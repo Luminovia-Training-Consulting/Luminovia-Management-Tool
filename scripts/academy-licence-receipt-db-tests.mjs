@@ -7,7 +7,7 @@ import {
   prepareAcademyInstallation,
   renewAcademyInstallationLicence,
 } from "./testing/academy-installation.mjs";
-import { signAcademyLicence } from "./academy-licence.mjs";
+import { signAcademyLicence } from "./testing/academy-installation.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 import { academyLicencePaths } from "../src/features/developer-api/academy-licence-contract.ts";
 

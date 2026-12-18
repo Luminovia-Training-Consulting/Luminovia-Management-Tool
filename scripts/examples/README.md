@@ -36,13 +36,13 @@ Lade nach einem Upgrade Vertrag und Clients gemeinsam erneut herunter. Additive 
 
 ## Deutsch
 
-Lies den veröffentlichten Kurskatalog deiner Organisation mit [curl](course-index.sh) oder [TypeScript](course-index.ts). Verwende die Serveradresse aus dem OpenAPI-Download deiner Installation, zum Beispiel `https://akademie.example.invalid/backend`. Erstelle in der Integrationsverwaltung einen Kurskatalog-Schlüssel und speichere ihn auf dem Server, auf dem dein Client läuft.
+Lies den veröffentlichten Kurskatalog deiner Organisation mit [curl](course-index.sh) oder [Rust (`luminovia-ops --example-course-index`)](../../backend/src/bin/ops/examples_cli.rs). Verwende die Serveradresse aus dem OpenAPI-Download deiner Installation, zum Beispiel `https://akademie.example.invalid/backend`. Erstelle in der Integrationsverwaltung einen Kurskatalog-Schlüssel und speichere ihn auf dem Server, auf dem dein Client läuft.
 
 Wähle einen der Befehle unten. Die Antwort enthält `items` mit Kurs-ID, Titel und Zeitzone. Übergib `next_cursor` als einziges Argument für die nächste Seite. `null` kennzeichnet die letzte Seite. `HTTP 401` mit `invalid_credential` zeigt, dass die Installation den Schlüssel nicht akzeptiert. Prüfe, ob der Schlüssel zu dieser Installation gehört, noch gültig ist oder ersetzt wurde.
 
 ## English
 
-Read your organisation’s published course index with [curl](course-index.sh) or [TypeScript](course-index.ts). Use the server address in your installation’s OpenAPI download, for example `https://academy.example.invalid/backend`. Create a course-index key in the integration settings and store it on the server running your client.
+Read your organisation’s published course index with [curl](course-index.sh) or [Rust (`luminovia-ops --example-course-index`)](../../backend/src/bin/ops/examples_cli.rs). Use the server address in your installation’s OpenAPI download, for example `https://academy.example.invalid/backend`. Create a course-index key in the integration settings and store it on the server running your client.
 
 Choose one command below. The response includes course IDs, titles and time zones under `items`. Pass `next_cursor` as the sole argument for the next page. `null` indicates the last page. `HTTP 401` with `invalid_credential` means the installation rejected the key. Check that the key belongs to this installation and is still current.
 
@@ -52,7 +52,7 @@ read -rs LUMINOVIA_INTEGRATION_KEY
 export LUMINOVIA_INTEGRATION_KEY
 
 bash scripts/examples/course-index.sh
-node --experimental-strip-types scripts/examples/course-index.ts
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-course-index
 
 unset LUMINOVIA_INTEGRATION_KEY
 ```
@@ -83,9 +83,9 @@ unset LUMINOVIA_INTEGRATION_KEY
 
 ## Academy invitations and course drafts · Academy-Einladungen und Kursentwürfe
 
-The [Academy client](academy-workflows.ts) uses the API base from your installation's OpenAPI document, its public API key and a short-lived access token from the documented human sign-in. Use an authorised staging Academy with active course access. Load the token for the specific actor before each command. Account invitations use an authorised Academy administrator or manager. Learner invitations from a course use a confirmed contact for the course's company. Course drafts use an authorised course manager.
+The [Academy client](../../backend/src/bin/ops/examples_cli.rs) uses the API base from your installation's OpenAPI document, its public API key and a short-lived access token from the documented human sign-in. Use an authorised staging Academy with active course access. Load the token for the specific actor before each command. Account invitations use an authorised Academy administrator or manager. Learner invitations from a course use a confirmed contact for the course's company. Course drafts use an authorised course manager.
 
-Der [Academy-Client](academy-workflows.ts) nutzt die Serveradresse aus dem OpenAPI-Dokument deiner Installation, den öffentlichen API-Schlüssel und ein kurzlebiges Zugriffstoken aus der dokumentierten Anmeldung. Nutze eine freigegebene Test-Academy mit aktivem Kurszugriff. Lade vor jedem Befehl das Token des passenden Kontos. Kontoeinladungen benötigen eine berechtigte Academy-Administration oder Kursverwaltung. Eine Teilnehmendeneinladung aus einem Kurs benötigt einen bestätigten Unternehmenskontakt des Kurses. Kursentwürfe benötigen die Berechtigung zur Kursverwaltung.
+Der [Academy-Client](../../backend/src/bin/ops/examples_cli.rs) nutzt die Serveradresse aus dem OpenAPI-Dokument deiner Installation, den öffentlichen API-Schlüssel und ein kurzlebiges Zugriffstoken aus der dokumentierten Anmeldung. Nutze eine freigegebene Test-Academy mit aktivem Kurszugriff. Lade vor jedem Befehl das Token des passenden Kontos. Kontoeinladungen benötigen eine berechtigte Academy-Administration oder Kursverwaltung. Eine Teilnehmendeneinladung aus einem Kurs benötigt einen bestätigten Unternehmenskontakt des Kurses. Kursentwürfe benötigen die Berechtigung zur Kursverwaltung.
 
 ```bash
 export LUMINOVIA_API_BASE_URL='https://academy.example.invalid/backend'
@@ -101,13 +101,13 @@ Use fictional accounts and replace the example IDs with approved staging values.
 Verwende fiktive Konten und ersetze die Beispiel-IDs durch freigegebene Testwerte. Eine Academy-Administration kann Lehrkräfte ohne Organisationszuordnung einladen. Ein Unternehmenskontakt übergibt die ID eines eigenen Kurses. Die Unternehmenseinladung meldet nur `requested`. Sie bestätigt weder den Mailversand noch eine Einschreibung. Verwende bei einer Wiederholung denselben Schlüssel und dieselben Eingaben.
 
 ```bash
-node --experimental-strip-types scripts/examples/academy-workflows.ts invite-account <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow invite-account <<'JSON'
 {"idempotency_key":"a1111111-1111-4111-8111-111111111111","display_name":"Fictional Teacher","email":"teacher@example.invalid","mode":"invite","role":"lecturer","organisation_id":null}
 JSON
 
 # Load the company contact's access token before the next command.
 read -rs LUMINOVIA_ACCESS_TOKEN
-node --experimental-strip-types scripts/examples/academy-workflows.ts invite-learner <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow invite-learner <<'JSON'
 {"idempotency_key":"a2222222-2222-4222-8222-222222222222","display_name":"Fictional Learner","email":"learner@example.invalid","course_id":"a3333333-3333-4333-8333-333333333333"}
 JSON
 ```
@@ -121,11 +121,11 @@ Suche zuerst die Organisation und die Vorlage. Verwende ihre IDs im nächsten Au
 ```bash
 # Load the course manager's access token before these commands.
 read -rs LUMINOVIA_ACCESS_TOKEN
-node --experimental-strip-types scripts/examples/academy-workflows.ts draft-options <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow draft-options <<'JSON'
 {"p_organisation_query":"Training","p_template_query":"Intro"}
 JSON
 
-node --experimental-strip-types scripts/examples/academy-workflows.ts create-draft <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow create-draft <<'JSON'
 {
   "p_request_id": "a4444444-4444-4444-8444-444444444444",
   "p_organisation_id": "a5555555-5555-4555-8555-555555555555",
@@ -148,11 +148,11 @@ Keep the returned course ID. Read the schedule before editing. Send the returned
 Behalte die zurückgegebene Kurs-ID. Lies vor dem Bearbeiten den Terminplan und übergib die erhaltene Revision und alle Termine mit ihren IDs. Übergib bei einem neuen Termin `null` als ID. Eine veraltete Revision liefert HTTP 409. Lies dann den aktuellen Terminplan und entscheide, ob die Änderung weiterhin passt.
 
 ```bash
-node --experimental-strip-types scripts/examples/academy-workflows.ts draft-schedule <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow draft-schedule <<'JSON'
 {"p_course_id":"a7777777-7777-4777-8777-777777777777"}
 JSON
 
-node --experimental-strip-types scripts/examples/academy-workflows.ts save-draft-schedule <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow save-draft-schedule <<'JSON'
 {
   "p_course_id": "a7777777-7777-4777-8777-777777777777",
   "p_expected_revision": 1,
@@ -173,15 +173,15 @@ Find an eligible instructor and inspect the assignment result. Publish only afte
 Suche eine berechtigte Lehrkraft und prüfe das Ergebnis der Zuweisung. Veröffentliche erst nach dem Status `confirmed`. Eine Veröffentlichung mit derselben Kapazität lässt sich wiederholen. Änderungen an der Kapazität eines veröffentlichten Kurses erfolgen über den separaten Kapazitätsaufruf.
 
 ```bash
-node --experimental-strip-types scripts/examples/academy-workflows.ts instructor-candidates <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow instructor-candidates <<'JSON'
 {"p_course_id":"a7777777-7777-4777-8777-777777777777","p_search":"Teacher"}
 JSON
 
-node --experimental-strip-types scripts/examples/academy-workflows.ts assign-instructor <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow assign-instructor <<'JSON'
 {"p_course_id":"a7777777-7777-4777-8777-777777777777","p_instructor_id":"a9999999-9999-4999-8999-999999999999","p_request_id":"b1111111-1111-4111-8111-111111111111"}
 JSON
 
-node --experimental-strip-types scripts/examples/academy-workflows.ts publish-course <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow publish-course <<'JSON'
 {"p_course_id":"a7777777-7777-4777-8777-777777777777","p_capacity":12}
 JSON
 ```
@@ -198,13 +198,13 @@ read -rs LUMINOVIA_PUBLISHABLE_KEY
 read -rs LUMINOVIA_ACCESS_TOKEN
 export LUMINOVIA_PUBLISHABLE_KEY LUMINOVIA_ACCESS_TOKEN
 
-node --experimental-strip-types scripts/examples/academy-workflows.ts invite-portal-account <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow invite-portal-account <<'JSON'
 {"email":"teacher@example.invalid","display_name":"Fictional Teacher","idempotency_key":"b2222222-2222-4222-8222-222222222222"}
 JSON
 
 # Load the scoped company actor's token for the participant invitation.
 read -rs LUMINOVIA_ACCESS_TOKEN
-node --experimental-strip-types scripts/examples/academy-workflows.ts invite-portal-participant <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow invite-portal-participant <<'JSON'
 {"email":"participant@example.invalid","display_name":"Fictional Participant","organisation_id":"b3333333-3333-4333-8333-333333333333","idempotency_key":"b4444444-4444-4444-8444-444444444444"}
 JSON
 ```
@@ -215,11 +215,11 @@ Erstelle mit dem Token der Kursverwaltung eine Vorlage und verwende die zurückg
 
 ```bash
 read -rs LUMINOVIA_ACCESS_TOKEN
-node --experimental-strip-types scripts/examples/academy-workflows.ts create-portal-template <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow create-portal-template <<'JSON'
 {"p_id":null,"p_payload":{"title":"Fictional Portal Course"}}
 JSON
 
-node --experimental-strip-types scripts/examples/academy-workflows.ts create-portal-run <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow create-portal-run <<'JSON'
 {
   "p_id": null,
   "p_payload": {
@@ -236,9 +236,9 @@ JSON
 unset LUMINOVIA_ACCESS_TOKEN LUMINOVIA_PUBLISHABLE_KEY
 ```
 
-Run `node --test scripts/runtime-academy-workflow-examples.test.mjs` to check the client against the real Accounts request handler and an OpenAPI-validated draft fixture on loopback. The [Academy course creation database suite](../academy-course-creation-db-tests.mjs) checks the actual draft transaction and current-role boundary.
+Run `cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops examples_cli` to check the client against the real Accounts request handler and an OpenAPI-validated draft fixture on loopback. The [Academy course creation database suite](../academy-course-creation-db-tests.mjs) checks the actual draft transaction and current-role boundary.
 
-`node --test scripts/runtime-academy-workflow-examples.test.mjs` prüft den Client am echten Accounts-Handler und an einer lokalen Entwurfs-Fixture mit den OpenAPI-Schemas. Der [Datenbanktest für Academy-Kursentwürfe](../academy-course-creation-db-tests.mjs) prüft die echte Transaktion und die serverseitige Rollenprüfung.
+`cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops examples_cli` prüft den Client am echten Accounts-Handler und an einer lokalen Entwurfs-Fixture mit den OpenAPI-Schemas. Der [Datenbanktest für Academy-Kursentwürfe](../academy-course-creation-db-tests.mjs) prüft die echte Transaktion und die serverseitige Rollenprüfung.
 
 ## Internal Portal permissions and scoped actions · Berechtigungen und Aktionen im internen Portal
 
@@ -252,20 +252,20 @@ read -rs LUMINOVIA_PUBLISHABLE_KEY
 read -rs LUMINOVIA_ACCESS_TOKEN
 export LUMINOVIA_PUBLISHABLE_KEY LUMINOVIA_ACCESS_TOKEN
 
-node --experimental-strip-types scripts/examples/academy-workflows.ts portal-permissions <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow portal-permissions <<'JSON'
 {}
 JSON
 
-node --experimental-strip-types scripts/examples/academy-workflows.ts portal-chat-members <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow portal-chat-members <<'JSON'
 {"p_room_id":"e1111111-1111-4111-8111-111111111111"}
 JSON
 
-node --experimental-strip-types scripts/examples/academy-workflows.ts acknowledge-portal-announcement <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow acknowledge-portal-announcement <<'JSON'
 {"p_revision_id":"e2222222-2222-4222-8222-222222222222"}
 JSON
 
 read -rs LUMINOVIA_ACCESS_TOKEN
-node --experimental-strip-types scripts/examples/academy-workflows.ts cancel-portal-course-request <<'JSON'
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-academy-workflow cancel-portal-course-request <<'JSON'
 {"p_request_id":"e3333333-3333-4333-8333-333333333333"}
 JSON
 unset LUMINOVIA_ACCESS_TOKEN LUMINOVIA_PUBLISHABLE_KEY
@@ -278,7 +278,7 @@ Ersetze die Beispiel-IDs durch Datensätze, die das jeweilige Testkonto sehen da
 ## Local verification · Lokale Prüfung
 
 ```bash
-node --test scripts/runtime-course-index-examples.test.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops examples_cli
 ```
 
 The test runs both index clients, plus the curl enrolment and report commands, on a temporary loopback listener with the Edge request handler and fictional credentials. The scripts print the exact JSON body and return a nonzero exit status for HTTP errors. The [database tests](../academy-course-index-db-tests.mjs) cover the persisted organisation boundaries and actual key lifecycle.
@@ -289,7 +289,7 @@ Der Test führt beide Katalog-Clients und die curl-Befehle für Einschreibung un
 
 ### Deutsch
 
-Der [Empfänger](company-course-webhook-receiver.mjs) startet mit der Node-Version aus [`.node-version`](../../.node-version) und legt eine persistente SQLite-Inbox für genau ein Abonnement an. Öffne **Admin → Unternehmen → API-Integrationen → Unternehmens-Webhooks** oder **Academy-Verwaltung → Signierte Kurs-Webhooks** und erstelle ein Abonnement mit einem vom Betreiber freigegebenen Zielalias. Für die interne Kundenabrechnung wählst du **Kundenabrechnung** und richtest dafür einen eigenen Empfänger ein. Kopiere den einmal angezeigten Signaturschlüssel in den privaten Secret Store des Empfängers.
+Der [Empfänger](../../backend/src/bin/ops/webhook_receiver.rs) läuft als `luminovia-ops --webhook-receiver` und legt eine persistente lokale Inbox für genau ein Abonnement an. Öffne **Admin → Unternehmen → API-Integrationen → Unternehmens-Webhooks** oder **Academy-Verwaltung → Signierte Kurs-Webhooks** und erstelle ein Abonnement mit einem vom Betreiber freigegebenen Zielalias. Für die interne Kundenabrechnung wählst du **Kundenabrechnung** und richtest dafür einen eigenen Empfänger ein. Kopiere den einmal angezeigten Signaturschlüssel in den privaten Secret Store des Empfängers.
 
 Für die Kundenabrechnung bleiben Verrechnung und Gegenbuchung einer Gutschrift sowie Erstattung und deren Gegenbuchung getrennte Ereignisse. Sie enthalten Ereignis-ID, Typ, Zeitpunkt, Versionsnummer und die betroffene Kundenrechnungs-ID. Der Empfänger prüft die fünf Felder vor dem Speichern.
 
@@ -299,7 +299,7 @@ Starte den Empfänger mit dem unten gezeigten Befehl. Richte für echte Zustellu
 
 ### English
 
-The [receiver](company-course-webhook-receiver.mjs) runs with the Node version in [`.node-version`](../../.node-version) and opens a durable SQLite inbox for one subscription. In **Admin → Companies → API integrations → Company webhooks** or **Academy administration → Signed course webhooks**, create a subscription for an operator-approved receiver alias. For internal customer accounting, choose **Customer accounting** and configure a separate receiver. Copy the one-time subscription signing key to the receiver's private secret store.
+The [receiver](../../backend/src/bin/ops/webhook_receiver.rs) runs via `luminovia-ops --webhook-receiver` and opens a durable local inbox for one subscription. In **Admin → Companies → API integrations → Company webhooks** or **Academy administration → Signed course webhooks**, create a subscription for an operator-approved receiver alias. For internal customer accounting, choose **Customer accounting** and configure a separate receiver. Copy the one-time subscription signing key to the receiver's private secret store.
 
 Customer accounting delivers separate events for a credit application, its reversal, a refund and its reversal. The receiver validates five fields before storing the event. These are the event ID, type, timestamp, version and affected customer invoice ID.
 
@@ -313,10 +313,10 @@ install -d -m 700 "$receiver_state"
 export LUMINOVIA_WEBHOOK_RECEIVER_DB="$receiver_state/events.sqlite"
 read -rs LUMINOVIA_WEBHOOK_RECEIVER_SECRET
 export LUMINOVIA_WEBHOOK_RECEIVER_SECRET
-node scripts/examples/company-course-webhook-receiver.mjs
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --webhook-receiver
 unset LUMINOVIA_WEBHOOK_RECEIVER_SECRET
 
-node scripts/examples/company-course-webhook-receiver.mjs receipts
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --webhook-receiver receipts
 ```
 
 Default bind address · Standardadresse: `127.0.0.1:8788`. Use `LUMINOVIA_WEBHOOK_RECEIVER_PORT` for a different local port.
@@ -341,7 +341,7 @@ events.example.invalid {
 Local verification · Lokale Prüfung:
 
 ```bash
-node --test scripts/runtime-company-course-webhook{,-receiver}.test.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops webhook_receiver
 ```
 
 The suites cover raw-byte HMAC verification, replay after restart, conflicting event IDs, invalid input and temporary SQLite failure. The internal and Academy PostgreSQL suites run the actual worker and the same receiver over loopback.

@@ -20,7 +20,7 @@ The files use fictional records. Replace example UUIDs with records you can acce
 Use the directory for supported kinds such as `company`, `course_run` or `training_venue`. Search matches the visible name or UUID, case-insensitively. Results contain `items` with `id` and `label`, and `next_cursor` for the next page. Use the same search and limit when you add `--after-id` with that cursor. A `null` cursor ends pagination. The search accepts up to 120 characters. The default page size is 20 and the allowed range is 1–50.
 
 ```bash
-node scripts/examples/platform-json/portal-plan.mjs \
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-portal-plan \
   --list course_run --query Tabellen --limit 10
 ```
 
@@ -33,7 +33,7 @@ This sends a read-only `POST /rest/v1/rpc/platform_json_targets` with `p_kind`, 
 Run a rehearsal first. The JSON result is written to standard output. The request ID and any diagnostics are written to standard error.
 
 ```bash
-node scripts/examples/platform-json/portal-plan.mjs \
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-portal-plan \
   --file scripts/examples/platform-json/create-course-draft.example.json \
   > rehearsal.json
 ```
@@ -41,8 +41,8 @@ node scripts/examples/platform-json/portal-plan.mjs \
 Review the result and the plan you intend to run. Use the same ID and unchanged file if the outcome of an apply is uncertain. Choose a new ID after editing the plan.
 
 ```bash
-request_id=$(node -p "require('node:crypto').randomUUID()")
-node scripts/examples/platform-json/portal-plan.mjs \
+request_id=$(uuidgen)
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --example-portal-plan \
   --file reviewed-plan.json --request-id "$request_id" --apply
 ```
 
@@ -114,7 +114,7 @@ The result includes `values.operation_id` and the current native deletion status
 ## Local verification
 
 ```bash
-node --test scripts/runtime-platform-json-example.test.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops examples_cli
 ```
 
 The tests use a temporary loopback HTTP fixture with fictional credentials. They exercise target lookup with pagination, the exact request and result envelopes, explicit apply, unchanged retries, deletion review and confirmation, rejection of privileged credentials, and handling of redirects and error responses.

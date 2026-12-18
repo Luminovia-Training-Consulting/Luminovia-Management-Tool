@@ -4,8 +4,8 @@
  */
 import { defineConfig } from "vitest/config";
 import { loadEnv, type Connect } from "vite";
-import { validatePublicConfig } from "./scripts/public-config.ts";
-import { portalBuildVersion } from "./scripts/portal-build-version.ts";
+import { validatePublicConfig } from "./vite-plugins/public-config.ts";
+import { portalBuildVersion } from "./vite-plugins/portal-build-version.ts";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
@@ -20,11 +20,11 @@ import {
   projectAcademyExplorer,
 } from "./src/features/developer-api/academy-contract.ts";
 import { internalExplorerPath } from "./src/features/developer-api/catalogue-url.ts";
-import { academyWorkflowIndex } from "./scripts/academy-workflows.ts";
-import { academyClientAssets } from "./scripts/academy-client-assets.mjs";
-import { recordAcademyBrowserModules } from "./scripts/academy-browser-trace.ts";
-import { loadAcademyBrand } from "./scripts/academy-brand-config.ts";
-import editionModules from "./scripts/edition-modules.json" with { type: "json" };
+import { academyWorkflowIndex } from "./vite-plugins/academy-workflows.ts";
+import { academyClientAssets } from "./vite-plugins/academy-client-assets.ts";
+import { recordAcademyBrowserModules } from "./vite-plugins/academy-browser-trace.ts";
+import { loadAcademyBrand } from "./vite-plugins/academy-brand-config.ts";
+import editionModules from "./vite-plugins/edition-modules.json" with { type: "json" };
 
 // Give retired bookmarks the same result in development, preview and the PWA.
 const retiredDemoPath = /^\/demo(?:[/?]|$)/i;
@@ -474,7 +474,7 @@ export default defineConfig(({ mode }) => {
         provider: "v8",
         // Keep unimported application modules visible as uncovered. Browser,
         // SQL/HTTP, Edge and maintenance suites have their own acceptance gates.
-        include: ["src/**/*.{ts,tsx}", "scripts/public-config.ts"],
+        include: ["src/**/*.{ts,tsx}", "vite-plugins/public-config.ts"],
         exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/**/*.d.ts"],
         reportsDirectory: "./coverage",
         reporter: ["text-summary", "html", "lcov", "json-summary", "json"],
@@ -486,7 +486,7 @@ export default defineConfig(({ mode }) => {
           branches: 56.5,
           functions: 53,
           lines: 64.5,
-          "**/scripts/public-config.ts": { 100: true },
+          "**/vite-plugins/public-config.ts": { 100: true },
           "**/src/lib/dates.ts": { 100: true },
           "**/src/features/operations/schedule.ts": { 100: true },
           // These client boundaries now cover both success and rejected-response

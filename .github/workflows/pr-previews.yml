@@ -33,7 +33,7 @@ jobs:
     name: Record local PR preview
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       # Privileged metadata writer: ALWAYS use the trusted default branch.
       # Never checkout a PR ref, install packages, restore a PR cache, download
@@ -46,4 +46,6 @@ jobs:
       - name: Publish exact-head artifact status and expire stale previews
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/pr-preview-deployments.mjs
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          cargo +1.100.1 run --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-previews

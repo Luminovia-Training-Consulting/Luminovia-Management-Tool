@@ -43,7 +43,7 @@ pub(crate) const REVIEWED_ROOT_UID: u32 = 0;
 pub(crate) const REVIEWED_PLAN_FORMAT: &str = "luminovia-reviewed-migration-plan-v1";
 
 pub(crate) const CAPTURE_PLAN: &str = "deploy/hostinger/backups/database-queries.json";
-pub(crate) const CONTROLLER: &str = "deploy/hostinger/updates/updater.py";
+pub(crate) const CONTROLLER: &str = "deploy/hostinger/rust/luminovia-updater";
 pub(crate) const MONITOR_SCRIPT: &str = "deploy/hostinger/maintenance/deployment_monitor.py";
 pub(crate) const MONITOR_SERVICE: &str =
     "deploy/hostinger/maintenance/luminovia-deployment-monitor.service";
@@ -53,13 +53,11 @@ pub(crate) const OLD_SUMMARY: &str = "deploy/hostinger/backups/database-summary.
 pub(crate) const OLD_SUMMARY_HASH: &str =
     "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b";
 
-#[cfg(test)]
 pub(crate) const DATABASE_PROBES_SHA256: &str =
     "c51a919c05470702089d193dbbe8c450810d1f6002eea536d0faf88abc4a055d";
 #[cfg(test)]
 pub(crate) const SCHEDULE_QUERY_SHA256: &str =
     "c3022275025ec656c57c6943bd4cdebfe8e2462781a12e32cb10876253e55319";
-#[cfg(test)]
 pub(crate) const STORAGE_HISTORY_QUERY_SHA256: &str =
     "f9a603ae3c4789f6b0a55fc871d821553ba909c0949c865e4207b2a9263266cd";
 pub(crate) const UPDATER_PLAN_SHA256: &str =
@@ -454,6 +452,19 @@ pub(crate) fn edge_group_digest(group: &str) -> Option<&'static str> {
         .map(|(_, digest)| *digest)
 }
 
+/// Return `true` when `path` identifies a compiled native host executable in a release tree.
+pub(crate) fn is_native_binary_path(path: &str) -> bool {
+    if path == "deploy/hostinger/updates/luminovia-release-check" {
+        return true;
+    }
+    let rest = path
+        .strip_prefix("deploy/hostinger/rust/")
+        .or_else(|| path.strip_prefix("deploy/hostinger/finance/"));
+    rest.is_some_and(|name| {
+        name.starts_with("luminovia-") && !name.contains('/') && !name.contains('.')
+    })
+}
+
 /// Limit archive member paths to the known app tree; reject private paths and traversal.
 pub(crate) fn allowed_release_path(name: &str) -> bool {
     let site = name.starts_with("site/");
@@ -503,6 +514,7 @@ pub(crate) fn validate_previous_release_target(target: &str) -> Result<(), Updat
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) use luminovia_backend::sysutil::has_no_symlink_ancestors;
 
 /// Enforce `0700` on a private target directory and reject symlinks at that target.
@@ -932,6 +944,20 @@ mod tests {
 
         let tag = format!("{CMS_RELEASE_PREFIX}{sha}");
         assert!(is_valid_release_tag(&tag, &sha));
+        assert!(is_native_binary_path(CONTROLLER));
+        assert!(is_native_binary_path(
+            "deploy/hostinger/rust/luminovia-maintenance"
+        ));
+        assert!(is_native_binary_path(
+            "deploy/hostinger/finance/luminovia-notices"
+        ));
+        assert!(is_native_binary_path(
+            "deploy/hostinger/updates/luminovia-release-check"
+        ));
+        assert!(!is_native_binary_path("deploy/hostinger/rust/build.json"));
+        assert!(!is_native_binary_path(
+            "deploy/hostinger/finance/luminovia-finance.service"
+        ));
         assert!(!is_valid_release_tag(&tag, &"b".repeat(40)));
         assert!(validate_previous_release_target(&format!("releases/{sha}")).is_ok());
         assert!(validate_previous_release_target("/releases/abc").is_err());

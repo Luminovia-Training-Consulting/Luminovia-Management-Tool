@@ -28,12 +28,20 @@ trap 'rm -rf -- "$scratch"' EXIT
 trivy=("$scratch/trivy" --config '' --cache-dir "$scratch/trivy-cache")
 findings_code=23
 
+run_ci() {
+  if [[ -n "${LUMINOVIA_CI_BIN:-}" && -x "$LUMINOVIA_CI_BIN" ]]; then
+    "$LUMINOVIA_CI_BIN" "$@"
+  else
+    cargo run --quiet --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- "$@"
+  fi
+}
+
 scan_source() {
   local args=("$scratch/gitleaks")
   if [[ -n "$base" ]]; then args+=("$base"); fi
   bash scripts/install-security-tools.sh gitleaks "$scratch" || return 1
   "$scratch/gitleaks" version || return 1
-  node scripts/security-source-scan.mjs "${args[@]}"
+  run_ci security-source-scan "${args[@]}"
 }
 
 install_trivy() {
@@ -50,7 +58,7 @@ scan_dependencies() {
 scan_images() {
   local image status failed=0 manifest="$scratch/runtime-images.txt"
   install_trivy || return 1
-  node scripts/security-runtime-inventory.mjs images > "$manifest" || return 1
+  run_ci security-inventory images > "$manifest" || return 1
   test -s "$manifest" || return 1
   while IFS= read -r image; do
     printf 'Scanning %s\n' "$image"

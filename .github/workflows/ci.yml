@@ -30,7 +30,7 @@ jobs:
   scope:
     name: Change scope
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     outputs:
       profile: ${{ steps.scope.outputs.profile }}
     steps:
@@ -40,7 +40,9 @@ jobs:
           fetch-depth: 2
       - name: Classify the exact merge result conservatively
         id: scope
-        run: node scripts/ci-change-scope.mjs
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          cargo +1.100.1 run --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- change-scope
   quality:
     # Independent diagnostics remain visible when another gate fails.
     name: ${{ matrix.name }}
@@ -82,7 +84,9 @@ jobs:
         if: matrix.name == 'Code quality'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/pr-auto-merge.mjs --probe-source "$GITHUB_RUN_ID"
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          cargo +1.100.1 run --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-auto-merge --probe-source "$GITHUB_RUN_ID"
       - name: Run ${{ matrix.name }}
         # Public, fictional build values; PRs need no repository configuration.
         env:
@@ -180,7 +184,7 @@ jobs:
           cargo test --locked --manifest-path ../scripts/revamp/migration-history/Cargo.toml
       - name: PR runtime, Edge and dependency checks
         if: needs.scope.outputs.profile != 'full'
-        run: node scripts/ci-pr-check.mjs guards
+        run: cargo run --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-check guards
       - name: Install official backup encryption test dependency
         if: needs.scope.outputs.profile == 'full'
         run: sudo apt-get update -qq && sudo apt-get install -y age
@@ -196,7 +200,7 @@ jobs:
         id: application
         if: needs.scope.outputs.profile == 'full'
         run: |
-          node scripts/runtime-test.mjs --phase system --external-gates quality,coverage
+          cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- --runtime-test --phase system --external-gates quality,coverage
       - name: Preserve actual functional and integration acceptance
         if: always() && (steps.application.outcome == 'success' || steps.application.outcome == 'failure' || steps.application.outcome == 'cancelled')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -277,7 +281,7 @@ jobs:
         if: needs.scope.outputs.profile == 'full'
         env:
           PORTAL_BROWSER_SYSTEM_DEPS_READY: "1"
-        run: node scripts/runtime-test.mjs --phase browser
+        run: cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- --runtime-test --phase browser
       - name: Preserve actual functional and integration acceptance
         if: always() && (steps.browser.outcome == 'success' || steps.browser.outcome == 'failure' || steps.browser.outcome == 'cancelled')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -369,7 +373,7 @@ jobs:
         # Runner-local only, with no executable cache restored from another run.
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/portal-sql-${{ github.run_id }}-${{ github.run_attempt }}
-        run: node scripts/ci-pr-check.mjs sql
+        run: cargo run --locked --release --manifest-path backend/Cargo.toml --features ci-tools --bin luminovia-ci -- pr-check sql
       - name: Explain documentation-only verification
         if: needs.scope.outputs.profile == 'docs'
         run: echo 'Documentation-only merge; source/runtime/security gates run, SQL and native acceptance are not claimed.' >> "$GITHUB_STEP_SUMMARY"
@@ -462,7 +466,7 @@ jobs:
             echo
             echo "[Download preview package]($ARTIFACT_URL). This is a complete local application source package, not a hosted website."
             echo
-            echo 'Review the contributor source, unpack portal-source.tar.gz and run node preview.mjs start on Linux with Node and Docker. This wrapper uses separate data volumes and ports. Read README.txt and portal/docs/README.md first.'
+            echo 'Review the contributor source, unpack portal-source.tar.gz and run ./preview start on Linux with Rust and Docker. This wrapper uses separate data volumes and ports. Read README.txt and portal/docs/README.md first.'
           } >> "$GITHUB_STEP_SUMMARY"
   release-cms:
     # Explicit development release with an immutable commit tag. The exact

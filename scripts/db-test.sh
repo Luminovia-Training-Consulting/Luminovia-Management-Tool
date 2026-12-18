@@ -12,22 +12,23 @@ case "${1-}" in
       echo 'Use ./portal test --phase system for an isolated SQL run.' >&2
       exit 1
     fi
-    if [[ -z ${PORTAL_TEST_DB_TEMPLATE-} ]]; then
-      PORTAL_TEST_DB_TEMPLATE="portal_test_template_$(node -p "require('node:crypto').randomBytes(4).toString('hex')")"
-      export PORTAL_TEST_DB_TEMPLATE
-      node scripts/testing/prepare-database-template.mjs
-      trap 'node scripts/testing/prepare-database-template.mjs --drop' EXIT
-    fi
     ;;
   *) echo 'Usage: scripts/db-test.sh [--core]' >&2; exit 2 ;;
 esac
 
-node scripts/db-rpc-tests.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db_rpc
 if [[ ${1-} != --core ]]; then
-  # The same discovery convention as runtime-test.mjs, without a second list.
-  for suite in scripts/*-db-tests.mjs; do
-    node "$suite"
-  done
+  if [[ -f backend/tests/db.rs ]]; then
+    cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db
+  fi
+  if [[ -f backend/tests/api.rs ]]; then
+    cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test api
+  fi
 fi
-npx --no-install supabase db lint --schema public,private --fail-on warning
-npx --no-install supabase db advisors --type all --level warn --fail-on warn
+
+supabase_cmd=(supabase)
+if ! command -v supabase >/dev/null 2>&1 && [[ -x node_modules/.bin/supabase ]]; then
+  supabase_cmd=(node_modules/.bin/supabase)
+fi
+"${supabase_cmd[@]}" db lint --schema public,private --fail-on warning
+"${supabase_cmd[@]}" db advisors --type all --level warn --fail-on warn

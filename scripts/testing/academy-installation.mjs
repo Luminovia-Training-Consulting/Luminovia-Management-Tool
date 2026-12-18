@@ -1,16 +1,172 @@
 /** Disposable historical schema fixtures only. Production installation
  * commands use the signed operator over a private Unix socket. */
 import { spawnSync } from "node:child_process";
-import { verifyAcademyLicence } from "../academy-licence.mjs";
-import { verifyAcademyLicenceRenewal } from "../academy-install-browser.mjs";
-import { buildOfflineRustTool } from "../academy-operator-bin.mjs";
-import { cleanReceipt } from "../academy-installation.mjs";
+import { fileURLToPath } from "node:url";
+function cleanReceipt(row, target, operational) {
+  if (
+    row.installation_id !== target.installation_id ||
+    row.edition !== target.edition ||
+    row.release_commit !== target.release_commit
+  )
+    invalid();
+  if (
+    !["active", "grace", "expired", "scheduled"].includes(row.licence_status) ||
+    (row.course_access_status !== null &&
+      row.course_access_status !== row.licence_status)
+  )
+    invalid();
+  const ledger = row.migration_ledger;
+  if (
+    ledger !== null &&
+    (!Number.isSafeInteger(ledger.count) ||
+      ledger.count < 0 ||
+      (ledger.last_version !== null && !/^\d{14}$/.test(ledger.last_version)) ||
+      (operational &&
+        ledger.sha256 !== null &&
+        !/^[a-f0-9]{64}$/.test(ledger.sha256)))
+  )
+    invalid();
+  if (
+    operational &&
+    ![
+      row.quota_usage?.occupied_seats,
+      row.quota_usage?.used_storage_bytes,
+    ].every((n) => Number.isSafeInteger(n) && n >= 0)
+  )
+    invalid();
+  return {
+    ...target,
+    licence_status: row.licence_status,
+    course_access_status: row.course_access_status,
+    migration_ledger:
+      ledger === null
+        ? null
+        : {
+            count: ledger.count,
+            last_version: ledger.last_version,
+            ...(operational ? { sha256: ledger.sha256 } : {}),
+          },
+    ...(operational
+      ? {
+          quota_usage: {
+            occupied_seats: row.quota_usage.occupied_seats,
+            used_storage_bytes: row.quota_usage.used_storage_bytes,
+          },
+        }
+      : {}),
+  };
+}
 import {
   academyBrandColor,
   academyBrandName,
   academyBrandShortName,
 } from "../../src/features/branding/academy-branding-schema.ts";
-export { readStagedAcademyDocumentBrand } from "../academy-installation.mjs";
+
+
+let cachedOpsBin;
+function opsBinary() {
+  if (process.env.PORTAL_OPS_BIN) return process.env.PORTAL_OPS_BIN;
+  if (cachedOpsBin) return cachedOpsBin;
+  const backend = fileURLToPath(new URL("../../backend/", import.meta.url));
+  const build = spawnSync(
+    "cargo",
+    [
+      "build",
+      "--locked",
+      "--offline",
+      "--message-format=json",
+      "--features",
+      "finance-db",
+      "--bin",
+      "luminovia-ops",
+    ],
+    {
+      cwd: backend,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  if (build.error || build.status !== 0)
+    throw new Error("academy_native_operator_required");
+  const artifact = build.stdout
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .find(
+      (row) =>
+        row.reason === "compiler-artifact" &&
+        row.target?.name === "luminovia-ops" &&
+        row.executable,
+    );
+  if (!artifact?.executable) throw new Error("academy_native_operator_required");
+  cachedOpsBin = artifact.executable;
+  return cachedOpsBin;
+}
+
+function pemString(key, type) {
+  if (typeof key === "string" || Buffer.isBuffer(key)) return key.toString();
+  return key.export({ type, format: "pem" }).toString();
+}
+
+export function buildOfflineRustTool(kind, name) {
+  const res = spawnSync(
+    opsBinary(),
+    ["--academy-rust-tool", kind, name],
+    { encoding: "utf8", maxBuffer: 1024 * 1024 },
+  );
+  if (res.error || res.status !== 0)
+    throw new Error("academy_native_operator_required");
+  return res.stdout.trim();
+}
+
+export function signAcademyLicence(terms, privateKey) {
+  const res = spawnSync(opsBinary(), ["--academy-licence", "sign-stdin"], {
+    input: JSON.stringify({
+      terms,
+      private_key_pem: pemString(privateKey, "pkcs8"),
+    }),
+    encoding: "utf8",
+    maxBuffer: 65536,
+  });
+  if (res.error || res.status !== 0)
+    throw new Error(res.stderr?.trim() || "academy_licence_terms");
+  return res.stdout.trim();
+}
+
+export function verifyAcademyLicence(envelope, publicKey, expected, now = Date.now()) {
+  const res = spawnSync(opsBinary(), ["--academy-licence", "verify-stdin"], {
+    input: JSON.stringify({
+      envelope,
+      public_key_pem: pemString(publicKey, "spki"),
+      expected,
+      observed_ms: now,
+    }),
+    encoding: "utf8",
+    maxBuffer: 65536,
+  });
+  if (res.error || res.status !== 0)
+    throw new Error(res.stderr?.trim() || "academy_licence_rejected");
+  return JSON.parse(res.stdout);
+}
+
+export function verifyAcademyLicenceRenewal({ previousEnvelope, envelope, publicKey, expected, now = Date.now() }) {
+  const res = spawnSync(opsBinary(), ["--academy-licence", "verify-stdin"], {
+    input: JSON.stringify({
+      previous_envelope: previousEnvelope,
+      envelope,
+      public_key_pem: pemString(publicKey, "spki"),
+      expected,
+      observed_ms: now,
+    }),
+    encoding: "utf8",
+    maxBuffer: 65536,
+  });
+  if (res.error || res.status !== 0)
+    throw new Error(res.stderr?.trim() || "academy_licence_rejected");
+  return JSON.parse(res.stdout);
+}
 const sqlText = (value) => "'" + String(value).replaceAll("'", "''") + "'";
 const authIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 

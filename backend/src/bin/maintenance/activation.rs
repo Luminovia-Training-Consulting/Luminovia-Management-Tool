@@ -13,7 +13,7 @@ use std::{
 
 const LIMIT: usize = 4096;
 const MAX_INPUT: u64 = 10 * 1024 * 1024;
-const CONTROLLER: &str = "deploy/hostinger/updates/updater.py";
+const CONTROLLER: &str = "deploy/hostinger/rust/luminovia-updater";
 const WEB: &str = "deploy/hostinger/Caddyfile";
 const INVALID: &str = "invalid release activation facts";
 

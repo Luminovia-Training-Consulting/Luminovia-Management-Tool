@@ -5,7 +5,7 @@
 import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import {withApiFixture} from "../../scripts/testing/api.mjs";
+import {withApiFixture} from "./helpers/api";
 import {actor as browserActor, adminLogin, login} from "./helpers/accounts-support";
 
 async function accessible(page: Page) {

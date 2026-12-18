@@ -4,7 +4,7 @@ import { DateTime } from "luxon";
 import { portalOpenApi } from "../src/features/developer-api/contract.ts";
 import { z } from "zod";
 import { prepareAcademyInstallation } from "./testing/academy-installation.mjs";
-import { signAcademyLicence } from "./academy-licence.mjs";
+import { signAcademyLicence } from "./testing/academy-installation.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 import { takeoverCompanyFixture } from "./testing/takeover-fixtures.mjs";
 

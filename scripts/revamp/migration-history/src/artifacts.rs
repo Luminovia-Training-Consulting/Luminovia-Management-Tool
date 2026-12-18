@@ -18,6 +18,7 @@ const SERVICES: &[&str] = &[
     "luminovia-api",
     "luminovia-maintenance",
     "luminovia-reader",
+    "luminovia-updater",
     "luminovia-worker",
 ];
 const TOOLS: &[(&str, &str)] = &[
@@ -163,4 +164,61 @@ pub(super) fn manifest() -> io::Result<()> {
     let mut out = io::stdout().lock();
     serde_json::to_writer(&mut out, &json!({"metadata":metadata,"files":files}))?;
     out.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn services_include_luminovia_updater_without_duplicates() {
+        assert!(SERVICES.contains(&"luminovia-updater"));
+        assert_eq!(
+            SERVICES,
+            &[
+                "luminovia-academy",
+                "luminovia-api",
+                "luminovia-maintenance",
+                "luminovia-reader",
+                "luminovia-updater",
+                "luminovia-worker",
+            ]
+        );
+        let mut names = BTreeSet::new();
+        for name in SERVICES
+            .iter()
+            .copied()
+            .chain(TOOLS.iter().map(|t| t.0))
+            .chain(std::iter::once(CHECK))
+        {
+            assert!(name.starts_with("luminovia-"), "{name}");
+            assert!(names.insert(name), "duplicate binary: {name}");
+        }
+    }
+
+    #[test]
+    fn record_accepts_x86_64_et_dyn_updater_binary_and_rejects_invalid_headers() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut elf = vec![0u8; 64];
+        elf[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+        elf[16..20].copy_from_slice(&[3, 0, 62, 0]);
+        let bin = dir.path().join("luminovia-updater");
+        fs::write(&bin, &elf).unwrap();
+
+        let recorded = record(dir.path(), "luminovia-updater", "rust").unwrap();
+        assert_eq!(
+            recorded,
+            json!({
+                "path": "deploy/hostinger/rust/luminovia-updater",
+                "sha256": sha256(&elf),
+                "size": 64,
+            })
+        );
+
+        let mut bad = elf;
+        bad[16..20].copy_from_slice(&[2, 0, 62, 0]);
+        fs::write(&bin, &bad).unwrap();
+        assert!(record(dir.path(), "luminovia-updater", "rust").is_err());
+    }
 }

@@ -22,7 +22,10 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
-use super::util::{QaError, load_env_file, parse_loopback_http_url, random_uuid, repo_root};
+use super::util::{
+    QaError, load_env_file, parse_loopback_http_url, parse_loopback_url, random_uuid,
+    test_workspace_root,
+};
 
 type CleanupFuture = Pin<Box<dyn Future<Output = Result<(), QaError>> + Send>>;
 
@@ -117,10 +120,15 @@ pub struct SupabaseClient {
 
 impl SupabaseClient {
     pub fn new(url: &str, api_key: &str) -> Result<Self, QaError> {
-        let http = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder()
             .no_proxy()
-            .timeout(Duration::from_secs(30))
-            .build()?;
+            .timeout(Duration::from_secs(30));
+        if let Some(cert_path) = std::env::var_os("SSL_CERT_FILE").filter(|s| !s.is_empty()) {
+            let pem = std::fs::read(std::path::Path::new(&cert_path))?;
+            let cert = reqwest::Certificate::from_pem(&pem)?;
+            builder = builder.add_root_certificate(cert);
+        }
+        let http = builder.build()?;
         Ok(Self {
             http,
             url: url.trim_end_matches('/').to_owned(),
@@ -935,6 +943,20 @@ async fn docker_port(args: &[&str]) -> Result<String, QaError> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+async fn docker_inspect_labels(container: &str) -> Result<Value, QaError> {
+    let out = Command::new("docker")
+        .args(["inspect", "--format", "{{json .Config.Labels}}", container])
+        .output()
+        .await?;
+    if !out.status.success() {
+        return Err(QaError::new(format!(
+            "docker inspect {container} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        )));
+    }
+    Ok(serde_json::from_slice(&out.stdout)?)
+}
+
 fn valid_actor_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     (1..=41).contains(&bytes.len())
@@ -951,7 +973,7 @@ impl ApiFixture {
                 "Only ./portal test owns mutating API fixtures.",
             ));
         }
-        let root = repo_root();
+        let root = test_workspace_root();
         let config = std::fs::read_to_string(root.join("supabase/config.toml"))?;
         let project = parse_toml_project_id(&config).ok_or_else(|| {
             QaError::new("Only the canonical random disposable project is permitted.")
@@ -978,63 +1000,109 @@ impl ApiFixture {
             QaError::new("The isolated API fixture requires its fictional account password.")
         })?;
         let url = get_env("SUPABASE_URL").ok_or_else(|| QaError::new("Loopback API required."))?;
-        let parsed_url = parse_loopback_http_url(&url, "SUPABASE_URL")?;
+        let candidate_owner = get_env("PORTAL_CANDIDATE_OWNER");
 
-        let mut recovery_endpoints = RecoveryEndpoints {
-            app_origin: "http://127.0.0.1:5273".to_owned(),
-            mailpit_origin: "http://127.0.0.1:55324".to_owned(),
-            confirmation_url: format!("{}/auth/v1/verify", parsed_url.origin),
-        };
-
-        if std::env::var("PORTAL_TEST_RANDOM_SERVICE_PORTS")
-            .ok()
-            .as_deref()
-            == Some("1")
-        {
+        let recovery_endpoints = if let Some(owner) = candidate_owner {
             let hex = project
                 .strip_prefix("luminovia-portal-test-")
                 .unwrap_or_default();
-            if hex.len() != 8 {
+            if hex.len() != 24 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+                return Err(QaError::new("Candidate fixture project mismatch."));
+            }
+            if owner != project {
+                return Err(QaError::new("Candidate fixture owner mismatch."));
+            }
+            let parsed_https = parse_loopback_url(&url, "SUPABASE_URL", true)?;
+            if !parsed_https.origin.starts_with("https://") || parsed_https.port <= 1024 {
+                return Err(QaError::new("Candidate fixture API mismatch."));
+            }
+            let labels = docker_inspect_labels(&format!("supabase_db_{project}")).await?;
+            if labels["org.luminovia.candidate"].as_str() != Some(project.as_str()) {
                 return Err(QaError::new(
-                    "Random service ports require a 8-hex disposable project id.",
+                    "Candidate fixture database ownership mismatch.",
                 ));
             }
-            let api_port: u16 = parse_toml_section_value(&config, "api", "port")
-                .and_then(|s| s.parse().ok())
-                .ok_or_else(|| QaError::new("Missing [api].port in supabase/config.toml"))?;
-            let mail_port: u16 = parse_toml_section_value(&config, "local_smtp", "port")
-                .and_then(|s| s.parse().ok())
-                .ok_or_else(|| QaError::new("Missing [local_smtp].port in supabase/config.toml"))?;
-            let site_url = parse_toml_section_value(&config, "auth", "site_url")
-                .ok_or_else(|| QaError::new("Missing [auth].site_url in supabase/config.toml"))?;
-            if site_url != recovery_endpoints.app_origin {
-                return Err(QaError::new("Unexpected [auth].site_url for isolated QA"));
-            }
-            if url.trim_end_matches('/') != format!("http://127.0.0.1:{api_port}") {
-                return Err(QaError::new("SUPABASE_URL does not match [api].port"));
-            }
-            let gateway = format!("supabase_kong_{project}");
-            let bound = docker_port(&[&gateway, "8000/tcp"]).await?;
-            if bound.trim() != format!("127.0.0.1:{api_port}") {
-                return Err(QaError::new(
-                    "The API port must belong to the disposable project gateway.",
-                ));
-            }
-            let mailpit = format!("supabase_inbucket_{project}");
-            let mail_ports = docker_port(&[&mailpit]).await?;
-            let expected_suffix = format!(" -> 127.0.0.1:{mail_port}");
-            if !mail_ports
-                .lines()
-                .any(|line| line.trim().ends_with(&expected_suffix))
+            let app_origin_raw = get_env("PORTAL_APP_ORIGIN")
+                .ok_or_else(|| QaError::new("Candidate fixture requires PORTAL_APP_ORIGIN."))?;
+            let mail_origin_raw = get_env("E2E_MAILPIT_URL")
+                .ok_or_else(|| QaError::new("Candidate fixture requires E2E_MAILPIT_URL."))?;
+            let app_parsed = parse_loopback_url(&app_origin_raw, "PORTAL_APP_ORIGIN", true)?;
+            let mail_parsed = parse_loopback_url(&mail_origin_raw, "E2E_MAILPIT_URL", true)?;
+            if !app_parsed.origin.starts_with("https://")
+                || app_parsed.port <= 1024
+                || !mail_parsed.origin.starts_with("https://")
+                || mail_parsed.port <= 1024
             {
-                return Err(QaError::new(
-                    "The mail port must belong to the disposable project.",
-                ));
+                return Err(QaError::new("Candidate fixture recovery origins invalid."));
             }
-            recovery_endpoints.mailpit_origin = format!("http://127.0.0.1:{mail_port}");
-        } else if parsed_url.port != 55321 {
-            return Err(QaError::new("Dedicated canonical API port required."));
-        }
+            RecoveryEndpoints {
+                confirmation_url: format!("{}/backend/auth/v1/verify", app_parsed.origin),
+                app_origin: app_parsed.origin,
+                mailpit_origin: mail_parsed.origin,
+            }
+        } else {
+            let parsed_url = parse_loopback_http_url(&url, "SUPABASE_URL")?;
+            let mut endpoints = RecoveryEndpoints {
+                app_origin: "http://127.0.0.1:5273".to_owned(),
+                mailpit_origin: "http://127.0.0.1:55324".to_owned(),
+                confirmation_url: format!("{}/auth/v1/verify", parsed_url.origin),
+            };
+
+            if std::env::var("PORTAL_TEST_RANDOM_SERVICE_PORTS")
+                .ok()
+                .as_deref()
+                == Some("1")
+            {
+                let hex = project
+                    .strip_prefix("luminovia-portal-test-")
+                    .unwrap_or_default();
+                if hex.len() != 8 {
+                    return Err(QaError::new(
+                        "Random service ports require a 8-hex disposable project id.",
+                    ));
+                }
+                let api_port: u16 = parse_toml_section_value(&config, "api", "port")
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| QaError::new("Missing [api].port in supabase/config.toml"))?;
+                let mail_port: u16 = parse_toml_section_value(&config, "local_smtp", "port")
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| {
+                        QaError::new("Missing [local_smtp].port in supabase/config.toml")
+                    })?;
+                let site_url =
+                    parse_toml_section_value(&config, "auth", "site_url").ok_or_else(|| {
+                        QaError::new("Missing [auth].site_url in supabase/config.toml")
+                    })?;
+                if site_url != endpoints.app_origin {
+                    return Err(QaError::new("Unexpected [auth].site_url for isolated QA"));
+                }
+                if url.trim_end_matches('/') != format!("http://127.0.0.1:{api_port}") {
+                    return Err(QaError::new("SUPABASE_URL does not match [api].port"));
+                }
+                let gateway = format!("supabase_kong_{project}");
+                let bound = docker_port(&[&gateway, "8000/tcp"]).await?;
+                if bound.trim() != format!("127.0.0.1:{api_port}") {
+                    return Err(QaError::new(
+                        "The API port must belong to the disposable project gateway.",
+                    ));
+                }
+                let mailpit = format!("supabase_inbucket_{project}");
+                let mail_ports = docker_port(&[&mailpit]).await?;
+                let expected_suffix = format!(" -> 127.0.0.1:{mail_port}");
+                if !mail_ports
+                    .lines()
+                    .any(|line| line.trim().ends_with(&expected_suffix))
+                {
+                    return Err(QaError::new(
+                        "The mail port must belong to the disposable project.",
+                    ));
+                }
+                endpoints.mailpit_origin = format!("http://127.0.0.1:{mail_port}");
+            } else if parsed_url.port != 55321 {
+                return Err(QaError::new("Dedicated canonical API port required."));
+            }
+            endpoints
+        };
 
         let service = SupabaseClient::new(&url, &service_role_key)?;
         Ok(Self {
@@ -1514,7 +1582,15 @@ impl WsConnection {
 
         let tcp = TcpStream::connect((host.as_str(), port)).await?;
         let mut stream: Box<dyn AsyncStream> = if is_tls {
-            let connector = tokio_native_tls::native_tls::TlsConnector::new()
+            let mut tls_builder = tokio_native_tls::native_tls::TlsConnector::builder();
+            if let Some(cert_path) = std::env::var_os("SSL_CERT_FILE").filter(|s| !s.is_empty()) {
+                let pem = std::fs::read(std::path::Path::new(&cert_path))?;
+                let cert = tokio_native_tls::native_tls::Certificate::from_pem(&pem)
+                    .map_err(|e| QaError::new(format!("Invalid SSL_CERT_FILE PEM: {e}")))?;
+                tls_builder.add_root_certificate(cert);
+            }
+            let connector = tls_builder
+                .build()
                 .map_err(|e| QaError::new(format!("TLS init failed: {e}")))?;
             let connector = tokio_native_tls::TlsConnector::from(connector);
             let tls = connector

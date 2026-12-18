@@ -49,9 +49,6 @@ pub(super) fn plan(v: &Value) -> Result<Value, &'static str> {
         return Ok(report(checks, failures));
     }
 
-    let node = text("node_version")?;
-    let pin = text("pinned_node")?;
-    check("node_version", !pin.is_empty() && node == pin, json!({}));
     let revision = v["revision"].as_str();
     let expected_revision = text("expected_revision")?;
     let clean = flag("clean")?;
@@ -60,11 +57,7 @@ pub(super) fn plan(v: &Value) -> Result<Value, &'static str> {
         revision == Some(expected_revision) && clean,
         json!({}),
     );
-    for (field, name) in [
-        ("python", "python_3_12"),
-        ("flock", "flock"),
-        ("age", "age"),
-    ] {
+    for (field, name) in [("flock", "flock"), ("age", "age")] {
         check(name, flag(field)?, json!({}));
     }
     let docker_arch = v["docker_arch"].as_str();
@@ -108,4 +101,92 @@ pub(super) fn plan(v: &Value) -> Result<Value, &'static str> {
 
 fn report(checks: Map<String, Value>, failures: Vec<Value>) -> Value {
     json!({"version":1,"status":if failures.is_empty(){"verified"}else{"blocked"},"checks":checks,"failures":failures})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_plan_succeeds_without_node_version_fields() {
+        let rev = "a".repeat(40);
+        let input = json!({
+            "platform": "linux",
+            "architecture": "x64",
+            "distribution": "debian",
+            "private_runtime": true,
+            "revision": rev,
+            "expected_revision": rev,
+            "clean": true,
+            "flock": true,
+            "age": true,
+            "docker_arch": "x86_64",
+            "compose": true,
+            "capacity": {
+                "cores": [4, 4],
+                "memory": [8_589_934_592_u64, 8_589_934_592_u64],
+                "quota": "5368709120",
+                "disks": [
+                    ["1", "34359738368"],
+                    ["1", "34359738368"],
+                    ["1", "34359738368"],
+                    ["1", "34359738368"]
+                ]
+            },
+            "ingress": {
+                "address": "127.0.0.1",
+                "local": ["127.0.0.1"],
+                "listeners": ""
+            }
+        });
+        let report = plan(&input).expect("host plan should succeed without node fields");
+        assert_eq!(report["status"], "verified");
+        assert_eq!(report["failures"], json!([]));
+        assert!(report["checks"].get("node_version").is_none());
+    }
+
+    #[test]
+    fn host_plan_blocks_non_linux_and_busy_ports() {
+        let non_linux = json!({
+            "platform": "darwin",
+            "architecture": "x64"
+        });
+        let res = plan(&non_linux).unwrap();
+        assert_eq!(res["status"], "blocked");
+        assert_eq!(res["failures"], json!(["linux"]));
+
+        let rev = "a".repeat(40);
+        let busy_ports = json!({
+            "platform": "linux",
+            "architecture": "x64",
+            "distribution": "debian",
+            "private_runtime": true,
+            "revision": rev,
+            "expected_revision": rev,
+            "clean": true,
+            "flock": true,
+            "age": true,
+            "docker_arch": "x86_64",
+            "compose": true,
+            "capacity": {
+                "cores": [4, 4],
+                "memory": [8_589_934_592_u64, 8_589_934_592_u64],
+                "quota": "5368709120",
+                "disks": [
+                    ["1", "34359738368"],
+                    ["1", "34359738368"],
+                    ["1", "34359738368"],
+                    ["1", "34359738368"]
+                ]
+            },
+            "ingress": {
+                "address": "127.0.0.1",
+                "local": ["127.0.0.1"],
+                "listeners": "LISTEN 0 128 0.0.0.0:443 0.0.0.0:*"
+            }
+        });
+        let res = plan(&busy_ports).unwrap();
+        assert_eq!(res["status"], "blocked");
+        assert_eq!(res["failures"], json!(["ingress_ports"]));
+    }
 }

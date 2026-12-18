@@ -211,7 +211,12 @@ impl Revision {
 "#
             ),
         )?;
-        fs::write(output.join("preview.mjs"), LAUNCHER)?;
+        fs::write(output.join("preview"), LAUNCHER)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(output.join("preview"), fs::Permissions::from_mode(0o755))?;
+        }
         let database = if self.profile == Profile::Docs {
             "not run for documentation-only changes"
         } else {
@@ -236,12 +241,12 @@ It contains no live backend connection, generated account passwords or QA traces
 Review PR source before running it: contributor code executes on your computer.
 Unpack into a fresh directory for this PR; do not overwrite a development checkout.
 
-Complete local preview (Linux, Node >=22.12,
-npm, Docker Engine and Compose >=2.20.2; ports 5473 and 573xx must be free):
+Complete local preview (Linux, Rust 1.100.1,
+Docker Engine and Compose >=2.20.2; ports 5473 and 573xx must be free):
 
   tar -xzf portal-source.tar.gz
-  node preview.mjs start
-  node preview.mjs credentials
+  ./preview start
+  ./preview credentials
 
 Use this wrapper; do not run ./portal from the extracted canonical source.
 The wrapper creates an owned .preview/source copy with a separate project ID,
@@ -251,7 +256,7 @@ even if it is stopped. The source archive and canonical config remain unchanged.
 Open: http://127.0.0.1:5473
 Stop while keeping your fictional local data:
 
-  node preview.mjs stop
+  ./preview stop
 
 The launcher installs locked dependencies, starts a separate local backend and
 captures fictional email in Mailpit. No connection to cms.luminovia.org is needed.
@@ -263,13 +268,10 @@ Details: portal/docs/README.md.
         Ok(())
     }
 }
-const LAUNCHER: &str = r#"import { runPackagedPreview } from "./portal/scripts/runtime-pr-preview.mjs";
-try {
-  process.exitCode = await runPackagedPreview({ packageDirectory: import.meta.dirname, action: process.argv[2] });
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
-}
+const LAUNCHER: &str = r#"#!/usr/bin/env bash
+set -euo pipefail
+DIR="$(cd "$(dirname "$0")" && pwd)"
+exec cargo run --quiet --locked --manifest-path "$DIR/portal/backend/Cargo.toml" --features finance-db --bin luminovia-ops -- --runtime-pr-preview "$DIR" "$@"
 "#;
 
 fn run() -> Result<()> {
@@ -411,11 +413,13 @@ mod tests {
         assert!(output.join("manifest.json").is_file());
         revision.tested = commit();
         let denied = scratch.0.join("denied");
-        assert!(revision
-            .package(&cwd, &denied)
-            .unwrap_err()
-            .to_string()
-            .contains("Private or generated"));
+        assert!(
+            revision
+                .package(&cwd, &denied)
+                .unwrap_err()
+                .to_string()
+                .contains("Private or generated")
+        );
         assert!(!denied.exists());
     }
 }

@@ -9,7 +9,8 @@ Record each applicable check as **passed**, **failed** or **pending**. Optional 
 Use both Academy editions before evaluating the real installation. The rehearsal owns a fresh loopback stack per edition and requires the locked Node dependencies, local Docker and Chromium. Coordinate with other runs that use the shared local QA resources.
 
 ```sh
-node scripts/academy-course-material-rehearsal.mjs --auth-mail --swagger
+cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- \
+  --academy-course-material-rehearsal --auth-mail --swagger
 PORTAL_DB_CONTAINER=<owned-local-test-db> node scripts/academy-migrations-db-tests.mjs
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-academy academy_operator::recovery::tests
 ```
@@ -29,7 +30,7 @@ For native checks, set `PORTAL_ACADEMY_OPERATOR_BIN` to the trusted absolute pat
 After the approved DNS change and ingress activation, run this command from an independent machine with public Internet access and up-to-date trusted roots. Use absolute paths for the original [signed runtime handoff](RUNTIME-HANDOFF.md), target JSON and licensing inputs. Protect the handoff, target JSON and signed licence with mode `0600`. The public environment file contains only the two values intended for the browser. The trust keys come from the previously verified issuer and release signer.
 
 ```sh
-node scripts/academy-check-public.mjs \
+luminovia-ops --academy-check-public \
   "$private_handoff" "$trusted_vendor_public_key" "$target_json" \
   "$public_env" "$package_directory" "$release_signature" "$signed_licence" \
   "$licence_public_key" "$release_public_key"
@@ -60,7 +61,7 @@ private file readable by the monitoring account.
 sudo env PORTAL_ACADEMY_OPERATOR_BIN="$verified_absolute_operator_path" \
   PORTAL_RUST_STORAGE_ONLY="${PORTAL_RUST_STORAGE_ONLY:-0}" \
   PGHOST="$runtime_root/data/operator-socket" PGDATABASE=postgres PGUSER=postgres PGPORT=5432 \
-  "$(command -v node)" scripts/academy-health.mjs \
+  luminovia-ops --academy-health \
   "$runtime_root" "$signed_licence" "$licence_public_key" \
   "$installation_id" "$edition" "$release_commit" \
   --backup-receipt "$backup_receipt" --max-backup-age-hours 24 \
@@ -79,11 +80,11 @@ Use the actual domain in an ordinary browser to sign in with the local administr
 4. On a fictional course upload a known permitted file, record its SHA-256 and exact version, check the validation receipt, publish and compare the authorised download bytes with the original digest. Prove denied downloads for an account outside the course and after access is withdrawn from a previously permitted account. Record the status and digest without retaining file content in the acceptance report.
 5. Exercise the signed receiver procedure below. Copy the stable event ID in Academy delivery history and compare it to the customer receiver’s durable receipt. Retain the outcome and attempts for retry, duplicate processing, signing key replacement and revocation.
 
-The replay suite runs `scripts/academy-course-index-db-tests.mjs` and `scripts/academy-course-webhooks-db-tests.mjs` against owned databases for both Academy editions. The former drives the shared integration handler over real loopback HTTP and validates responses against the current and previous catalogue. The latter verifies the receiver and delivery history. The signed-package verifier checks the downloadable index and historical signed API contracts. Run `node scripts/academy-course-material-rehearsal.mjs --swagger` for the local signed-in DE/EN, light/dark and desktop/mobile Chromium matrix, native Auth expiry and current-role checks, and exact file validation. Omit `--swagger` to run only the file rehearsal. The command starts and cleans up a fresh local stack for each edition. Record the two rehearsal receipts and the separate customer target results alongside these checks.
+The replay suite runs `scripts/academy-course-index-db-tests.mjs` and `scripts/academy-course-webhooks-db-tests.mjs` against owned databases for both Academy editions. The former drives the shared integration handler over real loopback HTTP and validates responses against the current and previous catalogue. The latter verifies the receiver and delivery history. The signed-package verifier checks the downloadable index and historical signed API contracts. Run `cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- --academy-course-material-rehearsal --swagger` for the local signed-in DE/EN, light/dark and desktop/mobile Chromium matrix, native Auth expiry and current-role checks, and exact file validation. Omit `--swagger` to run only the file rehearsal. The command starts and cleans up a fresh local stack for each edition. Record the two rehearsal receipts and the separate customer target results alongside these checks.
 
 ## Provider mail and signed webhook delivery
 
-`node scripts/academy-course-material-rehearsal.mjs --auth-mail` exercises the invitation and recovery workflow through local Auth and Mailpit for both editions. Its receipt identifies the local capture evidence. Use the approved independent provider and test mailbox for the target receipt below.
+`luminovia-ops --academy-course-material-rehearsal --auth-mail` exercises the invitation and recovery workflow through local Auth and Mailpit for both editions. Its receipt identifies the local capture evidence. Use the approved independent provider and test mailbox for the target receipt below.
 
 - **Auth mail.** Run the provider connection test in **Academy administration → Email transport**. With the agreed transport and test mailbox, use the invitation flow where enabled and the password recovery flow separately. Receive the messages in that mailbox. Confirm the sender and expected language, that the link points to this exact installation, and that completion updates the intended test account. Record the provider's acceptance reference, the independent mailbox receipt and the browser result. An isolated capture-mode run establishes capture-mode evidence.
 - **Notification email.** Where enabled, follow the [notification worker procedure](README.md#optional-course-notification-email) with the same provider. Trigger a supported fictional course event for an opted-in test recipient and exercise the same event for a test recipient who has opted out. Confirm the generic message arrives once, its only action leads to the expected Academy inbox, and the recipient who opted out has no queued or delivered notice for the event. Review the delivery outcomes after the worker's next eligible cycle. Retain the two test outcomes and the independent mailbox reference.

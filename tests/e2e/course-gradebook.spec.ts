@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { enablePremiumAndLinkParticipant } from "../../scripts/testing/company-participant.mjs";
+import { enablePremiumAndLinkParticipant } from "./helpers/company-participant";
 import { actor, api, checked, login } from "./helpers/accounts-support";
 
 test.skip(

@@ -4,7 +4,7 @@
 //! - `scripts/local-env.mjs`, `scripts/local-bootstrap.mjs`, `scripts/local-credentials.mjs`
 //! - `scripts/local-reset.mjs`, `scripts/local-seed.mjs`, `scripts/local-admin-recovery.mjs`
 //! - `scripts/local-api-check.mjs`, `scripts/local-functions-ready.mjs`, `scripts/local-invite-check.mjs`
-//! - `scripts/local-preview-admin.mjs`, `scripts/local-capture.mjs`
+//! - `scripts/local-preview-admin.mjs`
 //! - `scripts/academy-installation.mjs`, `scripts/academy-health.mjs`
 
 use base64::Engine as _;
@@ -77,13 +77,29 @@ pub struct ProjectConfig {
     pub site: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct RuntimeState {
     pub pid: Option<i64>,
     pub session: Option<String>,
-    #[serde(rename = "projectId")]
+    #[serde(rename = "startedAt", default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    #[serde(rename = "projectId", default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
     pub phase: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub migrations: Option<String>,
+    #[serde(
+        rename = "runtimeVersion",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub runtime_version: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -101,19 +117,19 @@ pub(crate) fn current_uid() -> u32 {
 }
 
 #[cfg(unix)]
-fn set_mode(path: &Path, mode: u32) -> Result<(), String> {
+pub(crate) fn set_mode(path: &Path, mode: u32) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(mode))
         .map_err(|e| format!("failed to set permissions on {}: {e}", path.display()))
 }
 
 #[cfg(not(unix))]
-fn set_mode(_path: &Path, _mode: u32) -> Result<(), String> {
+pub(crate) fn set_mode(_path: &Path, _mode: u32) -> Result<(), String> {
     Ok(())
 }
 
 #[cfg(unix)]
-fn open_private_new(path: &Path, mode: u32) -> Result<File, io::Error> {
+pub(crate) fn open_private_new(path: &Path, mode: u32) -> Result<File, io::Error> {
     use std::os::unix::fs::OpenOptionsExt;
     OpenOptions::new()
         .write(true)
@@ -124,12 +140,16 @@ fn open_private_new(path: &Path, mode: u32) -> Result<File, io::Error> {
 }
 
 #[cfg(not(unix))]
-fn open_private_new(path: &Path, _mode: u32) -> Result<File, io::Error> {
-    OpenOptions::new().write(true).create_new(true).open(path)
+pub(crate) fn open_private_new(path: &Path, _mode: u32) -> Result<File, io::Error> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .truncate(false)
+        .open(path)
 }
 
 #[cfg(unix)]
-fn open_nofollow_readonly(path: &Path) -> Result<File, io::Error> {
+pub(crate) fn open_nofollow_readonly(path: &Path) -> Result<File, io::Error> {
     use std::os::unix::fs::OpenOptionsExt;
     OpenOptions::new()
         .read(true)
@@ -138,7 +158,7 @@ fn open_nofollow_readonly(path: &Path) -> Result<File, io::Error> {
 }
 
 #[cfg(not(unix))]
-fn open_nofollow_readonly(path: &Path) -> Result<File, io::Error> {
+pub(crate) fn open_nofollow_readonly(path: &Path) -> Result<File, io::Error> {
     let meta = fs::symlink_metadata(path)?;
     if meta.file_type().is_symlink() {
         return Err(io::Error::new(
@@ -150,18 +170,22 @@ fn open_nofollow_readonly(path: &Path) -> Result<File, io::Error> {
 }
 
 #[cfg(unix)]
-fn same_canonical_path(path: &Path) -> bool {
+pub(crate) fn same_canonical_path(path: &Path) -> bool {
     fs::canonicalize(path).is_ok_and(|canon| canon == path)
 }
 
 #[cfg(not(unix))]
-fn same_canonical_path(path: &Path) -> bool {
+pub(crate) fn same_canonical_path(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| !m.file_type().is_symlink())
         && fs::canonicalize(path).is_ok()
 }
 
 #[cfg(unix)]
-fn check_owned_metadata(meta: &fs::Metadata, allow_root: bool, strict_private: bool) -> bool {
+pub(crate) fn check_owned_metadata(
+    meta: &fs::Metadata,
+    allow_root: bool,
+    strict_private: bool,
+) -> bool {
     use std::os::unix::fs::MetadataExt;
     let uid = current_uid();
     let owner_ok = meta.uid() == uid || (allow_root && uid == 0);
@@ -174,12 +198,29 @@ fn check_owned_metadata(meta: &fs::Metadata, allow_root: bool, strict_private: b
 }
 
 #[cfg(not(unix))]
-fn check_owned_metadata(_meta: &fs::Metadata, _allow_root: bool, _strict_private: bool) -> bool {
+pub(crate) fn check_owned_metadata(
+    _meta: &fs::Metadata,
+    _allow_root: bool,
+    _strict_private: bool,
+) -> bool {
     true
 }
 
 #[cfg(unix)]
-fn check_regular_owned_single_link(meta: &fs::Metadata, strict_private: bool) -> bool {
+pub(crate) fn check_operator_or_public_file(meta: &fs::Metadata, allow_setid: bool) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let uid = current_uid();
+    let mode_mask = if allow_setid { 0o022 } else { 0o6022 };
+    meta.is_file() && (meta.uid() == uid || meta.uid() == 0) && (meta.mode() & mode_mask) == 0
+}
+
+#[cfg(not(unix))]
+pub(crate) fn check_operator_or_public_file(meta: &fs::Metadata, _allow_setid: bool) -> bool {
+    meta.is_file()
+}
+
+#[cfg(unix)]
+pub(crate) fn check_regular_owned_single_link(meta: &fs::Metadata, strict_private: bool) -> bool {
     use std::os::unix::fs::MetadataExt;
     let uid = current_uid();
     meta.is_file()
@@ -189,18 +230,18 @@ fn check_regular_owned_single_link(meta: &fs::Metadata, strict_private: bool) ->
 }
 
 #[cfg(not(unix))]
-fn check_regular_owned_single_link(meta: &fs::Metadata, _strict_private: bool) -> bool {
+pub(crate) fn check_regular_owned_single_link(meta: &fs::Metadata, _strict_private: bool) -> bool {
     meta.is_file()
 }
 
 #[cfg(unix)]
-fn metadata_identity(meta: &fs::Metadata) -> (u64, u64, i64, i64) {
+pub(crate) fn metadata_identity(meta: &fs::Metadata) -> (u64, u64, i64, i64) {
     use std::os::unix::fs::MetadataExt;
     (meta.dev(), meta.ino(), meta.mtime_nsec(), meta.ctime_nsec())
 }
 
 #[cfg(not(unix))]
-fn metadata_identity(meta: &fs::Metadata) -> (u64, u64, i64, i64) {
+pub(crate) fn metadata_identity(meta: &fs::Metadata) -> (u64, u64, i64, i64) {
     let modified = meta
         .modified()
         .ok()
@@ -266,7 +307,7 @@ pub fn new_uuid_v4() -> Result<String, String> {
         .map_err(|e| format!("random generation failed: {e}"))
 }
 
-fn is_valid_uuid(s: &str) -> bool {
+pub(crate) fn is_valid_uuid(s: &str) -> bool {
     UserId::from_str(s).is_ok()
 }
 
@@ -291,15 +332,23 @@ fn is_loopback_url_any_http(value: &str) -> bool {
 }
 
 fn build_http_client(timeout: Duration) -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(timeout)
+        .timeout(timeout);
+    if let Some(cert_path) = std::env::var_os("SSL_CERT_FILE").filter(|s| !s.is_empty()) {
+        let pem = fs::read(Path::new(&cert_path))
+            .map_err(|e| format!("failed to read SSL_CERT_FILE: {e}"))?;
+        let cert = reqwest::Certificate::from_pem(&pem)
+            .map_err(|e| format!("invalid SSL_CERT_FILE PEM: {e}"))?;
+        builder = builder.add_root_certificate(cert);
+    }
+    builder
         .build()
         .map_err(|e| format!("failed to build HTTP client: {e}"))
 }
 
-fn supabase_bin(checkout: &Path) -> PathBuf {
+pub(crate) fn supabase_bin(checkout: &Path) -> PathBuf {
     #[cfg(windows)]
     let candidate = checkout.join("node_modules/.bin/supabase.exe");
     #[cfg(not(windows))]
@@ -389,6 +438,10 @@ pub fn read_state(checkout: &Path) -> Option<RuntimeState> {
     serde_json::from_str(&raw).ok()
 }
 
+pub(crate) fn is_valid_uuid_lower_hex_or_hyphen(s: &str) -> bool {
+    s.len() == 36 && UserId::from_str(s).is_ok() && !s.bytes().any(|c| c.is_ascii_uppercase())
+}
+
 #[cfg(unix)]
 pub fn process_is_ours(state: &RuntimeState, checkout: &Path) -> bool {
     let Some(pid_i64) = state.pid else {
@@ -397,7 +450,7 @@ pub fn process_is_ours(state: &RuntimeState, checkout: &Path) -> bool {
     let Some(session) = state.session.as_deref() else {
         return false;
     };
-    if pid_i64 <= 1 || pid_i64 > i32::MAX as i64 {
+    if !is_valid_uuid_lower_hex_or_hyphen(session) || !(2..=i32::MAX as i64).contains(&pid_i64) {
         return false;
     }
     let Some(pid) = rustix::process::Pid::from_raw(pid_i64 as i32) else {
@@ -406,26 +459,56 @@ pub fn process_is_ours(state: &RuntimeState, checkout: &Path) -> bool {
     if rustix::process::test_kill_process(pid).is_err() {
         return false;
     }
-    let supervisor_path = checkout.join("scripts/runtime-supervisor.mjs");
-    let supervisor_str = supervisor_path.to_string_lossy();
-    let cmd = if cfg!(target_os = "linux") {
-        fs::read(format!("/proc/{pid_i64}/cmdline"))
-            .ok()
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-    } else {
-        Command::new("ps")
-            .args(["-p", &pid_i64.to_string(), "-o", "args="])
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-    };
-    cmd.is_some_and(|c| c.contains(supervisor_str.as_ref()) && c.contains(session))
+    let checkout_raw = checkout.to_string_lossy();
+    let checkout_canon = fs::canonicalize(checkout)
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned());
+    if cfg!(target_os = "linux") {
+        let Ok(bytes) = fs::read(format!("/proc/{pid_i64}/cmdline")) else {
+            return false;
+        };
+        let args: Vec<&str> = bytes
+            .split(|&b| b == 0)
+            .filter(|s| !s.is_empty())
+            .filter_map(|s| std::str::from_utf8(s).ok())
+            .collect();
+        let has_sup = args.contains(&"--runtime-supervisor");
+        let has_sess = args.contains(&session);
+        let has_checkout = if args.contains(&"--checkout") {
+            args.contains(&checkout_raw.as_ref())
+                || checkout_canon.as_deref().is_some_and(|c| args.contains(&c))
+        } else {
+            fs::read_link(format!("/proc/{pid_i64}/cwd")).is_ok_and(|cwd| {
+                cwd == checkout
+                    || checkout_canon
+                        .as_deref()
+                        .is_some_and(|c| cwd == Path::new(c))
+            })
+        };
+        return has_sup && has_sess && has_checkout;
+    }
+    let cmd = Command::new("ps")
+        .args(["-p", &pid_i64.to_string(), "-o", "args="])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    cmd.is_some_and(|c| {
+        c.contains("--runtime-supervisor")
+            && c.contains(session)
+            && (!c.contains("--checkout")
+                || c.contains(checkout_raw.as_ref())
+                || checkout_canon.as_deref().is_some_and(|cc| c.contains(cc)))
+    })
 }
 
 #[cfg(not(unix))]
 pub fn process_is_ours(state: &RuntimeState, _checkout: &Path) -> bool {
-    state.pid.is_some_and(|p| p > 1) && state.session.is_some()
+    state.pid.is_some_and(|p| p > 1)
+        && state
+            .session
+            .as_deref()
+            .is_some_and(is_valid_uuid_lower_hex_or_hyphen)
 }
 
 fn require_legacy_startup() -> Result<(), String> {
@@ -442,7 +525,7 @@ fn require_legacy_startup() -> Result<(), String> {
     Ok(())
 }
 
-fn run_command_capture(
+pub(crate) fn run_command_capture(
     program: &Path,
     args: &[&str],
     cwd: Option<&Path>,
@@ -497,7 +580,7 @@ fn run_command_capture(
     Ok(stdout)
 }
 
-fn docker_with_host(docker_host: Option<&str>, args: &[&str]) -> Result<String, String> {
+pub(crate) fn docker_with_host(docker_host: Option<&str>, args: &[&str]) -> Result<String, String> {
     let mut env = clean_environment();
     env.retain(|(k, _)| k != "DOCKER_CONTEXT");
     if let Some(host) = docker_host {
@@ -613,7 +696,7 @@ pub fn network_name(project: &str) -> Result<String, String> {
     Ok(format!("portal_network_{project}"))
 }
 
-fn assert_network_definition(network: &Value, project: &str) -> Result<(), String> {
+pub(crate) fn assert_network_definition(network: &Value, project: &str) -> Result<(), String> {
     let expected_name = network_name(project)?;
     let name_ok = network.get("Name").and_then(Value::as_str) == Some(expected_name.as_str());
     let labels = network.get("Labels").and_then(Value::as_object);
@@ -646,7 +729,7 @@ fn assert_network_definition(network: &Value, project: &str) -> Result<(), Strin
     Ok(())
 }
 
-fn assert_container_bindings(container: &Value, project: &str) -> Result<(), String> {
+pub(crate) fn assert_container_bindings(container: &Value, project: &str) -> Result<(), String> {
     let owner_ok = container
         .get("Labels")
         .and_then(|l| l.get(SUPABASE_OWNER_LABEL))
@@ -781,45 +864,104 @@ pub async fn ensure_local_accounts<F, Fut>(
     service_role_key: &str,
     project_id: &str,
     marker_path: &Path,
-    mut seed: F,
+    seed: F,
 ) -> Result<(bool, bool), String>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<(), String>>,
 {
+    ensure_local_accounts_with_log(
+        api_url,
+        service_role_key,
+        project_id,
+        marker_path,
+        |msg| eprintln!("{msg}"),
+        seed,
+    )
+    .await
+}
+
+pub(crate) async fn ensure_local_accounts_with_log<L, F, Fut>(
+    api_url: &str,
+    service_role_key: &str,
+    project_id: &str,
+    marker_path: &Path,
+    mut log: L,
+    mut seed: F,
+) -> Result<(bool, bool), String>
+where
+    L: FnMut(&str),
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<(), String>>,
+{
     let client = build_http_client(Duration::from_secs(10))?;
-    let res = client
-        .get(format!("{api_url}/auth/v1/admin/users?page=1&per_page=1"))
-        .header("apikey", service_role_key)
-        .header("Authorization", format!("Bearer {service_role_key}"))
-        .send()
-        .await
-        .map_err(|e| format!("Could not check local accounts: {e}"))?;
-    if !res.status().is_success() {
-        return Err("Could not check local accounts.".to_owned());
-    }
-    let body: Value = res
-        .json()
-        .await
-        .map_err(|_| "Could not check local accounts.".to_owned())?;
+    let endpoint = format!("{api_url}/auth/v1/admin/users?page=1&per_page=1");
+    let key = service_role_key.to_owned();
+    ensure_local_accounts_custom(
+        project_id,
+        marker_path,
+        || async {
+            let res = client
+                .get(&endpoint)
+                .header("apikey", &key)
+                .header("Authorization", format!("Bearer {key}"))
+                .send()
+                .await
+                .map_err(|e| format!("Could not check local accounts: {e}"))?;
+            if !res.status().is_success() {
+                return Err("Could not check local accounts.".to_owned());
+            }
+            res.json::<Value>()
+                .await
+                .map_err(|_| "Could not check local accounts.".to_owned())
+        },
+        &mut seed,
+        &mut log,
+        |p, content| {
+            if let Some(parent) = p.parent() {
+                private_directory(parent)?;
+            }
+            private_write(p, content)
+        },
+        || Timestamp::now().to_string(),
+    )
+    .await
+}
+
+pub(crate) async fn ensure_local_accounts_custom<FReq, FutReq, FSeed, FutSeed, FLog, FWrite, FNow>(
+    project_id: &str,
+    marker_path: &Path,
+    fetch_users: FReq,
+    mut seed: FSeed,
+    mut log: FLog,
+    mut write: FWrite,
+    now: FNow,
+) -> Result<(bool, bool), String>
+where
+    FReq: FnOnce() -> FutReq,
+    FutReq: std::future::Future<Output = Result<Value, String>>,
+    FSeed: FnMut() -> FutSeed,
+    FutSeed: std::future::Future<Output = Result<(), String>>,
+    FLog: FnMut(&str),
+    FWrite: FnMut(&Path, &str) -> Result<(), String>,
+    FNow: FnOnce() -> String,
+{
+    let body = fetch_users().await?;
     let count = body
         .get("users")
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
     let existing_data_preserved = count > 0;
     if !existing_data_preserved {
-        println!("Initialising eleven fictional lecturers and local sample data …");
+        log("Initialising eleven fictional lecturers and local sample data …");
         seed().await?;
     }
     let receipt = json!({
         "projectId": project_id,
-        "createdAt": Timestamp::now().to_string(),
+        "createdAt": now(),
         "existingDataPreserved": existing_data_preserved,
     });
-    if let Some(parent) = marker_path.parent() {
-        private_directory(parent)?;
-    }
-    private_write(marker_path, &format!("{receipt}\n"))?;
+    write(marker_path, &format!("{receipt}\n"))?;
     Ok((!existing_data_preserved, existing_data_preserved))
 }
 
@@ -1077,7 +1219,7 @@ pub async fn run_local_credentials(args: &[String]) -> ExitCode {
     }
 }
 
-async fn local_credentials_impl() -> Result<String, String> {
+pub(crate) async fn local_credentials_impl() -> Result<String, String> {
     let checkout = std::env::current_dir().map_err(|e| format!("cwd error: {e}"))?;
     let runtime_dir = checkout.join(".local");
     let credentials_file = runtime_dir.join("ACCOUNTS.txt");
@@ -1384,7 +1526,20 @@ pub fn assert_reset_docker_host(host: &str, _user: u32) -> Result<(), String> {
     }
 }
 
-fn confirm_local_reset(args: &[String], project: &str) -> Result<(), String> {
+pub(crate) fn confirm_local_reset(args: &[String], project: &str) -> Result<(), String> {
+    let is_tty = io::IsTerminal::is_terminal(&io::stdin());
+    let mut stdin_lock = io::stdin().lock();
+    let mut stdout_lock = io::stdout().lock();
+    confirm_local_reset_with_io(args, project, is_tty, &mut stdin_lock, &mut stdout_lock)
+}
+
+pub(crate) fn confirm_local_reset_with_io<R: BufRead, W: Write>(
+    args: &[String],
+    project: &str,
+    is_tty: bool,
+    reader: &mut R,
+    writer: &mut W,
+) -> Result<(), String> {
     if !args.is_empty() {
         if args.len() == 2 && args[0] == "--confirm" && args[1] == project {
             return Ok(());
@@ -1393,19 +1548,19 @@ fn confirm_local_reset(args: &[String], project: &str) -> Result<(), String> {
             "Use ./portal reset or ./portal reset --confirm {project}."
         ));
     }
-    if !io::IsTerminal::is_terminal(&io::stdin()) {
+    if !is_tty {
         return Err(format!(
             "Confirmation required. Use ./portal reset --confirm {project}."
         ));
     }
     let phrase = format!("RESET {project}");
-    print!(
+    let _ = write!(
+        writer,
         "Permanently erase local project {project}, including database, accounts, uploads and local mail, and leave the portal stopped?\nType {phrase} to proceed: "
     );
-    let _ = io::stdout().flush();
+    let _ = writer.flush();
     let mut answer = String::new();
-    io::stdin()
-        .lock()
+    reader
         .read_line(&mut answer)
         .map_err(|_| "Local reset cancelled.".to_owned())?;
     if answer.trim_end_matches(['\r', '\n']) != phrase {
@@ -1414,9 +1569,142 @@ fn confirm_local_reset(args: &[String], project: &str) -> Result<(), String> {
     Ok(())
 }
 
-struct ResetInventory {
+pub(crate) struct ResetInventory {
     volumes: Vec<String>,
     containers: usize,
+}
+
+const RESET_INSPECT_FMT: &str = r#"{"Name":{{json .Name}},"Labels":{{json .Config.Labels}},"Networks":{{json .NetworkSettings.Networks}},"Ports":{{json .NetworkSettings.Ports}},"Running":{{json .State.Running}}}"#;
+
+fn reset_belongs(name: &str, project: &str) -> bool {
+    name.starts_with(CONTAINER_NAME_PREFIX)
+        && name
+            .strip_suffix(project)
+            .is_some_and(|prefix| prefix.ends_with('_'))
+}
+
+fn validate_reset_container(
+    actual_raw: &str,
+    project: &str,
+    may_stop_running: bool,
+) -> Result<(), String> {
+    let actual: Value = serde_json::from_str(actual_raw)
+        .map_err(|e| format!("invalid container inspect JSON: {e}"))?;
+    if actual
+        .get("Labels")
+        .and_then(|l| l.get(SUPABASE_OWNER_LABEL))
+        .and_then(Value::as_str)
+        != Some(project)
+    {
+        return Err("Refusing to reset an unowned Docker service.".to_owned());
+    }
+    if actual.get("Running").and_then(Value::as_bool) == Some(true) {
+        if !may_stop_running {
+            return Err(
+                "Stop the running project from its owning portal checkout before resetting it."
+                    .to_owned(),
+            );
+        }
+        assert_container_bindings(&actual, project)?;
+    }
+    Ok(())
+}
+
+fn validate_reset_network(
+    net: &Value,
+    project: &str,
+    owned: &HashSet<String>,
+) -> Result<(), String> {
+    assert_network_definition(net, project)?;
+    if let Some(containers_map) = net.get("Containers").and_then(Value::as_object)
+        && containers_map.keys().any(|id| !owned.contains(id))
+    {
+        return Err("An unrelated container is using the local portal network.".to_owned());
+    }
+    Ok(())
+}
+
+fn validate_reset_volume(inspected_raw: &str, name: &str, project: &str) -> Result<(), String> {
+    let inspected: Vec<Value> = serde_json::from_str(inspected_raw)
+        .map_err(|e| format!("invalid volume inspect JSON: {e}"))?;
+    let vol = inspected
+        .into_iter()
+        .next()
+        .ok_or_else(|| "missing volume inspect result".to_owned())?;
+    let labels = vol.get("Labels").and_then(Value::as_object);
+    let owner_match = labels
+        .and_then(|l| l.get(SUPABASE_OWNER_LABEL))
+        .and_then(Value::as_str)
+        == Some(project);
+    let compose_match = labels
+        .and_then(|l| l.get("com.docker.compose.project"))
+        .and_then(Value::as_str)
+        .is_none_or(|v| v.is_empty() || v == project);
+    let options_empty = vol
+        .get("Options")
+        .and_then(Value::as_object)
+        .is_none_or(serde_json::Map::is_empty);
+
+    if !(reset_belongs(name, project) && owner_match && compose_match)
+        || vol.get("Name").and_then(Value::as_str) != Some(name)
+        || vol.get("Driver").and_then(Value::as_str) != Some("local")
+        || vol.get("Scope").and_then(Value::as_str) != Some("local")
+        || !options_empty
+    {
+        return Err("Refusing to delete a foreign or nonstandard Docker volume.".to_owned());
+    }
+    Ok(())
+}
+
+fn collect_reset_candidates(
+    candidates_raw: &str,
+    labelled_raw: &str,
+    project: &str,
+) -> Result<Vec<String>, String> {
+    let labelled: HashSet<&str> = labelled_raw
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut ids = Vec::new();
+    for line in candidates_raw
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let Some((id, name)) = line.split_once(' ') else {
+            continue;
+        };
+        if !(labelled.contains(id) || reset_belongs(name, project)) {
+            continue;
+        }
+        if !(reset_belongs(name, project) && labelled.contains(id)) {
+            return Err(
+                "An unexpected container shares the selected local project namespace.".to_owned(),
+            );
+        }
+        ids.push(id.to_owned());
+    }
+    Ok(ids)
+}
+
+fn reset_candidate_volumes(vol_raw: &str, project: &str) -> Result<Vec<String>, String> {
+    let expected_tag = format!("{SUPABASE_OWNER_LABEL}={project}");
+    let mut names = Vec::new();
+    for line in vol_raw.lines().map(str::trim).filter(|s| !s.is_empty()) {
+        let entry: Value =
+            serde_json::from_str(line).map_err(|e| format!("invalid volume ls JSON: {e}"))?;
+        let name = entry
+            .get("Name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let reported = entry.get("Labels").and_then(Value::as_str).unwrap_or("");
+        if reset_belongs(&name, project) || reported.split(',').any(|t| t == expected_tag) {
+            names.push(name);
+        }
+    }
+    Ok(names)
 }
 
 fn reset_inventory(
@@ -1424,9 +1712,7 @@ fn reset_inventory(
     project: &str,
     may_stop_running: bool,
 ) -> Result<ResetInventory, String> {
-    let suffix = format!("_{project}");
-    let belongs = |name: &str| name.starts_with(CONTAINER_NAME_PREFIX) && name.ends_with(&suffix);
-
+    let filter = format!("label={SUPABASE_OWNER_LABEL}={project}");
     let candidates_raw = docker_with_host(
         Some(docker_host),
         &[
@@ -1438,7 +1724,6 @@ fn reset_inventory(
             "{{.ID}} {{.Names}}",
         ],
     )?;
-    let filter = format!("label={SUPABASE_OWNER_LABEL}={project}");
     let labelled_raw = docker_with_host(
         Some(docker_host),
         &[
@@ -1452,114 +1737,29 @@ fn reset_inventory(
             "{{.ID}}",
         ],
     )?;
-    let labelled: HashSet<&str> = labelled_raw
-        .lines()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect();
-
+    let candidate_ids = collect_reset_candidates(&candidates_raw, &labelled_raw, project)?;
     let mut owned: HashSet<String> = HashSet::new();
-    let inspect_fmt = r#"{"Name":{{json .Name}},"Labels":{{json .Config.Labels}},"Networks":{{json .NetworkSettings.Networks}},"Ports":{{json .NetworkSettings.Ports}},"Running":{{json .State.Running}}}"#;
-
-    for line in candidates_raw
-        .lines()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let Some((id, name)) = line.split_once(' ') else {
-            continue;
-        };
-        if !(labelled.contains(id) || belongs(name)) {
-            continue;
-        }
-        if !(belongs(name) && labelled.contains(id)) {
-            return Err(
-                "An unexpected container shares the selected local project namespace.".to_owned(),
-            );
-        }
+    for id in candidate_ids {
         let actual_raw = docker_with_host(
             Some(docker_host),
-            &["container", "inspect", "--format", inspect_fmt, id],
+            &["container", "inspect", "--format", RESET_INSPECT_FMT, &id],
         )?;
-        let actual: Value = serde_json::from_str(&actual_raw)
-            .map_err(|e| format!("invalid container inspect JSON: {e}"))?;
-        if actual
-            .get("Labels")
-            .and_then(|l| l.get(SUPABASE_OWNER_LABEL))
-            .and_then(Value::as_str)
-            != Some(project)
-        {
-            return Err("Refusing to reset an unowned Docker service.".to_owned());
-        }
-        if actual.get("Running").and_then(Value::as_bool) == Some(true) {
-            if !may_stop_running {
-                return Err(
-                    "Stop the running project from its owning portal checkout before resetting it."
-                        .to_owned(),
-                );
-            }
-            assert_container_bindings(&actual, project)?;
-        }
-        owned.insert(id.to_owned());
+        validate_reset_container(&actual_raw, project, may_stop_running)?;
+        owned.insert(id);
     }
 
     if let Some(net) = inspect_network(Some(docker_host), project)? {
-        assert_network_definition(&net, project)?;
-        if let Some(containers_map) = net.get("Containers").and_then(Value::as_object)
-            && containers_map.keys().any(|id| !owned.contains(id))
-        {
-            return Err("An unrelated container is using the local portal network.".to_owned());
-        }
+        validate_reset_network(&net, project, &owned)?;
     }
 
-    let mut volumes = Vec::new();
     let vol_raw = docker_with_host(
         Some(docker_host),
         &["volume", "ls", "--format", "{{json .}}"],
     )?;
-    for line in vol_raw.lines().map(str::trim).filter(|s| !s.is_empty()) {
-        let entry: Value =
-            serde_json::from_str(line).map_err(|e| format!("invalid volume ls JSON: {e}"))?;
-        let name = entry
-            .get("Name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let reported = entry.get("Labels").and_then(Value::as_str).unwrap_or("");
-        let expected_tag = format!("{SUPABASE_OWNER_LABEL}={project}");
-        if !(belongs(&name) || reported.split(',').any(|t| t == expected_tag)) {
-            continue;
-        }
+    let mut volumes = Vec::new();
+    for name in reset_candidate_volumes(&vol_raw, project)? {
         let inspected_raw = docker_with_host(Some(docker_host), &["volume", "inspect", &name])?;
-        let inspected: Vec<Value> = serde_json::from_str(&inspected_raw)
-            .map_err(|e| format!("invalid volume inspect JSON: {e}"))?;
-        let vol = inspected
-            .into_iter()
-            .next()
-            .ok_or_else(|| "missing volume inspect result".to_owned())?;
-        let labels = vol.get("Labels").and_then(Value::as_object);
-        let owner_match = labels
-            .and_then(|l| l.get(SUPABASE_OWNER_LABEL))
-            .and_then(Value::as_str)
-            == Some(project);
-        let compose_match = labels
-            .and_then(|l| l.get("com.docker.compose.project"))
-            .and_then(Value::as_str)
-            .is_none_or(|v| v == project);
-        let options_empty = vol
-            .get("Options")
-            .and_then(Value::as_object)
-            .is_none_or(serde_json::Map::is_empty);
-
-        if !(belongs(&name) && owner_match && compose_match)
-            || vol.get("Name").and_then(Value::as_str) != Some(name.as_str())
-            || vol.get("Driver").and_then(Value::as_str) != Some("local")
-            || vol.get("Scope").and_then(Value::as_str) != Some("local")
-            || !options_empty
-        {
-            return Err("Refusing to delete a foreign or nonstandard Docker volume.".to_owned());
-        }
-
+        validate_reset_volume(&inspected_raw, &name, project)?;
         let vol_filter = format!("volume={name}");
         let holders_raw = docker_with_host(
             Some(docker_host),
@@ -1611,6 +1811,258 @@ fn clear_generated_state(checkout: &Path) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) async fn reset_inventory_async<F, Fut>(
+    project: &str,
+    may_stop_running: bool,
+    docker: &mut F,
+) -> Result<ResetInventory, String>
+where
+    F: FnMut(Vec<String>) -> Fut,
+    Fut: std::future::Future<Output = Result<String, String>>,
+{
+    let filter = format!("label={SUPABASE_OWNER_LABEL}={project}");
+    let candidates_raw = docker(vec![
+        "container".into(),
+        "ls".into(),
+        "--all".into(),
+        "--no-trunc".into(),
+        "--format".into(),
+        "{{.ID}} {{.Names}}".into(),
+    ])
+    .await?;
+    let labelled_raw = docker(vec![
+        "container".into(),
+        "ls".into(),
+        "--all".into(),
+        "--no-trunc".into(),
+        "--filter".into(),
+        filter,
+        "--format".into(),
+        "{{.ID}}".into(),
+    ])
+    .await?;
+    let candidate_ids = collect_reset_candidates(&candidates_raw, &labelled_raw, project)?;
+    let mut owned: HashSet<String> = HashSet::new();
+    for id in candidate_ids {
+        let actual_raw = docker(vec![
+            "container".into(),
+            "inspect".into(),
+            "--format".into(),
+            RESET_INSPECT_FMT.into(),
+            id.clone(),
+        ])
+        .await?;
+        validate_reset_container(&actual_raw, project, may_stop_running)?;
+        owned.insert(id);
+    }
+
+    let net_name = network_name(project)?;
+    let net_ls = docker(vec![
+        "network".into(),
+        "ls".into(),
+        "--format".into(),
+        "{{.Name}}".into(),
+    ])
+    .await?;
+    if net_ls.lines().any(|l| l.trim() == net_name) {
+        let net_raw = docker(vec!["network".into(), "inspect".into(), net_name]).await?;
+        let arr: Vec<Value> = serde_json::from_str(&net_raw)
+            .map_err(|e| format!("invalid docker network JSON: {e}"))?;
+        if let Some(net) = arr.into_iter().next() {
+            validate_reset_network(&net, project, &owned)?;
+        }
+    }
+
+    let vol_raw = docker(vec![
+        "volume".into(),
+        "ls".into(),
+        "--format".into(),
+        "{{json .}}".into(),
+    ])
+    .await?;
+    let mut volumes = Vec::new();
+    for name in reset_candidate_volumes(&vol_raw, project)? {
+        let inspected_raw = docker(vec!["volume".into(), "inspect".into(), name.clone()]).await?;
+        validate_reset_volume(&inspected_raw, &name, project)?;
+        let vol_filter = format!("volume={name}");
+        let holders_raw = docker(vec![
+            "container".into(),
+            "ls".into(),
+            "--all".into(),
+            "--no-trunc".into(),
+            "--filter".into(),
+            vol_filter,
+            "--format".into(),
+            "{{.ID}}".into(),
+        ])
+        .await?;
+        if holders_raw
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .any(|id| !owned.contains(id))
+        {
+            return Err("An unrelated container is using a local portal volume.".to_owned());
+        }
+        volumes.push(name);
+    }
+
+    Ok(ResetInventory {
+        volumes,
+        containers: owned.len(),
+    })
+}
+
+pub(crate) async fn reset_local_portal_with<FDoc, FutDoc, FOwn, FStop, FutStop>(
+    checkout: &Path,
+    confirmed: &ProjectConfig,
+    mut docker: FDoc,
+    mut owns_runtime: FOwn,
+    mut stop: FStop,
+) -> Result<(), String>
+where
+    FDoc: FnMut(Vec<String>) -> FutDoc,
+    FutDoc: std::future::Future<Output = Result<String, String>>,
+    FOwn: FnMut() -> Result<bool, String>,
+    FStop: FnMut() -> FutStop,
+    FutStop: std::future::Future<Output = Result<(), String>>,
+{
+    if &local_reset_target(checkout)? != confirmed {
+        return Err("Local project changed after the reset was confirmed.".to_owned());
+    }
+    let may_stop = owns_runtime()?;
+    let _ = reset_inventory_async(&confirmed.id, may_stop, &mut docker).await?;
+    stop().await?;
+    if &local_reset_target(checkout)? != confirmed {
+        return Err("Local project changed while stopping services.".to_owned());
+    }
+    let stopped = reset_inventory_async(&confirmed.id, false, &mut docker).await?;
+    if stopped.containers > 0 {
+        return Err("Local services are still present after shutdown.".to_owned());
+    }
+    for vol in &stopped.volumes {
+        let _ = docker(vec!["volume".into(), "rm".into(), vol.clone()]).await?;
+    }
+    let empty = reset_inventory_async(&confirmed.id, false, &mut docker).await?;
+    if empty.containers > 0 || !empty.volumes.is_empty() {
+        return Err("Local reset could not verify an empty stack.".to_owned());
+    }
+    clear_generated_state(checkout)?;
+    Ok(())
+}
+
+pub(crate) async fn reset_local_portal_async<FOwn, FStop, FutStop>(
+    checkout: &Path,
+    confirmed: &ProjectConfig,
+    docker_host: &str,
+    owns_runtime: FOwn,
+    stop: FStop,
+) -> Result<(), String>
+where
+    FOwn: FnMut() -> Result<bool, String>,
+    FStop: FnMut() -> FutStop,
+    FutStop: std::future::Future<Output = Result<(), String>>,
+{
+    let host = docker_host.to_owned();
+    let cwd = checkout.to_path_buf();
+    reset_local_portal_with(
+        checkout,
+        confirmed,
+        move |args| {
+            let host = host.clone();
+            let cwd = cwd.clone();
+            async move {
+                let mut env = crate::ops::local_runtime::helpers::clean_environment(&[(
+                    "DOCKER_HOST",
+                    &host,
+                )]);
+                env.retain(|(k, _)| k != "DOCKER_CONTEXT");
+                let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+                let mut opts = crate::ops::local_runtime::command::CommandOptions::new(cwd, env);
+                opts.quiet = true;
+                opts.timeout = Duration::from_secs(30);
+                crate::ops::local_runtime::command::run_command(Path::new("docker"), &refs, opts)
+                    .await
+                    .map_err(|e| e.message)
+            }
+        },
+        owns_runtime,
+        stop,
+    )
+    .await
+}
+
+fn stop_owned_stack_sync(
+    checkout: &Path,
+    docker_host: &str,
+    project: &str,
+    owns_runtime: bool,
+) -> Result<(), String> {
+    let mut env = clean_environment();
+    env.retain(|(k, _)| k != "DOCKER_CONTEXT" && k != "DOCKER_HOST");
+    env.push(("DOCKER_HOST".to_owned(), docker_host.to_owned()));
+
+    if owns_runtime && let Some(state) = read_state(checkout) {
+        #[cfg(unix)]
+        if let Some(pid_i64) = state.pid
+            && let Ok(pid_i32) = i32::try_from(pid_i64)
+            && let Some(pid) = rustix::process::Pid::from_raw(pid_i32)
+        {
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::Term);
+        }
+        let deadline = Instant::now() + Duration::from_secs(125);
+        while read_state(checkout)
+            .as_ref()
+            .is_some_and(|cur| process_is_ours(cur, checkout))
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        if read_state(checkout)
+            .as_ref()
+            .is_some_and(|cur| process_is_ours(cur, checkout))
+        {
+            return Err("Data-preserving shutdown timed out; check .local/runtime.log.".to_owned());
+        }
+        let stopped = read_state(checkout);
+        let confirmed = stopped.as_ref().is_some_and(|st| {
+            st.pid == state.pid
+                && st.session == state.session
+                && st.phase.as_deref() == Some("stopped")
+        });
+        if !confirmed {
+            return Err(
+                "Data-preserving shutdown was not confirmed; check .local/runtime.log.".to_owned(),
+            );
+        }
+        return Ok(());
+    }
+
+    let supa = supabase_bin(checkout);
+    run_command_capture(
+        &supa,
+        &["stop", "--project-id", project, "--no-backup"],
+        Some(checkout),
+        Some(&env),
+        None,
+    )?;
+    if let Some(net) = inspect_network(Some(docker_host), project)? {
+        assert_network_definition(&net, project)?;
+        let in_use = net
+            .get("Containers")
+            .and_then(Value::as_object)
+            .is_some_and(|c| !c.is_empty());
+        if in_use {
+            return Err(
+                "The owned Docker network is still in use; no containers were detached.".to_owned(),
+            );
+        }
+        let net_name = network_name(project)?;
+        let _ = docker_with_host(Some(docker_host), &["network", "rm", &net_name])?;
+    }
+    Ok(())
+}
+
 pub fn run_reset_with_confirm(checkout: &Path, project: &str) -> Result<(), String> {
     let confirmed = local_reset_target(checkout)?;
     if confirmed.id != project {
@@ -1626,15 +2078,7 @@ pub fn run_reset_with_confirm(checkout: &Path, project: &str) -> Result<(), Stri
     });
     let _ = reset_inventory(&docker_host, &confirmed.id, owns_runtime)?;
 
-    // Stop Supabase stack for this project.
-    let supa = supabase_bin(checkout);
-    let _ = run_command_capture(
-        &supa,
-        &["stop", "--project-id", &confirmed.id, "--no-backup"],
-        Some(checkout),
-        Some(&clean_environment()),
-        None,
-    );
+    stop_owned_stack_sync(checkout, &docker_host, &confirmed.id, owns_runtime)?;
 
     if local_reset_target(checkout)? != confirmed {
         return Err("Local project changed while stopping services.".to_owned());
@@ -2383,7 +2827,7 @@ pub async fn run_local_admin_recovery(args: &[String]) -> ExitCode {
     }
 }
 
-async fn local_admin_recovery_impl() -> Result<(), String> {
+pub(crate) async fn local_admin_recovery_impl() -> Result<(), String> {
     let checkout = std::env::current_dir().map_err(|e| format!("cwd error: {e}"))?;
     let runtime_dir = checkout.join(".local");
     let state = read_state(&checkout);
@@ -3366,9 +3810,10 @@ async fn local_functions_ready_impl() -> Result<(), String> {
         return Err("Readiness checks require anonymous credentials only.".to_owned());
     }
 
-    let origin = env
-        .get("PORTAL_APP_ORIGIN")
-        .cloned()
+    let origin = std::env::var("PORTAL_APP_ORIGIN")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| env.get("PORTAL_APP_ORIGIN").cloned())
         .unwrap_or_else(|| "http://127.0.0.1:5173".to_owned());
     let target = url
         .join("/functions/v1/invite-lecturer")
@@ -3471,9 +3916,10 @@ async fn local_invite_check_impl() -> Result<(), String> {
         .get("E2E_PASSWORD")
         .ok_or_else(|| "Missing E2E_PASSWORD".to_owned())?
         .clone();
-    let origin = env
-        .get("PORTAL_APP_ORIGIN")
-        .cloned()
+    let origin = std::env::var("PORTAL_APP_ORIGIN")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| env.get("PORTAL_APP_ORIGIN").cloned())
         .unwrap_or_else(|| "http://127.0.0.1:5173".to_owned());
     let mailpit_url = env
         .get("E2E_MAILPIT_URL")
@@ -4199,117 +4645,10 @@ async fn local_preview_admin_impl() -> Result<bool, String> {
 }
 
 // ---------------------------------------------------------------------------
-// --local-capture
-// ---------------------------------------------------------------------------
-
-const PLAYWRIGHT_CAPTURE_SCRIPT: &str = r#"import {chromium, devices} from "@playwright/test";
-const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173";
-const browser = await chromium.launch();
-try {
-    for (const [name, device] of [
-        ["desktop-chromium", {viewport: {width: 1440, height: 1000}}],
-        ["mobile-chromium", devices["Pixel 7"]],
-    ]) {
-        const context = await browser.newContext({...device, baseURL});
-        const page = await context.newPage();
-        await page.goto("/login");
-        await page.evaluate(() => document.fonts.ready);
-        await page.screenshot({ path: `.local/screenshots/${name}-login.png`, fullPage: true });
-        await page.getByLabel("E-Mail", {exact: true}).fill(process.env.E2E_LECTURER_EMAIL);
-        await page.getByLabel("Passwort", {exact: true}).fill(process.env.E2E_PASSWORD);
-        await page.getByRole("button", {name: "Anmelden", exact: true}).click();
-        await page.getByRole("heading", {name: /Schön, dass du da bist/}).waitFor();
-        await page.getByText("Python – Grundlagen in fünf Tagen", {exact: true}).first().waitFor();
-        await page.evaluate(() => document.fonts.ready);
-        await page.screenshot({ path: `.local/screenshots/${name}-dashboard.png`, fullPage: true });
-        await page.goto("/jobs");
-        await page.getByRole("searchbox", {name: "Stellen durchsuchen", exact: true}).waitFor();
-        await page.getByRole("link", {name: "Python – Grundlagen in fünf Tagen", exact: true}).waitFor();
-        await page.screenshot({ path: `.local/screenshots/${name}-jobs.png`, fullPage: true });
-        await page.goto("/calendar");
-        await page.getByRole("button", {name: "Privaten Termin hinzufügen", exact: true}).waitFor();
-        await page.locator(".fc").waitFor();
-        await page.screenshot({ path: `.local/screenshots/${name}-calendar.png`, fullPage: true });
-        await page.goto("/profile");
-        await page.getByLabel("Über mich (Deutsch)", {exact: true}).waitFor();
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await page.getByLabel("Theme", {exact: true}).selectOption("dark");
-        await page.evaluate(async () => {
-            void getComputedStyle(document.documentElement).color;
-            await Promise.all(
-                document.getAnimations()
-                    .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-                    .map((animation) => animation.finished.catch(() => undefined)),
-            );
-        });
-        await page.screenshot({ path: `.local/screenshots/${name}-profile-dark-en.png`, fullPage: true });
-        await context.close();
-    }
-} finally {
-    await browser.close();
-}
-console.log("Captured fresh local desktop/mobile login, dashboard, jobs, calendar and English dark profile. No profile, calendar or job records were changed.");
-"#;
-
-pub async fn run_local_capture(args: &[String]) -> ExitCode {
-    if args.iter().any(|a| a == "--help" || a == "-h") {
-        eprintln!("Usage: luminovia-ops --local-capture");
-        return ExitCode::SUCCESS;
-    }
-    let Ok(checkout) = std::env::current_dir() else {
-        eprintln!("cwd error");
-        return ExitCode::FAILURE;
-    };
-    let env = read_env_file(&checkout.join(".env.test.local"));
-    let base_url = std::env::var("E2E_BASE_URL")
-        .ok()
-        .or_else(|| env.get("E2E_BASE_URL").cloned())
-        .unwrap_or_else(|| "http://127.0.0.1:5173".to_owned());
-    if !is_loopback_url_any_http(&base_url) {
-        eprintln!("Local screenshot capture only permits loopback frontend URLs.");
-        return ExitCode::FAILURE;
-    }
-    if let Err(err) = fs::create_dir_all(checkout.join(".local/screenshots")) {
-        eprintln!("failed to create .local/screenshots: {err}");
-        return ExitCode::FAILURE;
-    }
-
-    // Dev UI/Playwright capture (and frontend runtime supervision) requires Node.
-    let mut cmd = Command::new("node");
-    cmd.arg("--input-type=module")
-        .arg("-")
-        .current_dir(&checkout)
-        .env("E2E_BASE_URL", &base_url);
-    if let Some(email) = env.get("E2E_LECTURER_EMAIL") {
-        cmd.env("E2E_LECTURER_EMAIL", email);
-    }
-    if let Some(pw) = env.get("E2E_PASSWORD") {
-        cmd.env("E2E_PASSWORD", pw);
-    }
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit());
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(err) => {
-            eprintln!("failed to launch node for Playwright capture: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(PLAYWRIGHT_CAPTURE_SCRIPT.as_bytes());
-    }
-    match child.wait() {
-        Ok(status) if status.success() => ExitCode::SUCCESS,
-        Ok(_) | Err(_) => ExitCode::FAILURE,
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Academy helpers & --academy-installation & --academy-health
 // ---------------------------------------------------------------------------
 
-fn require_private_academy_runtime(root: &Path, allow_root: bool) -> Result<(), String> {
+pub(crate) fn require_private_academy_runtime(root: &Path, allow_root: bool) -> Result<(), String> {
     if !root.is_absolute() || !same_canonical_path(root) {
         return Err("academy_database_runtime_path".to_owned());
     }
@@ -4321,7 +4660,7 @@ fn require_private_academy_runtime(root: &Path, allow_root: bool) -> Result<(), 
     Ok(())
 }
 
-fn read_academy_operator_input(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn read_academy_operator_input(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
     if !path.is_absolute() {
         return Err("academy_staging_absolute_input".to_owned());
     }
@@ -4331,7 +4670,7 @@ fn read_academy_operator_input(path: &Path, limit: usize) -> Result<Vec<u8>, Str
         .metadata()
         .map_err(|_| "academy_staging_input_file".to_owned())?;
     if !check_regular_owned_single_link(&before, false)
-        || before.len() < 1
+        || before.len() == 0
         || before.len() > limit as u64
     {
         return Err("academy_staging_input_file".to_owned());
@@ -4349,7 +4688,10 @@ fn read_academy_operator_input(path: &Path, limit: usize) -> Result<Vec<u8>, Str
     Ok(buf)
 }
 
-fn read_runtime_handoff_file(path: &Path, private_file: bool) -> Result<Vec<u8>, String> {
+pub(crate) fn read_runtime_handoff_file(
+    path: &Path,
+    private_file: bool,
+) -> Result<Vec<u8>, String> {
     if !path.is_absolute() || !same_canonical_path(path) {
         return Err("academy_runtime_handoff_path".to_owned());
     }
@@ -4361,9 +4703,13 @@ fn read_runtime_handoff_file(path: &Path, private_file: bool) -> Result<Vec<u8>,
     let owner_ok = if private_file {
         check_regular_owned_single_link(&before, true)
     } else {
-        check_owned_metadata(&before, true, false) && before.is_file()
+        #[cfg(unix)]
+        let single_link = std::os::unix::fs::MetadataExt::nlink(&before) == 1;
+        #[cfg(not(unix))]
+        let single_link = true;
+        single_link && check_operator_or_public_file(&before, true)
     };
-    if !owner_ok || before.len() < 1 || before.len() > 16_384 {
+    if !owner_ok || !(1..=16_384).contains(&before.len()) {
         return Err("academy_runtime_handoff_file".to_owned());
     }
     let mut buf = Vec::with_capacity(before.len() as usize);
@@ -4379,32 +4725,32 @@ fn read_runtime_handoff_file(path: &Path, private_file: bool) -> Result<Vec<u8>,
     Ok(buf)
 }
 
-fn require_academy_operator(binary: &Path) -> Result<(), String> {
+pub(crate) fn require_academy_operator(binary: &Path) -> Result<(), String> {
     if !binary.is_absolute() || !same_canonical_path(binary) {
         return Err("academy_native_operator_required".to_owned());
     }
     let meta =
         fs::symlink_metadata(binary).map_err(|_| "academy_native_operator_required".to_owned())?;
-    if !meta.is_file() || !check_owned_metadata(&meta, true, false) {
+    if !check_operator_or_public_file(&meta, false) {
         return Err("academy_native_operator_required".to_owned());
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if (meta.mode() & 0o6022) != 0 {
-            return Err("academy_native_operator_required".to_owned());
-        }
     }
     Ok(())
 }
 
-fn sibling_or_env_binary(env_var: &str, default_name: &str) -> Result<PathBuf, String> {
-    if let Ok(configured) = std::env::var(env_var)
-        && !configured.is_empty()
-    {
-        let p = PathBuf::from(configured);
-        require_academy_operator(&p)?;
-        return Ok(p);
+pub(crate) fn sibling_or_env_binary(env_var: &str, default_name: &str) -> Result<PathBuf, String> {
+    let candidates: &[&str] = if env_var == "PORTAL_MAINTENANCE_BIN" {
+        &["LUMINOVIA_MAINTENANCE_BINARY", "PORTAL_MAINTENANCE_BIN"]
+    } else {
+        &[env_var]
+    };
+    for var in candidates {
+        if let Ok(configured) = std::env::var(var)
+            && !configured.is_empty()
+        {
+            let p = PathBuf::from(configured);
+            require_academy_operator(&p)?;
+            return Ok(p);
+        }
     }
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
@@ -4421,7 +4767,7 @@ fn sibling_or_env_binary(env_var: &str, default_name: &str) -> Result<PathBuf, S
     Err("academy_native_operator_required".to_owned())
 }
 
-fn spki_pem_and_der_b64(public_key_bytes: &[u8]) -> Result<(String, String), String> {
+pub(crate) fn spki_pem_and_der_b64(public_key_bytes: &[u8]) -> Result<(String, String), String> {
     let text = std::str::from_utf8(public_key_bytes)
         .map_err(|_| "academy_licence_key".to_owned())?
         .trim();
@@ -4439,7 +4785,7 @@ fn spki_pem_and_der_b64(public_key_bytes: &[u8]) -> Result<(String, String), Str
     }
 }
 
-fn verify_academy_licence_offline(
+pub(crate) fn verify_academy_licence_offline(
     binary: &Path,
     envelope: &str,
     public_key_pem: &str,
@@ -4492,7 +4838,9 @@ fn verify_academy_licence_offline(
     Ok(parsed)
 }
 
-fn academy_mail_profile(env: &BTreeMap<String, String>) -> Result<Option<Value>, String> {
+pub(crate) fn academy_mail_profile(
+    env: &BTreeMap<String, String>,
+) -> Result<Option<Value>, String> {
     let dir_keys = [
         "ACADEMY_MAIL_SOCKET_DIR",
         "ACADEMY_MAIL_CREDENTIAL_DIR",
@@ -4566,7 +4914,7 @@ fn validated_brand_color(s: &str) -> Option<&str> {
     }
 }
 
-fn read_staged_academy_document_brand(
+pub(crate) fn read_staged_academy_document_brand(
     root: &Path,
     installation_id: &str,
     edition: &str,
@@ -4676,18 +5024,18 @@ fn match_compose_socket(
     Err("academy_native_socket_required".to_owned())
 }
 
-struct AcademyOperatorRequest<'a> {
-    binary: &'a Path,
-    compose_cmd: Option<&'a [String]>,
-    public_key_pem: &'a str,
-    installation_id: &'a str,
-    edition: &'a str,
-    release_commit: &'a str,
-    envelope: &'a str,
-    command: Value,
+pub(crate) struct AcademyOperatorRequest<'a> {
+    pub(crate) binary: &'a Path,
+    pub(crate) compose_cmd: Option<&'a [String]>,
+    pub(crate) public_key_pem: &'a str,
+    pub(crate) installation_id: &'a str,
+    pub(crate) edition: &'a str,
+    pub(crate) release_commit: &'a str,
+    pub(crate) envelope: &'a str,
+    pub(crate) command: Value,
 }
 
-fn invoke_academy_operator(req: AcademyOperatorRequest<'_>) -> Result<Value, String> {
+pub(crate) fn invoke_academy_operator(req: AcademyOperatorRequest<'_>) -> Result<Value, String> {
     let AcademyOperatorRequest {
         binary,
         compose_cmd,
@@ -4779,7 +5127,7 @@ fn invoke_academy_operator(req: AcademyOperatorRequest<'_>) -> Result<Value, Str
     Ok(row)
 }
 
-fn clean_receipt(
+pub(crate) fn clean_receipt(
     row: &Value,
     installation_id: &str,
     edition: &str,
@@ -4864,7 +5212,7 @@ fn clean_receipt(
     Ok(out)
 }
 
-fn compose_target_project(
+pub(crate) fn compose_target_project(
     root: &Path,
     installation_id: &str,
     edition: &str,
@@ -5005,8 +5353,9 @@ async fn academy_installation_impl(args: &[String]) -> Result<Value, String> {
     let compose_cmd = if let Some(ref r) = runtime_root {
         let (project, _, env, _) =
             compose_target_project(Path::new(r), installation_id, edition, release, false)?;
-        let _ = academy_mail_profile(&env)?;
-        Some(vec![
+        let mail = academy_mail_profile(&env)?;
+        let checkout = super::academy_a::common::checkout_root();
+        let mut cmd = vec![
             "compose".to_owned(),
             "--env-file".to_owned(),
             Path::new(r)
@@ -5015,13 +5364,45 @@ async fn academy_installation_impl(args: &[String]) -> Result<Value, String> {
                 .into_owned(),
             "--project-name".to_owned(),
             project,
-            "exec".to_owned(),
-            "-T".to_owned(),
-            "db".to_owned(),
-        ])
+            "-f".to_owned(),
+            checkout
+                .join("deploy/hostinger/selfhost/compose.yml")
+                .to_string_lossy()
+                .into_owned(),
+            "-f".to_owned(),
+            checkout
+                .join("deploy/academy/compose.override.yml")
+                .to_string_lossy()
+                .into_owned(),
+        ];
+        if mail.is_some() {
+            cmd.push("-f".to_owned());
+            cmd.push(
+                checkout
+                    .join("deploy/academy/compose.native-mail.yml")
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+        }
+        cmd.extend(["exec".to_owned(), "-T".to_owned(), "db".to_owned()]);
+        Some(cmd)
     } else {
         None
     };
+
+    if extra == ["--migrate"] {
+        return super::academy_a::installation::migrate_academy_installation(
+            &operator_bin,
+            &envelope,
+            &pem,
+            licence_path,
+            key_path,
+            installation_id,
+            edition,
+            release,
+        )
+        .await;
+    }
 
     if extra == ["--status"] {
         let row = invoke_academy_operator(AcademyOperatorRequest {
@@ -5099,7 +5480,21 @@ async fn academy_installation_impl(args: &[String]) -> Result<Value, String> {
             if !is_valid_uuid(val) {
                 return Err("academy_first_administrator_id_invalid".to_owned());
             }
-            let handover_bytes = read_academy_operator_input(Path::new(p_path), 2048)?;
+            let p = Path::new(p_path);
+            if !p.is_absolute() || !same_canonical_path(p) {
+                return Err("academy_profile_handover_path".to_owned());
+            }
+            let meta = fs::symlink_metadata(p)
+                .map_err(|_| "academy_profile_handover_private".to_owned())?;
+            if !check_regular_owned_single_link(&meta, true) {
+                return Err("academy_profile_handover_private".to_owned());
+            }
+            let handover_bytes = read_academy_operator_input(p, 2048)?;
+            let after = fs::symlink_metadata(p)
+                .map_err(|_| "academy_profile_handover_changed".to_owned())?;
+            if metadata_identity(&meta) != metadata_identity(&after) {
+                return Err("academy_profile_handover_changed".to_owned());
+            }
             let handover_str = String::from_utf8(handover_bytes)
                 .map_err(|_| "academy_profile_handover_path".to_owned())?;
             (Some(val.to_ascii_lowercase()), Some(handover_str))
@@ -5419,7 +5814,7 @@ async fn academy_health_impl(args: &[String]) -> Result<Value, String> {
         now_ms,
     )?;
 
-    let (project, _, env, receipt) =
+    let (project, required_storage_only, env, receipt) =
         compose_target_project(root, installation_id, edition, release_commit, true)?;
     let notifications = env
         .get("ACADEMY_NOTIFICATION_MAIL_ENABLED")
@@ -5459,10 +5854,23 @@ async fn academy_health_impl(args: &[String]) -> Result<Value, String> {
         inspect_args.extend(ids.iter().copied());
         let out = docker_with_host(Some("unix:///var/run/docker.sock"), &inspect_args)
             .map_err(|_| "academy_health_docker".to_owned())?;
-        out.lines()
+        let parsed: Vec<Value> = out
+            .lines()
             .filter(|l| !l.trim().is_empty())
             .map(|l| serde_json::from_str(l).map_err(|_| "academy_health_docker".to_owned()))
-            .collect::<Result<Vec<Value>, _>>()?
+            .collect::<Result<Vec<Value>, _>>()?;
+        let mut remaining: HashSet<&str> = ids.iter().copied().collect();
+        if remaining.len() != ids.len()
+            || parsed.len() != ids.len()
+            || !parsed.iter().all(|r| {
+                r.get("id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| remaining.remove(id))
+            })
+        {
+            return Err("academy_health_docker".to_owned());
+        }
+        parsed
     };
 
     let licence_digest = sha256_hex(envelope.as_bytes());
@@ -5520,8 +5928,21 @@ async fn academy_health_impl(args: &[String]) -> Result<Value, String> {
                 {
                     clean["licence_expires_at"] = row["licence_expires_at"].clone();
                     clean["licence_grace_until"] = row["licence_grace_until"].clone();
+                    let baseline = if required_storage_only {
+                        let b = row
+                            .get("storage_baseline")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        if matches!(b, "verified" | "ledger_mismatch" | "missing_ledger") {
+                            Value::String(b.to_owned())
+                        } else {
+                            Value::Null
+                        }
+                    } else {
+                        Value::Null
+                    };
                     clean["native_inventory"] = json!({
-                        "ledger": row.get("storage_baseline").cloned().unwrap_or(Value::Null),
+                        "ledger": baseline,
                         "seats": row["quota_states"]["seats"],
                         "storage": row["quota_states"]["storage"],
                     });
@@ -5545,11 +5966,27 @@ async fn academy_health_impl(args: &[String]) -> Result<Value, String> {
         now_ms,
     );
 
+    let expected_ledger = if current.as_ref().is_some_and(|c| {
+        c.pointer("/native_inventory/ledger")
+            .is_none_or(Value::is_null)
+    }) && !required_storage_only
+    {
+        match super::academy_a::installation::replay_expected_ledger() {
+            Ok(ledger) => ledger,
+            Err(_) => {
+                current = None;
+                Value::Null
+            }
+        }
+    } else {
+        Value::Null
+    };
+
     let mut facts = json!({
         "services": services,
         "topology": topology,
         "current": current,
-        "expected_ledger": Value::Null,
+        "expected_ledger": expected_ledger,
         "target_mismatch": target_mismatch,
         "backup": backup,
         "expected": {
@@ -5662,5 +6099,401 @@ mod tests {
         let sql = preview_admin_sql(&valid).unwrap();
         assert!(sql.contains("68fb716d-ffb4-4719-a81a-b332f3e35b08"));
         assert!(sql.contains("luminovia_preview_bootstrap"));
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn ensure_local_accounts_custom_follows_auth_and_preserves_existing() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("bootstrap.json");
+        private_write(
+            &marker,
+            r#"{"projectId":"previous-project","existingDataPreserved":false}"#,
+        )
+        .unwrap();
+
+        let mut seeded = 0usize;
+        let mut logged = String::new();
+        let res = ensure_local_accounts_custom(
+            "current-project",
+            &marker,
+            || async { Ok(json!({ "users": [] })) },
+            || {
+                seeded += 1;
+                async { Ok(()) }
+            },
+            |m| logged = m.to_owned(),
+            private_write,
+            || "2026-11-17T00:00:00.000Z".to_owned(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res, (true, false));
+        assert_eq!(seeded, 1);
+        assert!(logged.contains("fictional lecturers"));
+        let saved: Value = serde_json::from_str(&fs::read_to_string(&marker).unwrap()).unwrap();
+        assert_eq!(saved["projectId"], "current-project");
+        assert_eq!(saved["existingDataPreserved"], false);
+
+        let mut seeded2 = 0usize;
+        let res2 = ensure_local_accounts_custom(
+            "current-project-2",
+            &marker,
+            || async { Ok(json!({ "users": [{ "id": "existing" }] })) },
+            || {
+                seeded2 += 1;
+                async { Ok(()) }
+            },
+            |_| panic!("Existing accounts must not be reseeded"),
+            private_write,
+            || "2026-11-17T00:00:00.000Z".to_owned(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res2, (false, true));
+        assert_eq!(seeded2, 0);
+        let saved2: Value = serde_json::from_str(&fs::read_to_string(&marker).unwrap()).unwrap();
+        assert_eq!(saved2["projectId"], "current-project-2");
+        assert_eq!(saved2["existingDataPreserved"], true);
+    }
+
+    #[test]
+    fn reset_confirmation_and_prompt_validation() {
+        let project = "luminovia-portal";
+        let mut out = Vec::new();
+        let mut empty = std::io::Cursor::new(Vec::<u8>::new());
+        let err =
+            confirm_local_reset_with_io(&[], project, false, &mut empty, &mut out).unwrap_err();
+        assert!(err.contains("Confirmation required"));
+
+        assert!(
+            confirm_local_reset_with_io(
+                &["--confirm".into(), "other".into()],
+                project,
+                false,
+                &mut empty,
+                &mut out
+            )
+            .unwrap_err()
+            .contains("Use ./portal reset")
+        );
+        assert!(
+            confirm_local_reset_with_io(&["--yes".into()], project, false, &mut empty, &mut out)
+                .unwrap_err()
+                .contains("Use ./portal reset")
+        );
+        confirm_local_reset_with_io(
+            &["--confirm".into(), project.into()],
+            project,
+            false,
+            &mut empty,
+            &mut out,
+        )
+        .unwrap();
+
+        let mut no = std::io::Cursor::new(b"yes\n".to_vec());
+        let mut no_out = Vec::new();
+        assert!(
+            confirm_local_reset_with_io(&[], project, true, &mut no, &mut no_out)
+                .unwrap_err()
+                .contains("cancelled")
+        );
+
+        let mut yes = std::io::Cursor::new(format!("RESET {project}\n").into_bytes());
+        let mut yes_out = Vec::new();
+        confirm_local_reset_with_io(&[], project, true, &mut yes, &mut yes_out).unwrap();
+        assert!(
+            String::from_utf8(yes_out)
+                .unwrap()
+                .contains("Permanently erase local project luminovia-portal")
+        );
+    }
+
+    fn reset_checkout_fixture(project: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("supabase/.temp")).unwrap();
+        fs::create_dir_all(root.join("supabase/.branches")).unwrap();
+        fs::create_dir_all(root.join(".local")).unwrap();
+        fs::write(
+            root.join("supabase/config.toml"),
+            format!("project_id = \"{project}\"\n[api]\nport = 54321\n[db]\nport = 54322\n[local_smtp]\nport = 54324\n[auth]\nsite_url = \"http://127.0.0.1:5173\"\n"),
+        )
+        .unwrap();
+        fs::write(
+            root.join(".env.local"),
+            "VITE_SUPABASE_URL=http://127.0.0.1:54321\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join(".env.test.local"),
+            "SUPABASE_URL=http://127.0.0.1:54321\nDATABASE_URL=postgresql://fixture:fixture@127.0.0.1:54322/postgres\n",
+        )
+        .unwrap();
+        fs::write(root.join(".local/ADMIN-DEMO.txt"), "old fictional account").unwrap();
+        fs::write(root.join(".local/keep.txt"), "owned QA evidence").unwrap();
+        dir
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn reset_local_portal_deletes_only_verified_volumes_and_fails_closed() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        let project = "luminovia-portal";
+        let db_vol = format!("supabase_db_{project}");
+        let outsider = "supabase_db_fictional-other";
+
+        #[derive(Clone)]
+        struct Sim {
+            running: bool,
+            foreign_holder: bool,
+            volume_error: bool,
+            fail_stop: bool,
+            volumes: BTreeMap<String, BTreeMap<String, String>>,
+            calls: Vec<String>,
+        }
+
+        fn make_sim(project: &str, db_vol: &str, outsider: &str) -> Rc<RefCell<Sim>> {
+            let mut volumes = BTreeMap::new();
+            volumes.insert(
+                db_vol.to_owned(),
+                BTreeMap::from([(SUPABASE_OWNER_LABEL.to_owned(), project.to_owned())]),
+            );
+            volumes.insert(
+                outsider.to_owned(),
+                BTreeMap::from([(
+                    SUPABASE_OWNER_LABEL.to_owned(),
+                    "fictional-other".to_owned(),
+                )]),
+            );
+            Rc::new(RefCell::new(Sim {
+                running: true,
+                foreign_holder: false,
+                volume_error: false,
+                fail_stop: false,
+                volumes,
+                calls: Vec::new(),
+            }))
+        }
+
+        async fn run_case(
+            root: &Path,
+            sim: Rc<RefCell<Sim>>,
+            owned: bool,
+            project: &str,
+            db_vol: &str,
+        ) -> Result<(), String> {
+            let confirmed = local_reset_target(root)?;
+            let sim_doc = sim.clone();
+            let sim_stop = sim;
+            let project_s = project.to_owned();
+            let db_vol_s = db_vol.to_owned();
+            reset_local_portal_with(
+                root,
+                &confirmed,
+                move |args| {
+                    let sim = sim_doc.clone();
+                    let project = project_s.clone();
+                    let db_vol_s = db_vol_s.clone();
+                    async move {
+                        let mut st = sim.borrow_mut();
+                        let (res, act) = (args[0].as_str(), args[1].as_str());
+                        match (res, act) {
+                            ("container", "ls") => {
+                                if args.iter().any(|a| a == &format!("volume={db_vol_s}"))
+                                    && st.foreign_holder
+                                {
+                                    return Ok("foreign-id\n".to_owned());
+                                }
+                                if args.iter().any(|a| a.starts_with("volume=")) {
+                                    return Ok(String::new());
+                                }
+                                if !st.running {
+                                    return Ok(String::new());
+                                }
+                                if args.iter().any(|a| {
+                                    a == &format!("label={SUPABASE_OWNER_LABEL}={project}")
+                                }) {
+                                    Ok("portal-id\n".to_owned())
+                                } else {
+                                    Ok(format!("portal-id {db_vol_s}\n"))
+                                }
+                            }
+                            ("container", "inspect") => Ok(json!({
+                                "Name": format!("/{db_vol_s}"),
+                                "Labels": { SUPABASE_OWNER_LABEL: project },
+                                "Running": true,
+                                "Networks": { format!("portal_network_{project}"): {} },
+                                "Ports": { "5432/tcp": [{ "HostIp": "127.0.0.1" }] },
+                            })
+                            .to_string()),
+                            ("network", "ls") => Ok(String::new()),
+                            ("volume", "ls") => Ok(st
+                                .volumes
+                                .iter()
+                                .map(|(name, labels)| {
+                                    let lbls = labels
+                                        .iter()
+                                        .map(|(k, v)| format!("{k}={v}"))
+                                        .collect::<Vec<_>>()
+                                        .join(",");
+                                    json!({ "Name": name, "Labels": lbls }).to_string()
+                                })
+                                .collect::<Vec<_>>()
+                                .join("\n")),
+                            ("volume", "inspect") => {
+                                let vname = &args[2];
+                                let labels = st.volumes.get(vname).cloned().unwrap_or_default();
+                                Ok(json!([{
+                                    "Name": vname,
+                                    "Driver": "local",
+                                    "Scope": "local",
+                                    "Labels": labels,
+                                    "Options": Value::Null,
+                                }])
+                                .to_string())
+                            }
+                            ("volume", "rm") => {
+                                let vname = args[2].clone();
+                                st.calls.push(vname.clone());
+                                if st.volume_error {
+                                    return Err("fixture volume removal failed".to_owned());
+                                }
+                                st.volumes.remove(&vname);
+                                Ok(vname)
+                            }
+                            _ => Err(format!("Unexpected fixture op {res} {act}")),
+                        }
+                    }
+                },
+                move || Ok(owned),
+                move || {
+                    let sim = sim_stop.clone();
+                    async move {
+                        let mut st = sim.borrow_mut();
+                        if st.fail_stop {
+                            return Err("fixture stop failed".to_owned());
+                        }
+                        st.calls.push("stop".to_owned());
+                        st.running = false;
+                        Ok(())
+                    }
+                },
+            )
+            .await
+        }
+
+        // 1. Happy path removes owned volume and generated state, keeps keep.txt & config.toml.
+        let dir = reset_checkout_fixture(project);
+        let sim = make_sim(project, &db_vol, outsider);
+        run_case(dir.path(), sim.clone(), true, project, &db_vol)
+            .await
+            .unwrap();
+        assert_eq!(sim.borrow().calls, vec!["stop", &db_vol]);
+        assert_eq!(
+            sim.borrow().volumes.keys().collect::<Vec<_>>(),
+            vec![outsider]
+        );
+        for removed in [".env.local", ".env.test.local", ".local/ADMIN-DEMO.txt"] {
+            assert!(!dir.path().join(removed).exists());
+        }
+        assert_eq!(
+            fs::read_to_string(dir.path().join(".local/keep.txt")).unwrap(),
+            "owned QA evidence"
+        );
+        assert!(dir.path().join("supabase/config.toml").exists());
+
+        // 2. Non-owned running stack / foreign holder / bad label refuse all mutations.
+        let dir2 = reset_checkout_fixture(project);
+        let nonowned = make_sim(project, &db_vol, outsider);
+        assert!(
+            run_case(dir2.path(), nonowned.clone(), false, project, &db_vol)
+                .await
+                .unwrap_err()
+                .contains("owning portal checkout")
+        );
+        assert!(nonowned.borrow().calls.is_empty());
+
+        let occupied = make_sim(project, &db_vol, outsider);
+        occupied.borrow_mut().foreign_holder = true;
+        assert!(
+            run_case(dir2.path(), occupied.clone(), true, project, &db_vol)
+                .await
+                .unwrap_err()
+                .contains("unrelated container")
+        );
+        assert!(occupied.borrow().calls.is_empty());
+
+        let foreign = make_sim(project, &db_vol, outsider);
+        foreign.borrow_mut().volumes.insert(
+            db_vol.clone(),
+            BTreeMap::from([(
+                SUPABASE_OWNER_LABEL.to_owned(),
+                "a-different-project".to_owned(),
+            )]),
+        );
+        assert!(
+            run_case(dir2.path(), foreign.clone(), true, project, &db_vol)
+                .await
+                .unwrap_err()
+                .contains("foreign or nonstandard")
+        );
+        assert!(foreign.borrow().calls.is_empty());
+
+        // 3. Stop failure prevents volume deletion; volume rm error surfaces.
+        let stop_fail = make_sim(project, &db_vol, outsider);
+        stop_fail.borrow_mut().fail_stop = true;
+        assert!(
+            run_case(dir2.path(), stop_fail.clone(), true, project, &db_vol)
+                .await
+                .unwrap_err()
+                .contains("fixture stop failed")
+        );
+        assert_eq!(stop_fail.borrow().volumes.len(), 2);
+        assert!(dir2.path().join(".env.test.local").exists());
+
+        let rm_fail = make_sim(project, &db_vol, outsider);
+        rm_fail.borrow_mut().volume_error = true;
+        assert!(
+            run_case(dir2.path(), rm_fail, true, project, &db_vol)
+                .await
+                .unwrap_err()
+                .contains("fixture volume removal failed")
+        );
+    }
+
+    #[test]
+    fn private_write_and_process_ownership_safety_checks() {
+        let dir = tempfile::tempdir().unwrap();
+        let env_file = dir.path().join("env");
+        private_write(&env_file, "PASSWORD=value=with=equals\n").unwrap();
+        assert_eq!(
+            read_env_file(&env_file).get("PASSWORD").map(String::as_str),
+            Some("value=with=equals")
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&env_file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        private_write(&env_file, "PASSWORD=value=with=equals\n").unwrap();
+        assert_eq!(
+            fs::read_to_string(&env_file).unwrap(),
+            "PASSWORD=value=with=equals\n"
+        );
+
+        let bad_sess = RuntimeState {
+            pid: Some(i64::from(std::process::id())),
+            session: Some("not-a-runtime-supervisor".to_owned()),
+            ..Default::default()
+        };
+        assert!(!process_is_ours(&bad_sess, dir.path()));
+        let pid_one = RuntimeState {
+            pid: Some(1),
+            session: Some("00000000-0000-4000-a000-000000000001".to_owned()),
+            ..Default::default()
+        };
+        assert!(!process_is_ours(&pid_one, dir.path()));
     }
 }

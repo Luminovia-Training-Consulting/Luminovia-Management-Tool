@@ -36,7 +36,8 @@ pub fn is_hex_key64(bytes: &[u8]) -> bool {
 #[cfg(any(
     feature = "finance-db",
     feature = "contract-review",
-    feature = "revamp-tools"
+    feature = "revamp-tools",
+    feature = "ci-tools"
 ))]
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
@@ -45,7 +46,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// Generate `num_bytes` cryptographically random bytes encoded as lowercase hexadecimal.
-#[cfg(feature = "finance-db")]
+#[cfg(any(feature = "finance-db", feature = "ci-tools"))]
 pub fn random_hex(num_bytes: usize) -> Result<String, getrandom::Error> {
     let mut bytes = vec![0u8; num_bytes];
     getrandom::fill(&mut bytes)?;
@@ -119,7 +120,8 @@ mod tests {
     #[cfg(any(
         feature = "finance-db",
         feature = "contract-review",
-        feature = "revamp-tools"
+        feature = "revamp-tools",
+        feature = "ci-tools"
     ))]
     #[test]
     fn sha256_hex_matches_known_vectors() {
@@ -138,7 +140,7 @@ mod tests {
         assert!(is_lower_hex(&abc, 64));
     }
 
-    #[cfg(feature = "finance-db")]
+    #[cfg(any(feature = "finance-db", feature = "ci-tools"))]
     #[test]
     fn random_hex_generates_lowercase_hex_of_expected_byte_length() {
         assert_eq!(random_hex(0).unwrap(), "");

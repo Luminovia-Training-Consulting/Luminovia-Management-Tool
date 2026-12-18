@@ -16,8 +16,8 @@ read_settings() {
     curl --fail --silent --show-error --config "$operator_api_config" \
       --json @- "$internal_api/rest/v1/rpc/academy_customer_setup"
 }
-read_settings | node scripts/academy-customer-draft.mjs preview "$private_registry" -
-read_settings | node scripts/academy-customer-draft.mjs approve "$private_registry" - "$exact_approval"
+read_settings | luminovia-ops --academy-customer-draft preview "$private_registry" -
+read_settings | luminovia-ops --academy-customer-draft approve "$private_registry" - "$exact_approval"
 ```
 
 Use the trusted internal API origin and an operator-private curl configuration (mode 0600) that supplies the current operator bearer token and public API key. See the [Platform API reference](../../docs/API_REFERENCE.md). The response contains only the selected company's settings. Initial provisioning still uses the reviewed, signed handoff.
@@ -27,8 +27,8 @@ Alternatively, use the [fictional draft form](customer-draft.example.json) as a 
 Use `purpose: customer` for an actual customer and `purpose: rehearsal` for fictional testing. Record the agreed academy brand and asset-review reference, initial administrator, domain status, edition, locale and time zone, SMTP mode, backup retention, data region, support agreement and licence selection. Use the same `host_reference` for every draft targeting the same host so an overlapping runtime path is caught. Domain verification is recorded from the operator's review.
 
 ```sh
-node scripts/academy-customer-draft.mjs preview "$private_registry" "$private_draft"
-node scripts/academy-customer-draft.mjs approve "$private_registry" "$private_draft" "$exact_approval"
+luminovia-ops --academy-customer-draft preview "$private_registry" "$private_draft"
+luminovia-ops --academy-customer-draft approve "$private_registry" "$private_draft" "$exact_approval"
 ```
 
 Compare the preview and original private draft before setting `exact_approval` to the complete `APPROVE …` text returned by the preview. Any change to the approved details requires a fresh review. Keep `approved-drafts.json` private. It records names, contact addresses and approval times. An exact retry returns the original installation ID and receipt.
@@ -40,11 +40,11 @@ Use the [signed runtime handoff](RUNTIME-HANDOFF.md) to pass the approved instal
 Copy the [fictional version 2 licence request](customer-licence.example.json) to an operator-private file with mode 0600. Use the approved draft's `request_id` and generate a new version-4 `action_id`. Fill in the actual agreement reference, UTC dates, exact source revision and signed quotas. Review the original private file alongside the preview. The receipt binds the change to the already approved installation and edition.
 
 ```sh
-node scripts/academy-customer-draft.mjs preview-licence "$private_registry" "$licence_request"
-node scripts/academy-customer-draft.mjs issue-licence "$private_registry" \
+luminovia-ops --academy-customer-draft preview-licence "$private_registry" "$licence_request"
+luminovia-ops --academy-customer-draft issue-licence "$private_registry" \
   "$licence_request" "$exact_issuance_approval" "$private_issuer_key"
-node scripts/academy-customer-draft.mjs licence-history "$private_registry" "$draft_request_id"
-node scripts/academy-customer-draft.mjs export-licence "$private_registry" "$licence_action_id"
+luminovia-ops --academy-customer-draft licence-history "$private_registry" "$draft_request_id"
+luminovia-ops --academy-customer-draft export-licence "$private_registry" "$licence_action_id"
 ```
 
 Use the full `ISSUE …` text from the preview and the trusted Ed25519 issuer key in a private file. The export writes `licence-<action_id>.signed` with mode 0600 in the registry directory. Share only this file, through the agreed fulfilment channel. Keep the registry and the signing key private. The registry records the reviewed terms, the exact signed envelope and the timestamp for every action. Retrying the same action returns its original receipt. Concurrent requests from the same previous licence can record only one successor.
@@ -60,7 +60,8 @@ Commercial approval and payment take place in the agreed vendor workflow. The re
 Choose an installation UUID, an edition, a customer-controlled HTTPS domain, a bind address and a new directory outside the checkout. Use `127.0.0.1` for local staging. The included public ingress uses Caddy ACME and ports 80 and 443 on an explicitly chosen host address. A separate reverse proxy may terminate TLS using its own reviewed configuration.
 
 ```sh
-node scripts/academy-runtime-config.mjs "$runtime_root" "$installation_id" \
+cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- \
+  --academy-runtime-config "$runtime_root" "$installation_id" \
   customer-self-hosted "$portal_origin" "$bind_address"
 ```
 
@@ -99,7 +100,7 @@ names and JavaScript's default sort for file names, so rebuilt SBOM and notice
 bytes may change and the resulting package must be signed again. The Vite
 trace and staging inputs remain private to the build machine.
 
-Build and sign the matching brand and edition using `node scripts/academy-browser-package.mjs`. Obtain the signed licence, detached browser signature and two trusted public keys through the agreed delivery channels. Keep both signing keys with their respective issuers. Store the exact source commit in the independently reviewed target JSON.
+Build and sign the matching brand and edition using `luminovia-ops --academy-browser-package`. Obtain the signed licence, detached browser signature and two trusted public keys through the agreed delivery channels. Keep both signing keys with their respective issuers. Store the exact source commit in the independently reviewed target JSON.
 
 After setup, a confirmed local administrator opens **Academy administration → Public links** to set the academy's support, privacy policy, legal notice and terms URLs. Use publicly intended HTTPS addresses. Blank fields hide the corresponding links. These settings appear before sign-in and in the academy footer. Editing requires an active licence.
 
@@ -124,15 +125,16 @@ The target JSON copies `version`, `installation_id`, `edition`, `portal_origin`,
 
 Run the offline plan to review the approved target. On the intended host, repeat the same signed plan with `--check-host "$runtime_root"` before publishing the browser package or starting any private services. The host report exits with status 1 for any blocked check and never starts services, pulls images, writes stages, or prints credentials.
 
-The host check requires the reviewed checkout and its pinned Node version, a Linux distribution, a matching 64-bit Docker architecture, a local rootful Unix-socket Docker daemon, and quiet Compose validation of the dedicated profiles. The host preflight script (`scripts/academy-host-preflight.mjs`) currently checks for Python 3.12+, `flock` and `age`. Allow at least two CPU cores and 3.5 GiB usable RAM. Reserve 2 GiB for the runtime, 6 GiB for Docker, the signed Storage quota for data, and the same quota plus 2 GiB for one backup. Free bytes on a shared filesystem are counted once. The report checks that the IPv4 ingress address is local and TCP ports 80 and 443 are free on it for the supplied Caddy profile. The checks describe current host conditions; additional retained backups, workload and the actual network path need target validation.
+The host check requires the reviewed checkout, a Linux distribution, a matching 64-bit Docker architecture, a local rootful Unix-socket Docker daemon, and quiet Compose validation of the dedicated profiles. The host preflight (`luminovia-maintenance --academy-host`) currently checks for `flock` and `age`. Allow at least two CPU cores and 3.5 GiB usable RAM. Reserve 2 GiB for the runtime, 6 GiB for Docker, the signed Storage quota for data, and the same quota plus 2 GiB for one backup. Free bytes on a shared filesystem are counted once. The report checks that the IPv4 ingress address is local and TCP ports 80 and 443 are free on it for the supplied Caddy profile. The checks describe current host conditions; additional retained backups, workload and the actual network path need target validation.
 
 ```sh
-node scripts/academy-staging-plan.mjs "$target_json" \
+cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- \
+  --academy-staging-plan "$target_json" \
   "$runtime_root/runtime.env.public.env" "$package_directory" "$release_signature" \
   "$signed_licence" "$licence_public_key" "$release_public_key" \
   --check-host "$runtime_root"
 
-node scripts/academy-install-browser.mjs "$runtime_root" "$target_json" \
+luminovia-ops --academy-install-browser "$runtime_root" "$target_json" \
   "$package_directory" "$release_signature" "$signed_licence" \
   "$licence_public_key" "$release_public_key"
 ```
@@ -341,7 +343,7 @@ export PGHOST="$runtime_root/data/operator-socket" PGDATABASE=postgres PGUSER=po
     "$installation_id" "$edition" "$runtime_root" "$release_commit" \
     "$signed_licence" "$licence_public_key"
 ) || exit 1
-node scripts/academy-installation.mjs "$signed_licence" "$licence_public_key" \
+luminovia-ops --academy-installation "$signed_licence" "$licence_public_key" \
   "$installation_id" "$edition" "$release_commit"
 ```
 
@@ -352,9 +354,9 @@ For a reviewed customer draft, obtain the approved `initial_administrator.email`
 Use the same UUID, edition, licence and source revision that were used to stage the browser. Bind the confirmed identity and enable the verified course profile.
 
 ```sh
-node scripts/academy-installation.mjs "$signed_licence" "$licence_public_key" \
+luminovia-ops --academy-installation "$signed_licence" "$licence_public_key" \
   "$installation_id" "$edition" "$release_commit" --first-admin "$first_admin_auth_id"
-node scripts/academy-installation.mjs "$signed_licence" "$licence_public_key" \
+luminovia-ops --academy-installation "$signed_licence" "$licence_public_key" \
   "$installation_id" "$edition" "$release_commit" --course-access on
 ```
 
@@ -385,7 +387,7 @@ A retry after successful handover must match the first-administrator receipt.
 The two Compose profiles and the first-install command are covered by the dedicated tests.
 
 ```sh
-node --test scripts/runtime-academy-{browser-package,licence,runtime-config}.test.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test ops_academy_a --test ops_academy_cli_b
 node scripts/testing/academy-ingress-check.mjs "$caddy_binary" \
   "$runtime_root/browser" "$package_directory/manifest.json" "$portal_origin" 45682 "$envoy_binary"
 ```
@@ -412,7 +414,7 @@ unset PGHOSTADDR PGOPTIONS PGSERVICE
 export PORTAL_ACADEMY_OPERATOR_BIN="$verified_absolute_operator_path"
 export PORTAL_ACADEMY_RUNTIME_ROOT="$runtime_root"
 export PGHOST="$runtime_root/data/operator-socket" PGDATABASE=postgres PGUSER=postgres PGPORT=5432
-node scripts/academy-installation.mjs "$signed_licence" "$licence_public_key" \
+luminovia-ops --academy-installation "$signed_licence" "$licence_public_key" \
   "$installation_id" "$edition" "$release_commit" --status
 ```
 
@@ -426,7 +428,7 @@ Stop ingress using the installed release's Compose configuration. Keep the priva
 
 ```sh
 academy_compose --profile ingress stop web api-ingress
-node scripts/academy-install-browser.mjs "$runtime_root" "$target_json" \
+luminovia-ops --academy-install-browser "$runtime_root" "$target_json" \
   "$package_directory" "$new_release_signature" "$new_licence" \
   "$licence_public_key" "$release_public_key" --renew-licence "$previous_licence"
 academy_compose --profile ingress up -d --no-deps --force-recreate --wait api-ingress web
@@ -486,7 +488,7 @@ private file readable by the monitoring account.
 sudo env PORTAL_ACADEMY_OPERATOR_BIN="$verified_absolute_operator_path" \
   PORTAL_RUST_STORAGE_ONLY="${PORTAL_RUST_STORAGE_ONLY:-0}" \
   PGHOST="$runtime_root/data/operator-socket" PGDATABASE=postgres PGUSER=postgres PGPORT=5432 \
-  "$(command -v node)" scripts/academy-health.mjs \
+  luminovia-ops --academy-health \
   "$runtime_root" "$licence_file" "$licence_public_key" \
   "$installation_id" "$edition" "$release_commit" \
   --backup-receipt "$backup_receipt" --max-backup-age-hours 24 --expect-ingress
@@ -504,9 +506,9 @@ Stop the reviewed project's ingress services. Switch the course profile off with
 
 ```sh
 academy_compose --profile ingress stop web api-ingress
-node scripts/academy-installation.mjs "$old_licence" "$licence_public_key" \
+luminovia-ops --academy-installation "$old_licence" "$licence_public_key" \
   "$installation_id" "$edition" "$old_release_commit" --course-access off
-node scripts/academy-install-browser.mjs "$runtime_root" "$new_target_json" \
+luminovia-ops --academy-install-browser "$runtime_root" "$new_target_json" \
   "$new_package_directory" "$new_release_signature" "$new_licence" \
   "$licence_public_key" "$release_public_key" --replace-revision "$old_release_commit"
 ```

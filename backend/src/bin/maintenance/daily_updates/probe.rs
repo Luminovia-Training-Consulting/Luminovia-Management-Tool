@@ -1160,9 +1160,8 @@ fn build_http_client(env_map: &BTreeMap<String, String>) -> Result<reqwest::Clie
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(90));
-    if let Some(cert_path) = env::var_os("SSL_CERT_FILE")
-        .or_else(|| env::var_os("NODE_EXTRA_CA_CERTS"))
-        .or_else(|| env_map.get("SSL_CERT_FILE").map(OsString::from))
+    if let Some(cert_path) =
+        env::var_os("SSL_CERT_FILE").or_else(|| env_map.get("SSL_CERT_FILE").map(OsString::from))
     {
         let pem = fs::read(Path::new(&cert_path))
             .map_err(|e| format!("Failed to read TLS certificate: {e}"))?;

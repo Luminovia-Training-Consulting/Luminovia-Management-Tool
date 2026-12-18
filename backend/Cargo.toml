@@ -15,8 +15,9 @@ revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
 # uses scoped storage and may only contact Supabase Auth for identity.
 finance-api = ["finance-db"]
 calendar-api = ["finance-db"]
-finance-db = ["dep:rustix", "dep:futures-core", "tokio/process", "dep:tempfile", "dep:ed25519-dalek", "dep:native-tls", "dep:tokio-native-tls", "dep:subtle", "dep:zip", "dep:multer", "dep:bytes", "dep:rsa", "sha2/oid", "dep:hyper", "dep:hyper-util", "hyper/server", "hyper-util/service", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "http-server", "dep:time", "dep:reqwest", "dep:serde_json", "dep:sea-query", "dep:sea-query-sqlx", "dep:sqlx", "dep:base64", "dep:p256", "dep:hkdf", "dep:aes-gcm", "dep:httpdate", "dep:flate2", "dep:krilla", "dep:rustybuzz", "dep:unicode-normalization"]
-h5p-runtime = ["http-server", "tokio/fs", "dep:libc", "dep:http-body", "dep:url", "dep:percent-encoding", "dep:serde_json"]
+finance-db = ["ci-tools", "dep:rustix", "dep:futures-core", "tokio/process", "dep:tempfile", "dep:ed25519-dalek", "dep:native-tls", "dep:tokio-native-tls", "dep:subtle", "dep:zip", "dep:multer", "dep:bytes", "dep:rsa", "sha2/oid", "dep:hyper", "dep:hyper-util", "hyper/server", "hyper-util/service", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "http-server", "dep:time", "dep:reqwest", "dep:serde_json", "dep:sea-query", "dep:sea-query-sqlx", "dep:sqlx", "dep:base64", "dep:p256", "dep:hkdf", "dep:aes-gcm", "dep:httpdate", "dep:flate2", "dep:krilla", "dep:rustybuzz", "dep:unicode-normalization"]
+ci-tools = ["dep:getrandom", "dep:jiff", "dep:percent-encoding", "dep:reqwest", "dep:rustix", "dep:serde", "dep:serde_json", "dep:sha1", "dep:sha2", "dep:tempfile", "dep:tokio", "tokio/fs", "tokio/process", "dep:url"]
+h5p-runtime = ["http-server", "tokio/fs", "dep:libc", "dep:http-body", "dep:url", "dep:percent-encoding", "dep:serde_json", "dep:reqwest", "dep:zip", "dep:flate2", "dep:sha2", "dep:tempfile"]
 storage-export = ["dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:tokio", "tokio/io-std"]
 http-server = ["dep:axum", "dep:http-body-util", "dep:serde", "dep:tokio"]
 
@@ -194,6 +195,11 @@ required-features = ["finance-db"]
 name = "luminovia-ops"
 path = "src/bin/luminovia-ops.rs"
 required-features = ["finance-db"]
+
+[[bin]]
+name = "luminovia-ci"
+path = "src/bin/luminovia-ci.rs"
+required-features = ["ci-tools"]
 
 [[example]]
 name = "catalogue_inventory"

@@ -10,9 +10,9 @@ import {DateTime} from "luxon";
 import {Uint8ArrayReader, Uint8ArrayWriter, ZipWriter} from "@zip.js/zip.js";
 import {actor, adminLogin, api, checked, login,} from "./helpers/accounts-support";
 import {fillWorkbookCell} from "./helpers/spreadsheet";
-import {accountingTestPdf} from "../../scripts/testing/accounting-pdf.mjs";
-import {scormFixtureZip} from "../../scripts/testing/scorm-fixture.ts";
-import {runXapiDispatchCli} from "../../scripts/testing/fixtures/xapi/xapi-lrs-dispatch.mjs";
+import {accountingTestPdf} from "./helpers/accounting-pdf";
+import {scormFixtureZip} from "./helpers/scorm-fixture";
+import {runXapiDispatchCli} from "./helpers/xapi-lrs-dispatch";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",

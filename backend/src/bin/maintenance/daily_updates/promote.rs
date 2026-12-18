@@ -3,10 +3,9 @@
 //! Verify the tested base and remote contents before resuming a partial publication.
 
 use super::{
-    ALLOWED_FILE_COUNT, API_BASE, CandidatePatch, FILE_TYPE_SOURCE, IMAGE_POLICIES, JOSE_SOURCE,
-    NODE_VERSION, PG_POLICY, PG_PROOF, REPOSITORY, SDK_FILES, compare_versions, compose_images,
-    has_exact_import, is_allowed_file, is_pg17_pin, is_semver_3, is_sha40_lower,
-    percent_encode_component,
+    ALLOWED_FILE_COUNT, API_BASE, CandidatePatch, IMAGE_POLICIES, NODE_VERSION, PG_POLICY,
+    PG_PROOF, REPOSITORY, SDK_FILES, compare_versions, compose_images, has_exact_import,
+    is_allowed_file, is_pg17_pin, is_semver_3, is_sha40_lower, percent_encode_component,
     probe::random_uuid_v4,
     runner::{
         ProofEnvironment, assert_pg_inventory, run_command_bytes, run_command_stdout,
@@ -60,14 +59,8 @@ fn normalize_compose_pins(text: &str) -> String {
     out
 }
 
-fn find_sdk_pins<'a>(text: &'a str, path: &str) -> Vec<&'a str> {
-    let prefix = if path == JOSE_SOURCE {
-        "jsr:@panva/jose@"
-    } else if path == FILE_TYPE_SOURCE {
-        "npm:file-type@"
-    } else {
-        "npm:@supabase/supabase-js@"
-    };
+fn find_sdk_pins(text: &str) -> Vec<&str> {
+    let prefix = "npm:@supabase/supabase-js@";
     let mut matches = Vec::new();
     let mut offset = 0usize;
     while let Some(pos) = text[offset..].find(prefix) {
@@ -78,12 +71,7 @@ fn find_sdk_pins<'a>(text: &'a str, path: &str) -> Vec<&'a str> {
             .find(|c: char| !c.is_ascii_digit() && c != '.')
             .unwrap_or(rest.len());
         let ver = &rest[..end_rel];
-        let valid = if path == JOSE_SOURCE {
-            super::is_1_to_3_part_version(ver)
-        } else {
-            is_semver_3(ver)
-        };
-        if valid {
+        if is_semver_3(ver) {
             matches.push(&text[start..ver_start + end_rel]);
             offset = ver_start + end_rel;
         } else {
@@ -245,17 +233,10 @@ pub(crate) fn validate_file_change(
         return Ok(());
     }
 
-    let before_pins = find_sdk_pins(before, path);
-    let after_pins = find_sdk_pins(after, path);
+    let before_pins = find_sdk_pins(before);
+    let after_pins = find_sdk_pins(after);
     if after_pins.len() != 1 || before_pins.len() != 1 {
         return Err("Expected exactly one SDK pin in file.".to_owned());
-    }
-    if path == JOSE_SOURCE {
-        let from = before_pins[0].rsplit('@').next().unwrap_or("");
-        let to = after_pins[0].rsplit('@').next().unwrap_or("");
-        if !stable_version(to) || compare_versions(to, from) == Ordering::Less {
-            return Err("Router JSR pin must be exact stable and cannot downgrade.".to_owned());
-        }
     }
     let norm_before = before.replacen(before_pins[0], "VERIFIED_SDK_PIN", 1);
     let norm_after = after.replacen(after_pins[0], "VERIFIED_SDK_PIN", 1);
@@ -369,11 +350,10 @@ pub(crate) fn validate_patch(
         assert_pg_inventory(&proof, root, proof_env)?;
     }
 
-    let touches_sdk = patch.files.iter().any(|item| {
-        item.path == "package.json"
-            || SDK_FILES.contains(&item.path.as_str())
-            || item.path == FILE_TYPE_SOURCE
-    });
+    let touches_sdk = patch
+        .files
+        .iter()
+        .any(|item| item.path == "package.json" || SDK_FILES.contains(&item.path.as_str()));
     if touches_sdk {
         let content = |path: &str| -> Result<String, String> {
             if let Some(after) = after_files.get(path) {
@@ -392,13 +372,6 @@ pub(crate) fn validate_patch(
             if !has_exact_import(&content(file)?, &expected_sdk) {
                 return Err("Edge and frontend SDK pins differ.".to_owned());
             }
-        }
-        let file_type_ver = pkg["devDependencies"]["file-type"]
-            .as_str()
-            .ok_or_else(|| "Missing file-type version.".to_owned())?;
-        let expected_ft = format!("npm:file-type@{file_type_ver}");
-        if !has_exact_import(&content(FILE_TYPE_SOURCE)?, &expected_ft) {
-            return Err("Edge and tested file-type pins differ.".to_owned());
         }
     }
 

@@ -1,7 +1,7 @@
 /** Staff author and reuse an exact bank question on the disposable QA stack. */
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { enablePremiumAndLinkParticipant } from "../../scripts/testing/company-participant.mjs";
+import { enablePremiumAndLinkParticipant } from "./helpers/company-participant";
 import { actor, api, checked, login } from "./helpers/accounts-support";
 
 test.skip(

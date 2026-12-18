@@ -1,10 +1,8 @@
 //! Caddy / gateway writer fencing & unfencing, gateway state verification,
 //! and edge group / Compose handoff verification for the host updater.
 
-#[cfg(test)]
 use super::config::{edge_group_digest, sha256_hex};
 use serde_json::Value;
-#[cfg(test)]
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(test)]
 use std::net::Ipv4Addr;
@@ -29,7 +27,6 @@ pub(crate) const WRITERS: [&str; 6] =
     ["auth", "rest", "realtime", "storage", "api-gw", "functions"];
 pub(crate) const REMOVAL_AUTH_SERVICE: &str = "removal-auth";
 pub(crate) const MAX_GATEWAY_FILE_BYTES: usize = 512 * 1024;
-#[cfg(test)]
 pub(crate) const MAX_EDGE_PLAN_BYTES: usize = 32_768;
 #[cfg(test)]
 pub(crate) const MAX_RELEASE_PATH: usize = 250;
@@ -68,13 +65,10 @@ pub(crate) const NATIVE_ONLY_INGRESS_FLAGS: [&str; 15] = [
     "PORTAL_RUST_MAIL_ADMIN_INGRESS",
 ];
 
-#[cfg(test)]
 pub(crate) const PDF_NOTICES_PREFIX: &str = "deploy/hostinger/licenses/DejaVu/";
-#[cfg(test)]
 pub(crate) const PDF_LICENSE_HASH: &str =
     "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e5958a93";
 
-#[cfg(test)]
 pub(crate) const LEGACY_PDF_ASSETS: [&str; 3] = [
     "supabase/functions/course-documents/assets/DejaVuSans.ttf",
     "supabase/functions/course-documents/assets/LICENSE-DejaVu.txt",
@@ -94,7 +88,6 @@ pub(crate) const LEGACY_DELIVERY_FILES: [&str; 10] = [
     "deploy/hostinger/notification-push/worker.mjs",
 ];
 
-#[cfg(test)]
 pub(crate) const LEGACY_RELAY_INPUTS: [&str; 2] = [
     "scripts/mail-relay.py",
     "deploy/hostinger/selfhost/migrate-mail-relay-env.mjs",
@@ -757,7 +750,6 @@ pub(crate) fn verify_private_gateway_address(networks_json: &str) -> GatewayResu
     Ok(format!("http://{ip}:8000"))
 }
 
-#[cfg(test)]
 pub(crate) fn verify_storage_routes_verdict(verdict: &[u8]) -> GatewayResult<()> {
     if verdict.trim_ascii() != b"native-ingress-v1" {
         return Err("native_gateway_route_mismatch");
@@ -765,7 +757,6 @@ pub(crate) fn verify_storage_routes_verdict(verdict: &[u8]) -> GatewayResult<()>
     Ok(())
 }
 
-#[cfg(test)]
 pub(crate) fn verify_native_compose_verdict(
     compose_yml: &str,
     verdict: &[u8],
@@ -817,7 +808,6 @@ pub(crate) fn allowed_release_path(name: &str) -> bool {
 
 /// Validate the `--edge-retirement` JSON payload from `luminovia-maintenance`
 /// against the controller's pinned `EDGE_GROUP_DIGESTS` and delivery path sets.
-#[cfg(test)]
 pub(crate) fn verify_edge_retirement_response(
     response_bytes: &[u8],
     requested_flags: &[&str],
@@ -841,7 +831,7 @@ pub(crate) fn verify_edge_retirement_response(
     for (name, paths) in parsed {
         if paths
             .iter()
-            .any(|p| !p.is_ascii() || p.contains('\n') || !allowed_release_path(p))
+            .any(|p| !p.is_ascii() || p.contains('\n') || !super::config::allowed_release_path(p))
         {
             return Err("invalid_native_edge_group");
         }
@@ -873,7 +863,6 @@ pub(crate) fn verify_edge_retirement_response(
     Ok(modules)
 }
 
-#[cfg(test)]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct NativeHandoffFlags {
     pub(crate) native_compose: bool,
@@ -883,7 +872,6 @@ pub(crate) struct NativeHandoffFlags {
     pub(crate) delivery_plan: bool,
 }
 
-#[cfg(test)]
 #[derive(Debug, Clone, Default)]
 pub(crate) struct NativeHandoffContext {
     pub(crate) state_compose_owner: Option<String>,
@@ -933,7 +921,6 @@ pub(crate) fn verify_native_compose_build_json(bytes: &[u8]) -> GatewayResult<bo
 
 /// Verify schema version, compose/relay/function/delivery ownership handoffs,
 /// and retired file exclusions for a native release `build.json`.
-#[cfg(test)]
 pub(crate) fn verify_native_handoff_profile(
     build: &Value,
     incoming_paths: &BTreeSet<String>,

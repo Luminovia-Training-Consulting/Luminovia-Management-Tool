@@ -2,8 +2,12 @@
 //! No database, portal credentials or user-controlled filesystem roots.
 #[path = "h5p/assets.rs"]
 mod assets;
+#[path = "h5p/build.rs"]
+mod build;
 #[path = "h5p/config.rs"]
 mod config;
+#[path = "h5p/download.rs"]
+mod download;
 #[path = "h5p/policy.rs"]
 mod policy;
 #[path = "h5p/routing.rs"]
@@ -77,7 +81,75 @@ async fn serve(State(runtime): State<Arc<Runtime>>, request: Request) -> Respons
     response
 }
 
-fn main() -> io::Result<()> {
+fn main() -> std::process::ExitCode {
+    let args: Vec<String> = match std::env::args_os()
+        .skip(1)
+        .map(|a| a.into_string())
+        .collect::<Result<Vec<_>, _>>()
+    {
+        Ok(args) => args,
+        Err(_) => {
+            eprintln!("arguments must be valid UTF-8");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    if let Some((cmd, rest)) = args.split_first() {
+        match cmd.as_str() {
+            "--help" | "-h" => {
+                eprintln!(
+                    "Usage:\n  luminovia-h5p\n  luminovia-h5p --build [--root <dir>]\n  luminovia-h5p --download <output-dir> | <library> <output-file>"
+                );
+                return std::process::ExitCode::SUCCESS;
+            }
+            "--build" => {
+                let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                    .max_blocking_threads(8)
+                    .enable_all()
+                    .build()
+                else {
+                    eprintln!("failed to initialize async runtime");
+                    return std::process::ExitCode::FAILURE;
+                };
+                return match runtime.block_on(build::run_build(rest)) {
+                    Ok(()) => std::process::ExitCode::SUCCESS,
+                    Err(err) => {
+                        eprintln!("{err}");
+                        std::process::ExitCode::FAILURE
+                    }
+                };
+            }
+            "--download" => {
+                let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+                    .max_blocking_threads(8)
+                    .enable_all()
+                    .build()
+                else {
+                    eprintln!("failed to initialize async runtime");
+                    return std::process::ExitCode::FAILURE;
+                };
+                return match runtime.block_on(download::run_download(rest)) {
+                    Ok(()) => std::process::ExitCode::SUCCESS,
+                    Err(err) => {
+                        eprintln!("{err}");
+                        std::process::ExitCode::FAILURE
+                    }
+                };
+            }
+            other => {
+                eprintln!("unknown option: {other}");
+                return std::process::ExitCode::FAILURE;
+            }
+        }
+    }
+
+    if let Err(err) = serve_main() {
+        eprintln!("{err}");
+        return std::process::ExitCode::FAILURE;
+    }
+    std::process::ExitCode::SUCCESS
+}
+
+fn serve_main() -> io::Result<()> {
     let config = config::Config::load()?;
     let state = Arc::new(Runtime {
         assets: assets::Assets::load(&config.root)?,
