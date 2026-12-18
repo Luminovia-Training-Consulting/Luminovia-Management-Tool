@@ -179,7 +179,7 @@ pub fn start_portal<'a>(
                 }
                 let config = project_config(checkout)
                     .map_err(|e| RuntimeError::new(RuntimeErrorKind::Config, e))?;
-                verify_loopback_bindings(checkout, Some(&docker_host), &config.id, true).await?;
+                verify_loopback_bindings(checkout, Some(&docker_host), &config.id, false).await?;
                 print_status(checkout, Some(ex))?;
                 return Ok(());
             }

@@ -238,7 +238,7 @@ mod tests {
         let id = "a".repeat(64);
         assert_eq!(
             docker_arguments(&id, false),
-            vec![
+            [
                 "--host=unix:///var/run/docker.sock",
                 "exec",
                 id.as_str(),

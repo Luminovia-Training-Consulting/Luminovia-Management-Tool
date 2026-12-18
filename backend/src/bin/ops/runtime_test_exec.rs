@@ -277,8 +277,12 @@ pub async fn run_command(
             .code()
             .map(|c| c.to_string())
             .unwrap_or_else(|| "signal".to_owned());
-        let tail_start = safe.trim().len().saturating_sub(1500);
-        let tail = &safe.trim()[tail_start..];
+        let trimmed = safe.trim();
+        let mut tail_start = trimmed.len().saturating_sub(1500);
+        while tail_start < trimmed.len() && !trimmed.is_char_boundary(tail_start) {
+            tail_start += 1;
+        }
+        let tail = &trimmed[tail_start..];
         Err(format!(
             "{} {preview_args} {reason} ({code_str}). {tail}",
             file.display()

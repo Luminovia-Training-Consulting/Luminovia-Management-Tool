@@ -339,7 +339,7 @@ pub async fn run_command(
                 }
             }
         }
-        _ = input_err_rx.recv() => {
+        Some(()) = input_err_rx.recv() => {
             termination = Some("input failed");
             kill_child_group(&mut child, pid, false);
             tokio::select! {
@@ -540,5 +540,16 @@ mod tests {
         assert!(err.message.contains("cancelled"), "{}", err.message);
         let raw_pid = rustix::process::Pid::from_raw(pid).unwrap();
         assert!(rustix::process::test_kill_process(raw_pid).is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "current_thread")]
+    async fn opts_input_completion_does_not_fail_child() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut opts = CommandOptions::new(dir.path(), Vec::new());
+        opts.quiet = true;
+        opts.input = Some(b"hello-stdin\n".to_vec());
+        let output = run_command(Path::new("cat"), &[], opts).await.unwrap();
+        assert_eq!(output, "hello-stdin\n");
     }
 }

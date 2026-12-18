@@ -419,7 +419,7 @@ pub async fn run_runtime_supervisor(args: &[String]) -> ExitCode {
                 Ok(Ok(())) => {
                     tokio::select! {
                         _ = &mut sig_fut => shutdown_supervisor(&ctx, 0, None, None).await,
-                        _ = child_exit_rx.recv() => shutdown_supervisor(&ctx, 1, None, None).await,
+                        Some(_) = child_exit_rx.recv() => shutdown_supervisor(&ctx, 1, None, None).await,
                     }
                 }
                 Ok(Err(err)) => {
@@ -436,7 +436,7 @@ pub async fn run_runtime_supervisor(args: &[String]) -> ExitCode {
         _ = &mut sig_fut => {
             shutdown_supervisor(&ctx, 0, None, Some(startup_handle)).await
         }
-        _ = child_exit_rx.recv() => {
+        Some(_) = child_exit_rx.recv() => {
             shutdown_supervisor(&ctx, 1, None, Some(startup_handle)).await
         }
     };

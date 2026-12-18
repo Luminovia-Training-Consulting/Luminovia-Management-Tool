@@ -1482,8 +1482,16 @@ fn read_xattrs(path: &Path) -> Result<BTreeMap<String, String>, BackupError> {
         let list_bytes = loop {
             let size = match llistxattr_query(path) {
                 Ok(size) => size,
-                Err(Errno::OPNOTSUPP | Errno::NOSYS) => return Ok(attrs),
-                Err(_) => return Err(BackupError::new("extended_attribute_capture_failed")),
+                Err(
+                    Errno::OPNOTSUPP | Errno::NOSYS | Errno::NODATA | Errno::PERM | Errno::ACCESS,
+                ) => {
+                    return Ok(attrs);
+                }
+                Err(err) => {
+                    return Err(BackupError::new(format!(
+                        "extended_attribute_capture_failed: {err}"
+                    )));
+                }
             };
             if size == 0 {
                 return Ok(attrs);
@@ -1495,8 +1503,16 @@ fn read_xattrs(path: &Path) -> Result<BTreeMap<String, String>, BackupError> {
                     break buf;
                 }
                 Err(Errno::RANGE) => continue,
-                Err(Errno::OPNOTSUPP | Errno::NOSYS) => return Ok(attrs),
-                Err(_) => return Err(BackupError::new("extended_attribute_capture_failed")),
+                Err(
+                    Errno::OPNOTSUPP | Errno::NOSYS | Errno::NODATA | Errno::PERM | Errno::ACCESS,
+                ) => {
+                    return Ok(attrs);
+                }
+                Err(err) => {
+                    return Err(BackupError::new(format!(
+                        "extended_attribute_capture_failed: {err}"
+                    )));
+                }
             }
         };
 
@@ -1510,12 +1526,16 @@ fn read_xattrs(path: &Path) -> Result<BTreeMap<String, String>, BackupError> {
             let val_bytes = loop {
                 let size = match lgetxattr_query(path, key) {
                     Ok(size) => size,
-                    Err(Errno::NODATA) => {
+                    Err(Errno::NODATA | Errno::PERM | Errno::ACCESS) => {
                         skipped = true;
                         break Vec::new();
                     }
                     Err(Errno::OPNOTSUPP | Errno::NOSYS) => return Ok(attrs),
-                    Err(_) => return Err(BackupError::new("extended_attribute_capture_failed")),
+                    Err(err) => {
+                        return Err(BackupError::new(format!(
+                            "extended_attribute_capture_failed: {err}"
+                        )));
+                    }
                 };
                 if size == 0 {
                     break Vec::new();
@@ -1527,12 +1547,16 @@ fn read_xattrs(path: &Path) -> Result<BTreeMap<String, String>, BackupError> {
                         break buf;
                     }
                     Err(Errno::RANGE) => continue,
-                    Err(Errno::NODATA) => {
+                    Err(Errno::NODATA | Errno::PERM | Errno::ACCESS) => {
                         skipped = true;
                         break Vec::new();
                     }
                     Err(Errno::OPNOTSUPP | Errno::NOSYS) => return Ok(attrs),
-                    Err(_) => return Err(BackupError::new("extended_attribute_capture_failed")),
+                    Err(err) => {
+                        return Err(BackupError::new(format!(
+                            "extended_attribute_capture_failed: {err}"
+                        )));
+                    }
                 }
             };
             if skipped {

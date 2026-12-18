@@ -2841,7 +2841,7 @@ pub(crate) async fn local_admin_recovery_impl() -> Result<(), String> {
         return Err("Zuerst das eigene lokale Portal mit ./portal start starten.".to_owned());
     }
 
-    verify_loopback_bindings(None, &config.id, true)?;
+    verify_loopback_bindings(None, &config.id, false)?;
     let env = read_env_file(&checkout.join(".env.test.local"));
     let supa_url = env.get("SUPABASE_URL").ok_or_else(|| {
         "Die lokale Auth-Konfiguration stimmt nicht mit diesem Portal überein.".to_owned()
