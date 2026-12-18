@@ -104,54 +104,19 @@ fn is_canonical_uuid(s: &str) -> bool {
 }
 
 fn generate_uuid_v4() -> String {
-    let mut bytes: [u8; 16] = rand::random();
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        bytes[0],
-        bytes[1],
-        bytes[2],
-        bytes[3],
-        bytes[4],
-        bytes[5],
-        bytes[6],
-        bytes[7],
-        bytes[8],
-        bytes[9],
-        bytes[10],
-        bytes[11],
-        bytes[12],
-        bytes[13],
-        bytes[14],
-        bytes[15],
-    )
+    luminovia_backend::identifiers::random_uuid_v4().expect("system RNG unavailable")
 }
 
 /// Produce canonical JSON matching Python's
 /// `json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)`.
 pub(crate) fn canonical_json_string(value: &Value) -> MigrationResult<String> {
-    let compact = serde_json::to_string(value).map_err(|_| "invalid_canonical_json")?;
-    if compact.is_ascii() {
-        return Ok(compact);
-    }
-    let mut out = String::with_capacity(compact.len());
-    let mut buf = [0u16; 2];
-    for ch in compact.chars() {
-        if ch.is_ascii() {
-            out.push(ch);
-        } else {
-            for unit in ch.encode_utf16(&mut buf) {
-                out.push_str(&format!("\\u{unit:04x}"));
-            }
-        }
-    }
-    Ok(out)
+    Ok(luminovia_backend::canonical_json::canonical_json_string(
+        value,
+    ))
 }
 
 pub(crate) fn canonical_digest(value: &Value) -> MigrationResult<String> {
-    let canonical = canonical_json_string(value)?;
-    Ok(sha256_hex(canonical.as_bytes()))
+    Ok(luminovia_backend::canonical_json::canonical_digest(value))
 }
 
 struct UniqueValue(Value);
@@ -230,130 +195,7 @@ fn parse_unique_json(text: &str) -> Result<Value, &'static str> {
 
 /// Remove SQL quoted values and comments while retaining executable statement tokens.
 pub(crate) fn visible_sql(source: &str) -> MigrationResult<String> {
-    let bytes = source.as_bytes();
-    let mut result = String::with_capacity(source.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index..].starts_with(b"--") {
-            match bytes[index + 2..].iter().position(|&b| b == b'\n') {
-                Some(offset) => index += 2 + offset,
-                None => index = bytes.len(),
-            }
-            result.push(' ');
-        } else if bytes[index..].starts_with(b"/*") {
-            let mut depth = 1usize;
-            index += 2;
-            while index < bytes.len() && depth > 0 {
-                if bytes[index..].starts_with(b"/*") {
-                    depth += 1;
-                    index += 2;
-                } else if bytes[index..].starts_with(b"*/") {
-                    depth -= 1;
-                    index += 2;
-                } else {
-                    let ch_len = source[index..]
-                        .chars()
-                        .next()
-                        .map(char::len_utf8)
-                        .unwrap_or(1);
-                    index += ch_len;
-                }
-            }
-            if depth > 0 {
-                return Err("invalid_migration_sql");
-            }
-            result.push(' ');
-        } else if bytes[index] == b'\'' || bytes[index] == b'"' {
-            let quote = bytes[index];
-            let escaped = quote == b'\''
-                && index > 0
-                && matches!(bytes[index - 1], b'E' | b'e')
-                && (index < 2
-                    || !(bytes[index - 2].is_ascii_alphanumeric() || bytes[index - 2] == b'_'));
-            index += 1;
-            let mut closed = false;
-            while index < bytes.len() {
-                if bytes[index] == quote {
-                    if index + 1 < bytes.len() && bytes[index + 1] == quote {
-                        index += 2;
-                        continue;
-                    }
-                    index += 1;
-                    closed = true;
-                    break;
-                }
-                if bytes[index] == b'\\' && escaped {
-                    if index + 1 >= bytes.len() {
-                        return Err("invalid_migration_sql");
-                    }
-                    index += 1;
-                    let ch_len = source[index..]
-                        .chars()
-                        .next()
-                        .map(char::len_utf8)
-                        .unwrap_or(1);
-                    index += ch_len;
-                } else {
-                    let ch_len = source[index..]
-                        .chars()
-                        .next()
-                        .map(char::len_utf8)
-                        .unwrap_or(1);
-                    index += ch_len;
-                }
-            }
-            if !closed {
-                return Err("invalid_migration_sql");
-            }
-            result.push(' ');
-        } else if bytes[index] == b'$'
-            && (index == 0
-                || !(bytes[index - 1].is_ascii_alphanumeric()
-                    || matches!(bytes[index - 1], b'_' | b'$')))
-            && let Some(delim_len) = dollar_delimiter_len(&bytes[index..])
-        {
-            let delimiter = &source[index..index + delim_len];
-            let search_start = index + delim_len;
-            let Some(offset) = source[search_start..].find(delimiter) else {
-                return Err("invalid_migration_sql");
-            };
-            index = search_start + offset + delim_len;
-            result.push(' ');
-        } else {
-            let ch = source[index..]
-                .chars()
-                .next()
-                .ok_or("invalid_migration_sql")?;
-            result.push(ch);
-            index += ch.len_utf8();
-        }
-    }
-    Ok(result)
-}
-
-fn dollar_delimiter_len(bytes: &[u8]) -> Option<usize> {
-    if bytes.first() != Some(&b'$') {
-        return None;
-    }
-    if bytes.get(1) == Some(&b'$') {
-        return Some(2);
-    }
-    let first = *bytes.get(1)?;
-    if !(first.is_ascii_alphabetic() || first == b'_') {
-        return None;
-    }
-    let mut pos = 2;
-    while pos < bytes.len() {
-        let b = bytes[pos];
-        if b == b'$' {
-            return Some(pos + 1);
-        }
-        if !(b.is_ascii_alphanumeric() || b == b'_') {
-            return None;
-        }
-        pos += 1;
-    }
-    None
+    luminovia_backend::sql_lex::visible_sql(source)
 }
 
 pub(crate) fn migration_execution_source(source: &str) -> Cow<'_, str> {

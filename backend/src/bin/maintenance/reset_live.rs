@@ -274,7 +274,7 @@ trait ResetUpdater {
 }
 
 fn now_iso() -> String {
-    Timestamp::now().to_string()
+    luminovia_backend::sysutil::now_utc_iso()
 }
 
 fn is_sha40(value: &str) -> bool {
@@ -311,73 +311,11 @@ fn parse_migration_filename(filename: &str) -> Option<(&str, &str)> {
 }
 
 fn random_hex_12() -> String {
-    let bytes: [u8; 6] = rand::random();
-    encode_lower(&bytes)
-}
-
-fn canonical_json_push_str(out: &mut String, text: &str) {
-    out.push('"');
-    for ch in text.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\x08' => out.push_str("\\b"),
-            '\x0c' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                out.push_str(&format!("\\u{:04x}", c as u32));
-            }
-            c if c.is_ascii() => out.push(c),
-            c => {
-                let mut buf = [0u16; 2];
-                for unit in c.encode_utf16(&mut buf) {
-                    out.push_str(&format!("\\u{:04x}", unit));
-                }
-            }
-        }
-    }
-    out.push('"');
-}
-
-fn canonical_json_write(out: &mut String, value: &Value) -> Result<(), ResetError> {
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(v) => out.push_str(if *v { "true" } else { "false" }),
-        Value::Number(n) => out.push_str(&n.to_string()),
-        Value::String(s) => canonical_json_push_str(out, s),
-        Value::Array(items) => {
-            out.push('[');
-            for (idx, item) in items.iter().enumerate() {
-                if idx > 0 {
-                    out.push(',');
-                }
-                canonical_json_write(out, item)?;
-            }
-            out.push(']');
-        }
-        Value::Object(map) => {
-            out.push('{');
-            let sorted: BTreeMap<&str, &Value> = map.iter().map(|(k, v)| (k.as_str(), v)).collect();
-            for (idx, (k, v)) in sorted.into_iter().enumerate() {
-                if idx > 0 {
-                    out.push(',');
-                }
-                canonical_json_push_str(out, k);
-                out.push(':');
-                canonical_json_write(out, v)?;
-            }
-            out.push('}');
-        }
-    }
-    Ok(())
+    luminovia_backend::hex::random_hex(6).expect("system RNG unavailable")
 }
 
 fn canonical_digest(value: &Value) -> Result<String, ResetError> {
-    let mut out = String::new();
-    canonical_json_write(&mut out, value)?;
-    Ok(sha256_hex(out.as_bytes()))
+    Ok(luminovia_backend::canonical_json::canonical_digest(value))
 }
 
 #[cfg(unix)]
@@ -831,159 +769,12 @@ async fn authenticate(
 }
 
 fn read_environment(path: &Path, unique_prefixes: &[&str]) -> Result<EnvMap, ResetError> {
-    let text =
-        fs::read_to_string(path).map_err(|_| ResetError::update("invalid_private_environment"))?;
-    let mut result = BTreeMap::new();
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let Some((key, raw_val)) = line.split_once('=') else {
-            return Err(ResetError::update("invalid_private_environment"));
-        };
-        if key.is_empty()
-            || !key.as_bytes()[0].is_ascii_uppercase()
-            || !key
-                .bytes()
-                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
-        {
-            return Err(ResetError::update("invalid_private_environment"));
-        }
-        if result.contains_key(key) && unique_prefixes.iter().any(|p| key.starts_with(p)) {
-            return Err(ResetError::update("duplicate_native_setting"));
-        }
-        let bytes = raw_val.as_bytes();
-        let value = if bytes.len() >= 2
-            && bytes[0] == bytes[bytes.len() - 1]
-            && matches!(bytes[0], b'"' | b'\'')
-        {
-            &raw_val[1..raw_val.len() - 1]
-        } else {
-            raw_val
-        };
-        if value.bytes().any(|b| b < 32) {
-            return Err(ResetError::update("invalid_private_environment"));
-        }
-        result.insert(key.to_owned(), value.to_owned());
-    }
-    Ok(result)
+    luminovia_backend::sysutil::read_environment(path, unique_prefixes)
+        .map_err(|e| ResetError::update(e.code()))
 }
 
 fn visible_sql(source: &str) -> Result<String, ResetError> {
-    let bytes = source.as_bytes();
-    let mut result = String::with_capacity(source.len());
-    let mut index = 0usize;
-    while index < bytes.len() {
-        if source[index..].starts_with("--") {
-            match source[index + 2..].find('\n') {
-                Some(offset) => index = index + 2 + offset,
-                None => index = bytes.len(),
-            }
-            result.push(' ');
-        } else if source[index..].starts_with("/*") {
-            let mut depth = 1usize;
-            index += 2;
-            while index < bytes.len() && depth > 0 {
-                if source[index..].starts_with("/*") {
-                    depth += 1;
-                    index += 2;
-                } else if source[index..].starts_with("*/") {
-                    depth -= 1;
-                    index += 2;
-                } else {
-                    let ch_len = source[index..].chars().next().map_or(1, char::len_utf8);
-                    index += ch_len;
-                }
-            }
-            require(depth == 0, "invalid_migration_sql")?;
-            result.push(' ');
-        } else if matches!(bytes[index], b'"' | b'\'') {
-            let quote = bytes[index];
-            let escaped = quote == b'\''
-                && index > 0
-                && matches!(bytes[index - 1], b'E' | b'e')
-                && (index < 2 || {
-                    let prev = source[..index - 1].chars().next_back();
-                    prev.is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
-                });
-            index += 1;
-            let mut closed = false;
-            while index < bytes.len() {
-                if bytes[index] == quote {
-                    if index + 1 < bytes.len() && bytes[index + 1] == quote {
-                        index += 2;
-                        continue;
-                    }
-                    index += 1;
-                    closed = true;
-                    break;
-                }
-                if bytes[index] == b'\\' && escaped {
-                    index += 1;
-                    require(index < bytes.len(), "invalid_migration_sql")?;
-                    let ch_len = source[index..].chars().next().map_or(1, char::len_utf8);
-                    index += ch_len;
-                } else {
-                    let ch_len = source[index..].chars().next().map_or(1, char::len_utf8);
-                    index += ch_len;
-                }
-            }
-            require(closed, "invalid_migration_sql")?;
-            result.push(' ');
-        } else if bytes[index] == b'$'
-            && (index == 0 || {
-                let prev = source[..index].chars().next_back();
-                prev.is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '$'))
-            })
-        {
-            if let Some(delim_len) = dollar_delimiter_len(&source[index..]) {
-                let delim = &source[index..index + delim_len];
-                let end = source[index + delim_len..]
-                    .find(delim)
-                    .ok_or_else(|| ResetError::update("invalid_migration_sql"))?;
-                index = index + delim_len + end + delim_len;
-                result.push(' ');
-            } else {
-                result.push('$');
-                index += 1;
-            }
-        } else {
-            let ch = source[index..]
-                .chars()
-                .next()
-                .ok_or_else(|| ResetError::update("invalid_migration_sql"))?;
-            result.push(ch);
-            index += ch.len_utf8();
-        }
-    }
-    Ok(result)
-}
-
-fn dollar_delimiter_len(rest: &str) -> Option<usize> {
-    let bytes = rest.as_bytes();
-    if bytes.first() != Some(&b'$') {
-        return None;
-    }
-    if bytes.get(1) == Some(&b'$') {
-        return Some(2);
-    }
-    let first = *bytes.get(1)?;
-    if !(first.is_ascii_alphabetic() || first == b'_') {
-        return None;
-    }
-    let mut i = 2;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == b'$' {
-            return Some(i + 1);
-        }
-        if !(b.is_ascii_alphanumeric() || b == b'_') {
-            return None;
-        }
-        i += 1;
-    }
-    None
+    luminovia_backend::sql_lex::visible_sql(source).map_err(ResetError::update)
 }
 
 fn migration_execution_source(source: &str) -> String {
@@ -2088,7 +1879,7 @@ struct WebResetBody {
 }
 
 fn is_bearer_jwt_header(value: &str) -> Option<&str> {
-    let token = value.strip_prefix("Bearer ")?;
+    let token = luminovia_backend::bearer::bearer_token(value)?;
     if token.len() > 8192 {
         return None;
     }

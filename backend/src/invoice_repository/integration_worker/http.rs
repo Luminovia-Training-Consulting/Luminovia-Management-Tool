@@ -31,7 +31,7 @@ fn response(status: u16, error: &str) -> Value {
     json!({"status":status,"body":{"error":error}})
 }
 fn bearer(value: &str) -> Option<(String, String)> {
-    let token = value.strip_prefix("Bearer lvi_")?;
+    let token = crate::bearer::bearer_token(value)?.strip_prefix("lvi_")?;
     let (id, secret) = token.split_once('_')?;
     if !crate::identifiers::is_uuid_lower(id)
         || secret.len() != 64

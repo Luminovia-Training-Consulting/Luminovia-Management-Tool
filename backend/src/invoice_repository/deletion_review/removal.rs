@@ -82,7 +82,7 @@ pub async fn account_operation(
     }
 
     let dir = Path::new("/run/luminovia-edge/removal");
-    let metadata = std::fs::symlink_metadata(dir).map_err(|_| 503u16)?;
+    let metadata = tokio::fs::symlink_metadata(dir).await.map_err(|_| 503u16)?;
     if !metadata.is_dir() || metadata.mode() & 0o027 != 0 {
         return Err(503);
     }

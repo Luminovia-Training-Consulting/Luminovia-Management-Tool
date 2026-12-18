@@ -383,7 +383,20 @@ fn package_wiki_scope() -> SelectStatement {
         .take()
 }
 
-pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+fn active_own_profile() -> Expr {
+    Expr::col("id").eq(uid()).and(Expr::col("active"))
+}
+
+fn has_academy_profile() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "package_academy_profile"))
+            .take(),
+    )
+}
+
+fn install_h5p_imports(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     let imports = [
         "/rpc/course_h5p_question_import",
         "/rpc/course_h5p_collection_import",
@@ -442,8 +455,10 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
         "package_write_",
         path().is_in(imports).and(assessment_staff),
         &definitions,
-    )?;
+    )
+}
 
+fn install_xapi_status(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     let xapi_status: [Definition<Expr>; 1] = [(
         "status",
         "run_id,through,reported_at,submitted,retries,failure",
@@ -460,8 +475,10 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
         "package_write_",
         path().eq("/rpc/report_course_xapi_delivery"),
         &xapi_status,
-    )?;
+    )
+}
 
+fn install_academy_base(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     let academy_active = Expr::exists(
         Query::select()
             .expr(1)
@@ -490,7 +507,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             "profile",
             "id",
             "public.profiles",
-            Expr::col("id").eq(uid()).and(Expr::col("active")),
+            active_own_profile(),
             "select,update(id)",
         ),
         (
@@ -510,15 +527,11 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             ])
             .and(academy_active),
         &academy_definitions,
-    )?;
-
-    let draft_request = Expr::exists(
-        Query::select()
-            .expr(1)
-            .from(("private", "package_academy_profile"))
-            .take(),
     )
-    .and(Expr::exists(
+}
+
+fn install_academy_draft(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    let draft_request = has_academy_profile().and(Expr::exists(
         Query::select()
             .expr(1)
             .from(("private", "editor_actor"))
@@ -547,14 +560,10 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             .eq("/rpc/academy_create_course_draft")
             .and(draft_request),
         &draft_definitions,
-    )?;
+    )
+}
 
-    let learning_profile = Expr::exists(
-        Query::select()
-            .expr(1)
-            .from(("private", "package_academy_profile"))
-            .take(),
-    );
+fn install_academy_learning(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     let learning_definitions: [Definition<Expr>; 3] = [
         (
             "members",
@@ -600,10 +609,12 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
         "package_academy_",
         path()
             .eq("/rpc/academy_learning_action")
-            .and(learning_profile),
+            .and(has_academy_profile()),
         &learning_definitions,
-    )?;
+    )
+}
 
+fn install_wiki_links(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     let wiki_scope = Expr::exists(
         Query::select()
             .expr(1)
@@ -616,7 +627,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             "profile",
             "id",
             "public.profiles",
-            Expr::col("id").eq(uid()).and(Expr::col("active")),
+            active_own_profile(),
             "select,update(id)",
         ),
         (
@@ -707,6 +718,20 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             .and(wiki_scope),
         &wiki_definitions,
     )
+}
+
+pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    for install in [
+        install_h5p_imports,
+        install_xapi_status,
+        install_academy_base,
+        install_academy_draft,
+        install_academy_learning,
+        install_wiki_links,
+    ] {
+        install(c)?;
+    }
+    Ok(())
 }
 
 #[test]

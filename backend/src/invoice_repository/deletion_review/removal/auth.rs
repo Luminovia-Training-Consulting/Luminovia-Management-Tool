@@ -10,7 +10,7 @@ use hmac::{Hmac, Mac};
 use sha2::Sha256;
 #[cfg(unix)]
 use std::{
-    env, fs,
+    env,
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::Path,
 };
@@ -59,7 +59,7 @@ pub async fn configure(db: &mut PgConnection) -> Result<()> {
     }
     let value = env::var_os("LUMINOVIA_REMOVAL_AUTH_KEY_FILE").ok_or(DENIED)?;
     let path = Path::new(&value);
-    let meta = fs::symlink_metadata(path).map_err(|_| DOWN)?;
+    let meta = tokio::fs::symlink_metadata(path).await.map_err(|_| DOWN)?;
     if !path.is_absolute()
         || !meta.is_file()
         || meta.nlink() != 1
@@ -68,7 +68,7 @@ pub async fn configure(db: &mut PgConnection) -> Result<()> {
     {
         return Err(DENIED);
     }
-    let mut key = Zeroizing::new(fs::read(path).map_err(|_| DOWN)?);
+    let mut key = Zeroizing::new(tokio::fs::read(path).await.map_err(|_| DOWN)?);
     if key.last() == Some(&b'\n') {
         key.pop();
     }

@@ -62,7 +62,7 @@ pub async fn accounts_invitation_operation(
         _ => return Err(ERROR),
     };
     let dir = Path::new("/run/luminovia-edge/identity");
-    let meta = std::fs::symlink_metadata(dir).map_err(|_| ERROR)?;
+    let meta = tokio::fs::symlink_metadata(dir).await.map_err(|_| ERROR)?;
     if !meta.is_dir() || meta.mode() & 0o027 != 0 {
         return Err(ERROR);
     }

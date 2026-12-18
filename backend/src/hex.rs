@@ -44,6 +44,14 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+/// Generate `num_bytes` cryptographically random bytes encoded as lowercase hexadecimal.
+#[cfg(feature = "finance-db")]
+pub fn random_hex(num_bytes: usize) -> Result<String, getrandom::Error> {
+    let mut bytes = vec![0u8; num_bytes];
+    getrandom::fill(&mut bytes)?;
+    Ok(encode_lower(&bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,5 +136,16 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert!(is_lower_hex(&abc, 64));
+    }
+
+    #[cfg(feature = "finance-db")]
+    #[test]
+    fn random_hex_generates_lowercase_hex_of_expected_byte_length() {
+        assert_eq!(random_hex(0).unwrap(), "");
+        for num_bytes in [6, 16, 32] {
+            let value = random_hex(num_bytes).unwrap();
+            assert!(is_lower_hex(&value, num_bytes * 2));
+        }
+        assert_ne!(random_hex(16).unwrap(), random_hex(16).unwrap());
     }
 }

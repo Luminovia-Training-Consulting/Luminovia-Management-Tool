@@ -257,17 +257,13 @@ pub fn parse_env_str(content: &str) -> BTreeMap<String, String> {
 }
 
 fn random_hex(num_bytes: usize) -> Result<String, String> {
-    let mut buf = vec![0u8; num_bytes];
-    getrandom::fill(&mut buf).map_err(|e| format!("random generation failed: {e}"))?;
-    Ok(encode_lower(&buf))
+    luminovia_backend::hex::random_hex(num_bytes)
+        .map_err(|e| format!("random generation failed: {e}"))
 }
 
 pub fn new_uuid_v4() -> Result<String, String> {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).map_err(|e| format!("random generation failed: {e}"))?;
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    Ok(UserId::from_bytes(bytes).to_string())
+    luminovia_backend::identifiers::random_uuid_v4()
+        .map_err(|e| format!("random generation failed: {e}"))
 }
 
 fn is_valid_uuid(s: &str) -> bool {

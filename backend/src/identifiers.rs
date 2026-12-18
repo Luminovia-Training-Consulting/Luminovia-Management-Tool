@@ -75,6 +75,16 @@ pub fn uuid_lower(input: &str) -> Result<String, ParseUuidError> {
     Ok(input.to_ascii_lowercase())
 }
 
+/// Generate a random RFC 4122 version 4 UUID string in canonical lowercase form.
+#[cfg(feature = "finance-db")]
+pub fn random_uuid_v4() -> Result<String, getrandom::Error> {
+    let mut bytes = [0_u8; 16];
+    getrandom::fill(&mut bytes)?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Ok(UserId::from_bytes(bytes).to_string())
+}
+
 /// Parses exactly 36 bytes of UUID text into its 16-byte representation.
 ///
 /// The parser accepts uppercase and lowercase ASCII hexadecimal digits,
@@ -367,5 +377,18 @@ mod tests {
             uuid_lower("00000000-0000-0000-0000-00000000000g"),
             Err(ParseUuidError::InvalidHexDigit)
         );
+    }
+
+    #[cfg(feature = "finance-db")]
+    #[test]
+    fn random_uuid_v4_has_canonical_lowercase_rfc4122_layout() {
+        let first = super::random_uuid_v4().unwrap();
+        let second = super::random_uuid_v4().unwrap();
+        assert!(is_uuid_lower(&first));
+        assert!(is_uuid_lower(&second));
+        assert_ne!(first, second);
+        let bytes = super::parse_uuid_bytes(&first).unwrap();
+        assert_eq!(bytes[6] >> 4, 4);
+        assert_eq!(bytes[8] >> 6, 2);
     }
 }

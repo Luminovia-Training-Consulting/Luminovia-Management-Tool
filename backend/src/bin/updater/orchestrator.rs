@@ -112,7 +112,7 @@ pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 pub(crate) type StateMap = Map<String, Value>;
 
 fn now_utc_iso(now: Timestamp) -> String {
-    now.to_string()
+    luminovia_backend::sysutil::timestamp_utc_iso(now)
 }
 
 fn load_state(path: &Path) -> OrchestratorResult<StateMap> {

@@ -47,19 +47,7 @@ pub(crate) fn is_reviewed_database_image(image: &str) -> bool {
 
 /// Generate a random RFC 4122 version 4 UUID string in canonical lowercase form.
 pub(crate) fn random_uuid_v4() -> String {
-    let mut bytes: [u8; 16] = rand::random();
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(36);
-    for (idx, &byte) in bytes.iter().enumerate() {
-        if matches!(idx, 4 | 6 | 8 | 10) {
-            out.push('-');
-        }
-        out.push(HEX[(byte >> 4) as usize] as char);
-        out.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    out
+    luminovia_backend::identifiers::random_uuid_v4().expect("system RNG unavailable")
 }
 
 pub(crate) fn random_base64url(num_bytes: usize) -> String {

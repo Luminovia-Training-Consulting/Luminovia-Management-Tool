@@ -403,25 +403,14 @@ impl RecoveryUpdater for HostUpdater {
 
 /// Return UTC ISO-8601 timestamp for recorded recovery state.
 fn now_iso() -> String {
-    Timestamp::now().to_string()
+    luminovia_backend::sysutil::now_utc_iso()
 }
 
 fn random_hex_32() -> String {
-    format!("{:032x}", rand::random::<u128>())
+    luminovia_backend::hex::random_hex(16).expect("system RNG unavailable")
 }
 
-fn has_no_symlink_ancestors(path: &Path) -> bool {
-    for ancestor in path.ancestors().skip(1) {
-        if ancestor.as_os_str().is_empty() {
-            continue;
-        }
-        match fs::symlink_metadata(ancestor) {
-            Ok(meta) if !meta.file_type().is_symlink() => {}
-            _ => return false,
-        }
-    }
-    true
-}
+use luminovia_backend::sysutil::has_no_symlink_ancestors;
 
 /// Reject symlinks in the target and ancestor directories before using a recovery path.
 fn plain_directory(path: &Path) -> Result<PathBuf, RecoveryError> {

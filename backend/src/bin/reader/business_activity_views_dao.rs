@@ -55,23 +55,9 @@ pub(super) struct ActivitySignatures {
     pub directed: &'static str,
 }
 
-// Historical pre-DAO trigger prefix and exact-query pins matched against `current_query()`.
-pub(super) fn activity_alternatives(
-    sigs: ActivitySignatures,
+fn workspace_and_course_alternatives(
+    sigs: &ActivitySignatures,
 ) -> Vec<(&'static str, Vec<&'static str>)> {
-    use luminovia_backend::invoice_repository::CourseWrite;
-    let ActivitySignatures {
-        create_registration,
-        update_registration,
-        cancel_registration,
-        report,
-        verify,
-        cert_statements,
-        shift,
-        remove,
-        add,
-        directed,
-    } = sigs;
     vec![
         (
             "starts_with(current_query(),'with changed as (insert into private.plan_cat_claims(')",
@@ -103,7 +89,7 @@ pub(super) fn activity_alternatives(
         ),
         (
             "starts_with(current_query(),'with changed as (insert into private.enrol_write_registration(')",
-            vec![create_registration],
+            vec![sigs.create_registration],
         ),
         (
             "starts_with(current_query(),'with changed as (insert into private.path_enrol_courses(')",
@@ -111,27 +97,27 @@ pub(super) fn activity_alternatives(
         ),
         (
             "starts_with(current_query(),'insert into private.ws_edit_attendance(')",
-            vec![report],
+            vec![sigs.report],
         ),
         (
             "starts_with(current_query(),'update private.ws_edit_attendance set state=')",
-            vec![verify],
+            vec![sigs.verify],
         ),
         (
             "starts_with(current_query(),'update private.ws_edit_attendance set state=$1,minutes=$2,register_status=$3,')",
-            vec![verify],
+            vec![sigs.verify],
         ),
         (
             "starts_with(current_query(),'with changed as (insert into private.ws_edit_cert(')",
-            cert_statements[..1].to_vec(),
+            sigs.cert_statements[..1].to_vec(),
         ),
         (
             "starts_with(current_query(),'with changed as (insert into private.ws_edit_cert(run_id,user_id,snapshot,academy_pdf_brand)')",
-            cert_statements[..1].to_vec(),
+            sigs.cert_statements[..1].to_vec(),
         ),
         (
             "starts_with(current_query(),'with changed as (update private.ws_edit_cert set revoked_at=')",
-            cert_statements[1..2].to_vec(),
+            sigs.cert_statements[1..2].to_vec(),
         ),
         (
             "starts_with(current_query(),'with changed as (insert into private.ws_lock_resource(')",
@@ -151,16 +137,22 @@ pub(super) fn activity_alternatives(
         ),
         (
             r#"starts_with(current_query(),'with changed as (update private.replan_courses set starts_at=')"#,
-            vec![shift],
+            vec![sigs.shift],
         ),
         (
             r#"starts_with(current_query(),'with changed as (delete from private.replan_courses ')"#,
-            vec![remove],
+            vec![sigs.remove],
         ),
         (
             r#"starts_with(current_query(),'with changed as (insert into private.replan_courses(')"#,
-            vec![add],
+            vec![sigs.add],
         ),
+    ]
+}
+
+fn run_and_import_alternatives() -> Vec<(&'static str, Vec<&'static str>)> {
+    use luminovia_backend::invoice_repository::CourseWrite;
+    vec![
         (
             r#"starts_with(current_query(),'with changed as (delete from private.correct_courses ')"#,
             vec![JobWrite::RemoveCourse.signature()],
@@ -234,6 +226,11 @@ pub(super) fn activity_alternatives(
                 IntakeWrite::Run.signature(),
             ],
         ),
+    ]
+}
+
+fn job_update_alternatives(directed: &'static str) -> Vec<(&'static str, Vec<&'static str>)> {
+    vec![
         (
             r#"starts_with(current_query(),'update private.allocate_jobs set ')"#,
             vec![
@@ -333,6 +330,14 @@ pub(super) fn activity_alternatives(
                 JobCommand::Release.signature(),
             ],
         ),
+    ]
+}
+
+fn registration_and_tail_alternatives(
+    update_registration: &'static str,
+    cancel_registration: &'static str,
+) -> Vec<(&'static str, Vec<&'static str>)> {
+    vec![
         (
             r#"starts_with(current_query(),'update private.enrol_write_registration set status=')"#,
             vec![
@@ -415,6 +420,21 @@ pub(super) fn activity_alternatives(
             ],
         ),
     ]
+}
+
+// Historical pre-DAO trigger prefix and exact-query pins matched against `current_query()`.
+pub(super) fn activity_alternatives(
+    sigs: ActivitySignatures,
+) -> Vec<(&'static str, Vec<&'static str>)> {
+    let mut alternatives = Vec::with_capacity(58);
+    alternatives.extend(workspace_and_course_alternatives(&sigs));
+    alternatives.extend(run_and_import_alternatives());
+    alternatives.extend(job_update_alternatives(sigs.directed));
+    alternatives.extend(registration_and_tail_alternatives(
+        sigs.update_registration,
+        sigs.cancel_registration,
+    ));
+    alternatives
 }
 
 pub(super) struct ActivityView<'a> {

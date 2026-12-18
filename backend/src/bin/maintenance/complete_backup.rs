@@ -8,7 +8,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use flate2::{Compression, GzBuilder};
 use jiff::{SignedDuration, Timestamp};
-use luminovia_backend::hex::{encode_lower, is_lower_hex, sha256_hex};
+use luminovia_backend::hex::{is_lower_hex, sha256_hex};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -233,17 +233,15 @@ fn freshness_receipt(max_age_hours: u64) -> Value {
 }
 
 fn utc() -> String {
-    Timestamp::now().to_string()
+    luminovia_backend::sysutil::now_utc_iso()
 }
 
 fn random_hex_12() -> String {
-    let bytes: [u8; 6] = rand::random();
-    encode_lower(&bytes)
+    luminovia_backend::hex::random_hex(6).expect("system RNG unavailable")
 }
 
 fn random_hex_32() -> String {
-    let bytes: [u8; 16] = rand::random();
-    encode_lower(&bytes)
+    luminovia_backend::hex::random_hex(16).expect("system RNG unavailable")
 }
 
 fn is_ascii_digits(value: &str, expected_len: usize) -> bool {

@@ -18,11 +18,14 @@ fn scope_route(route: &'static str) -> Expr {
     )
 }
 
-pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
-    let user = uid();
-    let actor_permission = Expr::exists(exists_from("private", "reservation_actor", "a").take());
+fn document_owner_or_uploader() -> Expr {
+    Expr::col(("documents", "owner_id"))
+        .equals(("a", "id"))
+        .or(Expr::col(("documents", "uploaded_by")).equals(("a", "id")))
+}
 
-    let upload_roles = Expr::exists(
+fn upload_roles_expr() -> Expr {
+    Expr::exists(
         exists_from("private", "reservation_scope", "a")
             .and_where(Expr::col(("a", "route")).eq("/rpc/reserve_document"))
             .and_where(
@@ -46,8 +49,11 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                         ]))),
             )
             .take(),
-    );
-    let invoice_ids = Query::select()
+    )
+}
+
+fn invoice_ids_subquery() -> SelectStatement {
+    Query::select()
         .column(("a", "id"))
         .from_as(("private", "reservation_scope"), "a")
         .and_where(Expr::col(("a", "route")).eq("/rpc/reserve_document"))
@@ -61,19 +67,11 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 .and_where(Expr::col(("a", "kind")).eq("invoice"))
                 .take(),
         )
-        .take();
-    let write_actor = Expr::col("id")
-        .eq(user.clone())
-        .and(Expr::col("active"))
-        .and(Expr::exists(
-            exists_from("private", "reservation_actor", "a")
-                .and_where(Expr::col(("a", "route")).is_in([
-                    "/rpc/reserve_organisation_contract",
-                    "/rpc/reserve_learning_portfolio_evidence",
-                ]))
-                .take(),
-        ));
-    let contract_company = Expr::exists(
+        .take()
+}
+
+fn contract_company_expr() -> Expr {
+    Expr::exists(
         exists_from("private", "reservation_contract_target", "t")
             .and_where(Expr::col(("t", "id")).equals(("organisations", "id")))
             .take(),
@@ -87,8 +85,23 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
         )
         .not(),
     )
-    .and(Expr::col(("organisations", "archived_at")).is_null());
+    .and(Expr::col(("organisations", "archived_at")).is_null())
+}
 
+fn install_actor_views(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    let user = uid();
+    let actor_permission = Expr::exists(exists_from("private", "reservation_actor", "a").take());
+    let write_actor = Expr::col("id")
+        .eq(user.clone())
+        .and(Expr::col("active"))
+        .and(Expr::exists(
+            exists_from("private", "reservation_actor", "a")
+                .and_where(Expr::col(("a", "route")).is_in([
+                    "/rpc/reserve_organisation_contract",
+                    "/rpc/reserve_learning_portfolio_evidence",
+                ]))
+                .take(),
+        ));
     let first: [Definition<Expr>; 7] = [
         (
             "write_actor",
@@ -119,7 +132,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             "upload_roles",
             "user_id,role",
             "public.user_roles",
-            upload_roles,
+            upload_roles_expr(),
             "select",
         ),
         (
@@ -127,7 +140,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             "id",
             "public.profiles",
             Expr::col("id")
-                .in_subquery(invoice_ids)
+                .in_subquery(invoice_ids_subquery())
                 .and(Expr::col("active")),
             "select,update(id)",
         ),
@@ -136,7 +149,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             "organisation_id",
             "public.client_organisation_memberships",
             Expr::col("user_id")
-                .eq(user.clone())
+                .eq(user)
                 .and(Expr::col("removed_at").is_null())
                 .and(
                     Expr::col("organisation_id").in_subquery(
@@ -153,30 +166,30 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             "contract_company",
             "id",
             "public.organisations",
-            contract_company,
+            contract_company_expr(),
             "select,update(id)",
         ),
     ];
-    c.install_built("reservation_", actor_permission, &first)?;
+    c.install_built("reservation_", actor_permission, &first)
+}
 
-    let limits = Expr::col("singleton");
-    let replace_row = Expr::exists(
+fn replace_row_expr() -> Expr {
+    Expr::exists(
         exists_from("private", "reservation_scope", "a")
             .and_where(Expr::col(("a", "replace_id")).equals(("documents", "id")))
             .and_where(Expr::col(("a", "owner_id")).equals(("documents", "owner_id")))
-            .and_where(
-                Expr::col(("documents", "owner_id"))
-                    .equals(("a", "id"))
-                    .or(Expr::col(("documents", "uploaded_by")).equals(("a", "id"))),
-            )
+            .and_where(document_owner_or_uploader())
             .take(),
     )
     .and(Expr::exists(
         exists_from("private", "reservation_document_access", "visible")
             .and_where(Expr::col(("visible", "id")).equals(("documents", "id")))
             .take(),
-    ));
-    let document_write = Expr::exists(
+    ))
+}
+
+fn document_write_expr() -> Expr {
+    Expr::exists(
         exists_from("private", "reservation_scope", "a")
             .and_where(Expr::col(("a", "document_id")).equals(("documents", "id")))
             .and_where(Expr::col(("a", "owner_id")).equals(("documents", "owner_id")))
@@ -199,11 +212,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             .and_where(
                 Expr::col(("a", "replace_id"))
                     .equals(("documents", "id"))
-                    .and(
-                        Expr::col(("documents", "owner_id"))
-                            .equals(("a", "id"))
-                            .or(Expr::col(("documents", "uploaded_by")).equals(("a", "id"))),
-                    )
+                    .and(document_owner_or_uploader())
                     .or(Expr::col(("a", "replace_id"))
                         .is_null()
                         .and(Expr::col(("documents", "uploaded_by")).equals(("a", "id")))
@@ -213,7 +222,10 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                         )),
             )
             .take(),
-    );
+    )
+}
+
+fn version_write_expr() -> Expr {
     let version_object_path =
         Expr::col(("document_versions", "object_path")).eq(Expr::col(("a", "id"))
             .cast_as("text")
@@ -221,7 +233,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             .concatenate(Expr::col(("a", "document_id")).cast_as("text"))
             .concatenate("/")
             .concatenate(Expr::col(("a", "new_version")).cast_as("text")));
-    let version_write = Expr::exists(
+    Expr::exists(
         exists_from("private", "reservation_scope", "a")
             .and_where(Expr::col(("a", "document_id")).equals(("document_versions", "document_id")))
             .and_where(Expr::col(("a", "new_version")).equals(("document_versions", "id")))
@@ -240,21 +252,12 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             ))
             .and_where(version_object_path)
             .take(),
-    );
-    let write_audit = Expr::col("actor_id")
-        .eq(user.clone())
-        .and(Expr::col("action").eq("document.quarantined"))
-        .and(
-            Expr::col("resource_id").in_subquery(
-                Query::select()
-                    .column("document_id")
-                    .from(("private", "reservation_scope"))
-                    .and_where(Expr::col("new_version").is_not_null())
-                    .take(),
-            ),
-        );
-    let contract_delegate_audit = Expr::col("actor_id")
-        .eq(user.clone())
+    )
+}
+
+fn contract_delegate_audit_expr(user: Expr) -> Expr {
+    Expr::col("actor_id")
+        .eq(user)
         .and(Expr::col("action").eq("document.contract_uploaded_on_behalf"))
         .and(Expr::exists(
             exists_from("private", "reservation_scope", "a")
@@ -275,8 +278,11 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 )
                 .and_where(Expr::col(("a", "owner_id")).ne(Expr::col(("a", "id"))))
                 .take(),
-        ));
-    let contract_binding = Expr::exists(
+        ))
+}
+
+fn contract_binding_expr() -> Expr {
+    Expr::exists(
         exists_from("private", "reservation_scope", "a")
             .join_as(
                 sea_query::JoinType::InnerJoin,
@@ -301,8 +307,11 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                     .equals(("organisation_contract_files", "shared_with_company")),
             )
             .take(),
-    );
-    let contract_document = Expr::col(("documents", "kind"))
+    )
+}
+
+fn contract_document_expr() -> Expr {
+    Expr::col(("documents", "kind"))
         .is_in(["contract", "organisation_contract"])
         .and(Expr::exists(
             exists_from("private", "reservation_scope", "a")
@@ -322,8 +331,11 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 .and_where(Expr::col(("documents", "owner_id")).equals(("a", "id")))
                 .and_where(Expr::col(("documents", "uploaded_by")).equals(("a", "id")))
                 .take(),
-        ));
-    let portfolio_binding = Expr::exists(
+        ))
+}
+
+fn portfolio_binding_expr() -> Expr {
+    Expr::exists(
         exists_from("private", "reservation_scope", "a")
             .join_as(
                 sea_query::JoinType::InnerJoin,
@@ -354,35 +366,50 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 .not(),
             )
             .take(),
-    );
+    )
+}
 
+fn install_scope_views(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    let user = uid();
+    let write_audit = Expr::col("actor_id")
+        .eq(user.clone())
+        .and(Expr::col("action").eq("document.quarantined"))
+        .and(
+            Expr::col("resource_id").in_subquery(
+                Query::select()
+                    .column("document_id")
+                    .from(("private", "reservation_scope"))
+                    .and_where(Expr::col("new_version").is_not_null())
+                    .take(),
+            ),
+        );
     let second: [Definition<Expr>; 9] = [
         (
             "write_limits",
             "singleton,owner_quota_bytes,total_quota_bytes",
             "private.document_storage_limits",
-            limits,
+            Expr::col("singleton"),
             "select,update(singleton)",
         ),
         (
             "replace_row",
             "id,scope,kind,room_id,job_id,uploaded_by",
             "public.documents",
-            replace_row,
+            replace_row_expr(),
             "select,update(id)",
         ),
         (
             "write_document",
             "id,owner_id,uploaded_by,scope,kind,room_id,job_id,original_name,mime_type,size_bytes,client_id,message_only,status,current_version_id",
             "public.documents",
-            document_write,
+            document_write_expr(),
             "select,insert(id,owner_id,uploaded_by,scope,kind,room_id,job_id,original_name,mime_type,size_bytes,client_id,message_only),update(status,original_name,mime_type,size_bytes,current_version_id)",
         ),
         (
             "write_version",
             "id,document_id,version,object_path,original_name,mime_type,size_bytes,uploaded_by,client_id",
             "public.document_versions",
-            version_write,
+            version_write_expr(),
             "insert",
         ),
         (
@@ -396,33 +423,38 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             "contract_delegate_audit",
             "actor_id,action,resource_id,details",
             "public.audit_events",
-            contract_delegate_audit,
+            contract_delegate_audit_expr(user),
             "insert",
         ),
         (
             "contract_binding",
             "document_id,version_id,organisation_id,expected_sha256,shared_with_company",
             "private.organisation_contract_files",
-            contract_binding,
+            contract_binding_expr(),
             "insert",
         ),
         (
             "contract_document",
             "id,kind",
             "public.documents",
-            contract_document,
+            contract_document_expr(),
             "select,update(kind)",
         ),
         (
             "portfolio_binding",
             "version_id,expected_sha256",
             "private.learning_portfolio_uploads",
-            portfolio_binding,
+            portfolio_binding_expr(),
             "select,insert",
         ),
     ];
     let scope = Expr::exists(exists_from("private", "reservation_scope", "a").take());
     c.install_built("reservation_", scope, &second)
+}
+
+pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    install_actor_views(c)?;
+    install_scope_views(c)
 }
 
 #[test]

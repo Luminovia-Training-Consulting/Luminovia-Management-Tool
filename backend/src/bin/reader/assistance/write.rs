@@ -17,78 +17,61 @@ fn tuple(first: &'static str, second: &'static str) -> Expr {
     Expr::tuple([Expr::col(first), Expr::col(second)])
 }
 
-pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
-    let own = |field| Expr::col(field).eq(uid());
-    let notice = |field| member(field, "assist_notices", "id");
-    let ticket = |field| member(field, "assist_tickets", "id");
-    let update = |field| member(field, "assist_update_ticket", "id");
-    let announcement = || Expr::col("kind").eq("portal_announcement");
-    let has_actor = || {
-        Expr::exists(
-            Query::select()
-                .expr(1)
-                .from(("private", "assist_actor"))
-                .take(),
-        )
-    };
-    let support = || scalar_field("assist_actor", "support");
-    let message_policy = || Expr::col("internal").not().or(support());
+const ANNOUNCEMENT_AUDIT_ACTIONS: [&str; 4] = [
+    "announcement.draft_saved",
+    "announcement.published",
+    "announcement.archived",
+    "announcement.recovered",
+];
+const SUPPORT_AUDIT_ACTIONS: [&str; 9] = [
+    "support.created",
+    "support.reply",
+    "support.internal_note",
+    "support.status",
+    "support.reopen",
+    "support.priority",
+    "support.assign",
+    "support.links",
+    "support.attach",
+];
+
+fn own(field: &'static str) -> Expr {
+    Expr::col(field).eq(uid())
+}
+fn notice(field: &'static str) -> Expr {
+    member(field, "assist_notices", "id")
+}
+fn ticket(field: &'static str) -> Expr {
+    member(field, "assist_tickets", "id")
+}
+fn update(field: &'static str) -> Expr {
+    member(field, "assist_update_ticket", "id")
+}
+fn announcement() -> Expr {
+    Expr::col("kind").eq("portal_announcement")
+}
+fn has_actor() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "assist_actor"))
+            .take(),
+    )
+}
+fn support() -> Expr {
+    scalar_field("assist_actor", "support")
+}
+fn message_policy() -> Expr {
+    Expr::col("internal").not().or(support())
+}
+
+fn install_lock(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     let audit = Expr::col("action")
-        .is_in([
-            "announcement.draft_saved",
-            "announcement.published",
-            "announcement.archived",
-            "announcement.recovered",
-        ])
+        .is_in(ANNOUNCEMENT_AUDIT_ACTIONS)
         .and(member("resource_id", "assist_admin", "id"))
         .or(Expr::col("action")
-            .is_in([
-                "support.created",
-                "support.reply",
-                "support.internal_note",
-                "support.status",
-                "support.reopen",
-                "support.priority",
-                "support.assign",
-                "support.links",
-                "support.attach",
-            ])
+            .is_in(SUPPORT_AUDIT_ACTIONS)
             .and(ticket("resource_id")));
-    let managers = Expr::exists(
-        Query::select()
-            .expr(1)
-            .from_as(("public", "user_roles"), "u")
-            .join_as(
-                InnerJoin,
-                ("public", "role_permissions"),
-                "r",
-                Expr::col(("r", "role")).equals(("u", "role")),
-            )
-            .and_where(Expr::col(("u", "user_id")).equals(("profiles", "id")))
-            .and_where(Expr::col(("r", "permission")).eq("support.manage"))
-            .take(),
-    );
-    let alert_requester = Expr::exists(
-        Query::select()
-            .expr(1)
-            .from_as(("private", "support_tickets"), "t")
-            .and_where(Expr::col(("t", "id")).equals(("notifications", "resource_id")))
-            .and_where(Expr::col(("t", "requester_id")).equals(("notifications", "user_id")))
-            .take(),
-    );
-    let shared = Expr::exists(
-        Query::select()
-            .expr(1)
-            .from_as(("private", "course_resources"), "r")
-            .join_as(
-                InnerJoin,
-                ("public", "document_versions"),
-                "v",
-                Expr::col(("v", "id")).equals(("r", "version_id")),
-            )
-            .and_where(Expr::col(("v", "document_id")).equals(("documents", "id")))
-            .take(),
-    );
     c.install_built(
         "assist_lock_",
         path().is_in([MANAGE, ACK, CREATE, UPDATE]).and(has_actor()),
@@ -115,7 +98,10 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 "insert",
             ),
         ],
-    )?;
+    )
+}
+
+fn install_ack(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     c.install_built(
         "assist_ack_",
         path().eq(ACK),
@@ -144,7 +130,10 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 "select,update(read_at)",
             ),
         ],
-    )?;
+    )
+}
+
+fn install_edit(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     c.install_built(
         "assist_edit_",
         path()
@@ -212,7 +201,32 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 "select,insert",
             ),
         ],
-    )?;
+    )
+}
+
+fn install_write(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    let managers = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "user_roles"), "u")
+            .join_as(
+                InnerJoin,
+                ("public", "role_permissions"),
+                "r",
+                Expr::col(("r", "role")).equals(("u", "role")),
+            )
+            .and_where(Expr::col(("u", "user_id")).equals(("profiles", "id")))
+            .and_where(Expr::col(("r", "permission")).eq("support.manage"))
+            .take(),
+    );
+    let alert_requester = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "support_tickets"), "t")
+            .and_where(Expr::col(("t", "id")).equals(("notifications", "resource_id")))
+            .and_where(Expr::col(("t", "requester_id")).equals(("notifications", "user_id")))
+            .take(),
+    );
     c.install_built(
         "assist_write_",
         path().is_in([CREATE, UPDATE]).and(has_actor()),
@@ -272,7 +286,23 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 "select,insert(user_id,kind,resource_id),update(created_at,read_at)",
             ),
         ],
-    )?;
+    )
+}
+
+fn install_update(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    let shared = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "course_resources"), "r")
+            .join_as(
+                InnerJoin,
+                ("public", "document_versions"),
+                "v",
+                Expr::col(("v", "id")).equals(("r", "version_id")),
+            )
+            .and_where(Expr::col(("v", "document_id")).equals(("documents", "id")))
+            .take(),
+    );
     c.install_built(
         "assist_update_",
         path().eq(UPDATE).and(has_actor()),
@@ -352,4 +382,17 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             ),
         ],
     )
+}
+
+pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    for install in [
+        install_lock,
+        install_ack,
+        install_edit,
+        install_write,
+        install_update,
+    ] {
+        install(c)?;
+    }
+    Ok(())
 }

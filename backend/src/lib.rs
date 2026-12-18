@@ -3,7 +3,10 @@
 
 pub mod account_scopes;
 pub mod attendance_csv;
+pub mod bearer;
 pub mod calendar_feed;
+#[cfg(feature = "finance-db")]
+pub mod canonical_json;
 #[cfg(feature = "finance-db")]
 pub mod chat_retention;
 pub mod company_integration;
@@ -57,6 +60,9 @@ pub mod portal_route;
 pub mod qualification_passport;
 #[cfg(feature = "finance-db")]
 pub mod removal_identity;
+pub mod sql_lex;
+pub mod sysutil;
+pub mod tar_read;
 pub mod teaching_price;
 #[cfg(feature = "finance-db")]
 pub mod transaction_dao;

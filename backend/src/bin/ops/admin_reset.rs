@@ -64,16 +64,9 @@ pub fn parse_reset_body(raw: &[u8]) -> Option<ResetBody> {
 
 /// Extracts the bearer token from an `Authorization: Bearer <token>` header.
 pub fn extract_bearer_token(header: &str) -> Option<&str> {
-    let token = header.strip_prefix("Bearer ")?;
-    if !token.is_empty()
-        && token
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
-    {
-        Some(token)
-    } else {
-        None
-    }
+    luminovia_backend::bearer::bearer_token_with(header, |b| {
+        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-')
+    })
 }
 
 /// Verifies whether a remote socket address is a supported loopback address.

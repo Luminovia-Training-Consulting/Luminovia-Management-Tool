@@ -8,6 +8,11 @@ use super::config::sha256_hex;
 use super::config::{is_sha256_hex, release_paths};
 use flate2::read::GzDecoder;
 use luminovia_backend::hex::encode_lower;
+use luminovia_backend::tar_read::{
+    PaxOverrides, TAR_BLOCK_SIZE, TarReadError, parse_c_str, parse_octal_field,
+    parse_pax_records as parse_raw_pax_records, read_exact_or_eof, skip_exact,
+    verify_header_checksum,
+};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -27,7 +32,6 @@ pub(super) const MAX_FILE: u64 = 64 * 1024 * 1024;
 /// Maximum release path length measured in UTF-16 code units.
 pub(super) const MAX_RELEASE_PATH: usize = release_paths::MAX_PATH;
 
-const TAR_BLOCK_SIZE: usize = 512;
 const MAX_PAX_RECORD_BYTES: u64 = 64 * 1024;
 const MAX_ARCHIVE_MEMBERS: usize = 16_384;
 const MAX_DECOMPRESSED_STREAM: u64 =
@@ -317,206 +321,45 @@ impl<R: Read> Read for BoundedStream<R> {
     }
 }
 
-#[derive(Default)]
-struct PaxOverrides {
-    path: Option<String>,
-    size: Option<u64>,
-}
-
-fn read_exact_or_eof(reader: &mut impl Read, buf: &mut [u8]) -> Result<bool, TarballError> {
-    let mut offset = 0;
-    while offset < buf.len() {
-        let n = reader.read(&mut buf[offset..]).map_err(|e| {
-            TarballError::new("invalid_tar_stream", format!("tar read failed: {e}"))
-        })?;
-        if n == 0 {
-            if offset == 0 {
-                return Ok(false);
+impl From<TarReadError> for TarballError {
+    fn from(err: TarReadError) -> Self {
+        match err {
+            TarReadError::ReadIo(e) => {
+                Self::new("invalid_tar_stream", format!("tar read failed: {e}"))
             }
-            return Err(TarballError::new(
-                "truncated_archive_member",
-                "unexpected EOF inside tar block",
-            ));
+            TarReadError::SkipIo(e) => {
+                Self::new("invalid_tar_stream", format!("tar skip failed: {e}"))
+            }
+            TarReadError::UnexpectedEof(msg) => Self::new("truncated_archive_member", msg),
+            TarReadError::InvalidHeader(msg) => Self::new("invalid_tar_header", msg),
+            TarReadError::InvalidPax(msg) => Self::new("invalid_pax_header", msg),
+            TarReadError::UnsafeMemberType(msg) => Self::new("unsafe_archive_member_type", msg),
+            TarReadError::UnsafePath(msg) => Self::new("unsafe_release_path", msg),
         }
-        offset += n;
     }
-    Ok(true)
-}
-
-fn skip_exact(reader: &mut impl Read, count: u64) -> Result<(), TarballError> {
-    if count == 0 {
-        return Ok(());
-    }
-    let mut remaining = count;
-    let mut buf = [0u8; TAR_BLOCK_SIZE];
-    while remaining > 0 {
-        let want = remaining.min(buf.len() as u64) as usize;
-        let n = reader.read(&mut buf[..want]).map_err(|e| {
-            TarballError::new("invalid_tar_stream", format!("tar skip failed: {e}"))
-        })?;
-        if n == 0 {
-            return Err(TarballError::new(
-                "truncated_archive_member",
-                "unexpected EOF inside tar padding or header payload",
-            ));
-        }
-        remaining -= n as u64;
-    }
-    Ok(())
-}
-
-fn parse_octal_field(field: &[u8], allow_empty: bool) -> Result<u64, TarballError> {
-    let before_nul = field.split(|&b| b == 0).next().unwrap_or(field);
-    let trimmed = std::str::from_utf8(before_nul)
-        .map_err(|_| TarballError::new("invalid_tar_header", "non-UTF-8 octal header field"))?
-        .trim();
-    if trimmed.is_empty() {
-        return if allow_empty {
-            Ok(0)
-        } else {
-            Err(TarballError::new(
-                "invalid_tar_header",
-                "missing required octal header field",
-            ))
-        };
-    }
-    if !trimmed.bytes().all(|b| matches!(b, b'0'..=b'7')) {
-        return Err(TarballError::new(
-            "invalid_tar_header",
-            "invalid octal digit in tar header",
-        ));
-    }
-    u64::from_str_radix(trimmed, 8)
-        .map_err(|_| TarballError::new("invalid_tar_header", "octal header overflow"))
-}
-
-fn parse_c_str(field: &[u8]) -> Result<&str, TarballError> {
-    let slice = field.split(|&b| b == 0).next().unwrap_or(field);
-    std::str::from_utf8(slice)
-        .map_err(|_| TarballError::new("invalid_tar_header", "non-UTF-8 string in tar header"))
-}
-
-fn parse_strict_u64(value: &str) -> Result<u64, TarballError> {
-    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(TarballError::new(
-            "invalid_pax_header",
-            "invalid unsigned decimal integer in PAX record",
-        ));
-    }
-    value
-        .parse::<u64>()
-        .map_err(|_| TarballError::new("invalid_pax_header", "PAX integer overflow"))
 }
 
 fn parse_pax_records(bytes: &[u8], global: bool) -> Result<PaxOverrides, TarballError> {
-    let mut out = PaxOverrides::default();
-    let mut pos = 0;
-    while pos < bytes.len() {
-        let rest = &bytes[pos..];
-        let sp = rest.iter().position(|&b| b == b' ').ok_or_else(|| {
-            TarballError::new("invalid_pax_header", "missing space in PAX record")
-        })?;
-        let len_str = std::str::from_utf8(&rest[..sp])
-            .map_err(|_| TarballError::new("invalid_pax_header", "non-UTF-8 PAX length"))?;
-        if len_str.is_empty()
-            || len_str.starts_with('0')
-            || !len_str.bytes().all(|b| b.is_ascii_digit())
-        {
-            return Err(TarballError::new(
-                "invalid_pax_header",
-                "invalid PAX record length",
-            ));
-        }
-        let record_len: usize = len_str
-            .parse()
-            .map_err(|_| TarballError::new("invalid_pax_header", "PAX record length overflow"))?;
-        if record_len <= sp + 2 || pos.checked_add(record_len).is_none_or(|e| e > bytes.len()) {
-            return Err(TarballError::new(
-                "invalid_pax_header",
-                "PAX record length out of bounds",
-            ));
-        }
-        let body = &bytes[pos + sp + 1..pos + record_len];
-        let body = body.strip_suffix(b"\n").ok_or_else(|| {
-            TarballError::new("invalid_pax_header", "PAX record missing trailing newline")
-        })?;
-        let text = std::str::from_utf8(body)
-            .map_err(|_| TarballError::new("invalid_pax_header", "non-UTF-8 PAX record body"))?;
-        let (key, value) = text.split_once('=').ok_or_else(|| {
-            TarballError::new("invalid_pax_header", "PAX record missing '=' separator")
-        })?;
-        if key.is_empty() || key.contains('\0') {
-            return Err(TarballError::new("invalid_pax_header", "invalid PAX key"));
-        }
-        if key.starts_with("GNU.sparse.") {
-            return Err(TarballError::new(
-                "unsafe_archive_member_type",
-                "sparse tar extensions are rejected",
-            ));
-        }
-        match key {
-            "linkpath" => {
-                return Err(TarballError::new(
-                    "unsafe_archive_member_type",
-                    "PAX linkpath entries are rejected",
-                ));
-            }
-            "path" => {
-                if global {
-                    return Err(TarballError::new(
-                        "invalid_pax_header",
-                        "PAX global header may not override path",
-                    ));
-                }
-                if value.contains('\0') {
-                    return Err(TarballError::new(
-                        "unsafe_release_path",
-                        "PAX path contains NUL byte",
-                    ));
-                }
-                out.path = Some(value.to_string());
-            }
-            "size" => {
-                if global {
-                    return Err(TarballError::new(
-                        "invalid_pax_header",
-                        "PAX global header may not override size",
-                    ));
-                }
-                let parsed = parse_strict_u64(value)?;
-                if parsed > MAX_FILE {
-                    return Err(TarballError::new(
-                        "archive_member_size_mismatch",
-                        "PAX file size exceeds MAX_FILE",
-                    ));
-                }
-                out.size = Some(parsed);
-            }
-            _ => {}
-        }
-        pos += record_len;
+    let pax = parse_raw_pax_records(bytes, global)?;
+    if pax.linkpath.is_some() {
+        return Err(TarballError::new(
+            "unsafe_archive_member_type",
+            "PAX linkpath entries are rejected",
+        ));
     }
-    Ok(out)
+    if pax.size.is_some_and(|s| s > MAX_FILE) {
+        return Err(TarballError::new(
+            "archive_member_size_mismatch",
+            "PAX file size exceeds MAX_FILE",
+        ));
+    }
+    Ok(pax)
 }
 
 struct ParsedMember {
     name: String,
     is_dir: bool,
     size: u64,
-}
-
-fn verify_header_checksum(block: &[u8; TAR_BLOCK_SIZE]) -> Result<(), TarballError> {
-    let stored = parse_octal_field(&block[148..156], false)?;
-    let mut sum_block = *block;
-    sum_block[148..156].fill(b' ');
-    let computed: u64 = sum_block.iter().map(|&b| u64::from(b)).sum();
-    if stored != computed {
-        return Err(TarballError::new(
-            "invalid_tar_header",
-            "tar header checksum mismatch",
-        ));
-    }
-    Ok(())
 }
 
 fn verify_ustar_magic(block: &[u8; TAR_BLOCK_SIZE]) -> Result<(), TarballError> {
@@ -2181,25 +2024,6 @@ mod tests {
                 .unwrap_err()
                 .code,
             "unsupported_platform"
-        );
-    }
-
-    #[test]
-    fn parse_pax_records_rejects_malformed_and_overflowing_lengths() {
-        assert_eq!(
-            parse_pax_records(b"1 \n", false)
-                .err()
-                .expect("expected malformed PAX error")
-                .code,
-            "invalid_pax_header"
-        );
-        let overflow = format!("6 a=b\n{} a=b\n", usize::MAX);
-        assert_eq!(
-            parse_pax_records(overflow.as_bytes(), false)
-                .err()
-                .expect("expected overflowing PAX error")
-                .code,
-            "invalid_pax_header"
         );
     }
 }

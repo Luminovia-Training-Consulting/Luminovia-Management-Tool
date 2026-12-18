@@ -228,7 +228,7 @@ pub async fn record_creation_mail(
     const ERROR: &str = "unavailable account mail receipt";
     parse_uuid_bytes(creation_id).map_err(|_| ERROR)?;
     let dir = Path::new("/run/luminovia-edge/entry");
-    let metadata = std::fs::symlink_metadata(dir).map_err(|_| ERROR)?;
+    let metadata = tokio::fs::symlink_metadata(dir).await.map_err(|_| ERROR)?;
     if !metadata.is_dir() || metadata.mode() & 0o027 != 0 {
         return Err(ERROR);
     }

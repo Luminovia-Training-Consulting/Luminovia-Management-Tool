@@ -536,135 +536,375 @@ fn valid(v: &str) -> bool {
         )
 }
 
-fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Result<()> {
-    let first = args.next();
-    if let Some(mode @ ("--trigger-inventory" | "--trigger-status")) = first.as_deref() {
-        if args.next().is_some() {
-            return Err(io::Error::other("unexpected trigger inventory argument"));
-        }
-        return if mode == "--trigger-inventory" {
-            trigger_inventory::query(&mut out)
-        } else {
-            trigger_inventory::status(&mut out)
-        };
-    }
-    // Same source as the package metadata. This command emits no DDL.
-    if first.as_deref() == Some("--projection-inventory") {
-        if args.next().is_some() {
-            return Err(io::Error::other("unexpected inventory argument"));
-        }
-        return out.write_all(include_bytes!("reader/projection-inventory.json"));
-    }
-    if matches!(
-        first.as_deref(),
-        Some("--removal-worker" | "--removal-account-worker" | "--removal-pin")
-    ) {
-        let usage = || {
-            io::Error::other(
-                "expected --removal-worker REVIEW EXECUTOR or --removal-account-worker REVIEW EXECUTOR or --removal-pin EXECUTOR SOCKET DATABASE",
-            )
-        };
-        let login = args.next().filter(|s| valid(s)).ok_or_else(usage)?;
-        if first.as_deref() == Some("--removal-pin") {
-            let socket = args.next().ok_or_else(usage)?;
-            let database = args
-                .next()
-                .filter(|_| args.next().is_none())
-                .ok_or_else(usage)?;
-            return removal::pin(&login, &socket, &database);
-        }
-        let worker = args
+const PROJECTION_GROUPS: &[&[Projection]] = &[
+    identity::PROJECTIONS,
+    access::MEMBERSHIPS,
+    audience::PROJECTIONS,
+    chat::PROJECTIONS,
+    chat::SEARCH,
+    exchange::PROJECTIONS,
+    framework::PROJECTIONS,
+    commercial::PROJECTIONS,
+    portable::PROJECTIONS,
+    access::PROJECTIONS,
+    analytics::PROJECTIONS,
+    settlement::PROJECTIONS,
+    accounting::PROJECTIONS,
+    expenses::PROJECTIONS,
+    evidence::PROJECTIONS,
+    reconciliation::PROJECTIONS,
+    learning::PROJECTIONS,
+    work::PROJECTIONS,
+    editor::PROJECTIONS,
+    delivery::PROJECTIONS,
+    control::PROJECTIONS,
+    training::PROJECTIONS,
+    pricing::PROJECTIONS,
+    jobs::PROJECTIONS,
+    release::PROJECTIONS,
+    emergency::PROJECTIONS,
+    appeals::PROJECTIONS,
+    publication::PROJECTIONS,
+    roster::PROJECTIONS,
+    feedback::PROJECTIONS,
+    evaluation::PROJECTIONS,
+    preferences::PROJECTIONS,
+    invitations::PROJECTIONS,
+    invoice_cases::PROJECTIONS,
+    series::PROJECTIONS,
+    receipts::PROJECTIONS,
+    inbox::PROJECTIONS,
+    inbox::GENERAL,
+    inbox::LEARNING,
+    inbox::ASSIGNMENTS,
+    inbox::REPLACEMENTS,
+    channels::PROJECTIONS,
+    planner::PROJECTIONS,
+    allocation::PROJECTIONS,
+    dispatch::PROJECTIONS,
+    discovery::PROJECTIONS,
+    handoffs::PROJECTIONS,
+    creation::PROJECTIONS,
+    catalogue::PROJECTIONS,
+    classes::PROJECTIONS,
+    creator::PROJECTIONS,
+    placement::PROJECTIONS,
+    ratings::PROJECTIONS,
+    account::PROJECTIONS,
+    qualifications::PROJECTIONS,
+    requests::PROJECTIONS,
+    catalogue_courses::PROJECTIONS,
+    changes::PROJECTIONS,
+    correction::PROJECTIONS,
+    replacements::PROJECTIONS,
+    pwa::PROJECTIONS,
+    portal::PROJECTIONS,
+    integrations::PROJECTIONS,
+    planner_blocks::PROJECTIONS,
+    progress::PROJECTIONS,
+    materials::PROJECTIONS,
+    assessments::PROJECTIONS,
+    readiness::PROJECTIONS,
+    learning_files::PROJECTIONS,
+    workspace::PROJECTIONS,
+    lti::PROJECTIONS,
+    exams::PROJECTIONS,
+    coursework::PROJECTIONS,
+    knowledge::PROJECTIONS,
+    attendance::PROJECTIONS,
+    academy::PROJECTIONS,
+    academy_profile::PROJECTIONS,
+    pathways::PROJECTIONS,
+    enrolments::PROJECTIONS,
+    grading::PROJECTIONS,
+    assistance::PROJECTIONS,
+    forum::PROJECTIONS,
+    participants::PROJECTIONS,
+    messaging::PROJECTIONS,
+    topics::PROJECTIONS,
+    branding::PROJECTIONS,
+    targets::PROJECTIONS,
+    packages::PROJECTIONS,
+    claims::PROJECTIONS,
+    comments::PROJECTIONS,
+    course_series::PROJECTIONS,
+    profiles::PROJECTIONS,
+    import_orders::PROJECTIONS,
+    oversight::PROJECTIONS,
+    organisations::PROJECTIONS,
+    files_admin::PROJECTIONS,
+    people::PROJECTIONS,
+    search::PROJECTIONS,
+    chat_history::PROJECTIONS,
+    discussions::PROJECTIONS,
+    chat_write::PROJECTIONS,
+    archives::PROJECTIONS,
+    wiki::PROJECTIONS,
+    workflow::PROJECTIONS,
+    submission::PROJECTIONS,
+    plan_catalogue::PROJECTIONS,
+    plan_course_tools::PROJECTIONS,
+    plan_learning::PROJECTIONS,
+    plan_operations::PROJECTIONS,
+    plan_preferences::PROJECTIONS,
+    plan::PROJECTIONS,
+    staff_api::PROJECTIONS,
+    access_files::PROJECTIONS,
+    staff_accounts::PROJECTIONS,
+    launches::PROJECTIONS,
+    academy_upload::PROJECTIONS,
+    reservations::PROJECTIONS,
+    package_upload::PROJECTIONS,
+    billing_upload::PROJECTIONS,
+    invitations_admin::PROJECTIONS,
+    mail_settings::PROJECTIONS,
+    deletion_review::PROJECTIONS,
+    handover::PROJECTIONS,
+    deletion_index::PROJECTIONS,
+    edge_users::PROJECTIONS,
+    learning_scan::PROJECTIONS,
+    learning_notices::PROJECTIONS,
+    learning_remaining::PROJECTIONS,
+    learning_history::PROJECTIONS,
+];
+
+fn parse_single_login(
+    args: &mut impl Iterator<Item = String>,
+    message: &str,
+) -> io::Result<String> {
+    args.next()
+        .filter(|s| valid(s))
+        .filter(|_| args.next().is_none())
+        .ok_or_else(|| io::Error::other(message))
+}
+
+fn emit_removal_command(
+    flag: &str,
+    args: &mut impl Iterator<Item = String>,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let usage = || {
+        io::Error::other(
+            "expected --removal-worker REVIEW EXECUTOR or --removal-account-worker REVIEW EXECUTOR or --removal-pin EXECUTOR SOCKET DATABASE",
+        )
+    };
+    let login = args.next().filter(|s| valid(s)).ok_or_else(usage)?;
+    if flag == "--removal-pin" {
+        let socket = args.next().ok_or_else(usage)?;
+        let database = args
             .next()
-            .filter(|s| valid(s))
             .filter(|_| args.next().is_none())
             .ok_or_else(usage)?;
-        let accounts = first.as_deref() == Some("--removal-account-worker");
-        return removal::install(&mut out, &login, &worker, accounts);
+        return removal::pin(&login, &socket, &database);
     }
-    if matches!(
-        first.as_deref(),
-        Some("--retirement-inventory" | "--retirement-queue" | "--retirement-status")
-    ) {
-        if args.next().is_some() {
-            return Err(retirement::reject());
+    let worker = args
+        .next()
+        .filter(|s| valid(s))
+        .filter(|_| args.next().is_none())
+        .ok_or_else(usage)?;
+    removal::install(out, &login, &worker, flag == "--removal-account-worker")
+}
+
+fn emit_retirement_command(
+    flag: &str,
+    args: &mut impl Iterator<Item = String>,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    match flag {
+        "--retirement-inventory" | "--retirement-queue" | "--retirement-status" => {
+            if args.next().is_some() {
+                return Err(retirement::reject());
+            }
+            if flag == "--retirement-inventory" {
+                retirement_inventory::query(out)
+            } else {
+                retirement_inventory::queue(out, flag == "--retirement-status")
+            }
         }
-        return if first.as_deref() == Some("--retirement-inventory") {
-            retirement_inventory::query(&mut out)
-        } else {
-            retirement_inventory::queue(&mut out, first.as_deref() == Some("--retirement-status"))
-        };
+        "--private-retirement-catalogue" | "--retirement-catalogue" => {
+            let private = flag == "--private-retirement-catalogue";
+            let message = if private {
+                "Expected sorted private business RPC names"
+            } else {
+                "Expected sorted RPC names"
+            };
+            let names = args
+                .next()
+                .filter(|_| args.next().is_none())
+                .ok_or_else(|| io::Error::other(message))?;
+            if private {
+                retirement_private::catalogue(out, &names)
+            } else {
+                retirement::catalogue(out, &names)
+            }
+        }
+        _ => {
+            let (Some(catalogue), Some(review), Some(pin), None) =
+                (args.next(), args.next(), args.next(), args.next())
+            else {
+                return Err(io::Error::other(
+                    "Expected catalogue, reviewed manifest and manifest SHA-256",
+                ));
+            };
+            if flag == "--private-retirement-plan" {
+                retirement_private::plan(out, &catalogue, &review, &pin)
+            } else {
+                retirement::plan(out, &catalogue, &review, &pin)
+            }
+        }
     }
-    if first.as_deref() == Some("--private-retirement-catalogue") {
-        let names = args
-            .next()
-            .filter(|_| args.next().is_none())
-            .ok_or_else(|| io::Error::other("Expected sorted private business RPC names"))?;
-        return retirement_private::catalogue(&mut out, &names);
+}
+
+fn emit_worker_command(
+    flag: &str,
+    args: &mut impl Iterator<Item = String>,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let login = parse_single_login(args, "Expected dedicated worker login")?;
+    writeln!(out, "{}", reader_dao::TX_BEGIN_PG_CATALOG)?;
+    if flag == "--identity-worker" {
+        projection_refresh::identity(out, &login)?;
+    } else if matches!(
+        flag,
+        "--identity-worker-profiles" | "--identity-worker-no-profiles"
+    ) {
+        let provision_profiles = flag == "--identity-worker-profiles";
+        identity_worker::service_views(out, &login, provision_profiles)?;
+        if provision_profiles {
+            identity_profiles::install(out, &login)?;
+        }
+    } else {
+        writeln!(out, "{};", worker_login::service(&login))?;
+        match flag {
+            "--integration-worker" => integration_worker::service_views(out, &login)?,
+            "--entry-worker" => entry_worker::service_views(out, &login)?,
+            "--launch-worker" => launch_worker::service_views(out, &login)?,
+            "--files-worker" => {
+                file_worker::service_views(out, &login)?;
+                learning_scan::service_views(out, &login)?;
+                billing_upload::service_views(out, &login)?;
+            }
+            _ => billing_upload::service_views(out, &login)?,
+        }
+        if matches!(flag, "--files-worker" | "--billing-worker") {
+            admin_activity::upload(out, &login)?;
+        }
     }
-    if first.as_deref() == Some("--private-retirement-plan") {
-        let (Some(catalogue), Some(review), Some(pin), None) =
-            (args.next(), args.next(), args.next(), args.next())
-        else {
-            return Err(io::Error::other(
-                "Expected catalogue, reviewed manifest and manifest SHA-256",
-            ));
-        };
-        return retirement_private::plan(&mut out, &catalogue, &review, &pin);
+    if flag != "--entry-worker" {
+        match flag {
+            "--files-worker" => {
+                audit_producers::FILES.mark(out, &login)?;
+                audit_producers::BILLING.mark(out, &login)?;
+            }
+            "--billing-worker" => audit_producers::BILLING.mark(out, &login)?,
+            "--launch-worker" => audit_producers::LAUNCH.mark(out, &login)?,
+            "--integration-worker" => audit_producers::INTEGRATION.target(out, &login)?,
+            _ => {
+                audit_producers::IDENTITY.target(out, &login)?;
+                activity_facts::worker_transitions::install(out, &login, false)?;
+            }
+        }
+        audit_producers::install(out, &login)?;
     }
-    if first.as_deref() == Some("--retirement-catalogue") {
-        let names = args
-            .next()
-            .filter(|_| args.next().is_none())
-            .ok_or_else(|| io::Error::other("Expected sorted RPC names"))?;
-        return retirement::catalogue(&mut out, &names);
-    }
-    if first.as_deref() == Some("--retirement-plan") {
-        let (Some(catalogue), Some(review), Some(pin), None) =
-            (args.next(), args.next(), args.next(), args.next())
-        else {
-            return Err(io::Error::other(
-                "Expected catalogue, reviewed manifest and manifest SHA-256",
-            ));
-        };
-        return retirement::plan(&mut out, &catalogue, &review, &pin);
-    }
-    if first.as_deref() == Some("--profile-handoff") {
-        let login = args
-            .next()
-            .filter(|s| valid(s))
-            .ok_or_else(|| io::Error::other("expected dedicated identity worker login"))?;
-        let installation = args
-            .next()
-            .filter(|_| args.next().is_none())
-            .ok_or_else(|| io::Error::other("expected installation UUID"))?;
-        return profile_handoff::emit(&mut out, &login, &installation);
-    }
-    if first.as_deref() == Some("--webhook-worker") {
-        let login = args
-            .next()
-            .filter(|s| valid(s))
-            .filter(|_| args.next().is_none())
-            .ok_or_else(|| io::Error::other("Expected dedicated webhook worker login"))?;
-        writeln!(out, "{}", reader_dao::TX_BEGIN_PG_CATALOG)?;
-        webhook_worker::install(&mut out, &login)?;
+    writeln!(out, "{}", reader_dao::TX_COMMIT)
+}
+
+fn emit_deletion_or_mail_command(
+    flag: &str,
+    args: &mut impl Iterator<Item = String>,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let login = parse_single_login(args, "Expected exactly one login name")?;
+    writeln!(out, "{}", reader_dao::TX_BEGIN_PG_CATALOG)?;
+    if flag == "--mail-writer" {
+        mail_settings::writer(out, &login)?;
         return writeln!(out, "{}", reader_dao::TX_COMMIT);
     }
-    if first.as_deref() == Some("--retire-aggregates") && args.next().is_none() {
-        writeln!(out, "{}", reader_dao::TX_BEGIN_PG_CATALOG)?;
-        chat_history::retire_aggregates(&mut out)?;
-        writeln!(out, "{}", reader_dao::RETIRE_AGGREGATES_BATCH_1)?;
-        writeln!(out, "{}", reader_dao::RETIRE_AGGREGATES_BATCH_2)?;
-        return Ok(());
+    // Only an explicit operator reset may overwrite a paired review.
+    let reset = flag == "--deletion-review-only";
+    if !reset {
+        projection_refresh::review(out, &login)?;
     }
-    if first.as_deref() == Some("--mail-worker") {
-        let login = args
-            .next()
-            .filter(|s| valid(s))
-            .filter(|_| args.next().is_none())
-            .ok_or_else(|| io::Error::other("Expected dedicated mail login"))?;
-        return mail_worker::service_views(&mut out, &login);
+    deletion_review::install(out, &login)?;
+    handover::install(out, &login)?;
+    audit_producers::REVIEW.target(out, &login)?;
+    audit_producers::install(out, &login)?;
+    if reset
+        || matches!(
+            flag,
+            "--deletion-platform" | "--deletion-accounts" | "--deletion-all"
+        )
+    {
+        deletion_review::install_platform(out, &login)?;
+        if reset || matches!(flag, "--deletion-accounts" | "--deletion-all") {
+            deletion_review::install_other(out, &login)?;
+            if reset || flag == "--deletion-all" {
+                deletion_review::install_remaining(out, &login)?;
+            }
+        }
     }
-    if let Some(
+    if !reset {
+        writeln!(out, r"\endif")?;
+    }
+    writeln!(out, "{}", reader_dao::TX_COMMIT)
+}
+
+fn try_emit_special_mode(
+    first: Option<&str>,
+    args: &mut impl Iterator<Item = String>,
+    out: &mut impl Write,
+) -> Option<io::Result<()>> {
+    match first? {
+        mode @ ("--trigger-inventory" | "--trigger-status") => Some(if args.next().is_some() {
+            Err(io::Error::other("unexpected trigger inventory argument"))
+        } else if mode == "--trigger-inventory" {
+            trigger_inventory::query(out)
+        } else {
+            trigger_inventory::status(out)
+        }),
+        // Same source as the package metadata. This command emits no DDL.
+        "--projection-inventory" => Some(if args.next().is_some() {
+            Err(io::Error::other("unexpected inventory argument"))
+        } else {
+            out.write_all(include_bytes!("reader/projection-inventory.json"))
+        }),
+        flag @ ("--removal-worker" | "--removal-account-worker" | "--removal-pin") => {
+            Some(emit_removal_command(flag, args, out))
+        }
+        flag @ ("--retirement-inventory"
+        | "--retirement-queue"
+        | "--retirement-status"
+        | "--private-retirement-catalogue"
+        | "--private-retirement-plan"
+        | "--retirement-catalogue"
+        | "--retirement-plan") => Some(emit_retirement_command(flag, args, out)),
+        "--profile-handoff" => Some((|| {
+            let login = args
+                .next()
+                .filter(|s| valid(s))
+                .ok_or_else(|| io::Error::other("expected dedicated identity worker login"))?;
+            let installation = args
+                .next()
+                .filter(|_| args.next().is_none())
+                .ok_or_else(|| io::Error::other("expected installation UUID"))?;
+            profile_handoff::emit(out, &login, &installation)
+        })()),
+        "--webhook-worker" => Some((|| {
+            let login = parse_single_login(args, "Expected dedicated webhook worker login")?;
+            writeln!(out, "{}", reader_dao::TX_BEGIN_PG_CATALOG)?;
+            webhook_worker::install(out, &login)?;
+            writeln!(out, "{}", reader_dao::TX_COMMIT)
+        })()),
+        "--retire-aggregates" if args.next().is_none() => Some((|| {
+            writeln!(out, "{}", reader_dao::TX_BEGIN_PG_CATALOG)?;
+            chat_history::retire_aggregates(out)?;
+            writeln!(out, "{}", reader_dao::RETIRE_AGGREGATES_BATCH_1)?;
+            writeln!(out, "{}", reader_dao::RETIRE_AGGREGATES_BATCH_2)
+        })()),
+        "--mail-worker" => Some(
+            parse_single_login(args, "Expected dedicated mail login")
+                .and_then(|login| mail_worker::service_views(out, &login)),
+        ),
         flag @ ("--billing-worker"
         | "--files-worker"
         | "--entry-worker"
@@ -672,169 +912,250 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
         | "--launch-worker"
         | "--identity-worker"
         | "--identity-worker-profiles"
-        | "--identity-worker-no-profiles"),
-    ) = first.as_deref()
-    {
-        let login = args
-            .next()
-            .filter(|s| valid(s))
-            .filter(|_| args.next().is_none())
-            .ok_or_else(|| io::Error::other("Expected dedicated worker login"))?;
-        writeln!(out, "{}", reader_dao::TX_BEGIN_PG_CATALOG)?;
-        if flag == "--identity-worker" {
-            projection_refresh::identity(&mut out, &login)?;
-        } else if matches!(
-            flag,
-            "--identity-worker-profiles" | "--identity-worker-no-profiles"
-        ) {
-            let provision_profiles = flag == "--identity-worker-profiles";
-            identity_worker::service_views(&mut out, &login, provision_profiles)?;
-            if provision_profiles {
-                identity_profiles::install(&mut out, &login)?;
-            }
-        } else {
-            writeln!(out, "{};", worker_login::service(&login))?;
-            match flag {
-                "--integration-worker" => integration_worker::service_views(&mut out, &login)?,
-                "--entry-worker" => entry_worker::service_views(&mut out, &login)?,
-                "--launch-worker" => launch_worker::service_views(&mut out, &login)?,
-                "--files-worker" => {
-                    file_worker::service_views(&mut out, &login)?;
-                    learning_scan::service_views(&mut out, &login)?;
-                    billing_upload::service_views(&mut out, &login)?;
-                }
-                _ => billing_upload::service_views(&mut out, &login)?,
-            }
-            if matches!(flag, "--files-worker" | "--billing-worker") {
-                admin_activity::upload(&mut out, &login)?;
-            }
-        }
-        if flag != "--entry-worker" {
-            match flag {
-                "--files-worker" => {
-                    audit_producers::FILES.mark(&mut out, &login)?;
-                    audit_producers::BILLING.mark(&mut out, &login)?;
-                }
-                "--billing-worker" => audit_producers::BILLING.mark(&mut out, &login)?,
-                "--launch-worker" => audit_producers::LAUNCH.mark(&mut out, &login)?,
-                "--integration-worker" => audit_producers::INTEGRATION.target(&mut out, &login)?,
-                _ => {
-                    audit_producers::IDENTITY.target(&mut out, &login)?;
-                    activity_facts::worker_transitions::install(&mut out, &login, false)?;
-                }
-            }
-            audit_producers::install(&mut out, &login)?;
-        }
-        return writeln!(out, "{}", reader_dao::TX_COMMIT);
-    }
-    if matches!(
-        first.as_deref(),
-        Some(
-            "--deletion"
-                | "--deletion-platform"
-                | "--deletion-accounts"
-                | "--deletion-all"
-                | "--deletion-review-only"
-                | "--mail-writer"
-        )
-    ) {
-        let login = args
-            .next()
-            .filter(|s| valid(s))
-            .filter(|_| args.next().is_none())
-            .ok_or_else(|| io::Error::other("Expected exactly one login name"))?;
-        writeln!(out, "{}", reader_dao::TX_BEGIN_PG_CATALOG)?;
-        if first.as_deref() != Some("--mail-writer") {
-            // Only an explicit operator reset may overwrite a paired review.
-            let reset = first.as_deref() == Some("--deletion-review-only");
-            if !reset {
-                projection_refresh::review(&mut out, &login)?;
-            }
-            deletion_review::install(&mut out, &login)?;
-            handover::install(&mut out, &login)?;
-            audit_producers::REVIEW.target(&mut out, &login)?;
-            audit_producers::install(&mut out, &login)?;
-            if reset
-                || matches!(
-                    first.as_deref(),
-                    Some("--deletion-platform" | "--deletion-accounts" | "--deletion-all")
-                )
-            {
-                deletion_review::install_platform(&mut out, &login)?;
-                if reset
-                    || matches!(
-                        first.as_deref(),
-                        Some("--deletion-accounts" | "--deletion-all")
+        | "--identity-worker-no-profiles") => Some(emit_worker_command(flag, args, out)),
+        flag @ ("--deletion"
+        | "--deletion-platform"
+        | "--deletion-accounts"
+        | "--deletion-all"
+        | "--deletion-review-only"
+        | "--mail-writer") => Some(emit_deletion_or_mail_command(flag, args, out)),
+        flag @ ("--removal-storage" | "--removal-account-storage") => Some((|| {
+            let login = args
+                .next()
+                .filter(|s| valid(s))
+                .filter(|login| luminovia_backend::invoice_repository::removal::fence::valid(login))
+                .filter(|_| args.next().is_none())
+                .ok_or_else(|| {
+                    io::Error::other(
+                        "Usage: luminovia-reader --removal-storage dedicated_removal_login",
                     )
-                {
-                    deletion_review::install_other(&mut out, &login)?;
-                    if reset || first.as_deref() == Some("--deletion-all") {
-                        deletion_review::install_remaining(&mut out, &login)?;
-                    }
-                }
+                })?;
+            removal_storage::install(out, &login, flag == "--removal-account-storage")
+        })()),
+        "--xapi-key" => Some(
+            parse_single_login(args, "Usage: luminovia-reader --xapi-key dedicated_login")
+                .and_then(|login| lti::key(out, &login)),
+        ),
+        "--chat-keys" => Some(
+            parse_single_login(args, "Usage: luminovia-reader --chat-keys dedicated_login")
+                .and_then(|login| chat::keys(out, &login)),
+        ),
+        "--calendar" => {
+            if let Some(login) = args
+                .next()
+                .filter(|s| valid(s))
+                .filter(|_| args.next().is_none())
+            {
+                return Some(feed::emit(out, &login));
             }
-            if !reset {
-                writeln!(out, r"\endif")?;
-            }
+            eprintln!("Usage: luminovia-reader --calendar feed_login");
+            std::process::exit(2)
+        }
+        _ => None,
+    }
+}
+
+fn emit_projections(out: &mut impl Write, ordered: &[&Projection]) -> io::Result<()> {
+    for &view in ordered {
+        if view.name == "reader_identity" {
+            identity::factors(out)?;
+        }
+        if view.name == "academy_staff_boundaries" {
+            view.emit_rows(
+                out,
+                &view
+                    .rows()
+                    .replace("__BOUNDARY_PREDICATE__", &slot_write::academy_predicate()?),
+            )?;
+            continue;
+        }
+        if view.name == "placement_session" {
+            lti::session(out)?;
+            continue;
+        }
+        if view.name == "notice_enquiries" {
+            writeln!(out, r"\if :website_relation")?;
+            view.emit(out)?;
+            writeln!(out, r"\else")?;
+            view.emit_rows(out, &website_registry::empty_enquiries())?;
+            writeln!(out, r"\endif")?;
+        } else if let Some(guarded) = view.excluding_attachments() {
+            writeln!(out, r"\if :website_registry")?;
+            view.emit_rows(out, guarded)?;
+            writeln!(out, r"\else")?;
+            view.emit(out)?;
+            writeln!(out, r"\endif")?;
         } else {
-            mail_settings::writer(&mut out, &login)?;
+            view.emit(out)?;
         }
-        return writeln!(out, "{}", reader_dao::TX_COMMIT);
     }
-    if matches!(
-        first.as_deref(),
-        Some("--removal-storage" | "--removal-account-storage")
-    ) {
-        let login = args
-            .next()
-            .filter(|s| valid(s))
-            .filter(|login| luminovia_backend::invoice_repository::removal::fence::valid(login))
-            .filter(|_| args.next().is_none())
-            .ok_or_else(|| {
-                io::Error::other(
-                    "Usage: luminovia-reader --removal-storage dedicated_removal_login",
-                )
-            })?;
-        return removal_storage::install(
-            &mut out,
-            &login,
-            first.as_deref() == Some("--removal-account-storage"),
-        );
+    Ok(())
+}
+
+type CommandInstaller<W> = fn(&mut commands::Commands<'_, W>) -> io::Result<()>;
+type WriterInstaller<W> = fn(&mut W, &str) -> io::Result<()>;
+
+fn emit_commands<W: Write>(
+    out: &mut W,
+    writer: Option<&str>,
+    ordered: &[&Projection],
+) -> io::Result<()> {
+    api_access::install(out)?;
+    enquiries::install(out, writer)?;
+    let mut access = commands::Commands::new(out, writer);
+    access.reserve(access::GATE)?;
+    for view in ordered {
+        access.reserve(view.name)?;
     }
-    if first.as_deref() == Some("--xapi-key") {
-        if let Some(login) = args
-            .next()
-            .filter(|s| valid(s))
-            .filter(|_| args.next().is_none())
-        {
-            return lti::key(&mut out, &login);
-        }
-        return Err(io::Error::other(
-            "Usage: luminovia-reader --xapi-key dedicated_login",
-        ));
+    let installers: [CommandInstaller<W>; 111] = [
+        pricing::commands,
+        accounting::commands,
+        api_access::commands,
+        expenses::commands,
+        evidence::commands,
+        account::commands,
+        qualifications::commands,
+        payments::commands,
+        delivery::commands,
+        exchange::commands,
+        editor::commands,
+        framework::commands,
+        commercial::commands,
+        roster::commands,
+        evaluation::commands,
+        preferences::commands,
+        invitations::commands,
+        invoice_cases::commands,
+        series::commands,
+        receipts::commands,
+        inbox::commands,
+        channels::commands,
+        planner::commands,
+        jobs::commands,
+        allocation::commands,
+        release::commands,
+        emergency::commands,
+        appeals::commands,
+        dispatch::commands,
+        lifecycle::commands,
+        creation::commands,
+        catalogue::commands,
+        knowledge::commands,
+        classes::commands,
+        creator::commands,
+        mail_settings::commands,
+        pwa::commands,
+        package_upload::commands,
+        academy_upload::commands,
+        billing_upload::commands,
+        reservations::commands,
+        invitations_admin::commands,
+        launches::commands,
+        staff_accounts::commands,
+        access_files::commands,
+        branding::commands,
+        archives::commands,
+        discussions::commands,
+        chat_write::commands,
+        chat_history::commands,
+        chat_effects::commands,
+        claims::commands,
+        comments::commands,
+        profiles::commands,
+        course_series::commands,
+        import_orders::commands,
+        organisations::commands,
+        oversight::commands,
+        files_admin::commands,
+        people::commands,
+        workspace::commands,
+        academy_profile::commands,
+        lti::commands,
+        integrations::commands,
+        assessments::commands,
+        enrolments::commands,
+        exams::commands,
+        coursework::commands,
+        planner_blocks::commands,
+        progress::commands,
+        materials::commands,
+        readiness::commands,
+        learning_files::commands,
+        attendance::commands,
+        topics::commands,
+        wiki::commands,
+        workflow::commands,
+        submission::commands,
+        plan_catalogue::commands,
+        plan_course_tools::commands,
+        plan_learning::commands,
+        plan_operations::commands,
+        plan_preferences::commands,
+        plan::commands,
+        staff_api::commands,
+        packages::commands,
+        academy::commands,
+        pathways::commands,
+        grading::commands,
+        assistance::commands,
+        forum::commands,
+        participants::commands,
+        messaging::commands,
+        archive::commands,
+        placement::commands,
+        ratings::commands,
+        requests::commands,
+        catalogue_courses::commands,
+        changes::commands,
+        company_changes::commands,
+        consent::commands,
+        correction::commands,
+        orders::commands,
+        handoffs::commands,
+        replacements::commands,
+        learning_effects::commands,
+        learning_notices::commands,
+        learning_remaining::commands,
+        notification_create::commands,
+        activity_facts::commands,
+        calendar_effects::commands,
+    ];
+    for install in installers {
+        install(&mut access)?;
     }
-    if first.as_deref() == Some("--chat-keys") {
-        if let Some(login) = args
-            .next()
-            .filter(|s| valid(s))
-            .filter(|_| args.next().is_none())
-        {
-            return chat::keys(&mut out, &login);
-        }
-        return Err(io::Error::other(
-            "Usage: luminovia-reader --chat-keys dedicated_login",
-        ));
+    Ok(())
+}
+
+fn emit_writers<W: Write>(out: &mut W, writer: &str) -> io::Result<()> {
+    let installers: [WriterInstaller<W>; 17] = [
+        chat_write::hooks,
+        chat_effects::install,
+        writers::install,
+        slot_write::install,
+        activity_facts::install,
+        admin_activity::commands,
+        calendar_effects::install,
+        commerce::install,
+        learning_effects::install,
+        learning_notices::install,
+        learning_remaining::install,
+        learning_history::install,
+        publication_notices::install,
+        receipts::separate_writers,
+        channels::separate_writers,
+        consent_effects::install,
+        orders::separate_writers,
+    ];
+    for install in installers {
+        install(out, writer)?;
     }
-    if first.as_deref() == Some("--calendar") {
-        if let Some(login) = args
-            .next()
-            .filter(|s| valid(s))
-            .filter(|_| args.next().is_none())
-        {
-            return feed::emit(&mut out, &login);
-        }
-        eprintln!("Usage: luminovia-reader --calendar feed_login");
-        std::process::exit(2)
+    Ok(())
+}
+
+fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Result<()> {
+    let first = args.next();
+    if let Some(result) = try_emit_special_mode(first.as_deref(), &mut args, &mut out) {
+        return result;
     }
     let reader = first.filter(|s| valid(s));
     let writer = args.next();
@@ -851,312 +1172,16 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
     }
     // Keep view dependency order explicit without a nested iterator type
     // whose trait resolution grows with every additional feature.
-    let groups: &[&[Projection]] = &[
-        identity::PROJECTIONS,
-        access::MEMBERSHIPS,
-        audience::PROJECTIONS,
-        chat::PROJECTIONS,
-        chat::SEARCH,
-        exchange::PROJECTIONS,
-        framework::PROJECTIONS,
-        commercial::PROJECTIONS,
-        portable::PROJECTIONS,
-        access::PROJECTIONS,
-        analytics::PROJECTIONS,
-        settlement::PROJECTIONS,
-        accounting::PROJECTIONS,
-        expenses::PROJECTIONS,
-        evidence::PROJECTIONS,
-        reconciliation::PROJECTIONS,
-        learning::PROJECTIONS,
-        work::PROJECTIONS,
-        editor::PROJECTIONS,
-        delivery::PROJECTIONS,
-        control::PROJECTIONS,
-        training::PROJECTIONS,
-        pricing::PROJECTIONS,
-        jobs::PROJECTIONS,
-        release::PROJECTIONS,
-        emergency::PROJECTIONS,
-        appeals::PROJECTIONS,
-        publication::PROJECTIONS,
-        roster::PROJECTIONS,
-        feedback::PROJECTIONS,
-        evaluation::PROJECTIONS,
-        preferences::PROJECTIONS,
-        invitations::PROJECTIONS,
-        invoice_cases::PROJECTIONS,
-        series::PROJECTIONS,
-        receipts::PROJECTIONS,
-        inbox::PROJECTIONS,
-        inbox::GENERAL,
-        inbox::LEARNING,
-        inbox::ASSIGNMENTS,
-        inbox::REPLACEMENTS,
-        channels::PROJECTIONS,
-        planner::PROJECTIONS,
-        allocation::PROJECTIONS,
-        dispatch::PROJECTIONS,
-        discovery::PROJECTIONS,
-        handoffs::PROJECTIONS,
-        creation::PROJECTIONS,
-        catalogue::PROJECTIONS,
-        classes::PROJECTIONS,
-        creator::PROJECTIONS,
-        placement::PROJECTIONS,
-        ratings::PROJECTIONS,
-        account::PROJECTIONS,
-        qualifications::PROJECTIONS,
-        requests::PROJECTIONS,
-        catalogue_courses::PROJECTIONS,
-        changes::PROJECTIONS,
-        correction::PROJECTIONS,
-        replacements::PROJECTIONS,
-        pwa::PROJECTIONS,
-        portal::PROJECTIONS,
-        integrations::PROJECTIONS,
-        planner_blocks::PROJECTIONS,
-        progress::PROJECTIONS,
-        materials::PROJECTIONS,
-        assessments::PROJECTIONS,
-        readiness::PROJECTIONS,
-        learning_files::PROJECTIONS,
-        workspace::PROJECTIONS,
-        lti::PROJECTIONS,
-        exams::PROJECTIONS,
-        coursework::PROJECTIONS,
-        knowledge::PROJECTIONS,
-        attendance::PROJECTIONS,
-        academy::PROJECTIONS,
-        academy_profile::PROJECTIONS,
-        pathways::PROJECTIONS,
-        enrolments::PROJECTIONS,
-        grading::PROJECTIONS,
-        assistance::PROJECTIONS,
-        forum::PROJECTIONS,
-        participants::PROJECTIONS,
-        messaging::PROJECTIONS,
-        topics::PROJECTIONS,
-        branding::PROJECTIONS,
-        targets::PROJECTIONS,
-        packages::PROJECTIONS,
-        claims::PROJECTIONS,
-        comments::PROJECTIONS,
-        course_series::PROJECTIONS,
-        profiles::PROJECTIONS,
-        import_orders::PROJECTIONS,
-        oversight::PROJECTIONS,
-        organisations::PROJECTIONS,
-        files_admin::PROJECTIONS,
-        people::PROJECTIONS,
-        search::PROJECTIONS,
-        chat_history::PROJECTIONS,
-        discussions::PROJECTIONS,
-        chat_write::PROJECTIONS,
-        archives::PROJECTIONS,
-        wiki::PROJECTIONS,
-        workflow::PROJECTIONS,
-        submission::PROJECTIONS,
-        plan_catalogue::PROJECTIONS,
-        plan_course_tools::PROJECTIONS,
-        plan_learning::PROJECTIONS,
-        plan_operations::PROJECTIONS,
-        plan_preferences::PROJECTIONS,
-        plan::PROJECTIONS,
-        staff_api::PROJECTIONS,
-        access_files::PROJECTIONS,
-        staff_accounts::PROJECTIONS,
-        launches::PROJECTIONS,
-        academy_upload::PROJECTIONS,
-        reservations::PROJECTIONS,
-        package_upload::PROJECTIONS,
-        billing_upload::PROJECTIONS,
-        invitations_admin::PROJECTIONS,
-        mail_settings::PROJECTIONS,
-        deletion_review::PROJECTIONS,
-        handover::PROJECTIONS,
-        deletion_index::PROJECTIONS,
-        edge_users::PROJECTIONS,
-        learning_scan::PROJECTIONS,
-        learning_notices::PROJECTIONS,
-        learning_remaining::PROJECTIONS,
-        learning_history::PROJECTIONS,
-    ];
-    let ordered = ordering::ordered(groups)?;
+    let ordered = ordering::ordered(PROJECTION_GROUPS)?;
     website_registry::validate(&ordered)?;
     projection_refresh::close_previous_shapes(&mut out, writer.is_some())?;
     projection_refresh::alert_papers(&mut out)?;
     writeln!(out, r"{} \gset", website_registry::capabilities())?;
     access::install_gate(&mut out, &login, writer.as_deref())?;
-    for &view in &ordered {
-        if view.name == "reader_identity" {
-            identity::factors(&mut out)?;
-        }
-        if view.name == "academy_staff_boundaries" {
-            view.emit_rows(
-                &mut out,
-                &view
-                    .rows()
-                    .replace("__BOUNDARY_PREDICATE__", &slot_write::academy_predicate()?),
-            )?;
-            continue;
-        }
-        if view.name == "placement_session" {
-            lti::session(&mut out)?;
-            continue;
-        }
-        if view.name == "notice_enquiries" {
-            writeln!(out, r"\if :website_relation")?;
-            view.emit(&mut out)?;
-            writeln!(out, r"\else")?;
-            view.emit_rows(&mut out, &website_registry::empty_enquiries())?;
-            writeln!(out, r"\endif")?;
-        } else if let Some(guarded) = view.excluding_attachments() {
-            writeln!(out, r"\if :website_registry")?;
-            view.emit_rows(&mut out, guarded)?;
-            writeln!(out, r"\else")?;
-            view.emit(&mut out)?;
-            writeln!(out, r"\endif")?;
-        } else {
-            view.emit(&mut out)?;
-        }
-    }
-    api_access::install(&mut out)?;
-    enquiries::install(&mut out, writer.as_deref())?;
-    let mut access = commands::Commands::new(&mut out, writer.as_deref());
-    access.reserve(access::GATE)?;
-    for view in ordered {
-        access.reserve(view.name)?;
-    }
-    pricing::commands(&mut access)?;
-    accounting::commands(&mut access)?;
-    api_access::commands(&mut access)?;
-    expenses::commands(&mut access)?;
-    evidence::commands(&mut access)?;
-    account::commands(&mut access)?;
-    qualifications::commands(&mut access)?;
-    payments::commands(&mut access)?;
-    delivery::commands(&mut access)?;
-    exchange::commands(&mut access)?;
-    editor::commands(&mut access)?;
-    framework::commands(&mut access)?;
-    commercial::commands(&mut access)?;
-    roster::commands(&mut access)?;
-    evaluation::commands(&mut access)?;
-    preferences::commands(&mut access)?;
-    invitations::commands(&mut access)?;
-    invoice_cases::commands(&mut access)?;
-    series::commands(&mut access)?;
-    receipts::commands(&mut access)?;
-    inbox::commands(&mut access)?;
-    channels::commands(&mut access)?;
-    planner::commands(&mut access)?;
-    jobs::commands(&mut access)?;
-    allocation::commands(&mut access)?;
-    release::commands(&mut access)?;
-    emergency::commands(&mut access)?;
-    appeals::commands(&mut access)?;
-    dispatch::commands(&mut access)?;
-    lifecycle::commands(&mut access)?;
-    creation::commands(&mut access)?;
-    catalogue::commands(&mut access)?;
-    knowledge::commands(&mut access)?;
-    classes::commands(&mut access)?;
-    creator::commands(&mut access)?;
-    mail_settings::commands(&mut access)?;
-    pwa::commands(&mut access)?;
-    package_upload::commands(&mut access)?;
-    academy_upload::commands(&mut access)?;
-    billing_upload::commands(&mut access)?;
-    reservations::commands(&mut access)?;
-    invitations_admin::commands(&mut access)?;
-    launches::commands(&mut access)?;
-    staff_accounts::commands(&mut access)?;
-    access_files::commands(&mut access)?;
-    branding::commands(&mut access)?;
-    archives::commands(&mut access)?;
-    discussions::commands(&mut access)?;
-    chat_write::commands(&mut access)?;
-    chat_history::commands(&mut access)?;
-    chat_effects::commands(&mut access)?;
-    claims::commands(&mut access)?;
-    comments::commands(&mut access)?;
-    profiles::commands(&mut access)?;
-    course_series::commands(&mut access)?;
-    import_orders::commands(&mut access)?;
-    organisations::commands(&mut access)?;
-    oversight::commands(&mut access)?;
-    files_admin::commands(&mut access)?;
-    people::commands(&mut access)?;
-    workspace::commands(&mut access)?;
-    academy_profile::commands(&mut access)?;
-    lti::commands(&mut access)?;
-    integrations::commands(&mut access)?;
-    assessments::commands(&mut access)?;
-    enrolments::commands(&mut access)?;
-    exams::commands(&mut access)?;
-    coursework::commands(&mut access)?;
-    planner_blocks::commands(&mut access)?;
-    progress::commands(&mut access)?;
-    materials::commands(&mut access)?;
-    readiness::commands(&mut access)?;
-    learning_files::commands(&mut access)?;
-    attendance::commands(&mut access)?;
-    topics::commands(&mut access)?;
-    wiki::commands(&mut access)?;
-    workflow::commands(&mut access)?;
-    submission::commands(&mut access)?;
-    plan_catalogue::commands(&mut access)?;
-    plan_course_tools::commands(&mut access)?;
-    plan_learning::commands(&mut access)?;
-    plan_operations::commands(&mut access)?;
-    plan_preferences::commands(&mut access)?;
-    plan::commands(&mut access)?;
-    staff_api::commands(&mut access)?;
-    packages::commands(&mut access)?;
-    academy::commands(&mut access)?;
-    pathways::commands(&mut access)?;
-    grading::commands(&mut access)?;
-    assistance::commands(&mut access)?;
-    forum::commands(&mut access)?;
-    participants::commands(&mut access)?;
-    messaging::commands(&mut access)?;
-    archive::commands(&mut access)?;
-    placement::commands(&mut access)?;
-    ratings::commands(&mut access)?;
-    requests::commands(&mut access)?;
-    catalogue_courses::commands(&mut access)?;
-    changes::commands(&mut access)?;
-    company_changes::commands(&mut access)?;
-    consent::commands(&mut access)?;
-    correction::commands(&mut access)?;
-    orders::commands(&mut access)?;
-    handoffs::commands(&mut access)?;
-    replacements::commands(&mut access)?;
-    learning_effects::commands(&mut access)?;
-    learning_notices::commands(&mut access)?;
-    learning_remaining::commands(&mut access)?;
-    notification_create::commands(&mut access)?;
-    activity_facts::commands(&mut access)?;
-    calendar_effects::commands(&mut access)?;
+    emit_projections(&mut out, &ordered)?;
+    emit_commands(&mut out, writer.as_deref(), &ordered)?;
     if let Some(writer) = writer.as_deref() {
-        chat_write::hooks(&mut out, writer)?;
-        chat_effects::install(&mut out, writer)?;
-        writers::install(&mut out, writer)?;
-        slot_write::install(&mut out, writer)?;
-        activity_facts::install(&mut out, writer)?;
-        admin_activity::commands(&mut out, writer)?;
-        calendar_effects::install(&mut out, writer)?;
-        commerce::install(&mut out, writer)?;
-        learning_effects::install(&mut out, writer)?;
-        learning_notices::install(&mut out, writer)?;
-        learning_remaining::install(&mut out, writer)?;
-        learning_history::install(&mut out, writer)?;
-        publication_notices::install(&mut out, writer)?;
-        receipts::separate_writers(&mut out, writer)?;
-        channels::separate_writers(&mut out, writer)?;
-        consent_effects::install(&mut out, writer)?;
-        orders::separate_writers(&mut out, writer)?;
+        emit_writers(&mut out, writer)?;
     }
     writeln!(out, "{}", reader_dao::TX_COMMIT)?;
     out.flush()

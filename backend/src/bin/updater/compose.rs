@@ -2,9 +2,9 @@
 //! checks, systemd unit/worker verification, and digest-checked cleanup of
 //! retired database, Edge, and Compose files.
 
+use super::config::is_sha256_hex as is_hex_64;
 #[cfg(test)]
 use super::config::sha256_hex;
-use super::config::{is_sha256_hex as is_hex_64, parse_environment};
 use super::gateway::active_writers as writers;
 #[cfg(test)]
 use super::gateway::allowed_release_path as allowed_path;
@@ -372,9 +372,8 @@ pub(super) fn read_environment(
     path: &Path,
     unique_prefixes: &[&str],
 ) -> Result<BTreeMap<String, String>, ComposeError> {
-    let raw =
-        fs::read_to_string(path).map_err(|_| ComposeError::new("invalid_private_environment"))?;
-    parse_environment(&raw, unique_prefixes).map_err(|e| ComposeError::new(e.code()))
+    luminovia_backend::sysutil::read_environment(path, unique_prefixes)
+        .map_err(|e| ComposeError::new(e.code()))
 }
 
 pub(super) fn mail_relay_services(tree: &Path) -> Result<Vec<&'static str>, ComposeError> {

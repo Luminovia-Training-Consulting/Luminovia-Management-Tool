@@ -4,14 +4,14 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, OpenOptions},
-    io::Write,
     os::unix::fs::OpenOptionsExt,
     path::Path,
     process::Stdio,
     time::Duration,
 };
 use tokio::{
-    io::AsyncReadExt,
+    fs::File,
+    io::{AsyncReadExt, AsyncWriteExt},
     process::{Child, Command},
     time::timeout,
 };
@@ -43,7 +43,14 @@ async fn capture_child(
     arguments: &[&str],
     seconds: u64,
 ) -> Result<Value, &'static str> {
-    let mut output = create_output(path)?;
+    let mut output = File::from_std(
+        tokio::task::spawn_blocking({
+            let path = path.to_path_buf();
+            move || create_output(&path)
+        })
+        .await
+        .map_err(|_| ERROR)??,
+    );
     let mut command = Command::new(executable);
     command
         .args(arguments)
@@ -60,7 +67,8 @@ async fn capture_child(
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(_) => {
-            let _ = fs::remove_file(path);
+            drop(output.into_std().await);
+            let _ = tokio::fs::remove_file(path).await;
             return Err(ERROR);
         }
     };
@@ -68,14 +76,15 @@ async fn capture_child(
     if result.is_err() {
         let _ = child.kill().await;
         let _ = child.wait().await;
-        let _ = fs::remove_file(path);
+        drop(output.into_std().await);
+        let _ = tokio::fs::remove_file(path).await;
     }
     result
 }
 
 async fn stream_and_wait(
     child: &mut Child,
-    output: &mut std::fs::File,
+    output: &mut File,
     path: &Path,
     seconds: u64,
 ) -> Result<Value, &'static str> {
@@ -90,8 +99,14 @@ async fn stream_and_wait(
                 break;
             }
             let next = bytes.checked_add(count as u64).ok_or(ERROR)?;
-            space(path.parent().ok_or(ERROR)?, count as u64)?;
-            output.write_all(&buffer[..count]).map_err(|_| ERROR)?;
+            let parent = path.parent().ok_or(ERROR)?.to_path_buf();
+            tokio::task::spawn_blocking(move || space(&parent, count as u64))
+                .await
+                .map_err(|_| ERROR)??;
+            output
+                .write_all(&buffer[..count])
+                .await
+                .map_err(|_| ERROR)?;
             hash.update(&buffer[..count]);
             bytes = next;
         }
@@ -99,7 +114,8 @@ async fn stream_and_wait(
         if !status.success() || bytes == 0 {
             return Err(ERROR);
         }
-        output.sync_all().map_err(|_| ERROR)?;
+        output.flush().await.map_err(|_| ERROR)?;
+        output.sync_all().await.map_err(|_| ERROR)?;
         Ok(json!({"sha256": format!("{:x}", hash.finalize()), "size": bytes}))
     })
     .await

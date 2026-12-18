@@ -4,6 +4,10 @@
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use luminovia_backend::hex::{encode_lower, is_lower_hex};
 use luminovia_backend::identifiers::UserId;
+use luminovia_backend::tar_read::{
+    self, PaxOverrides, parse_c_str, parse_octal_field, parse_pax_records, read_exact_or_eof,
+    skip_exact, verify_header_checksum,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -74,6 +78,12 @@ impl Failure {
 
 impl From<io::Error> for Failure {
     fn from(_: io::Error) -> Self {
+        Self::Internal
+    }
+}
+
+impl From<tar_read::TarReadError> for Failure {
+    fn from(_: tar_read::TarReadError) -> Self {
         Self::Internal
     }
 }
@@ -325,9 +335,7 @@ fn is_age_recipient(value: &str) -> bool {
 }
 
 fn random_hex_128() -> RecoveryResult<String> {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).map_err(|_| Failure::Internal)?;
-    Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
+    luminovia_backend::hex::random_hex(16).map_err(|_| Failure::Internal)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1309,110 +1317,6 @@ fn write_tar_entry(
     Ok(())
 }
 
-fn read_exact_or_eof(reader: &mut impl Read, buf: &mut [u8]) -> io::Result<bool> {
-    let mut offset = 0;
-    while offset < buf.len() {
-        let n = reader.read(&mut buf[offset..])?;
-        if n == 0 {
-            if offset == 0 {
-                return Ok(false);
-            }
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "truncated tar block",
-            ));
-        }
-        offset += n;
-    }
-    Ok(true)
-}
-
-fn parse_octal_field(field: &[u8]) -> RecoveryResult<u64> {
-    let end = field
-        .iter()
-        .position(|&b| b == 0 || b == b' ')
-        .unwrap_or(field.len());
-    let trimmed = std::str::from_utf8(&field[..end])
-        .map_err(|_| Failure::Internal)?
-        .trim();
-    if trimmed.is_empty() {
-        return Ok(0);
-    }
-    u64::from_str_radix(trimmed, 8).map_err(|_| Failure::Internal)
-}
-
-fn parse_c_str(field: &[u8]) -> RecoveryResult<&str> {
-    let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
-    std::str::from_utf8(&field[..end]).map_err(|_| Failure::Internal)
-}
-
-#[derive(Default)]
-struct PaxOverrides {
-    path: Option<String>,
-    linkpath: Option<String>,
-    size: Option<u64>,
-    uid: Option<u64>,
-    gid: Option<u64>,
-    mtime: Option<u64>,
-}
-
-fn parse_pax_records(bytes: &[u8]) -> RecoveryResult<PaxOverrides> {
-    let mut out = PaxOverrides::default();
-    let mut pos = 0;
-    while pos < bytes.len() {
-        let rest = &bytes[pos..];
-        let Some(sp) = rest.iter().position(|&b| b == b' ') else {
-            return Err(Failure::Internal);
-        };
-        let len_str = std::str::from_utf8(&rest[..sp]).map_err(|_| Failure::Internal)?;
-        let record_len: usize = len_str.parse().map_err(|_| Failure::Internal)?;
-        if record_len <= sp + 2 || pos.checked_add(record_len).is_none_or(|e| e > bytes.len()) {
-            return Err(Failure::Internal);
-        }
-        let record = &bytes[pos + sp + 1..pos + record_len];
-        let record = record.strip_suffix(b"\n").ok_or(Failure::Internal)?;
-        let text = std::str::from_utf8(record).map_err(|_| Failure::Internal)?;
-        if let Some((key, value)) = text.split_once('=') {
-            match key {
-                "path" => out.path = Some(value.to_string()),
-                "linkpath" => out.linkpath = Some(value.to_string()),
-                "size" => out.size = Some(value.parse().map_err(|_| Failure::Internal)?),
-                "uid" => out.uid = Some(value.parse().map_err(|_| Failure::Internal)?),
-                "gid" => out.gid = Some(value.parse().map_err(|_| Failure::Internal)?),
-                "mtime" => {
-                    let secs = match value.split_once('.') {
-                        Some((secs, frac)) => {
-                            if frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
-                                return Err(Failure::Internal);
-                            }
-                            secs
-                        }
-                        None => value,
-                    };
-                    out.mtime = Some(secs.parse().map_err(|_| Failure::Internal)?);
-                }
-                _ => {}
-            }
-        }
-        pos += record_len;
-    }
-    Ok(out)
-}
-
-fn skip_exact(reader: &mut impl Read, count: u64) -> io::Result<()> {
-    if count == 0 {
-        return Ok(());
-    }
-    let copied = io::copy(&mut reader.by_ref().take(count), &mut io::sink())?;
-    if copied != count {
-        return Err(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "truncated tar stream",
-        ));
-    }
-    Ok(())
-}
-
 fn next_tar_member(reader: &mut impl Read) -> RecoveryResult<Option<TarMemberHeader>> {
     let mut pax: Option<PaxOverrides> = None;
     loop {
@@ -1424,20 +1328,14 @@ fn next_tar_member(reader: &mut impl Read) -> RecoveryResult<Option<TarMemberHea
             return Ok(None);
         }
 
-        let stored_sum = parse_octal_field(&block[148..156])?;
-        let mut sum_block = block;
-        sum_block[148..156].fill(b' ');
-        let computed_sum: u64 = sum_block.iter().map(|&b| u64::from(b)).sum();
-        if stored_sum != computed_sum {
-            return Err(Failure::Internal);
-        }
+        verify_header_checksum(&block)?;
 
         let typeflag = block[156];
-        let mode = parse_octal_field(&block[100..108])? as u32;
-        let uid = parse_octal_field(&block[108..116])?;
-        let gid = parse_octal_field(&block[116..124])?;
-        let size = parse_octal_field(&block[124..136])?;
-        let mtime = parse_octal_field(&block[136..148])?;
+        let mode = parse_octal_field(&block[100..108], true)? as u32;
+        let uid = parse_octal_field(&block[108..116], true)?;
+        let gid = parse_octal_field(&block[116..124], true)?;
+        let size = parse_octal_field(&block[124..136], true)?;
+        let mtime = parse_octal_field(&block[136..148], true)?;
 
         if typeflag == b'x' {
             if size > PAX_LIMIT as u64 {
@@ -1447,7 +1345,7 @@ fn next_tar_member(reader: &mut impl Read) -> RecoveryResult<Option<TarMemberHea
             reader.read_exact(&mut buf)?;
             let pad = (512 - (size % 512)) % 512;
             skip_exact(reader, pad)?;
-            pax = Some(parse_pax_records(&buf)?);
+            pax = Some(parse_pax_records(&buf, false)?);
             continue;
         }
         if typeflag == b'g' {
@@ -3228,14 +3126,5 @@ mod tests {
             "storage"
         );
         assert_eq!(records[1]["Config"]["Labels"], json!({}));
-    }
-
-    #[test]
-    fn parse_pax_records_rejects_malformed_length_and_invalid_mtime() {
-        assert!(parse_pax_records(b"1 \n").is_err());
-        assert!(parse_pax_records(b"13 mtime=abc\n").is_err());
-        assert!(parse_pax_records(b"17 mtime=123.abc\n").is_err());
-        let ok = parse_pax_records(b"18 mtime=1700.500\n").unwrap();
-        assert_eq!(ok.mtime, Some(1700));
     }
 }

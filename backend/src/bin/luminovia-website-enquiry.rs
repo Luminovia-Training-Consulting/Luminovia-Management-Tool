@@ -199,7 +199,7 @@ mod linux {
                 .map_err(|_| denied())?;
         let standard = std::os::unix::net::UnixListener::bind(INGRESS).map_err(|_| denied())?;
         // A metadata failure leaves identity unknown; deliberately do not unlink blindly.
-        let socket = match fs::symlink_metadata(INGRESS) {
+        let socket = match tokio::fs::symlink_metadata(INGRESS).await {
             Ok(m) => m,
             Err(_) => {
                 drop(standard);
@@ -213,8 +213,11 @@ mod linux {
         let (dev, ino) = (socket.dev(), socket.ino());
         // Only the service UID can replace entries in the validated runtime
         // directory. The trusted root owner controls its parent.
-        let configured = fs::set_permissions(INGRESS, fs::Permissions::from_mode(0o660))
-            .and_then(|_| fs::symlink_metadata(INGRESS));
+        let configured =
+            match tokio::fs::set_permissions(INGRESS, fs::Permissions::from_mode(0o660)).await {
+                Ok(()) => tokio::fs::symlink_metadata(INGRESS).await,
+                Err(err) => Err(err),
+            };
         if !configured.is_ok_and(|meta| {
             meta.file_type().is_socket()
                 && meta.dev() == dev

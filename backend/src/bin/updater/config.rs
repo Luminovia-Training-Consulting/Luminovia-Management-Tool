@@ -503,19 +503,7 @@ pub(crate) fn validate_previous_release_target(target: &str) -> Result<(), Updat
     Ok(())
 }
 
-/// Check that every existing ancestor directory of `path` is not a symlink.
-pub(crate) fn has_no_symlink_ancestors(path: &Path) -> bool {
-    for ancestor in path.ancestors().skip(1) {
-        if ancestor.as_os_str().is_empty() {
-            continue;
-        }
-        match fs::symlink_metadata(ancestor) {
-            Ok(meta) if !meta.file_type().is_symlink() => {}
-            _ => return false,
-        }
-    }
-    true
-}
+pub(crate) use luminovia_backend::sysutil::has_no_symlink_ancestors;
 
 /// Enforce `0700` on a private target directory and reject symlinks at that target.
 pub(crate) fn ensure_private_directory(path: &Path) -> Result<(), UpdaterError> {
@@ -586,51 +574,13 @@ pub(crate) fn require_free_disk(
     validate_free_disk_bytes(available, required, reason)
 }
 
-fn is_valid_env_key(key: &str) -> bool {
-    let mut bytes = key.bytes();
-    let Some(first) = bytes.next() else {
-        return false;
-    };
-    first.is_ascii_uppercase()
-        && bytes.all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
-}
-
 /// Parse simple `KEY=VALUE` assignments as data without evaluating shell expressions.
 pub(crate) fn parse_environment(
     raw: &str,
     unique_prefixes: &[&str],
 ) -> Result<BTreeMap<String, String>, UpdaterError> {
-    let mut result = BTreeMap::new();
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let Some((key, raw_value)) = trimmed.split_once('=') else {
-            return Err(UpdaterError::new("invalid_private_environment"));
-        };
-        if !is_valid_env_key(key) {
-            return Err(UpdaterError::new("invalid_private_environment"));
-        }
-        if result.contains_key(key) && unique_prefixes.iter().any(|prefix| key.starts_with(prefix))
-        {
-            return Err(UpdaterError::new("duplicate_native_setting"));
-        }
-        let value_bytes = raw_value.as_bytes();
-        let unquoted = if value_bytes.len() >= 2
-            && value_bytes[0] == value_bytes[value_bytes.len() - 1]
-            && matches!(value_bytes[0], b'"' | b'\'')
-        {
-            &raw_value[1..raw_value.len() - 1]
-        } else {
-            raw_value
-        };
-        if unquoted.chars().any(|ch| (ch as u32) < 32) {
-            return Err(UpdaterError::new("invalid_private_environment"));
-        }
-        result.insert(key.to_owned(), unquoted.to_owned());
-    }
-    Ok(result)
+    luminovia_backend::sysutil::parse_environment(raw, unique_prefixes)
+        .map_err(|e| UpdaterError::new(e.code()))
 }
 
 /// Read and parse a private environment file safely without following symlinks.

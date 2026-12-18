@@ -23,7 +23,23 @@ fn document_link(relation: &'static str) -> Expr {
             .take(),
     )
 }
-pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+const MANAGER_AUDIT_ACTIONS: [&str; 5] = [
+    "training_block.imported",
+    "training_block.review",
+    "training_block.publish",
+    "training_block.withdraw",
+    "training_block.assignment_confirmed",
+];
+
+fn is_manager() -> Expr {
+    scalar_field("block_actor", "manager")
+}
+
+fn target_eq(col: &'static str) -> Expr {
+    Expr::col(col).eq(target())
+}
+
+fn install_log(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install_built(
         "block_log_",
         Expr::exists(
@@ -41,24 +57,23 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
                     .is_in(["training_block.interested", "training_block.reserved"])
                     .and(path().eq("/rpc/respond_to_training_block"))
                     .and(member("resource_id", "block_jobs", "job_id"))
-                    .or(scalar_field("block_actor", "manager").and(
+                    .or(is_manager().and(
                         Expr::col("action")
                             .eq("training_block.internal_documents")
-                            .and(Expr::col("resource_id").eq(target()))
-                            .or(Expr::col("action")
-                                .is_in([
-                                    "training_block.imported",
-                                    "training_block.review",
-                                    "training_block.publish",
-                                    "training_block.withdraw",
-                                    "training_block.assignment_confirmed",
-                                ])
-                                .and(member("resource_id", "block_originals", "job_id"))),
+                            .and(target_eq("resource_id"))
+                            .or(Expr::col("action").is_in(MANAGER_AUDIT_ACTIONS).and(member(
+                                "resource_id",
+                                "block_originals",
+                                "job_id",
+                            ))),
                     )),
             ),
             "insert",
         )],
-    )?;
+    )
+}
+
+fn install_respond(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install_built(
         "block_respond_",
         path()
@@ -69,9 +84,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
                 "job",
                 "id",
                 "public.jobs",
-                Expr::col("id")
-                    .eq(scalar_field("block_actor", "target"))
-                    .and(member("id", "reader_visible_jobs", "id")),
+                target_eq("id").and(member("id", "reader_visible_jobs", "id")),
                 "select,update(id)",
             ),
             (
@@ -85,38 +98,43 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
                 "select,insert(job_id,lecturer_id,response),update(response,changed_at)",
             ),
         ],
-    )?;
+    )
+}
+
+fn install_assign(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install_built(
         "block_assign_",
         path()
             .eq("/rpc/confirm_training_block_assignment")
-            .and(scalar_field("block_actor", "manager")),
+            .and(is_manager()),
         &[
             (
                 "job",
                 "id,terms_version,lifecycle_version",
                 "public.jobs",
-                Expr::col("id").eq(scalar_field("block_actor", "target")),
+                target_eq("id"),
                 "select,update(id)",
             ),
             (
                 "import",
                 "job_id,version",
                 "private.training_block_imports",
-                Expr::col("job_id").eq(scalar_field("block_actor", "target")),
+                target_eq("job_id"),
                 "select,update(version)",
             ),
             (
                 "approvals",
                 "job_id,lecturer_id,request_id,approved_by,reason",
                 "private.training_block_assignment_approvals",
-                Expr::col("job_id")
-                    .eq(scalar_field("block_actor", "target"))
+                target_eq("job_id")
                     .and(Expr::col("lecturer_id").eq(scalar_field("allocation_scope", "teacher"))),
                 "select,insert,delete",
             ),
         ],
-    )?;
+    )
+}
+
+fn install_file(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install_built(
         "block_file_",
         path()
@@ -124,7 +142,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
                 "/rpc/review_training_block",
                 "/rpc/bind_training_block_internal_documents",
             ])
-            .and(scalar_field("block_actor", "manager")),
+            .and(is_manager()),
         &[
             (
                 "docs",
@@ -157,45 +175,49 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
                 "select,update(id)",
             ),
         ],
-    )?;
+    )
+}
+
+fn install_bind(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install_built(
         "block_bind_",
         path()
             .eq("/rpc/bind_training_block_internal_documents")
-            .and(scalar_field("block_actor", "manager")),
+            .and(is_manager()),
         &[
             (
                 "plan",
                 "organisation_id,source_key,external_id,source",
                 "private.training_block_internal_schedule",
-                Expr::col("organisation_id").eq(scalar_field("block_actor", "target")),
+                target_eq("organisation_id"),
                 "select,update(external_id)",
             ),
             (
                 "links",
                 "organisation_id,source_key,external_id,sha256,document_version_id",
                 "private.training_block_internal_documents",
-                Expr::col("organisation_id")
-                    .eq(scalar_field("block_actor", "target"))
-                    .and(member("document_version_id", "block_file_versions", "id")),
+                target_eq("organisation_id").and(member(
+                    "document_version_id",
+                    "block_file_versions",
+                    "id",
+                )),
                 "select,insert,update(document_version_id)",
             ),
         ],
-    )?;
+    )
+}
+
+fn install_edit(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install_built(
         "block_edit_",
-        path()
-            .eq("/rpc/review_training_block")
-            .and(scalar_field("block_actor", "manager")),
+        path().eq("/rpc/review_training_block").and(is_manager()),
         &[
             (
                 "jobs",
                 "id,title,description,terms,amount,total_amount,delivery_type,location,\
                 status,lifecycle_version,terms_version,capacity",
                 "public.jobs",
-                Expr::col("id")
-                    .eq(scalar_field("block_actor", "target"))
-                    .and(member("id", "block_originals", "job_id")),
+                target_eq("id").and(member("id", "block_originals", "job_id")),
                 "select,update(capacity,title,description,terms,amount,total_amount,\
                 delivery_type,location,terms_version)",
             ),
@@ -203,7 +225,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
                 "imports",
                 "job_id,reviewed,provisional,version,source,authorized_publication",
                 "private.training_block_imports",
-                Expr::col("job_id").eq(scalar_field("block_actor", "target")),
+                target_eq("job_id"),
                 "select,update(reviewed,provisional,version,authorized_publication)",
             ),
             (
@@ -214,7 +236,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
                     Query::select()
                         .column("course_run_id")
                         .from(("private", "block_originals"))
-                        .and_where(Expr::col("job_id").eq(target()))
+                        .and_where(target_eq("job_id"))
                         .take(),
                 ),
                 "select,update(delivery_type,venue)",
@@ -230,26 +252,23 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
                 "links",
                 "job_id,sha256,document_version_id,release_to_lecturers",
                 "private.training_block_document_links",
-                Expr::col("job_id")
-                    .eq(scalar_field("block_actor", "target"))
-                    .and(member("document_version_id", "block_file_versions", "id")),
+                target_eq("job_id").and(member("document_version_id", "block_file_versions", "id")),
                 "select,insert,update(document_version_id,release_to_lecturers)",
             ),
         ],
-    )?;
+    )
+}
+
+fn install_load(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install_built(
         "block_load_",
-        path()
-            .eq("/rpc/import_training_blocks")
-            .and(scalar_field("block_actor", "manager")),
+        path().eq("/rpc/import_training_blocks").and(is_manager()),
         &[
             (
                 "company",
                 "id",
                 "public.organisations",
-                Expr::col("id")
-                    .eq(scalar_field("block_actor", "target"))
-                    .and(Expr::col("archived_at").is_null()),
+                target_eq("id").and(Expr::col("archived_at").is_null()),
                 "select,update(id)",
             ),
             (
@@ -320,22 +339,37 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
                 "job_id,course_run_id,organisation_id,source_key,source_version,\
                 external_id,module_key,source,provisional",
                 "private.training_block_imports",
-                Expr::col("organisation_id")
-                    .eq(scalar_field("block_actor", "target"))
-                    .and(member("job_id", "block_load_jobs", "id").and(member(
+                target_eq("organisation_id").and(
+                    member("job_id", "block_load_jobs", "id").and(member(
                         "course_run_id",
                         "block_load_runs",
                         "id",
-                    ))),
+                    )),
+                ),
                 "insert",
             ),
             (
                 "schedule",
                 "organisation_id,source_key,external_id,source_version,source",
                 "private.training_block_internal_schedule",
-                Expr::col("organisation_id").eq(scalar_field("block_actor", "target")),
+                target_eq("organisation_id"),
                 "insert",
             ),
         ],
     )
+}
+
+pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    for install in [
+        install_log,
+        install_respond,
+        install_assign,
+        install_file,
+        install_bind,
+        install_edit,
+        install_load,
+    ] {
+        install(c)?;
+    }
+    Ok(())
 }

@@ -11,15 +11,8 @@ use reqwest::{
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::{
-    fs::{self, OpenOptions},
-    io::Write,
-    path::Path,
-    time::Duration,
-};
-
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
+use std::{path::Path, time::Duration};
+use tokio::io::AsyncWriteExt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ReleaseAsset {
@@ -414,24 +407,31 @@ impl GitHubClient {
         }
 
         let mut file = create_exclusive_private_file(destination)
+            .await
             .map_err(|_| UpdaterError::new("release_download_failed"))?;
 
         let outcome = stream_verified_to_file(&mut response, &mut file, max_bytes).await;
         match outcome {
             Ok((_bytes_written, actual_sha256)) => {
-                if let Err(err) = file.flush().and_then(|()| file.sync_all()) {
-                    drop(file);
-                    let _ = fs::remove_file(destination);
+                if let Err(err) = async {
+                    file.flush().await?;
+                    file.sync_all().await
+                }
+                .await
+                {
+                    drop(file.into_std().await);
+                    let _ = tokio::fs::remove_file(destination).await;
                     let _ = err;
                     return Err(UpdaterError::new("release_download_failed"));
                 }
                 if let Some(expected) = expected_sha256
                     && actual_sha256 != expected
                 {
-                    drop(file);
-                    let _ = fs::remove_file(destination);
+                    drop(file.into_std().await);
+                    let _ = tokio::fs::remove_file(destination).await;
                     return Err(UpdaterError::new("archive_hash_or_size_mismatch"));
                 }
+                drop(file.into_std().await);
                 Ok(DownloadedFile {
                     #[cfg(test)]
                     bytes_written: _bytes_written,
@@ -440,8 +440,8 @@ impl GitHubClient {
                 })
             }
             Err(err) => {
-                drop(file);
-                let _ = fs::remove_file(destination);
+                drop(file.into_std().await);
+                let _ = tokio::fs::remove_file(destination).await;
                 Err(err)
             }
         }
@@ -501,17 +501,17 @@ fn is_redirect_status(status: StatusCode) -> bool {
     )
 }
 
-fn create_exclusive_private_file(path: &Path) -> std::io::Result<std::fs::File> {
-    let mut opts = OpenOptions::new();
+async fn create_exclusive_private_file(path: &Path) -> std::io::Result<tokio::fs::File> {
+    let mut opts = tokio::fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
     opts.mode(0o600);
-    opts.open(path)
+    opts.open(path).await
 }
 
 async fn stream_verified_to_file(
     response: &mut reqwest::Response,
-    file: &mut std::fs::File,
+    file: &mut tokio::fs::File,
     max_bytes: u64,
 ) -> Result<(u64, String), UpdaterError> {
     let mut total = 0u64;
@@ -528,6 +528,7 @@ async fn stream_verified_to_file(
             return Err(UpdaterError::new("release_download_too_large"));
         }
         file.write_all(&chunk)
+            .await
             .map_err(|_| UpdaterError::new("release_download_failed"))?;
         hasher.update(&chunk);
         total = next_total;
@@ -539,6 +540,7 @@ async fn stream_verified_to_file(
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::fs;
     use tempfile::TempDir;
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},

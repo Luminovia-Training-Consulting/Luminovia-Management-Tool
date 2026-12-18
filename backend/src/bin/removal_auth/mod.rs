@@ -192,11 +192,16 @@ pub(super) async fn run() -> Result<()> {
     };
     let me = UnixStream::pair()?.0.peer_cred()?;
     let gid = me.gid();
-    let dir = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(DIRECTORY)?;
-    let meta = dir.metadata()?;
+    let (dir, meta) = tokio::task::spawn_blocking(|| -> Result<(fs::File, fs::Metadata)> {
+        let dir = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(DIRECTORY)?;
+        let meta = dir.metadata()?;
+        Ok((dir, meta))
+    })
+    .await
+    .map_err(|_| denied())??;
     if me.uid() != UID
         || gid == 0
         || meta.uid() != UID
@@ -211,16 +216,23 @@ pub(super) async fn run() -> Result<()> {
         .map_err(|_| denied())?;
     let installation = env::var("LUMINOVIA_INSTALLATION_ID").map_err(|_| denied())?;
     identifier(&installation)?;
-    let key = credential::read("/run/credentials/auth.key", 64)?;
+    let key = tokio::task::spawn_blocking(|| credential::read("/run/credentials/auth.key", 64))
+        .await
+        .map_err(|_| denied())??;
     if matches!(worker, 0 | 10001 | UID | u32::MAX)
         || key.len() != 64
         || !key.iter().all(u8::is_ascii_hexdigit)
     {
         return Err(denied());
     }
-    let token = credential::bearer(&installation)?;
+    let token = tokio::task::spawn_blocking({
+        let installation = installation.clone();
+        move || credential::bearer(&installation)
+    })
+    .await
+    .map_err(|_| denied())??;
     if health {
-        check_socket(&fs::symlink_metadata(SOCKET)?, gid)?;
+        check_socket(&tokio::fs::symlink_metadata(SOCKET).await?, gid)?;
         return provider::health(&token).await;
     }
     drop(token);
@@ -229,18 +241,23 @@ pub(super) async fn run() -> Result<()> {
         worker,
         key,
     };
-    dir.try_lock().map_err(|_| denied())?;
-    match fs::symlink_metadata(SOCKET) {
+    let _dir = tokio::task::spawn_blocking(move || {
+        dir.try_lock().map_err(|_| denied())?;
+        Ok::<_, io::Error>(dir)
+    })
+    .await
+    .map_err(|_| denied())??;
+    match tokio::fs::symlink_metadata(SOCKET).await {
         Ok(meta) => {
             check_socket(&meta, gid)?;
-            fs::remove_file(SOCKET)?;
+            tokio::fs::remove_file(SOCKET).await?;
         }
         Err(e) if e.kind() == ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
     let listener = UnixListener::bind(SOCKET)?;
-    fs::set_permissions(SOCKET, fs::Permissions::from_mode(0o660))?;
-    check_socket(&fs::symlink_metadata(SOCKET)?, gid)?;
+    tokio::fs::set_permissions(SOCKET, fs::Permissions::from_mode(0o660)).await?;
+    check_socket(&tokio::fs::symlink_metadata(SOCKET).await?, gid)?;
     loop {
         let (stream, _) = listener.accept().await?;
         // Every error closes just this connection without emitting a receipt.

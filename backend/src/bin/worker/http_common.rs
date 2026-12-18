@@ -43,17 +43,14 @@ pub(super) fn is_json_content_type(headers: &HeaderMap) -> bool {
 }
 
 pub(super) fn valid_bearer_token(value: &str) -> bool {
-    !value.is_empty()
+    luminovia_backend::bearer::is_valid_token(value)
         && value.len() <= MAX_BEARER_TOKEN
         && !value.starts_with("sb_secret_")
-        && !value
-            .bytes()
-            .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control())
 }
 
 pub(super) fn bearer_token(headers: &HeaderMap) -> Option<&str> {
     single_header(headers, header::AUTHORIZATION.as_str())
-        .and_then(|value| value.strip_prefix("Bearer "))
+        .and_then(luminovia_backend::bearer::bearer_token)
         .filter(|value| valid_bearer_token(value))
 }
 

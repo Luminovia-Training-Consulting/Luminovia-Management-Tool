@@ -66,29 +66,8 @@ pub(crate) struct ActorIdentity {
 }
 
 pub(crate) fn random_uuid_v4() -> Result<String, String> {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).map_err(|e| format!("Failed to generate UUID entropy: {e}"))?;
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    Ok(format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        bytes[0],
-        bytes[1],
-        bytes[2],
-        bytes[3],
-        bytes[4],
-        bytes[5],
-        bytes[6],
-        bytes[7],
-        bytes[8],
-        bytes[9],
-        bytes[10],
-        bytes[11],
-        bytes[12],
-        bytes[13],
-        bytes[14],
-        bytes[15]
-    ))
+    luminovia_backend::identifiers::random_uuid_v4()
+        .map_err(|e| format!("Failed to generate UUID entropy: {e}"))
 }
 
 /// Rebuild an exact UUID from bounded numeric components; private file bytes never become arbitrary request data.
@@ -1645,14 +1624,20 @@ pub(crate) async fn run_upgrade_probe(mode: &str) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        let cwd_meta = fs::symlink_metadata(".").map_err(|e| e.to_string())?;
+        let cwd_meta = tokio::fs::symlink_metadata(".")
+            .await
+            .map_err(|e| e.to_string())?;
         if cwd_meta.mode() & 0o077 != 0 {
             return Err("Current directory must remain private.".to_owned());
         }
     }
-    let inspect_out = Command::new("docker")
+    let mut inspect_cmd = tokio::process::Command::new("docker");
+    inspect_cmd
         .args(["inspect", &format!("supabase_db_{owner}")])
-        .output()
+        .kill_on_drop(true);
+    let inspect_out = tokio::time::timeout(Duration::from_secs(30), inspect_cmd.output())
+        .await
+        .map_err(|_| "Timed out inspecting candidate db container.".to_owned())?
         .map_err(|e| e.to_string())?;
     if !inspect_out.status.success() {
         return Err("Failed to inspect candidate db container.".to_owned());
@@ -1673,7 +1658,9 @@ pub(crate) async fn run_upgrade_probe(mode: &str) -> Result<(), String> {
     {
         return Err("Candidate DB must have no published ports.".to_owned());
     }
-    let env_map = parse_env_file(Path::new(".env.test.local"))?;
+    let env_map = tokio::task::spawn_blocking(|| parse_env_file(Path::new(".env.test.local")))
+        .await
+        .map_err(|e| e.to_string())??;
     let supabase_url = env_map
         .get("SUPABASE_URL")
         .cloned()

@@ -37,61 +37,71 @@ fn round(filter: Expr) -> Expr {
     tuple(["run_id", "round_number"]).eq(Expr::from(scope_rows(["id", "round_id"], filter)))
 }
 
-pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
-    let own = |field| Expr::col(field).eq(uid());
-    let run = |field| Expr::col(field).eq(scope("id"));
-    let org = || Expr::col("organisation_id").eq(scope("organisation_id"));
-    let subject = |field| member(field, "cw_lock_subject", "id");
-    let other_attempt = |field| {
-        filtered_member(
-            field,
-            "coursework_attempts",
-            "id",
-            Expr::col("user_id").ne(uid()),
-        )
-    };
-    let task = || member("assignment_id", "cw_assign_tasks", "id");
-    let clean = || Expr::col("status").eq("clean");
-    let selected_file = |field| Expr::col(field).eq(setting_uuid("luminovia.work_file"));
-    let manager_or_client = scoped(Expr::col("manager").or(Expr::col("client")));
+const AUDIT_ACTIONS: [&str; 15] = [
+    "course_assignment.save",
+    "course_assignment.publish",
+    "course_assignment.extend",
+    "course_assignment.submit",
+    "course_assignment.review",
+    "course_assignment.save_team",
+    "course_assignment.remove_team",
+    "course_submissions.enabled",
+    "course_submissions.disabled",
+    "course.peer_feedback.open",
+    "course.peer_feedback.approve_entry",
+    "course.peer_feedback.approve_feedback",
+    "course.peer_feedback.start",
+    "course.peer_feedback.release",
+    "course.peer_feedback.resolve",
+];
+
+fn own(field: &'static str) -> Expr {
+    Expr::col(field).eq(uid())
+}
+fn run(field: &'static str) -> Expr {
+    Expr::col(field).eq(scope("id"))
+}
+fn org() -> Expr {
+    Expr::col("organisation_id").eq(scope("organisation_id"))
+}
+fn subject(field: &'static str) -> Expr {
+    member(field, "cw_lock_subject", "id")
+}
+fn other_attempt(field: &'static str) -> Expr {
+    filtered_member(
+        field,
+        "coursework_attempts",
+        "id",
+        Expr::col("user_id").ne(uid()),
+    )
+}
+fn task() -> Expr {
+    member("assignment_id", "cw_assign_tasks", "id")
+}
+fn clean() -> Expr {
+    Expr::col("status").eq("clean")
+}
+fn selected_file(field: &'static str) -> Expr {
+    Expr::col(field).eq(setting_uuid("luminovia.work_file"))
+}
+fn peer_roster(field: &'static str) -> Expr {
+    filtered_member(
+        field,
+        "lms_peer_entries",
+        "id",
+        member("user_id", "coursework_roster", "user_id"),
+    )
+}
+
+fn install_lock(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     let staff_or_client = scoped(Expr::col("staff").or(Expr::col("client")));
-    let peer_roster = |field| {
-        filtered_member(
-            field,
-            "lms_peer_entries",
-            "id",
-            member("user_id", "coursework_roster", "user_id"),
-        )
-    };
     let jobs = Query::select()
         .column("id")
         .from(("public", "jobs"))
         .and_where(run("course_run_id"))
         .take();
-    let enrolled = Query::select()
-        .column("user_id")
-        .from(("public", "course_enrolments"))
-        .and_where(run("course_run_id"))
-        .and_where(Expr::col("status").eq("enrolled"))
-        .take();
     let audit = run("resource_id")
-        .and(Expr::col("action").is_in([
-            "course_assignment.save",
-            "course_assignment.publish",
-            "course_assignment.extend",
-            "course_assignment.submit",
-            "course_assignment.review",
-            "course_assignment.save_team",
-            "course_assignment.remove_team",
-            "course_submissions.enabled",
-            "course_submissions.disabled",
-            "course.peer_feedback.open",
-            "course.peer_feedback.approve_entry",
-            "course.peer_feedback.approve_feedback",
-            "course.peer_feedback.start",
-            "course.peer_feedback.release",
-            "course.peer_feedback.resolve",
-        ]))
+        .and(Expr::col("action").is_in(AUDIT_ACTIONS))
         .or(Expr::col("action")
             .eq("course_submissions.withdrawn")
             .and(selected_file("resource_id")));
@@ -180,7 +190,7 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 "id",
                 "public.profiles",
                 member("id", "coursework_roster", "user_id")
-                    .and(Expr::col("id").eq(uid()).or(staff_or_client.clone())),
+                    .and(Expr::col("id").eq(uid()).or(staff_or_client)),
                 "select,update(id)",
             ),
             (
@@ -215,7 +225,10 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 "insert",
             ),
         ],
-    )?;
+    )
+}
+
+fn install_settings(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     c.install_built(
         "cw_settings_",
         path().eq(SETTINGS).and(scoped(
@@ -228,7 +241,11 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             run("run_id"),
             "select,insert,update(enabled)",
         )],
-    )?;
+    )
+}
+
+fn install_remove(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    let manager_or_client = scoped(Expr::col("manager").or(Expr::col("client")));
     c.install_built(
         "cw_remove_",
         path().eq(WITHDRAW).and(actor(
@@ -249,7 +266,7 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                     "id",
                     "coursework_files",
                     "id",
-                    Expr::col("own").or(manager_or_client.clone()),
+                    Expr::col("own").or(manager_or_client),
                 )),
                 "select",
             ),
@@ -264,7 +281,16 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 "select,update(withdrawn_at)",
             ),
         ],
-    )?;
+    )
+}
+
+fn install_assign(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    let enrolled = Query::select()
+        .column("user_id")
+        .from(("public", "course_enrolments"))
+        .and_where(run("course_run_id"))
+        .and_where(Expr::col("status").eq("enrolled"))
+        .take();
     c.install_built(
         "cw_assign_",
         path().eq(ASSIGN).and(scoped(
@@ -328,7 +354,10 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 "select,insert(user_id,kind,resource_id),update(created_at,read_at)",
             ),
         ],
-    )?;
+    )
+}
+
+fn install_submit(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     c.install_built(
         "cw_submit_",
         path().eq(ASSIGN).and(actor(
@@ -393,7 +422,10 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 "select(id),insert",
             ),
         ],
-    )?;
+    )
+}
+
+fn install_peer(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     c.install_built(
         "cw_peer_",
         path().eq(PEER).and(scoped(
@@ -480,4 +512,18 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             ),
         ],
     )
+}
+
+pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    for install in [
+        install_lock,
+        install_settings,
+        install_remove,
+        install_assign,
+        install_submit,
+        install_peer,
+    ] {
+        install(c)?;
+    }
+    Ok(())
 }
