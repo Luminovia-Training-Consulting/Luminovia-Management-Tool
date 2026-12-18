@@ -76,15 +76,7 @@ async fn route(worker: &Worker, service: &Service, request: Request<Incoming>) -
         || uri.authority().is_some()
         || uri.path().len() > 256
         || uri.query().is_some_and(|q| q.len() > 8192)
-        || [
-            header::ORIGIN,
-            header::AUTHORIZATION,
-            header::CONTENT_TYPE,
-            header::CONTENT_ENCODING,
-        ]
-        .iter()
-        .any(|name| request.headers().get_all(name).iter().nth(1).is_some())
-        || request.headers().contains_key(header::CONTENT_ENCODING)
+        || super::http_common::invalid_transport_headers(request.headers())
     {
         return json(400, json!({"error":"invalid_request"}));
     }

@@ -2,8 +2,9 @@
 //! hidden-message, attachment and protected-course access checks.
 use super::{
     InvoiceRepository, InvoiceSession, ReadError, arguments, canonical::canonical, chat,
-    chat_write, discussions, parse_uuid_bytes, period::utc, records::instant,
+    chat_write, discussions, period::utc, records::instant,
 };
+use crate::identifiers::uuid_lower;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -38,8 +39,7 @@ struct Room {
     p_room_id: String,
 }
 fn uuid(s: &str) -> Result<String> {
-    parse_uuid_bytes(s).map_err(|_| BAD)?;
-    Ok(s.to_ascii_lowercase())
+    uuid_lower(s).map_err(|_| BAD)
 }
 fn text(row: &PgRow, key: &str) -> Result<String> {
     Ok(row.try_get(key)?)

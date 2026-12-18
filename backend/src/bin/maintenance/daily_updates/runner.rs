@@ -6,10 +6,11 @@ use super::{
     MaintenanceQueries, MigrationEntry, MigrationInventoryReceipt, NODE_VERSION, PG_PROOF,
     PlanComponent, REPOSITORY, SDK_FILES, WEB_COMPOSE, compare_versions, compose_images,
     has_exact_import, is_allowed_file, is_semver_3, is_sha64_lower, is_valid_npm_name,
-    package_group, percent_encode_component, save_json, sha256_hex, stable_version, validate_plan,
+    package_group, percent_encode_component, save_json, stable_version, validate_plan,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use jiff::Timestamp;
+use luminovia_backend::hex::sha256_hex;
 use serde_json::{Value, json};
 use std::{
     cmp::Ordering,

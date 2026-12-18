@@ -1,10 +1,11 @@
 //! Decrypt and verify a complete encrypted recovery set in private scratch paths.
 use super::backup::{
     CommandOptions, collect_command, create_private_dir_all, open_private_file_exclusive,
-    random_uuid_v4, resolve_migration_planner, sha256_hex,
+    random_uuid_v4, resolve_migration_planner,
 };
 use super::restore_check::IsolatedDatabase;
 use super::witness::{verify_recovered_credentials, verify_restored_recovery_inventory};
+use luminovia_backend::hex::sha256_hex;
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},

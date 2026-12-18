@@ -1,4 +1,5 @@
 use super::*;
+use luminovia_backend::hex::is_lower_hex;
 use std::collections::BTreeSet;
 
 fn exact(v: &Value, keys: &[&str]) -> bool {
@@ -20,7 +21,7 @@ fn activity_id(value: &Value, kind: &str) -> bool {
     let positive =
         |s: &str| !s.is_empty() && !s.starts_with('0') && s.bytes().all(|c| c.is_ascii_digit());
     let mut path = id.split('/');
-    if !path.next().is_some_and(hex64) {
+    if !path.next().is_some_and(|s| is_lower_hex(s, 64)) {
         return false;
     }
     let valid = match kind {
@@ -35,7 +36,7 @@ fn activity_id(value: &Value, kind: &str) -> bool {
         }
         "completed" => match path.next() {
             None => true,
-            Some("h5p" | "scorm") => path.next().is_some_and(hex64),
+            Some("h5p" | "scorm") => path.next().is_some_and(|s| is_lower_hex(s, 64)),
             _ => false,
         },
         "scored" => match path.next() {
@@ -154,11 +155,6 @@ fn statement(v: &Value) -> bool {
         }
         _ => false,
     }
-}
-fn hex64(s: &str) -> bool {
-    s.len() == 64
-        && s.bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 fn choice(s: &str) -> bool {
     matches!(

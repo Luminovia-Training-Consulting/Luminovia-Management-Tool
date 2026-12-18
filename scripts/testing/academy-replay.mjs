@@ -3,12 +3,13 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { academyPlanner } from "../academy-planner.mjs";
+import { migrationPlanner, requireReplayMode } from "../migration-history.mjs";
 import { collectUtf8 } from "./utf8-stream.mjs";
 
 function runPlanner(args) {
+  requireReplayMode();
   return new Promise((resolve, reject) => {
-    const child = spawn(academyPlanner(), args, {
+    const child = spawn(migrationPlanner(), args, {
       env: { PATH: process.env.PATH },
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 600_000,

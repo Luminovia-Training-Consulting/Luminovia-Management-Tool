@@ -1,7 +1,7 @@
 //! Signed-in Academy operations. The reader views delimit the active actor's
 //! visibility. This module owns validation, state transitions and wire responses.
 use super::{InvoiceRepository, InvoiceSession, ReadError, arguments};
-use crate::identifiers::parse_uuid_bytes;
+use crate::identifiers::uuid_lower;
 use serde::Deserialize;
 use sqlx::PgConnection;
 mod dao;
@@ -125,8 +125,7 @@ impl Actor {
 }
 
 fn uuid(value: &str) -> Result<String> {
-    parse_uuid_bytes(value).map_err(|_| BAD)?;
-    Ok(value.to_ascii_lowercase())
+    uuid_lower(value).map_err(|_| BAD)
 }
 
 fn empty_search() -> Option<String> {

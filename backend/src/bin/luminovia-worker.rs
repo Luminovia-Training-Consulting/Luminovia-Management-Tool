@@ -28,5 +28,6 @@ async fn main() -> std::process::ExitCode {
 }
 #[cfg(not(unix))]
 fn main() -> std::process::ExitCode {
+    eprintln!("worker requires Unix");
     std::process::ExitCode::FAILURE
 }

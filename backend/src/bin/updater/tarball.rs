@@ -1509,48 +1509,36 @@ mod tests {
         }
     }
 
-    fn build_ustar_header(
-        prefix: &str,
-        name: &str,
-        typeflag: u8,
-        mode: u32,
-        size: u64,
-        linkname: &str,
-        devmajor: u64,
-        devminor: u64,
-        magic: [u8; 6],
-        version: [u8; 2],
-        corrupt_checksum: bool,
-    ) -> [u8; TAR_BLOCK_SIZE] {
+    fn build_ustar_header(entry: &TarEntryBuilder, size: u64) -> [u8; TAR_BLOCK_SIZE] {
         let mut block = [0u8; TAR_BLOCK_SIZE];
-        let name_bytes = name.as_bytes();
+        let name_bytes = entry.name.as_bytes();
         let name_len = name_bytes.len().min(100);
         block[..name_len].copy_from_slice(&name_bytes[..name_len]);
 
-        write_octal(&mut block[100..108], u64::from(mode));
+        write_octal(&mut block[100..108], u64::from(entry.mode));
         write_octal(&mut block[108..116], 0);
         write_octal(&mut block[116..124], 0);
         write_octal(&mut block[124..136], size);
         write_octal(&mut block[136..148], 0);
 
         block[148..156].fill(b' ');
-        block[156] = typeflag;
+        block[156] = entry.typeflag;
 
-        let link_bytes = linkname.as_bytes();
+        let link_bytes = entry.linkname.as_bytes();
         let link_len = link_bytes.len().min(100);
         block[157..157 + link_len].copy_from_slice(&link_bytes[..link_len]);
 
-        block[257..263].copy_from_slice(&magic);
-        block[263..265].copy_from_slice(&version);
-        write_octal(&mut block[329..337], devmajor);
-        write_octal(&mut block[337..345], devminor);
+        block[257..263].copy_from_slice(&entry.magic);
+        block[263..265].copy_from_slice(&entry.version);
+        write_octal(&mut block[329..337], entry.devmajor);
+        write_octal(&mut block[337..345], entry.devminor);
 
-        let prefix_bytes = prefix.as_bytes();
+        let prefix_bytes = entry.prefix.as_bytes();
         let prefix_len = prefix_bytes.len().min(155);
         block[345..345 + prefix_len].copy_from_slice(&prefix_bytes[..prefix_len]);
 
         let sum: u32 = block.iter().map(|&b| u32::from(b)).sum();
-        let final_sum = if corrupt_checksum { sum + 1 } else { sum };
+        let final_sum = if entry.corrupt_checksum { sum + 1 } else { sum };
         let cksum = format!("{final_sum:06o}\0 ");
         block[148..156].copy_from_slice(cksum.as_bytes());
         block
@@ -1574,19 +1562,11 @@ mod tests {
             for (k, v) in global_pax {
                 pax.extend_from_slice(&format_pax_record(k, v));
             }
-            let header = build_ustar_header(
-                "",
-                "pax_global_header",
-                b'g',
-                0o644,
-                pax.len() as u64,
-                "",
-                0,
-                0,
-                *b"ustar\0",
-                *b"00",
-                false,
-            );
+            let pax_entry = TarEntryBuilder {
+                typeflag: b'g',
+                ..TarEntryBuilder::file("pax_global_header", &[])
+            };
+            let header = build_ustar_header(&pax_entry, pax.len() as u64);
             tar.extend_from_slice(&header);
             tar.extend_from_slice(&pax);
             pad_to_block(&mut tar, pax.len());
@@ -1598,38 +1578,18 @@ mod tests {
                 for (k, v) in &entry.pax_records {
                     pax.extend_from_slice(&format_pax_record(k, v));
                 }
-                let pax_header = build_ustar_header(
-                    "",
-                    "PaxHeader/entry",
-                    b'x',
-                    0o644,
-                    pax.len() as u64,
-                    "",
-                    0,
-                    0,
-                    *b"ustar\0",
-                    *b"00",
-                    false,
-                );
+                let pax_entry = TarEntryBuilder {
+                    typeflag: b'x',
+                    ..TarEntryBuilder::file("PaxHeader/entry", &[])
+                };
+                let pax_header = build_ustar_header(&pax_entry, pax.len() as u64);
                 tar.extend_from_slice(&pax_header);
                 tar.extend_from_slice(&pax);
                 pad_to_block(&mut tar, pax.len());
             }
 
             let size = entry.size_override.unwrap_or(entry.payload.len() as u64);
-            let header = build_ustar_header(
-                &entry.prefix,
-                &entry.name,
-                entry.typeflag,
-                entry.mode,
-                size,
-                &entry.linkname,
-                entry.devmajor,
-                entry.devminor,
-                entry.magic,
-                entry.version,
-                entry.corrupt_checksum,
-            );
+            let header = build_ustar_header(entry, size);
             tar.extend_from_slice(&header);
             tar.extend_from_slice(&entry.payload);
             pad_to_block(&mut tar, entry.payload.len());
@@ -1854,7 +1814,8 @@ mod tests {
         let data = b"ok";
         let expected = expected_from_files(&[("site/index.html", data)]);
 
-        let cases: &[(&str, fn(&mut TarEntryBuilder))] = &[
+        type EntryCase<'a> = (&'a str, fn(&mut TarEntryBuilder));
+        let cases: &[EntryCase<'_>] = &[
             ("symlink", |e| {
                 e.typeflag = b'2';
                 e.linkname = "/etc/passwd".to_string();

@@ -78,8 +78,7 @@ fn equal(a: &[u8], b: &[u8]) -> bool {
     a.ct_eq(b).into()
 }
 fn uuid(s: &str) -> bool {
-    !s.bytes().any(|b| b.is_ascii_uppercase())
-        && s.parse::<luminovia_backend::identifiers::UserId>().is_ok()
+    luminovia_backend::identifiers::is_uuid_lower(s)
 }
 fn mailbox(s: &str) -> bool {
     s.len() <= 254

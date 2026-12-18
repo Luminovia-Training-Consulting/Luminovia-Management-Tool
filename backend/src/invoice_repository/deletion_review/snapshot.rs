@@ -14,7 +14,7 @@ pub(super) fn digest_list(rows: &[String]) -> String {
     for row in rows {
         hash.update(row.as_bytes());
     }
-    super::super::request_keys::hex(hash.finalize().as_slice())
+    crate::hex::encode_lower(hash.finalize().as_slice())
 }
 
 /// Only use for sources that already have a stable canonical order.
@@ -35,10 +35,7 @@ async fn ordered(db: &mut PgConnection, owner: Option<&str>) -> Result<(usize, S
         }
         count += 1;
     }
-    Ok((
-        count,
-        super::super::request_keys::hex(hash.finalize().as_slice()),
-    ))
+    Ok((count, crate::hex::encode_lower(hash.finalize().as_slice())))
 }
 
 pub(super) async fn audit(db: &mut PgConnection) -> Result<(usize, String)> {

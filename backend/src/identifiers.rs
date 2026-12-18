@@ -50,7 +50,29 @@ impl std::error::Error for ParseUuidError {}
 
 /// Whether a storage key component uses the canonical lowercase UUID spelling.
 pub fn canonical_uuid(input: &str) -> bool {
+    is_uuid_lower(input)
+}
+
+/// Whether text uses the lowercase 8-4-4-4-12 hexadecimal UUID spelling.
+///
+/// Accepts any valid hexadecimal digits without checking RFC version or variant
+/// bits, and rejects uppercase ASCII hex digits.
+pub fn is_uuid_lower(input: &str) -> bool {
     parse_uuid_bytes(input).is_ok() && !input.bytes().any(|b| b.is_ascii_uppercase())
+}
+
+/// Whether text uses the 8-4-4-4-12 hexadecimal UUID spelling in either case.
+///
+/// Accepts lowercase, uppercase, and mixed-case ASCII hexadecimal digits
+/// without checking RFC version or variant bits.
+pub fn is_uuid_any_case(input: &str) -> bool {
+    parse_uuid_bytes(input).is_ok()
+}
+
+/// Validates 8-4-4-4-12 hexadecimal UUID text and returns its lowercase spelling.
+pub fn uuid_lower(input: &str) -> Result<String, ParseUuidError> {
+    parse_uuid_bytes(input)?;
+    Ok(input.to_ascii_lowercase())
 }
 
 /// Parses exactly 36 bytes of UUID text into its 16-byte representation.
@@ -175,7 +197,10 @@ mod tests {
     //! These tests protect strict text parsing and canonical formatting.
     //! They use only in-memory values and create no external state.
 
-    use super::{OrganisationId, ParseUuidError, UserId};
+    use super::{
+        OrganisationId, ParseUuidError, UserId, canonical_uuid, is_uuid_any_case, is_uuid_lower,
+        uuid_lower,
+    };
     use core::str::FromStr;
 
     #[test]
@@ -281,6 +306,66 @@ mod tests {
         assert_eq!(
             OrganisationId::from_bytes(*organisation.as_bytes()),
             organisation
+        );
+    }
+
+    #[test]
+    fn validates_lowercase_and_any_case_uuids_without_version_check() {
+        let lower_non_rfc = "00000000-0000-0000-0000-000000000000";
+        let lower_max = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+        let mixed = "A0B1C2D3-e4f5-0678-0abc-DEF012345678";
+        let upper = "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF";
+
+        for valid_lower in [
+            lower_non_rfc,
+            lower_max,
+            "12345678-9abc-def0-1234-56789abcdef0",
+        ] {
+            assert!(canonical_uuid(valid_lower));
+            assert!(is_uuid_lower(valid_lower));
+            assert!(is_uuid_any_case(valid_lower));
+        }
+
+        for upper_or_mixed in [mixed, upper] {
+            assert!(!canonical_uuid(upper_or_mixed));
+            assert!(!is_uuid_lower(upper_or_mixed));
+            assert!(is_uuid_any_case(upper_or_mixed));
+        }
+
+        for invalid in [
+            "",
+            "00000000000000000000000000000000",
+            "00000000-0000-0000-0000-00000000000",
+            "000000000-0000-0000-0000-00000000000",
+            "00000000-0000-0000-0000-00000000000g",
+            "00000000-0000-0000-0000-00000000000G",
+        ] {
+            assert!(!is_uuid_lower(invalid));
+            assert!(!is_uuid_any_case(invalid));
+        }
+    }
+
+    #[test]
+    fn uuid_lower_validates_and_lowercases() {
+        assert_eq!(
+            uuid_lower("A0B1C2D3-e4f5-4678-9abc-DEF012345678"),
+            Ok("a0b1c2d3-e4f5-4678-9abc-def012345678".to_owned())
+        );
+        assert_eq!(
+            uuid_lower("12345678-9abc-def0-1234-56789abcdef0"),
+            Ok("12345678-9abc-def0-1234-56789abcdef0".to_owned())
+        );
+        assert_eq!(
+            uuid_lower("00000000-0000-0000-0000-00000000000"),
+            Err(ParseUuidError::InvalidLength)
+        );
+        assert_eq!(
+            uuid_lower("000000000-0000-0000-0000-00000000000"),
+            Err(ParseUuidError::InvalidSeparator)
+        );
+        assert_eq!(
+            uuid_lower("00000000-0000-0000-0000-00000000000g"),
+            Err(ParseUuidError::InvalidHexDigit)
         );
     }
 }

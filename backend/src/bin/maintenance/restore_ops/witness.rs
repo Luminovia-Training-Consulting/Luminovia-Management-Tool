@@ -1,7 +1,6 @@
 //! PostgreSQL image witness, restored migration journal, and credential verification.
-use super::backup::{
-    CommandOptions, StartedCommand, collect_command, is_lower_hex, sha256_hex, start_command,
-};
+use super::backup::{CommandOptions, StartedCommand, collect_command, start_command};
+use luminovia_backend::hex::{is_lower_hex, sha256_hex};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},

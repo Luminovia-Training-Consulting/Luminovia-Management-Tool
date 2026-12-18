@@ -654,14 +654,46 @@ async function migrateAcademyInstallation(input) {
       "backend/Cargo.lock",
       "scripts/build-academy-storage-export.sh",
       "backend/src/transaction_dao.rs",
-      "scripts/academy-planner.mjs",
       "scripts/revamp/migration-history",
     ])
   )
     throw new Error("academy_migration_release_checkout");
+  if (process.env.PGSERVICE || (process.env.PGHOST && process.env.PGDATABASE))
+    throw new Error("academy_database_connection_required");
   const root = process.env.PORTAL_ACADEMY_RUNTIME_ROOT;
-  const { upgradeAcademy } = await import("./academy-planner.mjs");
-  return upgradeAcademy(root, terms, input.licencePath, input.keyPath, offlineAcademyOperator());
+  const { migrationPlanner, requireReplayMode } = await import(
+    "./migration-history.mjs"
+  );
+  const { maintenanceBinary } = await import("./native-maintenance.mjs");
+  requireReplayMode();
+  const result = spawnSync(
+    migrationPlanner(),
+    [
+      "academy-upgrade",
+      checkout,
+      terms.installation_id,
+      terms.edition,
+      root,
+      terms.release_commit,
+      input.licencePath,
+      input.keyPath,
+    ],
+    {
+      cwd: checkout,
+      env: {
+        PATH: process.env.PATH,
+        PORTAL_ACADEMY_OPERATOR_BIN: offlineAcademyOperator(),
+        LUMINOVIA_MAINTENANCE_BINARY: maintenanceBinary(),
+      },
+      encoding: "utf8",
+      timeout: 600000,
+      maxBuffer: 4096,
+      stdio: ["ignore", "pipe", "ignore"],
+    },
+  );
+  if (result.status !== 0)
+    throw new Error("academy_migration_database_rejected");
+  return JSON.parse(result.stdout);
 }
 
 if (

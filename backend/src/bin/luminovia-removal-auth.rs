@@ -17,5 +17,6 @@ async fn main() -> std::process::ExitCode {
 
 #[cfg(not(target_os = "linux"))]
 fn main() -> std::process::ExitCode {
+    eprintln!("removal auth requires Linux");
     std::process::ExitCode::FAILURE
 }

@@ -3,6 +3,7 @@
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use jiff::{SignedDuration, Timestamp};
+use luminovia_backend::hex::{encode_lower, is_lower_hex, sha256_hex};
 use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -272,26 +273,16 @@ trait ResetUpdater {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
 fn now_iso() -> String {
     Timestamp::now().to_string()
 }
 
 fn is_sha40(value: &str) -> bool {
-    value.len() == 40
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    is_lower_hex(value, 40)
 }
 
 fn is_sha64(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    is_lower_hex(value, 64)
 }
 
 fn is_14_digits(value: &str) -> bool {
@@ -321,23 +312,7 @@ fn parse_migration_filename(filename: &str) -> Option<(&str, &str)> {
 
 fn random_hex_12() -> String {
     let bytes: [u8; 6] = rand::random();
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(12);
-    for b in bytes {
-        out.push(HEX[(b >> 4) as usize] as char);
-        out.push(HEX[(b & 0x0f) as usize] as char);
-    }
-    out
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &b in bytes {
-        out.push(HEX[(b >> 4) as usize] as char);
-        out.push(HEX[(b & 0x0f) as usize] as char);
-    }
-    out
+    encode_lower(&bytes)
 }
 
 fn canonical_json_push_str(out: &mut String, text: &str) {
@@ -1204,7 +1179,7 @@ fn migration_sql(
         "unverified_updater_queries",
     )?;
     let [prefix, after_version, after_name, suffix] = &queries.record;
-    let source_hex = hex_encode(source.as_bytes());
+    let source_hex = encode_lower(source.as_bytes());
     let record =
         format!("{prefix}{version}{after_version}{name}{after_name}{source_hex}{suffix}\n");
     let execution = migration_execution_source(source);
@@ -3114,7 +3089,7 @@ async fn cli_plan_or_apply(apply: bool) -> Result<(), ResetError> {
         "new_password_confirmation_failed",
     )?;
     let token: [u8; 4] = rand::random();
-    let signature = format!("RESET {ORIGIN} {}", hex_encode(&token));
+    let signature = format!("RESET {ORIGIN} {}", encode_lower(&token));
     let entered = read_prompt_line(&format!(
         "Type {signature} to irreversibly replace all active data: "
     ))?;

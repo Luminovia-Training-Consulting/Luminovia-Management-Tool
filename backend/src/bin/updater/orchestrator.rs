@@ -3814,7 +3814,7 @@ mod tests {
     use std::cell::RefCell;
     use std::collections::VecDeque;
     use std::io::Write;
-    use std::sync::Arc;
+    use std::rc::Rc;
     use tempfile::TempDir;
 
     const COMMIT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -4460,7 +4460,7 @@ mod tests {
             "automatic_data_restore_forbidden_after_public_unblock"
         );
 
-        let trace = Arc::new(RefCell::new(Vec::new()));
+        let trace = Rc::new(RefCell::new(Vec::new()));
         let trace_c = trace.clone();
         ctrl.driver.compose_fn = Some(Box::new(move |kind, args, _| {
             let label = match kind {

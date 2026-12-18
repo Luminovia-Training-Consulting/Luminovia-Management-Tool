@@ -14,8 +14,10 @@ mod clear_views;
 mod event_views;
 #[path = "identity_view.rs"]
 mod identity_view;
+#[path = "provision_dao.rs"]
+mod provision_dao;
 
-use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, SelectStatement};
+use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder};
 use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 include!("policy.rs");
@@ -29,26 +31,8 @@ fn predicate(expr: Expr) -> String {
 fn begin(w: &mut impl Write, refresh: bool) -> io::Result<()> {
     let legacy = predicate(identity_view::trigger_match());
     let restricted = predicate(identity_view::restricted_role());
-    let gate = if refresh {
-        "t.tgenabled in ('O','D')"
-    } else {
-        "t.tgenabled='O'"
-    };
     luminovia_backend::transaction_dao::ScriptProfile::Provision.begin(w)?;
-    writeln!(
-        w,
-        r#"set local search_path=pg_catalog;
-set local lock_timeout='3s';
-set local statement_timeout='45s';
-select (case when current_user=session_user and current_setting('session_replication_role')='origin'
- and exists(select from pg_roles where rolname=session_user and rolsuper)
- and exists(select from pg_roles r where r.rolname='{LOGIN}' and ({restricted}))
- and exists(select from pg_trigger t where ({legacy}) and {gate})
- and exists(select from pg_constraint c join pg_attribute a on a.attrelid=c.conrelid and a.attname='id'
- where c.conrelid='auth.audit_log_entries'::regclass and c.contype='p' and c.conkey=array[a.attnum])
- and exists(select from private.installation_identity where singleton and installation_id=:'installation'::uuid)
- then '{LOGIN}' else '' end)::regrole;"#
-    )?;
+    provision_dao::write_begin_guard(w, LOGIN, &restricted, &legacy, refresh)?;
     verify_activity(w, LOGIN)
 }
 fn rolling_gate(previous: &'static str, current: &str) -> Expr {
@@ -64,56 +48,15 @@ fn rolling_gate(previous: &'static str, current: &str) -> Expr {
 
 pub(crate) fn emit(w: &mut impl Write) -> io::Result<()> {
     begin(w, false)?;
-    writeln!(
-        w,
-        r#"create schema portal_auth_events;
-revoke all on schema portal_auth_events from public,anon,authenticated,service_role,{LOGIN};
-grant usage on schema portal_auth_events to {LOGIN};
-create table portal_auth_events.schedule(singleton boolean primary key default true check(singleton),
- installation_id uuid not null,enabled boolean not null default false);
-insert into portal_auth_events.schedule(installation_id) values(:'installation'::uuid);
-create table portal_auth_events.receipts(id uuid primary key);
-revoke all on portal_auth_events.schedule,portal_auth_events.receipts from public,anon,authenticated,service_role,{LOGIN};
-"#
-    )?;
+    provision_dao::write_emit_schema(w, LOGIN)?;
     projections(w)
 }
 /// Update existing gates without reseeding receipts or switching trigger ownership.
 pub(crate) fn refresh(w: &mut impl Write) -> io::Result<()> {
     begin(w, true)?;
     let legacy = predicate(identity_view::trigger_match());
-    writeln!(
-        w,
-        r#"lock table portal_auth_events.schedule in access exclusive mode;
-select (case when exists(
- select from portal_auth_events.schedule s join pg_trigger t on (({legacy}))
- where s.singleton and s.installation_id=:'installation'::uuid
- and ((s.enabled and t.tgenabled='D') or (not s.enabled and t.tgenabled='O')))
- and exists(select from pg_namespace n join pg_roles r on r.oid=n.nspowner
- where n.nspname='portal_auth_events' and r.rolsuper)
- and not exists(select from pg_class c join pg_namespace n on n.oid=c.relnamespace
- join pg_roles r on r.oid=c.relowner where n.nspname='portal_auth_events' and not r.rolsuper)
- then '{LOGIN}' else '' end)::regrole;"#
-    )?;
+    provision_dao::write_refresh_guard(w, LOGIN, &legacy)?;
     projections(w)
-}
-fn view(
-    w: &mut impl Write,
-    schema: &str,
-    name: &str,
-    query: SelectStatement,
-    write_check: bool,
-) -> io::Result<()> {
-    let check = if write_check {
-        " with local check option"
-    } else {
-        ""
-    };
-    writeln!(
-        w,
-        "create or replace view {schema}.{name} with(security_barrier=true) as\n {}{check};",
-        query.to_string(PostgresQueryBuilder),
-    )
 }
 
 fn projections(w: &mut impl Write) -> io::Result<()> {
@@ -133,55 +76,24 @@ fn projections(w: &mut impl Write) -> io::Result<()> {
         ("orphans", event_views::orphans(), false),
         ("journal", event_views::journal(write), true),
     ] {
-        view(w, "portal_auth_events", name, query, check)?;
+        provision_dao::write_view(w, "portal_auth_events", name, query, check)?;
     }
-    writeln!(
-        w,
-        r#"revoke all on all tables in schema portal_auth_events from public,anon,authenticated,service_role,{LOGIN};
-grant select on portal_auth_events.identity,portal_auth_events.pending to {LOGIN};
-grant update,select on portal_auth_events.source_lock to {LOGIN};
-grant insert on portal_auth_events.journal,portal_auth_events.acknowledge to {LOGIN};
-grant select,delete on portal_auth_events.orphans to {LOGIN};"#,
-    )?;
+    provision_dao::write_portal_auth_events_grants(w, LOGIN)?;
     for (name, query, check) in [
         ("auth_clear_gate", clear_views::clear_gate(clear), false),
         ("auth_clear_pending", clear_views::clear_pending(), false),
         ("auth_clear_receipts", clear_views::clear_receipts(), true),
     ] {
-        view(w, "private", name, query, check)?;
+        provision_dao::write_view(w, "private", name, query, check)?;
     }
-    writeln!(
-        w,
-        r#"revoke all on private.auth_clear_gate,private.auth_clear_pending,private.auth_clear_receipts from public,anon,authenticated,service_role,{LOGIN};
-grant select on private.auth_clear_gate,private.auth_clear_pending to authenticated;
-grant insert on private.auth_clear_receipts to authenticated;
-commit;"#
-    )
+    provision_dao::write_private_auth_clear_grants(w, LOGIN)
 }
 
 pub(crate) fn handoff(w: &mut impl Write) -> io::Result<()> {
     let legacy = predicate(identity_view::trigger_match());
     let no_clear = predicate(identity_view::no_legacy_clear());
     begin(w, false)?;
-    writeln!(
-        w,
-        r#"lock table portal_auth_events.schedule in access exclusive mode;
-lock table auth.audit_log_entries in share row exclusive mode;
-select (case when :'confirm'='handoff-auth-events-v1'
- and ({no_clear})
- and exists(select from pg_trigger t where ({legacy}) and t.tgenabled='O')
- and exists(select from portal_auth_events.schedule where singleton and not enabled and installation_id=:'installation'::uuid)
- and not exists(select from portal_auth_events.receipts)
- and obj_description('private.journal_event'::regclass,'pg_class') collate "C"='Luminovia Rust audit producer v1 '||:'command_login'
- and has_table_privilege('{LOGIN}','portal_auth_events.journal','INSERT')
- and has_table_privilege('{LOGIN}','portal_auth_events.pending','SELECT')
- and has_table_privilege('authenticated','private.auth_clear_receipts','INSERT')
- then '{LOGIN}' else '' end)::regrole;
-insert into portal_auth_events.receipts(id) select id from auth.audit_log_entries;
-alter table auth.audit_log_entries disable trigger capture_auth_account_activity;
-update portal_auth_events.schedule set enabled=true where singleton and not enabled;
-commit;"#
-    )
+    provision_dao::write_handoff(w, LOGIN, &legacy, &no_clear)
 }
 
 #[test]

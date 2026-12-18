@@ -1,4 +1,4 @@
-use super::single_header;
+use super::http_common::{self, is_json_content_type, single_header};
 use super::{dispatch::Worker, login_auth::Auth};
 use axum::{
     body::Body,
@@ -52,44 +52,20 @@ async fn respond(
     active: impl AsyncFnOnce(String) -> super::dispatch::Reply,
 ) -> Response<Body> {
     if request.uri().path() != "/functions/v1/human-login" {
-        return empty_response(StatusCode::NOT_FOUND, HeaderMap::new());
+        return http_common::body_response(StatusCode::NOT_FOUND, Body::empty(), HeaderMap::new());
     }
     let headers = request.headers();
     let origin_present = headers.contains_key("origin");
     let origin = single_header(headers, "origin");
     let allowed_origin = origin.filter(|value| *value == portal_origin);
-    let mut response_headers = HeaderMap::new();
+    let mut response_headers = allowed_origin
+        .map(|origin| http_common::cors_headers(origin, "POST, OPTIONS", None))
+        .unwrap_or_default();
+    http_common::secure_headers(&mut response_headers, None);
     response_headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),
     );
-    response_headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("no-store, private"),
-    );
-    response_headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
-    response_headers.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
-    response_headers.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
-    response_headers.insert(header::VARY, HeaderValue::from_static("Origin"));
-    if let Some(origin) = allowed_origin {
-        if let Ok(value) = HeaderValue::from_str(origin) {
-            response_headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
-        }
-        response_headers.insert(
-            header::ACCESS_CONTROL_ALLOW_HEADERS,
-            HeaderValue::from_static("authorization,apikey,content-type,x-client-info"),
-        );
-        response_headers.insert(
-            header::ACCESS_CONTROL_ALLOW_METHODS,
-            HeaderValue::from_static("POST, OPTIONS"),
-        );
-    }
     let method = request.method().clone();
     if origin_present && allowed_origin.is_none() {
         return json_response(
@@ -99,7 +75,7 @@ async fn respond(
         );
     }
     if method == Method::OPTIONS {
-        return empty_response(StatusCode::NO_CONTENT, response_headers);
+        return http_common::body_response(StatusCode::NO_CONTENT, Body::empty(), response_headers);
     }
     if method != Method::POST {
         return json_response(
@@ -108,11 +84,7 @@ async fn respond(
             response_headers,
         );
     }
-    let content_type = single_header(headers, "content-type")
-        .and_then(|value| value.split(';').next())
-        .map(str::trim)
-        .unwrap_or_default();
-    if !content_type.eq_ignore_ascii_case("application/json") {
+    if !is_json_content_type(headers) {
         return json_response(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             json!({"error":"json_required"}),
@@ -267,18 +239,8 @@ async fn respond(
     )
 }
 
-fn json_response(status: StatusCode, value: Value, mut headers: HeaderMap) -> Response<Body> {
-    let mut response = Response::new(Body::from(value.to_string()));
-    *response.status_mut() = status;
-    *response.headers_mut() = std::mem::take(&mut headers);
-    response
-}
-
-fn empty_response(status: StatusCode, headers: HeaderMap) -> Response<Body> {
-    let mut response = Response::new(Body::empty());
-    *response.status_mut() = status;
-    *response.headers_mut() = headers;
-    response
+fn json_response(status: StatusCode, value: Value, headers: HeaderMap) -> Response<Body> {
+    http_common::body_response(status, Body::from(value.to_string()), headers)
 }
 
 #[cfg(test)]

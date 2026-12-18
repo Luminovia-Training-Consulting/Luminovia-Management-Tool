@@ -2,6 +2,7 @@
 //! Direct port of `deploy/academy/recovery.py`.
 
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use luminovia_backend::hex::is_lower_hex;
 use luminovia_backend::identifiers::UserId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -300,20 +301,13 @@ fn root_directory(value: &str, existing: bool) -> RecoveryResult<PathBuf> {
     Ok(root)
 }
 
-fn is_lowercase_hex(value: &str, expected_len: usize) -> bool {
-    value.len() == expected_len
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
-}
-
 fn is_digest(value: &str) -> bool {
     value.split_once("@sha256:").is_some_and(|(name, hex)| {
         !name.is_empty()
             && name
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'/' | b':' | b'-'))
-            && is_lowercase_hex(hex, 64)
+            && is_lower_hex(hex, 64)
     })
 }
 
@@ -347,7 +341,7 @@ struct ExpectedIdentity {
 fn identity_for(root: &Path, identifier: &str, revision: &str) -> RecoveryResult<ExpectedIdentity> {
     let parsed = UserId::from_str(identifier)
         .map_err(|_| Failure::rejected("invalid installation UUID or release revision"))?;
-    if parsed.to_string() != identifier || !is_lowercase_hex(revision, 40) {
+    if parsed.to_string() != identifier || !is_lower_hex(revision, 40) {
         return fail("invalid installation UUID or release revision");
     }
     let project = format!("academy-{}", identifier.replace('-', ""));
@@ -1978,7 +1972,7 @@ fn restore(
     checksum: &str,
     docker: &impl RecoveryDocker,
 ) -> RecoveryResult<Value> {
-    if !is_lowercase_hex(checksum, 64) {
+    if !is_lower_hex(checksum, 64) {
         return fail("provide the recovery receipt's exact SHA-256");
     }
     plain(bundle, false, true)?;

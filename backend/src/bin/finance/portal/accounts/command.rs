@@ -1,5 +1,6 @@
 use super::super::Failure;
 use axum::http::StatusCode;
+use luminovia_backend::identifiers::is_uuid_any_case;
 use serde_json::{Value, json};
 
 const MAX_QUERY: usize = 16 * 1024;
@@ -75,7 +76,8 @@ fn project_target(
         .strip_prefix("/functions/v1/accounts/v1/users/")
         .and_then(|tail| tail.split_once("/organisations/"))
     {
-        if !uuid(user) || !uuid(organisation) || organisation.contains('/') {
+        if !is_uuid_any_case(user) || !is_uuid_any_case(organisation) || organisation.contains('/')
+        {
             return Err(invalid());
         }
         let remove = match method {
@@ -92,7 +94,7 @@ fn project_target(
         .strip_prefix("/functions/v1/accounts/v1/users/")
         .and_then(|tail| tail.split_once('/'))
     {
-        if !uuid(user) || user.contains('/') {
+        if !is_uuid_any_case(user) || user.contains('/') {
             return Err(invalid());
         }
         match kind {
@@ -165,19 +167,6 @@ fn parse_int(value: &str) -> Result<i64, Failure> {
         return Err(invalid());
     }
     value.parse().map_err(|_| invalid())
-}
-
-fn uuid(value: &str) -> bool {
-    value.len() == 36
-        && [8, 13, 18, 23]
-            .into_iter()
-            .all(|index| value.as_bytes()[index] == b'-')
-        && value.bytes().enumerate().all(|(index, byte)| {
-            [8, 13, 18, 23].contains(&index)
-                || byte.is_ascii_digit()
-                || (b'a'..=b'f').contains(&byte)
-                || (b'A'..=b'F').contains(&byte)
-        })
 }
 
 fn invalid() -> Failure {

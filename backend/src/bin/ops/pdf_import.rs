@@ -2,8 +2,8 @@
 //!
 //! Ported from `scripts/import-job-source-pdfs.py`.
 
+use luminovia_backend::hex::{is_lower_hex, sha256_hex};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -38,21 +38,7 @@ impl ImportError {
 /// Validates `<64 lowercase hex>.pdf` and returns the 64-character digest stem.
 pub fn validate_pdf_filename(name: &str) -> Option<&str> {
     let stem = name.strip_suffix(".pdf")?;
-    if stem.len() == 64 && stem.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-        Some(stem)
-    } else {
-        None
-    }
-}
-
-/// Computes lowercase hex SHA-256 of `bytes`.
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
+    is_lower_hex(stem, 64).then_some(stem)
 }
 
 fn docker_output(args: &[&str]) -> Result<Vec<u8>, ImportError> {

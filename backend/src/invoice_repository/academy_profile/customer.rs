@@ -88,10 +88,6 @@ fn reference(text: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b':' | b'/' | b'-'))
 }
 
-fn lower_hex(text: &str, len: usize) -> bool {
-    text.len() == len && text.bytes().all(|c| matches!(c,b'0'..=b'9' | b'a'..=b'f'))
-}
-
 fn email(text: &str) -> bool {
     text.chars().count() <= 254
         && !text
@@ -253,7 +249,7 @@ fn valid(value: &Value) -> bool {
         && one_of(&branding["theme"], &["light", "dark", "system"])
         && s(&branding["theme_color"])
             .and_then(|color| color.strip_prefix('#'))
-            .is_some_and(|hex| lower_hex(hex, 6))
+            .is_some_and(|hex| crate::hex::is_lower_hex(hex, 6))
         && s(&branding["approved_assets_reference"]).is_some_and(reference)
         && s(&admin["email"]).is_some_and(email)
         && (admin["username"].is_null() || s(&admin["username"]).is_some_and(username))
@@ -288,8 +284,9 @@ fn valid(value: &Value) -> bool {
         && number(&value["backup_retention_days"], MAX_SAFE)
         && s(&support["agreement_reference"]).is_some_and(reference)
         && s(&support["contact_email"]).is_some_and(email)
-        && s(&licence["release_commit"])
-            .is_some_and(|hash| lower_hex(hash, 40) && !hash.bytes().all(|b| b == b'0'))
+        && s(&licence["release_commit"]).is_some_and(|hash| {
+            crate::hex::is_lower_hex(hash, 40) && !hash.bytes().all(|b| b == b'0')
+        })
         && licence
             .get("lms_package")
             .is_none_or(|value| one_of(value, &["standard", "premium"]))

@@ -144,7 +144,10 @@ pub fn validate_request<'a>(
     match operation {
         Operation::Courses => validate_courses(query),
         Operation::Report => {
-            if query.len() != 1 || query[0].name != "course_id" || !is_uuid(query[0].value) {
+            if query.len() != 1
+                || query[0].name != "course_id"
+                || !crate::identifiers::is_uuid_lower(query[0].value)
+            {
                 return Err(RequestError::InvalidRequest);
             }
             Ok(ValidatedRequest::Report {
@@ -177,7 +180,7 @@ pub fn validate_request<'a>(
             let (Some(course_id), Some(participant_id)) = (course_id, participant_id) else {
                 return Err(RequestError::InvalidRequest);
             };
-            if !is_uuid(course_id) || !is_participant_id(participant_id) {
+            if !crate::identifiers::is_uuid_lower(course_id) || !is_participant_id(participant_id) {
                 return Err(RequestError::InvalidRequest);
             }
             Ok(ValidatedRequest::Enrol {
@@ -208,7 +211,7 @@ fn validate_courses<'a>(query: &[QueryPair<'a>]) -> Result<ValidatedRequest<'a>,
     }
     let limit = parsed;
     let after = after;
-    if after.is_some_and(|cursor| !is_uuid(cursor)) {
+    if after.is_some_and(|cursor| !crate::identifiers::is_uuid_lower(cursor)) {
         return Err(RequestError::InvalidQuery);
     }
     Ok(ValidatedRequest::Courses { limit, after })
@@ -242,16 +245,6 @@ fn trim_ecmascript_whitespace(value: &str) -> &str {
         )
     };
     value.trim_matches(is_trim_char)
-}
-
-/// Matches the legacy lower-case UUID expression exactly.
-pub(crate) fn is_uuid(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    bytes.len() == 36
-        && [8, 13, 18, 23].into_iter().all(|i| bytes[i] == b'-')
-        && bytes.iter().enumerate().all(|(i, b)| {
-            matches!(i, 8 | 13 | 18 | 23) || b.is_ascii_digit() || (b'a'..=b'f').contains(b)
-        })
 }
 
 pub(crate) fn is_participant_id(value: &str) -> bool {

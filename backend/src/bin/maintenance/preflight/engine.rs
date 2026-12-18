@@ -1,6 +1,7 @@
 //! Operator-pinned PostgreSQL 17 rehearsal. No live mounts or ports are
 //! passed to the candidate. A failed copy must still resume the original ID.
 use super::{candidate, catalogue, docker, filesystem, process, workers};
+use luminovia_backend::hex::is_lower_hex;
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -63,7 +64,7 @@ impl Source {
         )
         .await?;
         let source: Self = serde_json::from_str(&raw).map_err(|_| SOURCE)?;
-        if !super::hex(source.id.as_bytes())
+        if !is_lower_hex(&source.id, 64)
             || source.health != "healthy"
             || source.project != "luminovia-supabase"
             || source.service != "db"
@@ -181,7 +182,7 @@ async fn owned(name: &str) -> Result<String> {
     )
     .await?;
     let (id, owner) = response.split_once(' ').ok_or(OWNER)?;
-    if !super::hex(id.as_bytes()) || owner != name {
+    if !is_lower_hex(id, 64) || owner != name {
         return Err(OWNER);
     }
     Ok(id.into())

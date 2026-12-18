@@ -11,7 +11,7 @@ pub(super) fn credential(value: &HeaderValue) -> Option<(String, String)> {
     let value = value.to_str().ok()?;
     let token = value.strip_prefix("Bearer lvp_")?;
     let (id, secret) = token.split_once('_')?;
-    if !uuid(id)
+    if !luminovia_backend::identifiers::is_uuid_lower(id)
         || secret.len() != 64
         || !secret
             .bytes()
@@ -62,18 +62,6 @@ pub(super) async fn execute(
         return response;
     }
     json_response(StatusCode::OK, payload)
-}
-
-pub(super) fn uuid(value: &str) -> bool {
-    value.len() == 36
-        && [8, 13, 18, 23]
-            .into_iter()
-            .all(|index| value.as_bytes()[index] == b'-')
-        && value.bytes().enumerate().all(|(index, byte)| {
-            [8, 13, 18, 23].contains(&index)
-                || byte.is_ascii_digit()
-                || (b'a'..=b'f').contains(&byte)
-        })
 }
 
 fn error_status(code: &str) -> StatusCode {

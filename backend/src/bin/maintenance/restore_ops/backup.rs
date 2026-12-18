@@ -45,17 +45,6 @@ pub(crate) fn is_reviewed_database_image(image: &str) -> bool {
     reviewed_database_image_version(image).is_some()
 }
 
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
-pub(crate) fn is_lower_hex(value: &str, len: usize) -> bool {
-    value.len() == len
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
 /// Generate a random RFC 4122 version 4 UUID string in canonical lowercase form.
 pub(crate) fn random_uuid_v4() -> String {
     let mut bytes: [u8; 16] = rand::random();
@@ -508,7 +497,7 @@ mod tests {
         fs::write(&path, payload).unwrap();
         let digest = file_digest(&path).await.unwrap();
         assert_eq!(digest.bytes, payload.len() as u64);
-        assert_eq!(digest.sha256, sha256_hex(payload));
+        assert_eq!(digest.sha256, luminovia_backend::hex::sha256_hex(payload));
     }
 
     #[test]

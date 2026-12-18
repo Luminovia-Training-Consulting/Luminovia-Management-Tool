@@ -1,4 +1,5 @@
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use luminovia_backend::hex::encode_lower;
 use reqwest::Url;
 
 pub(super) struct Plan {
@@ -66,7 +67,7 @@ pub(super) fn plan(original: &str) -> Result<Plan, &'static str> {
         getrandom::fill(&mut a).map_err(|_| "credential generation failed")?;
         getrandom::fill(&mut b).map_err(|_| "credential generation failed")?;
         getrandom::fill(&mut c).map_err(|_| "credential generation failed")?;
-        username = format!("relay-{}@internal.invalid", hex(&a));
+        username = format!("relay-{}@internal.invalid", encode_lower(&a));
         password = URL_SAFE_NO_PAD.encode(b);
         token = URL_SAFE_NO_PAD.encode(c);
     }
@@ -191,12 +192,6 @@ fn valid_user(s: &str) -> bool {
         && hex
             .bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-}
-fn hex(b: &[u8]) -> String {
-    const H: &[u8; 16] = b"0123456789abcdef";
-    b.iter()
-        .flat_map(|x| [H[(x >> 4) as usize] as char, H[(x & 15) as usize] as char])
-        .collect()
 }
 fn secure(s: &str, root: bool) -> Result<String, &'static str> {
     let u = Url::parse(s).map_err(|_| "invalid public URL")?;

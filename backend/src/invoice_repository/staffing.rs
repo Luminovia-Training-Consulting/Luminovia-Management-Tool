@@ -1,7 +1,8 @@
 //! One staffing decision for the training overview, course checklist and alerts.
 //! Borrow identifiers from the caller and preserve the original timestamp
 //! strings for checklist fingerprints. Match slots by actual instants.
-use super::{MAX_PAYMENTS, ReadError, request_keys::hex};
+use super::{MAX_PAYMENTS, ReadError};
+use crate::hex::encode_lower;
 use jiff::Timestamp;
 use md5::{Digest, Md5};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -106,8 +107,8 @@ impl<'a> Coverage<'a> {
         }
         Ok(Some(Receipt {
             complete,
-            schedule: hex(&times.finalize()),
-            staffing: hex(&labels.finalize()),
+            schedule: encode_lower(&times.finalize()),
+            staffing: encode_lower(&labels.finalize()),
         }))
     }
 }

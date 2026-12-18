@@ -94,13 +94,6 @@ pub trait AuditedDownloadAdapter: Send + Sync {
     fn record_download(&self) -> impl Future<Output = Result<bool, Self::Error>> + Send;
 }
 
-fn is_sha256_hex(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
 fn same_source(current: Option<AuthorizedSource>, expected: &AuthorizedSource) -> bool {
     current.is_some_and(|source| {
         source.sha256 == expected.sha256 && source.file_name == expected.file_name
@@ -141,7 +134,7 @@ where
     else {
         return Ok(JobSourceResult::Forbidden);
     };
-    if !is_sha256_hex(&source.sha256) {
+    if !crate::hex::is_lower_hex(&source.sha256, 64) {
         return Ok(JobSourceResult::Forbidden);
     }
     let path = source_path(&source);

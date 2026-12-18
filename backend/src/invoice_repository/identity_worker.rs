@@ -85,8 +85,7 @@ const BAD: ReadError = ReadError::BadRequest;
 const CONFLICT: ReadError = ReadError::Conflict;
 const INVALID: ReadError = ReadError::Invalid;
 fn uuid(s: &str) -> Result<String> {
-    parse_uuid_bytes(s).map_err(|_| BAD)?;
-    Ok(s.to_ascii_lowercase())
+    crate::identifiers::uuid_lower(s).map_err(|_| BAD)
 }
 
 async fn begin(db: &mut PgConnection, installation: &str, op: &str, key: &str) -> Result<String> {

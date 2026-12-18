@@ -57,13 +57,7 @@ pub(super) async fn post_bounded(
     body: &Value,
     limit: usize,
 ) -> Result<Value, u16> {
-    if bearer.is_empty()
-        || bearer.len() > 16 * 1024
-        || bearer
-            .bytes()
-            .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control())
-        || bearer.starts_with("sb_secret_")
-    {
+    if !super::http_common::valid_bearer_token(bearer) {
         return Err(401);
     }
     let mut authorization =

@@ -44,7 +44,7 @@ import {
   academyClientPaths,
 } from "./academy-client-assets.mjs";
 import { createServer } from "node:net";
-import { maintenanceBinary } from "./academy-planner.mjs";
+import { maintenanceBinary } from "./native-maintenance.mjs";
 import {
   offlineAcademyOperator,
   signAcademyLicence,

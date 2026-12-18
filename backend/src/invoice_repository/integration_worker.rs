@@ -9,7 +9,8 @@ pub mod http;
 mod wire_read_dao;
 use super::scoped_worker_dao;
 use super::{ReadError, period::utc};
-use crate::company_integration::{is_participant_id, is_uuid};
+use crate::company_integration::is_participant_id;
+use crate::identifiers::is_uuid_lower;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection, Postgres, Row, Transaction};
@@ -41,8 +42,8 @@ async fn lock(
     Ok(query.optional(db).await?.is_some())
 }
 async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Result<Access> {
-    if !is_uuid(installation)
-        || !is_uuid(k.id)
+    if !is_uuid_lower(installation)
+        || !is_uuid_lower(k.id)
         || k.hash.len() != 64
         || !k
             .hash
@@ -98,7 +99,7 @@ async fn course_index(
     limit: u8,
     after: Option<String>,
 ) -> Result<Value> {
-    if !(1..=50).contains(&limit) || after.as_deref().is_some_and(|c| !is_uuid(c)) {
+    if !(1..=50).contains(&limit) || after.as_deref().is_some_and(|c| !is_uuid_lower(c)) {
         return Ok(status("denied"));
     }
     let key = Key {
@@ -136,7 +137,7 @@ async fn course_operation(
     course: &str,
     person: Option<&str>,
 ) -> Result<Value> {
-    if !is_uuid(course) || person.is_some_and(|p| !is_participant_id(p)) {
+    if !is_uuid_lower(course) || person.is_some_and(|p| !is_participant_id(p)) {
         return Ok(status("invalid_request"));
     }
     let purpose = if person.is_some() {

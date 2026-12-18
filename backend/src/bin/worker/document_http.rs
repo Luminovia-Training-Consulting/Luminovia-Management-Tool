@@ -1,17 +1,20 @@
 //! Protected native document HTTP ingress. Caller credentials remain bound to
 //! this request; the service credential is kept inside the private service.
 use super::dispatch::Worker;
-pub(super) use super::owned_header as single_header;
+use super::http_common::{
+    self, bearer_token, is_json_content_type, owned_header as single_header, secure_error as error,
+    secure_headers,
+};
 use axum::{
     body::Body,
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    http::{HeaderValue, StatusCode, header},
     response::Response,
 };
 use http_body_util::BodyExt;
 use hyper::{Request, body::Incoming, server::conn::http1, service::service_fn};
 use hyper_util::rt::TokioIo;
 use reqwest::{Client, Url};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{
     fs::{self, OpenOptions},
     io::Read,
@@ -87,16 +90,7 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
     {
         return error(StatusCode::NOT_FOUND, "not_found", None);
     }
-    if [
-        header::ORIGIN,
-        header::AUTHORIZATION,
-        header::CONTENT_TYPE,
-        header::CONTENT_ENCODING,
-    ]
-    .iter()
-    .any(|name| request.headers().get_all(name).iter().nth(1).is_some())
-        || request.headers().contains_key(header::CONTENT_ENCODING)
-    {
+    if http_common::invalid_transport_headers(request.headers()) {
         return error(StatusCode::BAD_REQUEST, "invalid_request", None);
     }
     let headers = request.headers();
@@ -105,9 +99,15 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
     if origin.as_deref() != Some(expected_origin.as_str()) {
         return error(StatusCode::FORBIDDEN, "origin_not_allowed", None);
     }
-    let mut cors = cors_headers(&expected_origin);
+    let mut cors = http_common::cors_headers(
+        &expected_origin,
+        "POST, OPTIONS",
+        Some("Content-Disposition,X-Avatar-Version"),
+    );
     match request.method().as_str() {
-        "OPTIONS" => return response(StatusCode::NO_CONTENT, Body::empty(), cors),
+        "OPTIONS" => {
+            return http_common::secure_response(StatusCode::NO_CONTENT, Body::empty(), cors);
+        }
         "POST" => {}
         _ => {
             cors.insert(header::ALLOW, HeaderValue::from_static("POST, OPTIONS"));
@@ -118,19 +118,7 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
             );
         }
     }
-    let token = single_header(headers, header::AUTHORIZATION.as_str())
-        .as_deref()
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .filter(|value| {
-            !value.is_empty()
-                && value.len() <= 16 * 1024
-                && !value.starts_with("sb_secret_")
-                && !value
-                    .bytes()
-                    .any(|c| c.is_ascii_whitespace() || c.is_ascii_control())
-        })
-        .map(str::to_owned);
-    let Some(token) = token else {
+    let Some(token) = bearer_token(headers).map(str::to_owned) else {
         return error(
             StatusCode::UNAUTHORIZED,
             "authentication_required",
@@ -173,10 +161,7 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
             response.headers_mut().extend(cors);
             return response;
         }
-        let is_json = single_header(headers, header::CONTENT_TYPE.as_str())
-            .and_then(|value| value.split(';').next().map(str::trim).map(str::to_owned))
-            .is_some_and(|value| value.eq_ignore_ascii_case("application/json"));
-        if !is_json {
+        if !is_json_content_type(headers) {
             return error(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 "json_required",
@@ -272,67 +257,4 @@ fn read_secret(path: &Path) -> Result<Zeroizing<String>, &'static str> {
     let trimmed = value.trim_end_matches(['\n', '\r']).len();
     value.truncate(trimmed);
     Ok(value)
-}
-
-pub(super) fn cors_headers(origin: &str) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    if let Ok(value) = HeaderValue::from_str(origin) {
-        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
-    }
-    headers.insert(
-        header::ACCESS_CONTROL_ALLOW_HEADERS,
-        HeaderValue::from_static("authorization,apikey,content-type,x-client-info"),
-    );
-    headers.insert(
-        header::ACCESS_CONTROL_ALLOW_METHODS,
-        HeaderValue::from_static("POST, OPTIONS"),
-    );
-    headers.insert(
-        header::ACCESS_CONTROL_EXPOSE_HEADERS,
-        HeaderValue::from_static("Content-Disposition,X-Avatar-Version"),
-    );
-    headers.insert(header::VARY, HeaderValue::from_static("Origin"));
-    headers
-}
-
-pub(super) fn secure_headers(headers: &mut HeaderMap, origin: Option<&str>) {
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("no-store, private"),
-    );
-    headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
-    headers.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
-    headers.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
-    headers.insert(header::VARY, HeaderValue::from_static("Origin"));
-    if let Some(origin) = origin.and_then(|value| HeaderValue::from_str(value).ok()) {
-        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
-    }
-}
-
-pub(super) fn error(status: StatusCode, reason: &str, headers: Option<HeaderMap>) -> Response {
-    use axum::response::IntoResponse;
-    let mut response = (status, axum::Json(json!({"error":reason}))).into_response();
-    secure_headers(response.headers_mut(), None);
-    if let Some(headers) = headers {
-        for (name, value) in headers {
-            if let Some(name) = name {
-                response.headers_mut().insert(name, value);
-            }
-        }
-    }
-    response
-}
-
-pub(super) fn response(status: StatusCode, body: Body, mut headers: HeaderMap) -> Response {
-    let mut response = Response::new(body);
-    *response.status_mut() = status;
-    secure_headers(&mut headers, None);
-    *response.headers_mut() = headers;
-    response
 }

@@ -29,7 +29,6 @@ const SCOPE: &[&str] = &[
     "backend/Cargo.lock",
     "scripts/build-academy-storage-export.sh",
     "backend/src/transaction_dao.rs",
-    "scripts/academy-planner.mjs",
     "scripts/revamp/migration-history",
 ];
 
@@ -121,7 +120,7 @@ mod tests {
         fs::create_dir_all(root.join("supabase/migrations"))?;
         fs::create_dir_all(root.join("scripts"))?;
         fs::write(root.join(".gitignore"), "*.sql\n")?;
-        let source = root.join("scripts/academy-planner.mjs");
+        let source = root.join("scripts/academy-installation.mjs");
         fs::write(&source, "first")?;
         run(&["add", "."])?;
         run(&[
@@ -153,14 +152,14 @@ mod tests {
         run(&[
             "update-index",
             "--assume-unchanged",
-            "scripts/academy-planner.mjs",
+            "scripts/academy-installation.mjs",
         ])?;
         fs::write(&source, "other")?;
         assert!(check_checkout(&root, commit).is_err());
         run(&[
             "update-index",
             "--no-assume-unchanged",
-            "scripts/academy-planner.mjs",
+            "scripts/academy-installation.mjs",
         ])?;
         run(&["add", "."])?;
         assert!(check_checkout(&root, commit).is_err());

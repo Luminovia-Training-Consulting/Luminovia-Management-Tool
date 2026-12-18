@@ -4,6 +4,7 @@
 
 use serde_json::{Map, Value};
 
+use crate::identifiers::is_uuid_lower;
 use crate::mail_notice_copy::{
     Language, assignment_change, customer_order_receipt, notice_intro, notice_subject,
 };
@@ -162,7 +163,7 @@ pub fn assemble(
     smtp_username: &str,
     date: &str,
 ) -> Result<Vec<u8>, AssemblyError> {
-    if !valid_uuid(lease.id) || !valid_uuid(lease.token) {
+    if !is_uuid_lower(lease.id) || !is_uuid_lower(lease.token) {
         return Err(AssemblyError::InvalidLease);
     }
     if prepared_json.len() > MAX_PREPARED_JSON_BYTES {
@@ -251,7 +252,7 @@ fn validate_prepared<'a>(
         return Err(AssemblyError::InvalidPrepared);
     }
     if object.contains_key("course_job_id")
-        && !string(object, "course_job_id").is_some_and(valid_uuid)
+        && !string(object, "course_job_id").is_some_and(is_uuid_lower)
     {
         return Err(AssemblyError::InvalidPrepared);
     }
@@ -262,7 +263,7 @@ fn validate_prepared<'a>(
         let Some(change) = change.as_object() else {
             return Err(AssemblyError::InvalidPrepared);
         };
-        if !string(change, "id").is_some_and(valid_uuid)
+        if !string(change, "id").is_some_and(is_uuid_lower)
             || !string(change, "state")
                 .is_some_and(|state| assignment_change(state, Language::English).is_some())
         {
@@ -271,7 +272,7 @@ fn validate_prepared<'a>(
     }
     if object.contains_key("customer_order_request_id")
         && (customer_order_receipt(kind, Language::English).is_none()
-            || !string(object, "customer_order_request_id").is_some_and(valid_uuid))
+            || !string(object, "customer_order_request_id").is_some_and(is_uuid_lower))
     {
         return Err(AssemblyError::InvalidPrepared);
     }
@@ -308,11 +309,6 @@ fn parse_cents(value: &str) -> Option<u64> {
         _ => fractional.parse::<u64>().ok()?,
     };
     units.checked_mul(100)?.checked_add(fraction)
-}
-
-fn valid_uuid(value: &str) -> bool {
-    crate::identifiers::parse_uuid_bytes(value).is_ok()
-        && !value.bytes().any(|byte| (b'A'..=b'F').contains(&byte))
 }
 
 fn valid_email(value: &str) -> bool {
@@ -516,7 +512,7 @@ fn course_schedule(
 fn parse_course_offer(value: &Value) -> Result<CourseOffer<'_>, AssemblyError> {
     let offer = value.as_object().ok_or(AssemblyError::InvalidPrepared)?;
     let id = string(offer, "id").ok_or(AssemblyError::InvalidPrepared)?;
-    if !valid_uuid(id) {
+    if !is_uuid_lower(id) {
         return Err(AssemblyError::InvalidPrepared);
     }
     let title = string(offer, "title").ok_or(AssemblyError::InvalidPrepared)?;

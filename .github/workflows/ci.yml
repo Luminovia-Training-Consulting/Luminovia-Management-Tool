@@ -152,9 +152,19 @@ jobs:
       - run: npm ci --prefer-offline
       - name: Prepare native migration tooling
         run: |
-          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy --no-self-update
           cargo +1.100.1 build --locked --manifest-path scripts/revamp/migration-history/Cargo.toml
           echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
+      - name: Check Rust formatting and lints
+        if: needs.scope.outputs.profile == 'full'
+        working-directory: backend
+        env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
+          CARGO_INCREMENTAL: "0"
+          CARGO_BUILD_JOBS: "2"
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --features finance-db,calendar-api -- -D warnings
       - name: Test native application and delivery profiles
         if: needs.scope.outputs.profile == 'full'
         working-directory: backend

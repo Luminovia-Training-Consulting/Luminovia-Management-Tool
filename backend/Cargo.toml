@@ -68,7 +68,6 @@ tempfile = { version = "3.27", optional = true }
 tokio-native-tls = { version = "0.3", optional = true }
 subtle = { version = "2.6", optional = true }
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"], optional = true }
-multer = { version = "=3.1.0", optional = true }
 bytes = { version = "1", optional = true }
 http-body = { version = "1", optional = true }
 url = { version = "2", optional = true }
@@ -115,9 +114,23 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "signal",
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", optional = true, features = ["fs", "process"] }
 libc = { version = "0.2", optional = true }
+# Used by `luminovia-worker` (`mod worker` is `#[cfg(unix)]`).
+multer = { version = "=3.1.0", optional = true }
+
+# On non-Unix targets `mod worker` is not compiled, but `examples/qa_load`
+# (`#[cfg(test)] mod loopback`) still parses multipart bodies with `multer`.
+[target.'cfg(not(unix))'.dev-dependencies]
+multer = "=3.1.0"
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
 
 [[example]]
 name = "invoice_snapshot_probe"

@@ -1,6 +1,8 @@
 //! Caller-authenticated HTTP adapter for academy branding uploads.
 use super::dispatch::Worker;
-use super::document_http::{cors_headers, error, response, secure_headers, single_header};
+use super::http_common::{
+    self, bearer_token, owned_header as single_header, secure_error as error, secure_headers,
+};
 use axum::{
     body::Body,
     http::{HeaderValue, StatusCode, header},
@@ -55,16 +57,7 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response {
         return error(StatusCode::NOT_FOUND, "not_found", None);
     }
     let headers = request.headers();
-    if [
-        header::ORIGIN,
-        header::AUTHORIZATION,
-        header::CONTENT_TYPE,
-        header::CONTENT_ENCODING,
-    ]
-    .iter()
-    .any(|name| headers.get_all(name).iter().nth(1).is_some())
-        || headers.contains_key(header::CONTENT_ENCODING)
-    {
+    if http_common::invalid_transport_headers(headers) {
         return error(StatusCode::BAD_REQUEST, "invalid_request", None);
     }
     let expected_origin = service.origin();
@@ -72,9 +65,15 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response {
     if origin.as_deref() != Some(expected_origin.as_str()) {
         return error(StatusCode::FORBIDDEN, "origin_not_allowed", None);
     }
-    let mut cors = cors_headers(&expected_origin);
+    let mut cors = http_common::cors_headers(
+        &expected_origin,
+        "POST, OPTIONS",
+        Some("Content-Disposition,X-Avatar-Version"),
+    );
     match request.method().as_str() {
-        "OPTIONS" => return response(StatusCode::NO_CONTENT, Body::empty(), cors),
+        "OPTIONS" => {
+            return http_common::secure_response(StatusCode::NO_CONTENT, Body::empty(), cors);
+        }
         "POST" => {}
         _ => {
             cors.insert(header::ALLOW, HeaderValue::from_static("POST, OPTIONS"));
@@ -85,19 +84,7 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response {
             );
         }
     }
-    let token = single_header(headers, header::AUTHORIZATION.as_str())
-        .as_deref()
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .filter(|v| {
-            !v.is_empty()
-                && v.len() <= 16 * 1024
-                && !v.starts_with("sb_secret_")
-                && !v
-                    .bytes()
-                    .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
-        })
-        .map(str::to_owned);
-    let Some(token) = token else {
+    let Some(token) = bearer_token(headers).map(str::to_owned) else {
         return error(
             StatusCode::UNAUTHORIZED,
             "authentication_required",

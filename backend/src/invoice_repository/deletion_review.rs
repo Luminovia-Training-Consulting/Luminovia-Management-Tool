@@ -4,6 +4,7 @@
 use super::{
     InvoiceRepository, InvoiceSession, ReadError, arguments, parse_uuid_bytes, records::instant,
 };
+use crate::identifiers::uuid_lower;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
@@ -103,8 +104,7 @@ impl DeletionReviewRequest {
 }
 
 fn uuid(s: &str) -> Result<String> {
-    parse_uuid_bytes(s).map_err(|_| BAD)?;
-    Ok(s.to_ascii_lowercase())
+    uuid_lower(s).map_err(|_| BAD)
 }
 fn checked<T>(v: Vec<T>) -> Result<Vec<T>> {
     if v.len() > LIMIT {

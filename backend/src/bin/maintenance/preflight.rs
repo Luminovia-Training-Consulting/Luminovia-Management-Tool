@@ -1,5 +1,6 @@
 //! Only consume the framed, redacted output of the release-bound preflight DAO.
 //! No raw rows, names or credential material belong in a diagnostic.
+use luminovia_backend::hex::is_lower_hex_bytes;
 use sha2::{Digest, Sha256};
 use std::io::{self, BufRead, Read};
 
@@ -12,13 +13,6 @@ const SECTIONS: &[&[u8]] = &[
     b"tables",
 ];
 const INVALID: &str = "invalid preflight fingerprint stream";
-
-fn hex(value: &[u8]) -> bool {
-    value.len() == 64
-        && value
-            .iter()
-            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
-}
 
 #[cfg(target_os = "linux")]
 mod candidate;
@@ -60,11 +54,14 @@ impl Fingerprint {
             self.section += 1;
         } else if self.section == SECTIONS.len() && record == b"end" {
             self.complete = true;
-        } else if self.section == SECTIONS.len() && record.strip_prefix(b"table:").is_some_and(hex)
+        } else if self.section == SECTIONS.len()
+            && record
+                .strip_prefix(b"table:")
+                .is_some_and(|tail| is_lower_hex_bytes(tail, 64))
         {
             self.table = true;
         } else if self.section == 0
-            || !hex(record)
+            || !is_lower_hex_bytes(record, 64)
             || (self.section == SECTIONS.len() && !self.table)
         {
             return Err(INVALID);

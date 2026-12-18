@@ -10,6 +10,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
+use luminovia_backend::hex::{encode_lower, is_lower_hex, sha256_hex};
 use luminovia_backend::identifiers::UserId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -22,6 +23,9 @@ use std::process::{Command, ExitCode, Stdio};
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 use tokio::task::JoinSet;
+
+#[path = "local_ops_dao.rs"]
+mod local_ops_dao;
 
 /// Stable password for the explicitly fictional loopback test accounts only.
 pub const LOCAL_TEST_DEFAULT_PASSWORD: &str = "Local!2668646243648f005c40750171d700f7ebeb732eAa9";
@@ -252,23 +256,10 @@ pub fn parse_env_str(content: &str) -> BTreeMap<String, String> {
     map
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
-}
-
 fn random_hex(num_bytes: usize) -> Result<String, String> {
     let mut buf = vec![0u8; num_bytes];
     getrandom::fill(&mut buf).map_err(|e| format!("random generation failed: {e}"))?;
-    let mut out = String::with_capacity(num_bytes * 2);
-    for byte in buf {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    Ok(out)
+    Ok(encode_lower(&buf))
 }
 
 pub fn new_uuid_v4() -> Result<String, String> {
@@ -277,10 +268,6 @@ pub fn new_uuid_v4() -> Result<String, String> {
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     Ok(UserId::from_bytes(bytes).to_string())
-}
-
-fn is_hex_str(s: &str, len: usize) -> bool {
-    s.len() == len && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn is_valid_uuid(s: &str) -> bool {
@@ -1238,7 +1225,7 @@ fn is_supported_project_id(id: &str) -> bool {
         return true;
     }
     id.strip_prefix("luminovia-portal-test-")
-        .is_some_and(|suffix| is_hex_str(suffix, 8))
+        .is_some_and(|suffix| is_lower_hex(suffix, 8))
 }
 
 fn require_directory(path: &Path, optional: bool) -> Result<(), String> {
@@ -1946,9 +1933,7 @@ async fn seed_local_stack(checkout: &Path) -> Result<(), String> {
             "aal": "aal1",
             "role": "authenticated",
         });
-        let sql = format!(
-            "begin;\nset local role authenticated;\nset local request.jwt.claims='{claims}';\nselect (public.commission_access()->>'policy_configured')::boolean is false as seed_policy\n\\gset\n\\if :seed_policy\nselect public.configure_compensation_policy(31,73,0);\n\\endif\ncommit;\n"
-        );
+        let sql = local_ops_dao::compensation_policy_seed_sql(&claims);
         let _ = run_command_capture(
             Path::new("docker"),
             &[
@@ -3978,7 +3963,7 @@ fn read_preview_marker(path: &Path) -> Result<Option<PreviewMarker>, String> {
         .map_err(|_| "Unsafe preview bootstrap marker.".to_owned())?;
     let marker: PreviewMarker =
         serde_json::from_str(&raw).map_err(|_| "Invalid preview bootstrap marker.".to_owned())?;
-    if !is_uuid_v4_lower(&marker.id) || !is_hex_str(&marker.token, 64) {
+    if !is_uuid_v4_lower(&marker.id) || !is_lower_hex(&marker.token, 64) {
         return Err("Invalid preview bootstrap marker.".to_owned());
     }
     Ok(Some(marker))
@@ -4005,13 +3990,13 @@ fn create_preview_marker(path: &Path, marker: &PreviewMarker) -> Result<(), Stri
 }
 
 pub fn preview_admin_sql(marker: &PreviewMarker) -> Result<String, String> {
-    if !is_uuid_v4_lower(&marker.id) || !is_hex_str(&marker.token, 64) {
+    if !is_uuid_v4_lower(&marker.id) || !is_lower_hex(&marker.token, 64) {
         return Err("Invalid preview bootstrap identity.".to_owned());
     }
-    let id = &marker.id;
-    let token = &marker.token;
-    Ok(format!(
-        "begin;\nset local search_path=pg_catalog;\nselect raw_app_meta_data #>> '{{luminovia_preview_bootstrap,state}}' = 'pending' as needs_setup\nfrom auth.users\nwhere id = '{id}'::uuid and email = '{PREVIEW_ADMIN_EMAIL}'\n  and raw_app_meta_data #>> '{{luminovia_preview_bootstrap,token}}' = '{token}'\n  and raw_app_meta_data #>> '{{luminovia_preview_bootstrap,state}}' in ('pending','complete')\nfor update\n\\gset\n\\if :needs_setup\ninsert into public.profiles (id, display_name, locale, time_zone, active)\nvalues ('{id}'::uuid, 'Lokale Testverwaltung', 'de', 'Europe/Berlin', true)\non conflict (id) do update set display_name = excluded.display_name,\n  locale = excluded.locale, time_zone = excluded.time_zone, active = excluded.active;\ninsert into public.user_roles (user_id, role) values ('{id}'::uuid, 'admin')\non conflict (user_id, role) do nothing;\nupdate auth.users set encrypted_password = extensions.crypt('admin', extensions.gen_salt('bf')),\n  raw_app_meta_data = jsonb_set(raw_app_meta_data, '{{luminovia_preview_bootstrap,state}}', '\"complete\"'::jsonb)\nwhere id = '{id}'::uuid returning id as completed_id\n\\gset\n\\endif\ncommit;\n"
+    Ok(local_ops_dao::preview_admin_sql(
+        &marker.id,
+        PREVIEW_ADMIN_EMAIL,
+        &marker.token,
     ))
 }
 
@@ -4038,7 +4023,7 @@ async fn local_preview_admin_impl() -> Result<bool, String> {
     let is_github_preview = config
         .id
         .strip_prefix("luminovia-portal-github-")
-        .is_some_and(|s| is_hex_str(s, 12));
+        .is_some_and(|s| is_lower_hex(s, 12));
     if !is_github_preview {
         return Ok(false);
     }
@@ -4293,6 +4278,7 @@ pub async fn run_local_capture(args: &[String]) -> ExitCode {
         return ExitCode::FAILURE;
     }
 
+    // Dev UI/Playwright capture (and frontend runtime supervision) requires Node.
     let mut cmd = Command::new("node");
     cmd.arg("--input-type=module")
         .arg("-")
@@ -4471,7 +4457,7 @@ fn verify_academy_licence_offline(
     }
     if !is_valid_uuid(installation_id)
         || !matches!(edition, "customer-self-hosted" | "customer-managed")
-        || !is_hex_str(release_commit, 40)
+        || !is_lower_hex(release_commit, 40)
     {
         return Err("academy_licence_binding".to_owned());
     }
@@ -4832,7 +4818,7 @@ fn clean_receipt(
         let sha_ok = !operational
             || ledger
                 .get("sha256")
-                .is_some_and(|v| v.is_null() || v.as_str().is_some_and(|s| is_hex_str(s, 64)));
+                .is_some_and(|v| v.is_null() || v.as_str().is_some_and(|s| is_lower_hex(s, 64)));
         if !count_ok || !ver_ok || !sha_ok {
             return Err("academy_status_target_mismatch".to_owned());
         }
@@ -4945,7 +4931,7 @@ fn compose_target_project(
         .and_then(Value::as_str)
         .filter(|p| {
             p.strip_prefix("academy-")
-                .is_some_and(|hex| is_hex_str(hex, 32))
+                .is_some_and(|hex| is_lower_hex(hex, 32))
         })
         .ok_or_else(|| "academy_plan_invalid".to_owned())?
         .to_owned();
@@ -5190,9 +5176,9 @@ fn evaluate_backup_state(
     let r_bundle = receipt.get("bundle").and_then(Value::as_str).unwrap_or("");
     let r_sha = receipt.get("sha256").and_then(Value::as_str).unwrap_or("");
     if !is_valid_uuid(r_id)
-        || !is_hex_str(r_rel, 40)
+        || !is_lower_hex(r_rel, 40)
         || r_bundle.len() > 400
-        || !is_hex_str(r_sha, 64)
+        || !is_lower_hex(r_sha, 64)
     {
         return json!({ "state": "invalid_receipt" });
     }
@@ -5209,7 +5195,7 @@ fn evaluate_backup_state(
     let valid_bundle_name = file_name
         .strip_prefix("recovery-")
         .and_then(|s| s.strip_suffix(".tar.gz.age"))
-        .is_some_and(|hex| is_hex_str(hex, 32));
+        .is_some_and(|hex| is_lower_hex(hex, 32));
     if bundle_path.parent() != Some(backup_root.as_path()) || !valid_bundle_name {
         return json!({ "state": "invalid_receipt" });
     }
@@ -5259,11 +5245,7 @@ fn evaluate_backup_state(
                 Err(_) => return json!({ "state": "archive_unavailable" }),
             }
         }
-        let digest = hasher.finalize();
-        let mut hex = String::with_capacity(64);
-        for b in digest {
-            hex.push_str(&format!("{b:02x}"));
-        }
+        let hex = encode_lower(&hasher.finalize());
         if hex != r_sha {
             return json!({ "state": "digest_mismatch" });
         }
@@ -5470,7 +5452,7 @@ async fn academy_health_impl(args: &[String]) -> Result<Value, String> {
     )
     .map_err(|_| "academy_health_docker".to_owned())?;
     let ids: Vec<&str> = ids_raw.split_whitespace().collect();
-    if !ids.iter().all(|id| is_hex_str(id, 64)) {
+    if !ids.iter().all(|id| is_lower_hex(id, 64)) {
         return Err("academy_health_docker".to_owned());
     }
     let inspect_fmt = r#"{"id":{{json .Id}},"project":{{json (index .Config.Labels "com.docker.compose.project")}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"image":{{json .Config.Image}},"status":{{json .State.Status}},"health":{{with index .State "Health"}}{{json .Status}}{{else}}null{{end}},"networkMode":{{json .HostConfig.NetworkMode}},"executable":{{json .Path}},"user":{{json .Config.User}},"networks":{{json .NetworkSettings.Networks}},"ports":{{json .NetworkSettings.Ports}},"mounts":{{json .Mounts}}}"#;

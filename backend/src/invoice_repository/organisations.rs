@@ -1,6 +1,6 @@
 //! Internal organisation, platform LMS and contact-review operations.
 use super::{InvoiceRepository, InvoiceSession, ReadError, arguments};
-use crate::identifiers::parse_uuid_bytes;
+use crate::identifiers::uuid_lower;
 use serde::Deserialize;
 use sqlx::PgConnection;
 
@@ -32,8 +32,7 @@ super::api_routes::api_routes! {
 struct Empty {}
 
 fn uuid(value: &str) -> Result<String> {
-    parse_uuid_bytes(value).map_err(|_| BAD)?;
-    Ok(value.to_ascii_lowercase())
+    uuid_lower(value).map_err(|_| BAD)
 }
 
 async fn context(db: &mut PgConnection, name: &'static str, value: &str) -> Result<()> {

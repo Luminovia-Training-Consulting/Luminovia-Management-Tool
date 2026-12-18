@@ -1,6 +1,7 @@
 # Apply after compose.override.yml on a dedicated, provisioned Academy host.
-# Replace BOTH Python mounts and both environment maps, including the service
-# key. Never point a tenant at another installation's authenticated IPC.
+# Replace both mail service mounts and environment maps with the Rust
+# luminovia-worker --mail-relay and luminovia-notices executables (no service
+# key). Never point a tenant at another installation's authenticated IPC.
 x-mail-image: &mail-image gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 x-mail-socket: &mail-socket
   type: bind

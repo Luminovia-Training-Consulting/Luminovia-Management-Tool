@@ -8,6 +8,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
 use flate2::{Compression, GzBuilder};
 use jiff::{SignedDuration, Timestamp};
+use luminovia_backend::hex::{encode_lower, is_lower_hex, sha256_hex};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -237,31 +238,12 @@ fn utc() -> String {
 
 fn random_hex_12() -> String {
     let bytes: [u8; 6] = rand::random();
-    let mut out = String::with_capacity(12);
-    for b in bytes {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
+    encode_lower(&bytes)
 }
 
 fn random_hex_32() -> String {
     let bytes: [u8; 16] = rand::random();
-    let mut out = String::with_capacity(32);
-    for b in bytes {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
-fn is_lower_hex(value: &str, expected_len: usize) -> bool {
-    value.len() == expected_len
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    encode_lower(&bytes)
 }
 
 fn is_ascii_digits(value: &str, expected_len: usize) -> bool {

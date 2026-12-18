@@ -11,6 +11,7 @@ use axum::{
     routing::{get, post},
 };
 use hmac::{Hmac, Mac};
+use luminovia_backend::hex::is_lower_hex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -115,7 +116,7 @@ async fn connection_test(
         let Some(tag) = headers
             .get("x-mail-check")
             .and_then(|v| v.to_str().ok())
-            .filter(|v| valid_hex(*v))
+            .filter(|v| is_lower_hex(v, 64))
         else {
             return response(
                 StatusCode::UNAUTHORIZED,
@@ -224,10 +225,4 @@ fn sign(key: &[u8], parts: &[&[u8]]) -> String {
     }
     let bytes = mac.finalize().into_bytes();
     bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-fn valid_hex(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }

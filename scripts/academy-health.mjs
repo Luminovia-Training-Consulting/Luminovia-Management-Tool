@@ -5,7 +5,7 @@ import { createHash, createPublicKey, KeyObject } from "node:crypto";
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 import { z } from "zod";
 import {
@@ -310,8 +310,26 @@ export async function monitorAcademy(
   if (current && current.native_inventory?.ledger == null) {
     // An operator may run on a host with a release-specific replay tail.
     try {
-      const { academyInventory } = await import("./academy-planner.mjs");
-      expected_ledger = academyInventory();
+      const { migrationPlanner, requireReplayMode } = await import(
+        "./migration-history.mjs"
+      );
+      requireReplayMode();
+      const checkout = fileURLToPath(new URL("../", import.meta.url));
+      const inventory = spawnSync(
+        migrationPlanner(),
+        ["academy-inventory", checkout],
+        {
+          cwd: checkout,
+          env: { PATH: process.env.PATH },
+          encoding: "utf8",
+          timeout: 30000,
+          maxBuffer: 4096,
+          stdio: ["ignore", "pipe", "ignore"],
+        },
+      );
+      if (inventory.status !== 0)
+        throw new Error("academy_migration_database_rejected");
+      expected_ledger = JSON.parse(inventory.stdout);
     } catch {
       current = null;
     }

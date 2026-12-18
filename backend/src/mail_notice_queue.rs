@@ -508,16 +508,6 @@ mod linux {
             Zeroizing::new(FIXTURE_KEY.to_owned())
         }
 
-        fn hex(bytes: &[u8]) -> String {
-            const DIGITS: &[u8; 16] = b"0123456789abcdef";
-            let mut out = String::with_capacity(bytes.len() * 2);
-            for byte in bytes {
-                out.push(DIGITS[(byte >> 4) as usize] as char);
-                out.push(DIGITS[(byte & 0x0f) as usize] as char);
-            }
-            out
-        }
-
         struct Exchange<'a> {
             request_hex: &'a str,
             request_tag_hex: &'a str,
@@ -535,8 +525,11 @@ mod linux {
             peer.read_exact(&mut supplied_tag).await.unwrap();
             let mut request = vec![0u8; size];
             peer.read_exact(&mut request).await.unwrap();
-            assert_eq!(hex(&request), exchange.request_hex);
-            assert_eq!(hex(&supplied_tag), exchange.request_tag_hex);
+            assert_eq!(crate::hex::encode_lower(&request), exchange.request_hex);
+            assert_eq!(
+                crate::hex::encode_lower(&supplied_tag),
+                exchange.request_tag_hex
+            );
             crate::worker_ipc::mac(
                 FIXTURE_KEY.as_bytes(),
                 crate::worker_ipc::Family::Mail,

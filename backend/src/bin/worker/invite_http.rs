@@ -1,6 +1,6 @@
 //! Native lecturer invitation HTTP ingress. The caller session remains on the
 //! authenticated Rust API boundary; only the delivery worker uses admin Auth.
-use super::single_header;
+use super::http_common::{self, bearer_token, is_json_content_type, single_header};
 use super::{
     invite_auth::{InviteAuth, InviteError},
     invite_store::InviteStore,
@@ -77,56 +77,50 @@ async fn handle(
             None,
         );
     }
-    let mut response_headers = allowed_origin.map(cors_headers).unwrap_or_default();
+    let mut response_headers = allowed_origin
+        .map(|origin| http_common::cors_headers(origin, "POST, OPTIONS", None))
+        .unwrap_or_default();
     response_headers.insert(
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
     );
     response_headers.insert(header::VARY, HeaderValue::from_static("Origin"));
     match request.method().as_str() {
-        "OPTIONS" => return response(StatusCode::NO_CONTENT, Bytes::new(), response_headers),
+        "OPTIONS" => {
+            return http_common::full_response(
+                StatusCode::NO_CONTENT,
+                Bytes::new(),
+                response_headers,
+            );
+        }
         "POST" => {}
         _ => {
             response_headers.insert(header::ALLOW, HeaderValue::from_static("POST, OPTIONS"));
-            return json_response(
+            return http_common::json_response(
                 StatusCode::METHOD_NOT_ALLOWED,
-                json!({"error":"method_not_allowed"}),
+                &json!({"error":"method_not_allowed"}),
                 response_headers,
             );
         }
     }
     if !enabled && account_path.is_none() {
-        return json_response(
+        return http_common::json_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            json!({"error":"invitations_disabled"}),
+            &json!({"error":"invitations_disabled"}),
             response_headers,
         );
     }
-    let bearer = match single_header(headers, "authorization")
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .filter(|value| {
-            !value.is_empty()
-                && value.len() <= 16384
-                && !value.starts_with("sb_secret_")
-                && !value
-                    .bytes()
-                    .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
-        }) {
-        Some(value) => value.to_owned(),
-        None => {
-            return json_response(
-                StatusCode::UNAUTHORIZED,
-                json!({"error":"authentication_required"}),
-                response_headers,
-            );
-        }
+    let Some(bearer) = bearer_token(headers).map(str::to_owned) else {
+        return http_common::json_response(
+            StatusCode::UNAUTHORIZED,
+            &json!({"error":"authentication_required"}),
+            response_headers,
+        );
     };
     if let Some(path) = account_path {
-        let media = single_header(headers, "content-type")
-            .and_then(|v| v.split(';').next())
-            .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"));
+        let media = is_json_content_type(headers);
         let fail = |code, error: &str| {
-            json_response(code, json!({"error":error}), response_headers.clone())
+            http_common::json_response(code, &json!({"error":error}), response_headers.clone())
         };
         if !media {
             return fail(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json_required");
@@ -148,25 +142,25 @@ async fn handle(
         let Ok((code, data)) = task.await else {
             return fail(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
         };
-        return json_response(
+        return http_common::json_response(
             StatusCode::from_u16(code).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
-            data,
+            &data,
             response_headers,
         );
     }
     match store.can_invite(&bearer).await {
         Ok(true) => {}
         Ok(false) | Err(401 | 403) => {
-            return json_response(
+            return http_common::json_response(
                 StatusCode::FORBIDDEN,
-                json!({"error":"permission_required"}),
+                &json!({"error":"permission_required"}),
                 response_headers,
             );
         }
         Err(_) => {
-            return json_response(
+            return http_common::json_response(
                 StatusCode::SERVICE_UNAVAILABLE,
-                json!({"error":"invitation_unavailable"}),
+                &json!({"error":"invitation_unavailable"}),
                 response_headers,
             );
         }
@@ -174,31 +168,31 @@ async fn handle(
     let bytes = match Limited::new(request.into_body(), MAX_BODY).collect().await {
         Ok(body) => body.to_bytes(),
         Err(_) => {
-            return json_response(
+            return http_common::json_response(
                 StatusCode::PAYLOAD_TOO_LARGE,
-                json!({"error":"request_too_large"}),
+                &json!({"error":"request_too_large"}),
                 response_headers,
             );
         }
     };
     let Ok(input) = serde_json::from_slice::<Value>(&bytes) else {
-        return json_response(
+        return http_common::json_response(
             StatusCode::BAD_REQUEST,
-            json!({"error":"invalid_request"}),
+            &json!({"error":"invalid_request"}),
             response_headers,
         );
     };
     let Some(input) = super::account_invite::normalized("lecturer", &input) else {
-        return json_response(
+        return http_common::json_response(
             StatusCode::BAD_REQUEST,
-            json!({"error":"invalid_request"}),
+            &json!({"error":"invalid_request"}),
             response_headers,
         );
     };
     let Ok(permit) = delivery.try_acquire_owned() else {
-        return json_response(
+        return http_common::json_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            json!({"error":"invitation_unavailable"}),
+            &json!({"error":"invitation_unavailable"}),
             response_headers,
         );
     };
@@ -214,7 +208,7 @@ async fn handle(
             json!({"error":"invitation_unavailable"}),
         )
     });
-    json_response(status, body, response_headers)
+    http_common::json_response(status, &body, response_headers)
 }
 
 #[derive(serde::Deserialize)]
@@ -318,45 +312,8 @@ async fn deliver(
     Ok((status, json!({"status":state,"invitation_id":id})))
 }
 
-fn cors_headers(origin: &str) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    if let Ok(value) = HeaderValue::from_str(origin) {
-        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
-    }
-    headers.insert(
-        header::ACCESS_CONTROL_ALLOW_HEADERS,
-        HeaderValue::from_static("authorization,apikey,content-type,x-client-info"),
-    );
-    headers.insert(
-        header::ACCESS_CONTROL_ALLOW_METHODS,
-        HeaderValue::from_static("POST, OPTIONS"),
-    );
-    headers.insert(header::VARY, HeaderValue::from_static("Origin"));
-    headers
-}
-
 fn reply(status: StatusCode, body: Value, headers: Option<HeaderMap>) -> Response<Full<Bytes>> {
-    json_response(status, body, headers.unwrap_or_default())
-}
-
-fn json_response(status: StatusCode, body: Value, mut headers: HeaderMap) -> Response<Full<Bytes>> {
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/json; charset=utf-8"),
-    );
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
-    response(status, Bytes::from(body.to_string()), headers)
-}
-
-fn response(status: StatusCode, body: Bytes, mut headers: HeaderMap) -> Response<Full<Bytes>> {
-    let mut response = Response::new(Full::new(body));
-    *response.status_mut() = status;
-    *response.headers_mut() = std::mem::take(&mut headers);
-    response
+    http_common::json_response(status, &body, headers.unwrap_or_default())
 }
 
 async fn dispatch_account(

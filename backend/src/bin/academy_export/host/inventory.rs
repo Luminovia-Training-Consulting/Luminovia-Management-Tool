@@ -1,5 +1,6 @@
 //! Inspect ownership facts only. Full Docker configs contain credentials.
 use super::{Containers, STORAGE_BINARY, capture, invalid};
+use luminovia_backend::hex::is_lower_hex;
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -58,20 +59,13 @@ struct Mount {
     writable: bool,
 }
 
-fn hex_id(id: &str) -> bool {
-    id.len() == 64
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
-}
-
 fn pinned(image: &str) -> bool {
     image.split_once("@sha256:").is_some_and(|(name, digest)| {
         !name.is_empty()
             && name
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"./:_-".contains(&b))
-            && hex_id(digest)
+            && is_lower_hex(digest, 64)
     })
 }
 
@@ -165,7 +159,7 @@ fn verify(
                 .flat_map(|ports| ports.values())
                 .flatten()
                 .any(|bindings| !bindings.is_empty())
-            || !hex_id(&row.id)
+            || !is_lower_hex(&row.id, 64)
         {
             return Err(invalid());
         }
@@ -207,7 +201,7 @@ pub(super) fn check(root: &Path, id: &str) -> io::Result<Containers> {
         .map_err(|_| invalid())?
         .split_ascii_whitespace()
     {
-        if !hex_id(token) || !pending.insert(token) {
+        if !is_lower_hex(token, 64) || !pending.insert(token) {
             return Err(invalid());
         }
     }

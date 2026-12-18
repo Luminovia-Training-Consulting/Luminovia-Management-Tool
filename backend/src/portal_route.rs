@@ -300,7 +300,7 @@ pub fn validate_object<'a>(
         };
         if let Some(target_name) = target_name {
             if let Some(JsonValue::String(value)) = fields.get(target_name) {
-                if !value.is_empty() && !is_uuid(value) {
+                if !value.is_empty() && !crate::identifiers::is_uuid_any_case(value) {
                     return Err(ErrorCode::ExistingRecordIdRequired);
                 }
                 if value.is_empty() {
@@ -328,20 +328,6 @@ pub fn validate_object<'a>(
 
 fn is_safe_positive_integer(value: f64) -> bool {
     value.is_finite() && value.fract() == 0.0 && (1.0..=9_007_199_254_740_991.0).contains(&value)
-}
-
-fn is_uuid(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    if bytes.len() != 36 {
-        return false;
-    }
-    bytes.iter().enumerate().all(|(index, byte)| {
-        if matches!(index, 8 | 13 | 18 | 23) {
-            *byte == b'-'
-        } else {
-            byte.is_ascii_hexdigit()
-        }
-    })
 }
 
 #[cfg(test)]

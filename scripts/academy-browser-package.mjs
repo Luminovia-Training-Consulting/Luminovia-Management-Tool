@@ -3,7 +3,7 @@
  * inventory and optionally sign the exact bytes for offline distribution.
  */
 import { deepStrictEqual } from "node:assert";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   createHash,
   createPrivateKey,
@@ -30,7 +30,6 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { browserArchive, inventory } from "./academy-browser-operator.mjs";
 import { decideRegistry } from "./academy-registry-operator.mjs";
 import {
   academyOpenApi,
@@ -79,6 +78,62 @@ const allowedDirectories = new Set(["assets", "api", "brand", "icons"]);
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const text = (value) => utf8.decode(value);
+
+function inventory(files) {
+  return [...files.keys()].sort().map((path) => {
+    const bytes = files.get(path);
+    return { path, sha256: sha256(bytes), bytes: bytes.length };
+  });
+}
+
+function browserArchive(mode, metadata, contract, records, data) {
+  const {
+    sourceRevision,
+    edition,
+    installationId,
+    name,
+    shortName,
+    defaultLanguage,
+    themeColor,
+  } = metadata;
+  const brand = {
+    sourceRevision,
+    edition,
+    installationId,
+    name,
+    shortName,
+    defaultLanguage,
+    themeColor,
+  };
+  const header = Buffer.from(
+    JSON.stringify({ brand, contract, files: records }) + "\n",
+  );
+  const parts = records ? records.map(({ path }) => data.get(path)) : [data];
+  if (
+    header.length > 8 * 1024 * 1024 ||
+    parts.reduce((n, part) => n + part.length, 0) > 65 * 1024 * 1024
+  )
+    throw new Error("Customer browser archive exceeds its byte budget.");
+  const writing = mode === "--browser-pack";
+  const result = spawnSync(offlineAcademyOperator(), [mode], {
+    input: Buffer.concat([header, ...parts]),
+    env: {},
+    timeout: 60000,
+    maxBuffer: writing ? 65 * 1024 * 1024 : 1024 * 1024,
+  });
+  if (result.error || result.status !== 0 || !result.stdout?.length) {
+    const reason = /^academy_archive_rejected: ([^\r\n]{1,160})\n?$/.exec(
+      result.stderr?.toString(),
+    );
+    throw new Error(
+      reason?.[1] ??
+        (writing
+          ? "Cannot create customer browser archive."
+          : "Unexpected entry in customer browser archive."),
+    );
+  }
+  return result.stdout;
+}
 // Use the typed Rust field order when emitting a new manifest. When
 // reading a signed release, always hash the original file bytes instead.
 function parseManifest(input, source = JSON.stringify(input)) {

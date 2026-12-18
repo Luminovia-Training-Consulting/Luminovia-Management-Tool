@@ -1,6 +1,7 @@
 //! Versioned envelope compatible with the existing text, S2K and SEIPD
 //! packets. Verify the outer context MAC before decoding any OpenPGP packets.
 use super::{INVALID, Key, Result};
+use crate::hex::encode_lower;
 use hmac::{Hmac, Mac};
 use pgp::{
     composed::Message,
@@ -13,16 +14,7 @@ use pgp::{
     types::{StringToKey, Tag},
 };
 use sha2::Sha256;
-use std::fmt::Write;
 use zeroize::Zeroizing;
-
-fn hex(data: &[u8]) -> String {
-    let mut value = String::with_capacity(data.len() * 2);
-    for byte in data {
-        let _ = write!(value, "{byte:02x}");
-    }
-    value
-}
 fn decode(s: &str) -> Result<Vec<u8>> {
     fn digit(d: u8) -> Result<u8> {
         match d {
@@ -53,7 +45,11 @@ fn mac(secret: &str, input: &str) -> Result<Hmac<Sha256>> {
 pub(super) fn receipt(key: &Key, actor: &str, digest: &str) -> Result<String> {
     let data = format!("chat-message-retry:v1:{actor}:{digest}");
     let bytes = mac(&key.retry, &data)?.finalize().into_bytes();
-    Ok(format!("chat-hmac-v{}:{}", key.version, hex(&bytes)))
+    Ok(format!(
+        "chat-hmac-v{}:{}",
+        key.version,
+        encode_lower(&bytes)
+    ))
 }
 fn tag(key: &Key, context: &str, cipher: &str) -> Result<Hmac<Sha256>> {
     mac(
@@ -100,8 +96,8 @@ pub(super) fn encrypt(key: &Key, context: &str, text: &str) -> Result<String> {
     encrypted
         .to_writer_with_header(&mut data)
         .map_err(|_| INVALID)?;
-    let cipher = hex(&data);
-    let auth = hex(&tag(key, context, &cipher)?.finalize().into_bytes());
+    let cipher = encode_lower(&data);
+    let auth = encode_lower(&tag(key, context, &cipher)?.finalize().into_bytes());
     Ok(format!("chat-v{}:{cipher}:{auth}", key.version))
 }
 pub(super) fn decrypt(keys: &[Key], context: &str, ciphertext: &str) -> Result<String> {

@@ -86,35 +86,6 @@ fn notice_write() -> Expr {
         )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn publication_scope_keeps_job_transaction_and_notice_tuple_pins() {
-        let rows = published_jobs("publication_writer").to_string(PostgresQueryBuilder);
-        for fragment in [
-            "CURRENT_USER = 'authenticated'",
-            "request.method",
-            "market_actor",
-            "luminovia.published_job",
-            "ExclusiveLock",
-            "/rpc/create_job",
-            "/rpc/platform_json_plan",
-        ] {
-            assert!(rows.contains(fragment), "missing {fragment}");
-        }
-        let notices = Query::select()
-            .expr(notice_write())
-            .take()
-            .to_string(PostgresQueryBuilder);
-        assert!(notices.contains("job_reopened"));
-        assert!(notices.contains("job_matching"));
-        assert!(notices.contains("np_selected"));
-        assert!(notices.contains("resource_id"));
-    }
-}
-
 type Hook = (
     &'static str,
     &'static str,
@@ -211,4 +182,33 @@ fn guards(out: &mut impl Write, login: &str) -> io::Result<()> {
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn publication_scope_keeps_job_transaction_and_notice_tuple_pins() {
+        let rows = published_jobs("publication_writer").to_string(PostgresQueryBuilder);
+        for fragment in [
+            "CURRENT_USER = 'authenticated'",
+            "request.method",
+            "market_actor",
+            "luminovia.published_job",
+            "ExclusiveLock",
+            "/rpc/create_job",
+            "/rpc/platform_json_plan",
+        ] {
+            assert!(rows.contains(fragment), "missing {fragment}");
+        }
+        let notices = Query::select()
+            .expr(notice_write())
+            .take()
+            .to_string(PostgresQueryBuilder);
+        assert!(notices.contains("job_reopened"));
+        assert!(notices.contains("job_matching"));
+        assert!(notices.contains("np_selected"));
+        assert!(notices.contains("resource_id"));
+    }
 }

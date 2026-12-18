@@ -3,6 +3,7 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 use hmac::{Hmac, Mac};
+use luminovia_backend::hex::encode_lower;
 use p256::ecdsa::{SigningKey, signature::Signer};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -24,11 +25,11 @@ pub(super) fn generate() -> Result<BTreeMap<String, String>, &'static str> {
     raw_kid[8] = (raw_kid[8] & 0x3f) | 0x80;
     let kid = format!(
         "{}-{}-{}-{}-{}",
-        hex(&raw_kid[..4]),
-        hex(&raw_kid[4..6]),
-        hex(&raw_kid[6..8]),
-        hex(&raw_kid[8..10]),
-        hex(&raw_kid[10..])
+        encode_lower(&raw_kid[..4]),
+        encode_lower(&raw_kid[4..6]),
+        encode_lower(&raw_kid[6..8]),
+        encode_lower(&raw_kid[8..10]),
+        encode_lower(&raw_kid[10..])
     );
     let public = json!({"kty":"EC","kid":kid,"use":"sig","key_ops":["verify"],"alg":"ES256","ext":true,"crv":"P-256","x":URL_SAFE_NO_PAD.encode(point.x().ok_or(ERR)?),"y":URL_SAFE_NO_PAD.encode(point.y().ok_or(ERR)?)});
     let mut private = public.clone();
@@ -76,7 +77,7 @@ pub(super) fn generate() -> Result<BTreeMap<String, String>, &'static str> {
     ] {
         out.insert(k.into(), v);
     }
-    let relay_user = format!("relay-{}@internal.invalid", hex(&random(12)?));
+    let relay_user = format!("relay-{}@internal.invalid", encode_lower(&random(12)?));
     let relay_pass = URL_SAFE_NO_PAD.encode(random(32)?);
     let relay_token = URL_SAFE_NO_PAD.encode(random(32)?);
     for (k, v) in [
@@ -85,12 +86,12 @@ pub(super) fn generate() -> Result<BTreeMap<String, String>, &'static str> {
         ("PORTAL_MAIL_RELAY_CONTROL_TOKEN", relay_token),
         ("SMTP_USER", relay_user),
         ("SMTP_PASS", relay_pass),
-        ("POSTGRES_PASSWORD", hex(&random(32)?)),
+        ("POSTGRES_PASSWORD", encode_lower(&random(32)?)),
         ("SECRET_KEY_BASE", STANDARD.encode(random(48)?)),
-        ("REALTIME_DB_ENC_KEY", hex(&random(8)?)),
-        ("DASHBOARD_PASSWORD", hex(&random(32)?)),
-        ("S3_PROTOCOL_ACCESS_KEY_ID", hex(&random(16)?)),
-        ("S3_PROTOCOL_ACCESS_KEY_SECRET", hex(&random(32)?)),
+        ("REALTIME_DB_ENC_KEY", encode_lower(&random(8)?)),
+        ("DASHBOARD_PASSWORD", encode_lower(&random(32)?)),
+        ("S3_PROTOCOL_ACCESS_KEY_ID", encode_lower(&random(16)?)),
+        ("S3_PROTOCOL_ACCESS_KEY_SECRET", encode_lower(&random(32)?)),
     ] {
         out.insert(k.into(), v);
     }
@@ -109,10 +110,4 @@ fn random(n: usize) -> Result<Vec<u8>, &'static str> {
     let mut b = vec![0; n];
     getrandom::fill(&mut b).map_err(|_| ERR)?;
     Ok(b)
-}
-fn hex(b: &[u8]) -> String {
-    const H: &[u8; 16] = b"0123456789abcdef";
-    b.iter()
-        .flat_map(|x| [H[(x >> 4) as usize] as char, H[(x & 15) as usize] as char])
-        .collect()
 }

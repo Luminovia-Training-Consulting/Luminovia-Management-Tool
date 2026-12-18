@@ -1,10 +1,11 @@
 //! Company rosters, staff accounts and learner invitations. Keep all reads
 //! in the same actor-bound transaction, including attendance and role facts.
 use super::{
-    InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, arguments, parse_uuid_bytes,
+    InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, arguments,
     period::{Cursor, bounded, stamp, utc},
     records::instant,
 };
+use crate::identifiers::uuid_lower;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
@@ -76,8 +77,7 @@ impl Page {
     }
 }
 fn uuid(s: &str) -> Result<String> {
-    parse_uuid_bytes(s).map_err(|_| BAD)?;
-    Ok(s.to_ascii_lowercase())
+    uuid_lower(s).map_err(|_| BAD)
 }
 async fn scope(db: &mut PgConnection, org: &str, user: Option<&str>) -> Result<()> {
     local_context!(db,

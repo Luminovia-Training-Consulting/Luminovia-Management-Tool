@@ -7,9 +7,9 @@ pub(crate) mod probe;
 pub(crate) mod promote;
 pub(crate) mod runner;
 
+use luminovia_backend::hex::is_lower_hex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
@@ -249,11 +249,6 @@ pub(crate) async fn run(args: &[OsString]) -> Result<(), String> {
     runner::dispatch(args).await
 }
 
-/// Compute lowercase hex SHA-256 so comparisons bind exact bytes, not only version labels.
-pub(crate) fn sha256_hex(data: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(data))
-}
-
 pub(crate) fn has_exact_import(text: &str, specifier: &str) -> bool {
     text.contains(&format!("\"{specifier}\"")) || text.contains(&format!("'{specifier}'"))
 }
@@ -273,13 +268,6 @@ pub(crate) fn is_allowed_file(path: &str) -> bool {
 }
 
 pub(crate) const ALLOWED_FILE_COUNT: usize = 14;
-
-pub(crate) fn is_lower_hex(value: &str, expected_len: usize) -> bool {
-    value.len() == expected_len
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
 
 pub(crate) fn is_sha40_lower(value: &str) -> bool {
     is_lower_hex(value, 40)

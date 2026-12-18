@@ -2,11 +2,9 @@
 //! before upgrading, then verify the same data afterward. A private ledger joins
 //! the phases without publishing credentials.
 
-use super::{
-    runner::{ProofEnvironment, proof_verifier_path, require_replay_mode},
-    sha256_hex,
-};
+use super::runner::{ProofEnvironment, proof_verifier_path, require_replay_mode};
 use jiff::{SignedDuration, Timestamp};
+use luminovia_backend::hex::{is_lower_hex, sha256_hex};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 #[cfg(unix)]
@@ -139,7 +137,7 @@ pub(crate) fn assert_retained_private_event(before: &Value, after: &Value) -> Re
 fn is_probe_owner(owner: &str) -> bool {
     owner
         .strip_prefix("luminovia-portal-test-")
-        .is_some_and(|hex| super::is_lower_hex(hex, 24))
+        .is_some_and(|hex| is_lower_hex(hex, 24))
 }
 
 /// Persist one bounded complete witness in the pinned private directory;

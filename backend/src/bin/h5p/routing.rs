@@ -26,7 +26,7 @@ pub(super) fn route(
     else {
         return Err(StatusCode::NOT_FOUND);
     };
-    if !valid_uuid(label)
+    if !luminovia_backend::identifiers::is_uuid_lower(label)
         || headers
             .get_all(axum::http::header::HOST)
             .iter()
@@ -70,13 +70,4 @@ pub(super) fn route(
         decoded.into_owned()
     };
     Ok(decoded)
-}
-
-fn valid_uuid(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    bytes.len() == 36
-        && [8, 13, 18, 23].into_iter().all(|i| bytes[i] == b'-')
-        && bytes.iter().enumerate().all(|(i, b)| {
-            [8, 13, 18, 23].contains(&i) || b.is_ascii_hexdigit() && !b.is_ascii_uppercase()
-        })
 }

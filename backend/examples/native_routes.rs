@@ -356,6 +356,10 @@ mod tests {
 #[path = "../src/calendar_feed.rs"]
 mod calendar_feed;
 #[cfg(test)]
+mod identifiers {
+    pub(crate) use luminovia_backend::identifiers::is_uuid_lower;
+}
+#[cfg(test)]
 #[path = "../src/company_integration.rs"]
 mod company_integration;
 

@@ -318,26 +318,34 @@ impl Switches {
 }
 
 #[cfg(test)]
+type WorkerArtifactsHook = std::sync::Arc<
+    dyn Fn(&Path, Option<&BTreeSet<String>>) -> Result<BTreeMap<String, Vec<u8>>, String>
+        + Send
+        + Sync,
+>;
+#[cfg(test)]
+type BytesHook = std::sync::Arc<dyn Fn() -> Result<Vec<u8>, String> + Send + Sync>;
+#[cfg(test)]
+type StepHook = std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
+#[cfg(test)]
+type PathHook = std::sync::Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+#[cfg(test)]
+type PathHookRef<'a> = &'a dyn Fn(&Path) -> Result<(), String>;
+
+#[cfg(test)]
 #[derive(Clone, Default)]
 struct TestHooks {
-    worker_artifacts: Option<
-        std::sync::Arc<
-            dyn Fn(&Path, Option<&BTreeSet<String>>) -> Result<BTreeMap<String, Vec<u8>>, String>
-                + Send
-                + Sync,
-        >,
-    >,
-    capture_plan: Option<std::sync::Arc<dyn Fn() -> Result<Vec<u8>, String> + Send + Sync>>,
-    reset_plan: Option<std::sync::Arc<dyn Fn() -> Result<Vec<u8>, String> + Send + Sync>>,
-    after_output_stat: Option<std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>>,
-    after_stage_create: Option<std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>>,
-    before_archive_digest: Option<std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>>,
-    before_staged_manifest_write:
-        Option<std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>>,
-    before_link_archive: Option<std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>>,
-    before_link_manifest: Option<std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>>,
-    after_output_sync: Option<std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>>,
-    on_worker_input_stat: Option<std::sync::Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>>,
+    worker_artifacts: Option<WorkerArtifactsHook>,
+    capture_plan: Option<BytesHook>,
+    reset_plan: Option<BytesHook>,
+    after_output_stat: Option<StepHook>,
+    after_stage_create: Option<StepHook>,
+    before_archive_digest: Option<StepHook>,
+    before_staged_manifest_write: Option<StepHook>,
+    before_link_archive: Option<StepHook>,
+    before_link_manifest: Option<StepHook>,
+    after_output_sync: Option<StepHook>,
+    on_worker_input_stat: Option<PathHook>,
 }
 
 #[cfg(test)]
@@ -526,7 +534,7 @@ fn plain_file(path: &Path, source_root: &Path) -> Result<FileMeta, String> {
 /// read bounded bytes, and reject concurrent size or timestamp changes.
 fn read_worker_input(
     path: &Path,
-    #[cfg(test)] on_stat: Option<&dyn Fn(&Path) -> Result<(), String>>,
+    #[cfg(test)] on_stat: Option<PathHookRef<'_>>,
 ) -> Result<Vec<u8>, String> {
     #[cfg(unix)]
     {
@@ -1822,7 +1830,7 @@ fn validate_and_assemble_worker_artifacts(
     lock: &Value,
     mut sources: Vec<WorkerSourceDigest>,
     generated: GeneratedWorkerBundle,
-    #[cfg(test)] on_stat: Option<&dyn Fn(&Path) -> Result<(), String>>,
+    #[cfg(test)] on_stat: Option<PathHookRef<'_>>,
 ) -> Result<BTreeMap<String, Vec<u8>>, String> {
     if generated.code.is_empty()
         || generated.imports.iter().any(|name| !is_node_builtin(name))
@@ -2098,7 +2106,7 @@ fn validate_and_assemble_worker_artifacts(
 fn worker_artifacts(
     source_root: &Path,
     tracked: Option<&BTreeSet<String>>,
-    #[cfg(test)] on_stat: Option<&dyn Fn(&Path) -> Result<(), String>>,
+    #[cfg(test)] on_stat: Option<PathHookRef<'_>>,
 ) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let source_names = [
         "scripts/notification-push-worker.mjs",
@@ -3991,7 +3999,7 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
 
     let mut generated: BTreeMap<String, Vec<u8>> = if bundle_delivery {
         #[cfg(test)]
-        if let Some(ref f) = options
+        if let Some(f) = options
             .hooks
             .as_ref()
             .and_then(|h| h.worker_artifacts.as_ref())
@@ -4005,7 +4013,7 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
                     .hooks
                     .as_ref()
                     .and_then(|h| h.on_worker_input_stat.as_deref())
-                    .map(|f| f as &dyn Fn(&Path) -> Result<(), String>),
+                    .map(|f| f as PathHookRef<'_>),
             )?
         }
         #[cfg(not(test))]
@@ -4017,7 +4025,7 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
     if !rust {
         #[cfg(test)]
         let plan_bytes =
-            if let Some(ref f) = options.hooks.as_ref().and_then(|h| h.capture_plan.as_ref()) {
+            if let Some(f) = options.hooks.as_ref().and_then(|h| h.capture_plan.as_ref()) {
                 f()?
             } else {
                 checkout_capture_plan(&source_root)?
@@ -4029,7 +4037,7 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
     if !storage_only && collected.contains_key("deploy/hostinger/reset-live.py") {
         #[cfg(test)]
         let reset_bytes =
-            if let Some(ref f) = options.hooks.as_ref().and_then(|h| h.reset_plan.as_ref()) {
+            if let Some(f) = options.hooks.as_ref().and_then(|h| h.reset_plan.as_ref()) {
                 f()?
             } else {
                 reset_queries(&source_root)?
@@ -5855,7 +5863,8 @@ mod tests {
 
     #[test]
     fn incomplete_mismatched_or_stale_proofs_are_rejected() {
-        let mut mutators: Vec<Box<dyn Fn(&mut Value)>> = vec![
+        type ProofMutator = Box<dyn Fn(&mut Value)>;
+        let mut mutators: Vec<ProofMutator> = vec![
             Box::new(|p| p["schemaVersion"] = json!(2)),
             Box::new(|p| p["postgresMajor"] = json!(18)),
             Box::new(|p| p["sourceCommit"] = json!("A".repeat(40))),

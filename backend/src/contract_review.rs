@@ -165,7 +165,7 @@ pub async fn download_contract<D: ContractReviewDependencies>(
     .await?;
     if selected.document_id != initial.document_id
         || selected.version_id != request.version_id
-        || !valid_sha256_hex(&selected.sha256)
+        || !crate::hex::is_lower_hex(&selected.sha256, 64)
     {
         return Err(DownloadError::AccessDenied);
     }
@@ -298,15 +298,8 @@ async fn ensure_same_selection<D: ContractReviewDependencies>(
     Ok(())
 }
 
-fn valid_sha256_hex(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
 fn parse_sha256_hex(value: &str) -> Option<[u8; 32]> {
-    if !valid_sha256_hex(value) {
+    if !crate::hex::is_lower_hex(value, 64) {
         return None;
     }
     let mut digest = [0_u8; 32];
@@ -363,13 +356,6 @@ mod tests {
         }
     }
 
-    fn digest_hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
-    }
-
     fn version(sha256: String, size_bytes: u64) -> Version {
         Version {
             id: version_id(3),
@@ -412,7 +398,7 @@ mod tests {
 
     impl Fake {
         fn new(content: &[u8]) -> (Self, String) {
-            let sha256 = digest_hex(content);
+            let sha256 = crate::hex::sha256_hex(content);
             (
                 Self {
                     selections: Mutex::new(VecDeque::new()),
@@ -483,7 +469,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .pop_front()
-                .unwrap_or_else(|| Ok(Some(selection(digest_hex(b"fictional pdf")))));
+                .unwrap_or_else(|| Ok(Some(selection(crate::hex::sha256_hex(b"fictional pdf")))));
             ready(value)
         }
 
@@ -726,7 +712,7 @@ mod tests {
 
         let (fake, sha) = Fake::new(b"pdf");
         fake.queue_selections([Ok(Some(selection(sha.clone()))), Ok(Some(selection(sha)))]);
-        *fake.version.lock().unwrap() = Ok(Some(version(digest_hex(b"pdf"), u64::MAX)));
+        *fake.version.lock().unwrap() = Ok(Some(version(crate::hex::sha256_hex(b"pdf"), u64::MAX)));
         assert_eq!(
             run(download_contract(
                 &fake,

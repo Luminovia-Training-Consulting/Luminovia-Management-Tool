@@ -220,9 +220,9 @@ The native drill verifies recovered databases, credentials, permissions and arch
 
 ## Executed implementation checks
 
-The independent reader passed 40 Python backup tests with native `age` and no skips. The reader cases cover exact copy and permissions, rerunning without the source when the pin is unchanged, and rejecting stale pins, altered ciphertext, lower timestamps, insufficient space and overlapping attempts. The real age case decrypted the replica and checked the original file bytes after removing the fictional source. The three reader unit files passed systemd's static verification, including both UTC timer expressions. Reader installation and external alert delivery require separate verification.
+The independent reader Rust suite (`cargo test --locked --manifest-path scripts/revamp/migration-history/Cargo.toml`) covers exact replica copy and permissions, rerunning without the source when the pin is unchanged, and rejecting stale pins, altered ciphertext, lower timestamps, insufficient space and overlapping attempts. The three reader unit files passed systemd's static verification, including both UTC timer expressions. Reader installation and external alert delivery require separate verification.
 
-All 31 Python backup tests passed, including authenticated tamper rejection, private extraction/traversal guards, no plaintext dump artifacts, adaptive retention, both lock contention paths, the pending-reboot guard, future-image proof/source binding, preserving existing maintenance, resuming only previously running services, and replica pin/freshness rejection. Three additional desktop witness tests exercise unchanged-prefix acceptance and rejection of altered/incomplete/mismatched proofs, current files,
+The native backup and restore Rust suite (`cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance`) covers authenticated tamper rejection, private extraction/traversal guards, no plaintext dump artifacts, adaptive retention, lock contention paths, the pending-reboot guard, future-image proof/source binding, preserving existing maintenance, resuming only previously running services, and replica pin/freshness rejection, alongside desktop witness checks for unchanged-prefix acceptance and rejection of altered/incomplete/mismatched proofs, current files,
 restored ledger, container identities, tags and major versions. A real disposable encrypted fixture passed a complete three-database restore, password-bearing roles/grantors and nondefault database ACL/settings/comment, RLS/table counts, secret configuration/key/TLS/mail/object hashes. It also uses genuine legacy extension installers/settings, checks the saved fixture SCRAM password and rejects a wrong password. The fixture contains fictional data and does not replace the actual VPS
 backup/restore drill.
 
@@ -238,6 +238,7 @@ The final post-automatic-update schema18set `20261115T201015Z-566a76ede5b4` comp
 object/document,10/1GiBquotas and22blocks/24sources/22templates remain. Final inspection was SELECT-only; owned container/volume/plaintext cleanup completed. No live restore, Auth/HTTP recovery stack or post-boot disaster reconstruction is claimed by this native drill. The02UTC daily timer was enabled/active at that check. The independent reader instructions above require separate provisioning and acceptance.
 
 ```bash
+cargo test --locked --manifest-path scripts/revamp/migration-history/Cargo.toml
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance
 cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-maintenance -- --restore-ops pitr-rehearsal
 ```

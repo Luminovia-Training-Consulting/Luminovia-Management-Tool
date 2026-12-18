@@ -2,13 +2,14 @@
 //! Preserve test data across the image switch and exercise Auth/API/Storage rather than only startup or YAML.
 
 use super::{
-    is_immutable_image_pin, is_lower_hex, is_sha40_lower,
+    is_immutable_image_pin, is_sha40_lower,
     runner::{
         ProofEnvironment, maintenance_inventory, maintenance_queries, migration_with_history,
         require_replay_mode, verified_journal_count,
     },
 };
 use jiff::Timestamp;
+use luminovia_backend::hex::is_lower_hex;
 use serde_json::{Map, Value, json};
 #[cfg(unix)]
 use std::fs::File;

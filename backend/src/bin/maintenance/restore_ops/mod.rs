@@ -389,7 +389,7 @@ mod tests {
         let source = format!("supabase/postgres:17.12.0.000@sha256:{}", "b".repeat(64));
         let first = serde_json::json!({
             "path": "supabase/migrations/20260101000000_first.sql",
-            "sha256": backup::sha256_hex(b"first SQL"),
+            "sha256": luminovia_backend::hex::sha256_hex(b"first SQL"),
         });
         let wire = serde_json::to_string(&vec![&first]).unwrap();
         let proof = serde_json::json!({
@@ -400,7 +400,7 @@ mod tests {
             "sourceImage": source,
             "targetImage": target,
             "migrationInventory": [first],
-            "migrationInventorySha256": backup::sha256_hex(wire.as_bytes()),
+            "migrationInventorySha256": luminovia_backend::hex::sha256_hex(wire.as_bytes()),
             "validation": {
                 "kind": "isolated-selfhost-upgrade-fixture",
                 "passed": true,
@@ -421,14 +421,14 @@ mod tests {
                 "format": "luminovia-installed-postgres-recovery-proof-v1",
                 "proofPath": proof_path,
                 "proofText": proof_text,
-                "proofSha256": backup::sha256_hex(proof_text.as_bytes()),
+                "proofSha256": luminovia_backend::hex::sha256_hex(proof_text.as_bytes()),
                 "appliedMigrationInventory": [first],
             },
             "files": [
                 {
                     "path": proof_path,
                     "type": "file",
-                    "sha256": backup::sha256_hex(proof_text.as_bytes()),
+                    "sha256": luminovia_backend::hex::sha256_hex(proof_text.as_bytes()),
                     "bytes": proof_text.len(),
                 },
                 {

@@ -29,6 +29,7 @@ mod file_download_flow;
 mod file_download_http;
 mod file_download_job;
 mod file_download_standard;
+mod http_common;
 mod invite_auth;
 mod invite_http;
 mod invite_store;
@@ -291,23 +292,11 @@ async fn run_invitations() -> Result<(), &'static str> {
     result
 }
 
-/// Reject ambiguous headers before passing credentials to any service.
-fn single_header<'a>(headers: &'a hyper::HeaderMap, name: &'static str) -> Option<&'a str> {
-    let mut values = headers.get_all(name).iter();
-    let value = values.next()?;
-    if values.next().is_some() {
-        return None;
-    }
-    value.to_str().ok()
-}
-
-pub(super) fn owned_header(headers: &hyper::HeaderMap, name: &'static str) -> Option<String> {
-    single_header(headers, name).map(str::to_owned)
-}
+use http_common::is_uuid as uuid;
 
 #[cfg(test)]
 mod header_tests {
-    use super::*;
+    use super::http_common::{owned_header, single_header};
     #[test]
     fn ambiguous_and_invalid_headers_are_never_forwarded() {
         let mut headers = hyper::HeaderMap::new();
@@ -324,16 +313,6 @@ mod header_tests {
             assert_eq!(single_header(&headers, name), None);
         }
     }
-}
-
-/// Wire identifiers accept either hex case. Canonical lowercase identifiers
-/// used in signed manifests have a separate, stricter contract.
-fn uuid(value: &str) -> bool {
-    value.len() == 36
-        && value.bytes().enumerate().all(|(index, byte)| match index {
-            8 | 13 | 18 | 23 => byte == b'-',
-            _ => byte.is_ascii_hexdigit(),
-        })
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 //! Caller authenticated account deletion HTTP adapter.
-use super::single_header;
+use super::http_common::{self, bearer_token, is_json_content_type, is_uuid, single_header};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{
@@ -17,7 +17,6 @@ use zeroize::Zeroizing;
 
 const PREFIX: &str = "/functions/v1/accounts/v1/deletions/";
 const MAX_BODY: usize = 16 * 1024;
-const MAX_TOKEN: usize = 16 * 1024;
 
 pub(super) struct Service {
     pub(super) root: Url,
@@ -47,15 +46,7 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response<Full<
         || uri.query().is_some_and(|query| query.len() > 8192)
         || uri.path().contains('%')
         || uri.path().contains('\\')
-        || [
-            header::ORIGIN,
-            header::AUTHORIZATION,
-            header::CONTENT_TYPE,
-            header::CONTENT_ENCODING,
-        ]
-        .iter()
-        .any(|name| parts.headers.get_all(name).iter().nth(1).is_some())
-        || parts.headers.contains_key(header::CONTENT_ENCODING)
+        || http_common::invalid_transport_headers(&parts.headers)
     {
         return reply(
             StatusCode::BAD_REQUEST,
@@ -82,28 +73,18 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response<Full<
             None,
         );
     }
-    let mut cors = origin.map(cors_headers).unwrap_or_default();
+    let mut cors = origin
+        .map(|origin| http_common::cors_headers(origin, "GET, POST, DELETE, OPTIONS", None))
+        .unwrap_or_default();
     if method == "OPTIONS" {
         return response(StatusCode::NO_CONTENT, Bytes::new(), cors);
     }
-    let token = match single_header(&parts.headers, header::AUTHORIZATION.as_str())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .filter(|value| {
-            !value.is_empty()
-                && value.len() <= MAX_TOKEN
-                && !value.starts_with("sb_secret_")
-                && !value
-                    .bytes()
-                    .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control())
-        }) {
-        Some(token) => token,
-        None => {
-            return json_response(
-                StatusCode::UNAUTHORIZED,
-                json!({"error":"authentication_required"}),
-                cors,
-            );
-        }
+    let Some(token) = bearer_token(&parts.headers) else {
+        return json_response(
+            StatusCode::UNAUTHORIZED,
+            json!({"error":"authentication_required"}),
+            cors,
+        );
     };
 
     match service.operation(token, "account_me", &json!({})).await {
@@ -138,10 +119,7 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response<Full<
         );
     }
     let input = if matches!(method, "POST" | "DELETE") {
-        let is_json = single_header(&parts.headers, header::CONTENT_TYPE.as_str())
-            .and_then(|value| value.split(';').next().map(str::trim))
-            .is_some_and(|value| value.eq_ignore_ascii_case("application/json"));
-        if !is_json {
+        if !is_json_content_type(&parts.headers) {
             return json_response(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 json!({"error":"json_required"}),
@@ -209,30 +187,7 @@ fn valid_path(path: &str) -> bool {
         "access" | "operations" | "resources" | "preview" | "confirm"
     ) || path.strip_prefix("operations/").is_some_and(is_uuid)
 }
-fn is_uuid(value: &str) -> bool {
-    value.len() == 36
-        && value.bytes().enumerate().all(|(index, byte)| match index {
-            8 | 13 | 18 | 23 => byte == b'-',
-            _ => byte.is_ascii_hexdigit(),
-        })
-}
 
-fn cors_headers(origin: &str) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    if let Ok(value) = HeaderValue::from_str(origin) {
-        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
-    }
-    headers.insert(
-        header::ACCESS_CONTROL_ALLOW_HEADERS,
-        HeaderValue::from_static("authorization,apikey,content-type,x-client-info"),
-    );
-    headers.insert(
-        header::ACCESS_CONTROL_ALLOW_METHODS,
-        HeaderValue::from_static("GET, POST, DELETE, OPTIONS"),
-    );
-    headers.insert(header::VARY, HeaderValue::from_static("Origin"));
-    headers
-}
 fn json_response(
     status: StatusCode,
     value: Value,
@@ -247,24 +202,8 @@ fn json_response(
     response(status, Bytes::from(bytes), headers)
 }
 fn response(status: StatusCode, body: Bytes, mut headers: HeaderMap) -> Response<Full<Bytes>> {
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("no-store, private"),
-    );
-    headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
-    headers.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
-    headers.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
-    headers.insert(header::VARY, HeaderValue::from_static("Origin"));
-    let mut result = Response::new(Full::new(body));
-    *result.status_mut() = status;
-    *result.headers_mut() = headers;
-    result
+    http_common::secure_headers(&mut headers, None);
+    http_common::full_response(status, body, headers)
 }
 fn reply(status: StatusCode, body: Value, headers: Option<HeaderMap>) -> Response<Full<Bytes>> {
     json_response(status, body, headers.unwrap_or_default())

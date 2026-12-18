@@ -1,13 +1,11 @@
 use super::dispatch::Worker;
-use super::owned_header as single_header;
+use super::http_common::{self, owned_header as single_header};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Bytes;
 use hyper::{
-    Request, Response, StatusCode,
+    HeaderMap, Request, Response, StatusCode,
     body::Incoming,
-    header::{
-        ALLOW, CACHE_CONTROL, CONTENT_TYPE, HeaderValue, RETRY_AFTER, X_CONTENT_TYPE_OPTIONS,
-    },
+    header::{ALLOW, HeaderValue, RETRY_AFTER},
     server::conn::http1,
     service::service_fn,
 };
@@ -89,7 +87,7 @@ fn response(data: Value) -> Response<Full<Bytes>> {
     if !data["body"].is_object() {
         return unavailable(StatusCode::SERVICE_UNAVAILABLE, "integration_unavailable");
     }
-    let mut reply = json_response(status, &data["body"]);
+    let mut reply = http_common::json_response(status, &data["body"], HeaderMap::new());
     if status == StatusCode::METHOD_NOT_ALLOWED {
         match data["allow"].as_str() {
             Some("POST") => reply
@@ -110,25 +108,13 @@ fn response(data: Value) -> Response<Full<Bytes>> {
 }
 
 fn unavailable(status: StatusCode, error: &str) -> Response<Full<Bytes>> {
-    json_response(status, &json!({"error": error}))
-}
-
-fn json_response(status: StatusCode, value: &Value) -> Response<Full<Bytes>> {
-    let mut reply = Response::new(Full::new(Bytes::from(value.to_string())));
-    *reply.status_mut() = status;
-    let headers = reply.headers_mut();
-    headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    headers.insert(
-        CONTENT_TYPE,
-        HeaderValue::from_static("application/json; charset=utf-8"),
-    );
-    reply
+    http_common::json_response(status, &json!({"error": error}), HeaderMap::new())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hyper::header::{CACHE_CONTROL, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 
     async fn body(reply: Response<Full<Bytes>>) -> (StatusCode, Value, hyper::HeaderMap) {
         let (parts, body) = reply.into_parts();

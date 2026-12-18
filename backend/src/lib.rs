@@ -24,6 +24,7 @@ pub mod forecast_inputs;
 #[cfg(feature = "finance-db")]
 pub mod forecast_wire;
 pub mod framework_payment;
+pub mod hex;
 pub mod identifiers;
 pub mod invoice_ledger;
 pub mod invoice_overview;

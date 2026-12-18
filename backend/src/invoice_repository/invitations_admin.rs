@@ -1,6 +1,7 @@
 //! Account reservations stop at the durable request. Only the accounts
 //! service may create identities, complete reservations or send invitations.
-use super::{InvoiceRepository, InvoiceSession, ReadError, arguments, parse_uuid_bytes};
+use super::{InvoiceRepository, InvoiceSession, ReadError, arguments};
+use crate::identifiers::uuid_lower;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
@@ -81,8 +82,7 @@ struct Academy {
 }
 
 fn uuid(s: &str) -> Result<String> {
-    parse_uuid_bytes(s).map_err(|_| BAD)?;
-    Ok(s.to_ascii_lowercase())
+    uuid_lower(s).map_err(|_| BAD)
 }
 fn optional(s: Option<String>) -> Result<Option<String>> {
     s.as_deref().map(uuid).transpose()

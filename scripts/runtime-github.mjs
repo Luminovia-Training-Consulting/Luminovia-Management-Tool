@@ -4,7 +4,7 @@
  */
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
-import {academyPlanner} from "./academy-planner.mjs";
+import {migrationPlanner, requireReplayMode} from "./migration-history.mjs";
 import {createHash} from "node:crypto";
 import {chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, unlinkSync,} from "node:fs";
 import {join, resolve} from "node:path";
@@ -295,7 +295,8 @@ export class GitHubPreview {
 
     /** Run only the launcher's trusted verifier against the preview's immutable Git objects. */
     async migrationDelta(revision, previous) {
-        const planner = academyPlanner();
+        requireReplayMode();
+        const planner = migrationPlanner();
         const args = ["preview-delta", revision];
         if (previous) args.push(previous);
         try {

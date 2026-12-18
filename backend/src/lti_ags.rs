@@ -17,7 +17,6 @@ pub const AGS_SCOPES: [&str; 4] = [
 pub const ENDPOINT_CLAIM: &str = "https://purl.imsglobal.org/spec/lti-ags/claim/endpoint";
 const LIST_FIELDS: [&str; 5] = ["resource_link_id", "resource_id", "tag", "after", "limit"];
 const RESULT_FIELDS: [&str; 3] = ["user_id", "after", "limit"];
-const UUID_HYPHENS: [usize; 4] = [8, 13, 18, 23];
 
 /// Parses already URL-decoded query key/value pairs. Unknown or differently-cased
 /// keys are ignored, as in URLSearchParams.getAll for the recognized names.
@@ -42,7 +41,9 @@ pub fn read_input<'a>(pairs: &'a [(&'a str, &'a str)], results: bool) -> Option<
         {
             return None;
         }
-        if (*key == "after" || key.ends_with("_id") && *key != "resource_id") && !is_uuid(input) {
+        if (*key == "after" || key.ends_with("_id") && *key != "resource_id")
+            && !crate::identifiers::is_uuid_any_case(input)
+        {
             return None;
         }
         if *key == "limit" {
@@ -64,16 +65,6 @@ fn valid_limit(value: &str) -> Option<u16> {
     }
     let number = value.parse::<u16>().ok()?;
     (number <= 200).then_some(number)
-}
-
-fn is_uuid(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    bytes.len() == 36
-        && UUID_HYPHENS.iter().all(|&i| bytes[i] == b'-')
-        && bytes
-            .iter()
-            .enumerate()
-            .all(|(i, b)| UUID_HYPHENS.contains(&i) || b.is_ascii_hexdigit())
 }
 
 #[derive(Clone, Copy)]

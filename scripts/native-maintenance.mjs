@@ -1,8 +1,48 @@
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildEnvironment } from "./migration-history.mjs";
 
 const backend = fileURLToPath(new URL("../backend/", import.meta.url));
+
+export function maintenanceBinary() {
+  if (process.env.LUMINOVIA_MAINTENANCE_BINARY !== undefined)
+    return process.env.LUMINOVIA_MAINTENANCE_BINARY;
+  const result = spawnSync(
+    "cargo",
+    [
+      "build",
+      "--locked",
+      "--offline",
+      "--message-format=json",
+      "--features",
+      "finance-db",
+      "--bin",
+      "luminovia-maintenance",
+    ],
+    {
+      cwd: backend,
+      env: buildEnvironment(),
+      encoding: "utf8",
+      timeout: 300000,
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+    },
+  );
+  if (result.status !== 0) throw new Error("academy_migration_planner_required");
+  const artifact = result.stdout
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .find(
+      (row) =>
+        row.reason === "compiler-artifact" &&
+        row.target?.name === "luminovia-maintenance" &&
+        row.executable,
+    );
+  if (!artifact) throw new Error("academy_migration_planner_required");
+  return artifact.executable;
+}
 
 // Operators can pin the release binary. Source checkouts use the locked crate.
 export function maintenance(args) {

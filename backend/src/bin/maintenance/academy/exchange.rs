@@ -1,5 +1,6 @@
 //! Decide replacement and renewal under the operator's maintenance lock.
 //! Inputs are receipts and digests only. Never accept a licence envelope here.
+use luminovia_backend::hex::is_lower_hex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -10,13 +11,6 @@ pub(super) struct Exchange {
     receipt: Value,
     replace_revision: Option<String>,
     previous_digest: Option<String>,
-}
-
-fn hex(text: &str, len: usize) -> bool {
-    text.len() == len
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 pub(super) fn plan(input: Exchange) -> Result<Value, &'static str> {
@@ -32,11 +26,11 @@ pub(super) fn plan(input: Exchange) -> Result<Value, &'static str> {
     let new = &receipt["release"];
     let revision = new["source_revision"]
         .as_str()
-        .filter(|s| hex(s, 40))
+        .filter(|s| is_lower_hex(s, 40))
         .ok_or(bad_revision)?;
     let expected = match (replace_revision.as_deref(), previous_digest.as_deref()) {
-        (Some(replace), None) if hex(replace, 40) && replace != revision => replace,
-        (None, Some(digest)) if hex(digest, 64) => revision,
+        (Some(replace), None) if is_lower_hex(replace, 40) && replace != revision => replace,
+        (None, Some(digest)) if is_lower_hex(digest, 64) => revision,
         _ => return Err(bad_revision),
     };
     if previous["version"] != 1
@@ -57,7 +51,7 @@ pub(super) fn plan(input: Exchange) -> Result<Value, &'static str> {
     comparable["licence_state"] = old.get("licence_state").ok_or(mismatch)?.clone();
     let digest = receipt["licence"]["sha256"]
         .as_str()
-        .filter(|s| hex(s, 64))
+        .filter(|s| is_lower_hex(s, 64))
         .ok_or(mismatch)?;
     let current = previous["licence"]["sha256"] == digest;
     if &comparable != old

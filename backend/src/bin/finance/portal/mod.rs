@@ -47,7 +47,7 @@ pub(crate) fn configured(
     let allowed = HeaderValue::from_str(origin).map_err(|_| invalid)?;
     let invalid = "Invalid portal installation";
     let tenant = std::env::var("LUMINOVIA_PORTAL_INSTALLATION_ID").map_err(|_| invalid)?;
-    if !token::uuid(&tenant) {
+    if !luminovia_backend::identifiers::is_uuid_lower(&tenant) {
         return Err(invalid);
     }
     let gateway = Arc::new(Gateway {

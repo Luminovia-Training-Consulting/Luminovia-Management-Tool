@@ -12,9 +12,10 @@ use super::{
         ProofEnvironment, assert_pg_inventory, run_command_bytes, run_command_stdout,
         validate_pg_proof,
     },
-    sha256_hex, stable_version,
+    stable_version,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use luminovia_backend::hex::sha256_hex;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha1::{Digest as _, Sha1};

@@ -211,6 +211,10 @@ pub(super) fn commands(access: &mut Commands<'_, impl Write>) -> io::Result<()> 
     access.install_built("channel_write_", internal_actor(), &targets)
 }
 
+pub(super) fn separate_writers(out: &mut impl std::io::Write, login: &str) -> std::io::Result<()> {
+    super::notification_create::separate_writers(out, login)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,8 +240,4 @@ mod tests {
             r#""d"."consent_generation" = "notification_push_outbox"."subscription_generation""#
         ));
     }
-}
-
-pub(super) fn separate_writers(out: &mut impl std::io::Write, login: &str) -> std::io::Result<()> {
-    super::notification_create::separate_writers(out, login)
 }

@@ -6,10 +6,7 @@ pub const MAX_FILE_SIZE: usize = 100 * 1024 * 1024;
 
 /// Canonical SHA-256 representation used in file grants and reservations.
 pub fn canonical_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    crate::hex::is_lower_hex(value, 64)
 }
 
 /// A MIME result produced by an independent trusted byte detector.

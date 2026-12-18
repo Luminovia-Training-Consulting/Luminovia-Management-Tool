@@ -1,6 +1,7 @@
 //! Typed AF_UNIX adapter for the existing native company webhook worker.
 use crate::{
     company_webhook_round::{SignedEnvelope, WebhookLease, WebhookQueue, WebhookResult},
+    identifiers::is_uuid_lower,
     worker_ipc::{Client, Error as IpcError, Family},
 };
 use serde::Serialize;
@@ -64,14 +65,11 @@ struct FinishArgs<'a> {
     p_token: &'a str,
     p_result: &'static str,
 }
-fn uuid(s: &str) -> bool {
-    crate::identifiers::parse_uuid_bytes(s).is_ok() && s.bytes().all(|b| !b.is_ascii_uppercase())
-}
 pub fn valid_alias(s: &str) -> bool {
     let Some((company, alias)) = s.split_once('/') else {
         return false;
     };
-    uuid(company)
+    is_uuid_lower(company)
         && alias.len() <= 40
         && alias.starts_with(|c: char| c.is_ascii_lowercase())
         && alias
@@ -95,7 +93,7 @@ fn decode_lease(value: Value) -> Result<Option<WebhookLease>, IpcError> {
         .get("destination")
         .and_then(Value::as_str)
         .ok_or(IpcError::Reply)?;
-    if row.len() != 3 || !uuid(id) || !uuid(token) || !valid_alias(destination) {
+    if row.len() != 3 || !is_uuid_lower(id) || !is_uuid_lower(token) || !valid_alias(destination) {
         return Err(IpcError::Reply);
     }
     Ok(Some(WebhookLease {
@@ -157,7 +155,7 @@ impl WebhookQueue for CompanyWebhookQueue<'_> {
         &'a mut self,
         lease: &'a WebhookLease,
     ) -> Result<Option<SignedEnvelope>, Self::Error> {
-        if !uuid(&lease.id) || !uuid(&lease.token) {
+        if !is_uuid_lower(&lease.id) || !is_uuid_lower(&lease.token) {
             return Err(QueueError::InvalidArgument);
         }
         let now = Instant::now();
@@ -182,7 +180,7 @@ impl WebhookQueue for CompanyWebhookQueue<'_> {
         lease: &'a WebhookLease,
         result: WebhookResult,
     ) -> Result<(), Self::Error> {
-        if !uuid(&lease.id) || !uuid(&lease.token) {
+        if !is_uuid_lower(&lease.id) || !is_uuid_lower(&lease.token) {
             return Err(QueueError::InvalidArgument);
         }
         let outcome = match result {

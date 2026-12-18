@@ -1,6 +1,6 @@
 //! Internal discussions and teaching preparation operations.
 use super::{InvoiceRepository, InvoiceSession, ReadError, arguments};
-use crate::identifiers::parse_uuid_bytes;
+use crate::identifiers::uuid_lower;
 use sqlx::PgConnection;
 
 mod discussion;
@@ -24,8 +24,7 @@ super::api_routes::api_routes! {
 }
 
 fn uuid(s: &str) -> Result<String> {
-    parse_uuid_bytes(s).map_err(|_| BAD)?;
-    Ok(s.to_ascii_lowercase())
+    uuid_lower(s).map_err(|_| BAD)
 }
 
 async fn context(db: &mut PgConnection, name: &'static str, value: &str) -> Result<()> {

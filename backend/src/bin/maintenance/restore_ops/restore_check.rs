@@ -6,6 +6,9 @@ use super::backup::{
     start_command, write_private_file_exclusive,
 };
 use super::witness::{ReadOnlyDatabase, ReadOnlyStream, validate_recovery_image_witness};
+
+#[path = "restore_dao.rs"]
+pub(super) mod restore_dao;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -209,7 +212,7 @@ impl IsolatedDatabase {
             return Err("Isolated restore PostgreSQL did not become ready.".to_string());
         }
 
-        let create_role_sql = format!("create role {} with login superuser", self.operator);
+        let create_role_sql = restore_dao::create_operator_role_sql(&self.operator);
         collect_command(
             docker,
             &[
@@ -775,7 +778,9 @@ pub(crate) async fn inspect_backup(
         let Some(expected_bytes) = expected_obj.get("bytes").and_then(Value::as_u64) else {
             return Err("Unsupported or incomplete backup artifact record.".to_string());
         };
-        if !super::backup::is_lower_hex(expected_sha, 64) || expected_bytes > (1u64 << 53) - 1 {
+        if !luminovia_backend::hex::is_lower_hex(expected_sha, 64)
+            || expected_bytes > (1u64 << 53) - 1
+        {
             return Err("Unsupported or incomplete backup artifact record.".to_string());
         }
         let file_path = actual.join(name);
@@ -813,7 +818,7 @@ pub(crate) fn strip_bootstrap_supabase_admin_role(roles: &str) -> String {
     let mut out = String::with_capacity(roles.len());
     for chunk in roles.split_inclusive('\n') {
         let stripped = chunk.trim_end_matches(['\r', '\n']);
-        if !removed && stripped == "CREATE ROLE supabase_admin;" {
+        if !removed && stripped == restore_dao::BOOTSTRAP_SUPABASE_ADMIN_ROLE_DDL {
             removed = true;
             continue;
         }
@@ -831,8 +836,7 @@ pub(crate) fn normalize_roles(source: &str, exclude: Option<&str>) -> Vec<String
                 return false;
             }
             if let Some(op) = exclude
-                && (line == &format!("CREATE ROLE {op};")
-                    || line.starts_with(&format!("ALTER ROLE {op} ")))
+                && restore_dao::is_role_ddl_for(line, op)
             {
                 return false;
             }
@@ -1096,8 +1100,9 @@ pub(crate) async fn restore_check(
 
 #[cfg(test)]
 mod tests {
-    use super::super::backup::{create_private_dir_all, sha256_hex};
+    use super::super::backup::create_private_dir_all;
     use super::*;
+    use luminovia_backend::hex::sha256_hex;
 
     #[test]
     fn checked_database_image_accepts_reviewed_and_rejects_unreviewed() {
