@@ -208,4 +208,25 @@ describe("sparse teaching weeks", () => {
       }),
     ).toThrow("invalid_schedule");
   });
+
+  it("rejects schedules whose multi-window days exceed maxScheduleSessions", () => {
+    expect(() =>
+      teachingSchedule({
+        kind: "count",
+        firstDay: "2027-01-04",
+        days: 31,
+        defaults,
+        weekdays: {
+          1: [
+            { start: "09:00", end: "10:00" },
+            { start: "13:00", end: "14:00" },
+          ],
+          2: [
+            { start: "09:00", end: "10:00" },
+            { start: "13:00", end: "14:00" },
+          ],
+        },
+      }),
+    ).toThrow("invalid_schedule");
+  });
 });

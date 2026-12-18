@@ -510,7 +510,7 @@ exit 77
         assert!(startup_pid.exists(), "isolated supabase start must enter");
 
         let pid = rustix::process::Pid::from_raw(sup.id() as i32).unwrap();
-        rustix::process::kill_process(pid, rustix::process::Signal::Term).unwrap();
+        rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
         let status = sup.wait().expect("wait supervisor");
         assert!(status.success(), "supervisor exit: {:?}", status.code());
 

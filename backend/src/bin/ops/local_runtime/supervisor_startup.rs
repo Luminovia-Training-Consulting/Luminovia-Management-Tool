@@ -2,10 +2,8 @@
 //!
 //! Separated from `supervisor.rs` to keep each module focused and concise.
 
-use super::super::local_ops::{self, ProjectConfig};
-use super::helpers::{
-    clean_environment, local_edge_origins, supabase_bin, vite_bin, wait_for_http,
-};
+use super::super::local_ops;
+use super::helpers::{clean_environment, supabase_bin, vite_bin, wait_for_http};
 use super::migration::{migration_digest, with_migration_workspace};
 use super::network::{
     assert_local_portal_port_available, assert_no_running_project, ensure_loopback_network,
@@ -19,43 +17,8 @@ use std::path::Path;
 use std::sync::{Arc, atomic::Ordering};
 use std::time::Duration;
 
-fn write_functions_env(runtime_dir: &Path, config: &ProjectConfig) -> Result<(), RuntimeError> {
-    let mut merged: BTreeMap<String, String> =
-        local_ops::read_env_file(&runtime_dir.join("services.env"));
-    let local_lti = local_ops::read_env_file(&runtime_dir.join("lti.env"));
-    if let (Some(issuer), Some(jwk)) = (
-        local_lti
-            .get("LTI_PLATFORM_ISSUER")
-            .filter(|s| !s.is_empty()),
-        local_lti
-            .get("LTI_PLATFORM_RSA_PRIVATE_JWK")
-            .filter(|s| !s.is_empty()),
-    ) {
-        merged.insert("LTI_PLATFORM_ISSUER".to_owned(), issuer.clone());
-        merged.insert("LTI_PLATFORM_RSA_PRIVATE_JWK".to_owned(), jwk.clone());
-        if let Some(svc_url) = local_lti
-            .get("LTI_PLATFORM_SERVICE_URL")
-            .filter(|s| !s.is_empty())
-        {
-            merged.insert("LTI_PLATFORM_SERVICE_URL".to_owned(), svc_url.clone());
-        }
-    }
-    merged.insert("PORTAL_INVITES_ENABLED".to_owned(), "true".to_owned());
-    merged.insert(
-        "PORTAL_ALLOWED_ORIGINS".to_owned(),
-        local_edge_origins(&config.id, &config.site).join(","),
-    );
-    merged.insert("PORTAL_APP_ORIGIN".to_owned(), config.site.clone());
-    let content = merged
-        .into_iter()
-        .map(|(k, v)| format!("{k}={v}\n"))
-        .collect::<String>();
-    local_ops::private_write(&runtime_dir.join("functions.env"), &content)
-        .map_err(|e| RuntimeError::new(RuntimeErrorKind::Io, e))
-}
-
 /// Runs the ordered startup of Supabase DB/Auth/Storage, migrations, legacy schedules,
-/// environment files, initial accounts, Edge Functions, and Vite dev server.
+/// environment files, initial accounts, and Vite dev server.
 pub(super) async fn run_startup(ctx: Arc<SupervisorContext>) -> Result<(), RuntimeError> {
     let cancel = ctx.cancel_ctrl.signal();
     if std::env::var("PORTAL_RUST_STORAGE_ONLY")
@@ -231,31 +194,7 @@ pub(super) async fn run_startup(ctx: Arc<SupervisorContext>) -> Result<(), Runti
         return Err(RuntimeError::cancelled("Startup cancelled."));
     }
 
-    write_functions_env(&ctx.runtime_dir, &ctx.config)?;
-    ctx.stage("Starting local Edge Functions …", &cancel)?;
-    let fn_env_path = ctx.runtime_dir.join("functions.env");
-    let fn_env_str = fn_env_path.to_string_lossy().into_owned();
-    ctx.spawn_background(
-        "supabase functions serve",
-        &supa,
-        &[
-            "functions",
-            "serve",
-            "--network-id",
-            &active_net,
-            "--env-file",
-            &fn_env_str,
-        ],
-        clean_environment(&[]),
-    )?;
-
-    let mut ready_opts = ctx.cmd_opts(&ctx.checkout, Duration::from_secs(300));
-    ready_opts.env = clean_environment(&[("PORTAL_APP_ORIGIN", &ctx.config.site)]);
-    ready_opts.cancel = Some(cancel.clone());
-    ctx.run_cmd(&ctx.exe, &["--local-functions-ready"], ready_opts)
-        .await?;
-
-    verify_loopback_bindings(&ctx.checkout, None, &ctx.config.id, true).await?;
+    verify_loopback_bindings(&ctx.checkout, None, &ctx.config.id, false).await?;
 
     ctx.stage("Starting React/Vite …", &cancel)?;
     let public_env = local_ops::read_env_file(&ctx.checkout.join(".env.local"));

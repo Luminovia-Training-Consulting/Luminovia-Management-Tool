@@ -21,10 +21,13 @@ struct PreviewPidRecord {
 
 fn vite_bin(root: &Path) -> PathBuf {
     #[cfg(windows)]
-    let candidate = root.join("node_modules/.bin/vite.cmd");
+    {
+        root.join("node_modules/.bin/vite.cmd")
+    }
     #[cfg(not(windows))]
-    let candidate = root.join("node_modules/.bin/vite");
-    candidate
+    {
+        root.join("node_modules/.bin/vite")
+    }
 }
 
 #[cfg(target_os = "linux")]

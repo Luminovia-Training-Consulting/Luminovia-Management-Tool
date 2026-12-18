@@ -383,17 +383,15 @@ fn private_state_unix_enforces_nofollow_mode_0600_and_rejects_symlinks_hardlinks
         if bytes.len() > 64 * 1024 {
             return Err("Private fixture JSON exceeds its bounded size.".into());
         }
-        if let Ok(meta) = fs::symlink_metadata(path) {
-            if meta.file_type().is_symlink()
+        if let Ok(meta) = fs::symlink_metadata(path)
+            && (meta.file_type().is_symlink()
                 || !meta.is_file()
                 || meta.nlink() != 1
-                || (meta.permissions().mode() & 0o077) != 0
-            {
-                return Err(
-                    "Private fixture state must be an owned private regular file with one link."
-                        .into(),
-                );
-            }
+                || (meta.permissions().mode() & 0o077) != 0)
+        {
+            return Err(
+                "Private fixture state must be an owned private regular file with one link.".into(),
+            );
         }
         let tmp = root.join("state.json.tmp");
         let mut f = OpenOptions::new()
