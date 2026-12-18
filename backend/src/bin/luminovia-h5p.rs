@@ -307,7 +307,7 @@ mod tests {
                 }
             }
         }
-        fs::rename(root.0.join("launch.mjs"), root.0.join("index.html")).unwrap();
+        fs::rename(root.0.join("content-policy.mjs"), root.0.join("index.html")).unwrap();
         assert_eq!(fetch("/h5p/").await.status(), StatusCode::BAD_REQUEST);
     }
 }

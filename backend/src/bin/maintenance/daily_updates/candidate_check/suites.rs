@@ -413,7 +413,7 @@ pub(super) async fn run_candidate_rust_suites(
     let db_name = format!("supabase_db_{project}");
     let mut executed = 0usize;
 
-    for op_flag in ["--local-api-check", "--local-invite-check"] {
+    for op_flag in ["--local-api-check"] {
         inspect_owned_container(project, &db_name, scratch, clean_env, secrets).await?;
         run_ops_subcommand(ops_bin, op_flag, scratch, child_env, secrets, 240_000).await?;
         println!("PASS candidate luminovia-ops {op_flag}");

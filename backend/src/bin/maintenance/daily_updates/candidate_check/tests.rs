@@ -219,13 +219,6 @@ fn valid_config_fixture(project: &str, scope: &CandidateScope) -> Value {
         );
     }
     services["auth"]["environment"]["GOTRUE_SMTP_HOST"] = json!("mailpit");
-    services["mail-relay"]["read_only"] = json!(true);
-    services["mail-relay"]["user"] = json!("10001:10001");
-    services["mail-relay"]["cap_drop"] = json!(["ALL"]);
-    services["mail-relay"]["environment"]["PORTAL_MAIL_RELAY_API_URL"] =
-        json!("http://api-gw:8000/rest/v1");
-    services["mail-relay"]["environment"]["PORTAL_MAIL_RELAY_SERVICE_KEY"] =
-        json!("fictional-service-role-key");
     services["mailpit"]["environment"]["MP_SMTP_AUTH_ACCEPT_ANY"] = json!("true");
     services["db"]["container_name"] = json!(format!("supabase_db_{project}"));
     services["web"]["ports"] = json!([

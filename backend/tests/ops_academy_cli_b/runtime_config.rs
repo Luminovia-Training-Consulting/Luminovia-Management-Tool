@@ -12,7 +12,10 @@ fn academy_runtime_config_generates_isolated_identities_and_rejects_invalid_inpu
     let academy_bin = build_rust_bin("--bin", "luminovia-academy");
     let maint_bin = build_rust_bin("--bin", "luminovia-maintenance");
 
-    let base = tempfile::tempdir().expect("tempdir");
+    let base = tempfile::Builder::new()
+        .prefix("academy-runtime-test-")
+        .tempdir()
+        .expect("tempdir");
     let first_id = "9b225490-5319-4b8c-b551-e5ce93a2fafe";
     let second_id = "57baee85-c6d0-4dc5-9639-73f005bb846a";
     let r1 = base.path().join("customer");

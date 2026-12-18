@@ -10,17 +10,8 @@ use luminovia_backend::hex::is_lower_hex;
 use serde_json::{Map, Value, json};
 use std::{collections::BTreeMap, fs, path::Path};
 
-const EXPECTED_SERVICES: [&str; 10] = [
-    "api-gw",
-    "auth",
-    "db",
-    "functions",
-    "mail-relay",
-    "mailpit",
-    "realtime",
-    "rest",
-    "storage",
-    "web",
+const EXPECTED_SERVICES: [&str; 8] = [
+    "api-gw", "auth", "db", "mailpit", "realtime", "rest", "storage", "web",
 ];
 
 #[allow(dead_code)]
@@ -106,13 +97,13 @@ pub(crate) fn assert_candidate_configuration(
         .as_object()
         .ok_or_else(|| "Missing services map.".to_owned())?;
     let actual_services: Vec<String> = services.keys().cloned().collect();
-    let mut expected: Vec<String> = EXPECTED_SERVICES
-        .iter()
-        .filter(|&&name| !archived_baseline || name != "mail-relay" || services.contains_key(name))
-        .map(|s| (*s).to_owned())
-        .collect();
-    if archived_baseline && services.contains_key("clamav") {
-        expected.push("clamav".to_owned());
+    let mut expected: Vec<String> = EXPECTED_SERVICES.iter().map(|s| (*s).to_owned()).collect();
+    if archived_baseline {
+        for legacy in ["clamav", "functions", "mail-relay"] {
+            if services.contains_key(legacy) {
+                expected.push(legacy.to_owned());
+            }
+        }
     }
     expected.sort();
     if actual_services != expected {
@@ -389,6 +380,9 @@ pub(super) async fn render_candidate_configuration(
                 .cloned()
                 .unwrap_or_default()
         );
+    } else {
+        merged_services["auth"]["environment"]["GOTRUE_SMTP_HOST"] = json!("mailpit");
+        merged_services["auth"]["environment"]["GOTRUE_SMTP_PORT"] = json!("1025");
     }
     let mut vols = Map::new();
     for cfg in &rendered {

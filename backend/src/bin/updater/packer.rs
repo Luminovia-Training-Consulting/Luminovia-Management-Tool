@@ -15,6 +15,8 @@ use flate2::{Compression, bufread::GzDecoder, write::GzEncoder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+#[cfg(not(unix))]
+use std::fs::OpenOptions;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,

@@ -549,7 +549,7 @@ mod tests {
         let mut opts = CommandOptions::new(dir.path(), Vec::new());
         opts.quiet = true;
         opts.input = Some(b"hello-stdin\n".to_vec());
-        let output = run_command(Path::new("cat"), &[], opts).await.unwrap();
+        let output = run_command(Path::new("/bin/cat"), &[], opts).await.unwrap();
         assert_eq!(output, "hello-stdin\n");
     }
 }
