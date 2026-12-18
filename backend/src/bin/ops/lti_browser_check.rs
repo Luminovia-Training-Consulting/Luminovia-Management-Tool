@@ -226,7 +226,7 @@ async fn run_lti_browser_check_impl() -> Result<(), String> {
             &[
                 "test".into(),
                 "--config".into(),
-                "scripts/lti-browser-playwright.config.ts".into(),
+                "tests/frontend-checks/lti-browser-playwright.config.ts".into(),
             ],
             &cwd,
             &pw_env,

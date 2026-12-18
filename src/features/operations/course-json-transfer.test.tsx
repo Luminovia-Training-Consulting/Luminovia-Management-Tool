@@ -187,7 +187,7 @@ it("submits a company's standalone gross request through its own review workflow
   fireEvent.click(submit);
   expect(
     await screen.findByRole("link", { name: "Open assignment request" }),
-  ).toHaveAttribute("href", `/client?request=${request}`);
+  ).toHaveAttribute("href", "/courses");
   expect(api.importCompanyCourseJsonPackage).toHaveBeenCalledWith(
     expect.objectContaining({
       organisationId: company.id,

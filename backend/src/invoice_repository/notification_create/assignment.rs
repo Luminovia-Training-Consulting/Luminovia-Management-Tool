@@ -3,7 +3,6 @@
 use serde_json::Value;
 #[derive(Clone, Copy)]
 pub(in crate::invoice_repository) enum Assignment {
-    Submitted,
     Applied,
     Rejected,
     Rescheduled,
@@ -35,7 +34,6 @@ impl Assignment {
     }
     pub(super) fn label(self) -> &'static str {
         match self {
-            Self::Submitted => "submitted",
             Self::Applied => "applied",
             Self::Rejected => "rejected",
             Self::Rescheduled => "rescheduled",

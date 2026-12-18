@@ -14,6 +14,7 @@ import { accountMemberships } from "../accounts/api";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import {
   clientOrganisationsQuery,
+  companyMonthlySpendingQuery,
   type CompanyMonthlySpending,
   readCompanyMonthlySpending,
 } from "./commission-api";
@@ -217,6 +218,25 @@ export function CompanySpendingChart({
         })}
       </div>
     </section>
+  );
+}
+
+/** Load the bounded monthly spending report directly within company finance. */
+export function CompanySpendingOverview({ actor }: { actor: string }) {
+  const online = useOnline();
+  const monthly = useQuery({
+    ...companyMonthlySpendingQuery(actor, null),
+    enabled: online,
+  });
+  if (!online) return null;
+  if (monthly.isPending) return <Loading />;
+  if (monthly.isError)
+    return <ErrorState retry={() => void monthly.refetch()} />;
+  return (
+    <CompanySpendingChart
+      rows={monthly.data}
+      exportLink="/client/finance/exports#company-spending"
+    />
   );
 }
 

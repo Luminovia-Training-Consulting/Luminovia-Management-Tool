@@ -490,10 +490,7 @@ function CourseJsonImportDialog({
             <div className="page-actions">
               {clientRequest && (
                 <Button asChild>
-                  <Link
-                    onClick={() => setOpen(false)}
-                    to={`/client?request=${encodeURIComponent(clientRequest)}`}
-                  >
+                  <Link onClick={() => setOpen(false)} to="/courses">
                     {t("openCompanyRequest")}
                   </Link>
                 </Button>

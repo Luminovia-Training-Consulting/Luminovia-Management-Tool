@@ -10,6 +10,10 @@ import {actor, api, checked, login} from "./helpers/accounts-support";
 
 const read = promisify(readFile);
 test.skip(
+    true,
+    "/client portal removed in WP8; cleanup/migration pending in WP9.",
+);
+test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
     "Only canonical disposable request fixtures.",
 );

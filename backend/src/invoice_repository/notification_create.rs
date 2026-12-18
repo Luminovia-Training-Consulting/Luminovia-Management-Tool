@@ -16,7 +16,6 @@ pub(super) enum Notice<'a> {
     },
     Contract(&'a str),
     Claim(&'a str),
-    Reviewers,
     Client(Assignment),
     Correction(Assignment),
     Release {
@@ -92,7 +91,7 @@ impl Notice<'_> {
             Self::Invoice { kind, .. } => ("invoice", kind),
             Self::Contract(_) => ("contract", "contract_available"),
             Self::Claim(_) => ("claim", "claim_confirmed"),
-            Self::Reviewers | Self::Client(_) => ("proposal", "assignment_change"),
+            Self::Client(_) => ("proposal", "assignment_change"),
             Self::Correction(_) => ("correction", "assignment_change"),
         }
     }
@@ -142,7 +141,6 @@ impl Notice<'_> {
         dao::restrict_to_receipts(db, ids).await?;
         if !rows.is_empty() && categories(kind).1 != "never" {
             let assignment = match &self {
-                Self::Reviewers => Some(Assignment::Submitted),
                 Self::Client(value) | Self::Correction(value) => Some(*value),
                 _ => None,
             };

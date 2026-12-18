@@ -5,7 +5,7 @@ import { actor, api, checked, login } from "./helpers/accounts-support";
 const actors = [
   { name: "admin", primary: "admin" },
   { name: "management", primary: "management" },
-  { name: "company", primary: "client", landing: "/client" },
+  { name: "company", primary: "client", landing: "/" },
   { name: "participant", primary: "participant", landing: "/learning" },
   { name: "guest", primary: "guest", landing: "/profile" },
   { name: "lecturer", primary: "lecturer", teaches: true },
@@ -264,7 +264,7 @@ for (const role of actors) {
           const main = page.getByRole("main");
           for (const destination of [
             "/calendar", "/courses", "/chats", "/finance",
-            "/changes", "/people", "/assistance",
+            "/people", "/assistance",
           ]) {
             if (isMobile) await page.locator(".mobile-more > summary").click();
             const link = nav.locator(`a[href="${destination}"]`);
@@ -322,10 +322,7 @@ for (const role of actors) {
         if (role.primary === "client") {
           // The URL can update before the redirected workspace has rendered.
           await expect(
-            page.getByRole("heading", {
-              name: /^(Unternehmensportal|Company portal)$/i,
-              level: 1,
-            }),
+            page.locator(".dashboard-page h1"),
           ).toBeVisible();
           if (isMobile) {
             const menu = page.locator("details.mobile-more");
@@ -428,7 +425,7 @@ for (const role of actors) {
         await expect(page.getByRole("heading", { name: title })).toBeVisible();
         await expect(consent).toHaveCount(0);
         await expect(claim).toHaveCount(0);
-        for (const href of ["/jobs", "/client", "/lms"]) {
+        for (const href of ["/jobs", "/client/finance", "/lms"]) {
           await expect(sidebarLink(href)).toHaveCount(1);
         }
       }

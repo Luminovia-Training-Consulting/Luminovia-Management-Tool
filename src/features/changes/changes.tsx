@@ -51,7 +51,6 @@ import {
 } from "./api";
 import type { AssignmentChangeAction } from "./schema";
 import { useRequest } from "./use-request";
-import { CompanyAssignmentPriceValue } from "./company-assignment-change";
 import "./i18n";
 import "./changes.css";
 const mutationErrorMessage = new Map([
@@ -1140,6 +1139,30 @@ function DetailActions({ change }: { change: AssignmentChange }) {
   );
 }
 const finishedChanges = new Set(["rejected", "withdrawn", "applied"]);
+type CustomerPrice = NonNullable<
+  NonNullable<AssignmentChange["customer_price"]>["original"]
+>;
+function CompanyAssignmentPriceValue({
+  price,
+}: {
+  price: CustomerPrice | null;
+}) {
+  const { t, i18n } = useTranslation("changes");
+  if (!price) return <>{t("notProvided")}</>;
+  return (
+    <div className="company-change-price">
+      <strong>
+        {money(price.total_amount, price.currency, i18n.language)}
+      </strong>
+      {price.rate_unit !== "fixed_total" && (
+        <span>
+          {money(price.amount, price.currency, i18n.language)} ·{" "}
+          {t(price.rate_unit)}
+        </span>
+      )}
+    </div>
+  );
+}
 
 /** Route owner for scoped list/detail and modal drafts. Any failed permission
  * refresh hides retained records; query state remains actor-scoped and online. */
@@ -1152,7 +1175,6 @@ export function ChangeRequestsPage() {
     online = useOnline();
   const lmsAvailability = useInternalLmsAvailability();
   const lmsAvailable = !portalInternalEdition || lmsAvailability === true;
-  const companyText = useTranslation("companyAssignmentChanges").t;
   const actor = session!.user.id;
   const history = params.get("view") === "history";
   const initialClaim = params.get("claim") ?? undefined;
@@ -1245,7 +1267,7 @@ export function ChangeRequestsPage() {
         title={selected?.original.title ?? t("title")}
         description={
           companyReview
-            ? companyText("reviewDescription")
+            ? t("companyReviewDescription")
             : t(selected ? "intro" : "deskIntro")
         }
         action={
@@ -1358,7 +1380,7 @@ export function ChangeRequestsPage() {
               )}
             </span>
             {companyReview && (
-              <span className="badge">{companyText("companyRequest")}</span>
+              <span className="badge">{t("companyRequest")}</span>
             )}
             {selected.shared_schedule_only && selectedLecturer && (
               <p className="muted">
@@ -1486,7 +1508,7 @@ export function ChangeRequestsPage() {
                       <tr key={field}>
                         <th scope="row">
                           {field === "title"
-                            ? companyText("assignmentTitle")
+                            ? t("assignmentTitle")
                             : t(field === "cancel" ? "cancelCourse" : field)}
                         </th>
                         <td>
@@ -1502,7 +1524,7 @@ export function ChangeRequestsPage() {
                     JSON.stringify(selected.customer_price.original) !==
                       JSON.stringify(selected.customer_price.proposed) && (
                       <tr>
-                        <th scope="row">{companyText("pricing")}</th>
+                        <th scope="row">{t("companyPricing")}</th>
                         <td>
                           <CompanyAssignmentPriceValue
                             price={selected.customer_price.original}
@@ -1533,7 +1555,7 @@ export function ChangeRequestsPage() {
                   <strong>
                     {companyReview &&
                     ["submitted", "approved", "rejected"].includes(event.action)
-                      ? companyText(`action_${event.action}`)
+                      ? t(`companyAction_${event.action}`)
                       : t(`action_${event.action}`)}
                   </strong>{" "}
                   · {event.actor_name}
@@ -1588,7 +1610,7 @@ export function ChangeRequestsPage() {
                     <div className="section-heading">
                       <GitCompareArrows className="blue" aria-hidden="true" />
                       {change.review_mode === "management" && (
-                        <small>{companyText("companyRequest")}</small>
+                        <small>{t("companyRequest")}</small>
                       )}
                       {change.proposed.cancel && (
                         <small>{t("cancellationType")}</small>

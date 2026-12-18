@@ -166,11 +166,6 @@ pub(super) async fn insert(
         Invoice { owner, .. } => ("billing_notices", one(owner), Insert),
         Claim(user) => ("allocate_notices", one(user), Insert),
         Contract(user) => ("contract_notice", one(user), Insert),
-        Reviewers => (
-            "proposal_notifications",
-            group("proposal_reviewers", "id"),
-            Insert,
-        ),
         Client(_) => (
             "proposal_notifications",
             group("proposal_client", "user_id"),

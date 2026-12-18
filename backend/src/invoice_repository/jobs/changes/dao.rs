@@ -320,28 +320,6 @@ pub(super) async fn busy(db: &mut PgConnection, from: String, to: String) -> Res
     );
     Ok(sqlx::query_with(s, a).fetch_all(db).await?)
 }
-pub(super) async fn submitted(db: &mut PgConnection, key: &str, reason: &str) -> Result<()> {
-    let (s, a) = statement(
-        Query::insert()
-            .into_table(("private", "proposal_events"))
-            .columns([
-                "change_id",
-                "actor_id",
-                "action",
-                "previous_version",
-                "note",
-            ])
-            .values_panic([
-                uuid(key),
-                Func::cust("auth.uid").into(),
-                Expr::Constant("submitted".into()),
-                Expr::val(0),
-                Expr::val(reason.to_owned()),
-            ]),
-    );
-    sqlx::query_with(s, a).execute(db).await?;
-    Ok(())
-}
 pub(super) async fn saved(
     db: &mut PgConnection,
     key: &str,

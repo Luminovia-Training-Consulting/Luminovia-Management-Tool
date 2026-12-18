@@ -566,8 +566,8 @@ it("uses the profile as the lecturer account-menu entry", async () => {
     accountMenu.getByRole("link", { name: "Mein Profil" }),
   ).toHaveAttribute("href", "/profile");
   expect(
-    sidebar.getByRole("link", { name: "Auftragsänderungen" }),
-  ).toHaveAttribute("href", "/changes");
+    sidebar.queryByRole("link", { name: "Auftragsänderungen" }),
+  ).toBeNull();
   expect(screen.queryByRole("navigation", { name: "Verwaltung" })).toBeNull();
   expect(sidebar.getByRole("link", { name: "Dozierende" })).toHaveAttribute(
     "href",
@@ -1072,10 +1072,10 @@ it("allows a participant's signed-in API explorer route", () => {
   );
 });
 
-it("routes a company-only job request back to the company workspace", async () => {
+it("routes a company-only job request back to the home workspace", async () => {
   access.roles = ["client"];
   setup("/jobs/fictional-offer", false);
-  expect(await screen.findByText("Live company route")).toBeVisible();
+  expect(await screen.findByText("Private workspace")).toBeVisible();
   expect(screen.queryByText("Live job detail route")).not.toBeInTheDocument();
   expect(screen.queryByText("Live finance route")).not.toBeInTheDocument();
 });
@@ -1086,18 +1086,42 @@ it("opens a valid job detail ID for the company-scoped server projection", async
   expect(await screen.findByText("Live job detail route")).toBeVisible();
 });
 
-it("uses one finance link for company invoices and analytics", () => {
+it("uses one finance link and hides portal, people and changes links for companies", () => {
   access.roles = ["client"];
-  setup("/client", false);
+  setup("/", false);
   const sidebar = screen.getByRole("complementary", { name: "Menü" });
   expect(
     within(sidebar).getByRole("link", { name: "Unternehmensfinanzen" }),
   ).toHaveAttribute("href", "/client/finance");
+  expect(
+    within(sidebar).queryByRole("link", { name: "Unternehmensportal" }),
+  ).toBeNull();
+  expect(
+    within(sidebar).queryByRole("link", { name: "Dozierende" }),
+  ).toBeNull();
+  expect(
+    within(sidebar).queryByRole("link", { name: "Auftragsänderungen" }),
+  ).toBeNull();
   expect(within(sidebar).queryByRole("link", { name: "Analysen" })).toBeNull();
   expect(
     within(sidebar).queryByRole("link", { name: "Buchhaltung und Exporte" }),
   ).toBeNull();
 });
+
+it.each([
+  ["lecturer", "/changes"],
+  ["lecturer", "/changes/fictional"],
+  ["client", "/changes"],
+  ["client", "/changes/fictional"],
+])(
+  "redirects %s away from %s to /",
+  async (role, path) => {
+    access.roles = [role];
+    setup(path, false);
+    expect(await screen.findByText("Private workspace")).toBeVisible();
+    expect(screen.queryByLabelText("Fixture location")).toBeNull();
+  },
+);
 
 it.each([
   { roles: ["lecturer"], personal: true, platform: false },
@@ -1152,8 +1176,11 @@ it("combines enterprise, participant and teaching navigation on one account", ()
     within(sidebar).getByRole("link", { name: "Stellenbörse" }),
   ).toHaveAttribute("href", "/jobs");
   expect(
-    within(sidebar).getByRole("link", { name: "Unternehmensportal" }),
-  ).toHaveAttribute("href", "/client");
+    within(sidebar).queryByRole("link", { name: "Unternehmensportal" }),
+  ).toBeNull();
+  expect(
+    within(sidebar).getByRole("link", { name: "Unternehmensfinanzen" }),
+  ).toHaveAttribute("href", "/client/finance");
   expect(within(sidebar).getByRole("link", { name: "LMS" })).toHaveAttribute(
     "href",
     "/lms",

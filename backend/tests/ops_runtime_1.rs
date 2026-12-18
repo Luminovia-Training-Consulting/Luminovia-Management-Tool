@@ -1,7 +1,7 @@
 //! Batch-1 operational runtime tests ported from `scripts/runtime-*.test.mjs`.
 //!
-//! Purely frontend tests (`scripts/runtime-theme-contrast.test.mjs`,
-//! `scripts/runtime-vite-watch.test.mjs`) remain in Node.
+//! Purely frontend tests (`tests/frontend-checks/runtime-theme-contrast.test.mjs`,
+//! `tests/frontend-checks/runtime-vite-watch.test.mjs`) remain in Node.
 #![cfg(feature = "finance-db")]
 
 #[path = "ops_runtime_1/academy_browser.rs"]

@@ -1212,25 +1212,3 @@ export function DeletionsPage() {
     </>
   );
 }
-
-/** This projection grants company job metadata only, never staff job-detail/private-fee access. */
-export function CompanyJobDeletions() {
-  const { session } = useAuth();
-  const actor = session!.user.id;
-  const { t } = useTranslation("deletions");
-  const access = useQuery(deletionAccessQuery(actor));
-  if (
-    access.isError ||
-    !access.data ||
-    access.data.can_admin ||
-    !access.data.kinds.includes("job")
-  )
-    return null;
-  return (
-    <section>
-      <h2>{t("ownJobs")}</h2>
-      <p>{t("ownJobsHelp")}</p>
-      <ResourceList key={actor} actor={actor} kind="job" />
-    </section>
-  );
-}

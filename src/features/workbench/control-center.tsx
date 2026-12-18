@@ -164,11 +164,7 @@ function CompanyRequestQueue({
                   {item.job_id ? (
                     <Link to={`/jobs/${item.job_id}`}>{t("openJob")}</Link>
                   ) : canManageRequests ? (
-                    <Link
-                      to={`/client?company=${item.organisation_id}&request=${item.id}`}
-                    >
-                      {t("manageRequests")}
-                    </Link>
+                    <Link to="/courses">{t("manageRequests")}</Link>
                   ) : null}
                 </li>
               ))}

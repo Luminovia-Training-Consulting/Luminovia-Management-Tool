@@ -17,8 +17,6 @@ import {
 } from "@tanstack/react-query";
 import i18n from "../../lib/i18n";
 import {
-  CompanyJobDeletions,
-  DeletionsPage,
   PermanentDeleteAction,
   PermanentDeletionProvider,
 } from "./deletions";
@@ -1133,27 +1131,6 @@ describe("permanent deletion confirmation", () => {
     expect(
       screen.getByRole("button", { name: "Jetzt unwiderruflich löschen" }),
     ).toBeDisabled();
-  });
-  it("uses the server company job projection without enabling administrative targets", async () => {
-    access = { can_admin: false, kinds: ["job"] };
-    setup(
-      <>
-        <DeletionsPage />
-        <CompanyJobDeletions />
-      </>,
-    );
-    expect(
-      await screen.findByText("Eigene Aufträge endgültig löschen"),
-    ).toBeVisible();
-    await screen.findByText("Fictional workshop");
-    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-    const calls = state.request.mock.calls.filter(([path]) =>
-      path.startsWith("deletions/resources?"),
-    );
-    expect(calls).toHaveLength(1);
-    expect(new URLSearchParams(calls[0][0].split("?")[1]).get("kind")).toBe(
-      "job",
-    );
   });
   it.each([
     {

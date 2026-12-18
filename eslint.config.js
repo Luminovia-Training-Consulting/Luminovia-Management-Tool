@@ -23,7 +23,7 @@ export default tseslint.config(
     js.configs.recommended,
     ...tseslint.configs.recommended,
     {
-        files: ["scripts/**/*.mjs", "vite-plugins/**/*.ts", "deploy/lms-content/h5p/{build,download}.mjs", "*.{js,ts}"],
+        files: ["scripts/**/*.mjs", "tests/frontend-checks/**/*.mjs", "vite-plugins/**/*.ts", "deploy/lms-content/h5p/{build,download}.mjs", "*.{js,ts}"],
         // Maintenance and test programs run in Node, not in the browser.
         languageOptions: {globals: globals.node},
     },

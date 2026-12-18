@@ -155,11 +155,7 @@ function BatchReceiptLinks({
   return (
     <div className="page-actions">
       {receipt.client_request_id && (
-        <Link
-          className="text-link"
-          onClick={onNavigate}
-          to={`/client?request=${encodeURIComponent(receipt.client_request_id)}`}
-        >
+        <Link className="text-link" onClick={onNavigate} to="/courses">
           {t("openCompanyRequest")}
         </Link>
       )}

@@ -1,8 +1,4 @@
 /** Restore reviewed application links through sign-in without accepting arbitrary redirect URLs. */
-import {
-  clientRequestPath,
-  parseClientRequestId,
-} from "../features/commercial/client-request-link";
 import { parseTextExamRevision } from "../lib/course-text-exam-link";
 
 const uuid = "[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}";
@@ -20,7 +16,6 @@ const portal = [
   exact(
     `/calendar\\?invitation=${uuid}#calendar-invitations|/calendar\\?assignment=${uuid}`,
   ),
-  exact(`/client|/client\\?company=${uuid}#company-dispatch`),
   exact(`/finance(?:\\?invoice=${uuid}|#correction-${uuid})?`),
   exact(
     `/admin/finance\\?(?:reviewInvoice|reviewRequest|series)=${uuid}|/finance\\?series=${uuid}`,
@@ -71,12 +66,6 @@ export function portalSignInDestination(value: unknown): string | undefined {
     portal.some((route) => route.test(value))
   )
     return value;
-
-  const request = "/client?request=";
-  if (value.startsWith(request)) {
-    const requestId = parseClientRequestId(value.slice(request.length));
-    if (requestId && clientRequestPath(requestId) === value) return value;
-  }
 }
 
 export function academySignInDestination(value: unknown): string | undefined {

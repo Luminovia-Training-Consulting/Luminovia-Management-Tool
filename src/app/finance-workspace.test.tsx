@@ -89,7 +89,6 @@ function open(path: string) {
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/" element={<h1>Home</h1>} />
-          <Route path="/client" element={<h1>Company portal</h1>} />
           <Route
             path="/finance"
             element={<FinanceWorkspace scope="personal" />}
@@ -396,9 +395,7 @@ it("keeps old personal invoice links out of the company finance view", async () 
   state.roles = ["client"];
   state.permissions = [];
   open("/finance?claim=fictional");
-  expect(
-    await screen.findByRole("heading", { name: "Company portal" }),
-  ).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Home" })).toBeVisible();
 });
 
 it.each([

@@ -113,9 +113,6 @@ impl GroupCapacity {
         self.capacity = self.capacity.saturating_add(capacity);
         self.occupied |= staff != 0;
     }
-    pub(in crate::invoice_repository) fn single(&self) -> bool {
-        !self.invalid && self.capacity == 1
-    }
     pub(in crate::invoice_repository) fn editable(&self) -> bool {
         !self.invalid && self.occupied && (2..=MAX_GROUP).contains(&self.capacity)
     }

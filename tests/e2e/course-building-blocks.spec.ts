@@ -312,8 +312,8 @@ test("Company portal authors a template and saves an unpublished run", async ({p
         user_id: company.id,
     }));
     await login(page, company.email);
-    await page.goto("/client");
-    await page.getByRole("link", {name: "Kursvorlagen öffnen", exact: true}).click();
+    await page.goto("/courses");
+    await page.getByRole("button", {name: "Vorlagen", exact: true}).click();
     await expect(page).toHaveURL("/courses?tab=templates");
     await page.getByRole("button", {name: "Vorlage anlegen", exact: true}).click();
     const create = page.getByRole("dialog", {name: "Vorlage anlegen", exact: true});

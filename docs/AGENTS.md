@@ -359,9 +359,9 @@ npm run typecheck
 npm run lint
 npm run format:check
 npx --no-install prettier --check .github
-node scripts/code-integrity.mjs --exports
+node tests/frontend-checks/code-integrity.mjs --exports
 npm run test:coverage
-node --test scripts/runtime-*.test.mjs
+node --test tests/frontend-checks/runtime-*.test.mjs
 ./portal test                  # Canonical complete isolated acceptance
 ./portal github test           # Latest main; complete acceptance on this PC
 ```
@@ -371,7 +371,7 @@ node --test scripts/runtime-*.test.mjs
 [ci.yml](../.github/workflows/ci.yml) verify compilation, not backend access.
 For targeted Vitest checks use `npx --no-install vitest run PATH`.
 Public help browser checks can run independently with
-`npx --no-install playwright test --config scripts/public-help-playwright.config.ts`
+`npx --no-install playwright test --config tests/frontend-checks/public-help-playwright.config.ts`
 on their own port `6273`; they do not prove authenticated backend behavior.
 Do not point mutating SQL/API/Playwright checks at ordinary development data;
 the complete runner owns a separate stack on `5273`/`553xx`.

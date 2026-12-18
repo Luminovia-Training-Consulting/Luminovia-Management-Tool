@@ -132,6 +132,28 @@ fn repo_root() -> std::path::PathBuf {
         .to_path_buf()
 }
 
+fn sql_fixture_root(real_root: &Path) -> tempfile::TempDir {
+    let dir = tempfile::Builder::new()
+        .prefix("luminovia-ci-sql-fixture-")
+        .tempdir()
+        .unwrap();
+    let scripts_dir = dir.path().join("scripts");
+    std::fs::create_dir_all(&scripts_dir).unwrap();
+    for name in [
+        "db-rpc-tests.mjs",
+        "alpha-db-tests.mjs",
+        "beta-db-tests.mjs",
+        "gamma-db-tests.mjs",
+    ] {
+        std::fs::write(scripts_dir.join(name), "").unwrap();
+    }
+    let lock_rel = Path::new("deploy/hostinger/supabase/images.lock.json");
+    let lock_dst = dir.path().join(lock_rel);
+    std::fs::create_dir_all(lock_dst.parent().unwrap()).unwrap();
+    std::fs::copy(real_root.join(lock_rel), lock_dst).unwrap();
+    dir
+}
+
 #[test]
 fn pr_plans_discover_suites_without_repeating_frontend_gates() {
     let root = repo_root();
@@ -332,7 +354,8 @@ async fn sql_and_catalogue_modes_prepare_template_bootstrap_roles_and_cleanup() 
 
 #[tokio::test(flavor = "current_thread")]
 async fn failure_cancellation_foreign_ownership_and_startup_failures_clean_safely() {
-    let root = repo_root();
+    let fixture_dir = sql_fixture_root(&repo_root());
+    let root = fixture_dir.path().to_path_buf();
     for cancel in [false, true] {
         let pulls = Mutex::new(HashMap::new());
         let fix = SqlFixture::new(true, false, cancel, None);
@@ -419,7 +442,8 @@ async fn failure_cancellation_foreign_ownership_and_startup_failures_clean_safel
 
 #[tokio::test(flavor = "current_thread")]
 async fn sql_shards_share_pinned_pull_partition_suites_and_abort_peers_on_failure() {
-    let root = Arc::new(repo_root());
+    let fixture_dir = sql_fixture_root(&repo_root());
+    let root = Arc::new(fixture_dir.path().to_path_buf());
     for fail in [true, false] {
         let fixtures: Vec<Arc<SqlFixture>> = (0..4)
             .map(|_| Arc::new(SqlFixture::new(false, false, false, fail.then_some("pull"))))

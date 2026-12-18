@@ -106,11 +106,6 @@ const pairs: Record<string, [string, string]> = {
     "Check the number and length of the labels.",
   ],
 
-  clientPortal: ["Unternehmensportal", "Company portal"],
-  clientIntro: [
-    "Kurse und Lehraufträge anfragen, volle Auftragspreise prüfen und dein Team im Blick behalten.",
-    "Request courses and teaching assignments, review full assignment fees and see your teaching team.",
-  ],
   organisations: ["Organisation", "Organisation"],
   allOrganisations: ["Alle Organisationen", "All organisations"],
   chooseOrganisation: ["Organisation auswählen", "Choose an organisation"],
@@ -120,13 +115,7 @@ const pairs: Record<string, [string, string]> = {
   ],
   newRequest: ["Kurs anfragen", "Request a course"],
   importCompanyCourse: ["Kurs per JSON importieren", "Import course from JSON"],
-  requestHint: [
-    "Diese Anfrage reserviert noch keine Lehrkraft. Luminovia prüft und veröffentlicht das Angebot separat.",
-    "A request does not reserve a lecturer. Luminovia reviews and publishes the offer separately.",
-  ],
-  requestSave: ["Anfrage verbindlich speichern", "Save request"],
   requests: ["Kursanfragen & Aufträge", "Course requests & assignments"],
-  showAllRequests: ["Alle Anfragen anzeigen", "Show all requests"],
   linkedRequestUnavailable: [
     "Die verlinkte Anfrage ist nicht verfügbar.",
     "The linked request is unavailable.",

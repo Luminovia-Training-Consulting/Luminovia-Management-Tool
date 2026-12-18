@@ -705,7 +705,7 @@ describe("connected course workspace", () => {
       await screen.findByRole("link", {
         name: "Anfrage im Unternehmensportal ansehen",
       }),
-    ).toHaveAttribute("href", `/client?request=${newId}`);
+    ).toHaveAttribute("href", "/courses");
     const attempts = fake.rpc.mock.calls.filter(
       ([name]) => name === "repeat_client_request",
     );

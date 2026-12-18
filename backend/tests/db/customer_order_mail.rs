@@ -302,9 +302,9 @@ async fn db_customer_order_mail() {
                 "customer_order_submitted",
             ]
         );
-        let receipt_path = format!("/client?request={request}");
+        let receipt_path = "/courses";
         assert!(receipts.iter().all(|item| {
-            item["href"].as_str() == Some(receipt_path.as_str())
+            item["href"].as_str() == Some(receipt_path)
                 && item["title"].as_str() == Some(title)
         }));
 

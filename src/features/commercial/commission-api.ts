@@ -26,30 +26,6 @@ export interface ClientOrganisation {
   name: string;
 }
 
-/** Client-request projection with original prices, sessions and actual publication/allocation state. */
-export interface ClientRequest {
-  id: string;
-  organisation_id: string;
-  organisation_name: string;
-  title: string;
-  description: string;
-  delivery_type: "online" | "onsite";
-  location: string;
-  time_zone: string;
-  gross_amount: number | null;
-  gross_total_amount: number | null;
-  currency: CurrencyCode;
-  rate_unit: string;
-  sessions: { starts_at: string; ends_at: string }[];
-  topic_ids: string[];
-  status: "submitted" | "published" | "assigned" | "cancelled";
-  job_id: string | null;
-  assigned_lecturer_id: string | null;
-  assigned_lecturer_name: string | null;
-  assigned_lecturers?: { id: string; display_name: string }[];
-  created_at: string;
-}
-
 /** Price/claim projection with explicitly nullable historical gross values. */
 export interface CommissionRecord {
   job_id: string;
@@ -70,19 +46,6 @@ export interface CommissionRecord {
   lecturer_name: string | null;
   accepted_at: string | null;
   capacity?: number;
-}
-
-/** Organization/currency summary of confirmed client projections. */
-interface ClientSpend {
-  organisation_id: string;
-  organisation_name: string;
-  currency: CurrencyCode;
-  request_count: number;
-  published_count: number;
-  assigned_count: number;
-  gross_total_amount: number;
-  gross_assigned_amount: number;
-  teachers: { id: string; display_name: string }[];
 }
 
 /** Historical accepted customer-fee totals; the server deliberately omits internal shares. */
@@ -166,33 +129,6 @@ export const clientOrganisationsQuery = (
     },
   });
 };
-/** Read the bounded company list or the exact request before the server applies the list cap. */
-export const clientRequestsQuery = (
-  actor: string,
-  organisation: string | null = null,
-  requestId?: string,
-) =>
-  queryOptions({
-    queryKey: [
-      ...commissionKeys.requests(actor),
-      organisation,
-      requestId ?? null,
-    ],
-    queryFn: async ({ signal }) => {
-      const backend = db();
-      // PostgREST resolves these overloads by their exact named arguments.
-      const read = requestId
-        ? backend.rpc("client_requests", {
-            p_organisation_id: organisation,
-            p_request_id: requestId,
-          })
-        : backend.rpc("client_requests", { p_organisation_id: organisation });
-      const { data, error } = await read.abortSignal(signal);
-      if (error) throw error;
-      return (data ?? []) as ClientRequest[];
-    },
-    refetchInterval: 30_000,
-  });
 /** Use one authorised snapshot for totals, search and export. */
 export async function readCommissionReport(
   organisation: string | null,
@@ -231,16 +167,6 @@ export const commissionReportJobQuery = (actor: string, job: string) =>
         .abortSignal(signal);
       if (error) throw error;
       return (data ?? []) as CommissionRecord[];
-    },
-  });
-/** Read the client_spend_summary server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
-export const clientSpendQuery = (actor: string) =>
-  queryOptions({
-    queryKey: commissionKeys.spend(actor),
-    queryFn: async () => {
-      const { data, error } = await db().rpc("client_spend_summary");
-      if (error) throw error;
-      return (data ?? []) as ClientSpend[];
     },
   });
 

@@ -488,9 +488,7 @@ async fn resolve_orders(db: &mut PgConnection, rows: &[Notice], out: &mut Target
         } else {
             "job_title"
         })? {
-            let path = id
-                .or(r.try_get("linked_id")?)
-                .map_or_else(|| "/client".to_owned(), |k| format!("/client?request={k}"));
+            let path = "/courses";
             out.links
                 .insert(r.try_get("id")?, json!({"href":path,"title":title}));
         }

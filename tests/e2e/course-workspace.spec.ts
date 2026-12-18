@@ -476,22 +476,30 @@ test("completed course evaluations and lecturer restrictions follow current role
         await companyReviews.getByLabel("3 Sterne", { exact: true }).press("Space");
         await companyReviews.getByRole("button", {name: "Bewertung speichern", exact: true}).click();
         await expect(companyReviews.getByText("Bewertung gespeichert.", {exact: true})).toBeVisible();
-        await company.goto("/client");
-        await company.getByText("Dozentensperren", {exact: true}).click();
-        const block = company.getByRole("button", {name: "Sperren Fictional course workspace teacher", exact: true});
-        await block.click();
-        await company.getByRole("dialog").getByRole("button", {name: "Sperren", exact: true}).click();
-        const release = company.getByRole("button", {name: "Freigeben Fictional course workspace teacher", exact: true});
-        await expect(release).toBeVisible();
-        await teacher.reload();
-        await expect(teacher.getByRole("heading", {name: "Diese Seite wurde nicht gefunden.", exact: true})).toBeVisible();
-        await expect(teacher.getByRole("heading", {name: f.title, exact: true})).toHaveCount(0);
-        await release.click();
-        await company.getByRole("dialog").getByRole("button", {name: "Freigeben", exact: true}).click();
-        await expect(block).toBeVisible();
-        await teacher.reload();
-        await expect(teacher.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
-        await expect(teacherReviews.getByText(/5 von 5 · 1 Bewertung/)).toBeVisible();
+        const adminContext = await browser.newContext({viewport, isMobile: info.project.name.includes("mobile")});
+        try {
+            const admin = await adminContext.newPage();
+            await login(admin, f.manager.email);
+            await admin.goto("/admin/clients");
+            await admin.getByRole("button", {name: `Fictional workspace academy ${f.token}`}).click();
+            await admin.getByText("Dozentensperren", {exact: true}).click();
+            const block = admin.getByRole("button", {name: "Sperren Fictional course workspace teacher", exact: true});
+            await block.click();
+            await admin.getByRole("dialog").getByRole("button", {name: "Sperren", exact: true}).click();
+            const release = admin.getByRole("button", {name: "Freigeben Fictional course workspace teacher", exact: true});
+            await expect(release).toBeVisible();
+            await teacher.reload();
+            await expect(teacher.getByRole("heading", {name: "Diese Seite wurde nicht gefunden.", exact: true})).toBeVisible();
+            await expect(teacher.getByRole("heading", {name: f.title, exact: true})).toHaveCount(0);
+            await release.click();
+            await admin.getByRole("dialog").getByRole("button", {name: "Freigeben", exact: true}).click();
+            await expect(block).toBeVisible();
+            await teacher.reload();
+            await expect(teacher.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
+            await expect(teacherReviews.getByText(/5 von 5 · 1 Bewertung/)).toBeVisible();
+        } finally {
+            await adminContext.close();
+        }
     } finally {
         await teacherContext.close();
         await companyContext.close();
@@ -930,7 +938,7 @@ test("Premium company multi-course enrolment is confirmed atomically across real
 
     // Search while retaining previous selections, with no foreign or draft option.
     await login(page, f.client.email);
-    await page.goto("/client");
+    await page.goto("/lms?view=participants");
     const participantSearch = roster.getByRole("searchbox", {
         name: "Teilnehmende nach Name, User-ID, Referenz oder Klasse suchen",
         exact: true,

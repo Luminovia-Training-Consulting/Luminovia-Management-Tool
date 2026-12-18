@@ -30,10 +30,9 @@ async fn visible(db: &TestDatabase, who: &str, id: &str) -> Result<i64, QaError>
             ),
         )
         .await?;
-    Ok(raw
-        .trim()
+    raw.trim()
         .parse::<i64>()
-        .map_err(|e| QaError::new(e.to_string()))?)
+        .map_err(|e| QaError::new(e.to_string()))
 }
 
 #[tokio::test]

@@ -236,9 +236,9 @@ JSON
 unset LUMINOVIA_ACCESS_TOKEN LUMINOVIA_PUBLISHABLE_KEY
 ```
 
-Run `cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops examples_cli` to check the client against the real Accounts request handler and an OpenAPI-validated draft fixture on loopback. The [Academy course creation database suite](../academy-course-creation-db-tests.mjs) checks the actual draft transaction and current-role boundary.
+Run `cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops examples_cli` to check the client against the real Accounts request handler and an OpenAPI-validated draft fixture on loopback. The [Academy course creation database suite](../../backend/tests/db/academy_course_creation.rs) checks the actual draft transaction and current-role boundary.
 
-`cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops examples_cli` prüft den Client am echten Accounts-Handler und an einer lokalen Entwurfs-Fixture mit den OpenAPI-Schemas. Der [Datenbanktest für Academy-Kursentwürfe](../academy-course-creation-db-tests.mjs) prüft die echte Transaktion und die serverseitige Rollenprüfung.
+`cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops examples_cli` prüft den Client am echten Accounts-Handler und an einer lokalen Entwurfs-Fixture mit den OpenAPI-Schemas. Der [Datenbanktest für Academy-Kursentwürfe](../../backend/tests/db/academy_course_creation.rs) prüft die echte Transaktion und die serverseitige Rollenprüfung.
 
 ## Internal Portal permissions and scoped actions · Berechtigungen und Aktionen im internen Portal
 
@@ -281,9 +281,9 @@ Ersetze die Beispiel-IDs durch Datensätze, die das jeweilige Testkonto sehen da
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops examples_cli
 ```
 
-The test runs both index clients, plus the curl enrolment and report commands, on a temporary loopback listener with the Edge request handler and fictional credentials. The scripts print the exact JSON body and return a nonzero exit status for HTTP errors. The [database tests](../academy-course-index-db-tests.mjs) cover the persisted organisation boundaries and actual key lifecycle.
+The test runs both index clients, plus the curl enrolment and report commands, on a temporary loopback listener with the Edge request handler and fictional credentials. The scripts print the exact JSON body and return a nonzero exit status for HTTP errors. The [database tests](../../backend/tests/db/academy_course_index.rs) cover the persisted organisation boundaries and actual key lifecycle.
 
-Der Test führt beide Katalog-Clients und die curl-Befehle für Einschreibung und Bericht über einen lokalen Listener mit dem Edge-Handler und fiktiven Schlüsseln aus. Die Skripte geben die JSON-Antwort aus und melden HTTP-Fehler über den Exit-Code. Die [Datenbanktests](../academy-course-index-db-tests.mjs) prüfen die gespeicherten Organisationsgrenzen sowie den tatsächlichen Lebenszyklus der Schlüssel.
+Der Test führt beide Katalog-Clients und die curl-Befehle für Einschreibung und Bericht über einen lokalen Listener mit dem Edge-Handler und fiktiven Schlüsseln aus. Die Skripte geben die JSON-Antwort aus und melden HTTP-Fehler über den Exit-Code. Die [Datenbanktests](../../backend/tests/db/academy_course_index.rs) prüfen die gespeicherten Organisationsgrenzen sowie den tatsächlichen Lebenszyklus der Schlüssel.
 
 ## Signed course webhook receiver
 

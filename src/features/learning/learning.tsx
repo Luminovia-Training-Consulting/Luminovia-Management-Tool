@@ -1198,7 +1198,7 @@ function RepeatBooking({ course }: WorkProps) {
         </Button>
         <Result error={save.isError} success={save.isSuccess} />
         {save.isSuccess && (
-          <Link to={clientRequestPath(save.data)}>{t("viewRequest")}</Link>
+          <Link to={clientRequestPath()}>{t("viewRequest")}</Link>
         )}
       </form>
     </details>

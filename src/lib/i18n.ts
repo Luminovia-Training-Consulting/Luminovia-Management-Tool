@@ -48,7 +48,6 @@ const pairs: Record<string, [string, string]> = {
   examTimeRemaining: ["Noch {{duration}}", "{{duration}} remaining"],
   accounts: ["Konten", "Accounts"],
   staffDirectory: ["Dozierende", "Lecturers"],
-  clientPortal: ["Unternehmensportal", "Company portal"],
   courses: ["Kurse", "Courses"],
   coursesManage: ["Kurse & Durchführung", "Courses & delivery"],
   clientCourses: ["Kurse des Unternehmens", "Company courses"],

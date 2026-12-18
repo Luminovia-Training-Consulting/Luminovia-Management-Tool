@@ -199,6 +199,15 @@ const de = {
   action_apply: "Angewendet",
   action_apply_direct_correction: "Als Verwaltungskorrektur angewendet",
   action_apply_staff_direct: "Direkt durch Verwaltung geändert",
+  companyReviewDescription:
+    "Das Management entscheidet über den Unternehmensantrag. Eine Freigabe übernimmt die geprüften Angaben direkt in den Auftrag.",
+  companyRequest: "Unternehmensantrag",
+  assignmentTitle: "Auftragstitel",
+  companyPricing: "Auftragspreis des Unternehmens",
+  notProvided: "Nicht hinterlegt",
+  companyAction_submitted: "Unternehmensantrag eingereicht",
+  companyAction_approved: "Vom Management freigegeben und übernommen",
+  companyAction_rejected: "Vom Management abgelehnt",
 };
 const en = {
   fixedSchedule:
@@ -395,6 +404,15 @@ const en = {
   action_apply: "Applied",
   action_apply_direct_correction: "Applied as a management correction",
   action_apply_staff_direct: "Updated directly by management",
+  companyReviewDescription:
+    "Management decides on the company request. Approval applies the reviewed details directly to the assignment.",
+  companyRequest: "Company request",
+  assignmentTitle: "Assignment title",
+  companyPricing: "Company assignment price",
+  notProvided: "Unavailable",
+  companyAction_submitted: "Company request submitted",
+  companyAction_approved: "Approved and applied by management",
+  companyAction_rejected: "Rejected by management",
 };
 i18n.addResourceBundle("de", "changes", de, true, true);
 i18n.addResourceBundle("en", "changes", en, true, true);

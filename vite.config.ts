@@ -377,7 +377,6 @@ export default defineConfig(({ mode }) => {
             "**/assignment-finance-*.{js,css}",
             // Assignment corrections need a fresh server revision and current permissions.
             "**/changes-????????.{js,css}",
-            "**/company-assignment-change-*.{js,css}",
             // These lazy admin screens need current finance or disclosure rights.
             "**/assignment-customer-settings-*.js",
             // Audit views and exports always require current server access.

@@ -68,7 +68,6 @@ type ChangeCasePageScope = {
   history: boolean | null;
   jobId?: string;
   claimId?: string;
-  companyOnly?: boolean;
   cursor?: AssignmentChangeCaseCursor;
 };
 
@@ -76,7 +75,7 @@ type ChangeCasePageScope = {
  * and are reread when opened after the normal stale interval. */
 export const changeCasePageQuery = (
   actor: string,
-  { history, jobId, claimId, companyOnly, cursor }: ChangeCasePageScope,
+  { history, jobId, claimId, cursor }: ChangeCasePageScope,
 ) =>
   queryOptions({
     queryKey: [
@@ -86,7 +85,6 @@ export const changeCasePageQuery = (
       history,
       jobId ?? null,
       claimId ?? null,
-      companyOnly ?? false,
       cursor?.at ?? null,
       cursor?.id ?? null,
     ],
@@ -96,7 +94,6 @@ export const changeCasePageQuery = (
           p_history: history,
           ...(jobId && { p_job_id: jobId }),
           ...(claimId && { p_claim_id: claimId }),
-          ...(companyOnly && { p_company_only: companyOnly }),
           ...(cursor && { p_after_at: cursor.at, p_after_id: cursor.id }),
         })
         .abortSignal(signal);

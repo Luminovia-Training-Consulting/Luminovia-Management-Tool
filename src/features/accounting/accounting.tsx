@@ -58,7 +58,10 @@ import { CustomerCreditNotes } from "./credit-notes";
 import { CustomerInvoiceMetadata } from "./customer-invoice-metadata";
 import { CustomerSettlementPanel } from "./customer-settlement";
 import { SettlementJournalButton } from "./settlement-journal";
-import { CompanySpendingExports } from "../commercial/company-spending-chart";
+import {
+  CompanySpendingExports,
+  CompanySpendingOverview,
+} from "../commercial/company-spending-chart";
 import { refreshCustomerCashReports } from "../analytics/report-cache";
 import "./i18n";
 import "./accounting.css";
@@ -1030,6 +1033,11 @@ export function AccountingPage({
           ) : undefined
         }
       />
+      {!exportsOnly &&
+        scope === "company" &&
+        access.data?.can_export_customer && (
+          <CompanySpendingOverview actor={actor} />
+        )}
       {exportsOnly &&
         (scope === "company" ? (
           <CompanySpendingExports actor={actor} boundary={boundary} />

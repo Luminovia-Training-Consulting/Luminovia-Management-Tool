@@ -19,6 +19,7 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { analyticsReportQuery } from "../analytics/api";
+import { commissionKeys } from "../commercial/commission-api";
 import { AccountingPage } from "./accounting";
 import { accountingKeys } from "./api";
 const { rpc, upload, download, auth, getSession, saveBlob } = vi.hoisted(
@@ -94,6 +95,8 @@ function show(
     pages: [agreementPage([])],
     pageParams: [null],
   });
+  if (companyView && !exportsOnly)
+    client.setQueryData(commissionKeys.monthlySpending("teacher", null), []);
   const page = () => (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>

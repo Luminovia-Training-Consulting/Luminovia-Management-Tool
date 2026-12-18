@@ -350,10 +350,7 @@ it("keeps a compact request queue and searches across its entire permitted resul
   );
   expect(
     (await queue.findAllByRole("link", { name: "Anfragen verwalten" }))[0],
-  ).toHaveAttribute(
-    "href",
-    `/client?company=${teacher}&request=${control.requests[0].id}`,
-  );
+  ).toHaveAttribute("href", "/courses");
   expect(
     screen.getByRole("link", { name: "Administrativen Verlauf öffnen" }),
   ).toHaveAttribute("href", "/admin/audit");

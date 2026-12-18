@@ -351,13 +351,9 @@ fn compose(
     portal: &PortalOrigin,
 ) -> Result<(String, String), AssemblyError> {
     if !academy && let Some((subject, body)) = customer_order_receipt(prepared.kind, language) {
-        let path = match string(prepared.object, "customer_order_request_id") {
-            Some(id) => format!("/client?request={id}"),
-            None => "/client".to_owned(),
-        };
         return Ok((
             format!("Luminovia: {subject}"),
-            format!("{body}\n\n{}{path}\n", portal.as_str()),
+            format!("{body}\n\n{}/courses\n", portal.as_str()),
         ));
     }
 
@@ -736,9 +732,7 @@ mod tests {
         );
         assert_eq!(
             decoded_body(&wire),
-            format!(
-                "Your course order has been submitted. You can check its status in the company portal.\r\n\r\nhttps://Portal.Example/client?request={JOB}\r\n"
-            )
+            "Your course order has been submitted. You can check its status in the company portal.\r\n\r\nhttps://Portal.Example/courses\r\n"
         );
     }
 

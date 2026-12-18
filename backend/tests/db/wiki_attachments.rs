@@ -28,6 +28,7 @@ async fn actor_json_aal(
     Ok(serde_json::from_str(&raw)?)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn save_wiki_page(
     db: &TestDatabase,
     who: &str,

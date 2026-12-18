@@ -67,7 +67,7 @@ export function courseJsonExistingMatchHref({
     case "job":
       return `/jobs/${id}`;
     case "client_request":
-      return `/client?request=${id}`;
+      return "/courses";
   }
 }
 

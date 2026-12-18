@@ -41,7 +41,7 @@ fn npx_program() -> &'static str {
 }
 
 /// Returns the ordered list of `./portal check` gates.
-/// Note: `scripts/code-integrity.mjs` is frontend AST/bundle tooling kept in Node.
+/// Note: `tests/frontend-checks/code-integrity.mjs` is frontend AST/bundle tooling kept in Node.
 pub fn local_check_steps() -> Vec<CheckStep> {
     let npm = npm_program().to_owned();
     let npx = npx_program().to_owned();
@@ -75,7 +75,7 @@ pub fn local_check_steps() -> Vec<CheckStep> {
             label: "Code quality".to_owned(),
             file: "node".to_owned(),
             args: vec![
-                "scripts/code-integrity.mjs".to_owned(),
+                "tests/frontend-checks/code-integrity.mjs".to_owned(),
                 "--exports".to_owned(),
             ],
         },
@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(recorded[4].0, "node");
         assert_eq!(
             recorded[4].1,
-            vec!["scripts/code-integrity.mjs", "--exports"]
+            vec!["tests/frontend-checks/code-integrity.mjs", "--exports"]
         );
         assert_eq!(recorded[6].1, vec!["run", "build:quality"]);
         for (_, _, cwd, timeout) in recorded.iter() {

@@ -1512,7 +1512,7 @@ it("uses the scoped company detail without querying private material or renderin
   expect(screen.queryByText("Version one")).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: /zurück/i })).toHaveAttribute(
     "href",
-    "/client",
+    "/courses",
   );
   expect(rpc).not.toHaveBeenCalledWith(
     "job_related_navigation",

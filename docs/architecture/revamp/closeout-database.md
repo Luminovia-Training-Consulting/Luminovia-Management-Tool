@@ -81,7 +81,7 @@ Der Vergleich mit `routine_access` über alle drei Exportpaare bestätigte bei d
 
 ## Academy-Export
 
-Der [Datenbanktest](../../../scripts/academy-offboard-db-tests.mjs) ruft den Rust-Operator mit `--offboard-read` und `--offboard-filter` auf. Die Abfragen aller 17 Abschnitte werden durch SeaQuery erzeugt. Die feste psql-Steuerung bleibt für die bestehende Verbindung zum Datenbankcontainer erforderlich. Sie startet eine schreibgeschützte Transaktion und setzt Zeit- und Sitzungsoptionen. Der Operator interpoliert keine Benutzereingaben.
+Der [Datenbanktest](../../../backend/tests/db/academy_offboard.rs) ruft den Rust-Operator mit `--offboard-read` und `--offboard-filter` auf. Die Abfragen aller 17 Abschnitte werden durch SeaQuery erzeugt. Die feste psql-Steuerung bleibt für die bestehende Verbindung zum Datenbankcontainer erforderlich. Sie startet eine schreibgeschützte Transaktion und setzt Zeit- und Sitzungsoptionen. Der Operator interpoliert keine Benutzereingaben.
 
 Auf einer isolierten PostgreSQL-17-Testdatenbank mit simulierten Legacy-Hilfsfunktionen stimmten die geparsten JSON-Abschnitte nach Herausnahme des Erfassungszeitpunkts mit der alten Testdatei und dem bisherigen Rust-Export überein. Vier von zehn Dateiversionen waren freigegeben. Eine offene Löschung verhinderte den Abschluss. Der Test mit der vollständigen Supabase-Migrationshistorie im Container und die Prüfung auf KVM 1 bleiben offen.
 

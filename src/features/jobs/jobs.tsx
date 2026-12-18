@@ -154,7 +154,7 @@ function BackLink({
   const destination =
     internalOrigin ??
     (companyDispatchOnly
-      ? "/client"
+      ? "/courses"
       : finance
         ? lecturerFinancePath
         : {

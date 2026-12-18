@@ -264,11 +264,18 @@ pub(super) async fn run_system_prechecks(
             DEFAULT_TIMEOUT,
         )
         .await?;
-        if ctx.scratch.join("scripts/code-integrity.mjs").exists() {
+        if ctx
+            .scratch
+            .join("tests/frontend-checks/code-integrity.mjs")
+            .exists()
+        {
             ctx.step(
                 "Code quality",
                 &program_name("node"),
-                &["scripts/code-integrity.mjs".into(), "--exports".into()],
+                &[
+                    "tests/frontend-checks/code-integrity.mjs".into(),
+                    "--exports".into(),
+                ],
                 &[],
                 DEFAULT_TIMEOUT,
             )
@@ -276,16 +283,19 @@ pub(super) async fn run_system_prechecks(
         }
     }
 
-    let mut runtime_tests: Vec<String> = fs::read_dir(ctx.scratch.join("scripts"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            (name.starts_with("runtime-") && name.ends_with(".test.mjs"))
-                .then(|| format!("scripts/{name}"))
-        })
-        .collect();
+    let mut runtime_tests: Vec<String> = Vec::new();
+    for dir in ["scripts", "tests/frontend-checks"] {
+        for entry in fs::read_dir(ctx.scratch.join(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("runtime-") && name.ends_with(".test.mjs") {
+                runtime_tests.push(format!("{dir}/{name}"));
+            }
+        }
+    }
     runtime_tests.sort();
     if !runtime_tests.is_empty() {
         let mut args = vec![

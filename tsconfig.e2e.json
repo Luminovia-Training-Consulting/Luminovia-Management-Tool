@@ -4,5 +4,5 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "allowJs": true
   },
-  "include": ["tests/e2e/**/*.ts", "scripts/public-help-playwright.config.ts"]
+  "include": ["tests/e2e/**/*.ts", "tests/frontend-checks/*.ts"]
 }

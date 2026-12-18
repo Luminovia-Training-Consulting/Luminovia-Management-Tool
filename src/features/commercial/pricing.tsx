@@ -18,11 +18,9 @@ import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import {
-  type ClientRequest,
   type CommissionAccess,
   commissionAccessQuery,
   commissionKeys,
-  authoredPlatformShareDefault,
   type CommissionRecord,
   commissionReportJobQuery,
   fixedDailyPlatformSplit,
@@ -889,116 +887,5 @@ export function JobPricingPanel({ job }: { job: Job }) {
         </Dialog>
       </div>
     </section>
-  );
-}
-
-/** Publish a reviewed client request as a real offer through the publication RPC. */
-export function PublishClientRequest({
-  actor,
-  request,
-  onDone,
-}: {
-  actor: string;
-  request: ClientRequest;
-  onDone: () => void;
-}) {
-  const { t } = useTranslation("platform");
-  const common = useTranslation().t;
-  const online = useOnline();
-  const client = useQueryClient();
-  const access = useQuery(commissionAccessQuery(actor));
-  const defaultShare = authoredPlatformShareDefault(access.data);
-  const [enteredCommission, setCommission] = useState<string | null>(null);
-  const commission = enteredCommission ?? defaultShare?.toString() ?? "";
-  const internal = request.gross_total_amount === null;
-  const percent = internal
-    ? null
-    : (parseCourseCommission(commission) ?? defaultShare ?? null);
-  const [terms, setTerms] = useState("");
-  const publish = useMutation({
-    mutationFn: async () => {
-      requireOnline();
-      if (Number.isNaN(percent)) throw new Error("invalid_price");
-      const { data, error } = await db().rpc("publish_client_request", {
-        p_request_id: request.id,
-        p_platform_percent: percent,
-        p_terms: terms.trim(),
-        p_requires_contract: !internal,
-        p_claim_deadline: null,
-      });
-      if (error || !data) throw error ?? new Error("unconfirmed");
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        client.invalidateQueries({ queryKey: commissionKeys.requests(actor) }),
-        client.invalidateQueries({ queryKey: commissionKeys.report(actor) }),
-        client.invalidateQueries({ queryKey: commissionKeys.spend(actor) }),
-        client.invalidateQueries({ queryKey: ["jobs"] }),
-      ]);
-      onDone();
-    },
-  });
-  if (access.isPending) return <Loading />;
-  if (access.isError) return <ErrorState retry={() => void access.refetch()} />;
-  if (!access.data.can_manage_gross) return null;
-
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        publish.mutate();
-      }}
-    >
-      {!internal && (
-        <CourseCommissionField
-          id="publish-course-commission"
-          value={commission}
-          onChange={setCommission}
-          disabled={publish.isPending}
-          defaultShare={defaultShare}
-        />
-      )}
-      {!internal && (
-        <RoleFeePreview
-          gross={Number(request.gross_total_amount)}
-          grossRate={Number(request.gross_amount)}
-          access={access.data}
-          currency={request.currency}
-          platformPercent={percent}
-        />
-      )}
-      <Field id="publish-client-terms" label={common("terms")}>
-        <textarea
-          id="publish-client-terms"
-          required
-          maxLength={10000}
-          value={terms}
-          onChange={(event) => setTerms(event.target.value)}
-          disabled={publish.isPending}
-        />
-      </Field>
-      <p>{common("courseTakeoverRequirements")}</p>
-      <div className="form-actions">
-        <Button
-          disabled={
-            !online ||
-            publish.isPending ||
-            !terms.trim() ||
-            Number.isNaN(percent)
-          }
-        >
-          {t("publishRequest")}
-        </Button>
-      </div>
-      {publish.isError && (
-        <Notice kind="error">
-          {t(
-            publish.error.message === "company_offer_content_required"
-              ? "requestContentRequired"
-              : "priceFailed",
-          )}
-        </Notice>
-      )}
-    </form>
   );
 }

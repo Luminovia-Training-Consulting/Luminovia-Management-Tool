@@ -534,7 +534,7 @@ const guideModules: GuideModule[] = [
   },
   {
     id: "client",
-    path: "/client",
+    path: "/courses",
     title: { de: "Unternehmensportal", en: "Company portal" },
     summary: {
       de: "Prüfe die für dein Unternehmenskonto freigegebenen Kurs- und Auftragsinformationen.",

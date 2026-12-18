@@ -25,7 +25,7 @@ pub(super) async fn find(
         let detail = detail.unwrap_or_default();
         let url = match kind {
             "clients" if row.try_get::<bool, _>("manager")? => "/clients".into(),
-            "clients" if row.try_get::<bool, _>("member")? => "/client".into(),
+            "clients" if row.try_get::<bool, _>("member")? => "/courses".into(),
             "clients" => "/courses".into(),
             "contracts" => "/contracts".into(),
             "courses" if row.try_get::<bool, _>("premium")? => format!("/courses/{id}/workspace"),

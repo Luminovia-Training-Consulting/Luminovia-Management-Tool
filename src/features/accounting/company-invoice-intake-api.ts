@@ -1,28 +1,20 @@
-import { nativeRead } from "../../lib/native-read";
 /** Read and write a review row only under the native session that initiated it. */
 import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
 import { checkedMutationSession } from "../auth/mutation-session";
 import { throwPagedReadError } from "../../lib/paged-read";
 import {
-  intakeAgreementPageSchema,
   intakePageSchema,
-  intakePayloadSchema,
   intakeRowSchema,
-  type IntakeAgreementCursor,
   type IntakeDecision,
   type IntakeCursor,
-  type IntakePayload,
   type IntakeRow,
   type IntakeStatus,
 } from "./company-invoice-intake-schema";
 
 type IntakeRpc =
-  | "client_organisations"
   | "accounting_access"
-  | "company_invoice_intake_candidates_page"
   | "company_invoice_intakes"
-  | "submit_company_invoice_intake"
   | "review_company_invoice_intake";
 
 /** An explicit bearer token prevents ambient credentials changing mid-request. */
@@ -41,10 +33,7 @@ async function intakeRequest<T>(
     ? request.abortSignal(signal)
     : request);
   if (error) {
-    if (
-      operation === "company_invoice_intakes" ||
-      operation === "company_invoice_intake_candidates_page"
-    )
+    if (operation === "company_invoice_intakes")
       throwPagedReadError(error, status);
     throw error;
   }
@@ -53,81 +42,12 @@ async function intakeRequest<T>(
   return schema.parse(data);
 }
 
-/** Staff with an additional company role still select only their memberships here. */
-export async function intakeCompanies(session: Session, signal: AbortSignal) {
-  const checked = await checkedMutationSession(session.user.id, session);
-  const companies = await nativeRead<unknown>(
-    "organisation_directory",
-    { p_lookup: "intake", user: session.user.id },
-    signal,
-    checked.session.access_token,
-  );
-  if (import.meta.env.PORTAL_STORAGE_ONLY || companies !== undefined) {
-    await checkedMutationSession(session.user.id, session);
-    signal.throwIfAborted();
-    return z
-      .array(z.object({ id: z.uuid(), name: z.string() }))
-      .parse(companies);
-  }
-  const authorization = `Bearer ${checked.session.access_token}`;
-  const memberships = await checked.client
-    .from("client_organisation_memberships")
-    .select("organisation_id")
-    .eq("user_id", session.user.id)
-    .is("removed_at", null)
-    .setHeader("Authorization", authorization)
-    .abortSignal(signal);
-  if (memberships.error) throw memberships.error;
-  const ids = z
-    .array(z.object({ organisation_id: z.uuid() }))
-    .parse(memberships.data);
-  if (!ids.length) return [];
-  const directory = await checked.client
-    .rpc("client_organisations")
-    .in(
-      "id",
-      ids.map(({ organisation_id }) => organisation_id),
-    )
-    .setHeader("Authorization", authorization)
-    .abortSignal(signal);
-  if (directory.error) throw directory.error;
-  await checkedMutationSession(session.user.id, session);
-  signal.throwIfAborted();
-  const currentIds = new Set(ids.map(({ organisation_id }) => organisation_id));
-  return z
-    .array(z.object({ id: z.uuid(), name: z.string() }))
-    .parse(directory.data)
-    .filter(({ id }) => currentIds.has(id));
-}
-
 export const intakeReviewAccess = (session: Session, signal: AbortSignal) =>
   intakeRequest(
     session,
     "accounting_access",
     undefined,
     z.object({ can_review_company_invoice_intakes: z.boolean() }),
-    signal,
-  );
-
-export const intakeAgreements = (
-  session: Session,
-  company: string,
-  search: string,
-  before: IntakeAgreementCursor | null,
-  selected: string[],
-  signal?: AbortSignal,
-) =>
-  intakeRequest(
-    session,
-    "company_invoice_intake_candidates_page",
-    {
-      p_organisation_id: company,
-      p_search: search,
-      p_before_at: before?.accepted_at ?? null,
-      p_before_id: before?.claim_id ?? null,
-      p_selected_ids: selected,
-    },
-    intakeAgreementPageSchema,
     signal,
   );
 
@@ -160,23 +80,6 @@ export async function invoiceIntakes(
     throw new Error("intake_scope_mismatch");
   return page;
 }
-
-export const submitInvoiceIntake = (
-  session: Session,
-  company: string,
-  payload: IntakePayload,
-  key: string,
-) =>
-  intakeRequest(
-    session,
-    "submit_company_invoice_intake",
-    {
-      p_organisation_id: company,
-      p_request_id: key,
-      p_payload: intakePayloadSchema.parse(payload),
-    },
-    intakeRowSchema.refine((row) => row.organisation_id === company),
-  );
 
 export const decideInvoiceIntake = (
   session: Session,

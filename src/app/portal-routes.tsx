@@ -193,12 +193,6 @@ const AccountsPage = lazy(() =>
   })),
 );
 
-const ClientPortalPage = lazy(() =>
-  import("../features/commercial/client-portal").then((module) => ({
-    default: module.ClientPortalPage,
-  })),
-);
-
 const PeopleDirectory = lazy(() =>
   import("../features/people/people").then((module) => ({
     default: module.PeopleDirectory,
@@ -359,7 +353,7 @@ function PortalLogin() {
 function PortalAudience({
   area,
 }: {
-  area: "company" | "enquiries" | "learning";
+  area: "enquiries" | "learning";
 }) {
   const actor = useAuth().session!.user.id;
   const [params] = useSearchParams();
@@ -370,30 +364,13 @@ function PortalAudience({
   const roles = useQuery(userRolesQuery(actor));
   const permissions = useQuery({
     ...permissionsQuery(actor),
-    enabled:
-      area === "enquiries" ||
-      programmeView ||
-      materialView ||
-      (area === "company" && (roles.data?.includes("management") ?? false)),
+    enabled: area === "enquiries" || programmeView || materialView,
   });
   if (isDatabasePermissionDenied(roles.error)) return <PageNotFound />;
   if (roles.isError) return <ErrorState retry={() => void roles.refetch()} />;
   if (roles.isPending) return <Loading />;
 
   const administrator = roles.data.includes("admin");
-  if (area === "company") {
-    if (roles.data.includes("client") || administrator) return <Outlet />;
-    if (!roles.data.includes("management")) return <PageNotFound />;
-    if (permissions.isPending) return <Loading />;
-    if (isDatabasePermissionDenied(permissions.error)) return <PageNotFound />;
-    if (permissions.isError)
-      return <ErrorState retry={() => void permissions.refetch()} />;
-    return permissions.data.includes("finance.gross.read") ? (
-      <Outlet />
-    ) : (
-      <PageNotFound />
-    );
-  }
   if (area === "learning") {
     if (roles.data.includes("participant")) return <Outlet />;
     if (programmeView && roles.data.includes("client")) return <Outlet />;
@@ -474,9 +451,7 @@ export default function PortalRoutes() {
             <Route path="forum" element={<CommunicationForum />} />
           </Route>
           <Route path="search" element={<PortalSearch />} />
-          <Route element={<PortalAudience area="company" />}>
-            <Route path="client" element={<ClientPortalPage />} />
-          </Route>
+          <Route path="client" element={<Navigate to="/" replace />} />
           <Route element={<LmsOnly />}>
             <Route path="lms" element={<PortalLms />} />
             <Route path="my-reviews" element={<PortalLms legacy="reviews" />} />

@@ -145,8 +145,7 @@ vi.mock("../features/dashboard/dashboard", () => ({
   Dashboard: () => <p>Fictional workspace</p>,
 }));
 const { accountPage } = vi.hoisted(() => ({ accountPage: vi.fn() }));
-const { clientPortalPage, enquiriesPage } = vi.hoisted(() => ({
-  clientPortalPage: vi.fn(),
+const { enquiriesPage } = vi.hoisted(() => ({
   enquiriesPage: vi.fn(),
 }));
 const { deliveryPage, reviewPage } = vi.hoisted(() => ({
@@ -182,12 +181,6 @@ vi.mock("../features/accounts/accounts", () => ({
   AccountsPage: () => {
     accountPage();
     return <h1>Fictional account administration</h1>;
-  },
-}));
-vi.mock("../features/commercial/client-portal", () => ({
-  ClientPortalPage: () => {
-    clientPortalPage();
-    return <h1>Fictional company workspace</h1>;
   },
 }));
 vi.mock("../features/enquiries/enquiries", () => ({
@@ -227,7 +220,6 @@ afterEach(() => {
   state.permissions = [];
   state.callback = null;
   accountPage.mockClear();
-  clientPortalPage.mockClear();
   enquiriesPage.mockClear();
   deliveryPage.mockClear();
   reviewPage.mockClear();
@@ -360,25 +352,30 @@ it("does not import a course workspace from a deep link while LMS is disabled", 
 });
 
 it.each([
-  { role: "client", heading: /Fictional company workspace/ },
+  {
+    role: "management",
+    permissions: ["organisations.manage"],
+    heading: /Fictional management enquiries/,
+  },
   {
     role: "lecturer",
     heading: /Diese Seite wurde nicht gefunden|This page could not be found/,
   },
 ])(
-  "returns a signed-out $role to the exact order route with their current access",
-  async ({ role, heading }) => {
-    const request = "92b94a28-edd9-4933-bfd3-f4fd9de9643c";
-    const path = `/client?request=${request}`;
+  "returns a signed-out $role to the exact enquiry route with their current access",
+  async ({ role, permissions = [], heading }) => {
+    const enquiry = "92b94a28-edd9-4933-bfd3-f4fd9de9643c";
+    const path = `/enquiries/${enquiry}`;
     state.hasSession = false;
     state.roles = [role];
+    state.permissions = permissions;
     setup(path);
     await waitFor(() =>
       expect(screen.getByLabelText("Current location")).toHaveTextContent(
         "/login",
       ),
     );
-    expect(clientPortalPage).not.toHaveBeenCalled();
+    expect(enquiriesPage).not.toHaveBeenCalled();
     await sessionEvent("SIGNED_IN", "actor-b");
     expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
     expect(screen.getByLabelText("Current location")).toHaveTextContent(path);
@@ -402,11 +399,12 @@ it.each([`/jobs/${readinessCourse}`, "/notifications"])(
   },
 );
 
-it("opens the exact company receipt only after completing a required password setup", async () => {
-  const path = `/client?request=${readinessCourse}`;
+it("opens the exact protected link only after completing a required password setup", async () => {
+  const path = `/enquiries/${readinessCourse}`;
   state.hasSession = false;
   state.initialPassword = true;
-  state.roles = ["client"];
+  state.roles = ["management"];
+  state.permissions = ["organisations.manage"];
   setup(path);
   await waitFor(() =>
     expect(screen.getByLabelText("Current location").textContent).toBe(
@@ -417,7 +415,7 @@ it("opens the exact company receipt only after completing a required password se
   const password = await screen.findByLabelText(
     /^(Neues Passwort|New password)$/,
   );
-  expect(clientPortalPage).not.toHaveBeenCalled();
+  expect(enquiriesPage).not.toHaveBeenCalled();
   expect(screen.getByLabelText("Current location").textContent).toBe(path);
 
   const user = userEvent.setup();
@@ -426,7 +424,9 @@ it("opens the exact company receipt only after completing a required password se
     screen.getByRole("button", { name: /^(Passwort festlegen|Set password)$/ }),
   );
   expect(
-    await screen.findByRole("heading", { name: "Fictional company workspace" }),
+    await screen.findByRole("heading", {
+      name: "Fictional management enquiries",
+    }),
   ).toBeVisible();
   expect(screen.getByLabelText("Current location").textContent).toBe(path);
 });
@@ -448,9 +448,6 @@ it.each([
   ["lecturer", "/admin"],
   ["lecturer", "/admin/accounts"],
   ["lecturer", "/control-center"],
-  ["lecturer", "/client"],
-  ["lecturer", "/CLIENT/"],
-  ["lecturer", "/cl%69ent"],
   ["lecturer", "/clients"],
   ["lecturer", "/client/finance/accounting"],
   ["client", "/ADMIN/ACCOUNTS/"],
@@ -469,8 +466,6 @@ it.each([
   ["lecturer", "/learning?view=results"],
   ["lecturer", "/learning?view=programmes"],
   ["lecturer", "/my-reviews"],
-  ["management", "/client"],
-  ["management", "/ClIeNt/"],
   ["management", "/delivery?session=2c7584ea-4b73-49a1-91a6-f0c2b70e2804"],
   ["management", "/my-reviews"],
   ["lecturer", "/missing-page?private=example"],
@@ -497,7 +492,6 @@ it.each([
       screen.getByRole("link", { name: /Hilfe öffnen|Open help/ }),
     ).toHaveAttribute("href", "/help?topic=troubleshooting");
     expect(accountPage).not.toHaveBeenCalled();
-    expect(clientPortalPage).not.toHaveBeenCalled();
     expect(enquiriesPage).not.toHaveBeenCalled();
     expect(deliveryPage).not.toHaveBeenCalled();
     expect(reviewPage).not.toHaveBeenCalled();
@@ -509,8 +503,6 @@ it.each([
 );
 
 it.each([
-  ["client", "/client", "Fictional company workspace"],
-  ["admin", "/client", "Fictional company workspace"],
   ["management", "/enquiries", "Fictional management enquiries"],
   ["lecturer", "/readiness", "Fictional course readiness"],
   ["senior_lecturer", "/readiness", "Fictional course readiness"],
@@ -532,21 +524,24 @@ it.each([
   expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
 });
 
-it("opens the company request workspace only while management has gross finance access", async () => {
-  state.roles = ["management"];
-  state.permissions = ["finance.gross.read"];
-  const client = setup("/client");
-  expect(
-    await screen.findByRole("heading", { name: "Fictional company workspace" }),
-  ).toBeVisible();
-  act(() => client.setQueryData(["permissions", "actor-a"], ["jobs.manage"]));
-  expect(
-    await screen.findByRole("heading", {
-      name: /Diese Seite wurde nicht gefunden|This page could not be found/,
-    }),
-  ).toBeVisible();
-  expect(screen.queryByText("Fictional company workspace")).toBeNull();
-});
+it.each([
+  ["client", "/client"],
+  ["lecturer", "/client"],
+  ["management", "/client"],
+  ["client", "/changes"],
+  ["client", `/changes/${readinessCourse}`],
+  ["lecturer", "/changes"],
+  ["lecturer", `/changes/${readinessCourse}`],
+])(
+  "redirects %s from %s to / without mounting removed or restricted views",
+  async (role, path) => {
+    state.roles = [role];
+    state.permissions = ["finance.gross.read"];
+    setup(path);
+    expect(await screen.findByText("Fictional workspace")).toBeVisible();
+    expect(screen.getByLabelText("Current location")).toHaveTextContent(/^\/$/);
+  },
+);
 
 it.each(["/learning", "/learning?view=results"])(
   "does not open the participant view %s for course managers",

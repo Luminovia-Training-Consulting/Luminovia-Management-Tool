@@ -1279,7 +1279,7 @@ Interface instructions are authored in German and English; real authored custome
 
 ## Verification
 
-`npm test`, `npm run test:coverage`, `npm run typecheck`, `npm run lint`, `npm run format:check` and `node scripts/code-integrity.mjs --exports` cover source quality and regression checks. `npx playwright test --config scripts/public-help-playwright.config.ts` runs public desktop/mobile browser checks against a separate frontend with synthetic configuration, without a database. It aborts and fails attempted backend calls in fresh public sessions. The same browser specification also runs inside
+`npm test`, `npm run test:coverage`, `npm run typecheck`, `npm run lint`, `npm run format:check` and `node tests/frontend-checks/code-integrity.mjs --exports` cover source quality and regression checks. `npx playwright test --config tests/frontend-checks/public-help-playwright.config.ts` runs public desktop/mobile browser checks against a separate frontend with synthetic configuration, without a database. It aborts and fails attempted backend calls in fresh public sessions. The same browser specification also runs inside
 the ordinary complete `./portal test` CI workflow, which separately verifies real authenticated business behavior and retained data. Actual outcomes are recorded in the relevant pull request checks; this command list is not itself a pass record.
 
 Follow-up functional/dead-code review and concrete regression evidence: GUIDED_EXPERIENCE_AUDIT.
@@ -1503,7 +1503,7 @@ The SQL suite uses only owned temporary UUID databases. It checks more than 1,00
 `job-discovery-api-check.mjs` adds actual Auth/REST acceptance, including the old 1,000-row limit and signing in through a new session. `job-discovery.spec.ts` covers desktop/mobile, actual subsequent pages, saved views surviving reload, private account boundaries, DE/EN, dark mode and axe. Existing claim/lifecycle browser tests retain actual booking and snapshot checks; their detail refresh now waits for the precise new detail API. Authored tests alone do not constitute passed native
 acceptance.
 
-Current compensation is configured per lecturer and remains independent of role changes. The [job-discovery SQL suite](../scripts/job-discovery-db-tests.mjs), [delegated-pricing SQL suite](../scripts/delegated-pricing-db-tests.mjs), and [replacement handover SQL suite](../scripts/replacement-directed-handover-db-tests.mjs) cover current pricing, authorised discovery, quote privacy, replacements and immutable accepted snapshots. The
+Current compensation is configured per lecturer and remains independent of role changes. The [job-discovery SQL suite](../backend/tests/db/job_discovery.rs), [delegated-pricing SQL suite](../backend/tests/db/delegated_pricing.rs), and [replacement handover SQL suite](../backend/tests/db/replacement_directed_handover.rs) cover current pricing, authorised discovery, quote privacy, replacements and immutable accepted snapshots. The
 older [role-percentage probes](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/blob/3f281bfdc6ff8487ca45a313f73e7fe6a5375782/scripts/role-aware-job-discovery.archived.mjs) are historical references only. The [DTO](../src/features/jobs/discovery-api.test.ts), [card](../src/features/jobs/card.test.tsx), [detail](../src/features/jobs/jobs.test.tsx) and [discovery](../src/features/jobs/discovery.test.tsx) component regressions cover nullable values without coercion, genuine numeric zero, restricted rendering, changed-quote consent and resetting observed pages.
 
 <a id="section-job-lifecycle"></a>
@@ -1686,8 +1686,8 @@ or inaccessible request returns an empty array.
 The job lifecycle migrations introduced the board, booking history and exclusion constraints. The 7 December single-lecturer migration closes unused capacity and preserves confirmed bookings. Its native regression suite covers concurrent claims, exact retries, reopening and retained compensation.
 
 The PostgreSQL regression suites are
-[`jobs-lifecycle-db-tests.mjs`](../scripts/jobs-lifecycle-db-tests.mjs)
-and [`jobs-capacity-db-tests.mjs`](../scripts/jobs-capacity-db-tests.mjs).
+[`jobs_lifecycle.rs`](../backend/tests/db/jobs_lifecycle.rs)
+and [`jobs_capacity.rs`](../backend/tests/db/jobs_capacity.rs).
 The offer editor and job detail also have component and browser tests.
 
 The SQL invoice fixture verifies transaction behavior using fictional clean PDF
@@ -1856,7 +1856,7 @@ The downloadable OpenAPI lists the deprecated `job_waitlist`, `my_job_waitlist` 
 
 ## Retired waitlist verification
 
-The [filled-offer browser regression](../tests/e2e/job-waitlist.spec.ts) checks that the assignment detail and marketplace expose no waitlist controls or requests. The [native waitlist checks](../scripts/waitlist-authority-db-tests.mjs) test rejected joins, retained history, reopening without waitlist alerts and normal competition for the vacancy.
+The [filled-offer browser regression](../tests/e2e/job-waitlist.spec.ts) checks that the assignment detail and marketplace expose no waitlist controls or requests. The [native waitlist checks](../backend/tests/db/waitlist_authority.rs) test rejected joins, retained history, reopening without waitlist alerts and normal competition for the vacancy.
 
 <a id="section-assignment-withdrawals"></a>
 
@@ -4049,10 +4049,10 @@ npx --no-install vitest run src/features/jobs/discovery-api.test.ts src/features
 node --test scripts/runtime-documentation.test.mjs
 ```
 
-Run mutating [delegated-pricing SQL checks](../scripts/delegated-pricing-db-tests.mjs), [commission API checks](../scripts/commission-api-check.mjs) and [role/pricing browser journeys](../tests/e2e/roles-pricing.spec.ts) only through the owned isolated acceptance environment described in [LOCAL_DEVELOPMENT](CONTRIBUTING.md), normally `./portal test`. The SQL, actual Auth/REST/browser and native retained-data stages are distinct evidence. This documentation lists their entry
+Run mutating [delegated-pricing SQL checks](../backend/tests/db/delegated_pricing.rs), [commission API checks](../backend/tests/api/commission.rs) and [role/pricing browser journeys](../tests/e2e/roles-pricing.spec.ts) only through the owned isolated acceptance environment described in [LOCAL_DEVELOPMENT](CONTRIBUTING.md), normally `./portal test`. The SQL, actual Auth/REST/browser and native retained-data stages are distinct evidence. This documentation lists their entry
 points without asserting a new execution, operational policy setup, deployment or complete security/legal certification.
 
-The current [job-discovery SQL suite](../scripts/job-discovery-db-tests.mjs) checks authorised search and paging; [delegated-pricing SQL tests](../scripts/delegated-pricing-db-tests.mjs) check individual quotes, privacy and immutable claim snapshots. The older [role-percentage discovery probe](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/blob/3f281bfdc6ff8487ca45a313f73e7fe6a5375782/scripts/role-aware-job-discovery.archived.mjs) documents the superseded model and is not part of current acceptance. [Discovery DTO regressions](../src/features/jobs/discovery-api.test.ts)
+The current [job-discovery SQL suite](../backend/tests/db/job_discovery.rs) checks authorised search and paging; [delegated-pricing SQL tests](../backend/tests/db/delegated_pricing.rs) check individual quotes, privacy and immutable claim snapshots. The older [role-percentage discovery probe](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/blob/3f281bfdc6ff8487ca45a313f73e7fe6a5375782/scripts/role-aware-job-discovery.archived.mjs) documents the superseded model and is not part of current acceptance. [Discovery DTO regressions](../src/features/jobs/discovery-api.test.ts)
 and [card regressions](../src/features/jobs/card.test.tsx) cover strict nullable values and restricted rendering. Exact executed results are reported from the current source run.
 
 <a id="section-permanent-deletion"></a>

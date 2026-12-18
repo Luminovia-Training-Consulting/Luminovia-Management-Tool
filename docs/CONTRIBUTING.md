@@ -49,7 +49,7 @@ The system runner and `luminovia-maintenance --daily-updates candidate-check` ex
 
 ## Find the current database schema
 
-The generated API reference lists authenticated operations and includes the migration fingerprint. For SQL definitions, RLS policies and grants, inspect the PostgreSQL catalogue in a disposable database prepared by the test replay helper. Use `pg_get_functiondef` with the full signature to inspect a specific RPC overload. Run `./portal test --phase system` to verify the ordered replay and database tests for the current checkout. [API reference](API_REFERENCE.md) · [Replay helper](../scripts/testing/prepare-database-template.mjs)
+The generated API reference lists authenticated operations and includes the migration fingerprint. For SQL definitions, RLS policies and grants, inspect the PostgreSQL catalogue in a disposable database prepared by the test replay helper. Use `pg_get_functiondef` with the full signature to inspect a specific RPC overload. Run `./portal test --phase system` to verify the ordered replay and database tests for the current checkout. [API reference](API_REFERENCE.md) · [Replay helper](../backend/tests/qa/db.rs)
 
 Keep released migration filenames and contents intact. Hosted and Academy upgrades validate the installed history against the release. A historical definition can be superseded while the migration that introduced it still belongs to that history. [Hosted migration checks](../backend/src/bin/updater/migration.rs) · [Academy migration checks](../scripts/revamp/migration-history/src/academy.rs)
 

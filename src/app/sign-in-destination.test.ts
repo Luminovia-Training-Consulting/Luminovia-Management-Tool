@@ -20,8 +20,6 @@ it.each([
 it.each([
   `/jobs/${id}#job-briefing`,
   `/courses/${id}/workspace?question=${assignment}#course-learning`,
-  `/client?request=${id}`,
-  `/client?company=${id}#company-dispatch`,
   `/finance?invoice=${id}`,
   `/admin/finance?reviewInvoice=${id}`,
   `/admin/finance?reviewRequest=${id}`,
@@ -58,6 +56,8 @@ it.each([
   "/admin?create=job",
   "/admin/assignments?view=training-import&returnTo=//foreign.example.invalid",
   `/finance?invoice=new&claim=${id}`,
+  `/client?request=${id}`,
+  `/client?company=${id}#company-dispatch`,
   `/client?request=${id}&request=${assignment}`,
   `/admin/finance?reviewInvoice=${id}&reviewRequest=${assignment}`,
   `/client?company=${id}&request=${assignment}#company-dispatch`,

@@ -248,7 +248,6 @@ projections! {
     amend_agreements => "amend_agreements" [Text("id"), Text("parent_contract_id"),
         Named("version","contract_version"), Text("effective_from"), Text("expires_at"), Col("status"),
         Null("revoked_at",true,Some("revoked"))] limit 50001;
-    amend_company => "amend_company" [Text("id")] lock Share;
     api_account => "api_account" [Col("active"), Col("verified"), Col("deleted_at"), Col("banned_until"),
         Col("pending"), Col("planner"), Col("admin"), Col("mode"), Col("scopes"), Col("enrolled")];
     archive_write_company => "archive_write_company" [Text("id")] order ["id": Asc] lock Share;
@@ -552,9 +551,6 @@ projections! {
     organisation_platform_write_roles => "organisation_platform_write_roles" [Col("role")] order ["role": Asc] lock Share;
     organisation_retained_resources => "organisation_retained_resources" [Text("run_id"), Col("name"),
         Col("version"), Text("audience"), Col("removed")] order ["run_id": Asc, "name": Asc, "version": Asc];
-    organisation_schedule_state => "organisation_schedule_state" [Col("archived"), Col("foreign_offer"),
-        Col("completed"), Col("active"), Col("premium"), Col("certificates"), Col("attempts"), Col("documents"),
-        Col("exam"), Col("ready")];
     other_active_admin => "other_active_admin" [Col("available")];
     oversight_transport => "oversight_transport" [Int("version"), Col("smtp_enabled"), Col("smtp_host"),
         Int("smtp_port"), Col("smtp_security"), Col("smtp_sender_email"), Col("smtp_sender_name"),

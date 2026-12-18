@@ -23,7 +23,6 @@ import {
   Bell,
   BookOpen,
   BriefcaseBusiness,
-  Building2,
   CalendarDays,
   DollarSign,
   FileCheck2,
@@ -52,7 +51,10 @@ import {
   isGuestOnly,
   isParticipantOnly,
 } from "../features/auth/guest-navigation";
-import { hasJobStaffRole } from "../features/auth/internal-capabilities";
+import {
+  hasJobStaffRole,
+  hasTeachingRole,
+} from "../features/auth/internal-capabilities";
 import { useInternalLmsAvailabilityQuery } from "../features/learning/platform-lms-access";
 import { portalLmsAccess } from "../features/learning/portal-audience";
 import { administrationLinks } from "../features/admin/navigation-links";
@@ -233,6 +235,7 @@ export function Shell() {
     if (profileDenied) void clearOfflineSchedule(session).catch(() => {});
   }, [profileDenied, session]);
   const staff = roles.isSuccess && hasJobStaffRole(roles.data);
+  const teaching = roles.isSuccess && hasTeachingRole(roles.data);
   const clientPortalAccess = roles.data?.includes("client") ?? false;
   const lmsCapability = useInternalLmsAvailabilityQuery();
   const lmsAvailable = !portalInternalEdition || lmsCapability.data === true;
@@ -292,7 +295,7 @@ export function Shell() {
                 : "myCourses",
           },
           ...(lmsAvailable && lms.available ? [lmsNavItem] : []),
-          ...(!administration.some(({ to }) => to === "/people")
+          ...(staff && !administration.some(({ to }) => to === "/people")
             ? [{ to: "/people", icon: Users, label: "staffDirectory" }]
             : []),
           { to: "/chats", icon: MessagesSquare, label: "chats" },
@@ -309,11 +312,9 @@ export function Shell() {
               ]
             : []),
           ...(!administration.some(({ to }) => to === "/changes") &&
-          (staff || clientPortalAccess)
+          !teaching &&
+          staff
             ? [{ to: "/changes", icon: FileCheck2, label: "assignmentChanges" }]
-            : []),
-          ...(clientPortalAccess
-            ? [{ to: "/client", icon: Building2, label: "clientPortal" }]
             : []),
           { to: "/assistance", icon: BookOpen, label: "helpSupport" },
           ...(!administration.some(({ to }) => to === "/topics")
@@ -367,7 +368,7 @@ export function Shell() {
       clientPortalAccess &&
       /^[0-9a-f-]{36}$/i.test(jobDetailPath?.params.id ?? "");
     if (!staff && !companyJobDetail && (jobsPath || replacementsPath))
-      return <Navigate to={clientPortalAccess ? "/client" : "/"} replace />;
+      return <Navigate to="/" replace />;
   }
   // Keep the search form keyed to the actor across layout changes so its
   // uncontrolled entry stays intact while the DOM order follows the two rows.

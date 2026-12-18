@@ -14,7 +14,7 @@ pinned image pull. The same pinned Supabase image was obtained from the Supabase
 ECR mirror and its amd64 filesystem was unpacked into RAM. PostgreSQL ran inside
 rootless Bubblewrap with the image filesystem mounted read-only and a separate
 private writable fixture mount. A fixture-only SQL adapter called that image's
-`psql` with `ON_ERROR_STOP`. [The repository SQL fixture runner](../../../scripts/testing/database.mjs)
+`psql` with `ON_ERROR_STOP`. [The repository SQL fixture runner](../../../backend/tests/qa/db.rs)
 applied every migration in filename order to a new database. The successful SQL
 trace matched all 772 filenames, including the final version `20261211113100`.
 The [machine-readable receipt](replay-evidence.json) pins counts and digests.
@@ -105,7 +105,7 @@ Run the repeatable harness against an owned SQL fixture using
 
 Use the repository's isolated PostgreSQL SQL fixture setup documented in
 [`pr_check.rs`](../../../backend/src/bin/ci/pr_check.rs) and
-[`prepare-database-template.mjs`](../../../scripts/testing/prepare-database-template.mjs).
+[`qa/db.rs`](../../../backend/tests/qa/db.rs).
 Point the commands at the disposable migrated template only.
 
 ```sh

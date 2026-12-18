@@ -89,8 +89,7 @@ async fn run_academy_timetable_edition(edition: &str) -> Result<(), QaError> {
             .date();
         let year = today.year() + 2;
         let march_ending = jiff::civil::date(year, 3, 31);
-        let sunday_zero = i8::try_from(march_ending.weekday().to_monday_one_offset() % 7)
-            .map_err(|_| QaError::new("weekday offset out of range"))?;
+        let sunday_zero = march_ending.weekday().to_monday_one_offset() % 7;
         let spring_sunday = 31 - sunday_zero;
         let spring_date = jiff::civil::date(year, 3, spring_sunday);
         let day = spring_date.to_string();

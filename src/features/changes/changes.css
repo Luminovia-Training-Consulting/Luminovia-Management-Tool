@@ -202,3 +202,8 @@
 .changes-case-rows > li + li {
   border-block-start: 1px solid var(--line);
 }
+
+.company-change-price {
+  display: grid;
+  gap: 0.3rem;
+}

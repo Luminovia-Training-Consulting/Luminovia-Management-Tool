@@ -28,6 +28,7 @@ fn assert_rejects_42501<T: std::fmt::Debug>(res: Result<T, QaError>) {
     assert!(err.matches("42501"), "expected 42501, got: {err}");
 }
 
+#[allow(clippy::large_enum_variant)]
 enum HeldGateBackend {
     Docker {
         child: Child,

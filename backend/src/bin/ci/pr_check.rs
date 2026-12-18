@@ -23,7 +23,7 @@ pub struct PrCheckPlan {
     pub sql: Vec<String>,
 }
 
-/// Discover maintained suites under `scripts/` on each invocation.
+/// Discover maintained suites under `scripts/` and `tests/frontend-checks/` on each invocation.
 pub fn pr_check_plan(cwd: &Path, node_executable: &str) -> Result<PrCheckPlan, CiError> {
     let entries = std::fs::read_dir(cwd.join("scripts"))
         .map_err(|e| CiError::Io(format!("Unable to list scripts directory: {e}")))?;
@@ -44,6 +44,21 @@ pub fn pr_check_plan(cwd: &Path, node_executable: &str) -> Result<PrCheckPlan, C
         }
         if name.ends_with("-db-tests.mjs") {
             db_tests.push(format!("scripts/{name}"));
+        }
+    }
+    if let Ok(frontend_entries) = std::fs::read_dir(cwd.join("tests/frontend-checks")) {
+        let mut fc_names = Vec::new();
+        for entry in frontend_entries {
+            let entry = entry.map_err(|e| CiError::Io(format!("Directory read error: {e}")))?;
+            if let Some(name) = entry.file_name().to_str() {
+                fc_names.push(name.to_owned());
+            }
+        }
+        fc_names.sort();
+        for name in fc_names {
+            if name.starts_with("runtime-") && name.ends_with(".test.mjs") {
+                runtime_tests.push(format!("tests/frontend-checks/{name}"));
+            }
         }
     }
 

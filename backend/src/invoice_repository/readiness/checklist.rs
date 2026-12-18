@@ -166,7 +166,7 @@ pub(super) async fn snapshot_with(
     if course["company_only"] == true {
         view["company_preparation"] = json!(true);
         view["settings"] = defaults(false);
-        let company = course["organisation_id"].as_str().ok_or(INVALID)?;
+        let _ = course["organisation_id"].as_str().ok_or(INVALID)?;
         progress(
             &mut view,
             vec![
@@ -184,7 +184,7 @@ pub(super) async fn snapshot_with(
                     contact,
                     false,
                     "company",
-                    Some(format!("/client?company={company}#company-dispatch")),
+                    Some("/courses".to_owned()),
                 ),
             ],
             overdue,

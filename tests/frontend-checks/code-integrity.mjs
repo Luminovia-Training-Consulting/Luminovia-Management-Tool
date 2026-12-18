@@ -6,11 +6,15 @@ import {existsSync, readdirSync, readFileSync, statSync} from "node:fs";
 import {dirname, join, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import ts from "typescript";
-import editionModules from "../vite-plugins/edition-modules.json" with {type: "json"};
+import editionModules from "../../vite-plugins/edition-modules.json" with {type: "json"};
 
 const extensions = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".json", ".css"];
 const script = /\.(?:tsx?|jsx?|mjs)$/;
 const excluded = /(?:^|\/)test(?:\/|$)|\.(?:test|spec)\.[^.]+$|\.d\.ts$/;
+
+function relativePosix(root, file) {
+    return relative(root, file).replaceAll("\\", "/");
+}
 
 /** Collects files recursively; later filters decide which belong to the frontend graph. */
 function filesUnder(directory) {
@@ -83,7 +87,7 @@ export function auditFrontend(root) {
         const imports = new Set();
         /** Attaches each finding to its actual source position for an inspectable diagnostic. */
         const location = (node) =>
-            `${relative(root, file)}:${ast.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+            `${relativePosix(root, file)}:${ast.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
         /** Records relative source connections and reports unresolved references. */
         const registerImport = (node, specifier) => {
             if (Object.hasOwn(editionModules, specifier)) {
@@ -214,10 +218,10 @@ export function auditFrontend(root) {
         );
     });
     return {
-        modules: files.map((file) => relative(root, file)).sort(),
+        modules: files.map((file) => relativePosix(root, file)).sort(),
         unreachable: files
             .filter((file) => !visited.has(file))
-            .map((file) => relative(root, file))
+            .map((file) => relativePosix(root, file))
             .sort(),
         unresolved,
         routes: [...routes].sort(),
@@ -235,7 +239,8 @@ export function auditFrontend(root) {
 function sourceProgram(root, edition, useBuildEntry = false) {
     const files = filesUnder(join(root, "src")).filter(
         (file) =>
-            script.test(file) && !excluded.test(relative(join(root, "src"), file)),
+            script.test(file) &&
+            !excluded.test(relative(join(root, "src"), file).replaceAll("\\", "/")),
     );
     // The delivered Vite config also calls application code to emit public
     // artifacts, including OpenAPI. Count its uses without adding its own
@@ -259,11 +264,14 @@ function sourceProgram(root, edition, useBuildEntry = false) {
         }),
     });
     const checker = program.getTypeChecker();
-    const included = new Set(files);
+    const included = new Set(files.map((file) => file.replaceAll("\\", "/")));
     const sources = program
         .getSourceFiles()
-        .filter((file) => included.has(file.fileName));
-    const buildSource = hasBuildEntry ? program.getSourceFile(buildEntry) : undefined;
+        .filter((file) => included.has(file.fileName.replaceAll("\\", "/")));
+    const buildSource = hasBuildEntry
+        ? (program.getSourceFile(buildEntry.replaceAll("\\", "/")) ??
+            program.getSourceFile(buildEntry))
+        : undefined;
     return {checker, sources, buildSource};
 }
 
@@ -440,7 +448,7 @@ function scanEditionDeclarations(root, edition) {
     }
     return [...byDeclaration.values()].map((entry) => ({
         name: entry.name,
-        file: relative(root, entry.file),
+        file: relativePosix(root, entry.file),
         line: entry.line,
         exported: entry.exported,
         callable: entry.callable,
@@ -567,7 +575,7 @@ export function scanFrontendRpcReferences(root) {
         for (const name of names)
             references.push({
                 name,
-                file: relative(root, source.fileName),
+                file: relativePosix(root, source.fileName),
                 line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1,
                 // Several dispatchers derive the name and payload from the same
                 // action. A union of names alone cannot pair those branches.
@@ -583,7 +591,7 @@ if (
     process.argv[1] &&
     resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-    const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+    const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
     const report = auditFrontend(root);
     if (process.argv.includes("--exports")) {
         const declarations = scanRuntimeDeclarations(root);

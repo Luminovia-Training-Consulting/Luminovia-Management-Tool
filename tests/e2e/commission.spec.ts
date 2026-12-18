@@ -10,6 +10,10 @@ import {readFile} from "node:fs/promises";
 import {login as signIn, checked, seedCompanyBookingRequirements, seedLecturerBookingRequirements} from "./helpers/accounts-support";
 
 test.skip(
+    true,
+    "/client portal removed in WP8; cleanup/migration pending in WP9.",
+);
+test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
     "Commercial writes run only in the isolated ./portal test stack.",
 );

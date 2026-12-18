@@ -96,9 +96,7 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
       !access.personal.overview &&
       !access.staff.overview
     )
-      return (
-        <Navigate to={access.company.accounting ? "/client" : "/"} replace />
-      );
+      return <Navigate to="/" replace />;
     // Older links had one URL for all three audiences. Retain explicit
     // company/management links and management invoice-series notices.
     const requested = params.get("scope");
