@@ -159,7 +159,8 @@ fn ensure_safe_www_dir(www_dir: &Path) -> GatewayResult<()> {
             }
             #[cfg(unix)]
             {
-                let _ = fs::set_permissions(www_dir, fs::Permissions::from_mode(0o755));
+                fs::set_permissions(www_dir, fs::Permissions::from_mode(0o755))
+                    .map_err(|_| "unsafe_maintenance_directory")?;
             }
             Ok(())
         }
@@ -224,9 +225,9 @@ pub(crate) fn fence_gateway(www_dir: &Path, reason: FenceReason) -> GatewayResul
         return Err("unsafe_maintenance_marker");
     }
     #[cfg(unix)]
-    if let Ok(dir) = File::open(www_dir) {
-        let _ = dir.sync_all();
-    }
+    File::open(www_dir)
+        .and_then(|dir| dir.sync_all())
+        .map_err(|_| "unsafe_maintenance_marker")?;
     Ok(())
 }
 
@@ -240,9 +241,9 @@ pub(crate) fn unfence_gateway(www_dir: &Path) -> GatewayResult<()> {
             }
             fs::remove_file(&marker).map_err(|_| "unsafe_maintenance_marker")?;
             #[cfg(unix)]
-            if let Ok(dir) = File::open(www_dir) {
-                let _ = dir.sync_all();
-            }
+            File::open(www_dir)
+                .and_then(|dir| dir.sync_all())
+                .map_err(|_| "unsafe_maintenance_marker")?;
             Ok(())
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),

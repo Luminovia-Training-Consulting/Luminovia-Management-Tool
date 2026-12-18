@@ -4,6 +4,7 @@
 //! Archive integrity verification hashes the original compressed bytes. The Linux installed mode
 //! reads local release evidence while holding the updater lock. All modes run offline.
 
+use luminovia_backend::hex::is_lower_hex as is_hex;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};
@@ -40,11 +41,6 @@ fn object(v: &Value) -> Option<&serde_json::Map<String, Value>> {
 }
 fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key)?.as_str()
-}
-fn is_hex(s: &str, n: usize) -> bool {
-    s.len() == n
-        && s.bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 fn is_hash(v: Option<&Value>) -> bool {
     v.and_then(Value::as_str).is_some_and(|s| is_hex(s, 64))

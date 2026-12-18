@@ -2,7 +2,6 @@
 pub(super) mod release_paths;
 
 use reqwest::Url;
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fmt,
@@ -379,10 +378,7 @@ impl UpdaterConfig {
     }
 }
 
-/// Compute lowercase hexadecimal SHA-256 digest of `bytes`.
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
+pub(crate) use luminovia_backend::hex::{is_lower_hex, sha256_hex};
 
 /// Return `true` when `s` is a lowercase 40-character hexadecimal Git SHA-1.
 pub(crate) fn is_sha40(s: &str) -> bool {
@@ -392,12 +388,6 @@ pub(crate) fn is_sha40(s: &str) -> bool {
 /// Return `true` when `s` is a lowercase 64-character hexadecimal SHA-256 digest.
 pub(crate) fn is_sha256_hex(s: &str) -> bool {
     is_lower_hex(s, 64)
-}
-
-pub(crate) fn is_lower_hex(s: &str, expected_len: usize) -> bool {
-    s.len() == expected_len
-        && s.bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// Validate a Docker image reference pinned by immutable `@sha256:<64-hex>` digest.

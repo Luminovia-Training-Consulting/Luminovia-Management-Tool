@@ -23,7 +23,10 @@ mod linux {
     use tokio::time::Instant;
     use zeroize::Zeroizing;
 
-    use crate::{invoice_repository::mail_worker::Lease, mail_notice_round::NotificationQueue};
+    use crate::{
+        hex::is_hex_key64, invoice_repository::mail_worker::Lease,
+        mail_notice_round::NotificationQueue,
+    };
 
     const MAX_BATCH: usize = 20;
     const MAX_REFRESHED: u64 = 100_000;
@@ -89,7 +92,7 @@ mod linux {
             socket_path: &Path,
             expected_uid: u32,
         ) -> Result<Self, QueueError> {
-            if !valid_key(key.as_bytes()) || !socket_path.is_absolute() || expected_uid == 0 {
+            if !is_hex_key64(key.as_bytes()) || !socket_path.is_absolute() || expected_uid == 0 {
                 return Err(QueueError::InvalidConfiguration);
             }
             Ok(Self {
@@ -381,10 +384,6 @@ mod linux {
     struct LeaseWire {
         id: String,
         lease_token: String,
-    }
-
-    fn valid_key(key: &[u8]) -> bool {
-        key.len() == 64 && key.iter().all(u8::is_ascii_hexdigit)
     }
 
     fn canonical_uuid(value: &str) -> bool {

@@ -750,7 +750,8 @@ fn copy_source_filtered(
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(target, fs::Permissions::from_mode(0o755));
+            fs::set_permissions(target, fs::Permissions::from_mode(0o755))
+                .map_err(|e| format!("Failed to set permissions on {}: {e}", target.display()))?;
         }
         for entry in fs::read_dir(source)
             .map_err(|e| format!("Failed to read dir {}: {e}", source.display()))?
@@ -2134,7 +2135,8 @@ pub(crate) async fn check_candidate(options: CandidateCheckOptions) -> Result<()
 
     // Owned cleanup always runs before propagating errors.
     let cleanup_result: Result<(), String> = async {
-        let ids_raw = run_child(ChildCommand {
+        let mut ps_err: Option<String> = None;
+        let ids_raw = match run_child(ChildCommand {
             file: "docker",
             args: &[
                 "ps".to_owned(),
@@ -2151,7 +2153,14 @@ pub(crate) async fn check_candidate(options: CandidateCheckOptions) -> Result<()
             secrets: &secrets,
         })
         .await
-        .unwrap_or_default();
+        {
+            Ok(out) => out,
+            Err(err) => {
+                eprintln!("candidate cleanup failed to list containers: {err}");
+                ps_err = Some(err);
+                String::new()
+            }
+        };
         for id in ids_raw.split_whitespace() {
             let _ = run_child(ChildCommand {
                 file: "docker",
@@ -2212,6 +2221,9 @@ pub(crate) async fn check_candidate(options: CandidateCheckOptions) -> Result<()
                 secrets: &secrets,
             })
             .await;
+        }
+        if let Some(err) = ps_err {
+            return Err(err);
         }
         Ok(())
     }

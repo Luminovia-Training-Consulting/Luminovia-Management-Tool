@@ -1746,7 +1746,13 @@ pub(crate) async fn run_upgrade_probe(mode: &str) -> Result<(), String> {
             .ok_or_else(|| "Missing created user id".to_owned())?
             .to_owned();
         ctx.sign_in("lecturer", &email, &password).await?;
-        let lecturer_token = ctx.tokens.lock().await.get("lecturer").cloned().unwrap();
+        let lecturer_token = ctx
+            .tokens
+            .lock()
+            .await
+            .get("lecturer")
+            .cloned()
+            .ok_or_else(|| "Missing lecturer probe token".to_owned())?;
 
         let event_resp = ctx
             .client
@@ -1879,7 +1885,13 @@ pub(crate) async fn run_upgrade_probe(mode: &str) -> Result<(), String> {
         if roles != probe["roles"] {
             return Err("Probe user roles changed after upgrade.".to_owned());
         }
-        let lecturer_token = ctx.tokens.lock().await.get("lecturer").cloned().unwrap();
+        let lecturer_token = ctx
+            .tokens
+            .lock()
+            .await
+            .get("lecturer")
+            .cloned()
+            .ok_or_else(|| "Missing lecturer probe token".to_owned())?;
         let event_id = probe["event"]["id"].as_str().unwrap_or("");
         let after_event = ctx
             .rest_get(

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    borrow::Cow,
     collections::BTreeSet,
     ffi::OsString,
     fmt,
@@ -90,21 +91,21 @@ const MOUNTS: [(&str, &str, &str, &str, &str, &str); 7] = [
 
 /// Stable operator reason, without file contents or subprocess output.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct RecoveryError(&'static str);
+struct RecoveryError(Cow<'static, str>);
 
 impl RecoveryError {
     const fn new(reason: &'static str) -> Self {
-        Self(reason)
+        Self(Cow::Borrowed(reason))
     }
 
-    const fn reason(&self) -> &'static str {
-        self.0
+    fn reason(&self) -> &str {
+        &self.0
     }
 }
 
 impl fmt::Display for RecoveryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0)
+        f.write_str(&self.0)
     }
 }
 
@@ -112,7 +113,7 @@ impl std::error::Error for RecoveryError {}
 
 impl From<RecoveryError> for String {
     fn from(err: RecoveryError) -> Self {
-        err.0.to_owned()
+        err.0.into_owned()
     }
 }
 
@@ -301,19 +302,19 @@ impl RecoveryUpdater for HostUpdater {
         let deadline = Instant::now() + Duration::from_secs(timeout_secs.unwrap_or(60));
 
         std::thread::scope(|scope| {
-            let stdout_handle = scope.spawn(move || {
+            let stdout_handle = scope.spawn(move || -> io::Result<Vec<u8>> {
                 let mut buf = Vec::new();
                 if let Some(mut pipe) = stdout_pipe {
-                    let _ = pipe.read_to_end(&mut buf);
+                    pipe.read_to_end(&mut buf)?;
                 }
-                buf
+                Ok(buf)
             });
-            let stderr_handle = scope.spawn(move || {
+            let stderr_handle = scope.spawn(move || -> io::Result<Vec<u8>> {
                 let mut buf = Vec::new();
                 if let Some(mut pipe) = stderr_pipe {
-                    let _ = pipe.read_to_end(&mut buf);
+                    pipe.read_to_end(&mut buf)?;
                 }
-                buf
+                Ok(buf)
             });
 
             let status = loop {
@@ -337,9 +338,11 @@ impl RecoveryUpdater for HostUpdater {
 
             let stdout = stdout_handle
                 .join()
+                .map_err(|_| RecoveryError::new("recovery_command_failed"))?
                 .map_err(|_| RecoveryError::new("recovery_command_failed"))?;
             let _stderr = stderr_handle
                 .join()
+                .map_err(|_| RecoveryError::new("recovery_command_failed"))?
                 .map_err(|_| RecoveryError::new("recovery_command_failed"))?;
             if !status.success() {
                 return Err(RecoveryError::new("recovery_command_failed"));
@@ -1347,16 +1350,35 @@ fn restore_checkpoint(
     })();
 
     if swap_res.is_err() {
+        let mut rollback_errors = Vec::new();
         for item in moved.into_iter().rev() {
             let source = Path::new(&item.source);
-            if source.symlink_metadata().is_ok() {
-                let _ = updater.rename(source, &prepared.join(&item.id));
+            if source.symlink_metadata().is_ok()
+                && let Err(err) = updater.rename(source, &prepared.join(&item.id))
+            {
+                eprintln!(
+                    "failed to undo prepared restore rename for {}: {err}",
+                    item.id
+                );
+                rollback_errors.push(format!("{}:rollback_prepared:{err}", item.id));
             }
-            let _ = updater.rename(&failed.join(&item.id), source);
+            if let Err(err) = updater.rename(&failed.join(&item.id), source) {
+                eprintln!(
+                    "failed to restore original data rename for {}: {err}",
+                    item.id
+                );
+                rollback_errors.push(format!("{}:rollback_failed:{err}", item.id));
+            }
         }
         metadata.status = "restore_swap_failed".to_owned();
         save_json(&checkpoint.join("manifest.json"), &metadata)?;
-        return Err(RecoveryError::new("runtime_restore_swap_failed"));
+        if rollback_errors.is_empty() {
+            return Err(RecoveryError::new("runtime_restore_swap_failed"));
+        }
+        return Err(RecoveryError(Cow::Owned(format!(
+            "runtime_restore_swap_failed ({})",
+            rollback_errors.join("; ")
+        ))));
     }
 
     metadata.status = "data_restored_pending_health".to_owned();

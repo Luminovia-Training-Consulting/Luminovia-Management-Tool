@@ -1,6 +1,6 @@
 #[cfg(target_os = "linux")]
 mod linux {
-    use luminovia_backend::website_enquiry_http::Configuration;
+    use luminovia_backend::{hex::is_hex_key64, website_enquiry_http::Configuration};
     use std::{
         env, fs,
         io::{self, Read},
@@ -182,7 +182,7 @@ mod linux {
         if token_identity == key_identity {
             return Err(denied());
         }
-        if !valid_key(&key) {
+        if !is_hex_key64(&key) {
             return Err(denied());
         }
         let configuration = Configuration {
@@ -258,10 +258,6 @@ mod linux {
             && token.trim() == token
     }
 
-    fn valid_key(key: &[u8]) -> bool {
-        key.len() == 64 && key.iter().all(u8::is_ascii_hexdigit)
-    }
-
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -308,8 +304,8 @@ mod linux {
             ] {
                 assert!(!valid_token(bad));
             }
-            assert!(valid_key(&vec![b'a'; 64]));
-            assert!(!valid_key(&vec![b'g'; 64]));
+            assert!(is_hex_key64(&vec![b'a'; 64]));
+            assert!(!is_hex_key64(&vec![b'g'; 64]));
         }
         #[test]
         fn secret_file_rejects_symlink_nonregular_and_unsafe_mode() {

@@ -2811,11 +2811,16 @@ impl<D: HostDriver> UpdateController<D> {
         match attempt {
             Ok(result) => Ok(result),
             Err(error) => {
-                if stopped && public_unblocked {
-                    let _ = gateway::fence_gateway(
+                let mut fence_failed = false;
+                if stopped
+                    && public_unblocked
+                    && let Err(fence_err) = gateway::fence_gateway(
                         &self.config.www_dir,
                         FenceReason::OperatorRecoveryRequired,
-                    );
+                    )
+                {
+                    eprintln!("failed to fence gateway during recovery: {fence_err}");
+                    fence_failed = true;
                 }
                 let mut recovered = !stopped;
                 if promoted
@@ -2890,11 +2895,17 @@ impl<D: HostDriver> UpdateController<D> {
                     recovered = resume_res.is_ok();
                 }
 
-                if recovering || !recovered {
-                    let _ = gateway::fence_gateway(
+                if (recovering || !recovered)
+                    && let Err(fence_err) = gateway::fence_gateway(
                         &self.config.www_dir,
                         FenceReason::OperatorRecoveryRequired,
-                    );
+                    )
+                {
+                    eprintln!("failed to fence gateway during recovery: {fence_err}");
+                    fence_failed = true;
+                }
+                if fence_failed {
+                    recovered = false;
                 }
                 let manual_recovery = recovering || !recovered;
                 let forward_retry = public_unblocked || (recovering && recovered);

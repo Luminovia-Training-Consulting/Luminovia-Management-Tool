@@ -14,7 +14,10 @@ use tokio::{
 };
 use zeroize::Zeroizing;
 
-use crate::website_enquiry_http::{ReceiveError, ReceiveResult};
+use crate::{
+    hex::is_hex_key64,
+    website_enquiry_http::{ReceiveError, ReceiveResult},
+};
 
 const FAMILY: &[u8] = b"entry";
 const OPERATION: &[u8] = b"receive_website_enquiry";
@@ -119,7 +122,7 @@ pub async fn receive_website_enquiry_unix(
 ) -> ReceiveResult {
     use tokio::{net::UnixStream, time::timeout};
 
-    if expected_uid == 0 || !socket_path.is_absolute() || !valid_key(key) {
+    if expected_uid == 0 || !socket_path.is_absolute() || !is_hex_key64(key) {
         return unavailable();
     }
     let connected = timeout(Duration::from_secs(2), UnixStream::connect(socket_path)).await;
@@ -137,10 +140,6 @@ pub async fn receive_website_enquiry_unix(
     receive_website_enquiry(&mut stream, key, sender_hash, submission_id, payload).await
 }
 
-fn valid_key(key: &[u8]) -> bool {
-    key.len() == 64 && key.iter().all(u8::is_ascii_hexdigit)
-}
-
 async fn receive_with_deadline<S>(
     io: &mut S,
     key: &[u8],
@@ -152,7 +151,7 @@ async fn receive_with_deadline<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    if !valid_key(key) {
+    if !is_hex_key64(key) {
         return unavailable();
     }
     let result = timeout(deadline, async {

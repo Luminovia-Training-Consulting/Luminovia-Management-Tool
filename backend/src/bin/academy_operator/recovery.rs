@@ -2,7 +2,7 @@
 //! Direct port of `deploy/academy/recovery.py`.
 
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
-use luminovia_backend::hex::is_lower_hex;
+use luminovia_backend::hex::{encode_lower, is_lower_hex};
 use luminovia_backend::identifiers::UserId;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -1366,7 +1366,7 @@ fn parse_pax_records(bytes: &[u8]) -> RecoveryResult<PaxOverrides> {
         };
         let len_str = std::str::from_utf8(&rest[..sp]).map_err(|_| Failure::Internal)?;
         let record_len: usize = len_str.parse().map_err(|_| Failure::Internal)?;
-        if record_len == 0 || pos + record_len > bytes.len() {
+        if record_len <= sp + 2 || pos.checked_add(record_len).is_none_or(|e| e > bytes.len()) {
             return Err(Failure::Internal);
         }
         let record = &bytes[pos + sp + 1..pos + record_len];
@@ -1380,8 +1380,16 @@ fn parse_pax_records(bytes: &[u8]) -> RecoveryResult<PaxOverrides> {
                 "uid" => out.uid = Some(value.parse().map_err(|_| Failure::Internal)?),
                 "gid" => out.gid = Some(value.parse().map_err(|_| Failure::Internal)?),
                 "mtime" => {
-                    let secs = value.split('.').next().unwrap_or("0");
-                    out.mtime = Some(secs.parse().unwrap_or(0));
+                    let secs = match value.split_once('.') {
+                        Some((secs, frac)) => {
+                            if frac.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
+                                return Err(Failure::Internal);
+                            }
+                            secs
+                        }
+                        None => value,
+                    };
+                    out.mtime = Some(secs.parse().map_err(|_| Failure::Internal)?);
                 }
                 _ => {}
             }
@@ -1844,7 +1852,7 @@ fn extract_tar_gz_stream(
 fn sha256_hex_reader(mut reader: impl Read) -> io::Result<String> {
     let mut hasher = Sha256::new();
     io::copy(&mut reader, &mut hasher)?;
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(encode_lower(hasher.finalize().as_slice()))
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -3220,5 +3228,14 @@ mod tests {
             "storage"
         );
         assert_eq!(records[1]["Config"]["Labels"], json!({}));
+    }
+
+    #[test]
+    fn parse_pax_records_rejects_malformed_length_and_invalid_mtime() {
+        assert!(parse_pax_records(b"1 \n").is_err());
+        assert!(parse_pax_records(b"13 mtime=abc\n").is_err());
+        assert!(parse_pax_records(b"17 mtime=123.abc\n").is_err());
+        let ok = parse_pax_records(b"18 mtime=1700.500\n").unwrap();
+        assert_eq!(ok.mtime, Some(1700));
     }
 }

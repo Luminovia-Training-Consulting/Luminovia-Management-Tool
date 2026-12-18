@@ -43,7 +43,9 @@ pub(super) fn write(
         for target in created {
             let _ = fs::remove_file(target);
         }
-        let _ = dir.sync_all();
+        if let Err(sync_err) = dir.sync_all() {
+            eprintln!("failed to sync setup config directory during rollback: {sync_err}");
+        }
     }
     result
 }

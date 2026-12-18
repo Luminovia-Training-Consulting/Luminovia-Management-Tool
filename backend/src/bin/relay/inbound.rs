@@ -43,8 +43,14 @@ fn auth_decode(s: &str) -> Option<Vec<Vec<u8>>> {
         .map(|v| v.split(|b| *b == 0).map(|x| x.to_vec()).collect())
 }
 async fn record(auth_listener: bool, outcome: &str) {
-    if auth_listener {
-        let _ = super::ipc::call("record_auth_mail_activity", json!({"p_outcome":outcome})).await;
+    if auth_listener
+        && let Err(err) =
+            super::ipc::call("record_auth_mail_activity", json!({"p_outcome":outcome})).await
+    {
+        eprintln!(
+            "failed to record auth mail activity ({outcome}): {}",
+            err.code()
+        );
     }
 }
 

@@ -4,7 +4,7 @@ use super::{
     JOBS, LOGIN,
     scheduler::{self, Access},
 };
-use sea_query::{Expr, ExprTrait, Query};
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
 use std::io::{self, Write};
 
 pub(crate) fn emit(w: &mut impl Write) -> io::Result<()> {
@@ -54,8 +54,36 @@ revoke all on maintenance.schedule from public,anon,authenticated,service_role,{
         scheduler::view(w, "maintenance", LOGIN, name, query, access)?;
     }
     for (job, _, _) in JOBS {
-        writeln!(w, "insert into maintenance.schedule(job) values ('{job}');")?;
+        let insert = Query::insert()
+            .into_table(("maintenance", "schedule"))
+            .columns(["job"])
+            .values([Expr::val(job)])
+            .map_err(io::Error::other)?
+            .to_string(PostgresQueryBuilder);
+        writeln!(w, "{insert};")?;
     }
     super::retention::install(w)?;
     writeln!(w, "commit;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emits_schedule_inserts_via_sea_query() {
+        let mut out = Vec::new();
+        emit(&mut out).unwrap();
+        let sql = String::from_utf8(out).unwrap();
+        for (job, _, _) in JOBS {
+            assert!(
+                sql.contains(&format!(
+                    r#"INSERT INTO "maintenance"."schedule" ("job") VALUES ('{job}');"#
+                )),
+                "missing schedule insert for {job}"
+            );
+        }
+        assert!(sql.starts_with("begin;\n"));
+        assert!(sql.ends_with("commit;\n"));
+    }
 }

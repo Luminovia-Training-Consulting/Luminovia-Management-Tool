@@ -26,6 +26,12 @@ pub fn is_lower_hex_bytes(bytes: &[u8], expected_len: usize) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
 }
 
+/// Return `true` when `bytes` has exact length 64 and contains only ASCII
+/// hexadecimal bytes (`0-9`, `a-f`, `A-F`).
+pub fn is_hex_key64(bytes: &[u8]) -> bool {
+    bytes.len() == 64 && bytes.iter().all(u8::is_ascii_hexdigit)
+}
+
 /// Compute the lowercase hexadecimal SHA-256 digest of `bytes`.
 #[cfg(any(
     feature = "finance-db",
@@ -85,6 +91,21 @@ mod tests {
         assert!(!is_lower_hex("0123456789abcde-", 16));
         assert!(!is_lower_hex("ä", 2));
         assert!(!is_lower_hex_bytes(b"0123456789abcdeF", 16));
+    }
+
+    #[test]
+    fn is_hex_key64_accepts_64_ascii_hex_bytes_any_case() {
+        assert!(is_hex_key64(&[b'a'; 64]));
+        assert!(is_hex_key64(&[b'F'; 64]));
+        assert!(is_hex_key64(
+            b"0123456789abcdefABCDEF0123456789abcdefABCDEF0123456789abcdefABCD"
+        ));
+
+        assert!(!is_hex_key64(&[b'a'; 63]));
+        assert!(!is_hex_key64(&[b'a'; 65]));
+        assert!(!is_hex_key64(&[b'g'; 64]));
+        assert!(!is_hex_key64(&[b'G'; 64]));
+        assert!(!is_hex_key64(b""));
     }
 
     #[cfg(any(

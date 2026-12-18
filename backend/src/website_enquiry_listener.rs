@@ -14,6 +14,7 @@ use zeroize::Zeroizing;
 
 #[cfg(target_os = "linux")]
 use crate::{
+    hex::is_hex_key64,
     website_enquiry_http::{self, Configuration},
     website_enquiry_worker,
 };
@@ -42,7 +43,7 @@ where
     if !website_enquiry_http::valid_configuration(&configuration)
         || worker_uid == 0
         || !worker_socket.is_absolute()
-        || !valid_key(&ipc_key)
+        || !is_hex_key64(&ipc_key)
     {
         return Err("website enquiry listener configuration is invalid");
     }
@@ -99,11 +100,6 @@ where
     } else {
         Ok(())
     }
-}
-
-#[cfg(target_os = "linux")]
-fn valid_key(key: &[u8]) -> bool {
-    key.len() == 64 && key.iter().all(u8::is_ascii_hexdigit)
 }
 
 #[cfg(all(test, target_os = "linux"))]

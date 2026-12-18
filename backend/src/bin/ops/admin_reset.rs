@@ -275,7 +275,12 @@ pub async fn authorize_reset_live(
             }
             let resp = builder.send().await.map_err(|e| e.to_string())?;
             let status = resp.status().as_u16();
-            let body: Value = resp.json().await.unwrap_or(Value::Null);
+            let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+            let body: Value = if bytes.is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_slice(&bytes).map_err(|e| e.to_string())?
+            };
             Ok(AuthResponse { status, body })
         }
     })
@@ -305,7 +310,9 @@ pub fn run_reset_worker(checkout: &Path, project: &str, receipt_id: &str) -> Res
             Ok(())
         }
         Err(err) => {
-            let _ = write_state("failed");
+            if let Err(state_err) = write_state("failed") {
+                eprintln!("failed to write browser-reset failed state: {state_err}");
+            }
             Err(err)
         }
     }

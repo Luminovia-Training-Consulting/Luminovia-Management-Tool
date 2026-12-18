@@ -1882,8 +1882,12 @@ async fn reset(
         }
         .await;
         if rollback.is_err() {
-            let _ = write_journal(&journal, &result, "manual_recovery_required");
-            return Err(ResetError::update("reset_rollback_requires_operator"));
+            let mut codes = vec!["reset_rollback_requires_operator".to_owned()];
+            if let Err(journal_err) = write_journal(&journal, &result, "manual_recovery_required") {
+                eprintln!("failed to record manual recovery journal: {journal_err}");
+                codes.push(journal_err.code().to_owned());
+            }
+            return Err(ResetError::update(codes.join("; ")));
         }
         return Err(err);
     }
@@ -1895,12 +1899,26 @@ async fn reset(
     fs::remove_file(updater.maintenance_flag())
         .map_err(|_| ResetError::update("reset_aborted_inspect_private_reset_state"))?;
     if let Err(err) = updater.health(env, false).await {
-        let _ = write_exclusive_flag(
+        let mut extra = Vec::new();
+        if let Err(flag_err) = write_exclusive_flag(
             updater.maintenance_flag(),
             "Portal reset needs a health check.\n",
-        );
-        let _ = write_journal(&journal, &result, "manual_recovery_required");
-        return Err(err);
+        ) {
+            eprintln!("failed to write maintenance flag: {flag_err}");
+            extra.push(flag_err.code().to_owned());
+        }
+        if let Err(journal_err) = write_journal(&journal, &result, "manual_recovery_required") {
+            eprintln!("failed to record manual recovery journal: {journal_err}");
+            extra.push(journal_err.code().to_owned());
+        }
+        if extra.is_empty() {
+            return Err(err);
+        }
+        return Err(ResetError::update(format!(
+            "{}; {}",
+            err.code(),
+            extra.join("; ")
+        )));
     }
     result.insert("finishedAt".to_owned(), Value::String(now_iso()));
     write_journal(&journal, &result, "complete")?;

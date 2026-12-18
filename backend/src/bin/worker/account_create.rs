@@ -59,7 +59,9 @@ pub(super) async fn handle(
         {
             Ok(Value::Null) => {
                 let sent = auth.access_mail(email).await;
-                let _ = store.record_mail(creation_id, sent).await;
+                if let Err(err) = store.record_mail(creation_id, sent).await {
+                    eprintln!("failed to record account creation mail status: {err}");
+                }
                 return (
                     201,
                     json!({"status":"created","user_id":user_id,"creation_id":creation_id,"access_email":if sent{"requested"}else{"failed"}}),

@@ -7,6 +7,7 @@
 use super::config::sha256_hex;
 use super::config::{is_sha256_hex, release_paths};
 use flate2::read::GzDecoder;
+use luminovia_backend::hex::encode_lower;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -167,7 +168,7 @@ pub(super) fn sha256_file(path: &Path, max_bytes: u64) -> Result<(String, u64), 
         }
         hasher.update(&buf[..n]);
     }
-    Ok((format!("{:x}", hasher.finalize()), total))
+    Ok((encode_lower(hasher.finalize().as_slice()), total))
 }
 
 /// Verify a regular file's size bound and lowercase SHA-256 hex digest.
@@ -250,7 +251,10 @@ impl<R> CompressedHashingReader<R> {
     }
 
     fn finish_hex(self) -> (String, u64) {
-        (format!("{:x}", self.hasher.finalize()), self.bytes_read)
+        (
+            encode_lower(self.hasher.finalize().as_slice()),
+            self.bytes_read,
+        )
     }
 }
 
@@ -426,7 +430,7 @@ fn parse_pax_records(bytes: &[u8], global: bool) -> Result<PaxOverrides, Tarball
         let record_len: usize = len_str
             .parse()
             .map_err(|_| TarballError::new("invalid_pax_header", "PAX record length overflow"))?;
-        if record_len <= sp + 2 || pos + record_len > bytes.len() {
+        if record_len <= sp + 2 || pos.checked_add(record_len).is_none_or(|e| e > bytes.len()) {
             return Err(TarballError::new(
                 "invalid_pax_header",
                 "PAX record length out of bounds",
@@ -2177,6 +2181,25 @@ mod tests {
                 .unwrap_err()
                 .code,
             "unsupported_platform"
+        );
+    }
+
+    #[test]
+    fn parse_pax_records_rejects_malformed_and_overflowing_lengths() {
+        assert_eq!(
+            parse_pax_records(b"1 \n", false)
+                .err()
+                .expect("expected malformed PAX error")
+                .code,
+            "invalid_pax_header"
+        );
+        let overflow = format!("6 a=b\n{} a=b\n", usize::MAX);
+        assert_eq!(
+            parse_pax_records(overflow.as_bytes(), false)
+                .err()
+                .expect("expected overflowing PAX error")
+                .code,
+            "invalid_pax_header"
         );
     }
 }

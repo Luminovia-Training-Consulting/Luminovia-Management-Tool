@@ -167,7 +167,9 @@ pub(super) fn migrate(path: &Path, apply: bool) -> Result<bool, &'static str> {
         if created {
             let _ = fs::remove_file(&worker);
         }
-        let _ = dir.sync_all();
+        if let Err(sync_err) = dir.sync_all() {
+            eprintln!("failed to sync relay config directory during rollback: {sync_err}");
+        }
         return Err(err);
     }
     dir.sync_all()

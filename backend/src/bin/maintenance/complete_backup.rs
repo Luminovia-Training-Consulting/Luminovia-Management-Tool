@@ -703,10 +703,11 @@ fn run_cmd(
     let stdin_data = data.map(|d| d.to_vec());
     let mut stdin_pipe = child.stdin.take();
     let writer = stdin_data.map(|payload| {
-        thread::spawn(move || {
+        thread::spawn(move || -> io::Result<()> {
             if let Some(mut s) = stdin_pipe.take() {
-                let _ = s.write_all(&payload);
+                s.write_all(&payload)?;
             }
+            Ok(())
         })
     });
 
@@ -720,22 +721,33 @@ fn run_cmd(
     });
 
     let mut stderr_pipe = child.stderr.take();
-    let stderr_reader = thread::spawn(move || {
+    let stderr_reader = thread::spawn(move || -> io::Result<()> {
         let mut buf = [0u8; 4096];
         if let Some(mut s) = stderr_pipe.take() {
-            while let Ok(n) = s.read(&mut buf) {
-                if n == 0 {
-                    break;
+            loop {
+                match s.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(_) => {}
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e),
                 }
             }
         }
+        Ok(())
     });
 
     let status = wait_with_timeout(&mut child, timeout).map_err(|_| err_code())?;
     if let Some(handle) = writer {
-        let _ = handle.join();
+        match handle.join() {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) if e.kind() == io::ErrorKind::BrokenPipe => {}
+            Ok(Err(_)) | Err(_) => return Err(err_code()),
+        }
     }
-    let _ = stderr_reader.join();
+    stderr_reader
+        .join()
+        .map_err(|_| err_code())?
+        .map_err(|_| err_code())?;
     let stdout = stdout_reader
         .join()
         .map_err(|_| err_code())?

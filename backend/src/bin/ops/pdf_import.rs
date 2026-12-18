@@ -3,6 +3,7 @@
 //! Ported from `scripts/import-job-source-pdfs.py`.
 
 use luminovia_backend::hex::{is_lower_hex, sha256_hex};
+use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -165,21 +166,43 @@ pub fn collect_validated_sources(
     Ok(sources)
 }
 
+fn bucket_privacy_query() -> String {
+    Query::select()
+        .column("public")
+        .from(("storage", "buckets"))
+        .and_where(Expr::col("id").eq(BUCKET))
+        .to_string(PostgresQueryBuilder)
+}
+
+fn expected_sources_query() -> String {
+    Query::select()
+        .column("sha256")
+        .from(("public", "building_block_sources"))
+        .to_string(PostgresQueryBuilder)
+}
+
+fn existing_objects_query() -> String {
+    Query::select()
+        .column("name")
+        .from(("storage", "objects"))
+        .and_where(Expr::col("bucket_id").eq(BUCKET))
+        .and_where(Expr::col("name").like(format!("{PREFIX}%")))
+        .to_string(PostgresQueryBuilder)
+}
+
 /// Imports missing verified PDFs into private Storage and verifies every stored object's digest.
 pub async fn import_sources(directory: &Path) -> Result<Value, ImportError> {
-    if db_query("select public from storage.buckets where id='portal-clean'")? != ["f"] {
+    if db_query(&bucket_privacy_query())? != ["f"] {
         return Err(ImportError::Coded("source_bucket_must_be_private"));
     }
-    let expected: HashSet<String> = db_query("select sha256 from public.building_block_sources")?
+    let expected: HashSet<String> = db_query(&expected_sources_query())?
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect();
-    let existing: HashSet<String> = db_query(
-        "select name from storage.objects where bucket_id='portal-clean' and name like 'course-sources/%'",
-    )?
-    .into_iter()
-    .filter(|s| !s.is_empty())
-    .collect();
+    let existing: HashSet<String> = db_query(&existing_objects_query())?
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect();
 
     let gateway = inspect_container(GATEWAY_CONTAINER)?;
     let functions = inspect_container(FUNCTIONS_CONTAINER)?;
@@ -349,6 +372,22 @@ mod tests {
         assert_eq!(
             extract_container_env(&fn_container, "SUPABASE_SERVICE_ROLE_KEY").unwrap(),
             "secret-role-key"
+        );
+    }
+
+    #[test]
+    fn renders_catalogue_and_storage_queries_via_sea_query() {
+        assert_eq!(
+            bucket_privacy_query(),
+            r#"SELECT "public" FROM "storage"."buckets" WHERE "id" = 'portal-clean'"#
+        );
+        assert_eq!(
+            expected_sources_query(),
+            r#"SELECT "sha256" FROM "public"."building_block_sources""#
+        );
+        assert_eq!(
+            existing_objects_query(),
+            r#"SELECT "name" FROM "storage"."objects" WHERE "bucket_id" = 'portal-clean' AND "name" LIKE 'course-sources/%'"#
         );
     }
 }

@@ -7,6 +7,7 @@ use super::config::{
     sha256_hex,
 };
 use jiff::{SignedDuration, Timestamp};
+use luminovia_backend::hex::encode_lower;
 #[cfg(test)]
 use sea_query::{Expr, Func, Order, PostgresQueryBuilder, Query};
 use serde::{
@@ -125,16 +126,6 @@ fn generate_uuid_v4() -> String {
         bytes[14],
         bytes[15],
     )
-}
-
-fn encode_hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &b in bytes {
-        out.push(HEX[(b >> 4) as usize] as char);
-        out.push(HEX[(b & 0x0f) as usize] as char);
-    }
-    out
 }
 
 /// Produce canonical JSON matching Python's
@@ -584,7 +575,7 @@ pub(crate) struct UpdaterQueries {
 pub(crate) fn built_in_updater_queries() -> Value {
     let journal = ("supabase_migrations", "schema_migrations");
     let source = "journal-source";
-    let source_hex = encode_hex(source.as_bytes());
+    let source_hex = encode_lower(source.as_bytes());
     let source_bytes = Func::cust("pg_catalog.decode")
         .arg(source_hex.as_str())
         .arg("hex");
@@ -757,7 +748,7 @@ pub(crate) fn migration_sql(
         return Err("invalid_migration_identity");
     }
     let [prefix, after_version, after_name, suffix] = &queries.record;
-    let source_hex = encode_hex(source.as_bytes());
+    let source_hex = encode_lower(source.as_bytes());
     let record =
         format!("{prefix}{version}{after_version}{name}{after_name}{source_hex}{suffix}\n");
     let execution = migration_execution_source(source);
@@ -1923,7 +1914,7 @@ mod tests {
             MIGRATION_TRANSACTION_TIMEOUT_MS,
         )
         .unwrap();
-        assert!(command.contains(&encode_hex(src.as_bytes())));
+        assert!(command.contains(&encode_lower(src.as_bytes())));
         assert!(command.contains("pg_advisory_xact_lock"));
         assert!(command.contains("SET LOCAL lock_timeout = 5000;\n"));
         assert!(command.contains("SET LOCAL statement_timeout = 180000;\n"));

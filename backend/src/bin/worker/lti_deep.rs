@@ -9,7 +9,7 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use hyper::{Request, body::Incoming};
-use luminovia_backend::invoice_repository::launch_worker;
+use luminovia_backend::{hex::is_lower_hex, invoice_repository::launch_worker};
 use reqwest::Url;
 use serde_json::{Value, json};
 
@@ -138,7 +138,7 @@ pub(super) async fn handle(
     ) else {
         return reply(403);
     };
-    if !lower_hex_64(data) {
+    if !is_lower_hex(data, 64) {
         return reply(403);
     }
     let received = match worker
@@ -199,13 +199,6 @@ fn bounded(value: &str, limit: usize) -> bool {
         && !value.bytes().any(|byte| byte < 32 || byte == 127)
 }
 
-fn lower_hex_64(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
 fn valid_origin(value: &str) -> bool {
     let Ok(url) = Url::parse(value) else {
         return false;
@@ -247,8 +240,8 @@ mod tests {
         assert!(!bounded("", 1));
         assert!(!bounded("ab", 1));
         assert!(!bounded("a\nb", 8));
-        assert!(lower_hex_64(&"a".repeat(64)));
-        assert!(!lower_hex_64(&"A".repeat(64)));
+        assert!(is_lower_hex(&"a".repeat(64), 64));
+        assert!(!is_lower_hex(&"A".repeat(64), 64));
         assert!(valid_uuid("9fd005da-8c5f-4f15-9f89-6dd06139ac2e"));
         assert!(!valid_uuid("9fd005da-8c5f-4f15-9f89-6dd06139ac2Z"));
     }
