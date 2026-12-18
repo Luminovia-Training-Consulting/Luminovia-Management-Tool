@@ -146,7 +146,7 @@ describe("dashboard finance cards", () => {
     const link = await screen.findByRole("link", {
       name: /Fictional training company/,
     });
-    expect(link.getAttribute("href")).toBe("/client");
+    expect(link.getAttribute("href")).toBe("/client/finance");
     expect(link.textContent).toContain("Confirmed assignment spend");
   });
 

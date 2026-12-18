@@ -11,8 +11,8 @@ const sectionOrder = [
 
 export type CourseSection = (typeof sectionOrder)[number];
 
-/** Partition the chronologically sorted matches before paging. Drafts have a
- * schedule for filtering but must not be mistaken for delivered courses. */
+/** Partition the chronologically sorted matches before paging. Unpublished
+ * templates have a schedule for filtering but must not be mistaken for delivered courses. */
 export function courseListSections<
   T extends { phase: CoursePhase; status: string },
 >(

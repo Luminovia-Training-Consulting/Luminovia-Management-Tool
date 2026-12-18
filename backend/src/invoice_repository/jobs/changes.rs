@@ -9,9 +9,6 @@ mod dao;
 mod detail;
 pub(in crate::invoice_repository) use detail::desk;
 mod schedule;
-pub(in crate::invoice_repository) use schedule::{
-    GroupCapacity, MAX_GROUP, SchedulePhase, restricted, staffing_allows_change,
-};
 mod source;
 pub(super) use detail::{Detail, Link, candidates, details, linked};
 mod amounts;

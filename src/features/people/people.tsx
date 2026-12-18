@@ -1,11 +1,10 @@
 /**
  * Searchable people directory and permitted profiles with courses/reviews. Start DMs through the
- * existing RPC; moderation remains a separate reasoned action.
+ * existing RPC.
  */
-import { callRpc } from "../../lib/rpc";
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { MessageCircle, Star } from "lucide-react";
 import { UnavailablePerson } from "../accounts/unavailable-person";
@@ -26,18 +25,15 @@ import {
   CompanyLecturerFeedback,
 } from "./company-lecturer-feedback";
 import { dateTime } from "../../lib/dates";
-import { requireOnline, useOnline } from "../../lib/online";
+import { useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
-import { Dialog } from "../../components/ui/dialog";
 import {
   ErrorState,
   Field,
   Loading,
-  Notice,
   PageHeading,
 } from "../../components/common";
 import {
-  type CourseReview,
   type PersonSummary,
   type TaughtCourse,
   peopleDirectoryQuery,
@@ -243,68 +239,6 @@ function BookedPeopleDirectory({
   );
 }
 
-/** Request reasoned moderation rather than silently deleting a review in the browser. */
-function ModerateReview({ review }: { review: CourseReview }) {
-  const { t } = useTranslation("people");
-  const online = useOnline();
-  const client = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("");
-  const mutation = useMutation({
-    mutationFn: async () => {
-      requireOnline();
-      await callRpc("moderate_course_review", {
-        p_review_id: review.id,
-        p_hidden: !review.hidden,
-        p_reason: reason,
-      });
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["lecturer-reviews"] }),
-        client.invalidateQueries({ queryKey: ["people-directory"] }),
-      ]);
-      setOpen(false);
-      setReason("");
-    },
-  });
-  return (
-    <>
-      <Button variant="ghost" disabled={!online} onClick={() => setOpen(true)}>
-        {t(review.hidden ? "restore" : "hide")}
-      </Button>
-      <Dialog
-        open={open}
-        onOpenChange={setOpen}
-        title={t("moderation")}
-        description={t("moderationHelp")}
-      >
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            mutation.mutate();
-          }}
-        >
-          <Field id={`review-reason-${review.id}`} label={t("reason")}>
-            <textarea
-              id={`review-reason-${review.id}`}
-              required
-              minLength={1}
-              maxLength={1000}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </Field>
-          <Button disabled={!online || mutation.isPending || !reason.trim()}>
-            {t("save")}
-          </Button>
-          {mutation.isError && <Notice kind="error">{t("error")}</Notice>}
-        </form>
-      </Dialog>
-    </>
-  );
-}
-
 /** Keep a shareable lecturer view independent of the existing full profile. */
 export function PersonProfile() {
   const { id = "" } = useParams();
@@ -391,7 +325,17 @@ function BookedPersonProfile({ id }: { id: string }) {
             </Button>
           )}
         <Button asChild variant="ghost">
-          <Link to="/people">{t("back")}</Link>
+          <Link
+            to={
+              portalInternalEdition &&
+              roles.isSuccess &&
+              roles.data.includes("client")
+                ? "/courses"
+                : "/people"
+            }
+          >
+            {t("back")}
+          </Link>
         </Button>
         {id !== actor &&
           !contacts.isError &&
@@ -543,14 +487,6 @@ function BookedPersonProfile({ id }: { id: string }) {
                       details.time_zone,
                     )}
                   </small>
-                  {review.hidden && (
-                    <Notice>
-                      {t("hidden")}
-                      {review.moderation_reason &&
-                        ` · ${review.moderation_reason}`}
-                    </Notice>
-                  )}
-                  {details.can_moderate && <ModerateReview review={review} />}
                 </li>
               ))}
             </ul>

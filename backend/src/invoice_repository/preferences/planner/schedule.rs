@@ -62,6 +62,16 @@ pub(in super::super) async fn courses(db: &mut PgConnection, w: Window) -> Resul
                 .push(json!({"topics":entry}));
         }
     }
+    let mut lecturers = BTreeMap::<String, Vec<Value>>::new();
+    for row in course_dao::course_lecturers(db, &ids).await? {
+        lecturers
+            .entry(row.try_get("course_run_id")?)
+            .or_default()
+            .push(json!({
+                "id": text(&row, "lecturer_id")?,
+                "display_name": row.try_get::<Option<&str>, _>("display_name")?.unwrap_or_default(),
+            }));
+    }
     let mut items = Vec::with_capacity(runs.len());
     for r in &runs {
         let id = text(r, "id")?;
@@ -71,8 +81,16 @@ pub(in super::super) async fn courses(db: &mut PgConnection, w: Window) -> Resul
         let organisation = r
             .try_get::<Option<&str>, _>("name")?
             .map(|name| json!({"name":name}));
-        items.push(json!({"id":id,"template_id":template,"organisation_id":r.try_get::<Option<&str>,_>("organisation_id")?,
- "course_sessions":slots.remove(id).ok_or(INVALID)?,"course_templates":course,"organisations":organisation}));
+        items.push(json!({
+            "id": id,
+            "template_id": template,
+            "organisation_id": r.try_get::<Option<&str>, _>("organisation_id")?,
+            "time_zone": text(r, "time_zone")?,
+            "course_sessions": slots.remove(id).ok_or(INVALID)?,
+            "course_templates": course,
+            "organisations": organisation,
+            "lecturers": lecturers.remove(id).unwrap_or_default(),
+        }));
     }
     Ok(json!({"items":items,"next_after":cursor}))
 }

@@ -1,6 +1,7 @@
-/** Present the management-only offer workflow using responsive, labelled course cards. */
+/** Present the course offer workflow using responsive, labelled course cards. */
 import "../../components/course-card.css";
 import { useId, type CSSProperties, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import "./course-offer-cards.css";
 import { useTranslation } from "react-i18next";
 import { dateTimeOrNull, validZone } from "../../lib/dates";
@@ -12,8 +13,8 @@ import {
 } from "../learning/course-phase";
 
 const offerGroupPresentation = {
-  noOffer: { label: "draft", tone: "amber" },
-  draftOffer: { label: "draft", tone: "amber" },
+  noOffer: { label: "courseRunTemplate", tone: "amber" },
+  draftOffer: { label: "courseRunTemplate", tone: "amber" },
   openOffer: { label: "courseOpenOffer", tone: "blue" },
   filledOffer: { label: "courseRunAssigned", tone: "mint" },
   closedOffer: { label: "courseClosedOffer", tone: "violet" },
@@ -33,7 +34,7 @@ type CourseOfferRow = {
     | "marketplaceExpired"
     | "marketplaceStarted"
     | null;
-  lecturers: string[];
+  lecturers: { id?: string; name: string }[];
   accentStyle: CSSProperties | undefined;
   preparation: ReactNode;
   selection: ReactNode;
@@ -137,9 +138,18 @@ export function CourseOfferTable({
                       <dt>{t("courseLecturerFilter")}</dt>
                       <dd>
                         {lecturers.length
-                          ? lecturers.map((lecturer) => (
-                              <span key={lecturer}>{lecturer}</span>
-                            ))
+                          ? lecturers.map((lecturer) =>
+                              lecturer.id ? (
+                                <Link
+                                  key={lecturer.id}
+                                  to={`/people/${lecturer.id}`}
+                                >
+                                  {lecturer.name}
+                                </Link>
+                              ) : (
+                                <span key={lecturer.name}>{lecturer.name}</span>
+                              ),
+                            )
                           : "—"}
                       </dd>
                     </div>

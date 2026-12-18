@@ -17,7 +17,6 @@ import { ResultFilter } from "../../components/result-filter";
  */
 import "../taxonomy/i18n";
 import {
-  Fragment,
   lazy,
   Suspense,
   useCallback,
@@ -508,6 +507,9 @@ export function CoursesPage() {
     !permissions.data?.includes("jobs.manage") &&
     !permissions.data?.includes("organisations.manage");
   const teachingCourseList = !manage && hasTeachingRole(roles.data) === true;
+  const hasOfferView = Boolean(
+    canPrepareOffer || companyViewer || teachingCourseList,
+  );
   // Lecturers use the directories to enrich cards. Course content and access
   // still depend on the authorized runs and templates queries.
   const optionalRunDirectories = teachingCourseList && !companyViewer;
@@ -556,7 +558,7 @@ export function CoursesPage() {
     name: string;
   }>();
   const selectedLecturer =
-    scopeReady && canPrepareOffer && lecturerSelection?.actor === actor
+    scopeReady && hasOfferView && lecturerSelection?.actor === actor
       ? lecturerSelection
       : undefined;
   if (lecturerSelection && !selectedLecturer) setLecturerSelection(undefined);
@@ -694,11 +696,11 @@ export function CoursesPage() {
     );
   };
   const selectedRunStatus =
-    canPrepareOffer ||
+    hasOfferView ||
     (manage && ["planning", "published", "archived"].includes(runStatus))
       ? runStatus
       : "all";
-  const onlyAssignedRuns = canPrepareOffer && selectedRunStatus === "assigned";
+  const onlyAssignedRuns = hasOfferView && selectedRunStatus === "assigned";
   const tab =
     (manage || companyViewer) && params.get("tab") === "templates"
       ? "templates"
@@ -711,7 +713,7 @@ export function CoursesPage() {
   const needsRuns = tab === "runs";
   const unfilteredCatalogue = runsQuery(
     actor,
-    canPrepareOffer,
+    hasOfferView,
     companyOnlyCatalogue,
     teachingCourseList,
   );
@@ -719,7 +721,7 @@ export function CoursesPage() {
   const catalogue = catalogueOrganisation
     ? runsQuery(
         actor,
-        canPrepareOffer,
+        hasOfferView,
         companyOnlyCatalogue,
         teachingCourseList,
         undefined,
@@ -750,7 +752,7 @@ export function CoursesPage() {
       ? companyCourseDetailQuery(actor, linkedRunId ?? null)
       : runsQuery(
           actor,
-          canPrepareOffer,
+          hasOfferView,
           true,
           teachingCourseList,
           linkedRunId ?? null,
@@ -818,7 +820,7 @@ export function CoursesPage() {
   // cards and is loaded separately by editors when their fields are opened.
   const needsOrganisationDirectory =
     manage || (tab === "runs" && !companyOnlyCatalogue);
-  const needsTopics = tab === "runs" && !canPrepareOffer;
+  const needsTopics = tab === "runs" && !hasOfferView;
   const orgs = useQuery({
     ...orgQuery(actor),
     enabled:
@@ -1037,15 +1039,22 @@ export function CoursesPage() {
     ({ id }) => id === detail?.organisation_id,
   );
   const companyOwnsDetail = Boolean(detailCompany);
+  const hasOwnClaim = useCallback(
+    (job: NonNullable<CourseRun["jobs"]>[number]) =>
+      job.own_claim?.some(({ lecturer_id }) => lecturer_id === actor) ===
+        true ||
+      job.job_claims?.some(
+        ({ lecturer_id, status }) =>
+          lecturer_id === actor && status === "confirmed",
+      ) === true,
+    [actor],
+  );
   const canOpenPreparation =
     detail &&
     !detail.archived_at &&
     (manage ||
       companyOwnsDetail ||
-      (teachingCourseList &&
-        detail.jobs?.some((job) =>
-          job.own_claim?.some(({ lecturer_id }) => lecturer_id === actor),
-        )));
+      (teachingCourseList && detail.jobs?.some(hasOwnClaim)));
   // An existing checklist bookmark still resolves against the live readiness
   // endpoint, including when its role-scoped course metadata is sparse.
   const preparationRequested =
@@ -1450,7 +1459,7 @@ export function CoursesPage() {
     return new Map(
       (runs.data ?? []).map((run) => {
         const template = findTemplate(run);
-        const lecturers = canPrepareOffer
+        const lecturers = hasOfferView
           ? (assignmentsByRun
               .get(run.id)
               ?.flatMap((assignment) =>
@@ -1476,7 +1485,7 @@ export function CoursesPage() {
     runs.data,
     findTemplate,
     organisationName,
-    canPrepareOffer,
+    hasOfferView,
     assignmentsByRun,
   ]);
   const { filteredRuns, draftCount } = useMemo(() => {
@@ -1489,7 +1498,7 @@ export function CoursesPage() {
       if (
         (!manage && run.archived_at) ||
         (onlyAssignedRuns && !assignments.length) ||
-        (canPrepareOffer &&
+        (hasOfferView &&
           lecturer &&
           !assignments.some(({ lecturers }) =>
             lecturers.some(({ id }) => id === lecturer),
@@ -1500,7 +1509,7 @@ export function CoursesPage() {
       if (needle && !runSearchText?.get(run.id)?.includes(needle)) continue;
       if (status === "planning") draftCount++;
       if (
-        canPrepareOffer
+        hasOfferView
           ? !matchesOfferFilter(offerGroup, selectedRunStatus)
           : selectedRunStatus !== "all" && status !== selectedRunStatus
       )
@@ -1523,7 +1532,7 @@ export function CoursesPage() {
     assignmentsByRun,
     manage,
     onlyAssignedRuns,
-    canPrepareOffer,
+    hasOfferView,
     lecturer,
     phase,
     needle,
@@ -1598,11 +1607,7 @@ export function CoursesPage() {
     )
       return [];
     const ids = visibleRuns.flatMap(({ run }) =>
-      !run.archived_at &&
-      (manage ||
-        run.jobs?.some((job) =>
-          job.own_claim?.some(({ lecturer_id }) => lecturer_id === actor),
-        ))
+      !run.archived_at && (manage || run.jobs?.some(hasOwnClaim))
         ? [run.id]
         : [],
     );
@@ -1610,7 +1615,15 @@ export function CoursesPage() {
     for (let index = 0; index < ids.length; index += courseCardReadinessLimit)
       batches.push(ids.slice(index, index + courseCardReadinessLimit));
     return batches;
-  }, [scopeReady, online, tab, manage, teachingCourseList, visibleRuns, actor]);
+  }, [
+    scopeReady,
+    online,
+    tab,
+    manage,
+    teachingCourseList,
+    visibleRuns,
+    hasOwnClaim,
+  ]);
   const preparationSummaries = useQueries({
     queries: readinessBatches.map((ids) =>
       courseCardReadinessQuery(actor, ids),
@@ -1627,12 +1640,7 @@ export function CoursesPage() {
     const course = preparationByRun.get(run.id);
     if (course) return <CourseCardProgress course={course} />;
     // The checklist link is available while the card summary is loading.
-    if (
-      manage ||
-      run.jobs?.some((job) =>
-        job.own_claim?.some(({ lecturer_id }) => lecturer_id === actor),
-      )
-    ) {
+    if (manage || run.jobs?.some(hasOwnClaim)) {
       return (
         <Link className="text-link" to={`/readiness/${run.id}`}>
           {t("detail", { ns: "readiness" })}
@@ -1883,13 +1891,22 @@ export function CoursesPage() {
         ? drafts[0]
         : undefined;
     const open = jobs.filter((job) => isCourseOfferOpen(job, courseNow));
-    const lecturers = [
-      ...new Set(
-        assignmentsByRun
-          .get(run.id)
-          ?.flatMap(({ lecturers }) => lecturers.map(({ name }) => name)),
-      ),
-    ];
+    const lecturers = Array.from(
+      new Map(
+        (assignmentsByRun.get(run.id) ?? []).flatMap(({ lecturers }) =>
+          lecturers.map((entry) => [entry.id ?? entry.name, entry]),
+        ),
+      ).values(),
+    );
+    const company =
+      organisationName(run.organisation_id) ??
+      t(
+        optionalRunDirectories && run.organisation_id && orgs.isPending
+          ? "courseOrganisationLoading"
+          : optionalRunDirectories && run.organisation_id && orgs.isError
+            ? "courseOrganisationUnavailable"
+            : "noCustomer",
+      );
     const closedReason =
       offerGroup === "closedOffer"
         ? courseOfferState(run, courseNow).closedReason
@@ -1911,19 +1928,19 @@ export function CoursesPage() {
       accentStyle: runAccents.get(run.id),
       preparation: coursePreparation(run),
       name: item.title,
-      company: item.organisation_name,
+      company,
       statusDetail,
       lecturers,
-      selection: (
+      selection: manage ? (
         <CourseBulkArchiveSelection
           checkboxOnly
           item={item}
           controls={bulkArchive}
         />
-      ),
+      ) : null,
       actions: (
         <div className="course-offer-row-actions">
-          {singleDraft && (
+          {canPrepareOffer && singleDraft && (
             <PublishOfferDraft
               jobId={singleDraft.id}
               offerTitle={singleDraft.title}
@@ -1933,11 +1950,16 @@ export function CoursesPage() {
               }
             />
           )}
-          {offerGroup === "noOffer" && first && marketplaceAction(run, true)}
+          {canPrepareOffer &&
+            offerGroup === "noOffer" &&
+            first &&
+            marketplaceAction(run, true)}
           {courseLinks(run.id)}
-          <CourseActionDisclosure>
-            {manageRunActions(run, findTemplate(run))}
-          </CourseActionDisclosure>
+          {manage && (
+            <CourseActionDisclosure>
+              {manageRunActions(run, findTemplate(run))}
+            </CourseActionDisclosure>
+          )}
         </div>
       ),
     };
@@ -1956,11 +1978,9 @@ export function CoursesPage() {
   );
   const activeFilters =
     Number(phase !== "all") +
-    (manage
-      ? Number(Boolean(company)) +
-        Number(canPrepareOffer && Boolean(lecturer)) +
-        Number(selectedRunStatus !== "all")
-      : 0);
+    Number(manage && Boolean(company)) +
+    Number(hasOfferView && Boolean(lecturer)) +
+    Number((hasOfferView || manage) && selectedRunStatus !== "all");
   const clearRunFilters = () => {
     setSearch("");
     setPhase("all");
@@ -2052,7 +2072,7 @@ export function CoursesPage() {
                     ? "archive"
                     : status === "published"
                       ? "published"
-                      : "draft",
+                      : "courseRunTemplate",
                 )}
               </span>
               {status === "published" && (
@@ -2424,7 +2444,7 @@ export function CoursesPage() {
               ref={searchField}
               type="search"
               placeholder={
-                canPrepareOffer && tab === "runs"
+                hasOfferView && tab === "runs"
                   ? t("searchCoursesAndLecturers")
                   : undefined
               }
@@ -2445,7 +2465,7 @@ export function CoursesPage() {
                   value={phase}
                   onChange={setPhase}
                 />
-                {canPrepareOffer && (
+                {hasOfferView && (
                   <>
                     <Field
                       id="course-offer-filter"
@@ -2677,7 +2697,7 @@ export function CoursesPage() {
                   <h2 id={titleId}>{heading}</h2>
                   <span className="badge">{sectionTotal}</span>
                 </header>
-                {canPrepareOffer ? (
+                {hasOfferView ? (
                   <CourseOfferTable
                     heading={heading}
                     rows={entries.map(offerRow)}
@@ -3423,7 +3443,7 @@ export function CoursesPage() {
                             ({ status }) => status === "published",
                           )
                         ? "courseOrderOpen"
-                        : "draft",
+                        : "courseRunTemplate",
                 )}
               </span>
               <span className="badge">
@@ -3489,37 +3509,24 @@ export function CoursesPage() {
                   companyAssignments.isSuccess &&
                   companyAssignments.isFetchedAfterMount &&
                   companyAssignments.data.map((job, _, jobs) => (
-                    <Fragment key={job.id}>
-                      {job.can_request_change && (
-                        <Button asChild>
-                          <Link
-                            to={`/changes?job=${encodeURIComponent(job.id)}&new=1`}
-                          >
-                            {t("courseOrderRequestChange", {
+                    <Button key={job.id} asChild variant="secondary">
+                      <Link
+                        to={`/jobs/${encodeURIComponent(job.id)}`}
+                        state={{
+                          courseRunId: detail.id,
+                          orderOrigin: {
+                            pathname: "/courses",
+                            search: routeSearch,
+                          },
+                        }}
+                      >
+                        {jobs.length === 1
+                          ? t("courseCompanyOrderDetails")
+                          : t("courseCompanyNamedOrderDetails", {
                               title: job.title,
                             })}
-                          </Link>
-                        </Button>
-                      )}
-                      <Button asChild variant="secondary">
-                        <Link
-                          to={`/jobs/${encodeURIComponent(job.id)}`}
-                          state={{
-                            courseRunId: detail.id,
-                            orderOrigin: {
-                              pathname: "/courses",
-                              search: routeSearch,
-                            },
-                          }}
-                        >
-                          {jobs.length === 1
-                            ? t("courseCompanyOrderDetails")
-                            : t("courseCompanyNamedOrderDetails", {
-                                title: job.title,
-                              })}
-                        </Link>
-                      </Button>
-                    </Fragment>
+                      </Link>
+                    </Button>
                   ))}
                 {canEditDetailSchedule && (
                   <Button

@@ -114,12 +114,6 @@ const RecordPlanningTool = lazy(() =>
     default: RecordPlanningTool,
   })),
 );
-const CompanyAssignmentChanges = lazy(() =>
-  import("../changes/company-assignment-change").then(
-    ({ CompanyAssignmentChanges }) => ({ default: CompanyAssignmentChanges }),
-  ),
-);
-
 const AssignmentAmendments = lazy(() =>
   import("../changes/changes").then(({ AssignmentAmendments }) => ({
     default: AssignmentAmendments,
@@ -1023,17 +1017,6 @@ export function JobDetail() {
               )}
             </>
           )}
-          {__PORTAL_INTERNAL_EDITION__ &&
-            roles.isSuccess &&
-            roles.data.includes("client") && (
-              <Suspense fallback={null}>
-                <CompanyAssignmentChanges
-                  key={job.id}
-                  jobId={job.id}
-                  ownedDispatch={companyDispatchOnly}
-                />
-              </Suspense>
-            )}
         </div>
       </div>
     </>

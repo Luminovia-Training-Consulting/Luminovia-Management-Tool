@@ -89,9 +89,22 @@ export const NotificationRow = memo(function NotificationRow({
   mark: (id: string, read: boolean) => void;
 }) {
   const { t, i18n } = useTranslation("inbox");
+  const canMarkUnread = !readOnly && !disabled && !item.read_at;
   return (
     <li
       className={`notification-row ${item.read_at ? "" : "notification-unread"}`}
+      onClick={(event) => {
+        if (!canMarkUnread) return;
+        if (
+          event.target instanceof Element &&
+          event.target.closest(
+            "button, a, input, select, textarea, label, [role='button'], [role='link']",
+          )
+        ) {
+          return;
+        }
+        mark(item.id, true);
+      }}
     >
       <div className="notification-row-copy">
         <strong>
@@ -124,7 +137,14 @@ export const NotificationRow = memo(function NotificationRow({
       {(item.href || !compact || (!readOnly && !item.read_at)) && (
         <div className="notification-row-actions">
           {item.href ? (
-            <Link to={item.href}>{t("open")}</Link>
+            <Link
+              to={item.href}
+              onClick={() => {
+                if (canMarkUnread) mark(item.id, true);
+              }}
+            >
+              {t("open")}
+            </Link>
           ) : (
             !compact && <p className="muted">{t("unavailable")}</p>
           )}

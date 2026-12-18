@@ -14,6 +14,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("planner_runs", scope::planner_runs()),
     built_view!("planner_course_slots", scope::planner_course_slots()),
     built_view!("planner_course_topics", scope::planner_course_topics()),
+    built_view!(
+        "planner_course_lecturers",
+        scope::planner_course_lecturers()
+    ),
     built_view!("planner_metadata", scope::planner_metadata()),
     built_view!("planner_topics", scope::planner_topics()),
     built_view!("planner_access", access::planner_access()),

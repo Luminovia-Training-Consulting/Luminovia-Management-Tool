@@ -888,6 +888,13 @@ describe("role-aware dashboard previews", () => {
       expect(
         screen.queryByRole("region", { name: "Verwaltung: nächste Schritte" }),
       ).not.toBeInTheDocument();
+      expect(rpcCalls("my_assignment_fees")).toHaveLength(0);
+      expect(rpcCalls("dashboard_next_course_preparation")).toHaveLength(0);
+      expect(
+        screen
+          .getAllByRole("link")
+          .some((link) => link.getAttribute("href") === "/client"),
+      ).toBe(false);
     },
   );
   it("only management capability reveals authorized server aggregate follow-ups", async () => {
@@ -989,5 +996,142 @@ describe("role-aware dashboard previews", () => {
     expect(fake.calls.some(({ table }) => table === "personal_events")).toBe(
       false,
     );
+  });
+  it("renders the unified management layout for a company account with company KPIs, widgets, upcoming runs, and open offers", async () => {
+    fake.roles = ["client"];
+    fake.tables.documents = [];
+    const offerJobId = crypto.randomUUID();
+    const runJobId = crypto.randomUUID();
+    fake.rpcData.job_dashboard = {
+      open_count: 2,
+      assignment_count: 3,
+      next_session_count: 4,
+      matching: false,
+      suggestions: [
+        job("company-offer", {
+          id: offerJobId,
+          amount: null,
+          total_amount: null,
+          capacity: 2,
+          open_positions: 2,
+          job_sessions: [
+            {
+              id: crypto.randomUUID(),
+              job_id: offerJobId,
+              starts_at: ahead(5),
+              ends_at: ahead(6),
+            },
+          ],
+        }),
+      ],
+      next_assignments: [
+        {
+          id: crypto.randomUUID(),
+          starts_at: ahead(3),
+          ends_at: ahead(4),
+          accepted_fee: null,
+          job: {
+            id: runJobId,
+            title: "Company Security Run",
+            company_internal: false,
+          },
+        },
+      ],
+      management: { drafts: 1, expired: 1, upcoming: 2 },
+      as_of: ahead(0),
+    };
+    setup();
+    expect(await screen.findByRole("heading", { level: 1 })).toBeVisible();
+
+    const openMetric = await screen.findByRole("link", {
+      name: /Offene Kursaufträge/,
+    });
+    expect(openMetric).toHaveAttribute("href", "/courses");
+    expect(within(openMetric).getByText("2")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: /Aktive Kurse/ }),
+    ).toHaveAttribute("href", "/courses");
+    expect(
+      screen.getByRole("link", { name: /Deine nächsten Termine/ }),
+    ).toHaveAttribute("href", "/calendar");
+
+    const quickLinks = within(
+      screen.getByRole("navigation", { name: "Direkt weiter" }),
+    );
+    expect(quickLinks.getAllByRole("link")).toHaveLength(4);
+    expect(
+      quickLinks.getByRole("link", { name: "Meine Kursaufträge" }),
+    ).toHaveAttribute("href", "/courses");
+    expect(
+      quickLinks.getByRole("link", { name: "Kalender öffnen" }),
+    ).toHaveAttribute("href", "/calendar");
+
+    const followups = within(
+      await screen.findByRole("region", {
+        name: "Kursaufträge: nächste Schritte",
+      }),
+    );
+    expect(
+      followups.getByText("1 offene Kursanfrage oder Entwurf prüfen"),
+    ).toBeVisible();
+    expect(
+      followups.getByText(
+        "2 offene Kurse mit Terminen in den nächsten 14 Tagen",
+      ),
+    ).toBeVisible();
+    expect(
+      followups.getByText("1 offenen Kurs nach Startdatum prüfen"),
+    ).toBeVisible();
+    expect(
+      followups.getByRole("link", { name: "Kurse verwalten" }),
+    ).toHaveAttribute("href", "/courses");
+    expect(
+      followups.getByRole("link", { name: "Dozent:innen bewerten" }),
+    ).toHaveAttribute("href", "/my-reviews");
+
+    const upcomingRuns = within(
+      screen.getByRole("region", { name: "Nächste Kurstermine" }),
+    );
+    expect(
+      upcomingRuns.getByRole("link", { name: "Company Security Run" }),
+    ).toHaveAttribute("href", "/courses");
+    expect(
+      upcomingRuns.getByRole("link", { name: "Kalender öffnen" }),
+    ).toHaveAttribute("href", "/calendar");
+
+    const openOffers = within(
+      screen.getByRole("region", { name: "Offene Kurse & Angebote" }),
+    );
+    expect(
+      openOffers.getByRole("link", { name: /Fictional company-offer/ }),
+    ).toHaveAttribute("href", "/courses");
+    expect(
+      openOffers.getByRole("link", { name: "Dozent:innen bewerten" }),
+    ).toHaveAttribute("href", "/my-reviews");
+
+    expect(rpcCalls("my_assignment_fees")).toHaveLength(0);
+    expect(rpcCalls("dashboard_next_course_preparation")).toHaveLength(0);
+    expect(
+      screen
+        .getAllByRole("link")
+        .some((link) => link.getAttribute("href") === "/client"),
+    ).toBe(false);
+  });
+  it("routes management with a company account to /client/finance instead of /client", async () => {
+    fake.roles = ["management", "client"];
+    fake.rpcData.get_my_permissions = ["jobs.manage"];
+    setup();
+    const quickLinks = within(
+      await screen.findByRole("navigation", { name: "Direkt weiter" }),
+    );
+    expect(quickLinks.getAllByRole("link")).toHaveLength(4);
+    expect(
+      quickLinks.getByRole("link", { name: "Unternehmensfinanzen" }),
+    ).toHaveAttribute("href", "/client/finance");
+    expect(
+      screen
+        .getAllByRole("link")
+        .some((link) => link.getAttribute("href") === "/client"),
+    ).toBe(false);
   });
 });

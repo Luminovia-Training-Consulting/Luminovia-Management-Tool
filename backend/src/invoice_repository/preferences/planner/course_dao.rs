@@ -35,7 +35,7 @@ pub(super) async fn runs(
     for field in ["id", "template_id", "organisation_id"] {
         q.expr_as(text(field), field);
     }
-    q.columns(["title", "name"])
+    q.columns(["time_zone", "title", "name"])
         .from_as(("private", "planner_runs"), "r")
         .and_where(Expr::exists(slots));
     if let Some(after) = after {
@@ -80,6 +80,24 @@ pub(super) async fn template_topics(
             .and_where(uuid_set("template_id", ids))
             .order_by(("l", "template_id"), Order::Asc)
             .order_by(("l", "topic_id"), Order::Asc),
+    )
+    .await
+}
+pub(super) async fn course_lecturers(
+    db: &mut PgConnection,
+    ids: &[&str],
+) -> sqlx::Result<Vec<PgRow>> {
+    load(
+        db,
+        Query::select()
+            .expr_as(text("course_run_id"), "course_run_id")
+            .expr_as(text("lecturer_id"), "lecturer_id")
+            .column("display_name")
+            .from_as(("private", "planner_course_lecturers"), "l")
+            .and_where(uuid_set("course_run_id", ids))
+            .order_by(("l", "course_run_id"), Order::Asc)
+            .order_by(("l", "display_name"), Order::Asc)
+            .order_by(("l", "lecturer_id"), Order::Asc),
     )
     .await
 }

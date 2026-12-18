@@ -158,12 +158,9 @@ pub(super) async fn reviews(db: &mut PgConnection, profile: Profile) -> Result<V
     for row in rows {
         let flag = |name: &str| row.try_get::<bool, _>(name);
         let own = flag("mine")?;
-        let hidden = flag("hidden")?;
-        let moderator = flag("moderator")?;
         if flag("deleted")?
             || !flag("premium")?
             || row.try_get::<Option<&str>, _>("status")? != Some("completed")
-            || (hidden && !own && !moderator)
         {
             continue;
         }
@@ -184,7 +181,7 @@ pub(super) async fn reviews(db: &mut PgConnection, profile: Profile) -> Result<V
         reviews.push(json!({"id":text("id")?,"course_run_id":text("course_run_id")?,"course_title":text("title")?,
             "rating":row.try_get::<i32,_>("rating")?,"comment":text("comment")?,"version":row.try_get::<i32,_>("version")?,
             "created_at":date("created_at")?,"updated_at":date("updated_at")?,"mine":own,"reviewer_label":if own{"self"}else{"participant"},
-            "reviewer_id":text("reviewer_id")?,"hidden":hidden,"moderation_reason":if own||moderator{text("reason")?}else{Some("")}}));
+            "reviewer_id":text("reviewer_id")?,"hidden":false,"moderation_reason":""}));
     }
     Ok(Value::Array(reviews))
 }

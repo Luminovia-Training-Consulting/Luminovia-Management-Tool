@@ -514,3 +514,68 @@ pub(super) async fn confirmation_times(
     );
     bounded(sqlx::query_as_with(sql, args).fetch_all(db).await?)
 }
+
+pub(super) async fn has_role(db: &mut PgConnection, role: &str) -> Result<bool> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr(Expr::val(1))
+            .from(("private", "reader_roles"))
+            .and_where(Expr::col("role").eq(role))
+            .limit(1),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}
+
+pub(super) async fn company_jobs(db: &mut PgConnection) -> Result<Vec<PgRow>> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(Expr::col(("j", "id")).cast_as("text"), "id")
+            .column(("j", "title"))
+            .column(("j", "description"))
+            .column(("j", "delivery_type"))
+            .column(("j", "time_zone"))
+            .column(("j", "status"))
+            .column(("j", "currency"))
+            .expr_as(Expr::col(("j", "capacity")).cast_as("int"), "capacity")
+            .column(("j", "capacity_basis"))
+            .column(("j", "rate_unit"))
+            .expr_as(Expr::col(("j", "created_at")).cast_as("text"), "created_at")
+            .column(("j", "terms_version"))
+            .column(("j", "company_internal"))
+            .column(("c", "customer_name"))
+            .column(("c", "location"))
+            .from_as(("private", "discovery_jobs"), "j")
+            .join_as(
+                JoinType::LeftJoin,
+                ("private", "discovery_customers"),
+                "c",
+                Expr::col(("j", "id")).equals(("c", "id")),
+            )
+            .and_where(Expr::col(("j", "company")))
+            .order_by(("j", "created_at"), Order::Desc)
+            .order_by(("j", "id"), Order::Asc)
+            .limit(LIMIT as u64),
+    );
+    bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+pub(super) async fn pending_company_requests(db: &mut PgConnection) -> Result<usize> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(Expr::col(("r", "id")).cast_as("text"), "id")
+            .from_as(("private", "spend_requests"), "r")
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "spend_companies"),
+                "o",
+                Expr::col(("o", "id")).equals(("r", "organisation_id")),
+            )
+            .and_where(Expr::col(("r", "status")).eq("submitted"))
+            .and_where(Expr::col(("r", "job_id")).is_null())
+            .limit(LIMIT as u64),
+    );
+    Ok(bounded(sqlx::query_with(sql, args).fetch_all(db).await?)?.len())
+}

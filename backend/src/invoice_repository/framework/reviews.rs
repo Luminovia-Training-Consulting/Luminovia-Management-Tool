@@ -52,8 +52,8 @@ pub(super) async fn list(db: &mut PgConnection) -> Result<Value> {
         let label: &str = c.try_get("display_name")?;
         let review = if let Some(id) = c.try_get::<Option<&str>, _>("id")? {
             json!({"id":id,"rating":c.try_get::<i32,_>("rating")?,"comment":c.try_get::<&str,_>("comment")?,
-                "version":c.try_get::<i32,_>("version")?,"hidden":c.try_get::<bool,_>("hidden")?,
-                "moderation_reason":c.try_get::<Option<&str>,_>("moderation_reason")?,"deleted":c.try_get::<bool,_>("deleted")?})
+                "version":c.try_get::<i32,_>("version")?,"hidden":false,
+                "moderation_reason":"","deleted":c.try_get::<bool,_>("deleted")?})
         } else {
             Value::Null
         };
@@ -143,6 +143,9 @@ pub(super) async fn delete(db: &mut PgConnection, input: Delete) -> Result<Value
     Ok(Value::Null)
 }
 pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<Value> {
+    if input.p_hidden {
+        return Err(DENIED);
+    }
     let id = input.p_review_id;
     parse_uuid_bytes(&id).map_err(|_| BAD)?;
     let reason = input.p_reason.trim_matches(' ');
@@ -157,7 +160,7 @@ pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<V
         &mut *db,
         &id,
         version.checked_add(1).ok_or(BAD)?,
-        input.p_hidden,
+        false,
         reason,
         utc(Timestamp::now()),
         version,
@@ -170,7 +173,7 @@ pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<V
         db,
         &id,
         "course.review.moderated",
-        json!({"hidden":input.p_hidden,"reason":reason}),
+        json!({"hidden":false,"reason":reason}),
     )
     .await?;
     Ok(Value::Null)

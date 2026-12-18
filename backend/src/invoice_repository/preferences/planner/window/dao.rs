@@ -5,6 +5,15 @@ use crate::invoice_repository::{
 };
 use sea_query::{Expr, ExprTrait, Order, Query};
 use sqlx::{PgConnection, postgres::PgRow};
+fn actor_access(actor: &str) -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from(("private", "planner_access"))
+            .and_where(Expr::col("id").eq(uuid(actor)))
+            .take(),
+    )
+}
 pub(super) async fn first(
     db: &mut PgConnection,
     actor: &str,
@@ -14,7 +23,7 @@ pub(super) async fn first(
         Query::select()
             .expr(text("starts_at"))
             .from(("private", "planner_slots"))
-            .and_where(Expr::col("lecturer_id").eq(uuid(actor)))
+            .and_where(actor_access(actor))
             .and_where(Expr::col("job_id").eq(uuid(job))),
     );
     first_session_start(db, sqlx::query_with(sql, args)).await
@@ -51,7 +60,7 @@ pub(super) async fn page(
         Kind::Assignments => {
             q.expr_as(text("job_id"), "job_id")
                 .from_as(("private", "planner_slots"), "s")
-                .and_where(Expr::col("lecturer_id").eq(uuid(actor)));
+                .and_where(actor_access(actor));
         }
     }
     q.and_where(Expr::col("starts_at").lt(at(to)))

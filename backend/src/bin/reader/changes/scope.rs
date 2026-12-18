@@ -21,6 +21,7 @@ pub(super) fn change_actor() -> SelectStatement {
         .expr_as(any_role(&["admin", "management"]), "correction")
         .expr_as(any_role(&["owner"]), "owner")
         .from_as(("private", "market_actor"), "a")
+        .and_where(col("a", "manager").or(col("a", "teacher")))
         .take()
 }
 
@@ -68,7 +69,7 @@ pub(super) fn change_claims() -> SelectStatement {
                 col("r", "organisation_id"),
             ])),
         )
-        .and_where(staff.or(col("m", "organisation_id").is_not_null()))
+        .and_where(staff)
         .take()
 }
 
@@ -129,7 +130,7 @@ pub(super) fn change_visible() -> SelectStatement {
                 .equals(("r", "lecturer_id"))
                 .and(col("c", "staff")),
         )
-        .and_where(requester.or(col("c", "staff")))
+        .and_where(col("c", "staff"))
         .and_where(review_visible.or(regular_visible))
         .take()
 }

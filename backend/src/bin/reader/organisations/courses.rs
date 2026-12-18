@@ -89,6 +89,7 @@ pub(super) fn claims() -> SelectStatement {
             "l",
             col("l", "claim_id").equals(("c", "id")),
         )
+        .and_where(Expr::val(false))
         .take()
 }
 pub(super) fn times() -> SelectStatement {
@@ -103,6 +104,7 @@ pub(super) fn times() -> SelectStatement {
                 .equals(("c", "claim_id"))
                 .and(col("s", "released_at").is_null()),
         )
+        .and_where(Expr::val(false))
         .take()
 }
 pub(super) fn state() -> SelectStatement {
@@ -130,6 +132,7 @@ pub(super) fn state() -> SelectStatement {
             .expr_as(Expr::exists(foreign), "foreign_offer"),
     )
     .from_as(("private", "organisation_company_course"), "r")
+    .and_where(Expr::val(false))
     .take()
 }
 pub(super) fn offers() -> SelectStatement {
@@ -140,6 +143,7 @@ pub(super) fn offers() -> SelectStatement {
             "request",
             col("request", "job_id").equals(("j", "id")),
         )
+        .and_where(Expr::val(false))
         .take()
 }
 // A bounded number of job tokens exposes occupancy without lecturer identities.
@@ -155,6 +159,7 @@ pub(super) fn occupied() -> SelectStatement {
         .expr_as(col("j", "id"), "job_id")
         .from_as(("private", "organisation_offer_facts"), "j")
         .join_lateral(InnerJoin, occupied, "occupied", Expr::val(true))
+        .and_where(Expr::val(false))
         .take()
 }
 // Preserve unmatched offer slots with a null token, never a foreign course ID.
@@ -178,6 +183,7 @@ pub(super) fn slots() -> SelectStatement {
             col("o", "job_id").equals(("j", "id")),
         )
         .join_as(LeftJoin, ("public", "course_sessions"), "s", matching)
+        .and_where(Expr::val(false))
         .take();
     Query::select()
         .expr_as(Expr::val(None::<String>).cast_as("uuid"), "job_id")
@@ -190,6 +196,7 @@ pub(super) fn slots() -> SelectStatement {
             "s",
             col("s", "course_run_id").equals(("r", "id")),
         )
+        .and_where(Expr::val(false))
         .union(UnionType::All, offers)
         .take()
 }

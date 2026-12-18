@@ -175,7 +175,6 @@ pub(super) fn people_scores() -> SelectStatement {
         .and_where(Expr::col("premium"))
         .and_where(Expr::col("own_profile").or(client_access))
         .and_where(Expr::col("status").eq("completed"))
-        .and_where(Expr::col("hidden").not())
         .and_where(Expr::col("deleted_at").is_null())
         .take()
 }

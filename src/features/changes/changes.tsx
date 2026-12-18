@@ -4,7 +4,6 @@
 import { useState } from "react";
 import {
   Link,
-  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -52,11 +51,7 @@ import {
 } from "./api";
 import type { AssignmentChangeAction } from "./schema";
 import { useRequest } from "./use-request";
-import {
-  CompanyAssignmentChangeLauncher,
-  CompanyAssignmentChangeReview,
-  CompanyAssignmentPriceValue,
-} from "./company-assignment-change";
+import { CompanyAssignmentPriceValue } from "./company-assignment-change";
 import "./i18n";
 import "./changes.css";
 const mutationErrorMessage = new Map([
@@ -224,39 +219,30 @@ function ChangeForm({
   );
   const linkedCourse = Boolean(source?.course_run_id);
   const zone = source?.time_zone ?? "Europe/Berlin";
-  const customerView =
-    original?.customer_view ?? candidate?.customer_view ?? false;
   const retirementChoices = original
     ? original.retirement_candidates
     : candidate?.retirement_candidates;
-  const chooseMode =
-    !original && !initialCancel && !customerView && canManageSchedule;
+  const chooseMode = !original && !initialCancel && canManageSchedule;
   const chooseRetirement = chooseMode && Boolean(retirementChoices);
   const mayCorrectFee = Boolean(
-    !customerView &&
-    (original
+    original
       ? original.can_edit && original.can_direct_fee_correct
-      : chooseMode && candidate?.can_direct_fee_correct),
+      : chooseMode && candidate?.can_direct_fee_correct,
   );
   const mayCorrectSchedule = Boolean(
-    !customerView &&
-    (original
+    original
       ? original.can_edit && original.can_direct_schedule_correct
-      : chooseMode && candidate?.can_direct_schedule_correct),
+      : chooseMode && candidate?.can_direct_schedule_correct,
   );
   const agreement = original?.original ?? candidate?.current ?? source;
   const retirements =
-    !customerView && (chooseRetirement || original?.can_edit)
-      ? (retirementChoices ?? [])
-      : [];
+    chooseRetirement || original?.can_edit ? (retirementChoices ?? []) : [];
   const retirement = retirements.find(
     ({ session_id }) => session_id === retirementSession,
   );
   const scheduleEditable = scheduleCorrectionMode
     ? mayCorrectSchedule
-    : (Boolean(original) ||
-        customerView ||
-        (linkedCourse && canManageSchedule)) &&
+    : (Boolean(original) || (linkedCourse && canManageSchedule)) &&
       (!linkedCourse ||
         (original?.schedule_editable ?? candidate?.schedule_editable ?? false));
   const sharedSchedule =
@@ -282,7 +268,6 @@ function ChangeForm({
   const commercialFields =
     Boolean(original) &&
     !scheduleCorrectionMode &&
-    !customerView &&
     (!sharedSchedule || sharedCommercial);
   const canPrice = commercialFields && (original?.can_price ?? false);
   const commissioned =
@@ -434,7 +419,7 @@ function ChangeForm({
         });
       }
       if (commercialFields) changes.terms = values.terms;
-      if (!customerView && !sharedSchedule) changes.cancel = values.cancel;
+      if (!sharedSchedule) changes.cancel = values.cancel;
       if (canPrice) {
         const rate = chargeAmount(values.amount);
         const total = chargeAmount(values.total_amount);
@@ -686,13 +671,7 @@ function ChangeForm({
       ) : (
         <>
           {scheduleCorrectionMode ? null : sharedSchedule ? (
-            <p className="muted">
-              {t(
-                customerView
-                  ? "customerSharedScheduleHelp"
-                  : "sharedScheduleHelp",
-              )}
-            </p>
+            <p className="muted">{t("sharedScheduleHelp")}</p>
           ) : (
             <>
               {locationHidden ? (
@@ -741,9 +720,6 @@ function ChangeForm({
                 {...register("terms")}
               />
             </Field>
-          )}
-          {customerView && !sharedSchedule && (
-            <p className="muted">{t("customerScope")}</p>
           )}
           {commissioned && canPrice && (
             <p className="muted">{t("commissioned")}</p>
@@ -889,7 +865,7 @@ function ChangeForm({
               )}
             </fieldset>
           )}
-          {!customerView && !sharedSchedule && !scheduleCorrectionMode && (
+          {!sharedSchedule && !scheduleCorrectionMode && (
             <label className="checkbox-label">
               <input
                 type="checkbox"
@@ -899,7 +875,7 @@ function ChangeForm({
               {t("cancelCourse")}
             </label>
           )}
-          {!customerView && !sharedSchedule && !scheduleCorrectionMode && (
+          {!sharedSchedule && !scheduleCorrectionMode && (
             <p className="muted">{t("cancelHint")}</p>
           )}
         </>
@@ -1011,7 +987,6 @@ function DetailActions({ change }: { change: AssignmentChange }) {
   const submitRetirement = canSubmit && Boolean(change.retire_session_id);
   const canCorrect =
     Boolean(change.can_apply_direct_correction) &&
-    !change.customer_view &&
     !change.requested_by_customer;
   return (
     <section className="panel changes-decisions">
@@ -1074,11 +1049,7 @@ function DetailActions({ change }: { change: AssignmentChange }) {
             disabled={disabled || (submitRetirement && !consent)}
             onClick={() => mutation.mutate("submit")}
           >
-            {t(
-              change.customer_view && change.shared_schedule_only
-                ? "submitForCoordination"
-                : "submit",
-            )}
+            {t("submit")}
           </Button>
         )}
         {change.can_coordinate && (
@@ -1183,7 +1154,6 @@ export function ChangeRequestsPage() {
   const lmsAvailable = !portalInternalEdition || lmsAvailability === true;
   const companyText = useTranslation("companyAssignmentChanges").t;
   const actor = session!.user.id;
-  const { key: locationKey } = useLocation();
   const history = params.get("view") === "history";
   const initialClaim = params.get("claim") ?? undefined;
   const initialJob = params.get("job");
@@ -1193,12 +1163,6 @@ export function ChangeRequestsPage() {
   const [savingDraft, setSavingDraft] = useState(false);
   const [startingCancellation, setStartingCancellation] = useState(false);
   const [needCaseCandidates, setNeedCaseCandidates] = useState(false);
-  const [companyDraftLocation, setCompanyDraftLocation] = useState<string>();
-  if (
-    companyDraftLocation !== undefined &&
-    companyDraftLocation !== locationKey
-  )
-    setCompanyDraftLocation(undefined);
   const navigation = useCasePageNavigation(`${actor}:${history}`);
   const detail = useQuery(changeDetailQuery(actor, id));
   const desk = useQuery({
@@ -1217,11 +1181,6 @@ export function ChangeRequestsPage() {
   const canManage =
     permissions.isSuccess && permissions.data.includes("jobs.manage");
   const canTeach = roles.isSuccess && hasTeachingRole(roles.data);
-  const hasCompanyRole = roles.isSuccess && roles.data.includes("client");
-  const canStartCompany =
-    !id && !history && hasCompanyRole && permissions.isSuccess && !canManage;
-  const startingCompany =
-    canStartCompany && !requestedDraft && companyDraftLocation === locationKey;
   const candidates = useQuery({
     ...changeCandidatesQuery(
       actor,
@@ -1229,23 +1188,12 @@ export function ChangeRequestsPage() {
     ),
     enabled:
       online &&
-      (requestedDraft ||
-        (!id &&
-          !history &&
-          (edit === null || needCaseCandidates || startingCompany))),
+      (requestedDraft || (!id && !history && (edit === null || needCaseCandidates))),
   });
   const selected = id && detail.isSuccess ? detail.data[0] : undefined;
   const options = candidates.isSuccess ? candidates.data : [];
-  const companyOptions = options.filter(
-    ({ company_change_editable }) => company_change_editable,
-  );
-  const legacyOptions = options.filter(
-    ({ company_change_editable }) => !company_change_editable,
-  );
   const companyReview = selected?.review_mode === "management";
-  const cancellable = options.filter(
-    (item) => !item.customer_view && !item.shared_schedule_only,
-  );
+  const cancellable = options.filter((item) => !item.shared_schedule_only);
   const lecturerNames = new Map(
     options.map((candidate) => [candidate.claim_id, candidate.lecturer_name]),
   );
@@ -1255,7 +1203,6 @@ export function ChangeRequestsPage() {
   const visibleChanges = desk.isSuccess ? desk.data.items : [];
   function selectView(showHistory: boolean) {
     navigation.reset();
-    setCompanyDraftLocation(undefined);
     setEdit(undefined);
     setStartingCancellation(false);
     setNeedCaseCandidates(false);
@@ -1263,50 +1210,25 @@ export function ChangeRequestsPage() {
   }
   const draftOptions =
     requestedDraft && initialJob
-      ? legacyOptions.filter(({ current }) => current.job_id === initialJob)
-      : legacyOptions;
-  const matchingLegacy = draftOptions.find(
+      ? options.filter(({ current }) => current.job_id === initialJob)
+      : options;
+  const matchingCandidate = draftOptions.find(
     ({ claim_id }) => !initialClaim || claim_id === initialClaim,
   );
-  const companyDraftOptions = requestedDraft
-    ? companyOptions.filter(
-        ({ claim_id, current }) =>
-          (!initialClaim || claim_id === initialClaim) &&
-          (!initialJob || current.job_id === initialJob),
-      )
-    : companyOptions;
-  const matchingCompany =
-    requestedDraft && !matchingLegacy && companyDraftOptions.length > 0;
-  const matchingCandidate = matchingLegacy || matchingCompany;
   const initialCorrection =
-    requestedDraft &&
-    initialJob &&
-    !startingCancellation &&
-    !matchingLegacy?.customer_view
-      ? matchingLegacy?.can_direct_schedule_correct
+    requestedDraft && initialJob && !startingCancellation
+      ? matchingCandidate?.can_direct_schedule_correct
         ? "schedule"
-        : matchingLegacy?.can_direct_fee_correct
+        : matchingCandidate?.can_direct_fee_correct
           ? "fee"
           : undefined
       : undefined;
-  const canStartLegacy =
-    roles.isSuccess &&
-    (canManage ||
-      canTeach ||
-      (hasCompanyRole &&
-        companyOptions.length > 0 &&
-        legacyOptions.length > 0));
-  const openCompanyDraft =
-    matchingCompany || (startingCompany && companyDraftOptions.length > 0);
-  const openCompanyFallback =
-    startingCompany && candidates.isSuccess && !companyDraftOptions.length;
+  const canStart = roles.isSuccess && (canManage || canTeach);
   const draftOpen =
-    (changes.isSuccess && (edit !== undefined || openCompanyFallback)) ||
+    (changes.isSuccess && edit !== undefined) ||
     (requestedDraft &&
-      !matchingCompany &&
-      (!candidates.isSuccess || matchingLegacy !== undefined));
+      (!candidates.isSuccess || matchingCandidate !== undefined));
   function closeDraft() {
-    setCompanyDraftLocation(undefined);
     setEdit(undefined);
     setStartingCancellation(false);
     if (requestedDraft || initialClaim || initialJob) {
@@ -1339,55 +1261,22 @@ export function ChangeRequestsPage() {
               <RefreshCw size={17} aria-hidden="true" />
               {t("refresh")}
             </Button>
-            {changes.isSuccess && canStartCompany && !requestedDraft && (
+            {changes.isSuccess && !id && !history && canStart && (
               <Button
-                type="button"
-                variant="secondary"
-                disabled={!online}
-                aria-busy={startingCompany && candidates.isFetching}
+                disabled={
+                  !online ||
+                  (candidates.isSuccess && !options.length) ||
+                  (requestedDraft && !matchingCandidate)
+                }
                 onClick={() => {
-                  if (startingCompany && candidates.isFetching) return;
-                  if (startingCompany && candidates.isError) {
-                    void candidates.refetch();
-                  } else {
-                    setCompanyDraftLocation(locationKey);
-                  }
+                  setStartingCancellation(false);
+                  setEdit(null);
                 }}
               >
-                <GitCompareArrows size={17} aria-hidden="true" />
-                {companyText("title")}
+                <Plus size={17} aria-hidden="true" />
+                {t("new")}
               </Button>
             )}
-            {openCompanyDraft && (
-              <CompanyAssignmentChangeLauncher
-                candidates={companyDraftOptions}
-                initialClaim={matchingCompany ? initialClaim : undefined}
-                routeOpen
-                hideTrigger
-                onRouteClose={closeDraft}
-              />
-            )}
-            {changes.isSuccess &&
-              !id &&
-              !history &&
-              canStartLegacy &&
-              (companyOptions.length === 0 || legacyOptions.length > 0) && (
-                <Button
-                  disabled={
-                    !online ||
-                    (candidates.isSuccess && !legacyOptions.length) ||
-                    (requestedDraft && !matchingLegacy)
-                  }
-                  onClick={() => {
-                    setCompanyDraftLocation(undefined);
-                    setStartingCancellation(false);
-                    setEdit(null);
-                  }}
-                >
-                  <Plus size={17} aria-hidden="true" />
-                  {t("new")}
-                </Button>
-              )}
           </div>
         }
       />
@@ -1480,17 +1369,13 @@ export function ChangeRequestsPage() {
             {selected.direct_fee_correction && (
               <>
                 <h2>{t("feeCorrection")}</h2>
-                {!selected.customer_view && (
-                  <p className="muted">{t("retirementAgreement")}</p>
-                )}
+                <p className="muted">{t("retirementAgreement")}</p>
               </>
             )}
             {selected.direct_schedule_correction && (
               <>
                 <h2>{t("scheduleCorrection")}</h2>
-                {!selected.customer_view && (
-                  <p className="muted">{t("retirementAgreement")}</p>
-                )}
+                <p className="muted">{t("retirementAgreement")}</p>
               </>
             )}
             {selected.retire_session_id && (
@@ -1507,9 +1392,7 @@ export function ChangeRequestsPage() {
                     )}
                   </p>
                 )}
-                {!selected.customer_view && (
-                  <p className="muted">{t("retirementAgreement")}</p>
-                )}
+                <p className="muted">{t("retirementAgreement")}</p>
               </>
             )}
             <div className="changes-controls">
@@ -1570,11 +1453,8 @@ export function ChangeRequestsPage() {
                         );
                       if (field === "title") return false;
                       if (selected.direct_fee_correction)
-                        return (
-                          !selected.customer_view &&
-                          ["amount", "total_amount", "rate_unit"].includes(
-                            field,
-                          )
+                        return ["amount", "total_amount", "rate_unit"].includes(
+                          field,
                         );
                       if (
                         selected.retire_session_id ||
@@ -1582,25 +1462,20 @@ export function ChangeRequestsPage() {
                       )
                         return (
                           field === "sessions" ||
-                          (!selected.customer_view &&
-                            ["amount", "total_amount", "rate_unit"].includes(
-                              field,
-                            ))
+                          ["amount", "total_amount", "rate_unit"].includes(
+                            field,
+                          )
                         );
                       if (selected.shared_schedule_only)
                         return (
                           field === "sessions" ||
-                          (!selected.customer_view &&
-                            (field === "terms" ||
-                              field === "amount" ||
-                              field === "total_amount") &&
+                          ((field === "terms" ||
+                            field === "amount" ||
+                            field === "total_amount") &&
                             selected.original[field] !==
                               selected.proposed[field])
                         );
-                      return (
-                        !selected.customer_view ||
-                        ["sessions", "location", "scope"].includes(field)
-                      );
+                      return true;
                     })
                     .filter(
                       (field) =>
@@ -1644,12 +1519,7 @@ export function ChangeRequestsPage() {
               </table>
             </div>
           </section>
-          {companyReview ? (
-            <CompanyAssignmentChangeReview
-              key={`${selected.id}:${selected.version}`}
-              change={selected}
-            />
-          ) : (
+          {!companyReview && (
             <DetailActions
               key={`${selected.id}:${selected.version}`}
               change={selected}
@@ -1700,7 +1570,6 @@ export function ChangeRequestsPage() {
                   online &&
                   (!candidates.isSuccess || cancellable.length)
                     ? () => {
-                        setCompanyDraftLocation(undefined);
                         setStartingCancellation(true);
                         setEdit(null);
                       }
@@ -1775,10 +1644,6 @@ export function ChangeRequestsPage() {
             navigation={navigation}
             nextCursor={desk.isSuccess ? desk.data.next_cursor : null}
           />
-          {startingCompany && candidates.isPending && <Loading />}
-          {startingCompany && candidates.isError && (
-            <ErrorState retry={() => void candidates.refetch()} />
-          )}
           <AssignmentCaseLog
             actor={actor}
             history={history}
@@ -1823,7 +1688,6 @@ export function ChangeRequestsPage() {
               onSavingChange={setSavingDraft}
               onDone={(change) => {
                 if (change) {
-                  setCompanyDraftLocation(undefined);
                   setEdit(undefined);
                   setStartingCancellation(false);
                   void navigate(`/changes/${change}`);

@@ -299,6 +299,73 @@ const pairs: Record<string, [string, string]> = {
     "Vorschläge anhand deiner angegebenen Fachgebiete. Die verbindliche Prüfung erfolgt bei der Übernahme.",
     "Suggestions based on your declared expertise. Eligibility is confirmed when you claim.",
   ],
+  companyFinance: ["Unternehmensfinanzen", "Company finances"],
+  companyOpenCourses: ["Offene Kursaufträge", "Open course requests"],
+  companyActiveCourses: ["Aktive Kurse", "Active courses"],
+  companyUpcomingRuns: ["Nächste Kurstermine", "Upcoming course runs"],
+  noCompanyUpcomingRuns: [
+    "Derzeit stehen keine bevorstehenden Kurstermine an.",
+    "There are no upcoming course runs right now.",
+  ],
+  companyFollowUps: [
+    "Kursaufträge: nächste Schritte",
+    "Course requests: next steps",
+  ],
+  companyFollowUpHint: [
+    "Status der eingereichten und laufenden Kursaufträge deines Unternehmens.",
+    "Status of your company's submitted and active course requests.",
+  ],
+  companyPendingRequests: [
+    "{{count}} offene Kursanfragen oder Entwürfe prüfen",
+    "Review {{count}} open course requests or drafts",
+  ],
+  companyPendingRequests_one: [
+    "1 offene Kursanfrage oder Entwurf prüfen",
+    "Review 1 open course request or draft",
+  ],
+  companyPendingRequests_other: [
+    "{{count}} offene Kursanfragen oder Entwürfe prüfen",
+    "Review {{count}} open course requests or drafts",
+  ],
+  companyExpiringCourses: [
+    "{{count}} offene Kurse nach Startdatum prüfen",
+    "Review {{count}} open courses past start date",
+  ],
+  companyExpiringCourses_one: [
+    "1 offenen Kurs nach Startdatum prüfen",
+    "Review 1 open course past start date",
+  ],
+  companyExpiringCourses_other: [
+    "{{count}} offene Kurse nach Startdatum prüfen",
+    "Review {{count}} open courses past start date",
+  ],
+  companyUpcomingUnfilled: [
+    "{{count}} offene Kurse mit Terminen in den nächsten 14 Tagen",
+    "{{count}} unfilled courses with sessions within 14 days",
+  ],
+  companyUpcomingUnfilled_one: [
+    "1 offener Kurs mit Terminen in den nächsten 14 Tagen",
+    "1 unfilled course with sessions within 14 days",
+  ],
+  companyUpcomingUnfilled_other: [
+    "{{count}} offene Kurse mit Terminen in den nächsten 14 Tagen",
+    "{{count}} unfilled courses with sessions within 14 days",
+  ],
+  manageCompanyCourses: ["Kurse verwalten", "Manage courses"],
+  companyOpenOffers: ["Offene Kurse & Angebote", "Open courses & offers"],
+  noCompanyOpenOffers: [
+    "Derzeit sind keine offenen Kursangebote vorhanden.",
+    "There are no open course offers right now.",
+  ],
+  companyOpenPositions: ["{{count}} offene Plätze", "{{count}} open positions"],
+  companyOpenPositions_one: ["1 offener Platz", "1 open position"],
+  companyOpenPositions_other: [
+    "{{count}} offene Plätze",
+    "{{count}} open positions",
+  ],
+  companySessionsCount: ["{{count}} Termine", "{{count}} sessions"],
+  companySessionsCount_one: ["1 Termin", "1 session"],
+  companySessionsCount_other: ["{{count}} Termine", "{{count}} sessions"],
 };
 
 for (const [language, index] of [

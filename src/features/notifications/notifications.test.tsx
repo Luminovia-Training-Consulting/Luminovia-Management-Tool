@@ -17,6 +17,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { NotificationsPage, SettingsPage } from "./notifications";
+import { NotificationRow } from "./notification-common";
 import { defaultDashboardPreferences } from "../dashboard/personal-api";
 import { NotificationsMenu } from "./notifications-menu";
 import {
@@ -1573,3 +1574,91 @@ it.each([
     expect(within(row).getByRole("link")).toHaveAttribute("href", href);
   },
 );
+
+describe("NotificationRow", () => {
+  it("marks an unread row read once when clicking the row body or destination link", async () => {
+    const mark = vi.fn();
+    const user = userEvent.setup();
+    view(
+      <ul>
+        <NotificationRow
+          item={notice}
+          zone="UTC"
+          disabled={false}
+          mark={mark}
+        />
+      </ul>,
+    );
+    await user.click(screen.getByText(notice.title));
+    expect(mark).toHaveBeenCalledTimes(1);
+    expect(mark).toHaveBeenCalledWith(notice.id, true);
+
+    mark.mockClear();
+    await user.click(screen.getByRole("link", { name: "Öffnen" }));
+    expect(mark).toHaveBeenCalledTimes(1);
+    expect(mark).toHaveBeenCalledWith(notice.id, true);
+  });
+
+  it("ignores clicks on nested interactive elements in an unread row body", async () => {
+    const mark = vi.fn();
+    const user = userEvent.setup();
+    const { container } = view(
+      <ul>
+        <NotificationRow
+          item={notice}
+          zone="UTC"
+          disabled={false}
+          mark={mark}
+        />
+      </ul>,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Als gelesen markieren" }),
+    );
+    expect(mark).toHaveBeenCalledTimes(1);
+    expect(mark).toHaveBeenCalledWith(notice.id, true);
+
+    mark.mockClear();
+    const copy = container.querySelector(".notification-row-copy")!;
+    const nestedInput = document.createElement("input");
+    const nestedButton = document.createElement("button");
+    nestedButton.type = "button";
+    const nestedLink = document.createElement("a");
+    nestedLink.href = "#nested";
+    copy.append(nestedInput, nestedButton, nestedLink);
+
+    await user.click(nestedInput);
+    await user.click(nestedButton);
+    await user.click(nestedLink);
+    expect(mark).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["readOnly", { readOnly: true, disabled: false, read_at: null }],
+    ["disabled", { readOnly: false, disabled: true, read_at: null }],
+    [
+      "already read",
+      { readOnly: false, disabled: false, read_at: "2026-11-15T10:30:00Z" },
+    ],
+  ])(
+    "does not mark when %s on row body or link click",
+    async (_label, { readOnly, disabled, read_at }) => {
+      const mark = vi.fn();
+      const user = userEvent.setup();
+      view(
+        <ul>
+          <NotificationRow
+            item={{ ...notice, read_at }}
+            zone="UTC"
+            disabled={disabled}
+            readOnly={readOnly}
+            mark={mark}
+          />
+        </ul>,
+      );
+      await user.click(screen.getByText(notice.title));
+      await user.click(screen.getByRole("link", { name: "Öffnen" }));
+      expect(mark).not.toHaveBeenCalled();
+    },
+  );
+});

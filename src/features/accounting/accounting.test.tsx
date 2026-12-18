@@ -128,14 +128,46 @@ afterEach(async () => {
   onlineManager.setOnline(true);
   await i18n.changeLanguage("de");
 });
-it("keeps a dual-role firm's accounting tab separate from platform invoice management", () => {
-  show(true, true);
+it("keeps a dual-role firm's accounting tab separate from platform invoice management and omits invoice upload", async () => {
+  const { client } = show(true, true);
+  client.setQueryData(accountingKeys.invoices("teacher", "company"), {
+    pages: [
+      {
+        items: [
+          {
+            ...pagedInvoice,
+            kind: "customer_invoice",
+            status: "registered",
+            organisation_id: "a6000000-0000-4000-8000-000000000003",
+            organisation_name: "Fictional own company",
+          },
+        ],
+        has_more: false,
+      },
+    ],
+    pageParams: [null],
+  });
   expect(document.getElementById("accounting-source")).toHaveValue("customer");
   expect(
     screen.queryByRole("button", {
       name: "Externe Rechnung an ein Unternehmen erfassen",
     }),
   ).not.toBeInTheDocument();
+  expect(document.getElementById("company-invoice-intake")).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Rechnung zur Prüfung einreichen" }),
+  ).not.toBeInTheDocument();
+  expect(
+    await screen.findByRole("heading", { name: pagedInvoice.number }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", {
+      name: "Geprüfte Rechnungs-PDF herunterladen",
+    }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Unternehmenssaldo" }),
+  ).toBeVisible();
 });
 
 it("does not expose customer registration, gross data or management export to ordinary lecturers", () => {

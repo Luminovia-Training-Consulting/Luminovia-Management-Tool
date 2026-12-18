@@ -124,12 +124,7 @@ pub(super) async fn courses(
                 Expr::col(("review_mine", "rating")).cast_as("int"),
                 "rating",
             )
-            .columns([
-                ("review_mine", "comment"),
-                ("review_mine", "version"),
-                ("review_mine", "hidden"),
-                ("review_mine", "moderation_reason"),
-            ])
+            .columns([("review_mine", "comment"), ("review_mine", "version")])
             .expr_as(
                 Expr::col(("review_mine", "deleted_at")).is_not_null(),
                 "deleted",

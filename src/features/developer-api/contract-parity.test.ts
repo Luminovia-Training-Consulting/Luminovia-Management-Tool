@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readMigrationText } from "../../../scripts/testing/migration-files.mjs";
+import { readMigrationText } from "../../../vite-plugins/migration-files";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join, resolve } from "node:path";

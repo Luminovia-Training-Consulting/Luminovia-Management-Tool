@@ -13,7 +13,7 @@ import "./platform.css";
 
 const destinations = {
   platform: "/admin/finance",
-  client: "/client",
+  client: "/client/finance",
   lecturer: "/finance",
 };
 

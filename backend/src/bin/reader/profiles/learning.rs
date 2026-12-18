@@ -165,12 +165,6 @@ pub(super) fn profiles_courses() -> SelectStatement {
         )
         .join_as(
             InnerJoin,
-            ("private", "profile_premium"),
-            "p",
-            Expr::col(("p", "id")).equals(("r", "organisation_id")),
-        )
-        .join_as(
-            InnerJoin,
             ("public", "course_templates"),
             "t",
             Expr::col(("t", "id")).equals(("r", "template_id")),
@@ -233,7 +227,7 @@ fn profile_learning_views_keep_route_access_and_projection_order() {
     assert!(topics.contains("topics_visible"));
     assert!(courses.contains("/rpc/profile_courses"));
     assert!(courses.contains("company_lecturer_blocks"));
-    assert!(courses.contains("profile_premium"));
+    assert!(!courses.contains("profile_premium"));
     assert!(courses.contains("courses.manage"));
     assert!(course_topics.contains("profiles_courses"));
     assert!(

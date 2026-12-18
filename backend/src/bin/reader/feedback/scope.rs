@@ -239,7 +239,6 @@ pub(super) fn feedback_scores() -> SelectStatement {
                 ),
         )
         .and_where(Expr::col(("v", "deleted_at")).is_null())
-        .and_where(Expr::col(("v", "hidden")).eq(false))
         .and_where(Expr::exists(prior).not())
         .take();
     first.union(sea_query::UnionType::All, second).take()

@@ -1,10 +1,12 @@
 /** Shared published-course calendar result for the browser and Internal OpenAPI. */
 import { z } from "zod";
+import { validZone } from "../../lib/dates.ts";
 
 const calendarCourseRunSchema = z.strictObject({
   id: z.uuid(),
   template_id: z.uuid(),
   organisation_id: z.uuid().nullable(),
+  time_zone: z.string().refine(validZone),
   course_sessions: z.array(
     z.strictObject({
       id: z.uuid(),
@@ -29,6 +31,12 @@ const calendarCourseRunSchema = z.strictObject({
     })
     .nullable(),
   organisations: z.strictObject({ name: z.string() }).nullable(),
+  lecturers: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      display_name: z.string(),
+    }),
+  ),
 });
 
 /** Relations remain null when hidden by the caller's policies. */

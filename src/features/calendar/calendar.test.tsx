@@ -71,6 +71,7 @@ const state = vi.hoisted(() => ({
   events: [] as unknown[],
   loadEvents: vi.fn(),
   loadProfile: vi.fn(),
+  courseRuns: null as unknown[] | null,
   deleteEvent: vi.fn(),
   saveEvent: vi.fn(),
   rpc: vi.fn(),
@@ -197,26 +198,29 @@ vi.mock("./calendar-window-api", () => ({
 vi.mock("../operations/data", () => ({
   calendarCourseRunsQuery: (_actor: string, from: string, to: string) => ({
     queryKey: ["runs", from, to],
-    queryFn: async () => [
-      {
-        id: "specific-course",
-        template_id: "template",
-        course_templates: {
-          title: "Published course",
-          course_template_topics: [],
-        },
-        organisations: null,
-        published: true,
-        archived_at: null,
-        course_sessions: [
-          {
-            id: "session",
-            starts_at: "2035-01-01T08:00:00Z",
-            ends_at: "2035-01-01T10:00:00Z",
+    queryFn: async () =>
+      state.courseRuns ?? [
+        {
+          id: "specific-course",
+          template_id: "template",
+          time_zone: "Europe/Berlin",
+          lecturers: [],
+          course_templates: {
+            title: "Published course",
+            course_template_topics: [],
           },
-        ],
-      },
-    ],
+          organisations: null,
+          published: true,
+          archived_at: null,
+          course_sessions: [
+            {
+              id: "session",
+              starts_at: "2035-01-01T08:00:00Z",
+              ends_at: "2035-01-01T10:00:00Z",
+            },
+          ],
+        },
+      ],
   }),
 }));
 vi.mock("@fullcalendar/react", () => ({
@@ -224,6 +228,7 @@ vi.mock("@fullcalendar/react", () => ({
     events,
     datesSet,
     eventClick,
+    eventContent,
     locale,
     timeZone,
     initialDate,
@@ -236,13 +241,26 @@ vi.mock("@fullcalendar/react", () => ({
       id: string;
       title: string;
       url?: string;
-      extendedProps?: { kind: string };
+      extendedProps?: Record<string, unknown> & { kind?: string };
     }[];
     datesSet?: (value: { start: Date; end: Date }) => void;
     eventClick?: (value: {
-      event: { id: string; url?: string; extendedProps: { kind?: string } };
+      event: {
+        id: string;
+        url?: string;
+        extendedProps: Record<string, unknown> & { kind?: string };
+      };
       jsEvent: React.MouseEvent<HTMLAnchorElement>;
     }) => void;
+    eventContent?: (value: {
+      event: {
+        id: string;
+        title: string;
+        extendedProps: Record<string, unknown>;
+      };
+      timeText: string;
+      view: { type: string };
+    }) => ReactNode | boolean;
     locale: unknown;
     timeZone: string;
     initialDate?: string;
@@ -327,24 +345,42 @@ vi.mock("@fullcalendar/react", () => ({
         >
           Click time slot
         </button>
-        {events.map((event) => (
-          <a
-            key={event.id}
-            href={event.url}
-            onClick={(jsEvent) =>
-              eventClick?.({
-                event: {
-                  id: event.id,
-                  url: event.url,
-                  extendedProps: event.extendedProps ?? {},
-                },
-                jsEvent,
-              })
-            }
-          >
-            {event.title}
-          </a>
-        ))}
+        {events.map((event) => {
+          const customContent = eventContent?.({
+            event: {
+              id: event.id,
+              title: event.title,
+              extendedProps: event.extendedProps ?? {},
+            },
+            timeText: "",
+            view: { type: "dayGridMonth" },
+          });
+          return (
+            <a
+              key={event.id}
+              href={event.url}
+              data-time-zone={
+                typeof event.extendedProps?.timeZone === "string"
+                  ? event.extendedProps.timeZone
+                  : undefined
+              }
+              onClick={(jsEvent) =>
+                eventClick?.({
+                  event: {
+                    id: event.id,
+                    url: event.url,
+                    extendedProps: event.extendedProps ?? {},
+                  },
+                  jsEvent,
+                })
+              }
+            >
+              {customContent && customContent !== true
+                ? customContent
+                : event.title}
+            </a>
+          );
+        })}
       </div>
     );
   },
@@ -369,6 +405,7 @@ afterEach(() => {
   state.permissions = [];
   state.roles = ["lecturer"];
   state.events = [];
+  state.courseRuns = null;
   state.loadEvents.mockReset();
   vi.clearAllMocks();
 });
@@ -745,7 +782,7 @@ it.each([null, "e7000000-0000-4000-8000-000000000001"])(
   "opens the confirmed assignment directly for course %s",
   async (courseId) => {
     const jobID = "d7000000-0000-4000-8000-000000000001";
-    const destination = `/jobs/${jobID}`;
+    const destination = courseId ? `/courses/${courseId}` : `/jobs/${jobID}`;
     state.claims = [
       {
         id: "claim",
@@ -2315,5 +2352,102 @@ it("locks private event fields while a save is pending and keeps the draft on fa
   );
   await waitFor(() => expect(title).toBeEnabled());
   expect(title).toHaveValue("Fictional pending note");
+  client.clear();
+});
+
+it("passes course time_zone onto course events and renders confirmed lecturers", async () => {
+  state.courseRuns = [
+    {
+      id: "specific-course",
+      template_id: "template",
+      time_zone: "America/New_York",
+      lecturers: [
+        {
+          id: "11111111-1111-4111-8111-111111111111",
+          display_name: "Dr. Ada Lovelace",
+        },
+        {
+          id: "22222222-2222-4222-8222-222222222222",
+          display_name: "Prof. Alan Turing",
+        },
+      ],
+      course_templates: {
+        title: "Course with lecturers",
+        course_template_topics: [],
+      },
+      organisations: null,
+      published: true,
+      archived_at: null,
+      course_sessions: [
+        {
+          id: "session-with-lecturers",
+          starts_at: "2035-01-01T08:00:00Z",
+          ends_at: "2035-01-01T10:00:00Z",
+        },
+      ],
+    },
+  ];
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <CalendarPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByText("Kalenderfunktionen", { selector: "summary" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Kurskalender öffnen" }),
+  );
+  const course = await screen.findByRole("link", {
+    name: /Course with lecturers/,
+  });
+  expect(course).toHaveAttribute("data-time-zone", "America/New_York");
+  expect(course.querySelector(".fc-event-lecturer")).toHaveTextContent(
+    "Dr. Ada Lovelace, Prof. Alan Turing",
+  );
+  client.clear();
+});
+
+it("falls back to the generic assignment label and job URL when metadata fails or omits a job", async () => {
+  const jobID = "d7000000-0000-4000-8000-000000000099";
+  state.claims = [
+    {
+      id: "claim-fallback",
+      job_id: jobID,
+      assignment_sessions: [
+        {
+          id: "session-fallback",
+          starts_at: "2060-01-01T08:00:00Z",
+          ends_at: "2060-01-01T10:00:00Z",
+        },
+      ],
+    },
+  ];
+  state.rpc.mockImplementation((name) => {
+    const result = Promise.resolve(
+      name === "assignment_calendar_metadata"
+        ? { data: null, error: new Error("Metadata unavailable") }
+        : { data: [], error: null },
+    );
+    return Object.assign(result, { abortSignal: () => result });
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <CalendarPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const link = await screen.findByRole("link", { name: "Auftrag" });
+  expect(link).toHaveAttribute("href", `/jobs/${jobID}`);
   client.clear();
 });

@@ -38,7 +38,6 @@ export interface PersonDetails extends Omit<
 > {
   teaching_experience: string;
   teaching_minutes: number | null;
-  can_moderate: boolean;
 }
 
 /** Own additional experience, language, country and label fields. */
@@ -75,8 +74,6 @@ export interface CourseReview {
   mine: boolean;
   reviewer_label: "self" | "participant";
   reviewer_id: string | null;
-  hidden: boolean;
-  moderation_reason: string;
 }
 
 /** Server-confirmed reviewable course/lecturer relationship and any existing own review. */
@@ -91,8 +88,6 @@ export interface ReviewableCourse {
     rating: number;
     comment: string;
     version: number;
-    hidden: boolean;
-    moderation_reason: string;
     deleted: boolean;
   } | null;
 }

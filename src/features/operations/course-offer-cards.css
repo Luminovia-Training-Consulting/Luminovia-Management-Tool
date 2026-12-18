@@ -78,7 +78,7 @@
   font-weight: 600;
 }
 
-.management-course-facts dd > :is(span, small) {
+.management-course-facts dd > :is(a, span, small) {
   display: block;
 }
 

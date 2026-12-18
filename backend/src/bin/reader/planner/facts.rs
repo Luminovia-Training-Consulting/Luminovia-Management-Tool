@@ -21,6 +21,12 @@ pub(super) fn planner_personal() -> SelectStatement {
         .take()
 }
 pub(super) fn planner_slots() -> SelectStatement {
+    let calendar_path = path().is_in([
+        "/rpc/personal_calendar_window",
+        "/rpc/calendar_assignment_start",
+    ]);
+    let own_slot = Expr::col(("s", "lecturer_id")).equals(("a", "id"));
+    let company_slot = calendar_path.and(super::scope::company_job(Expr::col(("c", "job_id"))));
     Query::select()
         .columns([
             ("s", "id"),
@@ -35,7 +41,7 @@ pub(super) fn planner_slots() -> SelectStatement {
             JoinType::InnerJoin,
             ("public", "assignment_sessions"),
             "s",
-            Expr::col(("s", "lecturer_id")).equals(("a", "id")),
+            Expr::val(true),
         )
         .join_as(
             JoinType::InnerJoin,
@@ -43,7 +49,7 @@ pub(super) fn planner_slots() -> SelectStatement {
             "c",
             Expr::col(("c", "id"))
                 .equals(("s", "claim_id"))
-                .and(Expr::col(("c", "lecturer_id")).equals(("a", "id"))),
+                .and(Expr::col(("c", "lecturer_id")).equals(("s", "lecturer_id"))),
         )
         .join_as(
             JoinType::InnerJoin,
@@ -53,6 +59,7 @@ pub(super) fn planner_slots() -> SelectStatement {
         )
         .and_where(Expr::col(("c", "status")).eq("confirmed"))
         .and_where(Expr::col(("s", "released_at")).is_null())
+        .and_where(own_slot.or(company_slot))
         .and_where(path().is_in([
             "/rpc/personal_calendar_window",
             "/rpc/calendar_assignment_start",

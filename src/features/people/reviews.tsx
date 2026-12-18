@@ -92,11 +92,6 @@ function ReviewForm({
         )}{" "}
         · {dateTime(course.ends_at, i18n.language, "Europe/Berlin")}
       </p>
-      {previous?.hidden && (
-        <Notice>
-          {t("hidden")} · {previous.moderation_reason}
-        </Notice>
-      )}
       <form
         className="people-review-form"
         onSubmit={(e) => {

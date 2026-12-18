@@ -18,10 +18,10 @@ esac
 
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db_rpc
 if [[ ${1-} != --core ]]; then
-  if [[ -f backend/tests/db.rs ]]; then
+  if [[ -f backend/tests/db.rs || -f backend/tests/db/main.rs ]]; then
     cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db
   fi
-  if [[ -f backend/tests/api.rs ]]; then
+  if [[ -f backend/tests/api.rs || -f backend/tests/api/main.rs ]]; then
     cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test api
   fi
 fi

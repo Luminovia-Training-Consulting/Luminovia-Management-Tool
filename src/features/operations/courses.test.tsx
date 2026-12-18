@@ -275,24 +275,21 @@ function renderCourses({
   if (blocks.length)
     client.setQueryData(buildingBlockCodesQuery(actor).queryKey, blocks);
   if (!coldStart && !coldDirectories) {
+    const teaching =
+      !permissions.includes("courses.manage") &&
+      roles.some((role) => role === "lecturer" || role === "senior_lecturer");
     const withAssignments =
-      permissions.includes("courses.manage") &&
-      permissions.includes("jobs.manage");
+      (permissions.includes("courses.manage") &&
+        permissions.includes("jobs.manage")) ||
+      (!permissions.includes("courses.manage") &&
+        (roles.includes("client") || teaching));
     client.setQueryData(
-      runsQuery(
-        actor,
-        withAssignments,
-        false,
-        !permissions.includes("courses.manage") &&
-          roles.some(
-            (role) => role === "lecturer" || role === "senior_lecturer",
-          ),
-      ).queryKey,
+      runsQuery(actor, withAssignments, false, teaching).queryKey,
       runs,
     );
     if (roles.includes("client"))
       client.setQueryData(
-        runsQuery(actor, false, true).queryKey,
+        runsQuery(actor, withAssignments, true).queryKey,
         embeddedRuns(runs, templates, organisations, false),
       );
   }
@@ -962,20 +959,16 @@ it("keeps lecturer courses and their details usable while supplemental directori
   const directory = new Promise<Organisation[]>((resolve) => {
     resolveOrganisations = resolve;
   });
-  state.metadata.organisations = async () => ({
-    data: await directory,
-    error: null,
-  });
-  state.metadata.topics = vi
+  state.metadata.organisations = vi
     .fn()
     .mockResolvedValueOnce({
       data: null,
       error: new Error("temporary failure"),
     })
-    .mockResolvedValue({
-      data: [{ id: "linux", label_de: "Linux-Grundlagen" }],
+    .mockImplementation(async () => ({
+      data: await directory,
       error: null,
-    });
+    }));
   const source = {
     ...template,
     course_template_topics: [{ topic_id: "linux" }],
@@ -991,7 +984,7 @@ it("keeps lecturer courses and their details usable while supplemental directori
   expect(
     await screen.findByRole("heading", { name: source.title }),
   ).toBeVisible();
-  expect(screen.getByText(/Organisationsname wird geladen/)).toBeVisible();
+  expect(screen.getByText("Organisationsname nicht verfügbar")).toBeVisible();
   expect(await screen.findByRole("alert")).toHaveTextContent(
     /Zusatzinformationen zu Kursen konnten nicht geladen werden/,
   );
@@ -1009,15 +1002,17 @@ it("keeps lecturer courses and their details usable while supplemental directori
   expect(screen.getByTestId("course-route")).toHaveTextContent(`?run=${runId}`);
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Erneut versuchen" }));
-  expect(await screen.findByText("Linux-Grundlagen")).toBeVisible();
-  expect(state.metadata.topics).toHaveBeenCalledTimes(2);
+  expect(
+    await screen.findByText("Organisationsname wird geladen"),
+  ).toBeVisible();
+  expect(state.metadata.organisations).toHaveBeenCalledTimes(2);
   await user.clear(search);
   fireEvent.change(search, { target: { value: organisation.name } });
   expect(
     await screen.findByText(/Organisationsnamen werden noch geladen/),
   ).toBeVisible();
   await act(async () => resolveOrganisations([organisation]));
-  expect(await screen.findByText(/Fictional company ·/)).toBeVisible();
+  expect(await screen.findByText("Fictional company")).toBeVisible();
   expect(search).toHaveValue(organisation.name);
 });
 
@@ -2367,7 +2362,7 @@ it("opens a saved offer draft for editing and publication review", async () => {
     permissions: ["courses.manage", "jobs.manage"],
     runs: [{ ...run, jobs: [{ ...job, status: "draft" }] }],
   });
-  expect(await screen.findByText("Entwurf", { exact: true })).toBeVisible();
+  expect(await screen.findByText("Vorlage", { exact: true })).toBeVisible();
   await userEvent.click(screen.getByRole("link", { name: "Kurs ansehen" }));
   const order = within(
     await screen.findByRole("dialog", { name: template.title }),
@@ -2708,12 +2703,7 @@ it.each([true, false])(
     const action = order.queryByRole("link", {
       name: `Änderung für ${job.title} beantragen`,
     });
-    if (canRequestChange) {
-      expect(action).toHaveAttribute("href", `/changes?job=${job.id}&new=1`);
-      expect(action?.closest(".course-record-primary")).not.toBeNull();
-    } else {
-      expect(action).not.toBeInTheDocument();
-    }
+    expect(action).not.toBeInTheDocument();
   },
 );
 
@@ -2893,7 +2883,7 @@ it("publishes a staffed draft from its row and shows the filled assignment", asy
     permissions: ["courses.manage", "jobs.manage"],
     runs: [currentRun],
   });
-  expect(screen.getByRole("list", { name: "Entwürfe" })).toBeVisible();
+  expect(screen.getByRole("list", { name: "Vorlagen" })).toBeVisible();
   const row = within(
     screen.getByRole("article", { name: new RegExp(template.title) }),
   );
@@ -2986,7 +2976,7 @@ it("distinguishes a published course from a missing marketplace offer", async ()
 });
 
 it.each([
-  ["draft", "Ausschreibung prüfen", "published", "Entwurf"],
+  ["draft", "Ausschreibung prüfen", "published", "Vorlage"],
   ["published", "Veröffentlichung zurücknehmen", "draft", "Offen"],
 ] as const)(
   "changes a saved %s offer directly from a clean course editor",
@@ -4403,7 +4393,7 @@ it("opens a company template without fetching course pages, taxonomy or the orga
   expect(
     await screen.findByRole("link", { name: "Kurs ansehen" }),
   ).toBeVisible();
-  expect(state.from).toHaveBeenCalledWith("topics");
+  expect(state.from).not.toHaveBeenCalledWith("topics");
   expect(state.from).not.toHaveBeenCalledWith("organisations");
   expect(state.from).toHaveBeenCalledWith("course_runs");
 });
@@ -4499,7 +4489,7 @@ it("keeps visible runs across company memberships without scanning unrelated met
     .closest("article")!;
   expect(within(second).getByText(/Fictional second company/)).toBeVisible();
   const hidden = screen
-    .getByRole("heading", { name: "Kursvorlage" })
+    .getByRole("heading", { name: "Kurse und Aufträge", level: 3 })
     .closest("article")!;
   expect(within(hidden).getByText(/Fictional second company/)).toBeVisible();
   expect(screen.queryByText(hiddenTemplate.title)).toBeNull();
@@ -4952,7 +4942,7 @@ it("keeps drafts ahead of published courses and makes dated drafts separately fi
       );
   expect(headings()).toEqual([template.title, past.title, live.title]);
   await userEvent.click(screen.getByText("Filter", { selector: "summary" }));
-  expect(screen.getByRole("option", { name: "Entwürfe (2)" })).toBeVisible();
+  expect(screen.getByRole("option", { name: "Vorlagen (2)" })).toBeVisible();
   await userEvent.selectOptions(
     screen.getByLabelText("Planungsstatus"),
     "planning",
@@ -5037,8 +5027,8 @@ it("shows confirmed lecturers and filters course runs by current staffing", asyn
     within(staffedCourse).getByText("Besetzt", { exact: true }),
   ).toBeVisible();
   expect(
-    within(staffedCourse).getByText("Fictional lecturer", { exact: true }),
-  ).toBeVisible();
+    within(staffedCourse).getByRole("link", { name: "Fictional lecturer" }),
+  ).toHaveAttribute("href", "/people/current-lecturer");
   const actions = within(staffedCourse);
   const openOrder = actions.getByRole("link", { name: "Kurs ansehen" });
   expect(openOrder).toBeVisible();
@@ -5197,7 +5187,7 @@ it("groups by linked offer and never shows a published assignment for a bare run
     within(screen.getByRole("article", { name: new RegExp(titles[index]) }));
   expect(group().getByRole("heading", { name: titles[0] })).toBeVisible();
   expect(
-    group("Entwürfe").getByRole("heading", { name: titles[1] }),
+    group("Vorlagen").getByRole("heading", { name: titles[1] }),
   ).toBeVisible();
   for (const index of [2, 3, 4]) {
     expect(
@@ -5253,7 +5243,7 @@ it("groups by linked offer and never shows a published assignment for a bare run
       name: titles[5],
     }),
   ).toBeVisible();
-  expect(screen.queryByRole("list", { name: "Entwürfe" })).toBeNull();
+  expect(screen.queryByRole("list", { name: "Vorlagen" })).toBeNull();
 });
 
 it("paginates long offer groups without hiding the other groups", async () => {
@@ -6001,3 +5991,136 @@ it("discards the previous lecturer selection when course management is withdrawn
   });
   expect(await screen.findByRole("combobox", lecturerPicker)).toHaveValue("");
 });
+
+it.each([
+  { role: "client", label: "company" },
+  { role: "lecturer", label: "lecturer" },
+])(
+  "renders the offer table, filters, lecturer links and read-only actions for $label",
+  async ({ role }) => {
+    const draftTemplate = {
+      ...template,
+      id: "wp5-draft-template",
+      title: "Unpublished template course",
+    };
+    const filledTemplate = {
+      ...template,
+      id: "wp5-filled-template",
+      title: "Staffed published course",
+    };
+    const lecturerId = "c2400000-0000-4000-8000-000000000099";
+    const lecturerName = "Dr. Ada Lecturer";
+    renderCourses({
+      roles: [role],
+      permissions: [],
+      organisations: [organisation],
+      templates: [draftTemplate, filledTemplate],
+      runs: [
+        {
+          ...run,
+          id: "wp5-draft-run",
+          template_id: draftTemplate.id,
+          organisation_id: companyId,
+          published: false,
+          jobs: [{ ...job, id: "wp5-draft-job", status: "draft" }],
+        },
+        {
+          ...run,
+          id: "wp5-filled-run",
+          template_id: filledTemplate.id,
+          organisation_id: companyId,
+          published: true,
+          jobs: [
+            {
+              ...job,
+              id: "wp5-filled-job",
+              status: "filled",
+              capacity: 1,
+              job_claims: [
+                {
+                  status: "confirmed",
+                  lecturer_id: lecturerId,
+                  profiles: { display_name: lecturerName },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const templatesGroup = within(
+      await screen.findByRole("list", { name: "Vorlagen" }),
+    );
+    expect(
+      templatesGroup.getByRole("heading", { name: draftTemplate.title }),
+    ).toBeVisible();
+    expect(templatesGroup.getByText("Vorlage", { exact: true })).toBeVisible();
+
+    const upcomingGroup = within(
+      screen.getByRole("list", { name: "Kommende Kurse" }),
+    );
+    const staffedCard = within(
+      upcomingGroup
+        .getByRole("heading", { name: filledTemplate.title })
+        .closest("article")!,
+    );
+    expect(staffedCard.getByText("Besetzt", { exact: true })).toBeVisible();
+    expect(
+      staffedCard.getByRole("link", { name: lecturerName }),
+    ).toHaveAttribute("href", `/people/${lecturerId}`);
+    expect(
+      staffedCard.getByRole("link", { name: "Kurs ansehen" }),
+    ).toBeVisible();
+
+    // Manager-only edit/publish/delete/bulk-archive actions must stay hidden.
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Veröffentlichung prüfen" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: "Auftrag erstellen" }),
+    ).toBeNull();
+    expect(
+      screen.queryByText("Weitere Aktionen", { selector: "summary" }),
+    ).toBeNull();
+
+    const user = userEvent.setup();
+    const filterSummary = screen.getByText("Filter", { selector: "summary" });
+    await user.click(filterSummary);
+
+    const offerFilter = screen.getByRole("combobox", {
+      name: "Auftragsstatus",
+    });
+    expect(
+      within(offerFilter).getByRole("option", { name: "Vorlagen" }),
+    ).toHaveValue("unpublished");
+    await user.selectOptions(offerFilter, "filledOffer");
+    expect(filterSummary.closest("summary")).toHaveTextContent("1");
+    expect(
+      screen.queryByRole("heading", { name: draftTemplate.title }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: filledTemplate.title }),
+    ).toBeVisible();
+
+    const lecturerFilter = screen.getByRole("combobox", { name: "Dozent:in" });
+    await user.selectOptions(lecturerFilter, lecturerId);
+    expect(filterSummary.closest("summary")).toHaveTextContent("2");
+    expect(
+      screen.getByRole("heading", { name: filledTemplate.title }),
+    ).toBeVisible();
+
+    await user.selectOptions(offerFilter, "all");
+    await user.selectOptions(lecturerFilter, "");
+    fireEvent.change(screen.getByRole("searchbox", { name: "Suchen" }), {
+      target: { value: "ada lecturer" },
+    });
+    expect(
+      screen.queryByRole("heading", { name: draftTemplate.title }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: filledTemplate.title }),
+    ).toBeVisible();
+  },
+);

@@ -55,7 +55,7 @@ const de = {
   selfDeclared: "Selbst angegeben",
   noTopics: "Noch keine Themen angegeben.",
   ratings: "Unternehmensbewertungen",
-  noReviews: "Noch keine freigegebenen Bewertungen.",
+  noReviews: "Noch keine Bewertungen.",
   recentReviews:
     "Die Liste zeigt die 100 neuesten Bewertungen. Bewertende Personen bleiben anonym.",
   rating: "Bewertung",
@@ -63,13 +63,6 @@ const de = {
   ratingCount: "{{count}} Bewertungen",
   participant: "Kursteilnehmende Person",
   self: "Deine Bewertung",
-  hidden: "Durch Moderation ausgeblendet",
-  moderation: "Bewertung moderieren",
-  hide: "Ausblenden",
-  restore: "Wieder freigeben",
-  reason: "Begründung",
-  moderationHelp:
-    "Die Änderung wird mit Begründung protokolliert. Der ursprüngliche Beitrag bleibt geschützt gespeichert.",
   reviewTasks: "Dozent:innen bewerten",
   reviewOffline:
     "Verbinde dich mit dem Internet, um aktuelle Bewertungen zu öffnen.",
@@ -137,7 +130,7 @@ const en: typeof de = {
   selfDeclared: "Self declared",
   noTopics: "No topics yet.",
   ratings: "Company reviews",
-  noReviews: "No published reviews yet.",
+  noReviews: "No reviews yet.",
   recentReviews:
     "The list shows the 100 latest reviews. Reviewers remain anonymous.",
   rating: "Rating",
@@ -145,13 +138,6 @@ const en: typeof de = {
   ratingCount: "{{count}} reviews",
   participant: "Course participant",
   self: "Your review",
-  hidden: "Hidden by moderation",
-  moderation: "Moderate review",
-  hide: "Hide",
-  restore: "Publish again",
-  reason: "Reason",
-  moderationHelp:
-    "The change and its reason are audited. The original contribution remains protected.",
   reviewTasks: "Review lecturers",
   reviewOffline: "Connect to the internet to open your current reviews.",
   reviewHelp:

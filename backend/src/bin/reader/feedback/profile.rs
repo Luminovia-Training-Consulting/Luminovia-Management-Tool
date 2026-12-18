@@ -85,12 +85,6 @@ pub(super) fn profile_history() -> SelectStatement {
                 col("l", "organisation_id"),
             ])),
         )
-        .join_as(
-            InnerJoin,
-            ("private", "profile_premium"),
-            "t",
-            col("t", "id").equals(("m", "organisation_id")),
-        )
         .and_where(col("c", "status").is_in(["confirmed", "cancelled"]))
         .and_where(
             col("l", "organisation_id")
@@ -162,8 +156,8 @@ pub(super) fn profile_reviews() -> SelectStatement {
             ("v", "version"),
         ])
         .expr_as(mine, "mine")
+        .expr_as(Expr::val(false), "hidden")
         .columns([
-            ("v", "hidden"),
             ("v", "deleted_at"),
             ("r", "organisation_id"),
             ("t", "title"),

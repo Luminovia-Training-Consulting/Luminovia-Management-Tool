@@ -29,12 +29,7 @@ pub(super) fn receivable_actor() -> SelectStatement {
         "/rpc/apply_customer_invoice_credit_note",
         "/rpc/reverse_customer_invoice_credit_note",
     ]);
-    let intake_routes = Expr::col(("k", "route")).is_in([
-        "/rpc/company_invoice_intake_candidates",
-        "/rpc/company_invoice_intake_candidates_page",
-        "/rpc/submit_company_invoice_intake",
-        "/rpc/company_invoice_intakes",
-    ]);
+    let intake_routes = Expr::col(("k", "route")).eq("/rpc/company_invoice_intakes");
     let intake_member = Expr::col(("k", "org")).in_subquery(
         Query::select()
             .column("organisation_id")
@@ -84,12 +79,7 @@ pub(super) fn receivable_ledger() -> SelectStatement {
         .clone()
         .eq("/rpc/review_company_invoice_intake")
         .and(Expr::col(("r", "intake_id")).equals(("a", "key")));
-    let selection_routes = route
-        .eq("/rpc/register_customer_invoice")
-        .or(Expr::col(("a", "route"))
-            .eq("/rpc/submit_company_invoice_intake")
-            .and(Expr::col(("l", "organisation_id")).equals(("a", "org"))))
-        .or(review_intake);
+    let selection_routes = route.eq("/rpc/register_customer_invoice").or(review_intake);
     Query::select()
         .columns([
             ("l", "claim_id"),
@@ -140,12 +130,6 @@ pub(super) fn receivable_ledger() -> SelectStatement {
         .and_where(
             Expr::col(("a", "route"))
                 .eq("/rpc/accounting_customer_claims")
-                .or(Expr::col(("a", "route"))
-                    .is_in([
-                        "/rpc/company_invoice_intake_candidates",
-                        "/rpc/company_invoice_intake_candidates_page",
-                    ])
-                    .and(Expr::col(("l", "organisation_id")).equals(("a", "org"))))
                 .or(selected.and(selection_routes)),
         )
         .take()

@@ -100,12 +100,11 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
         Query::select()
             .expr(1)
             .from(("private", "change_actor"))
+            .and_where(Expr::col("manager"))
+            .and_where(Expr::col("owner").or(Expr::col("correction")))
             .take(),
     )
-    .and(path().is_in([
-        "/rpc/submit_company_assignment_change",
-        "/rpc/decide_company_assignment_change",
-    ]));
+    .and(path().eq("/rpc/decide_company_assignment_change"));
     let definitions = [
         (
             "submitted",

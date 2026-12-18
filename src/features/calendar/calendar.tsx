@@ -607,6 +607,7 @@ const emptyMetadata = {
   customerKey: "",
   customerName: "",
   topics: [] as { id: string; label_de: string; label_en: string }[],
+  lecturers: [] as { id: string; display_name: string }[],
 };
 
 function adjustDayCell({ el }: DayCellMountArg) {
@@ -704,7 +705,7 @@ export function CalendarPage() {
     enabled: !global && readWindow,
   });
   const assignments = useQuery({
-    ...calendarAssignmentsQuery(actor, range),
+    ...calendarAssignmentsQuery(actor, range, false),
     enabled: !global && readWindow,
   });
   const assignmentRows = assignments.isError ? undefined : assignments.data;
@@ -897,6 +898,7 @@ export function CalendarPage() {
                   template?.course_template_topics.flatMap(({ topics }) =>
                     topics ? [topics] : [],
                   ) ?? [];
+                const lecturers = run.lecturers ?? [];
                 return run.course_sessions.map((s) => ({
                   id: `course-${s.id}`,
                   title: template?.title ?? t("courses"),
@@ -910,10 +912,12 @@ export function CalendarPage() {
                   url: `/courses?run=${run.id}`,
                   extendedProps: {
                     kind: "course",
+                    timeZone: run.time_zone,
                     customerCreated,
                     customerKey: run.organisation_id ?? "",
                     customerName,
                     topics: courseTopics,
+                    lecturers,
                   },
                 }));
               },
@@ -933,6 +937,7 @@ export function CalendarPage() {
             ...(assignmentRows ?? []).map((session) => {
               const jobId = session.job_claims.job_id;
               const job = jobsById.get(jobId);
+              const courseRunId = job?.course_run_id ?? null;
               const customerKey =
                 job?.organisation_id ??
                 (job?.organisation_name ? `name:${job.organisation_name}` : "");
@@ -947,14 +952,17 @@ export function CalendarPage() {
                   ? colors.customer_event_color
                   : colors.assignment_event_color,
                 textColor: "#17283a",
-                url: `/jobs/${encodeURIComponent(jobId)}`,
+                url: courseRunId
+                  ? `/courses/${encodeURIComponent(courseRunId)}`
+                  : `/jobs/${encodeURIComponent(jobId)}`,
                 extendedProps: {
                   kind: "assignment",
-                  courseRunId: job?.course_run_id,
+                  courseRunId,
                   customerCreated,
                   customerKey,
                   customerName: job?.organisation_name ?? "",
                   topics: job?.topics ?? [],
+                  lecturers: [] as { id: string; display_name: string }[],
                 },
               };
             }),
@@ -1156,13 +1164,24 @@ export function CalendarPage() {
     [sourceEvents, zone, language],
   );
   const showEventContent = useCallback(
-    ({ event }: EventContentArg) => {
+    ({ event, timeText, view }: EventContentArg) => {
       const label = eventTimeLabel(event.id);
-      if (!label) return true;
+      const lecturers = (
+        (event.extendedProps.lecturers as
+          | { id: string; display_name: string }[]
+          | undefined) ?? []
+      )
+        .map((lecturer) => lecturer.display_name)
+        .filter(Boolean)
+        .join(", ");
+      if (!label && !lecturers) return true;
       return (
         <>
-          <div className="fc-event-time">{label}</div>
+          {!view?.type?.startsWith("list") && (label || timeText) && (
+            <div className="fc-event-time">{label || timeText}</div>
+          )}
           <div className="fc-event-title">{event.title}</div>
+          {lecturers && <div className="fc-event-lecturer">{lecturers}</div>}
         </>
       );
     },

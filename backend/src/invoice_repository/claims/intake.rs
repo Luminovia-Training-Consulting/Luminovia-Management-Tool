@@ -30,6 +30,7 @@ pub(super) struct Review {
     p_request_id: String,
 }
 
+#[allow(dead_code)]
 mod dao;
 
 // Batch the two distinct sources for a page. An approved receipt is immutable.
@@ -152,38 +153,14 @@ pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
 }
 pub(super) async fn submit(db: &mut PgConnection, p: Submit) -> Result<Value> {
     let org = id(&p.p_organisation_id)?;
-    let key = id(&p.p_request_id)?;
+    let _ = (id(&p.p_request_id)?, &p.p_payload);
     scope(db, Some(&org), None, true).await?;
     require(
         db,
         crate::invoice_repository::row_dao::receivable_membership(),
     )
     .await?;
-    let bill = register::Bill::parse(&p.p_payload)?;
-    if !crate::invoice_repository::json_budget::fits(&p.p_payload, 16_000) {
-        return Err(BAD);
-    }
-    let hash = digest(&json!({"organisation_id":org,"payload":p.p_payload}));
-    crate::invoice_repository::context_dao::Lock::actor("company-invoice-submitter:", "")
-        .acquire(&mut *db)
-        .await?;
-    let previous = dao::prior(db, &key).await?;
-    if let Some((id, prior)) = previous {
-        if prior != hash {
-            return Err(STALE);
-        }
-        return one(db, &id).await;
-    }
-    require(db, crate::invoice_repository::row_dao::receivable_company()).await?;
-    let group = ledger::group(db, &bill, Some(&org), None, true).await?;
-    let (doc, _) = register::proof(db, &bill.version).await?;
-    let entry = dao::submit(db, &org, &key, hash, &bill, group.accepted, &doc).await?;
-    let count = dao::reserve(db, &entry, &bill.ids).await?;
-    if count != bill.ids.len() as u64 {
-        return Err(STALE);
-    }
-    audit(db, "accounting.company_invoice_submitted", &entry).await?;
-    one(db, &entry).await
+    Err(DENIED)
 }
 pub(super) async fn review(db: &mut PgConnection, p: Review) -> Result<Value> {
     let intake = id(&p.p_intake_id)?;

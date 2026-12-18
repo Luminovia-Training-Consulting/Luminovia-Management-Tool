@@ -242,6 +242,12 @@ pub(super) fn library_assignments() -> SelectStatement {
             Expr::col(("j", "id")).equals(("c", "job_id")),
         )
         .join_as(
+            JoinType::InnerJoin,
+            ("private", "library_runs"),
+            "r",
+            Expr::col(("r", "id")).equals(("j", "course_run_id")),
+        )
+        .join_as(
             JoinType::LeftJoin,
             ("public", "profiles"),
             "p",
@@ -249,9 +255,11 @@ pub(super) fn library_assignments() -> SelectStatement {
         )
         .and_where(Expr::col(("c", "status")).eq("confirmed"))
         .and_where(
-            grant("jobs.manage").or(Expr::col(("c", "lecturer_id"))
-                .eq(crate::commands::uid())
-                .and(crate::reader_scope::teaching_role())),
+            grant("jobs.manage")
+                .or(super::lms_company(Expr::col(("r", "organisation_id"))))
+                .or(Expr::col(("c", "lecturer_id"))
+                    .eq(crate::commands::uid())
+                    .and(crate::reader_scope::teaching_role())),
         )
         .take()
 }
@@ -279,5 +287,9 @@ fn library_projections_keep_course_company_and_offer_fences() {
     assert!(offers.contains("reader_visible_jobs") && offers.contains("reader_customer_jobs"));
     assert!(offers.contains("company_internal") && offers.contains("mine"));
     assert!(offer_slots.contains("job_sessions") && offer_slots.contains("starts_at"));
-    assert!(assignments.contains("jobs.manage") && assignments.contains("lecturer_id"));
+    assert!(
+        assignments.contains("jobs.manage")
+            && assignments.contains("lecturer_id")
+            && assignments.contains("reader_lms_clients")
+    );
 }

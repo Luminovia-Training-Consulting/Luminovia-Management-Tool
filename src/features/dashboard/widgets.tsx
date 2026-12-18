@@ -29,20 +29,90 @@ function TeachingDayDetails({ actor }: { actor: string }) {
   );
 }
 
+function FollowupsCard({
+  title,
+  hint,
+  items,
+  links,
+}: {
+  title: string;
+  hint: string;
+  items: string[];
+  links: Array<{ to: string; label: string }>;
+}) {
+  return (
+    <section
+      className="panel dashboard-widget dashboard-followups"
+      aria-label={title}
+    >
+      <div className="section-heading">
+        <h2>{title}</h2>
+        <ListChecks size={22} aria-hidden="true" />
+      </div>
+      <p className="muted dashboard-widget-hint">{hint}</p>
+      <ul className="dashboard-preview-list">
+        {items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+      {links.length === 1 ? (
+        <TextLink to={links[0].to}>{links[0].label}</TextLink>
+      ) : (
+        <div className="dashboard-destination-actions">
+          {links.map(({ to, label }) => (
+            <TextLink key={to} to={to}>
+              {label}
+            </TextLink>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** Compose personal previews and capability-aware next actions without a second data store. */
 export function DashboardWidgets({
   actor,
   teaching,
+  clientAccount = false,
   jobCounts,
 }: {
   actor: string;
   teaching: boolean;
+  clientAccount?: boolean;
   jobCounts?: { drafts: number; expired: number; upcoming: number };
 }) {
   const { t } = useTranslation("dashboard");
   const permissions = useQuery(permissionsQuery(actor));
   const manage =
     !permissions.isError && Boolean(permissions.data?.includes("jobs.manage"));
+  const followups =
+    manage && jobCounts ? (
+      <FollowupsCard
+        title={t("followUps")}
+        hint={t("followUpHint")}
+        items={[
+          t("draftJobs", { count: jobCounts.drafts }),
+          t("upcomingUnfilled", { count: jobCounts.upcoming }),
+          t("expiringJobs", { count: jobCounts.expired }),
+        ]}
+        links={[{ to: "/courses", label: t("manageJobs") }]}
+      />
+    ) : clientAccount && jobCounts ? (
+      <FollowupsCard
+        title={t("companyFollowUps")}
+        hint={t("companyFollowUpHint")}
+        items={[
+          t("companyPendingRequests", { count: jobCounts.drafts }),
+          t("companyUpcomingUnfilled", { count: jobCounts.upcoming }),
+          t("companyExpiringCourses", { count: jobCounts.expired }),
+        ]}
+        links={[
+          { to: "/courses", label: t("manageCompanyCourses") },
+          { to: "/my-reviews", label: t("companyReviews") },
+        ]}
+      />
+    ) : null;
   return (
     <PersonalizedWidgets
       actor={actor}
@@ -50,25 +120,7 @@ export function DashboardWidgets({
         teaching_day: teaching ? (
           <TeachingDayDetails key={actor} actor={actor} />
         ) : null,
-        followups:
-          manage && jobCounts ? (
-            <section
-              className="panel dashboard-widget dashboard-followups"
-              aria-label={t("followUps")}
-            >
-              <div className="section-heading">
-                <h2>{t("followUps")}</h2>
-                <ListChecks size={22} aria-hidden="true" />
-              </div>
-              <p className="muted dashboard-widget-hint">{t("followUpHint")}</p>
-              <ul className="dashboard-preview-list">
-                <li>{t("draftJobs", { count: jobCounts.drafts })}</li>
-                <li>{t("upcomingUnfilled", { count: jobCounts.upcoming })}</li>
-                <li>{t("expiringJobs", { count: jobCounts.expired })}</li>
-              </ul>
-              <TextLink to="/courses">{t("manageJobs")}</TextLink>
-            </section>
-          ) : null,
+        followups,
       }}
     />
   );
@@ -87,11 +139,11 @@ export function DashboardShortcuts({
   const first = staff
     ? { to: "/jobs", label: "jobs" }
     : clientAccount
-      ? { to: "/client", label: "client" }
+      ? { to: "/courses", label: "client" }
       : { to: "/courses", label: "courses" };
   const workflow =
     staff && clientAccount
-      ? { to: "/client", label: "client" }
+      ? { to: "/client/finance", label: "companyFinance" }
       : teaching
         ? { to: "/finance", label: "finances" }
         : { to: "/calendar", label: "openCalendar" };

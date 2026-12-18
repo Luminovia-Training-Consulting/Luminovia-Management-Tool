@@ -323,55 +323,29 @@ it("keeps existing cases readable when candidate discovery fails on demand", asy
   expect(existing).toBeVisible();
 });
 
-it("requests company candidates on demand and keeps the existing cases visible after a failed lookup", async () => {
+it("does not expose company change creation to client accounts", async () => {
   state.roles = ["client"];
-  candidates = [
-    {
-      ...candidates[0],
-      customer_view: true,
-      company_change_editable: true,
-      company_source_version: 3,
-    },
-  ];
-  const normal = state.rpc.getMockImplementation()!;
-  let lookupCount = 0;
   state.rpc.mockImplementation((name, args) => {
     if (name === "get_my_permissions") return response([]);
-    if (name === "changeable_assignments" && ++lookupCount === 1)
-      return response(null, { code: "57014" });
-    return normal(name, args);
+    if (name === "session_directory" && args?.p_lookup === "roles")
+      return response(state.roles);
+    if (name === "assignment_change_cases_page")
+      return response(casePage([]));
+    if (name === "assignment_withdrawal_cases")
+      return response({ items: [], next_cursor: null });
+    return response([]);
   });
 
   mount("/changes");
-  const existing = await screen.findByRole("link", { name: source().title });
-  const start = await screen.findByRole("button", {
-    name: "Änderung für Auftrag beantragen",
-  });
-  expect(existing).toBeVisible();
-  expect(lookupCount).toBe(0);
-
-  await userEvent.click(start);
-  await waitFor(() => expect(start).toHaveAttribute("aria-busy", "false"));
-  expect(lookupCount).toBe(1);
-  expect(existing).toBeVisible();
-  expect(screen.queryByRole("dialog")).toBeNull();
-
-  await userEvent.click(start);
-  const dialog = within(
-    await screen.findByRole("dialog", { name: start.textContent! }),
-  );
-  expect(dialog.getByText(candidates[0].title)).toBeVisible();
-  expect(lookupCount).toBe(2);
-
-  await userEvent.keyboard("{Escape}");
   expect(
-    await screen.findByRole("button", {
-      name: "Änderung für Auftrag beantragen",
-    }),
-  ).toHaveFocus();
-  await userEvent.click(screen.getByRole("button", { name: "Verlauf" }));
-  expect(lookupCount).toBe(2);
-  expect(screen.queryByRole("dialog")).toBeNull();
+    await screen.findByRole("button", { name: "Offene Vorgänge" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Änderung für Auftrag beantragen" }),
+  ).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Änderungsantrag erstellen" }),
+  ).toBeNull();
 });
 
 it("opens a course schedule proposal for the exact allowed claim and can dismiss it", async () => {
@@ -704,7 +678,8 @@ it("reject/withdraw require a meaningful explanation and use online server actio
   );
 });
 it("creates a draft with named-zone instants and preserves its authored draft through DE/EN", async () => {
-  candidates[0].customer_view = true;
+  candidates[0].current.course_run_id = "ed000000-0000-4000-8000-000000000013";
+  candidates[0].schedule_editable = true;
   const { client } = mount("/changes");
   const workspaceKey = ["course-workspaces", teacher] as const;
   client.setQueryData(workspaceKey, { retained: true });
@@ -954,7 +929,8 @@ it("displays group progress and waits for every required approval before offerin
 it.each([false, true])(
   "uses the selected assignment's exact instants after switching (refresh: %s)",
   async (refresh) => {
-    candidates[0].customer_view = true;
+    candidates[0].current.course_run_id = "ed000000-0000-4000-8000-000000000013";
+    candidates[0].schedule_editable = true;
     const secondClaim = "ed000000-0000-4000-8000-000000000013";
     const sessions = [
       {
@@ -969,6 +945,7 @@ it.each([false, true])(
       time_zone: "Australia/Brisbane",
       current: {
         ...source(),
+        course_run_id: candidates[0].current.course_run_id,
         claim_id: secondClaim,
         time_zone: "Australia/Brisbane",
         sessions,
@@ -996,6 +973,7 @@ it.each([false, true])(
       candidates[1].current = {
         ...candidates[1].current,
         ...source(),
+        course_run_id: candidates[0].current.course_run_id,
         claim_id: secondClaim,
       };
       await act(() =>
@@ -1041,7 +1019,9 @@ it("retains precise times of the remaining row after removing an earlier session
     starts_at: "2045-01-02T08:00:11.123Z",
     ends_at: "2045-01-02T09:00:22.456Z",
   };
-  candidates[0].customer_view = true;
+  candidates[0].current.course_run_id = "ed000000-0000-4000-8000-000000000013";
+  candidates[0].schedule_editable = true;
+  candidates[0].shared_schedule_only = true;
   candidates[0].current.sessions.push(remaining);
   mount("/changes");
   const user = userEvent.setup();
@@ -1194,99 +1174,6 @@ it("keeps dates, terms and fees fixed in a new individual proposal", async () =>
       }),
     ),
   );
-});
-it("customer proposals expose and submit only operational values without invented private terms", async () => {
-  candidates[0] = {
-    ...candidates[0],
-    commissioned: true,
-    can_price: false,
-    customer_view: true,
-    current: {
-      ...source(),
-      amount: null,
-      total_amount: null,
-      currency: null,
-      rate_unit: null,
-      terms: null,
-    },
-  };
-  mount("/changes");
-  const user = userEvent.setup();
-  await user.click(
-    await screen.findByRole("button", { name: "Änderungsantrag erstellen" }),
-  );
-  expect(
-    screen.queryByLabelText("Auftragsbedingungen"),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByLabelText("Vergütung pro Einheit"),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("checkbox", {
-      name: "Vollständigen Auftrag stornieren",
-    }),
-  ).not.toBeInTheDocument();
-  await user.type(
-    screen.getByLabelText("Begründung"),
-    "Fictional company request reason",
-  );
-  await user.click(
-    screen.getByRole("button", { name: "Entwurf online speichern" }),
-  );
-  await waitFor(() =>
-    expect(
-      state.rpc.mock.calls.some(([name]) => name === "save_assignment_change"),
-    ).toBe(true),
-  );
-  const payload = state.rpc.mock.calls.find(
-    ([name]) => name === "save_assignment_change",
-  )![1].p_payload;
-  expect(Object.keys(payload.changes).sort()).toEqual([
-    "location",
-    "scope",
-    "sessions",
-  ]);
-});
-it("customer comparison hides commercial rows and cannot self-approve or apply in English", async () => {
-  data[0] = {
-    ...request(),
-    customer_view: true,
-    requested_by_customer: true,
-    can_price: false,
-    original: {
-      ...source(),
-      amount: null,
-      total_amount: null,
-      currency: null,
-      rate_unit: null,
-      terms: null,
-    },
-    proposed: {
-      ...source(),
-      amount: null,
-      total_amount: null,
-      currency: null,
-      rate_unit: null,
-      terms: null,
-    },
-    can_respond: false,
-    can_apply: false,
-  };
-  await i18n.changeLanguage("en");
-  mount();
-  await screen.findByRole("heading", { name: "Version comparison" });
-  expect(
-    screen.queryByRole("rowheader", { name: "Assignment terms" }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("rowheader", { name: "Total compensation" }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Accept this amendment" }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Apply accepted amendment" }),
-  ).not.toBeInTheDocument();
 });
 it("offline mutation controls are disabled and denied refresh clears the retained comparison", async () => {
   state.online = false;
@@ -1878,7 +1765,6 @@ it("shows the reviewed company changes and approved timeline without private lec
       ...request(),
       status: "applied",
       review_mode: "management",
-      customer_view: true,
       can_review: false,
       can_edit: false,
       can_submit: false,
@@ -1923,40 +1809,4 @@ it("shows the reviewed company changes and approved timeline without private lec
   expect(
     screen.queryByRole("button", { name: "Approve and apply" }),
   ).toBeNull();
-});
-
-it("opens only the company request for the linked job and rejects a conflicting claim link", async () => {
-  const unrelatedJob = crypto.randomUUID();
-  const unrelatedClaim = crypto.randomUUID();
-  const companyCandidate = {
-    ...candidates[0],
-    customer_view: true,
-    company_change_editable: true,
-    company_source_version: 3,
-  };
-  candidates = [
-    companyCandidate,
-    {
-      ...companyCandidate,
-      claim_id: unrelatedClaim,
-      title: "Another company assignment",
-      current: { ...companyCandidate.current, job_id: unrelatedJob },
-    },
-  ];
-  const linked = mount(`/changes?job=${job}&new=1`);
-  const dialog = within(
-    await screen.findByRole("dialog", {
-      name: "Änderung für Auftrag beantragen",
-    }),
-  );
-  expect(dialog.getByText(companyCandidate.title)).toBeVisible();
-  expect(dialog.queryByText("Another company assignment")).toBeNull();
-  expect(dialog.queryByText("Art der Änderung")).toBeNull();
-
-  linked.unmount();
-  mount(`/changes?job=${job}&claim=${unrelatedClaim}&new=1`);
-  expect(
-    await screen.findByText(/ursprünglich ausgewählte Auftrag/),
-  ).toBeVisible();
-  expect(screen.queryByRole("dialog")).toBeNull();
 });

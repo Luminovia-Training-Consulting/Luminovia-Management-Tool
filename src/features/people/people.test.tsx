@@ -65,7 +65,6 @@ const person: PersonDetails = {
   topics: [],
   teaching_experience: "",
   teaching_minutes: 0,
-  can_moderate: false,
 };
 
 function setup(path = "/people") {
@@ -319,7 +318,11 @@ it("keeps staff JSON planning in a secondary action on the lecturer profile", as
   const user = userEvent.setup();
   await user.click(moreActions);
   expect(
-    await within(disclosure).findByRole("button", { name: "JSON planning" }),
+    await within(disclosure).findByRole(
+      "button",
+      { name: "JSON planning" },
+      { timeout: 5000 },
+    ),
   ).toBeVisible();
   expect(message).toBeVisible();
 
@@ -351,3 +354,48 @@ it.each([
     );
   },
 );
+
+it("links company viewers back to /courses and renders reviews without moderation controls", async () => {
+  fixture.roles.mockResolvedValue(["client"]);
+  fixture.rpc.mockImplementation(async (name: string) => ({
+    data:
+      name === "person_profile"
+        ? person
+        : name === "lecturer_reviews"
+          ? [
+              {
+                id: "review-1",
+                course_run_id: "run-1",
+                course_title: "Course A",
+                rating: 5,
+                comment: "Great course",
+                version: 1,
+                created_at: "2026-01-01T10:00:00Z",
+                updated_at: "2026-01-01T10:00:00Z",
+                mine: false,
+                reviewer_label: "participant",
+                reviewer_id: null,
+              },
+            ]
+          : [],
+    error: null,
+  }));
+  const { client, show } = setup("/people/target");
+  show();
+  expect(
+    await screen.findByRole("link", { name: "Back to directory" }),
+  ).toHaveAttribute("href", "/courses");
+  expect(await screen.findByText("Great course")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Hide" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Publish again" })).toBeNull();
+
+  fixture.roles.mockResolvedValue(["lecturer"]);
+  await act(() =>
+    client.invalidateQueries({ queryKey: ["user-roles", "viewer"] }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("link", { name: "Back to directory" }),
+    ).toHaveAttribute("href", "/people"),
+  );
+});

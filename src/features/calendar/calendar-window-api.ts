@@ -119,10 +119,11 @@ type AssignmentSlot = {
   job_claims: { job_id: string };
 };
 
-/** Fetch just the actor's active teaching intervals; accepted fees never enter this result. */
+/** Fetch active assignment/course intervals; accepted fees never enter this result. */
 export const calendarAssignmentsQuery = (
   actor: string,
   window: CalendarWindow,
+  ownOnly = true,
 ) =>
   queryOptions({
     // Assignment and job mutations already invalidate the ["claims", actor] prefix.
@@ -137,21 +138,23 @@ export const calendarAssignmentsQuery = (
       );
       if (import.meta.env.PORTAL_STORAGE_ONLY || rows !== undefined)
         return rows!;
-      return readDirectoryPages<AssignmentSlot>((start, end) =>
-        db()
+      return readDirectoryPages<AssignmentSlot>((start, end) => {
+        const query = db()
           .from("assignment_sessions")
           .select("id,starts_at,ends_at,job_claims!inner(job_id)")
-          .eq("lecturer_id", actor)
-          .eq("job_claims.lecturer_id", actor)
           .eq("job_claims.status", "confirmed")
           .is("released_at", null)
           .lt("starts_at", window.to)
-          .gt("ends_at", window.from)
+          .gt("ends_at", window.from);
+        const scoped = ownOnly
+          ? query.eq("lecturer_id", actor).eq("job_claims.lecturer_id", actor)
+          : query;
+        return scoped
           .order("starts_at")
           .order("id")
           .range(start, end)
-          .abortSignal(signal),
-      );
+          .abortSignal(signal);
+      });
     },
   });
 
@@ -184,8 +187,6 @@ export const calendarAssignmentStartQuery = (
       const { data, error } = await db()
         .from("assignment_sessions")
         .select("starts_at,job_claims!inner()")
-        .eq("lecturer_id", actor)
-        .eq("job_claims.lecturer_id", actor)
         .eq("job_claims.status", "confirmed")
         .eq("job_claims.job_id", id!)
         .is("released_at", null)

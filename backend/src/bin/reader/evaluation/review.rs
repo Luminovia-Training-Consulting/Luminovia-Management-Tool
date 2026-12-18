@@ -126,8 +126,6 @@ pub(super) fn review_mine() -> SelectStatement {
             ("v", "lecturer_id"),
             ("v", "rating"),
             ("v", "comment"),
-            ("v", "hidden"),
-            ("v", "moderation_reason"),
             ("v", "version"),
             ("v", "deleted_at"),
         ])

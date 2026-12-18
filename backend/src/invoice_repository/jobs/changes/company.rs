@@ -1,9 +1,10 @@
 //! A customer can propose a new price. Only a separate financial decision
 //! may alter an accepted gross charge. Normal approval changes course facts.
 use super::*;
-use crate::invoice_repository::{canonical::canonical, training::receipts::fingerprint};
+use crate::invoice_repository::training::receipts::fingerprint;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(dead_code)]
 pub(in crate::invoice_repository::jobs) struct Proposal {
     p_claim_id: String,
     p_payload: Value,
@@ -18,77 +19,6 @@ pub(in crate::invoice_repository::jobs) struct Decision {
     p_note: String,
     p_request_id: String,
 }
-fn prepare(s: &Source, edits: &Value) -> Result<(Value, Value, Value)> {
-    let fields = edits.as_object().ok_or(BAD)?;
-    if fields.is_empty()
-        || fields.keys().any(|k| {
-            !matches!(
-                k.as_str(),
-                "location"
-                    | "scope"
-                    | "title"
-                    | "sessions"
-                    | "gross_amount"
-                    | "gross_total_amount"
-                    | "rate_unit"
-            )
-        })
-    {
-        return Err(BAD);
-    }
-    let mut desired = json!({});
-    for k in ["location", "scope", "sessions"] {
-        if let Some(value) = fields.get(k) {
-            desired[k] = value.clone();
-        }
-    }
-    let mut proposed = validation::normalize(&s.snapshot, &desired)?;
-    if let Some(title) = fields.get("title") {
-        let title = title.as_str().ok_or(BAD)?.trim();
-        if title.contains('\0') || !(1..=200).contains(&title.chars().count()) {
-            return Err(BAD);
-        }
-        proposed["title"] = json!(title);
-    }
-    let mut patch = json!({});
-    for k in ["title", "location", "scope", "sessions"] {
-        if s.snapshot[k] != proposed[k] {
-            patch[if k == "scope" { "description" } else { k }] = proposed[k].clone();
-        }
-    }
-    let old = s.customer_price()?;
-    let mut new = old.clone();
-    if ["gross_amount", "gross_total_amount", "rate_unit"]
-        .iter()
-        .any(|&k| fields.contains_key(k))
-    {
-        if old.is_null()
-            || fields
-                .get("rate_unit")
-                .is_some_and(|v| *v != old["rate_unit"])
-        {
-            return Err(BAD);
-        }
-        let rate = amounts::amount(&edits["gross_amount"])?;
-        let total = amounts::amount(&edits["gross_total_amount"])?;
-        if !(1..=999_999_999_999).contains(&rate)
-            || !(1..=999_999_999_999).contains(&total)
-            || old["rate_unit"] == "fixed_total" && rate != total
-        {
-            return Err(BAD);
-        }
-        new["amount"] = amounts::cash(rate)?;
-        new["total_amount"] = amounts::cash(total)?;
-        if amounts::changed(&old, &new)? {
-            patch["gross_amount"] = new["amount"].clone();
-            patch["gross_total_amount"] = new["total_amount"].clone();
-        }
-    }
-    if patch == json!({}) {
-        return Err(BAD);
-    }
-    Ok((proposed, patch, json!({"original":old,"proposed":new})))
-}
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
     crate::invoice_repository::journal_dao::PROPOSAL_AUDIT
         .record(
@@ -101,87 +31,10 @@ async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -
     Ok(())
 }
 pub(in crate::invoice_repository::jobs) async fn submit(
-    db: &mut PgConnection,
-    p: Proposal,
+    _db: &mut PgConnection,
+    _p: Proposal,
 ) -> Result<Value> {
-    let claim = id(&p.p_claim_id)?;
-    let req = id(&p.p_request_id)?;
-    let data = &p.p_payload;
-    let reason = data["reason"].as_str().ok_or(BAD)?.trim();
-    if canonical(data).len() > 65536
-        || reason.contains('\0')
-        || !(5..=2000).contains(&reason.chars().count())
-        || data
-            .as_object()
-            .ok_or(BAD)?
-            .keys()
-            .any(|k| !matches!(k.as_str(), "reason" | "changes" | "source_version"))
-        || data.get("source_version").is_some_and(|v| {
-            !v.as_i64()
-                .is_some_and(|n| (1..=i64::from(i32::MAX)).contains(&n))
-        })
-    {
-        return Err(BAD);
-    }
-    crate::invoice_repository::row_dao::amend_profile()
-        .optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    {
-        use crate::invoice_repository::context_dao::{Lock, Marker};
-        Lock::actor("client-membership:", "")
-            .with(db, [Marker::text("luminovia.amend_claim", &claim)])
-            .await?;
-    }
-    let company = crate::invoice_repository::projection_dao::amend_company()
-        .scalar_optional::<String>(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    let payload = json!({"action":"company_submit","claim":claim,"company":company,"values":data});
-    if let Some(result) = draft::retry(db, &req, &payload).await? {
-        return Ok(result);
-    }
-    let s = source::load(db, std::slice::from_ref(&claim))
-        .await?
-        .remove(&claim)
-        .ok_or(DENIED)?;
-    if !s.eligible {
-        return Err(BAD);
-    }
-    if data
-        .get("source_version")
-        .is_some_and(|v| *v != s.snapshot["job_version"])
-    {
-        return Err(STALE);
-    }
-    let (proposed, patch, price) = prepare(&s, &data["changes"])?;
-    let encoded = s.encoded()?;
-    let key = crate::invoice_repository::jobs::decision_dao::Proposal {
-        claim: &claim,
-        teacher: text(&s.row, "lecturer_id")?,
-        reason,
-        encoded: &encoded,
-        proposed: proposed.to_string(),
-        digest: fingerprint(&encoded),
-        patch: patch.to_string(),
-        org: &company,
-        price: price.to_string(),
-    }
-    .create()
-    .save(db)
-    .await?;
-    dao::submitted(db, &key, reason).await?;
-    audit(
-        db,
-        &key,
-        "submitted",
-        json!({"claim_id":claim,"organisation_id":company}),
-    )
-    .await?;
-    crate::invoice_repository::notification_create::Notice::Reviewers
-        .insert(db, &key)
-        .await?;
-    draft::receipt(db, &req, &payload, &key).await
+    Err(DENIED)
 }
 pub(in crate::invoice_repository::jobs) async fn decide(
     db: &mut PgConnection,
