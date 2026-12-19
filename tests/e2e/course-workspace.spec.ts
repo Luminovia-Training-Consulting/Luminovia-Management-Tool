@@ -483,6 +483,8 @@ test("completed course evaluations and lecturer restrictions follow current role
             await admin.goto("/admin/clients");
             await admin.getByRole("button", {name: `Fictional workspace academy ${f.token}`}).click();
             await admin.getByText("Dozentensperren", {exact: true}).click();
+            await admin.getByLabel("Dozierende suchen", {exact: true}).fill(f.token);
+            await admin.getByRole("button", {name: "Suchen", exact: true}).click();
             const block = admin.getByRole("button", {name: `Sperren Fictional course workspace teacher ${f.token}`, exact: true});
             await block.click();
             await admin.getByRole("dialog").getByRole("button", {name: "Sperren", exact: true}).click();

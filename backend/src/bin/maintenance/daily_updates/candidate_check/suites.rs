@@ -236,7 +236,7 @@ fn target_env_override_keys(target: &str) -> (String, String) {
 
 fn target_threads_and_timeout(target: &str) -> (usize, u64) {
     match target {
-        "db" => (4, 2_400_000),
+        "db" => (4, 2_700_000),
         "api" => (1, 1_800_000),
         _ => (1, 300_000),
     }

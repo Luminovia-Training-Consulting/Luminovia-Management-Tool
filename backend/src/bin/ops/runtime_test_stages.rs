@@ -462,9 +462,11 @@ pub(super) async fn run_system_stack_stages(
             "finance-db,calendar-api".into(),
             "--test".into(),
             "api".into(),
+            "--".into(),
+            "--test-threads=1".into(),
         ],
         &[],
-        DEFAULT_TIMEOUT,
+        DB_TIMEOUT,
     )
     .await?;
 

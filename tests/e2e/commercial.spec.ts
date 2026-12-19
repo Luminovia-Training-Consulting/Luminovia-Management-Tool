@@ -1515,12 +1515,14 @@ test("course-wide schedule change preserves the agreement through corrected hist
             p_id: primaryChange.id,
         });
         expect(primaryDetail.error).toBeNull();
-        expect(primaryDetail.data[0].proposed.sessions).toHaveLength(2);
-        const primaryDates = primaryDetail.data[0].proposed.sessions.map(
-            ({starts_at}: {starts_at: string}) => starts_at,
-        );
-        expect(Date.parse(primaryDates[0])).toBe(starts.toMillis());
-        expect(Date.parse(primaryDates[1])).toBe(rescheduled.toMillis());
+        expect(primaryDetail.data[0].original.sessions).toHaveLength(1);
+        expect(
+            Date.parse(primaryDetail.data[0].original.sessions[0].starts_at),
+        ).toBe(starts.toMillis());
+        expect(primaryDetail.data[0].proposed.sessions).toHaveLength(1);
+        expect(
+            Date.parse(primaryDetail.data[0].proposed.sessions[0].starts_at),
+        ).toBe(rescheduled.toMillis());
         const acceptPrimary = await teacherApi.rpc("assignment_change_action", {
             p_id: primaryChange.id,
             p_action: "accept",

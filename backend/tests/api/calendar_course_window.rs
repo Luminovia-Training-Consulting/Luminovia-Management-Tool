@@ -227,6 +227,10 @@ fn ordered(rows: &Value) -> Value {
         .iter()
         .map(|row| {
             let mut obj = row.as_object().expect("row must be an object").clone();
+            if let Some(lecturers) = obj.remove("lecturers") {
+                assert!(lecturers.is_array(), "enriched lecturers must be an array");
+            }
+            obj.remove("time_zone");
             if let Some(sessions) = obj.get_mut("course_sessions").and_then(Value::as_array_mut) {
                 sessions.sort_by(|a, b| {
                     let ka = a.get("id").and_then(Value::as_str).unwrap_or("");

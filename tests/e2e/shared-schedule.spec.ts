@@ -282,6 +282,10 @@ async function sharedSchedule(
             changes: {
               sessions: [
                 {
+                  starts_at: historical.starts_at,
+                  ends_at: historical.ends_at,
+                },
+                {
                   starts_at: firstStart.plus({ days: 1 }).toISO(),
                   ends_at: firstStart.plus({ days: 1, hours: 1 }).toISO(),
                 },

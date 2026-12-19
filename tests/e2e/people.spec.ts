@@ -387,17 +387,25 @@ test("authored staff profiles connect real course history, company reviews and a
         const review = manager
             .getByRole("listitem")
             .filter({has: manager.getByText(feedback, {exact: true})});
-        await review
-            .getByRole("button", {name: "Ausblenden", exact: true})
-            .click();
-        await manager
-            .getByLabel("Begründung", {exact: true})
-            .fill("Fictional moderation review");
-        await manager
-            .getByRole("dialog")
-            .getByRole("button", {name: "Speichern", exact: true})
-            .click();
-        await expect(manager.getByRole("dialog")).toBeHidden();
+        await expect(review).toBeVisible();
+        await expect(
+            review.getByRole("button", {name: "Ausblenden", exact: true}),
+        ).toHaveCount(0);
+        const teacherReviews = (await checked(
+            adminClient.rpc("lecturer_reviews", {p_lecturer_id: teacher.id}),
+            {requireData: true},
+        )) as {id: string; comment: string}[];
+        const targetReview = teacherReviews.find(
+            (item) => item.comment === feedback,
+        );
+        expect(targetReview).toBeDefined();
+        await checked(
+            adminClient.rpc("moderate_course_review", {
+                p_review_id: targetReview!.id,
+                p_hidden: true,
+                p_reason: "Fictional moderation review",
+            }),
+        );
         await page.reload();
         await expect(page.getByText(feedback, {exact: true})).toHaveCount(0);
         await company.reload();

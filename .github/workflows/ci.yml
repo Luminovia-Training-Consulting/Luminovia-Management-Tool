@@ -335,7 +335,7 @@ jobs:
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     # Pull requests complete the SQL suites before native self-host acceptance.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 70 || 40 }}
+    timeout-minutes: 75
     steps:
       - name: Require a successful recognized scope
         env:

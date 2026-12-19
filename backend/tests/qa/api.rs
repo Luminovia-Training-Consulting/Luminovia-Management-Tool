@@ -1047,15 +1047,13 @@ impl ApiFixture {
             }
         } else {
             let parsed_url = parse_loopback_http_url(&url, "SUPABASE_URL")?;
-            let confirmation_origin = match std::env::var("PORTAL_UPSTREAM_SUPABASE_URL")
-                .ok()
-                .filter(|s| !s.trim().is_empty())
-            {
-                Some(upstream) => {
-                    parse_loopback_http_url(&upstream, "PORTAL_UPSTREAM_SUPABASE_URL")?.origin
-                }
-                None => parsed_url.origin.clone(),
-            };
+            let confirmation_origin =
+                match get_env("PORTAL_UPSTREAM_SUPABASE_URL").filter(|s| !s.trim().is_empty()) {
+                    Some(upstream) => {
+                        parse_loopback_http_url(&upstream, "PORTAL_UPSTREAM_SUPABASE_URL")?.origin
+                    }
+                    None => parsed_url.origin.clone(),
+                };
             let mut endpoints = RecoveryEndpoints {
                 app_origin: "http://127.0.0.1:5273".to_owned(),
                 mailpit_origin: "http://127.0.0.1:55324".to_owned(),
