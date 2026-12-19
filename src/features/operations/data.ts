@@ -464,9 +464,11 @@ export const runsQuery = (
             `id,template_id,organisation_id,time_zone,delivery_type,venue,published,teaching_language,creation_origin,own_lecturers_only,archived_at,created_at,course_sessions(id,starts_at,ends_at),jobs${internalOwnOnly ? "!inner" : ""}(id,title,status,company_internal,claim_deadline,first_session:job_sessions(starts_at)${
               withAssignments
                 ? ",capacity,job_claims(status,lecturer_id,profiles!job_claims_lecturer_id_fkey(display_name))"
-                : withOwnClaim
-                  ? `,own_claim:job_claims${internalOwnOnly ? "!inner" : ""}(lecturer_id)`
-                  : ""
+                : ""
+            }${
+              withOwnClaim
+                ? `,own_claim:job_claims${internalOwnOnly ? "!inner" : ""}(lecturer_id)`
+                : ""
             })${
               withCatalogueMetadata
                 ? `,${runId ? "course_templates" : "course_template_summary:course_templates"}(id,owner_organisation_id,title,description${runId ? ",syllabus,prerequisites" : ""},exam_required,archived_at,building_block_id,building_block_source_id,course_template_topics(topic_id)),organisations(name,archived_at)`

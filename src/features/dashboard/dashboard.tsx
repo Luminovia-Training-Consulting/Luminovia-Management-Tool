@@ -22,6 +22,11 @@ import {
 import { profileQuery, userRolesQuery } from "../../lib/queries";
 import { JobCard } from "../jobs/card";
 import { jobDashboardQuery } from "../jobs/discovery-api";
+import {
+  hasConfirmedAssignment,
+  isCourseOfferOpen,
+} from "../operations/course-offer-status";
+import { runsQuery, type CourseRun } from "../operations/data";
 import { ErrorState, Loading, Notice, TextLink } from "../../components/common";
 import { dateTime, validZone } from "../../lib/dates";
 import { DashboardShortcuts, DashboardWidgets } from "./widgets";
@@ -29,11 +34,126 @@ import { NextAssignments } from "./next-assignments";
 import { DashboardMonthForecast, PaidThisMonth } from "./monthly-outlook";
 import { useDashboardMonth } from "./dashboard-month";
 import { notificationPreviewQuery } from "../notifications/api";
-import type { z } from "zod";
-import type { jobSchema } from "../jobs/discovery-schema";
 import "../jobs/removal-appeals-i18n";
 import "./i18n";
 import "./dashboard.css";
+
+interface CompanyDashboardOffer {
+  id: string;
+  title: string;
+  status: string;
+  delivery_type: string;
+  customer_name?: string | null;
+  location?: string | null;
+  time_zone: string;
+  open_positions: number;
+  job_sessions: ReadonlyArray<{ id: string; starts_at: string }>;
+}
+
+interface CompanyUpcomingSession {
+  id: string;
+  starts_at: string;
+  ends_at: string;
+  job: { id: string; title: string };
+}
+
+function summarizeCompanyDashboard(
+  runs: readonly CourseRun[],
+  now = Date.now(),
+) {
+  const activeRuns = runs.filter((run) => !run.archived_at);
+  let activeCoursesCount = 0;
+  let drafts = 0;
+  let expired = 0;
+  let upcoming = 0;
+  const openOffers: Array<CompanyDashboardOffer & { earliestMs: number }> = [];
+  const upcomingSessions: CompanyUpcomingSession[] = [];
+
+  for (const run of activeRuns) {
+    const jobs = run.jobs ?? [];
+    const sessions = run.course_sessions ?? [];
+    const runTitle = jobs[0]?.title || run.course_template_summary?.title || "";
+    const isPublishedRun =
+      run.published ||
+      jobs.some(
+        (job) =>
+          job.status === "published" ||
+          job.status === "filled" ||
+          (job.status !== "draft" && hasConfirmedAssignment(job)),
+      );
+    if (isPublishedRun) activeCoursesCount += 1;
+    if (jobs.length === 0 && !run.published) drafts += 1;
+
+    for (const job of jobs) {
+      if (job.status === "draft") drafts += 1;
+      const offerSessions = sessions.length
+        ? sessions
+        : (job.first_session ?? []).map((s, idx) => ({
+            id: `${job.id}-s-${idx}`,
+            starts_at: s.starts_at,
+          }));
+      const earliestMs = offerSessions.reduce(
+        (min, s) => Math.min(min, Date.parse(s.starts_at)),
+        Number.POSITIVE_INFINITY,
+      );
+      if (isCourseOfferOpen(job, now)) {
+        const confirmed =
+          job.job_claims?.filter(({ status }) => status === "confirmed")
+            .length ?? 0;
+        const open_positions = Math.max(1, (job.capacity ?? 1) - confirmed);
+        openOffers.push({
+          id: job.id,
+          title: job.title || runTitle,
+          status: job.status,
+          delivery_type: run.delivery_type,
+          customer_name: run.organisations?.name ?? null,
+          location: run.venue || null,
+          time_zone: run.time_zone,
+          open_positions,
+          job_sessions: offerSessions,
+          earliestMs,
+        });
+        if (earliestMs >= now && earliestMs < now + 14 * 86_400_000)
+          upcoming += 1;
+      } else if (job.status === "published" && !hasConfirmedAssignment(job)) {
+        if (
+          (job.claim_deadline && Date.parse(job.claim_deadline) <= now) ||
+          (Number.isFinite(earliestMs) && earliestMs <= now)
+        )
+          expired += 1;
+      }
+    }
+
+    for (const session of sessions) {
+      if (Date.parse(session.ends_at) > now) {
+        upcomingSessions.push({
+          id: session.id,
+          starts_at: session.starts_at,
+          ends_at: session.ends_at,
+          job: { id: jobs[0]?.id ?? run.id, title: runTitle },
+        });
+      }
+    }
+  }
+
+  openOffers.sort(
+    (a, b) => a.earliestMs - b.earliestMs || a.id.localeCompare(b.id),
+  );
+  upcomingSessions.sort(
+    (a, b) =>
+      Date.parse(a.starts_at) - Date.parse(b.starts_at) ||
+      a.id.localeCompare(b.id),
+  );
+
+  return {
+    open_count: openOffers.length,
+    assignment_count: activeCoursesCount,
+    next_session_count: upcomingSessions.length,
+    suggestions: openOffers.slice(0, 2),
+    next_assignments: upcomingSessions.slice(0, 5),
+    management: { drafts, expired, upcoming },
+  };
+}
 
 function CompanyUpcomingRuns({
   next,
@@ -91,7 +211,7 @@ function CompanyOfferCard({
   index,
   language,
 }: {
-  job: z.infer<typeof jobSchema>;
+  job: CompanyDashboardOffer;
   index: number;
   language: string;
 }) {
@@ -159,6 +279,7 @@ export function Dashboard() {
   const staff = hasJobStaffRole(roles.data);
   const teaching = hasTeachingRole(roles.data);
   const clientAccount = Boolean(roles.data?.includes("client"));
+  const companyOnly = !staff && clientAccount;
   const zone =
     profile.data?.time_zone && validZone(profile.data.time_zone)
       ? profile.data.time_zone
@@ -172,7 +293,11 @@ export function Dashboard() {
   );
   const jobs = useQuery({
     ...jobDashboardQuery(session!.user.id),
-    enabled: roles.isSuccess && (staff || clientAccount),
+    enabled: roles.isSuccess && staff,
+  });
+  const companyRuns = useQuery({
+    ...runsQuery(session!.user.id, false, true, false),
+    enabled: roles.isSuccess && companyOnly,
   });
   const notifications = useQuery({
     ...notificationPreviewQuery(session!.user.id),
@@ -190,11 +315,24 @@ export function Dashboard() {
     : [];
   if (roles.isPending) return <Loading />;
   if (roles.isError) return <ErrorState retry={() => void roles.refetch()} />;
-  // Keep independent widgets usable while the authorized job summary loads.
-  const jobSummary = jobs.isSuccess ? jobs.data : undefined;
+  // Keep independent widgets usable while the authorized summary loads.
+  const jobSummary = staff && jobs.isSuccess ? jobs.data : undefined;
+  const companySummary =
+    companyOnly && companyRuns.isSuccess
+      ? summarizeCompanyDashboard(companyRuns.data)
+      : undefined;
   const suggested = jobSummary?.suggestions ?? [];
+  const companySuggestions = companySummary?.suggestions ?? [];
   const matching = teaching && jobSummary?.matching;
   const next = jobSummary?.next_assignments ?? [];
+  const offersPending = staff ? jobs.isPending : companyRuns.isPending;
+  const offersError = staff ? jobs.isError : companyRuns.isError;
+  const retryOffers = staff
+    ? () => void jobs.refetch()
+    : () => void companyRuns.refetch();
+  const hasOffers = staff
+    ? suggested.length > 0
+    : companySuggestions.length > 0;
   const metrics = staff
     ? [
         {
@@ -227,21 +365,21 @@ export function Dashboard() {
       ? [
           {
             label: dashboard("companyOpenCourses"),
-            number: jobSummary?.open_count,
+            number: companySummary?.open_count,
             icon: BriefcaseBusiness,
             color: "mint",
             to: "/courses",
           },
           {
             label: dashboard("companyActiveCourses"),
-            number: jobSummary?.assignment_count,
+            number: companySummary?.assignment_count,
             icon: GraduationCap,
             color: "peach",
             to: "/courses",
           },
           {
             label: t("nextSessions"),
-            number: jobSummary?.next_session_count,
+            number: companySummary?.next_session_count,
             icon: CalendarDays,
             color: "amber",
             to: "/calendar",
@@ -281,7 +419,7 @@ export function Dashboard() {
             <Link to="/notifications">{inbox("open")}</Link>
           </Notice>
         ))}
-      {(staff || clientAccount) && jobSummary && (
+      {((staff && jobSummary) || (companyOnly && companySummary)) && (
         <div className="dashboard-metrics">
           {metrics
             .filter(({ number }) => number !== undefined)
@@ -316,7 +454,11 @@ export function Dashboard() {
         actor={session!.user.id}
         teaching={teaching}
         clientAccount={clientAccount}
-        jobCounts={jobSummary?.management ?? undefined}
+        jobCounts={
+          staff
+            ? (jobSummary?.management ?? undefined)
+            : companySummary?.management
+        }
       />
       <div className="dashboard-overview">
         <FinancialSummaryCards
@@ -334,11 +476,10 @@ export function Dashboard() {
             zone={zone}
           />
         ) : (
-          !staff &&
-          clientAccount &&
-          jobSummary && (
+          companyOnly &&
+          companySummary && (
             <CompanyUpcomingRuns
-              next={next}
+              next={companySummary.next_assignments}
               zone={zone}
               language={i18n.language}
             />
@@ -355,9 +496,7 @@ export function Dashboard() {
       )}
       {(staff || clientAccount) && (
         <section
-          className={
-            suggested.length ? "dashboard-offers" : "panel dashboard-offers"
-          }
+          className={hasOffers ? "dashboard-offers" : "panel dashboard-offers"}
           aria-label={offersTitle}
         >
           <div className="section-heading">
@@ -373,11 +512,11 @@ export function Dashboard() {
               </div>
             )}
           </div>
-          {jobs.isPending ? (
+          {offersPending ? (
             <Loading />
-          ) : jobs.isError ? (
-            <ErrorState retry={() => void jobs.refetch()} />
-          ) : suggested.length ? (
+          ) : offersError ? (
+            <ErrorState retry={retryOffers} />
+          ) : hasOffers ? (
             <>
               {matching && (
                 <p className="dashboard-matching-hint">
@@ -385,20 +524,22 @@ export function Dashboard() {
                 </p>
               )}
               <div className="dashboard-jobs">
-                {suggested
-                  .slice(0, 2)
-                  .map((job, index) =>
-                    staff ? (
-                      <JobCard key={job.id} job={job} index={index} />
-                    ) : (
-                      <CompanyOfferCard
-                        key={job.id}
-                        job={job}
-                        index={index}
-                        language={i18n.language}
-                      />
-                    ),
-                  )}
+                {staff
+                  ? suggested
+                      .slice(0, 2)
+                      .map((job, index) => (
+                        <JobCard key={job.id} job={job} index={index} />
+                      ))
+                  : companySuggestions
+                      .slice(0, 2)
+                      .map((job, index) => (
+                        <CompanyOfferCard
+                          key={job.id}
+                          job={job}
+                          index={index}
+                          language={i18n.language}
+                        />
+                      ))}
               </div>
             </>
           ) : (

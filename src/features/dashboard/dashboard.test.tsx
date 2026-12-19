@@ -88,6 +88,7 @@ function job(id: string, extra: Record<string, unknown> = {}) {
 }
 
 beforeEach(async () => {
+  vi.stubEnv("PORTAL_STORAGE_ONLY", "");
   await i18n.changeLanguage("de");
   fake.actor = "dashboard-a";
   fake.roles = ["lecturer"];
@@ -127,6 +128,7 @@ beforeEach(async () => {
         created_at: ahead(-1),
       },
     ],
+    course_runs: [],
   };
   fake.rpcData = {
     dashboard_preferences: defaultDashboardPreferences,
@@ -208,6 +210,14 @@ beforeEach(async () => {
       if (name === "my_assignment_fees") return fake.tables.job_claims;
       return name === "job_offers" ? fake.tables.jobs : fake.rpcData[name];
     };
+    const courseLibraryMissing =
+      name === "course_library" && fake.rpcData.course_library === undefined
+        ? {
+            code: "PGRST202",
+            message:
+              "Searched for the function public.course_library without matches",
+          }
+        : null;
     const builder = {
       abortSignal: () => builder,
       then: (resolve: (result: unknown) => unknown) =>
@@ -216,6 +226,7 @@ beforeEach(async () => {
             data: data(),
             error:
               fake.errors[name] ??
+              courseLibraryMissing ??
               (name === "job_offers" ? fake.errors.jobs : null),
           }),
         ),
@@ -237,6 +248,7 @@ beforeEach(async () => {
       "or",
       "order",
       "limit",
+      "range",
       "abortSignal",
       "maybeSingle",
     ])
@@ -256,6 +268,7 @@ afterEach(() => {
   cleanup();
   for (const client of clients.splice(0)) client.clear();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 /** Observe the shell's actual inbox and role keys to detect extra dashboard requests. */
@@ -1001,45 +1014,99 @@ describe("role-aware dashboard previews", () => {
     fake.roles = ["client"];
     fake.tables.documents = [];
     const offerJobId = crypto.randomUUID();
+    const offerJobId2 = crypto.randomUUID();
     const runJobId = crypto.randomUUID();
-    fake.rpcData.job_dashboard = {
-      open_count: 2,
-      assignment_count: 3,
-      next_session_count: 4,
-      matching: false,
-      suggestions: [
-        job("company-offer", {
-          id: offerJobId,
-          amount: null,
-          total_amount: null,
-          capacity: 2,
-          open_positions: 2,
-          job_sessions: [
-            {
-              id: crypto.randomUUID(),
-              job_id: offerJobId,
-              starts_at: ahead(5),
-              ends_at: ahead(6),
-            },
-          ],
-        }),
-      ],
-      next_assignments: [
-        {
-          id: crypto.randomUUID(),
-          starts_at: ahead(3),
-          ends_at: ahead(4),
-          accepted_fee: null,
-          job: {
+    const draftJobId = crypto.randomUUID();
+    const expiredJobId = crypto.randomUUID();
+    const baseRun = {
+      template_id: crypto.randomUUID(),
+      organisation_id: crypto.randomUUID(),
+      time_zone: "Europe/Berlin",
+      delivery_type: "online" as const,
+      venue: "",
+      archived_at: null,
+      created_at: ahead(-2),
+    };
+    fake.tables.course_runs = [
+      {
+        ...baseRun,
+        id: crypto.randomUUID(),
+        published: true,
+        course_sessions: [
+          { id: crypto.randomUUID(), starts_at: ahead(5), ends_at: ahead(5.1) },
+        ],
+        jobs: [
+          {
+            id: offerJobId,
+            title: "Fictional company-offer",
+            status: "published",
+            company_internal: false,
+            claim_deadline: ahead(10),
+            first_session: [{ starts_at: ahead(5) }],
+            capacity: 2,
+          },
+        ],
+      },
+      {
+        ...baseRun,
+        id: crypto.randomUUID(),
+        published: true,
+        course_sessions: [
+          { id: crypto.randomUUID(), starts_at: ahead(6), ends_at: ahead(6.1) },
+        ],
+        jobs: [
+          {
+            id: offerJobId2,
+            title: "Fictional company-offer-2",
+            status: "published",
+            company_internal: false,
+            claim_deadline: ahead(10),
+            first_session: [{ starts_at: ahead(6) }],
+            capacity: 1,
+          },
+        ],
+      },
+      {
+        ...baseRun,
+        id: crypto.randomUUID(),
+        published: true,
+        course_sessions: [
+          { id: crypto.randomUUID(), starts_at: ahead(3), ends_at: ahead(3.1) },
+          { id: crypto.randomUUID(), starts_at: ahead(4), ends_at: ahead(4.1) },
+        ],
+        jobs: [
+          {
             id: runJobId,
             title: "Company Security Run",
+            status: "filled",
+            company_internal: false,
+            first_session: [{ starts_at: ahead(3) }],
+          },
+          {
+            id: expiredJobId,
+            title: "Expired Company Offer",
+            status: "published",
+            company_internal: false,
+            claim_deadline: ahead(-1),
+            first_session: [{ starts_at: ahead(3) }],
+          },
+        ],
+      },
+      {
+        ...baseRun,
+        id: crypto.randomUUID(),
+        published: false,
+        course_sessions: [],
+        jobs: [
+          {
+            id: draftJobId,
+            title: "Draft Company Request",
+            status: "draft",
             company_internal: false,
           },
-        },
-      ],
-      management: { drafts: 1, expired: 1, upcoming: 2 },
-      as_of: ahead(0),
-    };
+        ],
+      },
+    ];
     setup();
     expect(await screen.findByRole("heading", { level: 1 })).toBeVisible();
 
@@ -1048,13 +1115,14 @@ describe("role-aware dashboard previews", () => {
     });
     expect(openMetric).toHaveAttribute("href", "/courses");
     expect(within(openMetric).getByText("2")).toBeVisible();
-    expect(screen.getByRole("link", { name: /Aktive Kurse/ })).toHaveAttribute(
-      "href",
-      "/courses",
-    );
-    expect(
-      screen.getByRole("link", { name: /Deine nächsten Termine/ }),
-    ).toHaveAttribute("href", "/calendar");
+    const activeMetric = screen.getByRole("link", { name: /Aktive Kurse/ });
+    expect(activeMetric).toHaveAttribute("href", "/courses");
+    expect(within(activeMetric).getByText("3")).toBeVisible();
+    const nextMetric = screen.getByRole("link", {
+      name: /Deine nächsten Termine/,
+    });
+    expect(nextMetric).toHaveAttribute("href", "/calendar");
+    expect(within(nextMetric).getByText("4")).toBeVisible();
 
     const quickLinks = within(
       screen.getByRole("navigation", { name: "Direkt weiter" }),
@@ -1104,12 +1172,16 @@ describe("role-aware dashboard previews", () => {
       screen.getByRole("region", { name: "Offene Kurse & Angebote" }),
     );
     expect(
-      openOffers.getByRole("link", { name: /Fictional company-offer/ }),
+      openOffers.getByRole("link", { name: "Fictional company-offer" }),
+    ).toHaveAttribute("href", "/courses");
+    expect(
+      openOffers.getByRole("link", { name: "Fictional company-offer-2" }),
     ).toHaveAttribute("href", "/courses");
     expect(
       openOffers.getByRole("link", { name: "Dozent:innen bewerten" }),
     ).toHaveAttribute("href", "/my-reviews");
 
+    expect(rpcCalls("job_dashboard")).toHaveLength(0);
     expect(rpcCalls("my_assignment_fees")).toHaveLength(0);
     expect(rpcCalls("dashboard_next_course_preparation")).toHaveLength(0);
     expect(
@@ -1117,6 +1189,42 @@ describe("role-aware dashboard previews", () => {
         .getAllByRole("link")
         .some((link) => link.getAttribute("href") === "/client"),
     ).toBe(false);
+  });
+  it("shows empty states and retries cleanly for a company account without calling job_dashboard", async () => {
+    fake.roles = ["client"];
+    fake.tables.documents = [];
+    fake.tables.course_runs = [];
+    setup();
+
+    const openMetric = await screen.findByRole("link", {
+      name: /Offene Kursaufträge/,
+    });
+    expect(within(openMetric).getByText("0")).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: "Nächste Kurstermine" }),
+    ).toHaveTextContent("Derzeit stehen keine bevorstehenden Kurstermine an.");
+    expect(
+      screen.getByRole("region", { name: "Offene Kurse & Angebote" }),
+    ).toHaveTextContent("Derzeit sind keine offenen Kursangebote vorhanden.");
+    expect(rpcCalls("job_dashboard")).toHaveLength(0);
+
+    cleanup();
+    fake.errors.course_runs = { code: "50000", message: "boom" };
+    setup();
+    const openOffers = await screen.findByRole("region", {
+      name: "Offene Kurse & Angebote",
+    });
+    const retry = await within(openOffers).findByRole("button", {
+      name: "Erneut versuchen",
+    });
+    fake.errors.course_runs = null;
+    fireEvent.click(retry);
+    expect(
+      await within(openOffers).findByText(
+        "Derzeit sind keine offenen Kursangebote vorhanden.",
+      ),
+    ).toBeVisible();
+    expect(rpcCalls("job_dashboard")).toHaveLength(0);
   });
   it("routes management with a company account to /client/finance instead of /client", async () => {
     fake.roles = ["management", "client"];
