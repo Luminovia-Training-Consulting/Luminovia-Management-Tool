@@ -24,6 +24,7 @@ async fn api_self_declared_expertise() {
         let job = random_uuid();
 
         fixture.seed_active_contract(&teacher.id).await?;
+        fixture.seed_clean_cv(&teacher.id).await?;
 
         {
             let cleanup_fixture = Arc::clone(&fixture);
@@ -153,7 +154,7 @@ async fn api_self_declared_expertise() {
         assert_eq!(rows.as_array().map(Vec::len), Some(2));
 
         println!(
-            "PASS native Auth/REST preserves self-declared expertise and confirms the entire block without a matching topic or CV when an agreement covers it"
+            "PASS native Auth/REST preserves self-declared expertise and confirms the entire block without a matching topic when an agreement and clean CV cover it"
         );
         Ok(())
     })

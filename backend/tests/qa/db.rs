@@ -246,15 +246,18 @@ impl SqlBackend {
                 let pool = self.pool_for(database).await?;
                 let mut conn = pool.acquire().await?;
                 let res = execute_raw_sql_on(&mut conn, text).await;
-                if res.is_err() {
-                    let cleanup = timeout(
-                        Duration::from_secs(5),
-                        sqlx::raw_sql("rollback").execute(&mut *conn),
-                    )
-                    .await;
-                    if !matches!(cleanup, Ok(Ok(_))) {
-                        let _ = conn.detach().close().await;
-                    }
+                let reset_sql = if res.is_err() {
+                    "rollback; reset role; reset all;"
+                } else {
+                    "reset role; reset all;"
+                };
+                let cleanup = timeout(
+                    Duration::from_secs(5),
+                    sqlx::raw_sql(reset_sql).execute(&mut *conn),
+                )
+                .await;
+                if !matches!(cleanup, Ok(Ok(_))) {
+                    let _ = conn.detach().close().await;
                 }
                 res
             }
@@ -881,6 +884,9 @@ impl TestDatabase {
             };
             if let Some(tpl) = template {
                 let valid_tpl = validate_owned_template(&tpl)?;
+                static TEMPLATE_CLONE_LOCK: tokio::sync::Mutex<()> =
+                    tokio::sync::Mutex::const_new(());
+                let _guard = TEMPLATE_CLONE_LOCK.lock().await;
                 backend
                     .execute(
                         "postgres",
@@ -1142,29 +1148,59 @@ impl Drop for TestDatabaseGuard {
 }
 
 /// Creates a random migrated database, runs `check(db)`, and always drops the
-/// database even if assertions return an error, mirroring `withTestDatabase`.
+/// database even if assertions return an error or panic, mirroring
+/// `withTestDatabase`. Runs on a dedicated 16 MiB stack thread so unoptimized
+/// debug builds of large async test closures never overflow the default 2 MiB
+/// test thread stack.
 pub async fn with_test_database<T, F, Fut>(
     prefix: &str,
     options: TestDatabaseOptions,
     check: F,
 ) -> Result<T, QaError>
 where
-    F: FnOnce(Arc<TestDatabase>) -> Fut,
-    Fut: Future<Output = Result<T, QaError>>,
+    T: Send,
+    F: FnOnce(Arc<TestDatabase>) -> Fut + Send,
+    Fut: Future<Output = Result<T, QaError>> + Send,
 {
-    let guard = TestDatabase::start(prefix, options).await?;
-    let res = check(guard.arc()).await;
-    let cleanup_res = guard.cleanup().await;
-    let value = res?;
-    cleanup_res?;
-    Ok(value)
+    let prefix = prefix.to_owned();
+    std::thread::scope(|scope| {
+        let handle = std::thread::Builder::new()
+            .name("qa-db-test".to_owned())
+            .stack_size(64 * 1024 * 1024)
+            .spawn_scoped(scope, move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|e| QaError::new(format!("Failed to build QA test runtime: {e}")))?;
+                rt.block_on(async move {
+                    let guard = TestDatabase::start(&prefix, options).await?;
+                    let outcome =
+                        super::util::CatchUnwindFuture(Box::pin(check(guard.arc()))).await;
+                    let cleanup_res = guard.cleanup().await;
+                    match outcome {
+                        Ok(res) => {
+                            let value = res?;
+                            cleanup_res?;
+                            Ok(value)
+                        }
+                        Err(payload) => std::panic::resume_unwind(payload),
+                    }
+                })
+            })
+            .map_err(|e| QaError::new(format!("Failed to spawn QA DB thread: {e}")))?;
+        match handle.join() {
+            Ok(result) => result,
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
+    })
 }
 
 /// Shorthand for `with_test_database(prefix, TestDatabaseOptions::default(), check)`.
 pub async fn with_default_test_database<T, F, Fut>(prefix: &str, check: F) -> Result<T, QaError>
 where
-    F: FnOnce(Arc<TestDatabase>) -> Fut,
-    Fut: Future<Output = Result<T, QaError>>,
+    T: Send,
+    F: FnOnce(Arc<TestDatabase>) -> Fut + Send,
+    Fut: Future<Output = Result<T, QaError>> + Send,
 {
     with_test_database(prefix, TestDatabaseOptions::default(), check).await
 }

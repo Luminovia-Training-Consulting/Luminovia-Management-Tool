@@ -589,8 +589,8 @@ struct ReplacementOutcome {
     resource: String,
 }
 
-type AsyncAction<'a> = Pin<Box<dyn Future<Output = Result<(), QaError>> + 'a>>;
-type AsyncValueAction<'a> = Pin<Box<dyn Future<Output = Result<Value, QaError>> + 'a>>;
+type AsyncAction<'a> = Pin<Box<dyn Future<Output = Result<(), QaError>> + Send + 'a>>;
+type AsyncValueAction<'a> = Pin<Box<dyn Future<Output = Result<Value, QaError>> + Send + 'a>>;
 
 struct WebhookVerifyArgs<'a> {
     db: Arc<TestDatabase>,
@@ -598,13 +598,13 @@ struct WebhookVerifyArgs<'a> {
     subscription: &'a Value,
     course: &'a str,
     enforce_portal_gate: bool,
-    publish_next: Box<dyn FnMut() -> AsyncAction<'a> + 'a>,
-    revoke: Box<dyn FnMut() -> AsyncAction<'a> + 'a>,
-    read_history: Box<dyn FnMut() -> AsyncValueAction<'a> + 'a>,
-    publish_after_revocation: Box<dyn FnMut() -> AsyncAction<'a> + 'a>,
-    subscribe_replacement: Box<dyn FnMut() -> AsyncValueAction<'a> + 'a>,
+    publish_next: Box<dyn FnMut() -> AsyncAction<'a> + Send + 'a>,
+    revoke: Box<dyn FnMut() -> AsyncAction<'a> + Send + 'a>,
+    read_history: Box<dyn FnMut() -> AsyncValueAction<'a> + Send + 'a>,
+    publish_after_revocation: Box<dyn FnMut() -> AsyncAction<'a> + Send + 'a>,
+    subscribe_replacement: Box<dyn FnMut() -> AsyncValueAction<'a> + Send + 'a>,
     rotated_course: &'a str,
-    publish_rotated: Box<dyn FnMut() -> AsyncAction<'a> + 'a>,
+    publish_rotated: Box<dyn FnMut() -> AsyncAction<'a> + Send + 'a>,
 }
 
 async fn verify_webhook_delivery_http(
@@ -819,7 +819,7 @@ async fn verify_webhook_delivery_http(
     };
 
     async fn check_history<'w>(
-        read_history: &mut (dyn FnMut() -> AsyncValueAction<'w> + 'w),
+        read_history: &mut (dyn FnMut() -> AsyncValueAction<'w> + Send + 'w),
         row: &Value,
         event: &Value,
         sub_id: &str,

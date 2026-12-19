@@ -737,8 +737,13 @@ impl PostgrestQuery {
 
     pub fn order(mut self, col: &str, ascending: bool) -> Self {
         let dir = if ascending { "asc" } else { "desc" };
-        self.filters
-            .push(("order".to_owned(), format!("{col}.{dir}")));
+        let clause = format!("{col}.{dir}");
+        if let Some((_, existing)) = self.filters.iter_mut().find(|(k, _)| k == "order") {
+            existing.push(',');
+            existing.push_str(&clause);
+        } else {
+            self.filters.push(("order".to_owned(), clause));
+        }
         self
     }
 
@@ -1520,8 +1525,12 @@ where
     Fut: Future<Output = Result<T, QaError>>,
 {
     let fixture = Arc::new(ApiFixture::init().await?);
-    let outcome = run(Arc::clone(&fixture)).await;
+    let outcome = super::util::CatchUnwindFuture(Box::pin(run(Arc::clone(&fixture)))).await;
     let cleanup_errors = fixture.teardown().await;
+    let outcome = match outcome {
+        Ok(res) => res,
+        Err(payload) => std::panic::resume_unwind(payload),
+    };
     if !cleanup_errors.is_empty() {
         let mut combined = String::from("Scoped API cleanup did not fully succeed:");
         if let Err(ref primary) = outcome {

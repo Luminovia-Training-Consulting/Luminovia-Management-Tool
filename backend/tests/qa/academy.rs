@@ -554,22 +554,22 @@ pub async fn read_academy_installation_status(
         String::new()
     };
     let licence_sql = format!(
-        "select jsonb_build_object(\
-           'installation_id', identity.installation_id,\
-           'edition', identity.edition,\
-           'release_commit', licence.terms->>'release_commit',\
-           'database_time', pg_catalog.statement_timestamp(),\
-           'licence_starts_at', licence.starts_at,\
-           'licence_expires_at', licence.expires_at,\
-           'licence_grace_until', licence.grace_until,\
-           'access_release', access.release_commit\
-         )\
-         from private.installation_identity identity\
-         join private.installation_verified_licence licence on licence.installation_id = identity.installation_id\
-         left join private.academy_course_access access on access.installation_id = identity.installation_id\
-         where identity.singleton\
-           and identity.installation_id = {}::uuid\
-           and identity.edition = {}\
+        "select jsonb_build_object(
+           'installation_id', identity.installation_id,
+           'edition', identity.edition,
+           'release_commit', licence.terms->>'release_commit',
+           'database_time', pg_catalog.statement_timestamp(),
+           'licence_starts_at', licence.starts_at,
+           'licence_expires_at', licence.expires_at,
+           'licence_grace_until', licence.grace_until,
+           'access_release', access.release_commit
+         )
+         from private.installation_identity identity
+         join private.installation_verified_licence licence on licence.installation_id = identity.installation_id
+         left join private.academy_course_access access on access.installation_id = identity.installation_id
+         where identity.singleton
+           and identity.installation_id = {}::uuid
+           and identity.edition = {}
            and licence.terms->>'release_commit' = {}{exact_clause}",
         quote_sql(&terms.installation_id),
         quote_sql(&terms.edition),
@@ -607,17 +607,17 @@ pub async fn read_academy_installation_status(
         None
     } else {
         let ledger_sql = if opts.operational_inventory {
-            "select pg_catalog.json_build_array(\
-               version,\
-               pg_catalog.encode(\
-                 pg_catalog.sha256(\
-                   pg_catalog.convert_to(\
-                     case when pg_catalog.array_lower(statements, 1) <= 1 and pg_catalog.array_upper(statements, 1) >= 1 then statements[1] else null end,\
-                     'UTF8'\
-                   )\
-                 ),\
-                 'hex'\
-               )\
+            "select pg_catalog.json_build_array(
+               version,
+               pg_catalog.encode(
+                 pg_catalog.sha256(
+                   pg_catalog.convert_to(
+                     case when pg_catalog.array_lower(statements, 1) <= 1 and pg_catalog.array_upper(statements, 1) >= 1 then statements[1] else null end,
+                     'UTF8'
+                   )
+                 ),
+                 'hex'
+               )
              ) from supabase_migrations.schema_migrations order by version asc"
         } else {
             "select pg_catalog.json_build_array(version) from supabase_migrations.schema_migrations order by version asc"
@@ -674,22 +674,22 @@ pub async fn read_academy_installation_status(
             .parse()
             .map_err(|_| QaError::new("academy_status_target_mismatch"))?;
         let seats_sql = format!(
-            "with holders as materialized (\
-               select u.id, lower(u.email) as email, u.created_at\
-               from auth.users u join public.profiles p on p.id = u.id\
-               where p.active and exists (select 1 from public.user_roles r where r.user_id = u.id)\
-             ),\
-             requests as materialized (\
-               select pg_catalog.gen_random_uuid() as token, user_id, email, created_at\
-               from private.academy_account_requests\
-               where installation_id = {}::uuid and status in ('reserved','cleanup')\
-             )\
-             select count(*)::bigint from holders\
-             union all\
-             select coalesce(count(distinct q.token), 0)::bigint\
-             from requests q\
-             left join holders by_id on by_id.id = q.user_id\
-             left join holders by_mail on by_mail.email = q.email\
+            "with holders as materialized (
+               select u.id, lower(u.email) as email, u.created_at
+               from auth.users u join public.profiles p on p.id = u.id
+               where p.active and exists (select 1 from public.user_roles r where r.user_id = u.id)
+             ),
+             requests as materialized (
+               select pg_catalog.gen_random_uuid() as token, user_id, email, created_at
+               from private.academy_account_requests
+               where installation_id = {}::uuid and status in ('reserved','cleanup')
+             )
+             select count(*)::bigint from holders
+             union all
+             select coalesce(count(distinct q.token), 0)::bigint
+             from requests q
+             left join holders by_id on by_id.id = q.user_id
+             left join holders by_mail on by_mail.email = q.email
              where not (case when q.user_id is not null then by_id.id is not null else (by_mail.id is not null and by_mail.created_at >= q.created_at) end)",
             quote_sql(&terms.installation_id)
         );
@@ -792,27 +792,27 @@ pub async fn prepare_academy_installation(
         None => String::new(),
     };
     let stmt = format!(
-        "begin;\
-         select private.provision_customer_installation({id}::uuid,{ed});\
-         select private.apply_verified_installation_licence({tj}::jsonb);\
-         {brand_sql}\
-         select jsonb_build_object(\
-           'installation_id', identity.installation_id,\
-           'edition', identity.edition,\
-           'release_commit', licence.terms->>'release_commit',\
-           'database_time', pg_catalog.statement_timestamp(),\
-           'licence_starts_at', licence.starts_at,\
-           'licence_expires_at', licence.expires_at,\
-           'licence_grace_until', licence.grace_until,\
-           'access_release', access.release_commit\
-         ){admin_sql}\
-         from private.installation_identity identity\
-         join private.installation_verified_licence licence on licence.installation_id = identity.installation_id\
-         left join private.academy_course_access access on access.installation_id = identity.installation_id\
-         where identity.singleton\
-           and identity.installation_id = {id}::uuid\
-           and identity.edition = {ed}\
-           and licence.terms->>'release_commit' = {rel};\
+        "begin;
+         select private.provision_customer_installation({id}::uuid,{ed});
+         select private.apply_verified_installation_licence({tj}::jsonb);
+         {brand_sql}
+         select jsonb_build_object(
+           'installation_id', identity.installation_id,
+           'edition', identity.edition,
+           'release_commit', licence.terms->>'release_commit',
+           'database_time', pg_catalog.statement_timestamp(),
+           'licence_starts_at', licence.starts_at,
+           'licence_expires_at', licence.expires_at,
+           'licence_grace_until', licence.grace_until,
+           'access_release', access.release_commit
+         ){admin_sql}
+         from private.installation_identity identity
+         join private.installation_verified_licence licence on licence.installation_id = identity.installation_id
+         left join private.academy_course_access access on access.installation_id = identity.installation_id
+         where identity.singleton
+           and identity.installation_id = {id}::uuid
+           and identity.edition = {ed}
+           and licence.terms->>'release_commit' = {rel};
          commit;",
         id = quote_sql(&terms.installation_id),
         ed = quote_sql(&terms.edition),
@@ -900,14 +900,14 @@ pub async fn renew_academy_installation_licence(
     if verified.state != "active" {
         let check = db
             .sql(&format!(
-                "begin read only;\
-                 select exists (\
-                   select 1 from private.installation_identity identity\
-                   join private.installation_verified_licence licence using (installation_id)\
-                   where identity.installation_id = {installation}::uuid\
-                     and identity.edition = {edition}\
-                     and licence.terms = {new_terms}::jsonb\
-                 );\
+                "begin read only;
+                 select exists (
+                   select 1 from private.installation_identity identity
+                   join private.installation_verified_licence licence using (installation_id)
+                   where identity.installation_id = {installation}::uuid
+                     and identity.edition = {edition}
+                     and licence.terms = {new_terms}::jsonb
+                 );
                  commit;"
             ))
             .await?;
@@ -919,33 +919,33 @@ pub async fn renew_academy_installation_licence(
     let previous_terms = quote_sql(&serde_json::to_string(&verified.previous)?);
     let res = db
         .sql(&format!(
-            "begin;\
-             do $renewal$\
-             declare current_terms jsonb;\
-             begin\
-               perform 1 from private.installation_identity\
-               where installation_id = {installation}::uuid and edition = {edition}\
-               for update;\
-               if not found then\
-                 raise exception 'Academy licence renewal target differs' using errcode = '22023';\
-               end if;\
-               select terms into current_terms from private.installation_verified_licence\
-               where installation_id = {installation}::uuid;\
-               if current_terms = {new_terms}::jsonb then\
-                 return;\
-               end if;\
-               if current_terms is distinct from {previous_terms}::jsonb then\
-                 raise exception 'Academy licence changed concurrently' using errcode = '40001';\
-               end if;\
-               if clock_timestamp() < {starts}::timestamptz or clock_timestamp() >= {expires}::timestamptz then\
-                 raise exception 'Academy licence renewal is inactive' using errcode = '22023';\
-               end if;\
-               perform private.apply_verified_installation_licence({new_terms}::jsonb);\
-             end\
-             $renewal$;\
-             select coalesce(terms = {new_terms}::jsonb, false)\
-             from private.installation_verified_licence\
-             where installation_id = {installation}::uuid;\
+            "begin;
+             do $renewal$
+             declare current_terms jsonb;
+             begin
+               perform 1 from private.installation_identity
+               where installation_id = {installation}::uuid and edition = {edition}
+               for update;
+               if not found then
+                 raise exception 'Academy licence renewal target differs' using errcode = '22023';
+               end if;
+               select terms into current_terms from private.installation_verified_licence
+               where installation_id = {installation}::uuid;
+               if current_terms = {new_terms}::jsonb then
+                 return;
+               end if;
+               if current_terms is distinct from {previous_terms}::jsonb then
+                 raise exception 'Academy licence changed concurrently' using errcode = '40001';
+               end if;
+               if clock_timestamp() < {starts}::timestamptz or clock_timestamp() >= {expires}::timestamptz then
+                 raise exception 'Academy licence renewal is inactive' using errcode = '22023';
+               end if;
+               perform private.apply_verified_installation_licence({new_terms}::jsonb);
+             end
+             $renewal$;
+             select coalesce(terms = {new_terms}::jsonb, false)
+             from private.installation_verified_licence
+             where installation_id = {installation}::uuid;
              commit;",
             starts = quote_sql(&terms.starts_at),
             expires = quote_sql(&terms.expires_at),
@@ -1003,19 +1003,19 @@ pub async fn configure_academy_course_access(
     let release = quote_sql(&terms.release_commit);
     let raw = db
         .sql(&format!(
-            "begin;\
-             {brand_sql}\
-             select private.configure_academy_course_access({installation}::uuid, {release}, {enabled})\
-             from private.installation_identity\
-             where installation_id = {installation}::uuid and edition = {edition};\
-             select jsonb_build_object(\
-               'installation_id', identity.installation_id,\
-               'edition', identity.edition,\
-               'access_release', access.release_commit\
-             )\
-             from private.installation_identity identity\
-             left join private.academy_course_access access using (installation_id)\
-             where identity.singleton;\
+            "begin;
+             {brand_sql}
+             select private.configure_academy_course_access({installation}::uuid, {release}, {enabled})
+             from private.installation_identity
+             where installation_id = {installation}::uuid and edition = {edition};
+             select jsonb_build_object(
+               'installation_id', identity.installation_id,
+               'edition', identity.edition,
+               'access_release', access.release_commit
+             )
+             from private.installation_identity identity
+             left join private.academy_course_access access using (installation_id)
+             where identity.singleton;
              commit;",
             enabled = opts.enabled,
             edition = quote_sql(&terms.edition),

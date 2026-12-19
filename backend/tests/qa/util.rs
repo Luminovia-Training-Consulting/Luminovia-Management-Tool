@@ -674,6 +674,38 @@ pub fn parse_loopback_url(
     })
 }
 
+/// Polls an `Unpin` future while catching synchronous panics so async fixtures
+/// can execute cleanup before resuming unwinding. Zero `unsafe`.
+pub struct CatchUnwindFuture<F>(pub F);
+
+impl<F: std::future::Future + Unpin> std::future::Future for CatchUnwindFuture<F> {
+    type Output = std::thread::Result<F::Output>;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            std::pin::Pin::new(&mut self.0).poll(cx)
+        }));
+        match res {
+            Ok(std::task::Poll::Pending) => std::task::Poll::Pending,
+            Ok(std::task::Poll::Ready(val)) => std::task::Poll::Ready(Ok(val)),
+            Err(payload) => std::task::Poll::Ready(Err(payload)),
+        }
+    }
+}
+
+/// Asserts that a JSON value represents a number equal to `expected`, tolerating
+/// PostgreSQL `numeric` values serialized as JSON floats (e.g. `200.0` vs `200`).
+pub fn assert_json_num_eq(actual: &serde_json::Value, expected: f64, context: &str) {
+    let got = actual.as_f64();
+    assert!(
+        got.is_some_and(|v| (v - expected).abs() < 1e-9),
+        "{context}: expected numeric {expected}, got {actual}"
+    );
+}
+
 /// Validates that `raw` is a credential-free `http://` URL targeting
 /// `127.0.0.1`, `localhost`, or `[::1]`, returning normalized origin and port.
 pub fn parse_loopback_http_url(raw: &str, label: &str) -> Result<LoopbackHttpUrl, QaError> {

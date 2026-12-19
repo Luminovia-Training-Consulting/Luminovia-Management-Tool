@@ -346,7 +346,11 @@ async fn api_timesheets_finance() {
             .as_str()
             .ok_or_else(|| QaError::new("assignment_confirmation missing hash"))?;
         assert!(is_lower_sha256_hex(hash), "unexpected hash: {hash}");
-        assert_eq!(confirmation["data"]["total_amount"], 301);
+        crate::qa::util::assert_json_num_eq(
+            &confirmation["data"]["total_amount"],
+            301.0,
+            "confirmation.data.total_amount",
+        );
         assert_eq!(
             checked(
                 owner
@@ -476,7 +480,11 @@ async fn api_timesheets_finance() {
                 .await?,
             "verify immutable job_claim total_amount",
         )?;
-        assert_eq!(claim_row["total_amount"], 301);
+        crate::qa::util::assert_json_num_eq(
+            &claim_row["total_amount"],
+            301.0,
+            "claim_row.total_amount",
+        );
 
         checked(
             fixture

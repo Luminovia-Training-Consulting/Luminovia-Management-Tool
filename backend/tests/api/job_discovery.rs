@@ -68,7 +68,7 @@ async fn api_job_discovery() {
             fixture.defer(async move {
                 cleanup_fixture
                     .sql(&format!(
-                        "delete\n                 from private.saved_job_views\n                 where user_id in ('{teacher_id}', '{peer_id}');\n                delete\n                from public.notifications\n                where user_id in ('{admin_id}', '{teacher_id}', '{peer_id}', '{learner_id}');\n                delete\n                from public.job_sessions\n                where job_id in (select id from public.jobs where customer_name = {}and created_by='{admin_id}');\n                delete\n                from public.jobs\n                where customer_name = {}and created_by='{admin_id}';",
+                        "delete\n                 from private.saved_job_views\n                 where user_id in ('{teacher_id}', '{peer_id}');\n                delete\n                from public.notifications\n                where user_id in ('{admin_id}', '{teacher_id}', '{peer_id}', '{learner_id}');\n                delete\n                from public.job_sessions\n                where job_id in (select id from public.jobs where customer_name = {} and created_by='{admin_id}');\n                delete\n                from public.jobs\n                where customer_name = {} and created_by='{admin_id}';",
                         q(&customer_clone),
                         q(&customer_clone),
                     ))

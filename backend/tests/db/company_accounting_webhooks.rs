@@ -903,10 +903,12 @@ where
     Ok(processed)
 }
 
-type FollowupFn =
-    Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = Result<Vec<&'static str>, QaError>>>>>;
-type NextFn = Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = Result<(), QaError>>>>>;
-type RevokeFn = Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = Result<(), QaError>>>>>;
+type FollowupFn = Box<
+    dyn FnOnce() -> Pin<Box<dyn Future<Output = Result<Vec<&'static str>, QaError>> + Send>> + Send,
+>;
+type NextFn = Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = Result<(), QaError>> + Send>> + Send>;
+type RevokeFn =
+    Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = Result<(), QaError>> + Send>> + Send>;
 
 #[allow(clippy::too_many_arguments)]
 async fn verify_webhook_delivery_http(

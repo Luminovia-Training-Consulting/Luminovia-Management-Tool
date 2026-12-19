@@ -162,12 +162,16 @@ async fn api_role_aware_job_discovery() {
             ))
             .await?;
 
-        assert_eq!(
-            job_detail(&regular, &a).await?["amount"],
-            200,
-            "Regular lecturer quote mismatch; fixture roles: {role_state}"
+        crate::qa::util::assert_json_num_eq(
+            &job_detail(&regular, &a).await?["amount"],
+            200.0,
+            &format!("Regular lecturer quote mismatch; fixture roles: {role_state}"),
         );
-        assert_eq!(job_detail(&senior, &a).await?["amount"], 500);
+        crate::qa::util::assert_json_num_eq(
+            &job_detail(&senior, &a).await?["amount"],
+            500.0,
+            "Senior lecturer quote mismatch",
+        );
         assert_eq!(job_detail(&regular, &a).await?["terms_version"], 2000031);
         assert_eq!(job_detail(&senior, &a).await?["terms_version"], 2000032);
 
@@ -219,23 +223,23 @@ async fn api_role_aware_job_discovery() {
                 .await?,
             "Read selected page quotes after sorting by title",
         )?;
-        let by_title_tuples: Vec<(&str, Value, Value)> = by_title["items"]
+        let by_title_tuples: Vec<(&str, Option<f64>, Option<f64>)> = by_title["items"]
             .as_array()
             .expect("by_title items")
             .iter()
             .map(|item| {
                 (
                     item["id"].as_str().expect("id string"),
-                    item["amount"].clone(),
-                    item["total_amount"].clone(),
+                    item["amount"].as_f64(),
+                    item["total_amount"].as_f64(),
                 )
             })
             .collect();
         assert_eq!(
             by_title_tuples,
             vec![
-                (a.as_str(), json!(200), json!(200)),
-                (b.as_str(), json!(100), json!(100)),
+                (a.as_str(), Some(200.0), Some(200.0)),
+                (b.as_str(), Some(100.0), Some(100.0)),
             ]
         );
 
@@ -309,7 +313,11 @@ async fn api_role_aware_job_discovery() {
             Some("22023")
         );
         assert_eq!(job_detail(&regular, &a).await?["terms_version"], 2000032);
-        assert_eq!(job_detail(&regular, &a).await?["amount"], 200);
+        crate::qa::util::assert_json_num_eq(
+            &job_detail(&regular, &a).await?["amount"],
+            200.0,
+            "Regular lecturer amount after terms update",
+        );
 
         let stale = checked(
             regular

@@ -313,7 +313,11 @@ async fn api_delivery() {
             }),
         )
         .await?;
-        assert_eq!(corrected["actual_minutes"], 45);
+        crate::qa::util::assert_json_num_eq(
+            &corrected["actual_minutes"],
+            45.0,
+            "corrected.actual_minutes",
+        );
         assert_eq!(corrected["submission"]["revision"], 2);
 
         let history =
@@ -327,7 +331,7 @@ async fn api_delivery() {
             parse_rfc3339(&submissions[1]["scheduled_end"], "submissions[1].scheduled_end")?,
         );
         assert_eq!(
-            parse_rfc3339(&submissions[1]["actual_end"], "submissions[1].actual_end")?,
+            parse_rfc3339(&submissions[0]["actual_end"], "submissions[0].actual_end")?,
             parse_rfc3339(&corrected_payload["actual_end"], "corrected_payload.actual_end")?,
         );
         assert!(
@@ -356,16 +360,11 @@ async fn api_delivery() {
                 .await?,
             "read preserved AUD job_claim",
         )?;
-        assert_eq!(
-            before,
-            json!({
-                "amount": 125,
-                "currency": "AUD",
-                "total_amount": 125,
-                "terms": "Fictional immutable fee",
-                "terms_version": 1,
-            })
-        );
+        crate::qa::util::assert_json_num_eq(&before["amount"], 125.0, "before.amount");
+        assert_eq!(before["currency"], "AUD");
+        crate::qa::util::assert_json_num_eq(&before["total_amount"], 125.0, "before.total_amount");
+        assert_eq!(before["terms"], "Fictional immutable fee");
+        assert_eq!(before["terms_version"], 1);
 
         checked(
             fixture

@@ -473,7 +473,11 @@ async fn api_assignment_handover() {
                 .len(),
             5
         );
-        assert_eq!(offer["quote"]["total_amount"], 505);
+        crate::qa::util::assert_json_num_eq(
+            &offer["quote"]["total_amount"],
+            505.0,
+            "offer.quote.total_amount",
+        );
         assert!(
             !offer["quote"]
                 .as_object()
@@ -638,15 +642,10 @@ async fn api_assignment_handover() {
                 .await?,
             "Original claim cancelled with preserved terms",
         )?;
-        assert_eq!(
-            old,
-            json!({
-                "status": "cancelled",
-                "amount": 101,
-                "total_amount": 505,
-                "terms": "Immutable fictional API assignment terms",
-            })
-        );
+        assert_eq!(old["status"], "cancelled");
+        assert_eq!(old["terms"], "Immutable fictional API assignment terms");
+        crate::qa::util::assert_json_num_eq(&old["amount"], 101.0, "old.amount");
+        crate::qa::util::assert_json_num_eq(&old["total_amount"], 505.0, "old.total_amount");
 
         let replacement_sessions = checked(
             replacement

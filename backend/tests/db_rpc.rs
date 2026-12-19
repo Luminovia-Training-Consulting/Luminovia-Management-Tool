@@ -743,11 +743,25 @@ async fn db_rpc_tests() {
                 }
             };
             let priced = read_bucket(admin.clone(), "0.5").await?.ok_or_else(|| QaError::new("CHF bucket"))?;
-            assert_eq!(priced["pipeline_margin_known"], 100);
+            crate::qa::util::assert_json_num_eq(
+                &priced["pipeline_margin_known"],
+                100.0,
+                "priced.pipeline_margin_known",
+            );
             assert_eq!(priced["pipeline_margin_unknown_positions"], 1);
-            assert_eq!(priced["pipeline_gross_known"], 1000);
+            crate::qa::util::assert_json_num_eq(
+                &priced["pipeline_gross_known"],
+                1000.0,
+                "priced.pipeline_gross_known",
+            );
             assert_eq!(priced["pipeline_lecturer_cost_known"], Value::Null);
-            assert_eq!(read_bucket(admin.clone(), "0").await?.ok_or_else(|| QaError::new("CHF bucket"))?["pipeline_margin_known"], 0);
+            crate::qa::util::assert_json_num_eq(
+                &read_bucket(admin.clone(), "0")
+                    .await?
+                    .ok_or_else(|| QaError::new("CHF bucket"))?["pipeline_margin_known"],
+                0.0,
+                "zero_weight.pipeline_margin_known",
+            );
             let restricted = read_bucket(manager, "0.5").await?.ok_or_else(|| QaError::new("CHF bucket"))?;
             assert_eq!(restricted["pipeline_margin_known"], Value::Null);
             assert_eq!(restricted["pipeline_margin_unknown_positions"], Value::Null);

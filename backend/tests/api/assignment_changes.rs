@@ -522,9 +522,17 @@ async fn api_assignment_changes() {
 
         let proposed_finance = read_change(&first, &finance_id).await?[0].clone();
         let proposed_sibling = read_change(&second, &finance_sibling).await?[0].clone();
-        assert_eq!(proposed_finance["proposed"]["amount"], json!(175));
+        crate::qa::util::assert_json_num_eq(
+            &proposed_finance["proposed"]["amount"],
+            175.0,
+            "proposed_finance.proposed.amount",
+        );
         assert_eq!(proposed_finance["proposed"]["terms"], json!(new_terms));
-        assert_eq!(proposed_sibling["proposed"]["amount"], json!(90));
+        crate::qa::util::assert_json_num_eq(
+            &proposed_sibling["proposed"]["amount"],
+            90.0,
+            "proposed_sibling.proposed.amount",
+        );
         assert_eq!(
             proposed_sibling["proposed"]["terms"],
             json!("Fictional original terms B")
@@ -568,10 +576,15 @@ async fn api_assignment_changes() {
         assert_eq!(fixture.sql(&original_claims_sql).await?, accepted_originals);
         let applied = read_change(&staff, &finance_id).await?[0].clone();
         assert_eq!(applied["status"], json!("applied"));
-        assert_eq!(applied["proposed"]["amount"], json!(175));
-        assert_eq!(
-            read_change(&second, &finance_sibling).await?[0]["proposed"]["amount"],
-            json!(90)
+        crate::qa::util::assert_json_num_eq(
+            &applied["proposed"]["amount"],
+            175.0,
+            "applied.proposed.amount",
+        );
+        crate::qa::util::assert_json_num_eq(
+            &read_change(&second, &finance_sibling).await?[0]["proposed"]["amount"],
+            90.0,
+            "applied sibling proposed.amount",
         );
 
         println!(

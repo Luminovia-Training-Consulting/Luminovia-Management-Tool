@@ -1404,11 +1404,51 @@ fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, QaErro
 // Native RPC Catalogue Builder & Validator (`scripts/native-rpc-catalogue.mjs`)
 // ---------------------------------------------------------------------------
 
+fn de_u64_from_str_or_num<'de, D>(deserializer: D) -> Result<u64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = Value::deserialize(deserializer)?;
+    match val {
+        Value::Number(n) => n
+            .as_u64()
+            .ok_or_else(|| serde::de::Error::custom("expected unsigned integer OID")),
+        Value::String(s) => s
+            .parse::<u64>()
+            .map_err(|e| serde::de::Error::custom(format!("invalid OID string {s}: {e}"))),
+        other => Err(serde::de::Error::custom(format!(
+            "expected OID number or string, got {other}"
+        ))),
+    }
+}
+
+fn de_opt_u64_from_str_or_num<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = Option::<Value>::deserialize(deserializer)?;
+    match val {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| serde::de::Error::custom("expected unsigned integer OID")),
+        Some(Value::String(s)) => s
+            .parse::<u64>()
+            .map(Some)
+            .map_err(|e| serde::de::Error::custom(format!("invalid OID string {s}: {e}"))),
+        Some(other) => Err(serde::de::Error::custom(format!(
+            "expected OID number, string, or null, got {other}"
+        ))),
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PgFunction {
     name: String,
     default_count: usize,
+    #[serde(deserialize_with = "de_u64_from_str_or_num")]
     result_type: u64,
     set: bool,
     args: Vec<PgArg>,
@@ -1418,7 +1458,7 @@ struct PgFunction {
 struct PgArg {
     name: Option<String>,
     mode: String,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", deserialize_with = "de_u64_from_str_or_num")]
     ty: u64,
 }
 
@@ -1426,7 +1466,9 @@ struct PgArg {
 struct PgType {
     name: String,
     kind: String,
+    #[serde(default, deserialize_with = "de_opt_u64_from_str_or_num")]
     element: Option<u64>,
+    #[serde(default, deserialize_with = "de_opt_u64_from_str_or_num")]
     base: Option<u64>,
     labels: Option<Vec<String>>,
     fields: Option<Vec<PgField>>,
@@ -1435,7 +1477,7 @@ struct PgType {
 #[derive(Debug, Deserialize)]
 struct PgField {
     name: String,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", deserialize_with = "de_u64_from_str_or_num")]
     ty: u64,
     nullable: Option<bool>,
 }

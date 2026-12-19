@@ -700,9 +700,17 @@ async fn api_commission() {
                 .await?,
             "Read current fictional senior lecturer override",
         )?;
-        assert_eq!(lecturer_override["percent"], 31);
+        crate::qa::util::assert_json_num_eq(
+            &lecturer_override["percent"],
+            31.0,
+            "lecturer_override.percent",
+        );
         assert_eq!(lecturer_override["is_customized"], true);
-        assert_eq!(senior_override["percent"], 73);
+        crate::qa::util::assert_json_num_eq(
+            &senior_override["percent"],
+            73.0,
+            "senior_override.percent",
+        );
         assert_eq!(senior_override["is_customized"], true);
 
         for who in [&management, &lecturer, &senior] {
