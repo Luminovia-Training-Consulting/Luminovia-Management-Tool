@@ -25,17 +25,8 @@ pub(crate) const WEB_COMPOSE: &str = "deploy/hostinger/compose.yml";
 pub(crate) const PG_PROOF: &str = "deploy/hostinger/selfhost/postgres-candidate-proof.json";
 pub(crate) const NODE_VERSION: &str = ".node-version";
 
-/// Keep the write allowlist explicit. Only the remaining compatibility
-/// adapters import this SDK, never the Rust routing entry points.
-pub(crate) const SDK_FILES: [&str; 7] = [
-    "supabase/functions/_shared/rpc-client-legacy.ts",
-    "supabase/functions/accounts/deletion-legacy.ts",
-    "supabase/functions/calendar-feed/legacy.ts",
-    "supabase/functions/course-documents/legacy.ts",
-    "supabase/functions/files/asset-gateway-legacy.ts",
-    "supabase/functions/files/evidence-legacy.ts",
-    "supabase/functions/invite-lecturer/invitation-legacy.ts",
-];
+/// Legacy Edge SDK compatibility files were retired in favor of native Rust handlers.
+pub(crate) const SDK_FILES: [&str; 0] = [];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ImagePolicy {
@@ -58,7 +49,7 @@ pub(crate) const PG_POLICY: ImagePolicy = ImagePolicy {
     file: BACKEND_COMPOSE,
 };
 
-pub(crate) const IMAGE_POLICIES: [ImagePolicy; 8] = [
+pub(crate) const IMAGE_POLICIES: [ImagePolicy; 7] = [
     ImagePolicy {
         service: "auth",
         release: "supabase/auth",
@@ -90,15 +81,6 @@ pub(crate) const IMAGE_POLICIES: [ImagePolicy; 8] = [
         service: "storage",
         release: "supabase/storage",
         image: "supabase/storage-api",
-        prefix: "v",
-        image_prefix: None,
-        suffix: "",
-        file: BACKEND_COMPOSE,
-    },
-    ImagePolicy {
-        service: "functions",
-        release: "supabase/edge-runtime",
-        image: "supabase/edge-runtime",
         prefix: "v",
         image_prefix: None,
         suffix: "",

@@ -1604,14 +1604,16 @@ mod tests {
         assert!(err.contains("official npm registry"));
 
         let err = validate_file_change(
-            SDK_FILES[0],
+            "supabase/functions/files/asset-gateway-legacy.ts",
             "import 'npm:@supabase/supabase-js@2.1.0';",
-            "import 'npm:@supabase/supabase-js@2.2.0';\nconsole.log('unrelated');",
+            "import 'npm:@supabase/supabase-js@2.2.0';",
             false,
             &proof_env,
         )
         .unwrap_err();
-        assert!(err.contains("only change the Edge SDK"));
+        assert!(
+            err.contains("allowlist") || err.contains("Unsupported") || err.contains("outside")
+        );
 
         let err = validate_file_change(
             NODE_VERSION,

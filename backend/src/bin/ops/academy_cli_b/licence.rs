@@ -216,6 +216,35 @@ pub async fn verify_academy_licence(
 // Runtime handoff signing & verification
 // ---------------------------------------------------------------------------
 
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct RuntimeHandoffTarget {
+    installation_id: String,
+    edition: String,
+    portal_origin: String,
+    runtime_directory: String,
+    source_revision: String,
+}
+
+#[derive(serde::Serialize)]
+struct RuntimeHandoffEnvelope {
+    version: u8,
+    target: RuntimeHandoffTarget,
+    signature: String,
+}
+
+fn read_handoff_target_wire(wire: &str) -> Result<RuntimeHandoffTarget, CliError> {
+    if wire.len() > MAX_ENVELOPE_LEN {
+        return Err(CliError::new("academy_runtime_handoff_signature"));
+    }
+    let target: RuntimeHandoffTarget = serde_json::from_str(wire)
+        .map_err(|_| CliError::new("academy_runtime_handoff_signature"))?;
+    if serde_json::to_string(&target).ok().as_deref() != Some(wire) {
+        return Err(CliError::new("academy_runtime_handoff_signature"));
+    }
+    Ok(target)
+}
+
 fn read_target_wire(wire: &str) -> Result<Value, CliError> {
     if wire.len() > MAX_ENVELOPE_LEN {
         return Err(CliError::new("academy_runtime_handoff_signature"));
@@ -243,11 +272,13 @@ pub async fn sign_academy_runtime_handoff(
         .get("wire")
         .and_then(Value::as_str)
         .ok_or_else(|| CliError::new("academy_runtime_handoff_signature"))?;
-    let target = read_target_wire(wire)?;
+    let target = read_handoff_target_wire(wire)?;
+    let target_val = serde_json::to_value(&target)
+        .map_err(|_| CliError::new("academy_runtime_handoff_signature"))?;
     let Some(in_obj) = input.as_object() else {
         return Err(CliError::new("academy_runtime_handoff_signature"));
     };
-    let Some(t_obj) = target.as_object() else {
+    let Some(t_obj) = target_val.as_object() else {
         return Err(CliError::new("academy_runtime_handoff_signature"));
     };
     if in_obj.len() != t_obj.len() || !t_obj.iter().all(|(k, v)| in_obj.get(k) == Some(v)) {
@@ -255,11 +286,13 @@ pub async fn sign_academy_runtime_handoff(
     }
     let payload = format!("{HANDOFF_DOMAIN}{wire}");
     let sig = URL_SAFE_NO_PAD.encode(key.sign(payload.as_bytes()).to_bytes());
-    let out = json!({
-        "version": 1,
-        "target": target,
-        "signature": sig,
-    });
+    let envelope = RuntimeHandoffEnvelope {
+        version: 1,
+        target,
+        signature: sig,
+    };
+    let out = serde_json::to_string(&envelope)
+        .map_err(|_| CliError::new("academy_runtime_handoff_signature"))?;
     Ok(format!("{out}\n"))
 }
 
@@ -306,8 +339,10 @@ pub async fn verify_academy_runtime_handoff(
         .get("wire")
         .and_then(Value::as_str)
         .ok_or_else(|| CliError::new("academy_runtime_handoff_signature"))?;
-    let target = read_target_wire(wire)?;
-    Ok((target, sha))
+    let target = read_handoff_target_wire(wire)?;
+    let target_val = serde_json::to_value(&target)
+        .map_err(|_| CliError::new("academy_runtime_handoff_signature"))?;
+    Ok((target_val, sha))
 }
 
 // ---------------------------------------------------------------------------

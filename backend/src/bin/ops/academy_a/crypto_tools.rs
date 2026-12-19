@@ -186,6 +186,23 @@ pub fn verify_licence_renewal_offline(
     Ok(parsed)
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct RuntimeHandoffTarget {
+    installation_id: String,
+    edition: String,
+    portal_origin: String,
+    runtime_directory: String,
+    source_revision: String,
+}
+
+#[derive(serde::Serialize)]
+struct RuntimeHandoffEnvelope {
+    version: u8,
+    target: RuntimeHandoffTarget,
+    signature: String,
+}
+
 /// Sign an approved runtime target into a handoff JSON envelope.
 pub fn sign_academy_runtime_handoff(
     target: &Value,
@@ -198,7 +215,7 @@ pub fn sign_academy_runtime_handoff(
             "academy_runtime_handoff_signature",
         )
     })?;
-    let parsed_target: Value = serde_json::from_str(wire).map_err(|_| {
+    let parsed_target: RuntimeHandoffTarget = serde_json::from_str(wire).map_err(|_| {
         AcademyError::new(
             "academy_runtime_handoff_signature",
             "academy_runtime_handoff_signature",
@@ -206,11 +223,17 @@ pub fn sign_academy_runtime_handoff(
     })?;
     let payload = format!("Luminovia Academy Runtime Handoff v1\n{wire}");
     let sig = URL_SAFE_NO_PAD.encode(signing_key.sign(payload.as_bytes()).to_bytes());
-    let out = json!({
-        "version": 1,
-        "target": parsed_target,
-        "signature": sig,
-    });
+    let envelope = RuntimeHandoffEnvelope {
+        version: 1,
+        target: parsed_target,
+        signature: sig,
+    };
+    let out = serde_json::to_string(&envelope).map_err(|_| {
+        AcademyError::new(
+            "academy_runtime_handoff_signature",
+            "academy_runtime_handoff_signature",
+        )
+    })?;
     Ok(format!("{out}\n"))
 }
 

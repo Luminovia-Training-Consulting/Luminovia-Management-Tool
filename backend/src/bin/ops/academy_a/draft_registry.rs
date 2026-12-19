@@ -121,6 +121,15 @@ pub fn read_private_json(path: &Path, max_bytes: usize) -> Result<Value, Academy
 }
 
 pub fn project_draft(receipt: &DraftReceipt) -> Value {
+    let mut licence = serde_json::Map::new();
+    licence.insert(
+        "release_commit".to_owned(),
+        json!(receipt.draft.licence.release_commit),
+    );
+    licence.insert("limits".to_owned(), json!(receipt.draft.licence.limits));
+    if let Some(ref pkg) = receipt.draft.licence.lms_package {
+        licence.insert("lms_package".to_owned(), json!(pkg));
+    }
     json!({
         "installation_id": receipt.installation_id,
         "approval_sha256": receipt.approval_sha256,
@@ -128,11 +137,7 @@ pub fn project_draft(receipt: &DraftReceipt) -> Value {
         "draft": {
             "request_id": receipt.draft.request_id,
             "target": { "edition": receipt.draft.target.edition },
-            "licence": {
-                "release_commit": receipt.draft.licence.release_commit,
-                "limits": receipt.draft.licence.limits,
-                "lms_package": receipt.draft.licence.lms_package,
-            },
+            "licence": Value::Object(licence),
         },
     })
 }

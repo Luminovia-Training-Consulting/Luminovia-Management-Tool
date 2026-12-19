@@ -1731,6 +1731,18 @@ pub(crate) async fn run_upgrade_probe(mode: &str) -> Result<(), String> {
             .or_else(|| created_user["user"]["id"].as_str())
             .ok_or_else(|| "Missing created user id".to_owned())?
             .to_owned();
+        let role_resp = ctx
+            .client
+            .post(format!("{}/rest/v1/user_roles", ctx.base_url))
+            .header("apikey", &ctx.service_key)
+            .header("Authorization", format!("Bearer {}", ctx.service_key))
+            .json(&json!({ "user_id": user_id, "role": "lecturer" }))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if !role_resp.status().is_success() {
+            return Err("Failed to assign primary probe user role".to_owned());
+        }
         ctx.sign_in("lecturer", &email, &password).await?;
         let lecturer_token = ctx
             .tokens
