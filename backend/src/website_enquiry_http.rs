@@ -59,6 +59,19 @@ where
         .with_state((Arc::new(configuration), Arc::new(receive)))
 }
 
+/// Invoke the enquiry intake HTTP handler directly without constructing a router.
+pub async fn handle_request<F, Fut>(
+    configuration: Configuration,
+    receive: F,
+    request: Request,
+) -> Response
+where
+    F: Fn(String, String, Value) -> Fut + Clone + Send + Sync + 'static,
+    Fut: Future<Output = ReceiveResult> + Send + 'static,
+{
+    handle(State((Arc::new(configuration), Arc::new(receive))), request).await
+}
+
 async fn handle<F, Fut>(
     State((configuration, receive)): State<(Arc<Configuration>, Receiver<F>)>,
     request: Request,

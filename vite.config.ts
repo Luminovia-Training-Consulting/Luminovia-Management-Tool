@@ -10,6 +10,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { resolve } from "node:path";
+import { request as httpRequest } from "node:http";
 import {
   internalExplorerDocument,
   portalOpenApi,
@@ -156,6 +157,85 @@ export default defineConfig(({ mode }) => {
         },
         configurePreviewServer(server) {
           server.middlewares.use(rejectRetiredDemoPath);
+        },
+      },
+      {
+        name: "portal-local-reset",
+        configureServer(server) {
+          if (
+            !internal ||
+            !process.env.PORTAL_LOCAL_RESET_SUPERVISOR ||
+            !env.VITE_SUPABASE_URL
+          )
+            return;
+          let target: URL;
+          try {
+            target = new URL(env.VITE_SUPABASE_URL);
+          } catch {
+            return;
+          }
+          if (
+            target.protocol !== "http:" ||
+            target.hostname !== "127.0.0.1" ||
+            !target.port
+          )
+            return;
+          const loopback = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+          const port = Number(target.port);
+          server.middlewares.use((req, res, next) => {
+            if (req.url?.split("?")[0] !== "/__portal/local-reset")
+              return next();
+            const fail = (status: number, error: string) => {
+              if (res.headersSent) return res.end();
+              res
+                .writeHead(status, {
+                  "Content-Type": "application/json",
+                  "Cache-Control": "no-store",
+                  "X-Content-Type-Options": "nosniff",
+                })
+                .end(JSON.stringify({ error }));
+            };
+            if (!loopback.has(req.socket.remoteAddress ?? ""))
+              return fail(403, "unavailable");
+            const headers: Record<string, string> = {};
+            for (const key of [
+              "host",
+              "origin",
+              "sec-fetch-site",
+              "authorization",
+              "content-type",
+            ] as const) {
+              const value = req.headers[key];
+              if (typeof value === "string") headers[key] = value;
+            }
+            const upstream = httpRequest(
+              {
+                hostname: "127.0.0.1",
+                port,
+                path: "/__portal/local-reset",
+                method: req.method,
+                headers,
+                timeout: 15_000,
+              },
+              (proxyRes) => {
+                const status = proxyRes.statusCode ?? 503;
+                const outHeaders: Record<string, string | string[]> = {
+                  "Cache-Control": "no-store",
+                  "X-Content-Type-Options": "nosniff",
+                };
+                if (typeof proxyRes.headers["content-type"] === "string")
+                  outHeaders["Content-Type"] = proxyRes.headers["content-type"];
+                res.writeHead(status, outHeaders);
+                proxyRes.pipe(res);
+              },
+            );
+            upstream.on("timeout", () => {
+              upstream.destroy();
+              fail(503, "unavailable");
+            });
+            upstream.on("error", () => fail(503, "unavailable"));
+            req.pipe(upstream);
+          });
         },
       },
       react(),

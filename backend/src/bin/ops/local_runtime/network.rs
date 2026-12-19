@@ -70,7 +70,9 @@ pub async fn assert_no_running_project(
     local_ops::network_name(project)
         .map_err(|e| RuntimeError::new(RuntimeErrorKind::InvalidInput, e))?;
     let edge = format!("supabase_edge_runtime_{project}");
-    let filter = format!("name=^/{edge}$");
+    let db = format!("supabase_db_{project}");
+    let kong = format!("supabase_kong_{project}");
+    let filter = format!("name=^/supabase_(edge_runtime|db|kong)_{project}$");
     let running = run_docker(
         checkout,
         docker_host,
@@ -78,7 +80,10 @@ pub async fn assert_no_running_project(
         Duration::from_secs(10),
     )
     .await?;
-    if running.trim().lines().any(|line| line.trim() == edge) {
+    if running.trim().lines().any(|line| {
+        let name = line.trim();
+        name == edge || name == db || name == kong
+    }) {
         return Err(RuntimeError::project_running(format!(
             "Local project {project} is already running. {OTHER_CHECKOUT_HELP}"
         )));

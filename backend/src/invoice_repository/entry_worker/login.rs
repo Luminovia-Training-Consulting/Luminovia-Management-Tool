@@ -66,6 +66,11 @@ impl LoginAttempt {
         Some(Self { identifier, digest })
     }
 
+    /// Consumes the validated attempt into its normalized email and SHA-256 hex digest.
+    pub fn into_parts(self) -> (String, String) {
+        (self.identifier, self.digest)
+    }
+
     pub async fn reserve(
         self,
         tx: &mut Transaction<'_, Postgres>,

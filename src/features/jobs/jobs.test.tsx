@@ -726,12 +726,12 @@ describe("safe marketplace interactions", () => {
         }),
       ).toBeVisible();
       expect(
-        await screen.findByRole("heading", { name: "Änderungsanträge" }),
-      ).toBeVisible();
-      expect(rpc).toHaveBeenCalledWith("assignment_change_cases_page", {
-        p_history: null,
-        p_claim_id: claim.id,
-      });
+        screen.queryByRole("heading", { name: "Änderungsanträge" }),
+      ).not.toBeInTheDocument();
+      expect(rpc).not.toHaveBeenCalledWith(
+        "assignment_change_cases_page",
+        expect.anything(),
+      );
     },
   );
 

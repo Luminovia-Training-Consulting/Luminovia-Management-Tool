@@ -305,7 +305,8 @@ pub(super) async fn render_candidate_configuration(
         .map_err(|e| e.to_string())?;
     }
     let caddy_path = scratch.join("deploy/hostinger/Caddyfile");
-    let caddy = fs::read_to_string(&caddy_path)
+    let use_host_gateway = !scratch.join("supabase/functions").is_dir();
+    let mut caddy = fs::read_to_string(&caddy_path)
         .map_err(|e| e.to_string())?
         .replace("admin off", "admin off\n auto_https off")
         .replace(
@@ -315,8 +316,24 @@ pub(super) async fn render_candidate_configuration(
     if caddy.contains("{$PORTAL_DOMAIN} {") {
         return Err("Failed to adapt candidate Caddyfile.".to_owned());
     }
+    if use_host_gateway {
+        let public_api_line =
+            "@publicApi path /auth/v1/* /rest/v1/* /realtime/v1/* /storage/v1/* /functions/v1/*";
+        if !caddy.contains(public_api_line) {
+            return Err("Failed to adapt candidate Caddyfile @publicApi matcher.".to_owned());
+        }
+        caddy = caddy.replace(
+            public_api_line,
+            "@publicFunctions path /functions/v1/*\n\t\t\t\treverse_proxy @publicFunctions unix//run/candidate-functions/http.sock {\n\t\t\t\t\theader_up -Referer\n\t\t\t\t\ttransport http {\n\t\t\t\t\t\tdial_timeout 5s\n\t\t\t\t\t\tresponse_header_timeout 180s\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\t@publicApi path /auth/v1/* /rest/v1/* /realtime/v1/* /storage/v1/*",
+        );
+    }
+    let api_block = if use_host_gateway {
+        "https://:8444 {\n tls /certs/cert.pem /certs/key.pem\n handle /functions/v1/* {\n  reverse_proxy unix//run/candidate-functions/http.sock\n }\n reverse_proxy api:8000\n}"
+    } else {
+        "https://:8444 {\n tls /certs/cert.pem /certs/key.pem\n reverse_proxy api:8000\n}"
+    };
     let full_caddy = format!(
-        "{caddy}\nhttps://:8444 {{\n tls /certs/cert.pem /certs/key.pem\n reverse_proxy api:8000\n}}\nhttps://:8445 {{\n tls /certs/cert.pem /certs/key.pem\n reverse_proxy mailpit:8025\n}}\nhttp://:8080 {{\n handle_path /mail-templates/* {{\n root * /mail-templates\n file_server\n }}\n}}\n"
+        "{caddy}\n{api_block}\nhttps://:8445 {{\n tls /certs/cert.pem /certs/key.pem\n reverse_proxy mailpit:8025\n}}\nhttp://:8080 {{\n handle_path /mail-templates/* {{\n root * /mail-templates\n file_server\n }}\n}}\n"
     );
     fs::write(&caddy_path, full_caddy).map_err(|e| e.to_string())?;
 
@@ -405,21 +422,43 @@ pub(super) async fn render_candidate_configuration(
     }
     let mut db_opts = candidate_database_options(&merged_services["db"]);
     db_opts["container_name"] = json!(format!("supabase_db_{}", scope.project));
+    if use_host_gateway {
+        if !db_opts.get("volumes").is_some_and(Value::is_array) {
+            db_opts["volumes"] = json!([]);
+        }
+        db_opts["volumes"]
+            .as_array_mut()
+            .ok_or_else(|| "Missing db volumes".to_owned())?
+            .push(json!({
+                "type": "bind",
+                "source": scratch.join("runtime-data/pg-socket"),
+                "target": "/var/run/postgresql",
+                "read_only": false,
+            }));
+    }
     merged_services.insert("db".to_owned(), db_opts);
     merged_services["web"]["ports"] = json!([
         { "target": 8443, "published": ports.public.to_string(), "host_ip": "127.0.0.1", "protocol": "tcp" },
         { "target": 8444, "published": ports.api.to_string(), "host_ip": "127.0.0.1", "protocol": "tcp" },
         { "target": 8445, "published": ports.mail.to_string(), "host_ip": "127.0.0.1", "protocol": "tcp" },
     ]);
-    merged_services["web"]["volumes"]
+    let web_vols = merged_services["web"]["volumes"]
         .as_array_mut()
-        .ok_or_else(|| "Missing web volumes".to_owned())?
-        .push(json!({
+        .ok_or_else(|| "Missing web volumes".to_owned())?;
+    web_vols.push(json!({
+        "type": "bind",
+        "source": scratch.join("certs"),
+        "target": "/certs",
+        "read_only": true,
+    }));
+    if use_host_gateway {
+        web_vols.push(json!({
             "type": "bind",
-            "source": scratch.join("certs"),
-            "target": "/certs",
-            "read_only": true,
+            "source": scratch.join("runtime-data/functions"),
+            "target": "/run/candidate-functions",
+            "read_only": false,
         }));
+    }
     let config = json!({
         "name": scope.project,
         "services": Value::Object(merged_services),

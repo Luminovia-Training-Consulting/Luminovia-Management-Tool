@@ -115,6 +115,14 @@ async fn retries_distinguish_missing_objects_from_bad_routes() {
             Ok(false),
         ),
         (
+            b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n{\"statusCode\":\"404\",\"error\":\"not_found\",\"code\":\"NoSuchKey\"}",
+            Ok(false),
+        ),
+        (
+            b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n{\"code\":\"BadRequest\"}",
+            Err(503),
+        ),
+        (
             b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n{\"code\":\"NotFound\"}",
             Err(503),
         ),

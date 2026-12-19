@@ -54,7 +54,7 @@ impl super::document_http::Service {
             .map_err(|_| 503u16)?;
         match response.status().as_u16() {
             200 => Ok(true),
-            404 => super::upload_store::missing(response).await.map(|_| false),
+            400 | 404 => super::upload_store::missing(response).await.map(|_| false),
             _ => Err(503),
         }
     }
@@ -170,7 +170,11 @@ impl super::document_http::Service {
         match response.status().as_u16() {
             200 => (),
             404 if matches!(mode, ObjectRead::Download) => return Err(404),
-            404 => return super::upload_store::missing(response).await.map(|_| None),
+            400 if matches!(mode, ObjectRead::Download) => {
+                super::upload_store::missing(response).await?;
+                return Err(404);
+            }
+            400 | 404 => return super::upload_store::missing(response).await.map(|_| None),
             _ => return Err(503),
         }
         super::response::consume(response, maximum, receive)

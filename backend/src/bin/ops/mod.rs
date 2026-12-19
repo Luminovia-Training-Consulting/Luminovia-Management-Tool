@@ -8,6 +8,7 @@ pub mod api_reference;
 pub mod caddy_check;
 pub mod course_catalogue;
 pub mod examples_cli;
+pub mod local_gateway;
 pub mod local_ops;
 pub mod local_runtime;
 pub mod lti_browser_check;
@@ -49,6 +50,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "--local-admin-recovery",
     "--local-api-check",
     "--local-functions-ready",
+    "--local-gateway",
     "--local-invite-check",
     "--local-preview-admin",
     "--admin-local-reset",
@@ -141,6 +143,7 @@ pub async fn run(args: &[OsString]) -> ExitCode {
         "--local-admin-recovery" => local_ops::run_local_admin_recovery(rest).await,
         "--local-api-check" => local_ops::run_local_api_check(rest).await,
         "--local-functions-ready" => local_ops::run_local_functions_ready(rest).await,
+        "--local-gateway" => local_gateway::run_local_gateway(rest).await,
         "--local-invite-check" => local_ops::run_local_invite_check(rest).await,
         "--local-preview-admin" => local_ops::run_local_preview_admin(rest).await,
         "--admin-local-reset" => admin_reset::run_admin_local_reset(rest).await,

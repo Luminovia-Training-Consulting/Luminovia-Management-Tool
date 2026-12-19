@@ -89,6 +89,56 @@ pub struct Prepared {
     command: Command,
 }
 
+impl Prepared {
+    /// Returns the public PostgREST RPC name and arguments for this validated request.
+    pub fn rpc_request(&self) -> (&'static str, Value) {
+        match &self.command {
+            Command::Courses { limit, after } => (
+                "integration_course_index",
+                json!({
+                    "p_id": self.credential.id,
+                    "p_secret_hash": self.credential.hash,
+                    "p_limit": limit,
+                    "p_after": after,
+                }),
+            ),
+            Command::Enrol {
+                course,
+                participant,
+            } => (
+                "integration_course_operation",
+                json!({
+                    "p_id": self.credential.id,
+                    "p_secret_hash": self.credential.hash,
+                    "p_action": "enrol",
+                    "p_course_id": course,
+                    "p_participant_id": participant,
+                }),
+            ),
+            Command::Report { course } => (
+                "integration_course_operation",
+                json!({
+                    "p_id": self.credential.id,
+                    "p_secret_hash": self.credential.hash,
+                    "p_action": "report",
+                    "p_course_id": course,
+                    "p_participant_id": Value::Null,
+                }),
+            ),
+        }
+    }
+
+    /// Maps the RPC JSON result to the closed HTTP response envelope.
+    pub fn map_rpc_result(&self, value: Value) -> Value {
+        let operation = match &self.command {
+            Command::Courses { .. } => Operation::Courses,
+            Command::Enrol { .. } => Operation::Enrol,
+            Command::Report { .. } => Operation::Report,
+        };
+        mapped(value, operation)
+    }
+}
+
 enum Command {
     Courses { limit: u8, after: Option<String> },
     Enrol { course: String, participant: String },

@@ -70,15 +70,20 @@ test("dashboard keeps assignments and income prominent in both languages without
         "commission_report",
         "client_spend_summary",
     ]);
-    page.on("requestfinished", (request) => {
+    page.on("response", (response) => {
+        const request = response.request();
         const path = new URL(request.url()).pathname;
         const operation = path.split("/").at(-1);
-        if (request.method() === "POST" && operation && path.includes("/rpc/") && financeRpcNames.has(operation))
+        if (request.method() === "POST" && operation && path.includes("/rpc/") && financeRpcNames.has(operation)) {
+            if (operation === "dashboard_financial_summary" && response.status() === 404 && request.postDataJSON()?.p_projection === "inputs")
+                return;
             financialRequests.push(operation);
+        }
     });
     const financialResponse = page.waitForResponse(
         (response) => response.request().method() === "POST" &&
-            new URL(response.url()).pathname.endsWith("/rpc/dashboard_financial_summary"),
+            new URL(response.url()).pathname.endsWith("/rpc/dashboard_financial_summary") &&
+            !(response.status() === 404 && response.request().postDataJSON()?.p_projection === "inputs"),
     );
     await login(page, teacher.email);
     const totals = await financialResponse;

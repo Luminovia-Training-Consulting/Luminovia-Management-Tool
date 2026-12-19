@@ -93,6 +93,98 @@ fn build_fixture_env(
     ]))
 }
 
+struct GatewayGuard {
+    child: Option<std::process::Child>,
+}
+
+impl GatewayGuard {
+    fn stop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            #[cfg(unix)]
+            {
+                let _ = std::process::Command::new("kill")
+                    .args(["-TERM", &child.id().to_string()])
+                    .status();
+            }
+            for _ in 0..40 {
+                if let Ok(Some(_)) = child.try_wait() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Drop for GatewayGuard {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+async fn start_candidate_gateway(
+    ops_bin: &Path,
+    scratch: &Path,
+    ports: CandidatePorts,
+    origin: &str,
+    server_env: &BTreeMap<String, String>,
+    pw_file: &Path,
+) -> Result<GatewayGuard, String> {
+    let sock_path = scratch.join("runtime-data/functions/http.sock");
+    let pg_sock_dir = scratch.join("runtime-data/pg-socket");
+    let upstream = format!("https://127.0.0.1:{}", ports.api);
+    let cert_file = scratch.join("certs/cert.pem");
+    let mut cmd = std::process::Command::new(ops_bin);
+    cmd.args([
+        "--local-gateway",
+        "--unix-socket",
+        sock_path.to_str().ok_or("non-UTF8 socket path")?,
+        "--upstream",
+        &upstream,
+        "--db-socket",
+        pg_sock_dir.to_str().ok_or("non-UTF8 pg socket dir")?,
+        "--db-user",
+        "postgres",
+        "--db-name",
+        "postgres",
+        "--db-password-file",
+        pw_file.to_str().ok_or("non-UTF8 password file")?,
+    ])
+    .env_clear()
+    .env("PATH", env::var("PATH").unwrap_or_default())
+    .env("SUPABASE_SERVICE_ROLE_KEY", &server_env["SERVICE_ROLE_KEY"])
+    .env("SUPABASE_ANON_KEY", &server_env["ANON_KEY"])
+    .env("PORTAL_APP_ORIGIN", origin)
+    .env("PORTAL_ALLOWED_ORIGINS", origin)
+    .env(
+        "E2E_MAILPIT_URL",
+        format!("https://127.0.0.1:{}", ports.mail),
+    )
+    .env("SSL_CERT_FILE", &cert_file)
+    .stdin(std::process::Stdio::null())
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::inherit());
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to start candidate local-gateway: {e}"))?;
+    let mut guard = GatewayGuard { child: Some(child) };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while std::time::Instant::now() < deadline {
+        if let Some(c) = guard.child.as_mut()
+            && let Ok(Some(status)) = c.try_wait()
+        {
+            return Err(format!("Candidate local-gateway exited early: {status}"));
+        }
+        if sock_path.exists() {
+            return Ok(guard);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    Err("Candidate local-gateway socket did not appear in time.".to_owned())
+}
+
 pub(super) async fn execute_candidate_phases(
     ctx: CandidateRunContext<'_>,
 ) -> Result<(Value, Option<Value>), String> {
@@ -197,11 +289,32 @@ pub(super) async fn execute_candidate_phases(
         600_000,
     )
     .await?;
+    let runtime_data = scratch.join("runtime-data");
+    fs::create_dir_all(&runtime_data).map_err(|e| e.to_string())?;
+    config::set_dir_private(&runtime_data)?;
     for name in ["postgres", "storage", "mailpit"] {
-        let dir = scratch.join("runtime-data").join(name);
+        let dir = runtime_data.join(name);
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         config::set_dir_private(&dir)?;
     }
+    let functions_dir = runtime_data.join("functions");
+    fs::create_dir_all(&functions_dir).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&functions_dir, fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
+    }
+    let pg_sock_dir = runtime_data.join("pg-socket");
+    fs::create_dir_all(&pg_sock_dir).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&pg_sock_dir, fs::Permissions::from_mode(0o1777))
+            .map_err(|e| e.to_string())?;
+    }
+    let pg_pw_file = runtime_data.join("pg.pw");
+    config::write_private_file(&pg_pw_file, &server_env["POSTGRES_PASSWORD"])?;
     let storage_image = configuration["services"]["storage"]["image"]
         .as_str()
         .unwrap_or("")
@@ -308,6 +421,17 @@ pub(super) async fn execute_candidate_phases(
         "Candidate: baseline initialized; retaining password-only Auth/private event/file bytes and accepted claims/invoice snapshots."
     );
     let ops_bin = suites::resolve_ops_binary(candidate_root, environment, secrets).await?;
+    let mut gateway_guard = if !configuration["services"]
+        .as_object()
+        .is_some_and(|s| s.contains_key("functions"))
+    {
+        Some(
+            start_candidate_gateway(&ops_bin, scratch, ports, &origin, &server_env, &pg_pw_file)
+                .await?,
+        )
+    } else {
+        None
+    };
     suites::run_ops_subcommand(
         &ops_bin,
         "--local-seed",
@@ -366,6 +490,7 @@ pub(super) async fn execute_candidate_phases(
     let baseline_roles: Value =
         serde_json::from_str(&baseline_roles_raw).map_err(|e| e.to_string())?;
 
+    drop(gateway_guard.take());
     run_compose(
         project,
         scratch,
@@ -505,6 +630,18 @@ pub(super) async fn execute_candidate_phases(
     )
     .await?;
 
+    let mut gateway_guard = if !configuration["services"]
+        .as_object()
+        .is_some_and(|s| s.contains_key("functions"))
+    {
+        Some(
+            start_candidate_gateway(&ops_bin, scratch, ports, &origin, &server_env, &pg_pw_file)
+                .await?,
+        )
+    } else {
+        None
+    };
+
     let financial_after =
         run_probe_phase(&maint_str, "--verify", scratch, &child_env, secrets).await?;
     let mut normalized_after = financial_after.clone();
@@ -549,6 +686,7 @@ pub(super) async fn execute_candidate_phases(
         secrets,
     )
     .await?;
+    drop(gateway_guard.take());
 
     let mut pg_proof = None;
     if proof_output.is_some() && baseline_db_image != candidate_db_image {

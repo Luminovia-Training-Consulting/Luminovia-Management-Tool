@@ -309,15 +309,13 @@ test("staff analytics filters and forecast charts work across viewport sizes", a
     const financial = page.locator("section").filter({has: page.getByRole("heading", {name: "Finanzverlauf", exact: true})});
     await financial.getByLabel("Darstellung").selectOption("cumulative");
     await expect(financial.getByText("Kumulierte Werte als Tabelle")).toBeVisible();
-    const forecast = page.locator("section").filter({has: page.getByRole("heading", {name: "Vorschau bestätigter Aufträge", exact: true})});
-    const forecastOptions = forecast.locator("summary").filter({hasText: "Zeitraum und Währung"});
-    await forecastOptions.press("Enter");
-    await forecast.getByLabel("Vorschauzeitraum").selectOption("30");
-    await forecastOptions.press("Enter");
+    const forecast = page.locator(".finance-forecast-overview");
+    await expect(forecast.getByRole("heading", {name: "Bestätigte Kursfinanzen", exact: true})).toBeVisible();
+    await forecast.getByLabel("Zeitraum der Kursfinanzen").selectOption("30");
     await expect(forecast.getByLabel("Annahmewahrscheinlichkeit")).toHaveCount(0);
     await expect(forecast.locator(".analytics-bar[title*='Bestätigte Dozentenkosten']").first()).toBeVisible();
     await forecast.getByText("Monatswerte als Tabelle", {exact: true}).click();
-    await expect(forecast.getByRole("columnheader", {name: "Bestätigter bekannter Umsatz"})).toBeVisible();
+    await expect(forecast.getByRole("columnheader", {name: "Bestätigter Umsatz (bekannt)"})).toBeVisible();
     await expect(forecast.getByRole("columnheader", {name: "Bestätigte Dozentenkosten"})).toBeVisible();
     await expect(page.getByRole("heading", {name: "Erfasste Zahlungen im Monatsverlauf"})).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -328,22 +326,17 @@ test("staff analytics filters and forecast charts work across viewport sizes", a
     await expect(page.getByLabel("Zeitraum", {exact: true})).toHaveValue("around");
     await page.goto("/admin/finance");
     const compact = page.locator(".finance-forecast-overview");
-    await expect(compact.getByRole("heading", {name: "Vorschau bestätigter Aufträge", exact: true})).toBeVisible();
-    await expect(compact.getByText("Bestätigter bekannter Umsatz", {exact: true})).toBeVisible();
-    await expect(compact.getByLabel("Vorschauzeitraum")).toBeHidden();
-    const options = compact.locator("summary").filter({hasText: "Zeitraum und Währung"});
-    await options.press("Enter");
+    await expect(compact.getByRole("heading", {name: "Bestätigte und mögliche Kursfinanzen", exact: true})).toBeVisible();
+    await expect(compact.getByText("Bestätigter Umsatz (bekannt)", {exact: true})).toBeVisible();
     const forecastChange = page.waitForRequest((request) => {
         if (!new URL(request.url()).pathname.endsWith("/rpc/finance_forecast")) return false;
         const body = request.postDataJSON();
-        return body?.p_pipeline_probability === 0 && Date.parse(body.p_until) - Date.parse(body.p_from) === 60 * 86_400_000;
+        return body?.p_pipeline_probability === 1 && Date.parse(body.p_until) - Date.parse(body.p_from) === 60 * 86_400_000;
     });
-    await compact.getByLabel("Vorschauzeitraum").selectOption("60");
+    await compact.getByLabel("Zeitraum der Kursfinanzen").selectOption("60");
     await forecastChange;
-    await expect(compact.locator(".result-filter-context")).toHaveText(/Nächste 60 Tage/);
+    await expect(compact.locator(".finance-forecast-period")).toBeVisible();
     await expect(compact.getByLabel("Annahmewahrscheinlichkeit")).toHaveCount(0);
-    await options.press("Enter");
-    await expect(compact.getByLabel("Vorschauzeitraum")).toBeHidden();
     const sections = page.getByRole("main").getByRole("navigation", {name: "Plattformfinanzen", exact: true});
     await expect(sections.getByRole("link", {name: "Analysen", exact: true})).toHaveAttribute("href", "/admin/finance/analytics");
 });
@@ -640,14 +633,11 @@ test("combined filters find a real job, claim confirms all five sessions and imm
     expect(storedJobError).toBeNull();
     expect((storedJob as {status?: string} | null)?.status).toBe("filled");
 
-    // From the confirmed job the action opens this exact assignment's draft.
-    await page.locator(".changes-linked").getByRole("link", {
-        name: "Änderungsantrag erstellen", exact: true,
-    }).click();
-    const amendment = page.getByRole("dialog", {name: "Änderungsantrag erstellen"});
-    await expect(amendment.getByLabel("Bestätigter Auftrag", {exact: true})).toHaveValue(claim.id);
-    await page.keyboard.press("Escape");
-    await expect(amendment).not.toBeVisible();
+    // Non-staff lecturers do not have access to /changes, so no dead link is rendered.
+    await expect(page.locator(".changes-linked")).toHaveCount(0);
+    await expect(
+        page.getByRole("link", {name: "Änderungsantrag erstellen", exact: true}),
+    ).toHaveCount(0);
 
     await page.goto("/calendar");
     await expect(

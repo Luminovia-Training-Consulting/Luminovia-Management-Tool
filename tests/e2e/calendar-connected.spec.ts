@@ -216,6 +216,9 @@ test("calendar secret links and explicit minimal offline schedule survive reload
             for (const theme of ["dark", "light"]) {
                 await selectPortalPreference(page, "theme", theme);
                 await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+                if (!(await tools.evaluate((el) => (el as HTMLDetailsElement).open))) {
+                    await toolSummary.click();
+                }
                 for (const width of [390, 768, 1280, 1920]) {
                     await page.setViewportSize({width, height: 900});
                     for (const [tool, action] of toolTexts) {

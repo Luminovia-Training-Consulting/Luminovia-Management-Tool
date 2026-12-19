@@ -90,7 +90,10 @@ impl super::document_http::Service {
             .send()
             .await
             .map_err(|_| 503u16)?;
-        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        if matches!(
+            resp.status(),
+            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::BAD_REQUEST
+        ) {
             return missing(resp).await;
         }
         if resp.status().is_success() {

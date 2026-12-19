@@ -262,6 +262,8 @@ export function JobDetail() {
   const roles = useQuery(userRolesQuery(session!.user.id));
   const teaching = roles.isSuccess && hasTeachingRole(roles.data);
   const administrator = roles.isSuccess && roles.data.includes("admin");
+  const canOpenChanges =
+    administrator || (roles.isSuccess && roles.data.includes("management"));
   const canClaim =
     teaching ||
     (administrator &&
@@ -1002,7 +1004,7 @@ export function JobDetail() {
                 />
               )}
               <CourseExchange kind="job" resourceId={job.id} />
-              {ownClaim && (
+              {ownClaim && canOpenChanges && (
                 <section
                   className="job-amendments"
                   aria-label={t("assignmentChanges")}

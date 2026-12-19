@@ -360,18 +360,22 @@ pub fn migration_digest(root: &Path) -> Result<String, RuntimeError> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-fn write_staged_file(path: &Path, bytes: &[u8]) -> Result<(), RuntimeError> {
+fn write_staged_file_with_mode(path: &Path, bytes: &[u8], mode: u32) -> Result<(), RuntimeError> {
     let mut options = fs::OpenOptions::new();
     options.create_new(true).write(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        options.mode(mode);
     }
     let mut file = options.open(path).map_err(err_io)?;
     file.write_all(bytes)
         .and_then(|_| file.sync_all())
         .map_err(err_io)
+}
+
+fn write_staged_file(path: &Path, bytes: &[u8]) -> Result<(), RuntimeError> {
+    write_staged_file_with_mode(path, bytes, 0o600)
 }
 
 fn create_private_dir(path: &Path) -> Result<(), RuntimeError> {
@@ -385,33 +389,81 @@ fn create_private_dir(path: &Path) -> Result<(), RuntimeError> {
     builder.create(path).map_err(err_io)
 }
 
-fn stage_workspace(root: &Path, destination: &Path) -> Result<(), RuntimeError> {
+fn rewrite_api_port(bytes: &[u8], api_port: u16) -> Result<Vec<u8>, RuntimeError> {
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| err_input("Local supabase/config.toml is not valid UTF-8."))?;
+    let mut in_api = false;
+    let mut replaced = false;
+    let mut out = String::with_capacity(text.len() + 16);
+    for segment in text.split_inclusive('\n') {
+        let (line, nl) = match segment.strip_suffix('\n') {
+            Some(l) => (l, "\n"),
+            None => (segment, ""),
+        };
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_api = trimmed == "[api]";
+            out.push_str(segment);
+            continue;
+        }
+        if in_api
+            && !replaced
+            && let Some(rest) = trimmed.strip_prefix("port")
+            && rest.trim_start().starts_with('=')
+        {
+            out.push_str(&format!("port = {api_port}{nl}"));
+            replaced = true;
+            continue;
+        }
+        out.push_str(segment);
+    }
+    if !replaced {
+        return Err(err_input(
+            "Could not locate [api] port in staged supabase/config.toml.",
+        ));
+    }
+    Ok(out.into_bytes())
+}
+
+fn stage_workspace(
+    root: &Path,
+    destination: &Path,
+    api_port: Option<u16>,
+) -> Result<(), RuntimeError> {
     let source = root.join("supabase");
     let sources = load_startup_sources(root)?;
     if sources.is_empty() {
         return Err(err_input("Invalid migration history"));
     }
-    let config = read_regular_bounded(&source.join("config.toml"), MAX_INPUT_BYTES)?;
-
-    let templates_dir = source.join("templates");
-    let t_meta = fs::symlink_metadata(&templates_dir)
-        .map_err(|_| err_input("Expected a local templates directory"))?;
-    if t_meta.file_type().is_symlink() || !t_meta.is_dir() {
-        return Err(err_input("Expected a local templates directory"));
+    let mut config = read_regular_bounded(&source.join("config.toml"), MAX_INPUT_BYTES)?;
+    if let Some(port) = api_port {
+        config = rewrite_api_port(&config, port)?;
     }
+
+    let has_archive = source.join("migration-history.gz").exists();
+    let templates_dir = source.join("templates");
     let mut templates: Vec<(OsString, Vec<u8>)> = Vec::new();
-    let mut t_bytes = 0usize;
-    for entry in fs::read_dir(&templates_dir).map_err(err_io)? {
-        if templates.len() >= MAX_TEMPLATES {
-            return Err(err_input("Too many local Supabase templates"));
+    match fs::symlink_metadata(&templates_dir) {
+        Ok(t_meta) => {
+            if t_meta.file_type().is_symlink() || !t_meta.is_dir() {
+                return Err(err_input("Expected a local templates directory"));
+            }
+            let mut t_bytes = 0usize;
+            for entry in fs::read_dir(&templates_dir).map_err(err_io)? {
+                if templates.len() >= MAX_TEMPLATES {
+                    return Err(err_input("Too many local Supabase templates"));
+                }
+                let entry = entry.map_err(err_io)?;
+                let body = read_regular_bounded(&entry.path(), MAX_INPUT_BYTES)?;
+                t_bytes += body.len();
+                if t_bytes > MAX_TEMPLATE_BYTES {
+                    return Err(err_input("Local Supabase templates are too large"));
+                }
+                templates.push((entry.file_name(), body));
+            }
         }
-        let entry = entry.map_err(err_io)?;
-        let body = read_regular_bounded(&entry.path(), MAX_INPUT_BYTES)?;
-        t_bytes += body.len();
-        if t_bytes > MAX_TEMPLATE_BYTES {
-            return Err(err_input("Local Supabase templates are too large"));
-        }
-        templates.push((entry.file_name(), body));
+        Err(e) if e.kind() == io::ErrorKind::NotFound && !has_archive => {}
+        Err(_) => return Err(err_input("Expected a local templates directory")),
     }
 
     create_private_dir(destination)?;
@@ -420,7 +472,8 @@ fn stage_workspace(root: &Path, destination: &Path) -> Result<(), RuntimeError> 
         let target_templates = destination.join("templates");
         create_private_dir(&target_templates)?;
         for (name, body) in templates {
-            write_staged_file(&target_templates.join(name), &body)?;
+            // GoTrue fetches staged email templates through Kong's non-root container user.
+            write_staged_file_with_mode(&target_templates.join(name), &body, 0o644)?;
         }
         let target_migrations = destination.join("migrations");
         create_private_dir(&target_migrations)?;
@@ -446,6 +499,22 @@ where
     F: FnOnce(&Path) -> Fut,
     Fut: Future<Output = Result<T, RuntimeError>>,
 {
+    with_migration_workspace_api_port(root, runtime_dir, None, operation).await
+}
+
+/// Same as [`with_migration_workspace`], optionally rewriting `[api] port` strictly
+/// inside the disposable staged `supabase/config.toml` so Kong can bind behind the
+/// local gateway.
+pub async fn with_migration_workspace_api_port<F, Fut, T>(
+    root: &Path,
+    runtime_dir: &Path,
+    api_port: Option<u16>,
+    operation: F,
+) -> Result<T, RuntimeError>
+where
+    F: FnOnce(&Path) -> Fut,
+    Fut: Future<Output = Result<T, RuntimeError>>,
+{
     require_replay_mode()?;
     let archive = root.join(ARCHIVE_REL);
     let has_archive = match fs::symlink_metadata(&archive) {
@@ -453,7 +522,7 @@ where
         Err(e) if e.kind() == io::ErrorKind::NotFound => false,
         Err(e) => return Err(RuntimeError::new(RuntimeErrorKind::Io, e.to_string())),
     };
-    if !has_archive {
+    if !has_archive && api_port.is_none() {
         let mut sources = BTreeMap::new();
         let mut total_size = 0usize;
         load_loose_into(
@@ -473,7 +542,7 @@ where
                 format!("Failed to create migration workspace: {e}"),
             )
         })?;
-    stage_workspace(root, &temp.path().join("supabase"))?;
+    stage_workspace(root, &temp.path().join("supabase"), api_port)?;
     operation(temp.path()).await
 }
 
@@ -545,7 +614,7 @@ mod tests {
 
         let runtime = tempfile::tempdir().unwrap();
         let stage_dir = runtime.path().join("staged");
-        stage_workspace(repo, &stage_dir).unwrap();
+        stage_workspace(repo, &stage_dir, None).unwrap();
         assert!(stage_dir.join("config.toml").is_file());
         assert!(stage_dir.join("templates/invite.html").is_file());
         assert!(

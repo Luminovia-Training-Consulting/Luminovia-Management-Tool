@@ -174,7 +174,10 @@ impl ObjectStorage {
         if response.status().is_success() {
             return Ok(false);
         }
-        if response.status() != StatusCode::NOT_FOUND {
+        if !matches!(
+            response.status(),
+            StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST
+        ) {
             return Err(ReadError::Unavailable);
         }
         let mut body = Vec::new();

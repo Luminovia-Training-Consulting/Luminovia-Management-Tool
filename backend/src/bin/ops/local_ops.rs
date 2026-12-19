@@ -42,6 +42,7 @@ const GENERATED_RUNTIME_FILES: &[&str] = &[
     "ADMIN-DEMO.txt",
     "bootstrap.json",
     "functions.env",
+    "gateway-upstream.port",
     "runtime.json",
     "runtime.log",
     "services.env",
@@ -1112,27 +1113,45 @@ async fn local_env_impl() -> Result<(), String> {
         .ok_or_else(|| "Local Supabase status lacks required credentials.".to_owned())?;
 
     let config = project_config(&checkout)?;
+    let gateway_upstream_port: Option<u16> =
+        std::fs::read_to_string(checkout.join(".local/gateway-upstream.port"))
+            .ok()
+            .and_then(|s| s.trim().parse::<u16>().ok())
+            .filter(|&p| p != 0);
     let parsed_api = reqwest::Url::parse(api_url)
         .map_err(|_| "Refusing environment generation for another or remote Supabase project.")?;
     let parsed_db = reqwest::Url::parse(db_url)
         .map_err(|_| "Refusing environment generation for another or remote Supabase project.")?;
     let allowed_host =
         |u: &reqwest::Url| matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    let api_port_ok = parsed_api.port_or_known_default() == Some(config.api)
+        || (gateway_upstream_port.is_some()
+            && parsed_api.port_or_known_default() == gateway_upstream_port);
     if !allowed_host(&parsed_api)
         || !allowed_host(&parsed_db)
-        || parsed_api.port_or_known_default() != Some(config.api)
+        || !api_port_ok
         || parsed_db.port_or_known_default() != Some(config.database)
     {
         return Err(
             "Refusing environment generation for another or remote Supabase project.".to_owned(),
         );
     }
+    let upstream_api_url = if let Some(kong_port) = gateway_upstream_port {
+        format!("http://127.0.0.1:{kong_port}")
+    } else {
+        api_url.to_owned()
+    };
+    let public_api_url = if gateway_upstream_port.is_some() {
+        format!("http://127.0.0.1:{}", config.api)
+    } else {
+        api_url.to_owned()
+    };
 
     private_directory(&checkout.join(".local"))?;
     let old = read_env_file(&checkout.join(".env.test.local"));
     if let Some(prev_url) = old.get("SUPABASE_URL")
         && !prev_url.is_empty()
-        && prev_url != api_url
+        && prev_url != &public_api_url
     {
         return Err(
             "Existing environment belongs to another local stack; resolve it explicitly before restarting."
@@ -1142,7 +1161,9 @@ async fn local_env_impl() -> Result<(), String> {
 
     let client = build_http_client(Duration::from_secs(10))?;
     let resp = client
-        .get(format!("{api_url}/auth/v1/admin/users?page=1&per_page=1"))
+        .get(format!(
+            "{upstream_api_url}/auth/v1/admin/users?page=1&per_page=1"
+        ))
         .header("apikey", service_key)
         .header("Authorization", format!("Bearer {service_key}"))
         .send()
@@ -1163,10 +1184,12 @@ async fn local_env_impl() -> Result<(), String> {
     let password = local_bootstrap_password(old.get("E2E_PASSWORD").map(String::as_str), count);
     private_write(
         &checkout.join(".env.local"),
-        &format!("VITE_SUPABASE_URL={api_url}\nVITE_SUPABASE_PUBLISHABLE_KEY={publishable_key}\n"),
+        &format!(
+            "VITE_SUPABASE_URL={public_api_url}\nVITE_SUPABASE_PUBLISHABLE_KEY={publishable_key}\n"
+        ),
     )?;
-    let test_env = [
-        format!("SUPABASE_URL={api_url}"),
+    let mut test_lines = vec![
+        format!("SUPABASE_URL={public_api_url}"),
         format!("SUPABASE_ANON_KEY={anon_key}"),
         format!("SUPABASE_SERVICE_ROLE_KEY={service_key}"),
         format!("DATABASE_URL={db_url}"),
@@ -1176,9 +1199,11 @@ async fn local_env_impl() -> Result<(), String> {
         format!("E2E_PASSWORD={}", password.as_deref().unwrap_or("")),
         format!("E2E_MAILPIT_URL=http://127.0.0.1:{}", config.mail),
         format!("PORTAL_APP_ORIGIN={}", config.site),
-    ]
-    .join("\n")
-        + "\n";
+    ];
+    if gateway_upstream_port.is_some() {
+        test_lines.push(format!("PORTAL_UPSTREAM_SUPABASE_URL={upstream_api_url}"));
+    }
+    let test_env = test_lines.join("\n") + "\n";
     private_write(&checkout.join(".env.test.local"), &test_env)?;
 
     let password_section = match password {
