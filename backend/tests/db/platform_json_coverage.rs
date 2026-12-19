@@ -354,8 +354,8 @@ async fn db_platform_json_coverage() {
         .await?;
         assert_eq!(exported_assignment["offer"]["publication"], "published");
         assert_eq!(
-            exported_assignment["offer"]["pricing"]["amount"],
-            publish_command["values"]["package"]["offer"]["pricing"]["amount"]
+            exported_assignment["offer"]["pricing"]["amount"].as_f64(),
+            publish_command["values"]["package"]["offer"]["pricing"]["amount"].as_f64()
         );
         let exported_sessions = exported_assignment["run"]["sessions"]
             .as_array()

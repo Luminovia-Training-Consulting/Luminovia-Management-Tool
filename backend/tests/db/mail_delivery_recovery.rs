@@ -428,11 +428,11 @@ async fn db_mail_delivery_recovery() {
 
         let finished = "2026-01-02T03:04:05Z";
         db.sql(&format!(
-            "insert into public.jobs(id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms)\
+            "insert into public.jobs(id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms) \
              values({},'Fictional course','Fictional company','online','filled',100,'EUR','fixed_total',100,'Fictional terms');\
-             insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,amount,currency,rate_unit,total_amount,terms,terms_version)\
+             insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,amount,currency,rate_unit,total_amount,terms,terms_version) \
              values({},{},{},{},100,'EUR','fixed_total',100,'Fictional terms',1);\
-             insert into public.assignment_sessions(id,claim_id,lecturer_id,starts_at,ends_at)\
+             insert into public.assignment_sessions(id,claim_id,lecturer_id,starts_at,ends_at) \
              values({},{},{},now()+interval '2 hours',now()+interval '3 hours');\
              insert into public.notifications(id,user_id,kind,resource_id) values({},{},'session_reminder',{});\
              update private.delivery_preferences set email_enabled=true where user_id={};",
@@ -453,8 +453,8 @@ async fn db_mail_delivery_recovery() {
 
         let outbox = db
             .sql(&format!(
-                "update private.notification_email_outbox\
-                 set state='failed',attempts=3,finished_at={},error_code='smtp_recipient_rejected'\
+                "update private.notification_email_outbox \
+                 set state='failed',attempts=3,finished_at={},error_code='smtp_recipient_rejected' \
                  where notification_id={} returning id",
                 q(finished),
                 q(&notice),
@@ -739,13 +739,13 @@ async fn db_academy_mail_delivery_recovery() {
             let template = random_uuid();
             let lost_course = random_uuid();
             db.sql(&format!(
-                "insert into auth.users(id,email,email_confirmed_at)\
+                "insert into auth.users(id,email,email_confirmed_at) \
                  values ({},{},now());\
                  insert into public.user_roles(user_id,role) values ({},'client');\
                  insert into public.organisations(id,name) values ({},'Fictional Academy company');\
                  insert into public.client_organisation_memberships(user_id,organisation_id) values ({},{});\
                  insert into public.course_templates(id,title) values ({},'Fictional Academy course');\
-                 insert into public.course_runs(id,template_id,organisation_id)\
+                 insert into public.course_runs(id,template_id,organisation_id) \
                  values ({},{},{}),({},{},{});",
                 q(&company),
                 q(&format!("{company}@example.invalid")),
@@ -852,7 +852,7 @@ async fn db_academy_mail_delivery_recovery() {
                 .expect("same_scope creation_id");
             assert_eq!(
                 db.sql(&format!(
-                    "select delivery_course_id from private.academy_account_requests\
+                    "select delivery_course_id from private.academy_account_requests \
                      where id={}",
                     q(same_scope_id)
                 ))

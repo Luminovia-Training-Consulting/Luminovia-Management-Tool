@@ -146,6 +146,24 @@ async fn db_course_json_batch_existing() {
             q(&json!({"title": title, "sessions": sessions}).to_string()),
         ))
         .await?;
+        let doc_id = random_uuid();
+        let ver_id = random_uuid();
+        let client_id = random_uuid();
+        let digest = "a".repeat(64);
+        db.sql(&format!(
+            "insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id) values ({0},{1},{1},'personal','organisation_contract','Fictional company agreement.pdf','application/pdf',1,'clean',{2});
+             insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256,scanner_version) values ({3},{0},{1},{2},1,{4},'Fictional company agreement.pdf','application/pdf',1,'clean',{5},'Luminovia file format validation v1');
+             update public.documents set current_version_id={3} where id={0};
+             insert into private.organisation_contract_files(document_id,version_id,organisation_id,expected_sha256,retained_at) values ({0},{3},{6},{5},clock_timestamp());",
+            q(&doc_id),
+            q(&company),
+            q(&client_id),
+            q(&ver_id),
+            q(&format!("{company}/{ver_id}")),
+            q(&digest),
+            q(&org),
+        ))
+        .await?;
 
         let reversed_sessions = json!([sessions[1], sessions[0]]);
         let run = json!({

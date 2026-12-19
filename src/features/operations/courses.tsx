@@ -150,6 +150,17 @@ const CourseJsonExportTool = lazy(() =>
     default: CourseJsonExportTool,
   })),
 );
+import type {
+  CourseCatalogueExportRole,
+  CourseCatalogueStatusFilter,
+} from "./course-json-catalogue-export";
+const CourseJsonCatalogueExportTool = lazy(() =>
+  import("./course-json-catalogue-export-dialog").then(
+    ({ CourseJsonCatalogueExportTool }) => ({
+      default: CourseJsonCatalogueExportTool,
+    }),
+  ),
+);
 
 const RecordPlanningTool = lazy(() =>
   import("../json-planning/record-tool").then(({ RecordPlanningTool }) => ({
@@ -264,6 +275,26 @@ function matchesOfferFilter(group: CourseOfferGroup, filter: string) {
   if (filter === "unpublished") return unpublishedGroups.includes(group);
   if (filter === "published") return publishedGroups.includes(group);
   return group === filter;
+}
+
+function mapPageStatusToExportStatus(
+  status: string,
+): CourseCatalogueStatusFilter {
+  if (status === "planning") return "unpublished";
+  if (status === "archived") return "archivedRun";
+  if (status === "assigned") return "filledOffer";
+  if (
+    status === "all" ||
+    status === "allWithArchived" ||
+    status === "unpublished" ||
+    status === "openOffer" ||
+    status === "filledOffer" ||
+    status === "published" ||
+    status === "closedOffer" ||
+    status === "archivedRun"
+  )
+    return status;
+  return "all";
 }
 
 function CompanyCourseSource({
@@ -584,7 +615,6 @@ export function CoursesPage() {
     (canTransferJson || canImportCompanyJson) &&
     params.get("courseJson") === "import";
   const offerRunId = scopeReady && canPrepareOffer ? params.get("offer") : null;
-  const showPlanning = planningOpen || courseJsonImportRoute;
 
   /** Remove the direct import link and return keyboard focus to the planning control. */
   function dismissJsonImportRoute() {
@@ -644,6 +674,34 @@ export function CoursesPage() {
       ? companyOrganisations[0]
       : undefined;
   const templateCompanyId = `${templateCompany?.id ?? ""}`;
+  const catalogueExportRole: CourseCatalogueExportRole | null = !scopeReady
+    ? null
+    : canTransferJson
+      ? "management"
+      : companyViewer && companyOrganisations.length > 0 && teachingCourseList
+        ? "mixed"
+        : companyViewer && companyOrganisations.length > 0
+          ? "company"
+          : teachingCourseList
+            ? "lecturer"
+            : null;
+  const canExportCatalogue = Boolean(online && session && catalogueExportRole);
+  const courseJsonExportRoute =
+    canExportCatalogue && params.get("courseJson") === "export";
+
+  /** Remove the direct export link and restore planning focus when applicable. */
+  function dismissJsonExportRoute() {
+    if (manage || templateCompanyId || canImportCompanyJson)
+      restorePlanningFocus.current = true;
+    setParams(
+      (current) => {
+        const updated = new URLSearchParams(current);
+        updated.delete("courseJson");
+        return updated;
+      },
+      { replace: true },
+    );
+  }
   const missingFramework = templateCompany?.has_framework_contract === false;
   const frameworkNotice = (organisation: { id: string; name: string }) => (
     <div className="form-actions">
@@ -710,7 +768,7 @@ export function CoursesPage() {
   const requestsRunEdit = manage && editId !== null;
   const linkedRunRoute = requestedRun ?? (requestsRunEdit ? editId : null);
   const linkedRunId = courseRunIdSchema.safeParse(linkedRunRoute).data;
-  const needsRuns = tab === "runs";
+  const needsRuns = tab === "runs" || courseJsonExportRoute;
   const unfilteredCatalogue = runsQuery(
     actor,
     hasOfferView,
@@ -785,7 +843,8 @@ export function CoursesPage() {
     !calendarPlan &&
     !params.has("offer") &&
     !params.has("template") &&
-    !courseJsonImportRoute,
+    !courseJsonImportRoute &&
+    !courseJsonExportRoute,
   );
   // The offer reads its own run and pricing. A direct JSON import only needs
   // the available destination companies until the reader returns to the list.
@@ -859,7 +918,9 @@ export function CoursesPage() {
   // The Runs page still offers series creation from planning, even
   // when a reusable company template has not produced any runs yet.
   const companyLibraryForTools =
-    !needsCompanyLibrary && Boolean(templateCompanyId) && planningOpen;
+    !needsCompanyLibrary &&
+    Boolean(templateCompanyId) &&
+    (planningOpen || courseJsonExportRoute);
   const companyLibrary = useQuery({
     ...templatesQuery(actor, templateCompanyId),
     enabled:
@@ -1681,14 +1742,24 @@ export function CoursesPage() {
     (query) => query && query.isPending,
   );
   useEffect(() => {
-    if (courseJsonImportRoute || !restorePlanningFocus.current) return;
+    if (
+      courseJsonImportRoute ||
+      courseJsonExportRoute ||
+      !restorePlanningFocus.current
+    )
+      return;
     const frame = requestAnimationFrame(() => {
       if (!planningToggle.current) return;
       restorePlanningFocus.current = false;
       planningToggle.current.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [catalogueError, cataloguePending, courseJsonImportRoute]);
+  }, [
+    catalogueError,
+    cataloguePending,
+    courseJsonImportRoute,
+    courseJsonExportRoute,
+  ]);
   const pageQueries = openingCatalogueTool
     ? [importNeedsOrganisations && orgs]
     : linkedRunId
@@ -1976,6 +2047,10 @@ export function CoursesPage() {
   const planningLabel = t(
     manage || canImportCompanyJson ? "planningImport" : "coursePlanning",
   );
+  const showPlanning =
+    planningOpen ||
+    courseJsonImportRoute ||
+    (canOpenPlanning && courseJsonExportRoute);
   const activeFilters =
     Number(phase !== "all") +
     Number(manage && Boolean(company)) +
@@ -2161,6 +2236,50 @@ export function CoursesPage() {
       </article>
     );
   };
+  const catalogueExportTool =
+    canExportCatalogue && catalogueExportRole && session ? (
+      <Suspense fallback={null}>
+        <CourseJsonCatalogueExportTool
+          session={session}
+          role={catalogueExportRole}
+          canPrepareOffer={canPrepareOffer}
+          allowedCompanyIds={
+            catalogueExportRole === "company" || catalogueExportRole === "mixed"
+              ? companyOrganisations.map(({ id }) => id)
+              : []
+          }
+          organisations={
+            catalogueExportRole === "management"
+              ? directoryOrganisations
+              : catalogueExportRole === "lecturer"
+                ? []
+                : companyOrganisations
+          }
+          runs={warmRuns ?? runs.data ?? []}
+          templates={
+            catalogueExportRole === "management"
+              ? (templates.data ?? [])
+              : catalogueExportRole === "lecturer"
+                ? []
+                : visibleTemplates
+          }
+          pageFilters={{
+            search,
+            phase,
+            status: mapPageStatusToExportStatus(selectedRunStatus),
+            companyId: manage
+              ? company
+              : companyViewer
+                ? templateCompanyId
+                : "",
+            lecturerId: hasOfferView && !teachingCourseList ? lecturer : "",
+          }}
+          loading={cataloguePending}
+          routeOpen={courseJsonExportRoute}
+          onRouteClose={dismissJsonExportRoute}
+        />
+      </Suspense>
+    ) : null;
   return (
     <>
       {canPrepareOffer && tab === "runs" && publishedOffer && (
@@ -2228,7 +2347,11 @@ export function CoursesPage() {
         </Notice>
       )}
       <section className="panel course-toolbar" aria-label={t("catalogue")}>
-        {(manage || companyViewer || canOpenMaterials || canOpenPlanning) && (
+        {(manage ||
+          companyViewer ||
+          canOpenMaterials ||
+          canOpenPlanning ||
+          canExportCatalogue) && (
           <div className="course-catalogue-navigation">
             {(manage || companyViewer) && (
               <div
@@ -2261,6 +2384,7 @@ export function CoursesPage() {
                   </Link>
                 </Button>
               )}
+              {!canOpenPlanning && catalogueExportTool}
               {canOpenPlanning && (
                 <Button
                   ref={planningToggle}
@@ -2343,6 +2467,7 @@ export function CoursesPage() {
                         />
                       </Suspense>
                     )}
+                  {catalogueExportTool}
                   {manage && tab === "runs" && (
                     <Button
                       variant="secondary"

@@ -302,9 +302,10 @@ async fn db_customer_order_mail() {
                 "customer_order_submitted",
             ]
         );
-        let receipt_path = "/courses";
         assert!(receipts.iter().all(|item| {
-            item["href"].as_str() == Some(receipt_path)
+            item["href"]
+                .as_str()
+                .is_some_and(|h| h == "/client" || h.starts_with("/client?request="))
                 && item["title"].as_str() == Some(title)
         }));
 

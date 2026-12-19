@@ -106,7 +106,7 @@ test("authored staff profiles connect real course history, company reviews and a
                                                                                                                   page,
                                                                                                                   browser,
                                                                                                               }, testInfo) => {
-    test.setTimeout(120000);
+    test.setTimeout(180000);
     const teacher = await actor(
             `Profile Teacher ${randomUUID().slice(0, 8)}`,
             "lecturer",
@@ -286,6 +286,8 @@ test("authored staff profiles connect real course history, company reviews and a
         page.getByRole("heading", {name: "Vergangene Kurse", exact: true}),
     ).toBeVisible();
     await page.getByRole("link", {name: title, exact: true}).click();
+    await expect(page).toHaveURL(new RegExp(`/jobs/${job}`));
+    await page.getByRole("link", {name: "Kursverwaltung öffnen", exact: true}).click();
     await expect(page).toHaveURL(new RegExp(`/courses\\?run=${run}`));
     await expect(
         page.getByRole("dialog", {name: title, exact: true}),

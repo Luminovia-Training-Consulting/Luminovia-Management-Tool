@@ -72,7 +72,7 @@ For an isolated restore, Rust binds the installer versions and file bytes to the
 
 The `restore-isolated-cluster` command now owns the full database replay. It validates the catalogue digest, generated summary query, database metadata, numbered parts, custom archive headers, byte lengths and SHA-256 digests before replay. Keep the unpacked scratch directory private and unmodified for the whole rehearsal. Each open archive streams into its own single-transaction `pg_restore` over standard input. The operator is derived from the isolated container UUID. The final receipt requires all database reports and the roles and memberships to match. A failure invalidates the entire disposable cluster. There is no cross-database transaction.
 
-The complete desktop rehearsal also uses the trusted checkout's Rust planner for image evidence, database metadata, extension settings, ACLs and the streamed journal comparison. Prepare its offline cache with `cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml`. A standalone copy of the JavaScript launcher and query bundle is insufficient. New reports use the shared PostgreSQL catalog for database comments. An older archive cannot supply a comment omitted at capture time.
+The complete desktop rehearsal also uses the trusted checkout's Rust planner for image evidence, database metadata, extension settings, ACLs and the streamed journal comparison. Prepare its offline cache with `cargo +1.100.1 fetch --locked --manifest-path scripts/revamp/migration-history/Cargo.toml`. A standalone copy of the query bundle without the matching Rust binaries is insufficient. New reports use the shared PostgreSQL catalog for database comments. An older archive cannot supply a comment omitted at capture time.
 
 Before activating the strict systemd sandbox, create the root-owned 0700 directories:
 
@@ -111,8 +111,7 @@ after the drill; a private `desktop-restore-result.json` is atomically replaced 
 
 The Rust planner reads only bounded, private files and checks recovered credentials locally. The read-only psql pipe supplies the five role records and, when requested, three fictional Auth records selected by UUID and email. Plaintext passwords never enter the generated queries. The optional private ledger requires distinct accounts, canonical UUIDs and bcrypt passwords up to 72 bytes. The verifier accepts bcrypt costs 4–14 and SCRAM iteration counts 4,096–1,000,000.
 
-The recovered private environment's database password is checked against all five runtime roles' actual restored SCRAM hashes. When the generated notification environment is present, its service-role key, internal relay username/password and loopback port are compared with the recovered server environment; no credential is printed. A trusted desktop caller may pass the ignored saved fictional-account ledger to verify the three existing Auth bcrypt passwords as well. An imported `inspectRestored`
-callback can run a reviewed migration rehearsal only after the independent native baseline passes and its result is saved. There is deliberately no CLI arbitrary SQL/apply mode; callback results do not replace baseline recovery evidence.
+The recovered private environment's database password is checked against all five runtime roles' actual restored SCRAM hashes. When the generated notification environment is present, its service-role key, internal relay username/password and loopback port are compared with the recovered server environment; no credential is printed. A trusted desktop caller may pass the ignored saved fictional-account ledger to verify the three existing Auth bcrypt passwords as well. Any separate reviewed migration rehearsal may run only after the independent native baseline passes and its result is saved. There is deliberately no CLI arbitrary SQL/apply mode; rehearsal results do not replace baseline recovery evidence.
 
 After the first actual backup/decrypt/restore acceptance, enable the timer:
 
@@ -158,13 +157,13 @@ This proves only that the observed directory matches the trusted manifest and pa
 
 ### Scheduled copy and native restore on an independent reader
 
-Provision a separate reader with a reviewed checkout at `/opt/luminovia-recovery/source`, Linux, the installed Rust planner, the repository's Node version, `age`, Docker and enough private space for ciphertext, decrypted scratch and the isolated PostgreSQL volume. Restrict its storage and administrative credentials to the reader. A second directory, volume or container on the portal VPS does not satisfy this requirement. Replication only reads the configured source and pin. The native drill needs the separately held age identity and runs a networkless PostgreSQL container without host ports. The VPS does not receive the private age identity.
+Provision a separate reader with a reviewed checkout at `/opt/luminovia-recovery/source`, Linux, the installed Rust planner, `age`, Docker and enough private space for ciphertext, decrypted scratch and the isolated PostgreSQL volume. Restrict its storage and administrative credentials to the reader. A second directory, volume or container on the portal VPS does not satisfy this requirement. Replication only reads the configured source and pin. The native drill needs the separately held age identity and runs a networkless PostgreSQL container without host ports. The VPS does not receive the private age identity.
 
 Build from the reviewed checkout and install the matching planner on both
 the source pin issuer and the reader. Install the binary and the matching
 unit before restarting a scheduled reader. Keep the installation directories
 root-owned and writable only by root. The installed drill uses this same
-binary from its read-only checkout. Only the drill still requires Node and Docker.
+binary from its read-only checkout. Only the drill still requires `age` and Docker.
 
 ```bash
 cargo +1.100.1 build --release --locked --manifest-path scripts/revamp/migration-history/Cargo.toml --bin migration-history
@@ -226,7 +225,7 @@ The native backup and restore Rust suite (`cargo test --locked --manifest-path b
 restored ledger, container identities, tags and major versions. A real disposable encrypted fixture passed a complete three-database restore, password-bearing roles/grantors and nondefault database ACL/settings/comment, RLS/table counts, secret configuration/key/TLS/mail/object hashes. It also uses genuine legacy extension installers/settings, checks the saved fixture SCRAM password and rejects a wrong password. The fixture contains fictional data and does not replace the actual VPS
 backup/restore drill.
 
-The latest native fixture also copied its complete encrypted set into a separate reader directory and passed `--verify-replica` using the source manifest's exact SHA-256 pin obtained before the copy. The fixture's complete decrypt/restore then passed for 3 databases and 8 files (native verification 5,693 ms; catalog-based age 10 seconds). These synthetic results validate the implementation paths only, not recurring replication, physical independence, off-site freshness or production RPO/RTO.
+The latest native fixture also copied its complete encrypted set into a separate reader directory and passed `migration-history recovery-reader verify` using the source manifest's exact SHA-256 pin obtained before the copy. The fixture's complete decrypt/restore then passed for 3 databases and 8 files (native verification 5,693 ms; catalog-based age 10 seconds). These synthetic results validate the implementation paths only, not recurring replication, physical independence, off-site freshness or production RPO/RTO.
 
 Actual VPS acceptance on 15 November 2026: the self-contained encrypted set completed at **18:41:10 UTC** (20,979,948 ciphertext bytes, 45.8 seconds for the service). Its isolated desktop restore passed at **18:42:32 UTC**, covering three databases, 1,817 physical files/38,090,950 bytes, exact source globals/permissions/settings/extension versions, the embedded original installers, all five runtime database credentials and all three saved fictional Auth passwords. The separate earlier first set
 also passed recovery after the legacy-extension gap was identified and fixed. No live database was restored.
@@ -240,7 +239,7 @@ object/document,10/1GiBquotas and22blocks/24sources/22templates remain. Final in
 ```bash
 cargo test --locked --manifest-path scripts/revamp/migration-history/Cargo.toml
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance
-cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-maintenance -- --restore-ops pitr-rehearsal
+cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --restore-ops pitr-rehearsal
 ```
 
 The full GitHub `verify-selfhost` profile installs the official `age` package and executes the complete fictional encrypted restore before the retained-data/selfhost compatibility run. Its step summary reports the measured native-verification duration and conservative backup age. The fixture checks an incorrect key both before evidence exists and after a successful report: a failed decrypt must neither create nor alter `desktop-restore-result.json`. It also checks that the report is mode 0600 and contains the returned measurement.

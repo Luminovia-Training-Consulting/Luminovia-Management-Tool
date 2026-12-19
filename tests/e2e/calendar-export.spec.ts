@@ -59,6 +59,8 @@ test("calendar ICS is a fresh authorized download, private events require opt-in
         );
         await privateEvents.check();
         await selectPortalPreference(page, "language", "en");
+        await page.getByText("Calendar tools", {exact: true}).click();
+        await page.getByText("Export calendar file", {exact: true}).click();
         downloadEvent = page.waitForEvent("download");
         await page
             .getByRole("button", {name: "Download ICS file", exact: true})

@@ -66,7 +66,7 @@ pub(super) fn server(
             "SMTP_ADMIN_EMAIL".to_owned(),
             "no-reply@example.invalid".to_owned(),
         ),
-        ("SMTP_HOST".to_owned(), "mail-relay".to_owned()),
+        ("SMTP_HOST".to_owned(), "127.0.0.1".to_owned()),
         ("SMTP_PORT".to_owned(), "2525".to_owned()),
         ("SMTP_SENDER_NAME".to_owned(), "Luminovia Portal".to_owned()),
         ("MAILER_URLPATHS_INVITE".to_owned(), verify.clone()),

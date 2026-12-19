@@ -232,7 +232,7 @@ Further pages load financial details for up to 60 claims. The account picker
 returns up to 50 literal name matches. Inputs above 50,000 rows per query fail
 without a partial report.
 
-Run `node scripts/staff-lecturer-finance-db-tests.mjs` with the same disposable
+Run `cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db staff_lecturer_finance` with the same disposable
 database and HTTP probe environment used for earnings. It checks both roles,
 revoked access, monthly totals, amendments, cash, repayments and pagination.
 
@@ -336,7 +336,8 @@ error. To reverse routing, set the flag to 0 and recreate web before stopping
 the socket or reader. The default is 0. No automatic release installs the
 host units or changes these flags.
 
-Run `node scripts/testing/finance-ingress-check.mjs /path/to/caddy` to test
+Run `cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- --caddy-check` and
+`cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example selfhost_check -- --gateway-routing` to test
 both modes on loopback. The SQLx earnings fixture compares the three role
 responses after dropping both dashboard RPCs and the public commission
 settings RPC in the disposable database. It also checks dual-role accounts
@@ -946,10 +947,10 @@ Course start alerts require the explicit schedule in course-start-alerts.md. The
 
 ### Existing finance API clients
 
-In native mode the Edge HTTP facade continues to accept GET requests for
-`commission_report`, `finance_earnings` and `company_invoice_intake_candidates`.
-The facade forwards the authenticated request as a POST to the matching
-Rust route. Gross report permissions and the personal or finance-wide
+In Schema 5 native mode there is no Edge HTTP facade; `commission_report`,
+`finance_earnings` and `company_invoice_intake_candidates` remain exposed on
+the `/rest/v1/rpc/` allowlist and are served natively without Edge
+dispatchers. Gross report permissions and the personal or finance-wide
 earnings scope are the same as for snapshot requests. The original earnings
 method accepts only `p_all`. Use the snapshot method for a specific claim.
 
@@ -963,9 +964,12 @@ gateway and binaries so both picker routes share those restrictions.
 
 For schema 4 and 5, the offline Rust release tool validates the non-browser
 input inventory before emitting the runtime ownership fields in build.json.
-Unexpected JavaScript or TypeScript, old delivery workers, Deno inputs and
-application migration files stop packaging. Under supabase/functions only
-the three published font distribution files are accepted. The gateway and
+Unexpected JavaScript or TypeScript, old delivery workers, Deno inputs,
+application migration files and all `supabase/functions/` paths stop
+packaging. The DejaVu Sans PDF font and license/provenance are embedded and
+sourced from `backend/src/assets/`; schema 4 and 5 packages retain the font
+license and provenance at `deploy/hostinger/licenses/DejaVu/LICENSE-DejaVu.txt`
+and `deploy/hostinger/licenses/DejaVu/README.md`. The gateway and
 mail overlays for schema 5 use the same verified backend tree that supplies
 the compiled maintenance verifier. The updater still checks the final package
 against the installed profile before enabling it.
@@ -986,17 +990,24 @@ off. Confirm storage-only mode and all native routes, including account
 removal, LTI, documents, uploads and branding, before switching over.
 
 During a managed maintenance window, apply the native Compose overlay
-`selfhost/compose.native.yml` after the existing backend overlays. Remove
-the former `functions` container from the project and recreate the gateway
-and web service with the matching settings. Keep the `deno` profile
-inactive. The updater refuses even a stopped Edge container, verifies the
-native cluster file against the Rust renderer and leaves Auth, Storage,
-Realtime and REST enabled. Unmatched public function requests return 404.
+`selfhost/compose.native.yml` after the existing backend overlays. Schema 5
+(`native-compose-v1`) defines only the seven base services in
+`selfhost/compose.yml` (`db`, `auth`, `rest`, `realtime`, `storage`, `api-gw`,
+`mailpit`) plus the native Rust workers and overlays (`finance/native-mail.yml`,
+`finance/native-mail-admin.yml`, `finance/native-database.yml`,
+`finance/native-removal-auth.yml`), with no `functions` service, no `deno`
+profile, no `deno-cache` volume and no `supabase/functions/` tree. Remove any
+former `functions` container from the project and recreate the gateway and web
+service with the matching settings. The updater refuses even a stopped Edge
+container, verifies the native cluster file against the Rust renderer and leaves
+Auth, Storage, Realtime and REST enabled. Unmatched public function requests
+return 404.
 
-The updater omits the five Edge dispatcher sources. It removes installed
-copies only when their previous hashes are known and still match. Retain
-the mixed-host sources in the universal release. Regenerate native gateway
-files with the [Rust gateway generation command](../../../docs/architecture/revamp/native-only-preflight.md#gateway-coverage) after changes.
+Schema 4 and 5 releases omit all Edge dispatcher and adapter sources. The
+updater removes previously installed legacy copies only when their recorded
+hashes are known and still match. Regenerate native gateway files with the
+[Rust gateway generation command](../../../docs/architecture/revamp/native-only-preflight.md#gateway-coverage)
+after changes.
 
 After every recipient runs the updated controller and has completed both
 native handoffs, the release workflow can set `PORTAL_RUST_NO_EDGE=1`

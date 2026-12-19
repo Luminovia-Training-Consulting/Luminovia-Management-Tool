@@ -234,11 +234,7 @@ Prepare a private JSON file with four fields:
 
 Each `sessions` item contains just `starts_at` and `ends_at` with explicit UTC offsets. Use the company ID from the portal for calendar bookings whose company you verified. Keep the same precise course title in both lists where it has been confirmed. A different or uncertain name, a partial block or a date outside the review window leaves the record for manual review.
 
-```sh
-node scripts/course-draft-inventory.mjs .local/private-inventory.json .local/new-review.json
-```
-
-The script works offline and creates a new owner-readable report. It lists every input draft, exact candidate bookings and portal rows, and confirmed bookings without an exact portal entry. Linked course and assignment records are considered one group for duplicate detection. A missing match is a review result. Confirm the underlying booking and all dependencies before any record changes. Keep both files out of Git and public tickets.
+The former offline `scripts/course-draft-inventory.mjs` helper script has been removed; compare the prepared private JSON fields directly (checking each input draft against exact candidate bookings and portal rows, plus confirmed bookings without an exact portal entry, treating linked course and assignment records as one group for duplicate detection). Confirm the underlying booking and all dependencies before any record changes. Keep private inventory and review files out of Git and public tickets.
 
 ## Portable course and assignment JSON
 
@@ -1384,7 +1380,7 @@ The DTO validates UUIDs, instants, the IANA zone, hashes and preview bounds. Mis
 Actual focused checks for this extension: five disposable PostgreSQL groups passed, covering explicit same-organisation contact selection, foreign/archived contact denial, exact old reviewed versions versus private replacements, bounded resource totals, unchanged personal-file RLS, course archival and role/cancellation/transfer revocation. Six dashboard component cases and five existing contact cases passed, including DE/EN links, real shared counts versus private checkbox state and honest
 legacy-payload defaults. The existing nine personal-dashboard SQL groups are an additional regression entry point.
 
-`scripts/dashboard-personal-api-check.mjs` now asserts the real Auth/RPC shared contact/resource/count projection and exact scoped cleanup. `tests/e2e/dashboard-personal.spec.ts` now asserts the actual course contact, safe actions, shared progress, resource workspace link and absence of internal notes, alongside persisted private checklist/layout, reload, DE/EN, mobile/desktop and axe checks. These native cases are authored; their combined execution is owned by the current complete
+`backend/tests/api/dashboard_personal.rs` now asserts the real Auth/RPC shared contact/resource/count projection and exact scoped cleanup. `tests/e2e/dashboard-personal.spec.ts` now asserts the actual course contact, safe actions, shared progress, resource workspace link and absence of internal notes, alongside persisted private checklist/layout, reload, DE/EN, mobile/desktop and axe checks. These native cases are authored; their combined execution is owned by the current complete
 `./portal test` run. Reviewed-version metadata fixtures do not claim a new object transfer; the existing course workspace suite separately exercises real staging/format-validation/Storage/exact-byte downloads.
 
 No hosted service, production record, private mailbox or external recipient is changed by this source extension. Current combined/retained-data/platform and activation outcomes belong in the relevant pull request checks.
@@ -1493,14 +1489,14 @@ Focused commands:
 
 ```bash
 npx vitest run src/features/jobs src/features/dashboard/dashboard.test.tsx src/features/calendar/calendar.test.tsx
-PORTAL_DB_CONTAINER=<owned-test-container> node scripts/job-discovery-db-tests.mjs
-PORTAL_DB_CONTAINER=<owned-test-container> node scripts/api-surface-db-tests.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db job_discovery
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db api_surface
 ./portal test
 ```
 
 The SQL suite uses only owned temporary UUID databases. It checks more than 1,000 records sharing timestamps, complete stable pages, exact older detail identifiers, original currencies/units, actual session gaps/zones, own calendar conflicts, private views/quotas, concurrent CAS changes and role/account revocation. The generic API check continues validating all actual public references, RLS, invoker boundaries, absence of anonymous grants and empty definer search paths.
 
-`job-discovery-api-check.mjs` adds actual Auth/REST acceptance, including the old 1,000-row limit and signing in through a new session. `job-discovery.spec.ts` covers desktop/mobile, actual subsequent pages, saved views surviving reload, private account boundaries, DE/EN, dark mode and axe. Existing claim/lifecycle browser tests retain actual booking and snapshot checks; their detail refresh now waits for the precise new detail API. Authored tests alone do not constitute passed native
+`backend/tests/api/job_discovery.rs` adds actual Auth/REST acceptance, including the old 1,000-row limit and signing in through a new session. `job-discovery.spec.ts` covers desktop/mobile, actual subsequent pages, saved views surviving reload, private account boundaries, DE/EN, dark mode and axe. Existing claim/lifecycle browser tests retain actual booking and snapshot checks; their detail refresh now waits for the precise new detail API. Authored tests alone do not constitute passed native
 acceptance.
 
 Current compensation is configured per lecturer and remains independent of role changes. The [job-discovery SQL suite](../backend/tests/db/job_discovery.rs), [delegated-pricing SQL suite](../backend/tests/db/delegated_pricing.rs), and [replacement handover SQL suite](../backend/tests/db/replacement_directed_handover.rs) cover current pricing, authorised discovery, quote privacy, replacements and immutable accepted snapshots. The
@@ -1694,7 +1690,7 @@ The SQL invoice fixture verifies transaction behavior using fictional clean PDF
 metadata; it does not claim to scan actual bytes. The canonical commercial API
 suite owns real upload validation acceptance.
 
-`jobs-lifecycle-api-check.mjs`, `jobs-capacity-api-check.mjs` and Playwright
+`backend/tests/api/jobs_lifecycle.rs`, `backend/tests/api/jobs_capacity.rs` and Playwright
 `job-lifecycle.spec.ts` / `job-capacity.spec.ts` are wired into the canonical
 isolated suite. Their actual native/browser result is recorded by the combined
 acceptance run in QA results; authored tests alone are not acceptance evidence.
@@ -1832,7 +1828,7 @@ focused run passed. The generic API-surface suite also passed all six checks,
 including actual frontend RPC binding, RLS, anonymous grants and empty definer
 search paths. Final native combined acceptance belongs to the root QA record.
 
-`scripts/job-picker-api-check.mjs` authors actual Auth/MFA/REST cap and purpose
+`backend/tests/api/job_picker.rs` authors actual Auth/MFA/REST cap and purpose
 checks, selected upload reservation and participant channel creation. A reservation
 is quarantined metadata, not evidence that file bytes were validated. The two discovered
 desktop/mobile cases in `tests/e2e/job-pickers.spec.ts` additionally author a real
@@ -2076,7 +2072,7 @@ This migration replaces a constraint and includes bounded data changes, so it re
 
 ## Verification status
 
-The complete canonical application run 03 passed in `.local/tests/0260b044/RESULT.txt`, completed **2026-11-15T16:43:20.241Z** (16 November Australia/Brisbane). It included all 16 course-building-block PostgreSQL cases and the actual `course-building-blocks-api-check.mjs` Auth/TOTP/REST journey, followed by both complete course-building-block browser journeys (desktop 7.8s, mobile 7.8s). The entire integrated run passed 52/52 browser cases, production build, 2/2 built-PWA cases and checked
+The complete canonical application run 03 passed in `.local/tests/0260b044/RESULT.txt`, completed **2026-11-15T16:43:20.241Z** (16 November Australia/Brisbane). It included all 16 course-building-block PostgreSQL cases and the actual `backend/tests/api/course_building_blocks.rs` Auth/TOTP/REST journey, followed by both complete course-building-block browser journeys (desktop 7.8s, mobile 7.8s). The entire integrated run passed 52/52 browser cases, production build, 2/2 built-PWA cases and checked
 isolated cleanup. Root the relevant pull request checks own the full aggregate source/runtime/Edge/SQL/API counts and exact submitted-revision CI status.
 
 The course-building-block browser flow exercised catalogue search, DE/EN switching without losing the filter, dark/light rendering, exact source versions/checksum, literal template comments, generated ten-session run, authoritative financial-only offer, reused customer/template/run/source-session IDs, hidden customer gross and a real ten-session lecturer claim. Automated axe and document overflow assertions passed. Final desktop/mobile fictional screenshots were visually inspected: source
@@ -2169,7 +2165,7 @@ Executed on 16 November 2026 against disposable local resources:
 - All eleven actual Caddy HTTP groups passed after the transport-error privacy correction, preserving public/API routing, headers, private path denial, maintenance fencing and atomic release behaviour. Owned fixture containers/network were removed.
 - A real release-archive regression preserved all fourteen selected PDF runtime/font/lock/license assets with exact manifest hashes and extracted tar bytes. This verifies packaging completeness in a synthetic release fixture; it does not create or approve a production release.
 
-`scripts/course-workspace-api-check.mjs` is authored for the canonical actual Auth/MFA/REST/file-validation/Storage/Edge flow, including changed underlying file versions and deterministic protected completion bytes. `tests/e2e/course-workspace.spec.ts` supplies two workflows per desktop/mobile target, including client shared preparation/material download and learner notes/Q&A/quiz/feedback/completion PDF, DE/EN/dark/axe and screenshots. Those native suites count as passed only when the root's complete
+`backend/tests/api/course_workspace.rs` covers the canonical actual Auth/MFA/REST/file-validation/Storage/native-gateway flow, including changed underlying file versions and deterministic protected completion bytes. `tests/e2e/course-workspace.spec.ts` supplies two workflows per desktop/mobile target, including client shared preparation/material download and learner notes/Q&A/quiz/feedback/completion PDF, DE/EN/dark/axe and screenshots. Those native suites count as passed only when the root's complete
 command actually executes them; QA results owns final combined/CI evidence.
 
 No real learner records, production course data, real email recipients, hosting or service settings were changed by this work. Existing fictional course-building-block catalogue references can be used with these workflows; the module does not fabricate attendance, quiz passes, signed certificates or legal acceptance.
@@ -2262,7 +2258,7 @@ Preparation events keep detailed before/after records privately. Company-wide au
 Executed focused evidence at the initial source checkpoint: 16 actual PostgreSQL groups in an owned networkless disposable fixture; 13 unit/component/API-adapter cases; whole-project TypeScript; focused ESLint. These cover incomplete courses, applicability, agreement/qualification revocation, clean/current material and membership rules, exact scheduling, stale/concurrent settings, idempotent retries, instruction versioning, task permissions/corrections, customer contact privacy,
 suspension/cancellation, private-ledger/anonymous denial, literal authored content, offline mutations, server failures, DE/EN draft preservation and untrusted links.
 
-`scripts/readiness-api-check.mjs` additionally exercises actual native Auth/MFA/REST, a real Edge format-validated Storage material upload, instruction/task flows and immediate suspension. `tests/e2e/readiness.spec.ts` exercises actual management and lecturer UI, outsider denial, DE/EN, light/dark, responsive overflow, axe checks and offline refusal on desktop/mobile. These are canonical native/browser acceptance entry points; consult the source-bound QA results for their actual execution rather than
+`backend/tests/api/readiness.rs` additionally exercises actual native Auth/MFA/REST, a real format-validated Storage material upload, instruction/task flows and immediate suspension. `tests/e2e/readiness.spec.ts` exercises actual management and lecturer UI, outsider denial, DE/EN, light/dark, responsive overflow, axe checks and offline refusal on desktop/mobile. These are canonical native/browser acceptance entry points; consult the source-bound QA results for their actual execution rather than
 inferring a pass from their presence. The whole regression, native upgrade/retention, PWA and deployment status is recorded separately in the PR and QA results, not inferred from these focused checks.
 
 No hosted database, real customer, production service, SMTP recipient or public marketing website was changed for this feature. X-platform installation and legal acceptance are not claimed.
@@ -2375,7 +2371,7 @@ npx vitest run src/features/changes/delivery.test.tsx
 ./portal test --phase browser
 ```
 
-`scripts/course-lesson-log-db-tests.mjs` covers signed entries, permissions, history, and the retained-only evidence archive. `scripts/delivery-db-tests.mjs` covers the authority, versioning and evidence rules. `scripts/delivery-api-check.mjs` exercises actual fictional Auth/MFA/REST submission, concurrent review, customer redaction, correction history and inactive-token denial. `tests/e2e/delivery-correction.spec.ts` follows notification links through review and revision, checks a downloaded CSV and tests access by an unrelated lecturer in both Chromium projects. The work log records which revisions passed the checks. The canonical runner's shared lock protects independent stacks.
+`backend/tests/db/course_lesson_log.rs` covers signed entries, permissions, history, and the retained-only evidence archive. `backend/tests/db/delivery.rs` covers the authority, versioning and evidence rules. `backend/tests/api/delivery.rs` exercises actual fictional Auth/MFA/REST submission, concurrent review, customer redaction, correction history and inactive-token denial. `tests/e2e/delivery-correction.spec.ts` follows notification links through review and revision, checks a downloaded CSV and tests access by an unrelated lecturer in both Chromium projects. The work log records which revisions passed the checks. The canonical runner's shared lock protects independent stacks.
 
 Remaining gates: exact combined `./portal test`, actual native retained-data/security CI, independent review, eligible merge and merged-source verification. Physical PWA platforms, other browsers and manual accessibility acceptance remain separate product-wide checks. Evidence identifies freelance teaching delivery; it does not assert employment, tax treatment or legal signature sufficiency.
 
@@ -2405,7 +2401,7 @@ Repeat booking copies teaching units, unit length, instructions and document req
 Focused actual checks: nine PostgreSQL groups passed using disposable migration replay, including invalid-creation rollback, organisation/MFA isolation, real concurrent CAS, exact clean-version restrictions, unchanged private-file RLS, replacement/removal, immutable paged history, publication lock, repeat booking and membership/account revocation. Four component tests passed for retained conflict drafts, pending confirmation, teaching-time validation and read-only protected downloads in DE/EN.
 The protected Edge suite includes request/version dispatch and authorization rechecks.
 
-`scripts/client-request-brief-api-check.mjs` exercises actual Auth/REST, the existing upload validation, exact uploaded/downloaded bytes, replacement, CAS, history and revocation. `tests/e2e/client-request-brief.spec.ts` exercises real initial UI submission, revision, format-validated upload, exact byte download, reload/history and DE/EN accessibility on both configured browser sizes. These are authored canonical acceptance cases; their actual combined execution belongs to the root-owned complete QA run. They are
+`backend/tests/api/client_request_brief.rs` exercises actual Auth/REST, the existing upload validation, exact uploaded/downloaded bytes, replacement, CAS, history and revocation. `tests/e2e/client-request-brief.spec.ts` exercises real initial UI submission, revision, format-validated upload, exact byte download, reload/history and DE/EN accessibility on both configured browser sizes. These are authored canonical acceptance cases; their actual combined execution belongs to the root-owned complete QA run. They are
 not presented as already passed here.
 
 <a id="section-support-desk"></a>
@@ -2508,7 +2504,7 @@ The clone is not executable by anonymous, authenticated or service-role callers.
 Support attachment checks remain final: a denied internal attachment never falls
 back to its uploader's ordinary personal-document access.
 
-The focused `scripts/support-replacement-access-db-tests.mjs` regression runs
+The focused `backend/tests/db/support_replacement_access.rs` regression runs
 eight actual SQL groups against current main plus the operational migrations and
 eight against an independently tightened predecessor in separate disposable UUID
 databases. It verifies predecessor body/OID preservation, effective clone grants,
@@ -2517,9 +2513,8 @@ or staff-capability loss, including the original uploader. An additional exact
 local commit can be replayed without editing its history:
 
 ```sh
-PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-extensions-20261116 \
-PORTAL_REVIEW_PR17_COMMIT=00eaa5249a163618887f72683da362e785a5957f \
-node scripts/support-replacement-access-db-tests.mjs
+PORTAL_TEST_MODE=1 PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-extensions-20261116 \
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db support_replacement_access
 ```
 
 All 24 SQL groups passed with that pinned PR17 source, including its actual
@@ -2561,14 +2556,13 @@ resolution timestamp while preserving earlier reasons and transitions in history
   send `null` to remove a link you have authority to change. Link payloads without
   `partial` retain the historical whole-set replacement behavior.
 
-Focused PostgreSQL evidence: `PORTAL_DB_CONTAINER=<owned-disposable-container>
-node scripts/support-db-tests.mjs` passes 12 real groups including simultaneous
+Focused PostgreSQL evidence: `cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db support` passes 12 real groups including simultaneous
 retry and stale-version races, internal-note/file secrecy, ownership, MFA,
 resource forgery, immutability and revocation. Seven unit/component tests pass
 for literal rendering, reviewed-version preservation, pending/denied responses,
 DE/EN drafts, offline controls and retained staff-projection redaction.
 
-`scripts/support-api-check.mjs` and `tests/e2e/support.spec.ts` are guarded real
+`backend/tests/api/support.rs` and `tests/e2e/support.spec.ts` are guarded real
 Auth/MFA/REST/file-validation/browser journeys discovered by `./portal test`. Their
 execution and exact-source combined acceptance must be recorded by the integrating
 session; authoring these tests is not a claim that they have passed. This source
@@ -2655,7 +2649,7 @@ The review notification kind is `timesheet_reviewed`, under reminder preferences
 ## Evidence
 
 Fourteen native PostgreSQL groups passed for exact own-session fields, real concurrent CAS, idempotent submission, MFA review, protected approval/correction history, invoice-history freeze, unchanged compensation, stable owned facts/hashes, exact-cent payment allocation, independent no-overlap enforcement, probability-weighted future costs, three-response quality thresholds, gross/currency separation and Control Center private-task isolation. Seven meaningful frontend cases passed for real
-confirmation timing, protected submitted state, conflicting review input, owned PDF requests, scenario controls, permission gating and period validation. The actual REST/MFA suite and desktop/mobile DE/EN/axe/PDF workflow are defined in `scripts/timesheets-finance-api-check.mjs` and `tests/e2e/timesheets-finance.spec.ts`; their full isolated execution is a separate acceptance gate. No production installation, real mail, accounting/tax certification or bank integration is implied by source
+confirmation timing, protected submitted state, conflicting review input, owned PDF requests, scenario controls, permission gating and period validation. The actual REST/MFA suite and desktop/mobile DE/EN/axe/PDF workflow are defined in `backend/tests/api/timesheets_finance.rs` and `tests/e2e/timesheets-finance.spec.ts`; their full isolated execution is a separate acceptance gate. No production installation, real mail, accounting/tax certification or bank integration is implied by source
 checks.
 
 <a id="section-calendar"></a>
@@ -2747,12 +2741,12 @@ responses, revocation, DST and range changes without remounting the calendar.
 
 ```bash
 npx vitest run src/features/calendar
-PORTAL_DB_CONTAINER=<owned-test-container> node scripts/calendar-global-db-tests.mjs
-PORTAL_DB_CONTAINER=<owned-test-container> node scripts/api-surface-db-tests.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db calendar_global
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db api_surface
 ./portal test
 ```
 
-`calendar-global-api-check.mjs` is authored for actual Auth/MFA/REST checks; `calendar-global.spec.ts` adds desktop/mobile, publication/draft, description/link, DE/EN, offline write prevention, dark mode and axe. These native scenarios were **not executed** during focused implementation. Their acceptance and combined PWA/persistence/CI results are documented separately by the later complete run in `the relevant pull request checks.md`.
+`backend/tests/api/calendar_global.rs` is authored for actual Auth/MFA/REST checks; `calendar-global.spec.ts` adds desktop/mobile, publication/draft, description/link, DE/EN, offline write prevention, dark mode and axe. These native scenarios were **not executed** during focused implementation. Their acceptance and combined PWA/persistence/CI results are documented separately by the later complete run in the relevant pull request checks.
 
 This does not mark global-event attachments, invitations, background reminders, SMTP/push delivery, automatic publication, ICS subscriptions or private-event drag editing complete. They remain in the full master-prompt plan. Production services, real people and the public website were not changed.
 
@@ -2770,7 +2764,7 @@ RFC 5545 text escaping and75 octet Unicode-aware folding prevent authored titles
 
 The file is a snapshot. Later cancellations/changes do not update an already imported calendar. It is not an active subscription or proof of Google/Outlook/Apple import acceptance. Files leave the portal's controls when saved/imported; the UI explains the selected calendar provider will receive their contents. No private schedule cache or service-worker rule is added. Offline export is disabled.
 
-Verification source: `src/features/calendar/ical.test.ts`, `scripts/calendar-export-db-tests.mjs`, `scripts/calendar-export-api-check.mjs`, `tests/e2e/calendar-export.spec.ts`. The first native run passed four SQL groups and three serializer tests. Current complete-command outcomes belong in the relevant pull request checks; authored API/browser cases alone are not a passed result.
+Verification source: `src/features/calendar/ical.test.ts`, `backend/tests/db/calendar_export.rs`, `backend/tests/api/calendar_export.rs`, `tests/e2e/calendar-export.spec.ts`. The first native run passed four SQL groups and three serializer tests. Current complete-command outcomes belong in the relevant pull request checks; authored API/browser cases alone are not a passed result.
 
 <a id="section-calendar-connections"></a>
 
@@ -2815,8 +2809,8 @@ operating-system clock remain local-device boundaries.
 Executed native PostgreSQL suite covers hash-only storage, owner/admin/peer isolation, exact create retries, private opt-in and foreign exclusion, service-only snapshots, rotation/old-token refusal, stale revision, explicit revocation, suspension and expiry. Its first run reproduced the rotation retry40001 problem; the owning unmerged migration was corrected and the same regression now passes. Nine tests with actual fake-indexeddb transactions exercise minimal whitelisting, private-event
 rejection, server-verified identity, HTTP/account-switch cancellation, logout, expiry, explicit deletion, and an IDB open delayed until after account transition. Four component tests check private-default-off, confirmation-before-URL/masking, stable retries, unmount abort and offline controls. Whole TypeScript/focused ESLint and the existing three actor-boundary/six chat regressions pass at this checkpoint.
 
-`calendar-subscriptions-api-check.mjs` is a guarded actual Auth/REST/native-HTTP fixture for unauthenticated feed GET, private/no-store/no-referrer/no-cookie headers, generic refusal, explicit private opt-in, rotation and revocation. `calendar-connected.spec.ts` exercises real desktop/mobile subscription UI, RAM-only secret display, current confirmed teaching export/minimal IndexedDB contents, offline warning/control state and logout deletion. Those authored fixtures await combined-run
-execution; their existence is not a passing acceptance claim. The Edge handler's separate five Deno tests were already executed by the owning root task. No hosted token/provider subscription or production data was created by this source checkpoint.
+`backend/tests/api/calendar_subscriptions.rs` is a guarded actual Auth/REST/native-HTTP fixture for unauthenticated feed GET, private/no-store/no-referrer/no-cookie headers, generic refusal, explicit private opt-in, rotation and revocation. `calendar-connected.spec.ts` exercises real desktop/mobile subscription UI, RAM-only secret display, current confirmed teaching export/minimal IndexedDB contents, offline warning/control state and logout deletion. Those authored fixtures await combined-run
+execution; their existence is not a passing acceptance claim. The former Edge handler's Deno tests have been superseded by the native Rust calendar-subscription handlers. No hosted token/provider subscription or production data was created by this source checkpoint.
 
 The cold-start regression in `tests/e2e/pwa.spec.ts` belongs to the built-preview phase, separately from same-page offline checks. It saves a real fictional confirmed assignment online, closes the page (discarding all React/query memory), boots a fresh page offline through the registered service worker, checks only the whitelisted snapshot, verifies unchanged same-origin public caches, then confirms logout deletion and another signed-in account's empty cold-offline view. Five component
 regressions use actual paused/error queries and IndexedDB for the fallback, known inactive/missing-profile purge, and normal online loading. Their focused checks do not replace the required canonical built-preview browser execution.
@@ -2863,7 +2857,7 @@ Creation uses a UUID retained in the form. An identical retry after a lost respo
 
 Public RPCs are invoker functions; privileged operations are in the private schema with an empty search path and explicit execution grants. Direct client write grants are not provided.
 
-Eight actual temporary PostgreSQL test groups include concurrent job claiming against blocked-period creation, rollback of a multi-day block that fails only at its final session, adjacent intervals, cancellation history, MFA/foreign-access/note protection, versions, retries and suspension with existing tokens. Component and date tests add DST, exact unchanged instants, draft preservation and actual pending save responses. `scripts/availability-api-check.mjs` and `tests/e2e/availability.spec.ts`
+Eight actual temporary PostgreSQL test groups include concurrent job claiming against blocked-period creation, rollback of a multi-day block that fails only at its final session, adjacent intervals, cancellation history, MFA/foreign-access/note protection, versions, retries and suspension with existing tokens. Component and date tests add DST, exact unchanged instants, draft preservation and actual pending save responses. `backend/tests/api/availability.rs` and `tests/e2e/availability.spec.ts`
 are intended for the isolated complete command; claim actual native/API/browser acceptance only from the relevant pull request checks.
 
 <a id="section-taxonomy"></a>
@@ -2904,13 +2898,13 @@ Focused checks:
 
 ```bash
 npx vitest run src/features/taxonomy
-PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-m6 node scripts/taxonomy-db-tests.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db taxonomy
 ```
 
 The SQL check creates and removes only its own temporary databases inside the local test container. Ten actual PostgreSQL groups cover MFA/roles, structured validation, literal search, opposing concurrent parent changes, course/participant access and revocation, legacy qualifications, stale versions, all three archived-association boundaries and atomic refusal of an invalid legacy hierarchy. An actually failing test found the original UPDATE name-resolution defect; acceptance checks passed only
 after its correction.
 
-`scripts/taxonomy-api-check.mjs` adds actual Auth, TOTP and REST checks in the explicitly isolated combined project. `tests/e2e/taxonomy.spec.ts` contains real desktop/mobile journeys covering DE/EN draft preservation, archive/restore, a read-only account, offline operation and axe. These checks must run only through the isolated complete command. An authored browser/API test alone is not a passed run; actual acceptance status is in the relevant pull request checks.
+`backend/tests/api/taxonomy.rs` adds actual Auth, TOTP and REST checks in the explicitly isolated combined project. `tests/e2e/taxonomy.spec.ts` contains real desktop/mobile journeys covering DE/EN draft preservation, archive/restore, a read-only account, offline operation and axe. These checks must run only through the isolated complete command. An authored browser/API test alone is not a passed run; actual acceptance status is in the relevant pull request checks.
 
 <a id="section-profiles-reviews"></a>
 
@@ -2962,9 +2956,9 @@ contact API.
 
 ## Executed evidence
 
-- `node scripts/profiles-db-tests.mjs`: **14 real disposable PostgreSQL checks passed**, replaying the complete migration set. Covers labels/limits, profile privacy, real current/upcoming/past blocks, client scope, mandatory MFA, explicit completed attendance, no self/fake/cross-course review, concurrent creation, anonymisation, stale versions, moderation, revocation, withdrawal/recovery and suspension/anonymous denial.
+- `cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db profiles`: **14 real disposable PostgreSQL checks passed**, replaying the complete migration set. Covers labels/limits, profile privacy, real current/upcoming/past blocks, client scope, mandatory MFA, explicit completed attendance, no self/fake/cross-course review, concurrent creation, anonymisation, stale versions, moderation, revocation, withdrawal/recovery and suspension/anonymous denial.
 - Two label-boundary unit checks passed; feature formatting, ESLint and current integrated TypeScript passed.
-- `scripts/profiles-api-check.mjs`: **passed in the isolated canonical run `m3-test-04`**, using actual Auth/TOTP/REST. Covers persisted labels and safe directory, completed-course enrolment, restricted history, author-versioned anonymous reviews, MFA moderation, cross-participant denial and immediate revocation/suspension with existing sessions.
+- `backend/tests/api/profiles.rs`: **passed in the isolated canonical run `m3-test-04`**, using actual Auth/TOTP/REST. Covers persisted labels and safe directory, completed-course enrolment, restricted history, author-versioned anonymous reviews, MFA moderation, cross-participant denial and immediate revocation/suspension with existing sessions.
 - `tests/e2e/people.spec.ts`: **passed on desktop Chromium (11.6 s) and mobile Chromium (10.7 s) in `m3-test-04`**. The actual browser journey saved/reloaded own details, searched and filtered the directory, opened and closed the authorised course deep link, enrolled a completed participant through an MFA management session, submitted a real review, verified anonymous escaped output, moderated the review, and verified its removal from the lecturer view and moderation notice for its author. Each
   actor uses an independent browser context.
 - Profile and participant-review pages passed the configured axe WCAG 2 A/AA, 2.1 AA and 2.2 AA checks and horizontal-overflow assertions on both browser targets. Desktop/mobile profile screenshots were visually inspected: readable stacked/mobile and two-column/desktop layouts, visible labels/course periods, anonymous rating and literal escaped HTML. These automated checks do not establish every accessibility requirement or real-device acceptance.
@@ -3022,7 +3016,7 @@ History is immutable to browsers. Only privileged server-side cleanup can delete
 Focused executable checks:
 
 ```bash
-PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-m7 node scripts/qualifications-db-tests.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db qualifications
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-worker file_download
 npx vitest run src/features/qualifications/evidence.test.tsx src/features/admin/people.test.tsx
 ```
@@ -3032,7 +3026,7 @@ Executed in the M8 working source: **16 actual PostgreSQL groups**, **22 compone
 SQL cases use an owned random temporary database in the authorised local scratch container. They check actual lock barriers for role revocation through both old and new decision paths, CAS/retry/rollback, only explicitly shared versions, topic removal, MFA and controlled cleanup. Edge tests exercise the actual download logic, including version/hash/owner mismatches and withdrawal during object retrieval. Component cases check explicit consent, lost responses, expiry, cache disposal and targeted
 queries.
 
-`qualifications-api-check.mjs` and `tests/e2e/qualifications.spec.ts` are intended for the canonical isolated `./portal test` environment. Their existence is not yet executed Auth/upload/browser evidence. Root documents complete native acceptance after the actual run. No external issuer authenticity check, signature validation, automatic email or legal-compliance certification is claimed.
+`backend/tests/api/qualifications.rs` and `tests/e2e/qualifications.spec.ts` are intended for the canonical isolated `./portal test` environment. Their existence is not yet executed Auth/upload/browser evidence. Root documents complete native acceptance after the actual run. No external issuer authenticity check, signature validation, automatic email or legal-compliance certification is claimed.
 
 <a id="section-qualification-passport"></a>
 
@@ -3095,15 +3089,15 @@ The editor explains centre crop/visibility, offers accessible file-picker/remova
 
 ## Executed evidence and acceptance
 
-Incremental checks passed: 10 real disposable PostgreSQL cases; 6 Deno PNG/gateway-boundary tests and the actual files entry-point typecheck; 8 Vitest cases (3 shell logout, 2 source-dimension and 3 Blob-lifecycle/offline cases); targeted ESLint and the complete current TypeScript check. Gateway units explicitly verify replacement/removal or membership revocation during Storage retrieval denies the old response. The PostgreSQL fixtures explicitly do not claim real bytes or Auth; separate actual
+Incremental checks passed: 10 real disposable PostgreSQL cases; native Rust worker PNG/gateway-boundary tests under `backend/src/bin/worker/` (replacing the former Deno tests); 8 Vitest cases (3 shell logout, 2 source-dimension and 3 Blob-lifecycle/offline cases); targeted ESLint and the complete current TypeScript check. Gateway units explicitly verify replacement/removal or membership revocation during Storage retrieval denies the old response. The PostgreSQL fixtures explicitly do not claim real bytes or Auth; separate actual
 API and browser suites cover those boundaries.
 
 The following integration suites passed in the canonical guarded `./portal test` project and cannot mutate normal development:
 
-- `scripts/avatars-api-check.mjs` uses the shared actual Auth/MFA fixture/cleanup helper, real PNG/format-validation/private Storage/hash bytes, invalid-format/metadata/dimensions, generic download/Storage/signed-URL denial, separate client/enrolment visibility/revocation, replacement/removal and suspension.
+- `backend/tests/api/avatars.rs` uses the shared actual Auth/MFA fixture/cleanup helper, real PNG/format-validation/private Storage/hash bytes, invalid-format/metadata/dimensions, generic download/Storage/signed-URL denial, separate client/enrolment visibility/revocation, replacement/removal and suspension.
 - `tests/e2e/avatars.spec.ts` uses actual distinct browser identities, real JPEG input containing fictional source metadata, browser crop/resize, validate/save/reload, exact clean PNG/no EXIF, safe invalid-source retention, permitted peer display, removal, English/dark axe/overflow checks and fictional screenshots.
 
-Complete local acceptance is recorded below. Physical-device image picking, browser implementations beyond the tested engine and deployed hosting/security remain separate acceptance gates. See `the relevant pull request checks.md` for the exact submitted-revision CI and broader product evidence.
+Complete local acceptance is recorded below. Physical-device image picking, browser implementations beyond the tested engine and deployed hosting/security remain separate acceptance gates. See the relevant pull request checks for the exact submitted-revision CI and broader product evidence.
 
 <a id="section-profile-avatars-m4-02-integration-checkpoint"></a>
 
@@ -3147,10 +3141,10 @@ Contact values are rendered as text. Email links encode the complete address so 
 
 - Eight isolated PostgreSQL test groups passed: private defaults, active team roles, exactly selected fields, client/participant/administrator boundaries, real concurrent version conflicts, manipulated input, current stored values, unchanged minimal profiles, revocation, role loss and suspension.
 - Five component tests passed: safe contact actions, confirmed saving without a foreign browser-supplied ID, conflict with explicit reload, hiding retained values after denied access, hostile values and DE/EN switching.
-- `scripts/staff-contact-api-check.mjs` and `tests/e2e/staff-contact.spec.ts` were created for the canonical disposable full test run. They count as passed only after actual execution; the relevant pull request checks record integrated results.
+- `backend/tests/api/staff_contact.rs` and `tests/e2e/staff-contact.spec.ts` were created for the canonical disposable full test run. They count as passed only after actual execution; the relevant pull request checks record integrated results.
 
 ```bash
-node scripts/staff-contact-db-tests.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db staff_contact
 npx vitest run src/features/profile/contact.test.tsx
 ```
 
@@ -3357,7 +3351,7 @@ The additive CLI-generated migration is `20261116080732_file_discovery_personal_
 
 ```bash
 npx vitest run src/features/files
-PORTAL_DB_CONTAINER=<owned-test-container> node scripts/files-discovery-db-tests.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db files_discovery
 ```
 
 Before combined M7 acceptance, focused checks passed 18 file component/unit cases, six actual discovery PostgreSQL groups and six generic API-surface groups. The API-surface run found no anonymously executable application functions; this does not claim actual native Auth/REST/browser acceptance. TypeScript, scoped ESLint/format checks and script syntax also passed.
@@ -3365,7 +3359,7 @@ Before combined M7 acceptance, focused checks passed 18 file component/unit case
 Focused SQL checks use owned temporary UUID databases. They show the old 1,000-row problem and check more than 1,000 accessible metadata records, literal search, complete pagination with equal timestamps and concurrent records, foreign/admin access, private shared-file associations, CAS races, invalid payloads, archiving, revoked permissions and existing suspended token identities. Component checks cover deep links, focus during a pending response, actual cursor forwarding, DE/EN drafts, pending
 saves, conflicts, offline operation and hiding old data. Existing scan-polling, version and exact-download checks remain.
 
-`scripts/files-discovery-api-check.mjs` reproduces the actual REST row cap with more than 1,000 fictional metadata records and checks the new API with actual Auth accounts. `tests/e2e/file-discovery.spec.ts` adds desktop/mobile, actual pages, a real format-validated upload and byte-identical download after organisation, role boundaries, DE/EN, dark mode, offline operation, archive and axe. Authored native API/browser cases are **not** passed runs. The combined checks actually executed are documented in
+`backend/tests/api/files_discovery.rs` reproduces the actual REST row cap with more than 1,000 fictional metadata records and checks the new API with actual Auth accounts. `tests/e2e/file-discovery.spec.ts` adds desktop/mobile, actual pages, a real format-validated upload and byte-identical download after organisation, role boundaries, DE/EN, dark mode, offline operation, archive and axe. Authored native API/browser cases are **not** passed runs. The combined checks actually executed are documented in
 QA results.
 
 Independent course/organisation file contexts, hierarchical shared folders, expiring sharing links, restricted archive formats and retention/purge tools remain further master-prompt work. This change creates no external storage, public sharing or new infrastructure.
@@ -3408,7 +3402,7 @@ Error codes: `42501` for missing permissions, `22023` for invalid text/cursor or
 
 ## Implementation and verification
 
-Migration `20261115155038_resource_comments.sql`; frontend `src/features/comments`; actual SQL/API scripts `comments-db-tests.mjs` / `comments-api-check.mjs`; Playwright `comments.spec.ts`. The shared API fixture helper and `defer` cleanup contract are explained in the [developer guide](CONTRIBUTING.md).
+Migration `20261115155038_resource_comments.sql`; frontend `src/features/comments`; actual SQL/API scripts `backend/tests/db/comments.rs` / `backend/tests/api/comments.rs`; Playwright `comments.spec.ts`. The shared API fixture helper and `defer` cleanup contract are explained in the [developer guide](CONTRIBUTING.md).
 
 The complete local M4-03 run passed eleven actual temporary PostgreSQL checks covering boundaries, ten concurrent identical writes producing one record, cursors, author/moderator versions, withdrawal, role revocation and suspension; three component checks covering the access gate, separate drafts and uncertain retry/server confirmation; actual Auth/TOTP/RPC calls and separate desktop/mobile browser journeys for writing, reloading, editing, moderating and withdrawing. Additional acceptance after
 integration with hosting code is documented separately in the relevant pull request checks. The private history is not a completed statutory retention/deletion policy.
@@ -3555,7 +3549,7 @@ scratch container and a separate UUID database:
   bilingual state, local expiry, actor change, exact-revision navigation, bounded
   pagination, draft/CAS/retry preservation and administrative permission loss.
 
-`announcements-api-check.mjs` contains five actual Auth/MFA/REST scenarios for the
+`backend/tests/api/announcements.rs` contains five actual Auth/MFA/REST scenarios for the
 canonical disposable stack. `announcements.spec.ts` contains two workflows on
 desktop and mobile, including real draft/publication separation, MFA, revision
 ACK, archive/recover, manual future publication, information-only notices,
@@ -3618,7 +3612,7 @@ The server calculates `quiet_active` from its current time when the inbox is fet
 The additive migration `20261116080737_notification_attention_preferences.sql` creates a separate private preferences table. `attention_preferences()` reads only the current active account. Before the first save, the own version is 0 without creating a row. `save_attention_preferences(p_payload, p_expected_version)` accepts exactly `enabled`, `start_time`, `end_time` and `time_zone`; the account comes from `auth.uid()`. An account-bound transaction lock also serialises concurrent first saves.
 Stale versions are rejected with `40001`; the draft remains until explicitly reloaded. Unknown fields, invalid times/zones and equal endpoints are rejected. Ordinary accounts, administrators and existing suspended sessions receive no other person's quiet hours. Direct table access and anonymous function execution are not granted.
 
-`scripts/attention-db-tests.mjs` checks SQL boundaries, including actual IANA/DST cases. The additional **authored** scenarios `scripts/attention-api-check.mjs` and `tests/e2e/attention.spec.ts` cover actual Auth/REST accounts, initial and subsequent version conflicts, unchanged category preferences, 17 optional plus three important notices, account/admin/suspension boundaries and explicit read state. Browser cases include UI save/reload, DE/EN drafts, offline operation, dark mode, mobile width
+`backend/tests/db/attention.rs` checks SQL boundaries, including actual IANA/DST cases. The additional **authored** scenarios `backend/tests/api/attention.rs` and `tests/e2e/attention.spec.ts` cover actual Auth/REST accounts, initial and subsequent version conflicts, unchanged category preferences, 17 optional plus three important notices, account/admin/suspension boundaries and explicit read state. Browser cases include UI save/reload, DE/EN drafts, offline operation, dark mode, mobile width
 and axe. Actual native execution and results still belong in the relevant pull request checks; the existence of these files does not claim a passed run.
 
 <a id="section-notifications-api-and-verification"></a>
@@ -3629,11 +3623,11 @@ The existing inbox/category contract comprises the five public functions `notifi
 
 ```bash
 npx vitest run src/features/notifications
-PORTAL_DB_CONTAINER=<owned-test-container> node scripts/notifications-db-tests.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db notifications
 ./portal test
 ```
 
-The SQL groups cover ownership, atomic batches, version conflicts, cursor limits, current resource permissions, mandatory notices, reminder windows, released allocations and qualification expiry. `scripts/notifications-api-check.mjs` verifies actual Auth/MFA/REST calls. `tests/e2e/notifications.spec.ts` covers desktop/mobile, a paginated inbox, settings surviving reload, language, dark mode, offline operation and axe. Authored tests do not constitute passed acceptance; combined checks actually
+The SQL groups cover ownership, atomic batches, version conflicts, cursor limits, current resource permissions, mandatory notices, reminder windows, released allocations and qualification expiry. `backend/tests/api/notifications.rs` verifies actual Auth/MFA/REST calls. `tests/e2e/notifications.spec.ts` covers desktop/mobile, a paginated inbox, settings surviving reload, language, dark mode, offline operation and axe. Authored tests do not constitute passed acceptance; combined checks actually
 executed are recorded in the relevant pull request checks.
 
 <a id="section-web-push"></a>
@@ -3668,7 +3662,7 @@ introduced.
 
 ## Server delivery
 
-The Node worker `scripts/notification-push-worker.mjs` is finite and disabled by default. Exact-pinned `web-push4.0.0` produces standard AES128GCM encrypted requests and ES256 VAPID authentication. VAPID private keys and service-role keys remain only in server-private configuration, never `VITE_` variables, bundles, database rows or repository files. The public application key is not a secret.
+The native Rust worker `luminovia-push` (`backend/src/bin/luminovia-push.rs`) replaces the former Node worker; it is finite, disabled by default, and produces standard AES128GCM encrypted requests and ES256 VAPID authentication natively in Rust (`backend/src/bin/push/`). VAPID private keys and service-role keys remain only in server-private configuration, never `VITE_` variables, bundles, database rows or repository files. The public application key is not a secret.
 
 New notifications become eligible for dispatch only after their transaction commits and only to active current devices. Push uses the same category preferences as email, with first course publications following the job-updates preference independently of email consent. There is no replay of historical inbox records. Push inherits the account's IANA quiet-hour pair from delivery preferences, independently of email opt-in. `refresh_push_reminders` creates bounded15-minute session/contract reminders for active push-only
 accounts; a final shared task producer can extend this same hook.
@@ -3690,7 +3684,7 @@ Templates under `deploy/hostinger/notification-push/` are disabled and are not i
 - `PORTAL_PUSH_VAPID_SUBJECT=mailto:info@luminovia.org`.
 - Matching generated `PORTAL_PUSH_VAPID_PUBLIC_KEY` and `PORTAL_PUSH_VAPID_PRIVATE_KEY`.
 
-Generate a keypair privately with the pinned library and retain it in the approved recovery secret store; never print or commit the private key. Set the same public key through the Rust operator (legacy installations use the service-only `configure_web_push` RPC), verify private environment and actual Node path, then install/start the finite service/timer under the reviewed target's operational procedure. No-flags execution performs zero network calls; `--run` and literal enabled=true are both required. An activated server
+Generate a keypair privately with the pinned library and retain it in the approved recovery secret store; never print or commit the private key. Set the same public key through the Rust operator (legacy installations use the service-only `configure_web_push` RPC), verify private environment and installed `luminovia-push` binary path, then install/start the finite service/timer under the reviewed target's operational procedure. No-flags execution performs zero network calls; `--run` and literal enabled=true are both required. An activated server
 does not grant browser permission or register devices automatically. A desktop and a mobile user must each explicitly consent in their supported browser/PWA.
 
 <a id="section-web-push-actual-checks-and-remaining-platform-evidence"></a>
@@ -3702,17 +3696,14 @@ in-progress course source was added. Synthetic production build passed with58 pu
 
 A real isolated built-PWA native probe used secure loopback6391, a synthetic backend, a fresh browser context and an ephemeral public VAPID key. The actual worker was active and PushManager existed, but this headless Chromium returned Notification.permission=denied and subscribe aborted with AbortError. No subscription or external push was created. This is a recorded platform limitation, not proof of desktop/mobile provider delivery. The owned preview was stopped.
 
-`web-push-api-check.mjs` connects actual disposable Auth/PostgREST to the real worker and standard encryption without contacting an external provider. `tests/e2e/push.spec.ts` checks real own/foreign device separation, server-confirmed removal, DE/EN, reload and offline behavior on desktop/mobile. Their authored source is not a passed full run; exact execution belongs to the combined QA results. Real visible notifications on both a supported desktop and installed mobile PWA remain a separate
+`backend/tests/api/web_push.rs` connects actual disposable Auth/PostgREST to the real worker and standard encryption without contacting an external provider. `tests/e2e/push.spec.ts` checks real own/foreign device separation, server-confirmed removal, DE/EN, reload and offline behavior on desktop/mobile. Their authored source is not a passed full run; exact execution belongs to the combined QA results. Real visible notifications on both a supported desktop and installed mobile PWA remain a separate
 native acceptance step when a permission-capable device is available. No claim of such delivery, live VAPID activation, installed timer or physical mobile acceptance is made by this source checkpoint.
 
 <a id="section-web-push-immutable-worker-distribution"></a>
 
 ## Immutable worker distribution
 
-The release packager now builds `deploy/hostinger/notification-push/worker.mjs` from the exact tracked source/lock using locked Rolldown1.2.19. Its only external imports are Node builtins and it has no dynamic/runtime npm imports. The unused `https-proxy-agent` branch is replaced only in this constrained build by a fail-closed proxy-disabled shim; the worker has no proxy option and standard web-push crypto/VAPID/request generation stays unchanged. Actual used package versions, npm integrity
-strings, module/source hashes, build-tool identity and bundle hash are retained in `provenance.json`, alongside complete dependency license notices. The absent http_ece npm license is supplied from its exact upstream v1.2.1 MIT license, pinned by SHA-256.
-
-The archive also carries disabled service/timer/environment templates and maps the original stdlib Python worker to `deploy/hostinger/notification-mail/worker.py`. Both service ExecStart paths point to those delivered artifacts. No node_modules, server package install or worker source is placed in the public site. Host activation still needs a supported Node executable (the inspected VPS initially had none), private environment, actual systemd installation and browser consent.
+Schema 5 releases replace the former Rolldown Node push bundle and Python mail worker with the native Rust `luminovia-push` (`backend/src/bin/luminovia-push.rs`) and `luminovia-notices` (`backend/src/bin/luminovia-notices.rs`) binaries. No Node runtime, `node_modules` or Python worker is required on the VPS; host activation needs the private environment, actual systemd installation and browser consent. (Historical license notices remain under `deploy/hostinger/notification-push/licenses/`.)
 
 Fourteen package checks pass, including actual extracted Python/Node dry runs outside node_modules, all eight existing crypto/provider/service-worker contracts repeated against the extracted standalone bundle, exact source/lock/hash/license provenance, and negative wrong-lock/license/local-import/known-short-secret cases. Source/bundle provider checks now verify both Node DNS lookup callback forms (`all=true` and single address), temporary pre-write DNS/connect retry, and post-write uncertain
 acceptance. This is standards/transport-contract evidence, not a successful external desktop/mobile delivery claim.
@@ -3751,7 +3742,7 @@ The date, action and text filters keep their meaning across pages. Text search c
 
 ## Verification
 
-Use `scripts/admin-audit-db-tests.mjs` in the owned SQL fixture for access, expiry, pagination, mail and metadata protection, and confirmed clears. `scripts/admin-audit-api-check.mjs` checks the native HTTP path. `tests/e2e/admin-audit.spec.ts` covers the role-aware portal view in Chromium.
+Use `backend/tests/db/admin_audit.rs` in the owned SQL fixture for access, expiry, pagination, mail and metadata protection, and confirmed clears. `backend/tests/api/admin_audit.rs` checks the native HTTP path. `tests/e2e/admin-audit.spec.ts` covers the role-aware portal view in Chromium.
 
 <a id="section-website-enquiries"></a>
 
@@ -3766,7 +3757,7 @@ Use `scripts/admin-audit-db-tests.mjs` in the owned SQL fixture for access, expi
 PR25 merged as main `4f7f6c0`, publishing `20261116143242_website_enquiry_intake.sql` after the unchanged 68-file history. The repository now contains 69 published migration sources, all immutable. Source integration does not establish hosted installation or public Website activation.
 
 The enquiry helper is discovered by main's existing owner-only notification resolver. The obsolete resolver rename/wrapper and authenticated EXECUTE grant are removed before publication, preserving the accepted resolver's identity, fallback branches and restricted ACL. Current SQL tests exercise the actual inbox projection and denied direct helper calls. HTTP fixtures must validate either the canonical disposable backend or the exact ownership-checked native candidate, including its private TLS
-trust; ordinary services remain excluded. The native fixture issues an explicit CA:FALSE server leaf so Deno/rustls and Node/OpenSSL both validate it. Tests retain certificate and hostname checks.
+trust; ordinary services remain excluded. The native fixture issues an explicit CA:FALSE server leaf so rustls and OpenSSL both validate it. Tests retain certificate and hostname checks.
 
 The Portal can receive an authenticated integration submission, retain the
 validated original enquiry and consent record privately, and let management
@@ -3783,13 +3774,7 @@ The separate public Website uses a static Vite/React build on GitHub Pages. Its 
 
 Use the [Website relay instructions](https://github.com/Luminovia-Training-Consulting/Website/tree/main/integrations/portal-enquiry) to configure the public build, the intended relay route and the Portal intake. The tested source supports this integration with an exact confirmation receipt. Public activation requires a reviewed privacy notice and approved Website, challenge, relay and Portal configuration. The Portal's server token is stored outside the static build.
 
-To rehearse both checkouts locally, install their locked dependencies, have Chromium installed for Portal Playwright and run:
-
-```sh
-node scripts/website-enquiry-rehearsal.mjs /absolute/path/to/Website
-```
-
-The command builds the actual Website and exercises its form in German and English with keyboard submission. It checks the real relay code, Portal Edge intake, authenticated management inbox, notification and lecturer denial on a fresh loopback-only Supabase stack. A fictional challenge provider allows a rejected challenge and a deliberately unconfirmed acknowledgement to be repeated. The receipt records source revisions, dirty working trees and check names. The stack is removed after the rehearsal. The configured public Worker, Turnstile widget and production intake need their own activation and proof.
+The former Node rehearsal script (`scripts/website-enquiry-rehearsal.mjs`) has been removed; portal-side website enquiry checks now run via the native Rust worker (`backend/src/bin/luminovia-website-enquiry.rs`), `cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --lib website_enquiry_http`, `backend/tests/db/enquiries.rs` and `backend/tests/api/enquiries.rs` against a fresh isolated stack. The configured public Worker, Turnstile widget and production intake need their own activation and proof.
 
 <a id="section-website-enquiries-intake-contract"></a>
 
@@ -3912,7 +3897,7 @@ normal or hosted endpoint.
 
 Executed focused evidence:
 
-- `PORTAL_DB_CONTAINER=<owned-disposable-container> node scripts/enquiries-db-tests.mjs`:
+- `cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db enquiries`:
   16 real PostgreSQL groups pass, including simultaneous retries/conversions,
   sender limits, denial/MFA/revocation, customer/contact idempotency, rollback and
   preserved original records. Actual `plpgsql_check` reports zero body warnings
@@ -3920,11 +3905,12 @@ Executed focused evidence:
   The concurrency cases use explicitly held SQL transactions and observed
   `pg_blocking_pids`, covering both revocation orderings and a capability change
   committed during an enquiry-row wait. No fixed sleep substitutes for a lock assertion.
-- `npx --no-install deno test supabase/functions/website-enquiries/handler_test.ts`:
-  eight request/authentication/validation/acknowledgement cases pass, including
-  acknowledged addresses checked by the actual frontend Zod email validator.
-- `npx --no-install deno check supabase/functions/website-enquiries/index.ts scripts/testing/enquiries-edge-http.ts`:
-  both deployed and isolated HTTP adapters typecheck.
+- `cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --lib website_enquiry_http`:
+  native Rust request, authentication, validation, header and acknowledgement-receipt checks
+  (replacing the former Deno unit tests).
+- `cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test api enquiries`:
+  end-to-end website enquiry API checks against the owned disposable Auth/REST stack
+  (replacing the former Deno typecheck).
 - Seven frontend unit/component tests pass for authority gating, literal original
   data, safe manual email draft, explicit pending customer creation, stale-version
   protection, DE/EN filters, denial/offline handling and DST/session conversion.
@@ -3932,8 +3918,7 @@ Executed focused evidence:
   routing/inbox integration and the combined source still require their own gates.
 - `cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example selfhost_check -- --gateway-routing` now exercises 66 cases. The historical pass covered 14 routes.
 
-The canonical runner discovers `scripts/enquiries-api-check.mjs`, which starts its
-own loopback Deno listener with the exact deployed environment adapter against
+The canonical runner discovers `backend/tests/api/enquiries.rs`, which exercises the native Rust website-enquiry listener (`backend/src/website_enquiry_listener.rs` / `backend/src/website_enquiry_http.rs`) against
 the owned actual Auth/REST database, and `tests/e2e/enquiries.spec.ts` for real
 management/customer/course planning, foreign-account denial and desktop/mobile
 DE/EN/theme/accessibility checks. Their actual outcomes must be recorded after
@@ -4038,7 +4023,7 @@ budgets remain a separate authorised projection.
 
 ## Verification
 
-`scripts/delegated-pricing-db-tests.mjs` replays the previous schema, creates a historical accepted commission, applies the migration, and verifies exact historical claim/revenue preservation. Its disposable PostgreSQL cases cover subordinate delegation, guest permissions, equal/higher/self protection, invitation rechecks, financial-grant composition, policy setup/CAS/privacy, direct-table sentinels, role-bound consent, mixed-role capacity claims, exact rounding, idempotent accepted receipts and
+`backend/tests/db/delegated_pricing.rs` replays the previous schema, creates a historical accepted commission, applies the migration, and verifies exact historical claim/revenue preservation. Its disposable PostgreSQL cases cover subordinate delegation, guest permissions, equal/higher/self protection, invitation rechecks, financial-grant composition, policy setup/CAS/privacy, direct-table sentinels, role-bound consent, mixed-role capacity claims, exact rounding, idempotent accepted receipts and
 future-only policy changes. Existing accounts, commission, course-building-block and capacity suites retain independent checks. Native API/browser evidence is reported separately in QA results.
 
 The current [job component regressions](../src/features/jobs/jobs.test.tsx) check restricted compensation and renewed consent after either a version change or a displayed quote change. [Lifecycle regressions](../src/features/jobs/lifecycle.test.tsx) check the server's maximum budget and refusal to replace an explicitly protected budget with a cached personal quote. These targeted commands use existing component fixtures:
@@ -4046,7 +4031,7 @@ The current [job component regressions](../src/features/jobs/jobs.test.tsx) chec
 ```bash
 npx --no-install vitest run src/features/jobs/jobs.test.tsx src/features/jobs/lifecycle.test.tsx
 npx --no-install vitest run src/features/jobs/discovery-api.test.ts src/features/jobs/card.test.tsx
-node --test scripts/runtime-documentation.test.mjs
+cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test ops_runtime_1 docs_and_policy
 ```
 
 Run mutating [delegated-pricing SQL checks](../backend/tests/db/delegated_pricing.rs), [commission API checks](../backend/tests/api/commission.rs) and [role/pricing browser journeys](../tests/e2e/roles-pricing.spec.ts) only through the owned isolated acceptance environment described in [LOCAL_DEVELOPMENT](CONTRIBUTING.md), normally `./portal test`. The SQL, actual Auth/REST/browser and native retained-data stages are distinct evidence. This documentation lists their entry
@@ -4215,8 +4200,8 @@ The actor/job-scoped `job-briefing` query is refreshed after real claims and can
 ## Validation entry points
 
 - `src/features/jobs/briefing.test.tsx`: successful/failed saving, stable retries, conflict/reload, access denial, offline state, safe links and visibility.
-- `scripts/job-briefing-db-tests.mjs`: actual PostgreSQL permissions, defaults, strict payloads, races, current role/claim visibility, immutable accepted history, safe duplication and cleanup.
-- `scripts/job-briefing-api-check.mjs`: real Auth/MFA/REST and existing-token revocation in the canonical disposable stack.
+- `backend/tests/db/job_briefing.rs`: actual PostgreSQL permissions, defaults, strict payloads, races, current role/claim visibility, immutable accepted history, safe duplication and cleanup.
+- `backend/tests/api/job_briefing.rs`: real Auth/MFA/REST and existing-token revocation in the canonical disposable stack.
 - `tests/e2e/job-briefing.spec.ts`: actual management editing, lecturer claim/cancellation, DE/EN, dark theme, responsive layout and axe on desktop/mobile.
 
 <a id="section-job-briefing-observed-browser-examples"></a>

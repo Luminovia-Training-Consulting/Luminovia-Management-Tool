@@ -1878,7 +1878,7 @@ async fn run_academy_course_document_edition(edition: &str) -> Result<(), QaErro
         );
         weighted_write(&teacher, "policy", 0, &weighted_policy).await?;
         let weighted_preview = weighted(&teacher, Some(&learner), true).await?;
-        assert_eq!(weighted_preview["preview"]["percent"], 90);
+        assert_eq!(weighted_preview["preview"]["percent"].as_f64(), Some(90.0));
         let weighted_learner = json!({
             "user_id": learner,
             "expected_review": 0,
@@ -1894,7 +1894,10 @@ async fn run_academy_course_document_edition(edition: &str) -> Result<(), QaErro
         release_payload["expected_review"] = json!(1);
         weighted_write(&teacher, "release", 1, &release_payload).await?;
         let weighted_released = weighted(&learner, None, true).await?;
-        assert_eq!(weighted_released["history"][0]["result"]["percent"], 90);
+        assert_eq!(
+            weighted_released["history"][0]["result"]["percent"].as_f64(),
+            Some(90.0)
+        );
         assert_eq!(
             weighted_released["history"][0]["result"]["categories"],
             weighted_policy["categories"]

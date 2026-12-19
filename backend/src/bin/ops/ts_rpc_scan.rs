@@ -507,53 +507,511 @@ fn collect_source_files(dir: &Path, src_root: &Path, out: &mut Vec<PathBuf>) -> 
     Ok(())
 }
 
-#[derive(Clone)]
+fn split_param_commas(tokens: &[Token]) -> Vec<(usize, usize)> {
+    let mut parts = Vec::new();
+    let (mut paren, mut brace, mut bracket, mut angle) = (0_usize, 0_usize, 0_usize, 0_usize);
+    let mut start = 0;
+    for (idx, tok) in tokens.iter().enumerate() {
+        match tok.kind {
+            TokKind::Punct('(') => paren += 1,
+            TokKind::Punct(')') => paren = paren.saturating_sub(1),
+            TokKind::Punct('{') => brace += 1,
+            TokKind::Punct('}') => brace = brace.saturating_sub(1),
+            TokKind::Punct('[') => bracket += 1,
+            TokKind::Punct(']') => bracket = bracket.saturating_sub(1),
+            TokKind::Punct('<') => angle += 1,
+            TokKind::Punct('>')
+                if !idx
+                    .checked_sub(1)
+                    .is_some_and(|p| tokens[p].kind == TokKind::Punct('=')) =>
+            {
+                angle = angle.saturating_sub(1);
+            }
+            TokKind::Punct(',') if paren == 0 && brace == 0 && bracket == 0 && angle == 0 => {
+                parts.push((start, idx));
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    if start < tokens.len() {
+        parts.push((start, tokens.len()));
+    }
+    parts
+}
+
+#[derive(Debug, Clone)]
+struct ParamSpec {
+    names: Vec<String>,
+    type_tokens: Vec<Token>,
+}
+
+#[derive(Debug, Clone)]
 struct FnDecl {
     name: Option<String>,
-    params: Vec<Vec<String>>,
+    params: Vec<ParamSpec>,
     body_start: usize,
     body_end: usize,
+}
+
+fn parse_param_spec(slice: &[Token]) -> ParamSpec {
+    let mut names = Vec::new();
+    let mut i = 0;
+    while i < slice.len() {
+        if matches!(slice[i].kind, TokKind::Punct('{')) {
+            if let Some(close) = find_matching(slice, i, '{', '}') {
+                for part in split_top_level_commas(&slice[i + 1..close]) {
+                    let sub = &slice[i + 1 + part.0..i + 1 + part.1];
+                    if let Some(Token {
+                        kind: TokKind::Ident(id),
+                        ..
+                    }) = sub.first()
+                    {
+                        if let Some(colon_pos) =
+                            sub.iter().position(|t| t.kind == TokKind::Punct(':'))
+                        {
+                            if let Some(Token {
+                                kind: TokKind::Ident(alias),
+                                ..
+                            }) = sub.get(colon_pos + 1)
+                            {
+                                names.push(alias.clone());
+                            } else {
+                                names.push(id.clone());
+                            }
+                        } else {
+                            names.push(id.clone());
+                        }
+                    }
+                }
+                i = close + 1;
+                break;
+            }
+        } else if let TokKind::Ident(ref id) = slice[i].kind {
+            names.push(id.clone());
+            i += 1;
+            break;
+        }
+        i += 1;
+    }
+    let mut type_tokens = Vec::new();
+    if i < slice.len() && slice[i].kind == TokKind::Punct(':') {
+        let (mut angle, mut paren, mut brace, mut bracket) = (0_usize, 0_usize, 0_usize, 0_usize);
+        let mut j = i + 1;
+        while j < slice.len() {
+            match slice[j].kind {
+                TokKind::Punct('<') => angle += 1,
+                TokKind::Punct('>') => angle = angle.saturating_sub(1),
+                TokKind::Punct('(') => paren += 1,
+                TokKind::Punct(')') => paren = paren.saturating_sub(1),
+                TokKind::Punct('{') => brace += 1,
+                TokKind::Punct('}') => brace = brace.saturating_sub(1),
+                TokKind::Punct('[') => bracket += 1,
+                TokKind::Punct(']') => bracket = bracket.saturating_sub(1),
+                TokKind::Punct('=') if angle == 0 && paren == 0 && brace == 0 && bracket == 0 => {
+                    break;
+                }
+                _ => {}
+            }
+            type_tokens.push(slice[j].clone());
+            j += 1;
+        }
+    }
+    ParamSpec { names, type_tokens }
 }
 
 fn collect_fn_decls(tokens: &[Token]) -> Vec<FnDecl> {
     let mut out = Vec::new();
     let len = tokens.len();
-    for (i, tok) in tokens.iter().enumerate() {
-        if let TokKind::Ident(ref kw) = tok.kind
+    let mut i = 0;
+    while i < len {
+        if let TokKind::Ident(ref kw) = tokens[i].kind
             && kw == "function"
-            && let Some(Token {
+        {
+            let mut j = i + 1;
+            let name = if let Some(Token {
                 kind: TokKind::Ident(fn_name),
                 ..
-            }) = tokens.get(i + 1)
-            && let Some(open_p) = (i + 2..len).find(|&idx| tokens[idx].kind == TokKind::Punct('('))
-            && let Some(close_p) = find_matching(tokens, open_p, '(', ')')
-            && let Some(open_b) = (close_p + 1..len).find(|&idx| {
-                tokens[idx].kind == TokKind::Punct('{') || tokens[idx].kind == TokKind::Punct(';')
-            })
-            && tokens[open_b].kind == TokKind::Punct('{')
-            && let Some(close_b) = find_matching(tokens, open_b, '{', '}')
+            }) = tokens.get(j)
+            {
+                j += 1;
+                Some(fn_name.clone())
+            } else {
+                None
+            };
+            if j < len && tokens[j].kind == TokKind::Punct('<') {
+                let mut angle = 1_usize;
+                j += 1;
+                while j < len && angle > 0 {
+                    if tokens[j].kind == TokKind::Punct('<') {
+                        angle += 1;
+                    } else if tokens[j].kind == TokKind::Punct('>') {
+                        angle -= 1;
+                    }
+                    j += 1;
+                }
+            }
+            if j < len
+                && tokens[j].kind == TokKind::Punct('(')
+                && let Some(close_p) = find_matching(tokens, j, '(', ')')
+            {
+                let params = split_param_commas(&tokens[j + 1..close_p])
+                    .into_iter()
+                    .map(|(s, e)| parse_param_spec(&tokens[j + 1 + s..j + 1 + e]))
+                    .collect();
+                let mut k = close_p + 1;
+                while k < len && tokens[k].kind != TokKind::Punct('{') {
+                    if tokens[k].kind == TokKind::Punct(';') {
+                        break;
+                    }
+                    k += 1;
+                }
+                if k < len
+                    && tokens[k].kind == TokKind::Punct('{')
+                    && let Some(close_b) = find_matching(tokens, k, '{', '}')
+                {
+                    out.push(FnDecl {
+                        name,
+                        params,
+                        body_start: k,
+                        body_end: close_b + 1,
+                    });
+                }
+            }
+        }
+        if tokens[i].kind == TokKind::Punct('(')
+            && let Some(close_p) = find_matching(tokens, i, '(', ')')
         {
-            let params = split_top_level_commas(&tokens[open_p + 1..close_p])
-                .into_iter()
-                .map(|(s, e)| {
-                    tokens[open_p + 1 + s..open_p + 1 + e]
-                        .iter()
-                        .filter_map(|t| match &t.kind {
-                            TokKind::Ident(id) => Some(id.clone()),
-                            _ => None,
-                        })
-                        .collect()
-                })
-                .collect();
-            out.push(FnDecl {
-                name: Some(fn_name.clone()),
-                params,
-                body_start: open_b,
-                body_end: close_b + 1,
-            });
+            let mut k = close_p + 1;
+            if k < len && tokens[k].kind == TokKind::Punct(':') {
+                let (mut paren, mut brace, mut bracket) = (0_usize, 0_usize, 0_usize);
+                while k < len {
+                    match tokens[k].kind {
+                        TokKind::Punct('(') => paren += 1,
+                        TokKind::Punct(')') => paren = paren.saturating_sub(1),
+                        TokKind::Punct('{') => brace += 1,
+                        TokKind::Punct('}') => brace = brace.saturating_sub(1),
+                        TokKind::Punct('[') => bracket += 1,
+                        TokKind::Punct(']') => bracket = bracket.saturating_sub(1),
+                        TokKind::Punct('=')
+                            if paren == 0
+                                && brace == 0
+                                && bracket == 0
+                                && tokens
+                                    .get(k + 1)
+                                    .is_some_and(|t| t.kind == TokKind::Punct('>')) =>
+                        {
+                            break;
+                        }
+                        TokKind::Punct(';') if paren == 0 && brace == 0 && bracket == 0 => break,
+                        _ => {}
+                    }
+                    k += 1;
+                }
+            }
+            if k + 1 < len
+                && tokens[k].kind == TokKind::Punct('=')
+                && tokens[k + 1].kind == TokKind::Punct('>')
+            {
+                let mut name = None;
+                if i >= 2
+                    && tokens[i - 1].kind == TokKind::Punct('=')
+                    && let TokKind::Ident(ref vname) = tokens[i - 2].kind
+                {
+                    name = Some(vname.clone());
+                } else if i >= 3
+                    && matches!(&tokens[i - 1].kind, TokKind::Ident(a) if a == "async")
+                    && tokens[i - 2].kind == TokKind::Punct('=')
+                    && let TokKind::Ident(ref vname) = tokens[i - 3].kind
+                {
+                    name = Some(vname.clone());
+                }
+                let params = split_param_commas(&tokens[i + 1..close_p])
+                    .into_iter()
+                    .map(|(s, e)| parse_param_spec(&tokens[i + 1 + s..i + 1 + e]))
+                    .collect();
+                let body_start = k + 2;
+                let body_end = if body_start < len && tokens[body_start].kind == TokKind::Punct('{')
+                {
+                    find_matching(tokens, body_start, '{', '}')
+                        .map(|c| c + 1)
+                        .unwrap_or(body_start)
+                } else {
+                    let mut end = body_start;
+                    let (mut paren, mut brace, mut bracket) = (0_usize, 0_usize, 0_usize);
+                    while end < len {
+                        match tokens[end].kind {
+                            TokKind::Punct('(') => paren += 1,
+                            TokKind::Punct(')') => {
+                                if paren == 0 {
+                                    break;
+                                }
+                                paren -= 1;
+                            }
+                            TokKind::Punct('{') => brace += 1,
+                            TokKind::Punct('}') => {
+                                if brace == 0 {
+                                    break;
+                                }
+                                brace -= 1;
+                            }
+                            TokKind::Punct('[') => bracket += 1,
+                            TokKind::Punct(']') => {
+                                if bracket == 0 {
+                                    break;
+                                }
+                                bracket -= 1;
+                            }
+                            TokKind::Punct(';' | ',')
+                                if paren == 0 && brace == 0 && bracket == 0 =>
+                            {
+                                break;
+                            }
+                            _ => {}
+                        }
+                        end += 1;
+                    }
+                    end
+                };
+                if body_end > body_start {
+                    out.push(FnDecl {
+                        name,
+                        params,
+                        body_start,
+                        body_end,
+                    });
+                }
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+fn collect_type_defs(tokens: &[Token]) -> BTreeMap<String, Vec<Token>> {
+    let mut map = BTreeMap::new();
+    let len = tokens.len();
+    let mut i = 0;
+    while i + 3 < len {
+        if let TokKind::Ident(ref kw) = tokens[i].kind
+            && (kw == "type" || kw == "interface")
+            && let TokKind::Ident(ref name) = tokens[i + 1].kind
+        {
+            if kw == "type" {
+                let mut eq = i + 2;
+                while eq < len && tokens[eq].kind != TokKind::Punct('=') {
+                    if tokens[eq].kind == TokKind::Punct(';') {
+                        break;
+                    }
+                    eq += 1;
+                }
+                if eq < len && tokens[eq].kind == TokKind::Punct('=') {
+                    let mut end = eq + 1;
+                    let (mut brace, mut paren, mut bracket) = (0_usize, 0_usize, 0_usize);
+                    while end < len {
+                        match tokens[end].kind {
+                            TokKind::Punct('{') => brace += 1,
+                            TokKind::Punct('}') => brace = brace.saturating_sub(1),
+                            TokKind::Punct('(') => paren += 1,
+                            TokKind::Punct(')') => paren = paren.saturating_sub(1),
+                            TokKind::Punct('[') => bracket += 1,
+                            TokKind::Punct(']') => bracket = bracket.saturating_sub(1),
+                            TokKind::Punct(';') if brace == 0 && paren == 0 && bracket == 0 => {
+                                break;
+                            }
+                            _ => {}
+                        }
+                        end += 1;
+                    }
+                    map.insert(name.clone(), tokens[eq + 1..end].to_vec());
+                }
+            } else if tokens[i + 2].kind == TokKind::Punct('{')
+                && let Some(close) = find_matching(tokens, i + 2, '{', '}')
+            {
+                map.insert(name.clone(), tokens[i + 2..=close].to_vec());
+            }
+        }
+        i += 1;
+    }
+    map
+}
+
+fn extract_strings_from_type(
+    type_tokens: &[Token],
+    field: Option<&str>,
+    type_defs: &BTreeMap<String, Vec<Token>>,
+    depth: usize,
+) -> Vec<String> {
+    if depth > 8 {
+        return Vec::new();
+    }
+    let slice = strip_parens_and_as(type_tokens);
+    if let Some(field_name) = field {
+        if slice.first().is_some_and(|t| t.kind == TokKind::Punct('{'))
+            && let Some(close) = find_matching(slice, 0, '{', '}')
+        {
+            let inner = &slice[1..close];
+            let mut i = 0;
+            while i < inner.len() {
+                if let TokKind::Ident(ref k) = inner[i].kind
+                    && k == field_name
+                    && inner
+                        .get(i + 1)
+                        .is_some_and(|t| t.kind == TokKind::Punct(':'))
+                {
+                    let start = i + 2;
+                    let mut end = start;
+                    let (mut brace, mut paren) = (0_usize, 0_usize);
+                    while end < inner.len() {
+                        match inner[end].kind {
+                            TokKind::Punct('{') => brace += 1,
+                            TokKind::Punct('}') => brace = brace.saturating_sub(1),
+                            TokKind::Punct('(') => paren += 1,
+                            TokKind::Punct(')') => paren = paren.saturating_sub(1),
+                            TokKind::Punct(';' | ',') if brace == 0 && paren == 0 => break,
+                            _ => {}
+                        }
+                        end += 1;
+                    }
+                    return extract_strings_from_type(
+                        &inner[start..end],
+                        None,
+                        type_defs,
+                        depth + 1,
+                    );
+                }
+                i += 1;
+            }
+        }
+        if let Some(id) = slice_single_ident(slice)
+            && let Some(def) = type_defs.get(id)
+        {
+            return extract_strings_from_type(def, Some(field_name), type_defs, depth + 1);
+        }
+        return Vec::new();
+    }
+    if let Some(id) = slice_single_ident(slice)
+        && let Some(def) = type_defs.get(id)
+    {
+        return extract_strings_from_type(def, None, type_defs, depth + 1);
+    }
+    let mut out = Vec::new();
+    for tok in slice {
+        if let TokKind::Str(ref s) = tok.kind {
+            out.push(s.clone());
         }
     }
     out
+}
+
+fn resolve_name_arg(
+    tokens: &[Token],
+    arg_slice: &[Token],
+    fn_decls: &[FnDecl],
+    call_start: usize,
+    type_defs: &BTreeMap<String, Vec<Token>>,
+) -> Vec<String> {
+    let direct = extract_strings_from_expr(arg_slice);
+    if !direct.is_empty() {
+        return direct;
+    }
+    let Some(ident) = slice_single_ident(strip_parens_and_as(arg_slice)) else {
+        return Vec::new();
+    };
+    for decl in fn_decls.iter().rev() {
+        if call_start >= decl.body_start && call_start < decl.body_end {
+            for param in &decl.params {
+                if param.names.iter().any(|n| n == ident) && !param.type_tokens.is_empty() {
+                    let is_destructured = param.names.len() > 1
+                        || tokens[decl.body_start.saturating_sub(20)..decl.body_start]
+                            .iter()
+                            .any(|t| t.kind == TokKind::Punct('{'));
+                    let by_field = if is_destructured {
+                        extract_strings_from_type(&param.type_tokens, Some(ident), type_defs, 0)
+                    } else {
+                        Vec::new()
+                    };
+                    if !by_field.is_empty() {
+                        return by_field;
+                    }
+                    let direct_type =
+                        extract_strings_from_type(&param.type_tokens, None, type_defs, 0);
+                    if !direct_type.is_empty() {
+                        return direct_type;
+                    }
+                }
+            }
+        }
+    }
+    let mut i = call_start;
+    while i > 0 {
+        i -= 1;
+        if let TokKind::Ident(ref kw) = tokens[i].kind
+            && (kw == "const" || kw == "let")
+        {
+            if let Some(Token {
+                kind: TokKind::Ident(vname),
+                ..
+            }) = tokens.get(i + 1)
+                && vname == ident
+                && tokens
+                    .get(i + 2)
+                    .is_some_and(|t| t.kind == TokKind::Punct('='))
+            {
+                let mut end = i + 3;
+                let (mut brace, mut paren, mut bracket) = (0_usize, 0_usize, 0_usize);
+                while end < call_start {
+                    match tokens[end].kind {
+                        TokKind::Punct('{') => brace += 1,
+                        TokKind::Punct('}') => brace = brace.saturating_sub(1),
+                        TokKind::Punct('(') => paren += 1,
+                        TokKind::Punct(')') => paren = paren.saturating_sub(1),
+                        TokKind::Punct('[') => bracket += 1,
+                        TokKind::Punct(']') => bracket = bracket.saturating_sub(1),
+                        TokKind::Punct(';') if brace == 0 && paren == 0 && bracket == 0 => break,
+                        _ => {}
+                    }
+                    end += 1;
+                }
+                let found = extract_strings_from_expr(&tokens[i + 3..end]);
+                if !found.is_empty() {
+                    return found;
+                }
+            }
+            if tokens
+                .get(i + 1)
+                .is_some_and(|t| t.kind == TokKind::Punct('['))
+                && let Some(close_br) = find_matching(tokens, i + 1, '[', ']')
+                && tokens[i + 2..close_br]
+                    .iter()
+                    .any(|t| matches!(&t.kind, TokKind::Ident(id) if id == ident))
+                && tokens
+                    .get(close_br + 1)
+                    .is_some_and(|t| t.kind == TokKind::Punct('='))
+            {
+                let mut end = close_br + 2;
+                let (mut brace, mut paren, mut bracket) = (0_usize, 0_usize, 0_usize);
+                while end < call_start {
+                    match tokens[end].kind {
+                        TokKind::Punct('{') => brace += 1,
+                        TokKind::Punct('}') => brace = brace.saturating_sub(1),
+                        TokKind::Punct('(') => paren += 1,
+                        TokKind::Punct(')') => paren = paren.saturating_sub(1),
+                        TokKind::Punct('[') => bracket += 1,
+                        TokKind::Punct(']') => bracket = bracket.saturating_sub(1),
+                        TokKind::Punct(';') if brace == 0 && paren == 0 && bracket == 0 => break,
+                        _ => {}
+                    }
+                    end += 1;
+                }
+                let found = extract_strings_from_expr(&tokens[close_br + 2..end]);
+                if !found.is_empty() {
+                    return found;
+                }
+            }
+        }
+    }
+    Vec::new()
 }
 
 pub fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, String> {
@@ -568,6 +1026,7 @@ pub fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, St
         rel: String,
         tokens: Vec<Token>,
         fns: Vec<FnDecl>,
+        type_defs: BTreeMap<String, Vec<Token>>,
         calls: Vec<CallSite>,
     }
 
@@ -576,23 +1035,62 @@ pub fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, St
         let content = fs::read_to_string(&file).map_err(|e| e.to_string())?;
         let tokens = tokenize_ts(&content);
         let fns = collect_fn_decls(&tokens);
+        let type_defs = collect_type_defs(&tokens);
         let mut calls = Vec::new();
-        for i in 1..tokens.len() {
+        let len = tokens.len();
+        for i in 1..len {
             if tokens[i].kind != TokKind::Punct('(') {
                 continue;
             }
-            if let Some(close_p) = find_matching(&tokens, i, '(', ')')
-                && let TokKind::Ident(ref callee) = tokens[i - 1].kind
+            let Some(close_p) = find_matching(&tokens, i, '(', ')') else {
+                continue;
+            };
+            if close_p + 1 < len
+                && ((tokens[close_p + 1].kind == TokKind::Punct('=')
+                    && tokens
+                        .get(close_p + 2)
+                        .is_some_and(|t| t.kind == TokKind::Punct('>')))
+                    || tokens[close_p + 1].kind == TokKind::Punct('{'))
             {
-                let direct_rpc =
-                    callee == "rpc" && i >= 2 && tokens[i - 2].kind == TokKind::Punct('.');
-                if direct_rpc || i == 1 || tokens[i - 2].kind != TokKind::Punct('.') {
-                    let args = split_top_level_commas(&tokens[i + 1..close_p])
-                        .into_iter()
-                        .map(|(s, e)| (i + 1 + s, i + 1 + e))
-                        .collect();
-                    calls.push((callee.clone(), direct_rpc, i - 1, tokens[i - 1].line, args));
+                continue;
+            }
+            if i >= 2 && matches!(&tokens[i - 2].kind, TokKind::Ident(kw) if kw == "function") {
+                continue;
+            }
+            let mut name_idx = i - 1;
+            if tokens[name_idx].kind == TokKind::Punct('>') {
+                let mut depth = 1_usize;
+                while name_idx > 0 && depth > 0 {
+                    name_idx -= 1;
+                    if tokens[name_idx].kind == TokKind::Punct('>') {
+                        depth += 1;
+                    } else if tokens[name_idx].kind == TokKind::Punct('<') {
+                        depth -= 1;
+                    }
                 }
+                if name_idx == 0 {
+                    continue;
+                }
+                name_idx -= 1;
+            }
+            let TokKind::Ident(ref callee) = tokens[name_idx].kind else {
+                continue;
+            };
+            let direct_rpc = callee == "rpc"
+                && name_idx >= 1
+                && tokens[name_idx - 1].kind == TokKind::Punct('.');
+            if direct_rpc || name_idx == 0 || tokens[name_idx - 1].kind != TokKind::Punct('.') {
+                let args = split_top_level_commas(&tokens[i + 1..close_p])
+                    .into_iter()
+                    .map(|(s, e)| (i + 1 + s, i + 1 + e))
+                    .collect();
+                calls.push((
+                    callee.clone(),
+                    direct_rpc,
+                    name_idx,
+                    tokens[name_idx].line,
+                    args,
+                ));
             }
         }
         let rel = file
@@ -604,6 +1102,7 @@ pub fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, St
             rel,
             tokens,
             fns,
+            type_defs,
             calls,
         });
     }
@@ -634,7 +1133,7 @@ pub fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, St
                         && let Some(p_idx) = decl
                             .params
                             .iter()
-                            .position(|names| names.first().is_some_and(|n| n == param_name))
+                            .position(|p| p.names.iter().any(|n| n == param_name))
                         && !wrappers.contains_key(fn_name)
                     {
                         wrappers.insert(fn_name.clone(), p_idx);
@@ -663,13 +1162,19 @@ pub fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, St
                 && pf.fns.iter().any(|d| {
                     *start_idx >= d.body_start
                         && *start_idx < d.body_end
-                        && d.name.as_ref().is_some_and(|n| wrappers.contains_key(n))
-                        && d.params.iter().any(|ps| ps.iter().any(|p| p == param))
+                        && d.name.as_ref().is_some_and(|n| {
+                            wrappers.get(n).is_some_and(|&widx| {
+                                d.params
+                                    .get(widx)
+                                    .is_some_and(|p| p.names.iter().any(|pn| pn == param))
+                            })
+                        })
                 })
             {
                 continue;
             }
-            for name in extract_strings_from_expr(name_slice) {
+            for name in resolve_name_arg(&pf.tokens, name_slice, &pf.fns, *start_idx, &pf.type_defs)
+            {
                 refs.push(RpcReference {
                     name,
                     file: pf.rel.clone(),

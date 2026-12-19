@@ -326,7 +326,7 @@ async fn db_emergency_assignment_days() {
 
         let public_offer = detail(&db, &first, &urgent).await?;
         assert_eq!(public_offer["terms"], "Original fixture terms");
-        assert_eq!(public_offer["total_amount"], 140);
+        assert_eq!(public_offer["total_amount"].as_f64(), Some(140.0));
         assert_eq!(
             public_offer["job_requirements"],
             json!([{ "topic_id": topic }])
@@ -354,14 +354,9 @@ async fn db_emergency_assignment_days() {
                 urgent_q = q(&urgent),
             ))
             .await?;
-        assert_eq!(
-            state["original"],
-            json!({
-                "status": "confirmed",
-                "total_amount": 420,
-                "gross_total_amount": 600,
-            })
-        );
+        assert_eq!(state["original"]["status"], "confirmed");
+        assert_eq!(state["original"]["total_amount"].as_f64(), Some(420.0));
+        assert_eq!(state["original"]["gross_total_amount"].as_f64(), Some(600.0));
         assert_eq!(
             state["released"],
             json!(dates[1..3].iter().map(|d| &d.id).collect::<Vec<_>>())

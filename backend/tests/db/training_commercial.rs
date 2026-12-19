@@ -240,7 +240,15 @@ fn validate_training_plan_schema(plan: &Value) -> bool {
     let Some(breaks) = obj.get("unpaid_breaks").and_then(Value::as_object) else {
         return false;
     };
-    breaks.values().all(|v| v.as_i64().is_some_and(|n| n >= 0))
+    breaks.values().all(|v| as_int(v).is_some_and(|n| n >= 0))
+}
+
+fn as_int(v: &Value) -> Option<i64> {
+    v.as_i64().or_else(|| {
+        v.as_f64()
+            .filter(|f| f.is_finite() && f.fract() == 0.0)
+            .map(|f| f as i64)
+    })
 }
 
 /// Rust port of `previewTrainingPlan` from `src/features/commercial/training-preview.ts`.
@@ -258,7 +266,7 @@ fn preview_training_plan(offer: &Value, plan: &Value) -> Option<Value> {
     if plan_components.is_empty() {
         return None;
     }
-    let unit_minutes = cfg.get("unit_minutes")?.as_i64()? as i128;
+    let unit_minutes = as_int(cfg.get("unit_minutes")?)? as i128;
 
     let base = json_number_to_decimal(snapshot.get("base_customer")?, 2)?;
     let fee = json_number_to_decimal(snapshot.get("base_lecturer")?, 2)?;
@@ -266,8 +274,8 @@ fn preview_training_plan(offer: &Value, plan: &Value) -> Option<Value> {
         return None;
     }
 
-    let days = snapshot.get("teaching_days")?.as_i64()?;
-    let physical_days = snapshot.get("physical_days")?.as_i64()?;
+    let days = as_int(snapshot.get("teaching_days")?)?;
+    let physical_days = as_int(snapshot.get("physical_days")?)?;
     if physical_days < 0 || days < physical_days {
         return None;
     }
@@ -304,21 +312,15 @@ fn preview_training_plan(offer: &Value, plan: &Value) -> Option<Value> {
             return None;
         }
         let duration = diff_ms / 60_000;
-        let pause = unpaid_breaks
-            .get(slot_id)
-            .and_then(Value::as_i64)
-            .unwrap_or(0) as i128;
+        let pause = unpaid_breaks.get(slot_id).and_then(as_int).unwrap_or(0) as i128;
         if pause > duration || pause > 999_999 {
             return None;
         }
         minutes += duration - pause;
-        let prev_pause = offer_breaks
-            .get(slot_id)
-            .and_then(Value::as_i64)
-            .unwrap_or(0) as i128;
+        let prev_pause = offer_breaks.get(slot_id).and_then(as_int).unwrap_or(0) as i128;
         previous_minutes += duration - prev_pause;
     }
-    if previous_minutes != snapshot.get("paid_teaching_minutes")?.as_i64()? as i128 {
+    if previous_minutes != as_int(snapshot.get("paid_teaching_minutes")?)? as i128 {
         return None;
     }
 
@@ -633,7 +635,7 @@ async fn db_training_commercial() {
         });
 
         let before = call(&admin, "preview", Some(terms_version), Some(payload.clone())).await?;
-        assert_eq!(before["preview"]["paid_teaching_minutes"], json!(390));
+        assert_eq!(before["preview"]["paid_teaching_minutes"].as_f64(), Some(390.0));
         assert_eq!(before["preview"]["teaching_days"], json!(2));
         assert_eq!(before["preview"]["physical_days"], json!(2));
         let before_comp_pairs: Vec<Value> = before["preview"]["components"]

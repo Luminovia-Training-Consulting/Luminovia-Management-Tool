@@ -361,7 +361,9 @@ async fn db_course_catalogue_json() {
             updated_content["values"]["syllabus"],
             content["values"]["syllabus"]
         );
-        assert_eq!(updated_content["values"]["planning_budget"], pricing);
+        assert_eq!(updated_content["values"]["planning_budget"]["amount"].as_f64(), pricing["amount"].as_f64());
+        assert_eq!(updated_content["values"]["planning_budget"]["currency"], pricing["currency"]);
+        assert_eq!(updated_content["values"]["planning_budget"]["rate_unit"], pricing["rate_unit"]);
         let content_text = apply(
             &updated_content,
             json!({ "description": "Updated content and preserved planning budget" }),
@@ -369,7 +371,9 @@ async fn db_course_catalogue_json() {
             &manager,
         )
         .await?;
-        assert_eq!(content_text["values"]["planning_budget"], pricing);
+        assert_eq!(content_text["values"]["planning_budget"]["amount"].as_f64(), pricing["amount"].as_f64());
+        assert_eq!(content_text["values"]["planning_budget"]["currency"], pricing["currency"]);
+        assert_eq!(content_text["values"]["planning_budget"]["rate_unit"], pricing["rate_unit"]);
         assert_eq!(
             apply(
                 &content_text,

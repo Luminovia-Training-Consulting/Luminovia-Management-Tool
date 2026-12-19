@@ -499,12 +499,57 @@ async fn handle_bridge(State(state): State<BridgeState>, request: Request) -> Re
                 q(p_token),
             );
             match state.db.sql(&stmt).await {
-                Ok(val) => (
-                    StatusCode::OK,
-                    [(header::CONTENT_TYPE, "application/json")],
-                    val,
-                )
-                    .into_response(),
+                Ok(val) => {
+                    let out = match serde_json::from_str::<Value>(&val) {
+                        Ok(Value::Object(obj)) => {
+                            let (Some(dest), Some(secret), Some(event)) = (
+                                obj.get("destination").and_then(Value::as_str),
+                                obj.get("signing_secret").and_then(Value::as_str),
+                                obj.get("event"),
+                            ) else {
+                                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                            };
+                            let (Some(event_id), Some(secret_bytes), Ok(body_str)) = (
+                                event.get("id").and_then(Value::as_str),
+                                decode_hex(secret),
+                                serde_json::to_string(event),
+                            ) else {
+                                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                            };
+                            let timestamp = (now_ms() / 1000).to_string();
+                            let Ok(mut mac) = HmacSha256::new_from_slice(&secret_bytes) else {
+                                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                            };
+                            mac.update(timestamp.as_bytes());
+                            mac.update(b".");
+                            mac.update(body_str.as_bytes());
+                            let sig_bytes = mac.finalize().into_bytes();
+                            let signature = format!(
+                                "v1={}",
+                                sig_bytes
+                                    .iter()
+                                    .map(|b| format!("{b:02x}"))
+                                    .collect::<String>()
+                            );
+                            json!({
+                                "destination": dest,
+                                "body": body_str,
+                                "event_id": event_id,
+                                "timestamp": timestamp,
+                                "signature": signature,
+                            })
+                            .to_string()
+                        }
+                        Ok(other) => other.to_string(),
+                        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                    };
+                    (
+                        StatusCode::OK,
+                        [(header::CONTENT_TYPE, "application/json")],
+                        out,
+                    )
+                        .into_response()
+                }
                 Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
             }
         }

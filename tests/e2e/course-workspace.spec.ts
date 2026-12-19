@@ -73,9 +73,10 @@ async function fixture({
     premium?: boolean;
     sharedLearner?: Awaited<ReturnType<typeof actor>>;
 } = {}) {
+    const token = randomUUID().slice(0, 8);
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!),
         manager = await actor("Fictional course workspace manager", "admin"),
-        teacher = await actor("Fictional course workspace teacher", "lecturer"),
+        teacher = await actor(`Fictional course workspace teacher ${token}`, "lecturer"),
         learner = sharedLearner ?? await actor("Fictional Müller Μαρία Мария", "participant"),
         client = await actor("Fictional course workspace customer", "client");
     const org = randomUUID(),
@@ -85,7 +86,6 @@ async function fixture({
         job = randomUUID(),
         claim = randomUUID(),
         contact = randomUUID(),
-        token = randomUUID().slice(0, 8),
         title = `Fictional Linux course ${token}`;
     await checked(
         service
@@ -388,7 +388,7 @@ test("lecturer course navigation opens the scoped list, materials and standard c
     await expect(page).toHaveURL(/\/courses$/);
     await expect(course).toBeVisible();
 
-    await course.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
+    await course.getByRole("link", {name: "Kurs ansehen", exact: true}).click();
     await expect(page).toHaveURL(`/jobs/${f.job}`);
     const entitlementRead = page.waitForResponse("**/rpc/course_workspace_entitlement");
     await page.getByRole("link", {name: "Kursverwaltung öffnen", exact: true}).click();
@@ -483,10 +483,10 @@ test("completed course evaluations and lecturer restrictions follow current role
             await admin.goto("/admin/clients");
             await admin.getByRole("button", {name: `Fictional workspace academy ${f.token}`}).click();
             await admin.getByText("Dozentensperren", {exact: true}).click();
-            const block = admin.getByRole("button", {name: "Sperren Fictional course workspace teacher", exact: true});
+            const block = admin.getByRole("button", {name: `Sperren Fictional course workspace teacher ${f.token}`, exact: true});
             await block.click();
             await admin.getByRole("dialog").getByRole("button", {name: "Sperren", exact: true}).click();
-            const release = admin.getByRole("button", {name: "Freigeben Fictional course workspace teacher", exact: true});
+            const release = admin.getByRole("button", {name: `Freigeben Fictional course workspace teacher ${f.token}`, exact: true});
             await expect(release).toBeVisible();
             await teacher.reload();
             await expect(teacher.getByRole("heading", {name: "Diese Seite wurde nicht gefunden.", exact: true})).toBeVisible();
@@ -532,7 +532,7 @@ test("a company can open an unbooked lecturer's profile without seeing other com
     await page.locator(`a[href="/people/${booked.teacher.id}?lecturers=feedback"]`).click();
     await expect(page.getByRole("heading", {name: "Bestätigte Qualifikationen"})).toBeVisible();
     await expect(page.getByRole("heading", {name: lecturerName, exact: true})).toBeVisible();
-    await expect(page.getByText("Noch keine freigegebenen Bewertungen.", {exact: true})).toBeVisible();
+    await expect(page.getByText("Noch keine Bewertungen.", {exact: true})).toBeVisible();
     await expect(page.getByText(/5 von 5.*Kursteilnehmende/)).toHaveCount(0);
     await expect(page.getByText("Fictional sensitive note retained in the booked course")).toHaveCount(0);
     await expect(page.getByText(booked.title)).toHaveCount(0);

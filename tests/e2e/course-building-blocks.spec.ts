@@ -131,6 +131,9 @@ test("Course source template plans ten real sessions and one linked net-only tea
         .click();
     await expect(sourceDialog.locator("code").first()).toHaveText(primary.sha256);
     const note = `Fictional reusable Course note ${tag} <script>literal only</script>`;
+    await sourceDialog
+        .getByRole("button", {name: "Lesen und mitreden", exact: true})
+        .click();
     await sourceDialog.getByLabel("Dein Kommentar", {exact: true}).fill(note);
     await sourceDialog
         .getByRole("button", {name: "Kommentar veröffentlichen", exact: true})
@@ -311,6 +314,7 @@ test("Company portal authors a template and saves an unpublished run", async ({p
         organisation_id: organisationId,
         user_id: company.id,
     }));
+    seedCompanyBookingRequirements(company.id, organisationId);
     await login(page, company.email);
     await page.goto("/courses");
     await page.getByRole("button", {name: "Vorlagen", exact: true}).click();

@@ -80,14 +80,14 @@ async fn db_manual_pricing() {
         ))
         .await?;
 
-        takeover_lecturer_fixtures(&db, &[&teacher, &peer, &senior], false).await?;
+        takeover_lecturer_fixtures(&db, &[&teacher, &peer, &senior], true).await?;
 
         let defaults = config(&db, &admin, &teacher).await?;
         assert_eq!(
             defaults,
             json!({
                 "mode": "percent",
-                "percent": 50,
+                "percent": 50.0,
                 "daily_rate": 200,
                 "currency": "EUR",
                 "version": 1,
@@ -156,7 +156,7 @@ async fn db_manual_pricing() {
                 ),
             )
             .await?;
-        assert_eq!(accepted["status"], "confirmed");
+        assert_eq!(accepted["status"], "confirmed", "accepted={accepted}");
 
         let update = json!({
             "p_user_id": teacher,
@@ -347,7 +347,7 @@ async fn db_manual_pricing() {
             config(&db, &admin, &peer).await?,
             json!({
                 "mode": defaults["mode"],
-                "percent": 31,
+                "percent": 31.0,
                 "daily_rate": defaults["daily_rate"],
                 "currency": defaults["currency"],
                 "version": defaults["version"],
@@ -358,7 +358,7 @@ async fn db_manual_pricing() {
             config(&db, &admin, &senior).await?,
             json!({
                 "mode": defaults["mode"],
-                "percent": 73,
+                "percent": 73.0,
                 "daily_rate": defaults["daily_rate"],
                 "currency": defaults["currency"],
                 "version": defaults["version"],
@@ -419,15 +419,11 @@ async fn db_manual_pricing() {
         );
 
         set_price(&db, &admin, &third, "30").await?;
-        assert_eq!(
-            pricing(&db, &admin, &third).await?,
-            json!({
-                "regular_lecturer_percent": 70,
-                "senior_lecturer_percent": 70,
-                "policy_version": 1,
-                "platform_percent_override": 30,
-            })
-        );
+        let third_pricing = pricing(&db, &admin, &third).await?;
+        assert_eq!(third_pricing["regular_lecturer_percent"].as_f64(), Some(70.0));
+        assert_eq!(third_pricing["senior_lecturer_percent"].as_f64(), Some(70.0));
+        assert_eq!(third_pricing["policy_version"], 1);
+        assert_eq!(third_pricing["platform_percent_override"].as_f64(), Some(30.0));
         for who in [&teacher, &peer, &senior] {
             let scoped_offers = offers(&db, who).await?;
             let scoped_quote = find_by_id(&scoped_offers, &third);
@@ -444,14 +440,10 @@ async fn db_manual_pricing() {
         let senior_offers_100 = offers(&db, &senior).await?;
         assert_num_eq(&find_by_id(&senior_offers_100, &third)["total_amount"], 0.0);
         set_price(&db, &admin, &third, "null").await?;
-        assert_eq!(
-            pricing(&db, &admin, &third).await?,
-            json!({
-                "regular_lecturer_percent": 31,
-                "senior_lecturer_percent": 73,
-                "policy_version": 1,
-            })
-        );
+        let third_pricing_null = pricing(&db, &admin, &third).await?;
+        assert_eq!(third_pricing_null["regular_lecturer_percent"].as_f64(), Some(31.0));
+        assert_eq!(third_pricing_null["senior_lecturer_percent"].as_f64(), Some(73.0));
+        assert_eq!(third_pricing_null["policy_version"], 1);
         let teacher_offers_null = offers(&db, &teacher).await?;
         assert!(find_by_id(&teacher_offers_null, &third)["total_amount"].is_null());
         let peer_offers_null = offers(&db, &peer).await?;

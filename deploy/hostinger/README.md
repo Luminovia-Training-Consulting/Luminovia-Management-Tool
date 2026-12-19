@@ -22,28 +22,30 @@ Current storage allocations are 10 GiB total and 1 GiB per owner. The 100-MiB fi
 
 Actual post-patch CMS acceptance passed all eight HTTP suites, fifty online claims with one complete winner, saved-password/private-file persistence and real WSS delivery/revocation. Off-site database plus object recovery passed both the original-image baseline and reviewed 17.12 candidate. This is development acceptance with fictional accounts and private Mailpit, not external SMTP or future-capacity acceptance.
 
-The caller must prevent all application writes and explicitly pass `--quiescent`; the backup command does not pause writers itself. The final `manifest.json` is written only after all database and Storage streams, pre/post inventory comparison and database provenance checks succeed. Any failed stream leaves its private `.partial` directory with `INCOMPLETE.json` and no accepted manifest. Synthetic stream tests cover each artifact stage and verify expected hashes; they do not replace an actual backup and restore drill.
+The reviewed backup command (`luminovia-maintenance --complete-backup --run`) briefly stops the reviewed application writers, Mailpit and Caddy while PostgreSQL stays available for logical dumps, and resumes only the services that were running before capture (see [backups/README.md](backups/README.md)). The final `manifest.json` is written only after all database and Storage streams, pre/post inventory comparison and database provenance checks succeed. Any failed stream leaves its private `.partial` directory with `INCOMPLETE.json` and no accepted manifest. Synthetic stream tests cover each artifact stage and verify expected hashes; they do not replace an actual backup and restore drill.
 
 ## Publishing a release manually
 
-An authorised operator can publish the exact commit from a clean local `main` checkout with the pinned Node version, working isolated Docker runtime and the two public CMS build variables. Set `GH_REPO` to this repository's full name, set `TARGET_SHA` to `git rev-parse HEAD`, and run `bash scripts/reconcile-cms-release.sh --local`. The command runs `./portal test` before building and uploading. This path uses local acceptance and checks the public `main` head again before every write. It keeps existing assets and resumes only a matching workflow-owned draft. Investigate a foreign draft, incomplete upload record or mismatched digest before changing any release. The final check verifies the immutable release, actual Git tag and both assets.
+An authorised operator can publish the exact commit from a clean local `main` checkout with the pinned Node version, Rust toolchain `1.100.1`, working isolated Docker runtime and the two public CMS build variables. Set `GH_REPO` to this repository's full name, set `TARGET_SHA` to `git rev-parse HEAD`, and run `bash scripts/reconcile-cms-release.sh --local`. The command runs `./portal test` before building and uploading. This path uses local acceptance and checks the public `main` head again before every write. It keeps existing assets and resumes only a matching workflow-owned draft. Investigate a foreign draft, incomplete upload record or mismatched digest before changing any release. The final check verifies the immutable release, actual Git tag and both assets.
 
 If publishing through the GitHub web interface, save the release as a draft. Attach `cms-release.tar.gz` and `cms-release.json` from the exact selected commit, then check both uploaded files and their SHA-256 digests before publishing the prerelease. The automatically generated source archives do not satisfy the updater. GitHub locks the tag and assets when an immutable release is published. If either asset is missing at publication, use the next reviewed `main` commit and its own release tag.
 
 ### Historical source compatibility
 
-Release packaging reads the pinned `supabase/migration-history.gz`
-prefix plus later migrations. By default the package includes all SQL sources
-under their original paths for first installs and older updaters.
+The 784 baseline migration sources through `20261213161000` are sealed in
+`supabase/migration-history.gz`; this checkout does not carry loose SQL files
+under `supabase/migrations/`.
 
-Once KVM 1 has the prefix-aware controller installed and all 784 sources
-through `20261213161000` applied, the repository variable
-`CMS_INSTALLED_BASELINE=d9d0bed6` selects forward-only releases
-(local packager option `PORTAL_KVM_BASELINE=d9d0bed6`). Change this only
-between releases. The archive then carries only later SQL. The controller
-checks the entire installed prefix against a pinned digest before planning
-any changes. A missing or altered entry stops the update. A forward package
-cannot bootstrap a fresh installation. Leave the variable unset until the
-controller version and installed history have been verified.
- Existing KVM ledgers and operator review gates
-remain in force. Do not copy the archive into a live migration directory.
+Storage-only Schema 4 and 5 releases (`PORTAL_RUST_STORAGE_ONLY=1`) reject
+loose SQL migrations and carry the pinned installed-prefix digest (`count: 784`,
+`through: 20261213161000`). Once KVM 1 has the prefix-aware controller
+installed and all 784 sources through `20261213161000` applied, the repository
+variable `CMS_INSTALLED_BASELINE=d9d0bed6` selects forward-only releases (local
+packager option `PORTAL_KVM_BASELINE=d9d0bed6`). Change this only between
+releases. When later SQL sources are appended, a forward package carries only
+those later files. The controller checks the entire installed prefix against a
+pinned digest before planning any changes. A missing or altered entry stops the
+update. A forward package cannot bootstrap a fresh installation. Leave the
+variable unset until the controller version and installed history have been
+verified. Existing KVM ledgers and operator review gates remain in force. Do
+not copy the archive into a live migration directory.

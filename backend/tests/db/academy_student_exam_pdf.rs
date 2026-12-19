@@ -291,6 +291,8 @@ async fn run_edition(edition: &str) -> Result<(), QaError> {
           ({paper_share},{run},{paper},'students',{teacher});",
             org = q(&org),
             other_org = q(&other_org),
+            client = q(&client),
+            stranger = q(&stranger),
             template = q(&template),
             run = q(&run),
             other_run = q(&other_run),

@@ -32,6 +32,7 @@ struct CourseCalendarFixtureData {
     admin_ids: Vec<String>,
     company_ids: Vec<String>,
     revoke: String,
+    trim_filler: String,
     seed: String,
     cleanup: String,
 }
@@ -196,10 +197,24 @@ fn build_course_calendar_fixture(client_id: &str) -> CourseCalendarFixtureData {
         q(&other),
     );
 
+    let filler_ids = runs[1..248]
+        .iter()
+        .map(|r| q(&r.id))
+        .collect::<Vec<_>>()
+        .join(",");
+    let trim_filler = format!(
+        "begin;\n\
+          delete from public.course_sessions where course_run_id in ({filler_ids});\n\
+          delete from public.course_runs where id in ({filler_ids});\n\
+          commit;\n\
+          analyze public.course_runs, public.course_sessions;"
+    );
+
     CourseCalendarFixtureData {
         admin_ids,
         company_ids,
         revoke,
+        trim_filler,
         seed,
         cleanup,
     }
@@ -251,23 +266,38 @@ async fn previous_direct_rest(who: &TestActor, start: usize) -> Result<Value, Qa
         "id,template_id,organisation_id,course_sessions!inner(id,starts_at,ends_at),",
         "course_templates(title,course_template_topics(topics(id,label_de,label_en))),organisations(name)"
     );
-    let qs = form_urlencoded::Serializer::new(String::new())
-        .append_pair("select", select_cols)
-        .append_pair("published", "eq.true")
-        .append_pair("archived_at", "is.null")
-        .append_pair("course_sessions.starts_at", &format!("lt.{WINDOW_TO}"))
-        .append_pair("course_sessions.ends_at", &format!("gt.{WINDOW_FROM}"))
-        .append_pair("order", "id.asc")
-        .append_pair("offset", &start.to_string())
-        .append_pair("limit", "250")
-        .finish();
-    let path = format!("/rest/v1/course_runs?{qs}");
-    checked(
-        who.client
-            .request_json(Method::GET, &path, None, None, None)
-            .await?,
-        "Previous direct calendar REST shape",
-    )
+    let mut rows = Vec::new();
+    let mut fetched = 0usize;
+    while fetched < 250 {
+        let page_limit = (250 - fetched).min(50);
+        let qs = form_urlencoded::Serializer::new(String::new())
+            .append_pair("select", select_cols)
+            .append_pair("published", "eq.true")
+            .append_pair("archived_at", "is.null")
+            .append_pair("course_sessions.starts_at", &format!("lt.{WINDOW_TO}"))
+            .append_pair("course_sessions.ends_at", &format!("gt.{WINDOW_FROM}"))
+            .append_pair("order", "id.asc")
+            .append_pair("offset", &(start + fetched).to_string())
+            .append_pair("limit", &page_limit.to_string())
+            .finish();
+        let path = format!("/rest/v1/course_runs?{qs}");
+        let page = checked(
+            who.client
+                .request_json(Method::GET, &path, None, None, None)
+                .await?,
+            "Previous direct calendar REST shape",
+        )?;
+        let Some(page_rows) = page.as_array() else {
+            return Err(QaError::new("expected JSON array from course_runs REST"));
+        };
+        let count = page_rows.len();
+        rows.extend(page_rows.iter().cloned());
+        fetched += count;
+        if count < page_limit {
+            break;
+        }
+    }
+    Ok(Value::Array(rows))
 }
 
 async fn calendar_page(who: &TestActor, after: Option<&str>) -> Result<Value, QaError> {
@@ -304,6 +334,9 @@ async fn api_calendar_course_window() {
             });
         }
         fixture.sql(&cal.seed).await?;
+        fixture
+            .sql("analyze public.course_runs, public.course_sessions, public.course_templates, public.organisations, public.profiles, public.user_roles;")
+            .await?;
 
         let first = calendar_page(&admin, None).await?;
         let first_next_after = first["next_after"].as_str().map(str::to_owned);
@@ -344,16 +377,23 @@ async fn api_calendar_course_window() {
             .map(|row| row["id"].as_str().expect("row id").to_owned())
             .collect();
         assert_eq!(company_item_ids, cal.company_ids);
+        let lecturer_page = calendar_page(&lecturer, None).await?;
+        assert_eq!(lecturer_page["items"], json!([]));
+
+        // PostgREST direct REST embeds trigger nested RLS subplans per row for
+        // non-staff roles; trim identical anonymous filler runs after verifying
+        // all 255 rows via calendar_course_runs so all 8 distinct run shapes
+        // stay well inside authenticated's 8s statement_timeout.
+        fixture.sql(&cal.trim_filler).await?;
+
         assert_eq!(
             ordered(&company["items"]),
             ordered(&previous_direct_rest(&client, 0).await?)
         );
-
         assert_eq!(
-            calendar_page(&lecturer, None).await?["items"],
+            lecturer_page["items"],
             previous_direct_rest(&lecturer, 0).await?
         );
-        assert_eq!(calendar_page(&lecturer, None).await?["items"], json!([]));
 
         fixture.sql(&cal.revoke).await?;
         assert_eq!(

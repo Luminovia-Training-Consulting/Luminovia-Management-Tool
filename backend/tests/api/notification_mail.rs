@@ -1,147 +1,433 @@
 //! Ported from `scripts/notification-mail-api-check.mjs`.
-//! Real disposable Auth/PostgREST -> Python worker -> loopback-only SMTP.
+//! Real disposable Auth/PostgREST -> Rust worker -> loopback-only SMTP.
 
 use std::collections::HashSet;
-use std::process::Stdio;
-use std::time::Duration;
+use std::net::SocketAddr;
+use std::time::{Duration, SystemTime};
 
+use base64::{Engine, engine::general_purpose::STANDARD};
+use luminovia_backend::mail_notice_assembly::{Edition, PortalOrigin};
+use luminovia_backend::mail_notice_delivery::{
+    ConnectFailure, MailDeliveryConfig, MailNoticeDelivery, MailStreamConnector,
+};
+use luminovia_backend::mail_notice_round::{self, NoticeLease, NotificationQueue, TokioClock};
 use serde_json::{Value, json};
-use tokio::io::AsyncReadExt;
-use tokio::process::Command;
-use tokio::time::timeout;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::oneshot;
+use tokio::time::{Instant, timeout};
+use zeroize::Zeroizing;
 
 use crate::qa;
 use crate::qa::QaError;
-use crate::qa::api::{ApiFixture, TestActor, checked, with_api_fixture};
+use crate::qa::api::{ApiFixture, SupabaseClient, TestActor, checked, with_api_fixture};
 use crate::qa::db::q;
-use crate::qa::util::{random_uuid, repo_root};
+use crate::qa::util::random_uuid;
 
-// This code is fixed source, never constructed from a user value. Credentials
-// enter only via the child environment, and the worker connects only to its
-// fixed loopback relay endpoint. The captured SMTP dialogue stays local.
-const CAPTURE_SCRIPT: &str = r#"
-import json, os, smtplib, sys
-from email import message_from_bytes, policy
-from pathlib import Path
-from unittest.mock import patch
-sys.path.insert(0, str(Path("scripts").resolve()))
-import test_notification_mail_worker as fixture
-worker = fixture.worker
-config = worker.Config.from_env(os.environ)
-server = fixture.SmtpServer(sys.argv[1])
-original_smtp = smtplib.SMTP
-def connect(host, port, *, timeout):
-    assert (host, port) == ("127.0.0.1", 2526)
-    return original_smtp("127.0.0.1", server.server_address[1], timeout=timeout)
-with fixture.server_context(server), patch.object(smtplib, "SMTP", connect):
-    result = worker.run(config)
-messages = [message_from_bytes(message, policy=policy.default) for message in server.messages]
-print(json.dumps({
-    "counts": result,
-    "messages": len(messages),
-    "ids": [message["Message-ID"] for message in messages],
-    "recipients": [message["To"] for message in messages],
-    "subjects": [message["Subject"] for message in messages],
-    "bodies": [message.get_content() for message in messages],
-}))
-"#;
+const MAX_SMTP_COMMAND_BYTES: usize = 8192;
+const MAX_CAPTURED_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 
-const MAX_WORKER_STDOUT_BYTES: usize = 65_536;
+struct FixtureQueue<'a> {
+    service: &'a SupabaseClient,
+}
 
-async fn read_bounded_stdout<R: tokio::io::AsyncRead + Unpin>(
-    mut reader: R,
-) -> Result<(Vec<u8>, bool), QaError> {
-    let mut buf = Vec::new();
-    let mut chunk = [0_u8; 4096];
-    loop {
-        let n = reader.read(&mut chunk).await?;
-        if n == 0 {
-            return Ok((buf, false));
+impl NotificationQueue for FixtureQueue<'_> {
+    type Error = QaError;
+
+    async fn refresh_reminders(
+        &mut self,
+        limit: u32,
+        _deadline: Instant,
+        _max_wait: Duration,
+    ) -> Result<u32, Self::Error> {
+        let val = checked(
+            self.service
+                .rpc(
+                    "refresh_notification_reminders",
+                    json!({ "p_limit": limit }),
+                )
+                .await?,
+            "refresh_notification_reminders",
+        )?;
+        val.as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or_else(|| QaError::new("refresh_notification_reminders must return integer"))
+    }
+
+    async fn lease_emails(
+        &mut self,
+        limit: usize,
+        _deadline: Instant,
+        _max_wait: Duration,
+    ) -> Result<Vec<NoticeLease>, Self::Error> {
+        let p_limit = i32::try_from(limit).map_err(|_| QaError::new("invalid batch limit"))?;
+        let val = checked(
+            self.service
+                .rpc("lease_notification_emails", json!({ "p_limit": p_limit }))
+                .await?,
+            "lease_notification_emails",
+        )?;
+        let items = val
+            .as_array()
+            .ok_or_else(|| QaError::new("lease_notification_emails must return array"))?;
+        let mut leases = Vec::with_capacity(items.len());
+        for item in items {
+            let id = item["id"]
+                .as_str()
+                .ok_or_else(|| QaError::new("lease missing id"))?
+                .to_owned();
+            let lease_token = item["lease_token"]
+                .as_str()
+                .ok_or_else(|| QaError::new("lease missing lease_token"))?
+                .to_owned();
+            leases.push(NoticeLease { id, lease_token });
         }
-        if buf.len() + n > MAX_WORKER_STDOUT_BYTES {
-            return Ok((buf, true));
-        }
-        buf.extend_from_slice(&chunk[..n]);
+        Ok(leases)
+    }
+
+    async fn prepare(
+        &mut self,
+        lease: &NoticeLease,
+        _deadline: Instant,
+        _max_wait: Duration,
+    ) -> Result<Option<Value>, Self::Error> {
+        let val = checked(
+            self.service
+                .rpc(
+                    "prepare_notification_email",
+                    json!({
+                        "p_id": lease.id,
+                        "p_lease_token": lease.lease_token,
+                    }),
+                )
+                .await?,
+            "prepare_notification_email",
+        )?;
+        Ok((!val.is_null()).then_some(val))
+    }
+
+    async fn finish(
+        &mut self,
+        lease: &NoticeLease,
+        outcome: &'static str,
+        reason: Option<&'static str>,
+        _deadline: Instant,
+        _max_wait: Duration,
+    ) -> Result<bool, Self::Error> {
+        let val = checked(
+            self.service
+                .rpc(
+                    "finish_notification_email",
+                    json!({
+                        "p_id": lease.id,
+                        "p_lease_token": lease.lease_token,
+                        "p_outcome": outcome,
+                        "p_error_code": reason,
+                    }),
+                )
+                .await?,
+            "finish_notification_email",
+        )?;
+        val.as_bool()
+            .ok_or_else(|| QaError::new("finish_notification_email must return boolean"))
     }
 }
 
-async fn drain_stderr<R: tokio::io::AsyncRead + Unpin>(mut reader: R) {
-    let mut chunk = [0_u8; 4096];
-    while let Ok(n) = reader.read(&mut chunk).await {
+struct LoopbackSmtpConnector {
+    addr: SocketAddr,
+}
+
+impl MailStreamConnector for LoopbackSmtpConnector {
+    type Stream = TcpStream;
+
+    async fn connect(&mut self, per_io_timeout: Duration) -> Result<Self::Stream, ConnectFailure> {
+        timeout(per_io_timeout, TcpStream::connect(self.addr))
+            .await
+            .map_err(|_| ConnectFailure::Connection)?
+            .map_err(|_| ConnectFailure::Connection)
+    }
+}
+
+async fn handle_smtp_connection(
+    stream: &mut TcpStream,
+    mode: &str,
+) -> Result<Option<Vec<u8>>, QaError> {
+    let mut reader = BufReader::new(stream);
+    reader
+        .get_mut()
+        .write_all(b"220 loopback ready\r\n")
+        .await?;
+    reader.get_mut().flush().await?;
+
+    let mut captured = None;
+    loop {
+        let mut line = Vec::new();
+        let n = reader.read_until(b'\n', &mut line).await?;
         if n == 0 {
             break;
         }
+        if line.len() > MAX_SMTP_COMMAND_BYTES {
+            return Err(QaError::new("SMTP command line exceeded bound"));
+        }
+        let cmd = line.strip_suffix(b"\r\n").unwrap_or(&line);
+        let verb = cmd
+            .split(|b| *b == b' ')
+            .next()
+            .unwrap_or(cmd)
+            .to_ascii_uppercase();
+        match verb.as_slice() {
+            b"EHLO" | b"HELO" | b"MAIL" | b"RCPT" | b"RSET" | b"NOOP" => {
+                reader.get_mut().write_all(b"250 ok\r\n").await?;
+                reader.get_mut().flush().await?;
+            }
+            b"AUTH" => {
+                reader.get_mut().write_all(b"235 authenticated\r\n").await?;
+                reader.get_mut().flush().await?;
+            }
+            b"DATA" => {
+                reader
+                    .get_mut()
+                    .write_all(b"354 end with <CR><LF>.<CR><LF>\r\n")
+                    .await?;
+                reader.get_mut().flush().await?;
+                let mut raw = Vec::new();
+                loop {
+                    let mut data_line = Vec::new();
+                    let read = reader.read_until(b'\n', &mut data_line).await?;
+                    if read == 0 {
+                        return Err(QaError::new("Unexpected EOF during SMTP DATA"));
+                    }
+                    if data_line == b".\r\n" {
+                        break;
+                    }
+                    if raw.len().saturating_add(data_line.len()) > MAX_CAPTURED_MESSAGE_BYTES {
+                        return Err(QaError::new("Captured SMTP message exceeded bound"));
+                    }
+                    let unstuffed = data_line.strip_prefix(b".").unwrap_or(&data_line);
+                    raw.extend_from_slice(unstuffed);
+                }
+                captured = Some(raw);
+                if mode == "ambiguous_data" {
+                    // Drop the socket with no reply after DATA end to simulate lost final reply.
+                    break;
+                }
+                reader.get_mut().write_all(b"250 queued\r\n").await?;
+                reader.get_mut().flush().await?;
+            }
+            b"QUIT" => {
+                reader.get_mut().write_all(b"221 bye\r\n").await?;
+                reader.get_mut().flush().await?;
+                break;
+            }
+            _ => {
+                reader.get_mut().write_all(b"500 unsupported\r\n").await?;
+                reader.get_mut().flush().await?;
+            }
+        }
     }
+    Ok(captured)
 }
 
-async fn run_worker(url: &str, service_key: &str, mode: &str) -> Result<Value, QaError> {
-    let mut child = Command::new("python3")
-        .args(["-c", CAPTURE_SCRIPT, mode])
-        .current_dir(repo_root())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .env("PORTAL_NOTIFICATION_MAIL_ENABLED", "true")
-        .env("PORTAL_NOTIFICATION_API_URL", url)
-        .env("PORTAL_NOTIFICATION_APP_ORIGIN", "http://127.0.0.1:5273")
-        .env("PORTAL_NOTIFICATION_SERVICE_KEY", service_key)
-        .env("PORTAL_NOTIFICATION_SMTP_USERNAME", "info@example.invalid")
-        .env(
-            "PORTAL_NOTIFICATION_SMTP_PASSWORD",
-            "fictional-smtp-fixture",
-        )
-        .env("PORTAL_NOTIFICATION_SMTP_PORT", "2526")
-        .env("PORTAL_NOTIFICATION_TIMEOUT_SECONDS", "5")
-        .env("PORTAL_NOTIFICATION_BATCH", "10")
-        .spawn()
-        .map_err(|_| QaError::new("Loopback mail worker could not start"))?;
+struct ParsedMime {
+    message_id: String,
+    recipient: String,
+    subject: String,
+    body: String,
+}
 
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| QaError::new("Loopback mail worker could not start"))?;
-    let stderr = child
-        .stderr
-        .take()
-        .ok_or_else(|| QaError::new("Loopback mail worker could not start"))?;
+fn decode_utf8_b_word(token: &str) -> Option<Vec<u8>> {
+    let inner = token.strip_suffix("?=")?;
+    let (prefix, payload) = inner.split_at_checked(10)?;
+    if !prefix.eq_ignore_ascii_case("=?utf-8?b?") {
+        return None;
+    }
+    STANDARD.decode(payload).ok()
+}
 
-    // Never relay Python tracebacks/HTTP headers to the outer test log.
-    let stderr_task = tokio::spawn(drain_stderr(stderr));
-    let work = async {
-        let (out_bytes, overflow) = read_bounded_stdout(stdout).await?;
-        if overflow {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            return Err(QaError::new(
-                "Loopback mail worker failed or returned invalid data",
-            ));
+fn decode_encoded_words(value: &str) -> Result<String, QaError> {
+    let mut out = String::new();
+    let mut pending = Vec::new();
+    for token in value.split_ascii_whitespace() {
+        if let Some(decoded) = decode_utf8_b_word(token) {
+            pending.extend_from_slice(&decoded);
+        } else {
+            if !pending.is_empty() {
+                let text = String::from_utf8(std::mem::take(&mut pending))
+                    .map_err(|_| QaError::new("Invalid UTF-8 in encoded header word"))?;
+                out.push_str(&text);
+            }
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(token);
         }
-        let status = child
-            .wait()
-            .await
-            .map_err(|_| QaError::new("Loopback mail worker failed or returned invalid data"))?;
-        if !status.success() {
-            return Err(QaError::new(
-                "Loopback mail worker failed or returned invalid data",
-            ));
+    }
+    if !pending.is_empty() {
+        let text = String::from_utf8(pending)
+            .map_err(|_| QaError::new("Invalid UTF-8 in encoded header word"))?;
+        out.push_str(&text);
+    }
+    Ok(out)
+}
+
+fn parse_captured_mime(raw: &[u8]) -> Result<ParsedMime, QaError> {
+    let text =
+        std::str::from_utf8(raw).map_err(|_| QaError::new("Captured MIME is not valid UTF-8"))?;
+    let (header_block, body_block) = text
+        .split_once("\r\n\r\n")
+        .ok_or_else(|| QaError::new("Captured MIME missing header/body separator"))?;
+
+    let mut headers: Vec<(String, String)> = Vec::new();
+    for line in header_block.split("\r\n") {
+        if line.starts_with(' ') || line.starts_with('\t') {
+            if let Some((_, value)) = headers.last_mut() {
+                value.push(' ');
+                value.push_str(line.trim_start());
+            } else {
+                return Err(QaError::new("Captured MIME starts with continuation line"));
+            }
+        } else if let Some((name, value)) = line.split_once(':') {
+            headers.push((name.trim().to_ascii_lowercase(), value.trim().to_owned()));
+        } else {
+            return Err(QaError::new("Captured MIME contains malformed header line"));
         }
-        serde_json::from_slice::<Value>(&out_bytes)
-            .map_err(|_| QaError::new("Loopback mail worker failed or returned invalid data"))
+    }
+
+    let find = |name: &str| {
+        headers
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    };
+    let message_id = find("message-id")
+        .ok_or_else(|| QaError::new("Captured MIME missing Message-ID"))?
+        .to_owned();
+    let recipient = find("to")
+        .ok_or_else(|| QaError::new("Captured MIME missing To"))?
+        .to_owned();
+    let raw_subject =
+        find("subject").ok_or_else(|| QaError::new("Captured MIME missing Subject"))?;
+    let subject = decode_encoded_words(raw_subject)?;
+
+    let body = if find("content-transfer-encoding")
+        .is_some_and(|enc| enc.eq_ignore_ascii_case("base64"))
+    {
+        let compact: Vec<u8> = body_block
+            .bytes()
+            .filter(|b| !matches!(b, b'\r' | b'\n' | b' ' | b'\t'))
+            .collect();
+        let decoded = STANDARD
+            .decode(compact)
+            .map_err(|_| QaError::new("Captured MIME body invalid base64"))?;
+        let text = String::from_utf8(decoded)
+            .map_err(|_| QaError::new("Captured MIME body invalid UTF-8"))?;
+        text.replace("\r\n", "\n")
+    } else {
+        body_block.replace("\r\n", "\n")
     };
 
-    let result = match timeout(Duration::from_secs(30), work).await {
-        Ok(res) => res,
-        Err(_) => {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            Err(QaError::new(
-                "Loopback mail worker failed or returned invalid data",
-            ))
+    Ok(ParsedMime {
+        message_id,
+        recipient,
+        subject,
+        body,
+    })
+}
+
+async fn run_worker(service: &SupabaseClient, mode: &str) -> Result<Value, QaError> {
+    if !matches!(mode, "accepted" | "ambiguous_data") {
+        return Err(QaError::new(format!(
+            "Unsupported loopback SMTP fixture mode: {mode}"
+        )));
+    }
+
+    let portal = PortalOrigin::parse("http://127.0.0.1:5273")
+        .map_err(|_| QaError::new("Invalid portal origin fixture"))?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+
+    let mut queue = FixtureQueue { service };
+    let mut delivery = MailNoticeDelivery::new(
+        LoopbackSmtpConnector { addr },
+        || httpdate::fmt_http_date(SystemTime::now()),
+        MailDeliveryConfig {
+            edition: Edition::Standard,
+            portal,
+            smtp_username: "info@example.invalid".to_owned(),
+            smtp_password: Zeroizing::new("fictional-smtp-fixture".to_owned()),
+            ehlo: "localhost".to_owned(),
+            per_io_timeout: Duration::from_secs(5),
+        },
+    )
+    .map_err(|_| QaError::new("Loopback mail delivery configuration rejected"))?;
+
+    let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
+    let mode_owned = mode.to_owned();
+    let server_task = tokio::spawn(async move {
+        let mut messages = Vec::new();
+        loop {
+            tokio::select! {
+                _ = &mut shutdown_rx => break,
+                accepted = listener.accept() => {
+                    let (mut stream, _) = accepted.map_err(QaError::from)?;
+                    if let Some(raw) = handle_smtp_connection(&mut stream, &mode_owned).await? {
+                        messages.push(raw);
+                    }
+                }
+            }
         }
+        Ok::<Vec<Vec<u8>>, QaError>(messages)
+    });
+
+    let round_result = mail_notice_round::run_round(
+        &mut queue,
+        &mut delivery,
+        &TokioClock,
+        false,
+        10,
+        Duration::from_secs(30),
+        Duration::from_secs(5),
+    )
+    .await;
+
+    let _ = shutdown_tx.send(());
+    let raw_messages = match timeout(Duration::from_secs(5), server_task).await {
+        Ok(Ok(Ok(messages))) => messages,
+        Ok(Ok(Err(err))) => return Err(err),
+        Ok(Err(_)) => return Err(QaError::new("Loopback SMTP server task failed")),
+        Err(_) => return Err(QaError::new("Loopback SMTP server did not shut down")),
     };
-    let _ = stderr_task.await;
-    result
+
+    let counts = round_result
+        .map_err(|err| QaError::new(format!("Loopback mail worker round failed: {err:?}")))?;
+
+    let mut ids = Vec::with_capacity(raw_messages.len());
+    let mut recipients = Vec::with_capacity(raw_messages.len());
+    let mut subjects = Vec::with_capacity(raw_messages.len());
+    let mut bodies = Vec::with_capacity(raw_messages.len());
+    for raw in raw_messages {
+        let parsed = parse_captured_mime(&raw)?;
+        ids.push(parsed.message_id);
+        recipients.push(parsed.recipient);
+        subjects.push(parsed.subject);
+        bodies.push(parsed.body);
+    }
+
+    Ok(json!({
+        "counts": {
+            "accepted": counts.accepted,
+            "retry": counts.retry,
+            "failed": counts.failed,
+            "uncertain": counts.uncertain,
+            "suppressed": counts.suppressed,
+            "rpc_errors": counts.rpc_errors,
+        },
+        "messages": ids.len(),
+        "ids": ids,
+        "recipients": recipients,
+        "subjects": subjects,
+        "bodies": bodies,
+    }))
 }
 
 async fn outbox_state(fixture: &ApiFixture, notification_id: &str) -> Result<String, QaError> {
@@ -430,8 +716,6 @@ async fn api_notification_mail() {
             true
         );
 
-        let service_key = fixture.service.api_key();
-
         let accepted = random_uuid();
         checked(
             fixture
@@ -449,7 +733,7 @@ async fn api_notification_mail() {
         )?;
         assert_eq!(outbox_state(&fixture, &accepted).await?, "pending");
 
-        let first = run_worker(&fixture.url, service_key, "accepted").await?;
+        let first = run_worker(&fixture.service, "accepted").await?;
         assert_eq!(first["counts"]["accepted"], 1);
         assert_eq!(first["counts"]["rpc_errors"], 0);
         assert_eq!(first["messages"], 1);
@@ -481,11 +765,11 @@ async fn api_notification_mail() {
                 .await?,
             "Commit own fictional cancellation notice",
         )?;
-        let lost_reply = run_worker(&fixture.url, service_key, "ambiguous_data").await?;
+        let lost_reply = run_worker(&fixture.service, "ambiguous_data").await?;
         assert_eq!(lost_reply["counts"]["uncertain"], 1);
         assert_eq!(lost_reply["messages"], 1);
         assert_eq!(outbox_state(&fixture, &uncertain).await?, "uncertain");
-        let repeated = run_worker(&fixture.url, service_key, "accepted").await?;
+        let repeated = run_worker(&fixture.service, "accepted").await?;
         assert_eq!(
             repeated["messages"], 0,
             "A later scheduled batch cannot resend uncertain DATA"
@@ -527,12 +811,12 @@ async fn api_notification_mail() {
             "Withdraw opt-in after enqueue, before delivery",
         )?;
         assert_eq!(current["email_enabled"], false);
-        let revoked = run_worker(&fixture.url, service_key, "accepted").await?;
+        let revoked = run_worker(&fixture.service, "accepted").await?;
         assert_eq!(revoked["messages"], 0);
         assert_eq!(revoked["counts"]["suppressed"], 1);
         assert_eq!(outbox_state(&fixture, &suppressed).await?, "suppressed");
         println!(
-            "Actual Auth/PostgREST/Python/loopback-SMTP acceptance, uncertain fencing, opt-out recheck and browser worker denial passed."
+            "Actual Auth/PostgREST/Rust-worker/loopback-SMTP acceptance, uncertain fencing, opt-out recheck and browser worker denial passed."
         );
 
         // The participant has two independent company-course scopes. Its existing
@@ -690,7 +974,7 @@ async fn api_notification_mail() {
         assert!(!while_off.contains(&pending_a_notif));
         assert!(while_off.contains(&pending_b_notif));
 
-        let off_result = run_worker(&fixture.url, service_key, "accepted").await?;
+        let off_result = run_worker(&fixture.service, "accepted").await?;
         assert_eq!(off_result["counts"]["suppressed"], 1);
         assert_eq!(outbox_state(&fixture, &pending_a_notif).await?, "suppressed");
         assert_eq!(outbox_state(&fixture, &pending_b_notif).await?, "accepted");
@@ -708,7 +992,7 @@ async fn api_notification_mail() {
         set_company_premium(&admin, &company_a, true, 2).await?;
         assert!(learner_inbox_ids(&learner).await?.contains(&pending_a_notif));
         assert_eq!(
-            run_worker(&fixture.url, service_key, "accepted").await?["messages"],
+            run_worker(&fixture.service, "accepted").await?["messages"],
             0,
             "Reactivation cannot replay prior email"
         );
@@ -730,7 +1014,7 @@ async fn api_notification_mail() {
             private_answer,
         )
         .await?;
-        let fresh_result = run_worker(&fixture.url, service_key, "accepted").await?;
+        let fresh_result = run_worker(&fixture.service, "accepted").await?;
         verify_delivery(
             &fresh_result,
             &fresh_a_delivery,
@@ -744,7 +1028,7 @@ async fn api_notification_mail() {
         assert_ne!(fresh_result["ids"][0], off_result["ids"][0]);
         assert_eq!(outbox_state(&fixture, &fresh_a_notif).await?, "accepted");
         assert_eq!(
-            run_worker(&fixture.url, service_key, "accepted").await?["messages"],
+            run_worker(&fixture.service, "accepted").await?["messages"],
             0
         );
 

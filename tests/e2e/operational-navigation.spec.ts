@@ -18,7 +18,7 @@ test("legacy links redirect, the class log opens directly, and collapsed header 
             await expect(page.locator("main h1").first()).toBeVisible();
         }
         const closeouts = page.waitForResponse((response) =>
-            response.request().method() === "GET" &&
+            response.request().method() === "POST" &&
             new URL(response.url()).pathname === "/rest/v1/rpc/course_closeout_followups",
         );
         await page.goto("/workbench");

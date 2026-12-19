@@ -1828,9 +1828,127 @@ async fn probe_rest_gates(
     Ok(gates)
 }
 
+fn collect_rust_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), QaError> {
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            collect_rust_files(&path, out)?;
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn is_rpc_ident(name: &str) -> bool {
+    name.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn extract_api_route_names(src: &str, out: &mut BTreeSet<String>) {
+    let mut rest = src;
+    while let Some(pos) = rest.find("api_routes!") {
+        let after_macro = &rest[pos + "api_routes!".len()..];
+        let trimmed = after_macro.trim_start();
+        if let Some(body_start) = trimmed.strip_prefix('{') {
+            let mut depth = 1_usize;
+            let mut end = None;
+            for (idx, ch) in body_start.char_indices() {
+                match ch {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = Some(idx);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(end_idx) = end {
+                let body = &body_start[..end_idx];
+                if let Some((_, entries)) = body.split_once(';') {
+                    let mut cursor = entries;
+                    while let Some(quote) = cursor.find('"') {
+                        let after_quote = &cursor[quote + 1..];
+                        let Some(close_quote) = after_quote.find('"') else {
+                            break;
+                        };
+                        let name = &after_quote[..close_quote];
+                        let tail = after_quote[close_quote + 1..].trim_start();
+                        if let Some(after_comma) = tail.strip_prefix(',') {
+                            let flag = after_comma.trim_start();
+                            let is_bool = flag
+                                .strip_prefix("true")
+                                .or_else(|| flag.strip_prefix("false"))
+                                .is_some_and(|rem| {
+                                    rem.starts_with(|c: char| {
+                                        c.is_whitespace() || c == ',' || c == ';'
+                                    }) || rem.is_empty()
+                                });
+                            if is_bool && is_rpc_ident(name) {
+                                out.insert(name.to_owned());
+                            }
+                        }
+                        cursor = &after_quote[close_quote + 1..];
+                    }
+                }
+                rest = &body_start[end_idx + 1..];
+                continue;
+            }
+        }
+        rest = after_macro;
+    }
+}
+
+fn scan_invoice_repository_routes(root: &Path) -> Result<BTreeSet<String>, QaError> {
+    let repo_dir = root.join("backend/src/invoice_repository");
+    let mut files = Vec::new();
+    collect_rust_files(&repo_dir, &mut files)?;
+    files.sort();
+    let mut routes = BTreeSet::new();
+    for file in files {
+        if file.file_name().and_then(|n| n.to_str()) == Some("staff_api.rs") {
+            continue;
+        }
+        let src = fs::read_to_string(&file)?;
+        extract_api_route_names(&src, &mut routes);
+    }
+    let routes_rs = fs::read_to_string(repo_dir.join("routes.rs"))?;
+    let prefix = "\"/rest/v1/rpc/";
+    let mut cursor = routes_rs.as_str();
+    while let Some(pos) = cursor.find(prefix) {
+        let after_prefix = &cursor[pos + prefix.len()..];
+        let Some(end_quote) = after_prefix.find('"') else {
+            break;
+        };
+        let name = &after_prefix[..end_quote];
+        if is_rpc_ident(name) {
+            routes.insert(name.to_owned());
+        }
+        cursor = &after_prefix[end_quote + 1..];
+    }
+    Ok(routes)
+}
+
+fn reader_supports_dashboard_projection(root: &Path) -> Result<bool, QaError> {
+    let src = fs::read_to_string(root.join("backend/src/bin/finance/mod.rs"))?;
+    Ok(src.contains("p_projection: Projection") && src.contains("Projection::Inputs"))
+}
+
+fn reader_supports_resource_comments_summary(root: &Path) -> Result<bool, QaError> {
+    let src =
+        fs::read_to_string(root.join("backend/src/invoice_repository/comments/discussion.rs"))?;
+    Ok(src.contains("p_summary: bool"))
+}
+
 async fn build_native_rpc_catalogue(
     db: &TestDatabase,
     references: &[RpcReference],
+    reader_routes: &BTreeSet<String>,
 ) -> Result<BTreeMap<String, OrderedJson>, QaError> {
     let functions_val = db
         .sql_json(
@@ -1889,13 +2007,18 @@ async fn build_native_rpc_catalogue(
 
     let mut browser_calls: BTreeMap<String, String> = BTreeMap::new();
     for reference in references {
+        let has_sql = all_by_name.contains_key(&reference.name);
+        let has_reader = reader_routes.contains(&reference.name);
         assert!(
-            all_by_name.contains_key(&reference.name),
-            "{}:{} calls {} without an authenticated invoker signature",
+            has_sql || has_reader,
+            "{}:{} calls {} without an authenticated invoker signature or registered luminovia-reader route",
             reference.file,
             reference.line,
             reference.name
         );
+        if !has_sql {
+            continue;
+        }
         let feature = feature_for(&reference.file);
         match browser_calls.get(&reference.name) {
             Some(former) if former.as_str() <= feature => {}
@@ -1919,14 +2042,41 @@ async fn build_native_rpc_catalogue(
             "accounts",
             &["set_account_roles", "set_account_roles_with_organisation"],
         ),
-        ("accounting", &["company_invoice_intake_candidates"]),
-        ("changes", &["assignment_changes_for_view"]),
+        (
+            "accounting",
+            &[
+                "company_invoice_intake_candidates",
+                "company_invoice_intake_candidates_page",
+                "submit_company_invoice_intake",
+            ],
+        ),
+        (
+            "changes",
+            &[
+                "assignment_changes_for_view",
+                "decide_company_assignment_change",
+                "submit_company_assignment_change",
+            ],
+        ),
         (
             "commercial",
             &[
+                "cancel_client_request",
+                "client_request_brief",
+                "client_request_history",
+                "client_requests",
+                "client_spend_summary",
                 "commission_report",
+                "company_jobs_for_deletion",
+                "company_lecturer_decisions",
                 "company_monthly_accepted_spending",
+                "company_rejected_lecturers",
+                "create_client_request_with_brief",
+                "decide_company_lecturer",
                 "finance_earnings",
+                "publish_client_request",
+                "release_company_rejection",
+                "save_client_request_brief",
             ],
         ),
         (
@@ -1951,6 +2101,7 @@ async fn build_native_rpc_catalogue(
             "onboarding",
             &["get_welcome_progress", "save_welcome_progress"],
         ),
+        ("people", &["moderate_course_review"]),
         ("readiness", &["confirm_course_sessions"]),
         ("support", &["support_tickets"]),
     ];
@@ -2076,13 +2227,14 @@ async fn assert_native_rpc_catalogue(
     db: &TestDatabase,
     root: &Path,
     references: &[RpcReference],
+    reader_routes: &BTreeSet<String>,
 ) -> Result<BTreeMap<String, Value>, QaError> {
-    let entries = build_native_rpc_catalogue(db, references).await?;
+    let entries = build_native_rpc_catalogue(db, references, reader_routes).await?;
     let serialized = serialize_catalogue(&entries);
     let catalogue_path = root.join("data/native-rpc.generated.json");
     let published = fs::read_to_string(&catalogue_path)?.replace("\r\n", "\n");
     if published != serialized {
-        let regenerate = "Regenerate with node scripts/native-rpc-catalogue.mjs.";
+        let regenerate = "Regenerate with luminovia-ops --native-rpc-catalogue.";
         let previous: Value = serde_json::from_str(&published).map_err(|_| {
             QaError::new(format!(
                 "Native Swagger catalogue contains invalid JSON. {regenerate}"
@@ -2127,16 +2279,33 @@ async fn assert_native_rpc_catalogue(
         .collect())
 }
 
-fn assert_rpc_argument_shapes(entries: &BTreeMap<String, Value>, references: &[RpcReference]) {
+fn assert_rpc_argument_shapes(
+    entries: &BTreeMap<String, Value>,
+    references: &[RpcReference],
+    reader_routes: &BTreeSet<String>,
+    root: &Path,
+) -> Result<(), QaError> {
+    let dashboard_projection_supported = reader_routes.contains("dashboard_financial_summary")
+        && reader_supports_dashboard_projection(root)?;
+    let comments_summary_supported = reader_routes.contains("resource_comments")
+        && reader_supports_resource_comments_summary(root)?;
     for reference in references {
+        let Some(entry) = entries.get(&reference.name) else {
+            assert!(
+                reader_routes.contains(&reference.name),
+                "{}:{} calls {} without a migrated catalogue entry or registered luminovia-reader route",
+                reference.file,
+                reference.line,
+                reference.name
+            );
+            continue;
+        };
         for shape in &reference.argument_shapes {
             let Some(shape) = shape else {
                 continue;
             };
-            let overloads = entries[&reference.name]["overloads"]
-                .as_array()
-                .expect("overloads array");
-            let matches = overloads.iter().any(|overload| {
+            let overloads = entry["overloads"].as_array().expect("overloads array");
+            let matches_sql = overloads.iter().any(|overload| {
                 let req = &overload["request"];
                 let required_ok = req["required"]
                     .as_array()
@@ -2150,8 +2319,20 @@ fn assert_rpc_argument_shapes(entries: &BTreeMap<String, Value>, references: &[R
                 let possible_ok = shape.possible.iter().all(|k| props.contains_key(k));
                 required_ok && possible_ok
             });
+            let matches_reader_projection = (dashboard_projection_supported
+                && reference.name == "dashboard_financial_summary"
+                && !shape.possible.is_empty()
+                && shape.possible.iter().all(|k| k == "p_projection")
+                && shape.required.iter().all(|k| k == "p_projection"))
+                || (comments_summary_supported
+                    && reference.name == "resource_comments"
+                    && shape.possible.len() == 3
+                    && shape
+                        .possible
+                        .iter()
+                        .all(|k| matches!(k.as_str(), "p_id" | "p_kind" | "p_summary")));
             assert!(
-                matches,
+                matches_sql || matches_reader_projection,
                 "{}:{} cannot call {} with these RPC arguments: {}",
                 reference.file,
                 reference.line,
@@ -2164,6 +2345,7 @@ fn assert_rpc_argument_shapes(entries: &BTreeMap<String, Value>, references: &[R
             );
         }
     }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -2201,9 +2383,12 @@ async fn db_api_surface() {
             references.len() > 25,
             "Reference scan must cover the delivered application, not an empty subset"
         );
-        // Catalogue generation requires an authenticated invoker signature for each
-        // reference before comparing the generated contracts or checking payloads.
-        let catalogue = assert_native_rpc_catalogue(&db, &root, &references).await?;
+        let reader_routes = scan_invoice_repository_routes(&root)?;
+        // Catalogue generation requires an authenticated invoker signature (or a
+        // verified luminovia-reader route) for each reference before comparing
+        // the generated contracts or checking payloads.
+        let catalogue =
+            assert_native_rpc_catalogue(&db, &root, &references, &reader_routes).await?;
         println!(
             "PASS All {} finite delivered frontend RPC references resolve to executable migrated APIs",
             references.len()
@@ -2392,7 +2577,7 @@ async fn db_api_surface() {
             "PASS Active read-only RPCs have GET or an explicitly reviewed POST request body"
         );
 
-        assert_rpc_argument_shapes(&catalogue, &references);
+        assert_rpc_argument_shapes(&catalogue, &references, &reader_routes, &root)?;
         let verified_payloads = references
             .iter()
             .filter(|r| r.argument_shapes.iter().any(Option::is_some))

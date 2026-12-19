@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 use crate::qa;
 use crate::qa::QaError;
 use crate::qa::db::with_default_test_database;
-use crate::qa::util::{sha256_hex, test_workspace_root};
+use crate::qa::util::{repo_root, sha256_hex};
 
 // pg_catalog only makes type names stable regardless of the caller's search_path.
 const CATALOGUE_SQL: &str = r#"
@@ -508,7 +508,7 @@ async fn db_sql_calculation() {
         let inventory = inspect_calculations_from_rows(&rows)?;
         let current = calculation_baseline(&inventory);
 
-        let baseline_path = test_workspace_root().join("scripts/sql-calculation-baseline.json");
+        let baseline_path = repo_root().join("scripts/sql-calculation-baseline.json");
         let baseline_raw = fs::read_to_string(&baseline_path).map_err(|err| {
             QaError::new(format!(
                 "Failed to read {}: {err}",

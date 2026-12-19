@@ -446,23 +446,25 @@ const guideModules: GuideModule[] = [
     area: "courses",
     path: "/courses",
     title: {
-      de: "Kurse per JSON oder ZIP importieren",
-      en: "Import courses from JSON or ZIP",
+      de: "Kurse per JSON oder ZIP importieren und exportieren",
+      en: "Import and export courses with JSON or ZIP",
     },
     summary: {
-      de: "Übernimm Kursvorlagen und Terminblöcke und prüfe Ziele, Zuweisungen und vorhandene Treffer.",
-      en: "Transfer course templates and teaching blocks, and review destinations, assignments and existing matches.",
+      de: "Übernimm Kursvorlagen und Terminblöcke per Import oder lade berechtigte Kurse, Entwürfe und Vorlagen konfigurierbar als JSON-Datei herunter.",
+      en: "Transfer course templates and teaching blocks by import, or download authorized courses, drafts and templates as a configurable JSON file.",
     },
     steps: {
       de: [
         "Öffne in der Kursliste Planung und Import. Wähle die JSON-Dateien oder das ZIP aus und prüfe die Zeitzone und Termine in der Vorschau.",
         "Unternehmenskonten wählen ihr eigenes Zielunternehmen und speichern Entwürfe oder reichen Aufträge zur Prüfung ein.",
         "Als Verwaltung kannst du ein aktives Dozentenkonto für eine Dateigruppe oder in den Details einer einzelnen Datei auswählen. Prüfe getrennte Parallelgruppen vor der Bestätigung.",
+        "Für einen konfigurierbaren JSON-Export öffne JSON exportieren in der Kursliste (bei Dozierenden direkt neben Kursmaterialien). Wähle Filter oder einzelne Einträge aus — der Export berücksichtigt automatisch deine Rolle.",
       ],
       en: [
         "Open Planning and import in the course list. Select the JSON files or ZIP and check the time zone and sessions in the preview.",
         "Company accounts select their own destination company and save drafts or submit assignments for review.",
         "Staff can choose an active lecturer account for a file group or in an individual file's details. Review separate parallel groups before confirming.",
+        "For a configurable JSON export, open Export JSON in the course list (directly next to Course materials for lecturers). Choose filters or individual entries — the export automatically enforces your role scope.",
       ],
     },
     problem: {
@@ -481,7 +483,9 @@ const guideModules: GuideModule[] = [
     },
     keywords: [
       "kursimport",
+      "kursexport",
       "json",
+      "export",
       "zip",
       "unternehmen",
       "lecturer",

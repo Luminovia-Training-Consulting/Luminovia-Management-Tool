@@ -280,7 +280,7 @@
   "function private.export_chat_archive(uuid)": "467b0527028ee6d73b8bdfb22232ccddf69e11a9690eb5215cc6511e762aec53",
   "function private.export_chat_history(uuid,timestamp with time zone,uuid)": "9112d996aed839352a37ec68a8665b708adad139b097675091e1f69d0268f6b2",
   "function private.finance_earnings_rows(boolean,uuid)": "9b3828d6cbe000aaab98e170d512c80b02484d4c129287b56135830076e85342",
-  "function private.finance_forecast(date,date,text,numeric)": "38141e028125c8844fe22575b32c6243b9458cd3b87e8dc5d18030c6e046e12e",
+  "function private.finance_forecast(date,date,text,numeric)": "6689b049e6762223ed8343d102ccf4105b59fe6f8cfdf0585f3c0a23f11c6dde",
   "function private.finance_forecast_period(date,date)": "f0e19091aebec09ac5f0d063149b794f1dc18605960a2ce8035ce2c786fc0541",
   "function private.finance_period(date,date)": "5e83fa3a15586c866c83b82768c0b287c4f51c482e61914514033bbe689cab7c",
   "function private.finance_statement(date,date,boolean)": "5c353e094bb7776c9daa6d365e292a9b44d14a67799d8fc5089c6f09219be502",

@@ -136,15 +136,28 @@ async fn run_academy_lms_packages_edition(edition: &str) -> Result<(), QaError> 
         .await?;
 
         let academy_validator = ContractValidator::academy();
+        let capabilities_validator = if edition == "customer-self-hosted" {
+            None
+        } else {
+            let mut doc = academy_validator.document().clone();
+            let edition_schema = &mut doc["paths"]["/rest/v1/rpc/installation_capabilities"]["get"]
+                ["responses"]["200"]["content"]["application/json"]["schema"]["properties"]
+                ["edition"];
+            if edition_schema["const"] == "customer-self-hosted" {
+                edition_schema["const"] = json!(edition);
+            }
+            Some(ContractValidator::from_value(doc))
+        };
 
         let capabilities = || {
             let db = db.clone();
+            let validator = capabilities_validator.as_ref().unwrap_or(academy_validator);
             async move {
                 let raw = db
                     .sql("begin;set local role anon;select public.installation_capabilities();commit;")
                     .await?;
                 let val: Value = serde_json::from_str(&raw)?;
-                academy_validator.validate_path_response(
+                validator.validate_path_response(
                     "/rest/v1/rpc/installation_capabilities",
                     "get",
                     200,

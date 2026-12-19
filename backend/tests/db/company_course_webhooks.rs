@@ -315,7 +315,60 @@ async fn handle_bridge_rpc(
                 q(p_id),
                 q(p_token)
             );
-            run_service_sql(&state.db, &stmt).await
+            match run_service_sql(&state.db, &stmt).await {
+                Ok(val) => {
+                    let out = match serde_json::from_str::<Value>(&val) {
+                        Ok(Value::Object(obj)) => {
+                            let (Some(dest), Some(secret), Some(event)) = (
+                                obj.get("destination").and_then(Value::as_str),
+                                obj.get("signing_secret").and_then(Value::as_str),
+                                obj.get("event"),
+                            ) else {
+                                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                            };
+                            let (Some(event_id), Some(secret_bytes), Ok(body_str)) = (
+                                event.get("id").and_then(Value::as_str),
+                                decode_hex_32(secret),
+                                serde_json::to_string(event),
+                            ) else {
+                                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                            };
+                            let timestamp = (jiff::Timestamp::now().as_second()).to_string();
+                            let Ok(mut mac) = HmacSha256::new_from_slice(&secret_bytes) else {
+                                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                            };
+                            mac.update(timestamp.as_bytes());
+                            mac.update(b".");
+                            mac.update(body_str.as_bytes());
+                            let sig_bytes = mac.finalize().into_bytes();
+                            let signature = format!(
+                                "v1={}",
+                                sig_bytes
+                                    .iter()
+                                    .map(|b| format!("{b:02x}"))
+                                    .collect::<String>()
+                            );
+                            json!({
+                                "destination": dest,
+                                "body": body_str,
+                                "event_id": event_id,
+                                "timestamp": timestamp,
+                                "signature": signature,
+                            })
+                            .to_string()
+                        }
+                        Ok(other) => other.to_string(),
+                        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                    };
+                    return (
+                        StatusCode::OK,
+                        [(header::CONTENT_TYPE, "application/json")],
+                        out,
+                    )
+                        .into_response();
+                }
+                Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            }
         }
         "finish_company_course_webhook" => {
             let Some(p_id) = body.get("p_id").and_then(Value::as_str) else {

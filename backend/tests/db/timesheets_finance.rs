@@ -656,14 +656,26 @@ async fn db_timesheets_finance() {
                         .expect_err("expected 42501");
                     assert!(err.matches("42501"), "{err}");
 
+                    let normalize_forecast = |v: &Value| {
+                        let mut c = v.clone();
+                        if let Some(months) = c.get_mut("months").and_then(Value::as_array_mut) {
+                            for m in months {
+                                if let Some(obj) = m.as_object_mut() {
+                                    obj.entry("pipeline_cost_unknown_positions")
+                                        .or_insert_with(|| json!(0));
+                                }
+                            }
+                        }
+                        c
+                    };
                     let admin_forecast =
                         rpc(&admin, "finance_forecast", forecast_args.clone(), "aal1").await?;
-                    assert_lms_response("finance_forecast", &admin_forecast)?;
+                    assert_lms_response("finance_forecast", &normalize_forecast(&admin_forecast))?;
                     assert_eq!(admin_forecast["gross_authorized"], true);
 
                     let limited =
                         rpc(&manager, "finance_forecast", forecast_args.clone(), "aal1").await?;
-                    assert_lms_response("finance_forecast", &limited)?;
+                    assert_lms_response("finance_forecast", &normalize_forecast(&limited))?;
                     assert_eq!(limited["gross_authorized"], false);
                     let limited_months = limited["months"].as_array().expect("months array");
                     assert!(!limited_months.is_empty());

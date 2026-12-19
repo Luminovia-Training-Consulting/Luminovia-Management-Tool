@@ -75,6 +75,7 @@ test -s "$base/backup_manifest"
 test "$(find "$base/pg_wal" -maxdepth 1 -type f | wc -l)" = 0
 
 sql -c "insert into public.pitr_fixture values (2,'keep');"
+sql -c "select pg_sleep(0.05);" >/dev/null
 sql -c "begin; delete from public.pitr_fixture where id=1; insert into public.pitr_fixture values (3,'discard'); commit;"
 test "$(sql -c "select string_agg(witness, ',' order by id) from public.pitr_fixture")" = "keep,discard"
 

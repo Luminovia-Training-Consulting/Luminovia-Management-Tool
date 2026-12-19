@@ -127,8 +127,9 @@ impl ContactLockWriter {
             .map_err(|_| QaError::new("Contact writer timed out waiting for 'contact locked'"))
             .and_then(|r| r)
         {
-            let _ = stdin.write_all(b"rollback;\n").await;
+            let _ = stdin.write_all(b"rollback;\n\\q\n").await;
             let _ = stdin.shutdown().await;
+            drop(stdin);
             let _ = child.wait().await;
             let err_text = stderr_task.await.unwrap_or_else(|_| Ok(String::new()))?;
             let detail = if err_text.trim().is_empty() {
@@ -155,7 +156,7 @@ impl ContactLockWriter {
         }
         self.finished = true;
         let commit_sql = format!(
-            "insert into private.course_workspace_settings(run_id,contact_id,version)\n      values({},{},1);commit;\n",
+            "insert into private.course_workspace_settings(run_id,contact_id,version)\n      values({},{},1);commit;\n\\q\n",
             q(pending_run),
             q(source),
         );
@@ -179,6 +180,7 @@ impl ContactLockWriter {
             } => {
                 stdin.write_all(commit_sql.as_bytes()).await?;
                 stdin.shutdown().await?;
+                drop(stdin);
                 let status = child.wait().await?;
                 let err_text = stderr_task.await.unwrap_or_else(|_| Ok(String::new()))?;
                 if !status.success() {

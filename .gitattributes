@@ -3,6 +3,7 @@
 /.node-version text eol=lf
 /portal text eol=lf
 /deploy/hostinger/notification-push/licenses/http_ece-LICENSE.txt text eol=lf
+/backend/src/assets/LICENSE-DejaVu.txt text eol=lf
 *.rs text eol=lf
 *.ts text eol=lf
 *.tsx text eol=lf

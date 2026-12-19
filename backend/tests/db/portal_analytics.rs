@@ -13,7 +13,17 @@ fn num_list(arr: &[Value], extract: impl Fn(&Value) -> Option<f64>) -> Vec<Optio
 
 fn int_list(arr: &[Value], key: &str) -> Vec<i64> {
     arr.iter()
-        .map(|item| item[key].as_i64().expect("expected integer field"))
+        .map(|item| {
+            item[key]
+                .as_i64()
+                .or_else(|| {
+                    item[key]
+                        .as_f64()
+                        .filter(|v| v.is_finite() && v.fract() == 0.0)
+                        .map(|v| v as i64)
+                })
+                .expect("expected integer field")
+        })
         .collect()
 }
 
@@ -364,7 +374,7 @@ async fn db_portal_analytics() {
         assert!(own_months[0]["currencies"]["EUR"]["past_gross"].is_null());
 
         let clipped = report(&instructor, "personal", None, "2026-04-01", "2026-04-02").await?;
-        assert_eq!(clipped["months"][0]["past_minutes"].as_i64(), Some(30));
+        assert_eq!(clipped["months"][0]["past_minutes"].as_f64(), Some(30.0));
         assert_eq!(clipped["months"][0]["past_assignments"].as_i64(), Some(0));
 
         let company = report_default(&client, "company", Some(&org)).await?;
@@ -395,7 +405,7 @@ async fn db_portal_analytics() {
             all["months"][1]["currencies"]["EUR"]["past_gross"].as_f64(),
             Some(999.0)
         );
-        assert_eq!(all["months"][1]["past_minutes"].as_i64(), Some(270));
+        assert_eq!(all["months"][1]["past_minutes"].as_f64(), Some(270.0));
         let filtered = report_default(&administrator, "staff", Some(&other_org)).await?;
         assert_eq!(
             filtered["months"][1]["currencies"]["EUR"]["past_net"].as_f64(),
@@ -419,7 +429,7 @@ async fn db_portal_analytics() {
         )
         .await?;
         assert_eq!(future["months"][0]["open_positions"].as_i64(), Some(3));
-        assert_eq!(future["months"][0]["future_minutes"].as_i64(), Some(240));
+        assert_eq!(future["months"][0]["future_minutes"].as_f64(), Some(240.0));
         assert_eq!(future["months"][0]["future_assignments"].as_i64(), Some(3));
         assert_eq!(
             future["months"][0]["currencies"]["AUD"]["future_net"].as_f64(),

@@ -14,12 +14,9 @@ use std::sync::{Arc, Mutex};
 const PORTAL_HTTP_ALIAS_PREFIX: &str = "/functions/v1/portal-api/v1/";
 
 const FEATURE_FIXTURE_OPERATIONS: &[(&str, &[&str])] = &[
+    ("academy_branding.rs", &["export_admin_audit_events"]),
     (
-        "academy-branding-db-tests.mjs",
-        &["export_admin_audit_events"],
-    ),
-    (
-        "academy-course-creation-db-tests.mjs",
+        "academy_course_creation.rs",
         &[
             "course_timeline",
             "course_creator_drafts",
@@ -27,19 +24,19 @@ const FEATURE_FIXTURE_OPERATIONS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "course-bulk-archive-db-tests.mjs",
+        "course_bulk_archive.rs",
         &["academy_course_archive_runs", "archive_course_runs"],
     ),
     (
-        "course-series-db-tests.mjs",
+        "course_series.rs",
         &["course_series_for_run", "revise_course_series"],
     ),
     (
-        "course-scorm-runtime-db-tests.mjs",
+        "course_scorm_runtime.rs",
         &["read_course_scorm_runtime", "save_course_scorm_runtime"],
     ),
     (
-        "learning-program-db-tests.mjs",
+        "learning_program.rs",
         &[
             "set_learning_program_prerequisite",
             "learning_program_grade_report",
@@ -49,7 +46,7 @@ const FEATURE_FIXTURE_OPERATIONS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "academy-course-document-db-tests.mjs",
+        "academy_course_document.rs",
         &[
             "learning_portfolio",
             "learning_portfolio_command",
@@ -64,7 +61,7 @@ const FEATURE_FIXTURE_OPERATIONS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "course-workspace-db-tests.mjs",
+        "course_workspace.rs",
         &[
             "course_material_metadata_history",
             "course_material_usage",
@@ -82,20 +79,14 @@ const FEATURE_FIXTURE_OPERATIONS: &[(&str, &[&str])] = &[
             "report_course_xapi_delivery",
         ],
     ),
+    ("course_submissions.rs", &["set_course_exam_extra_time"]),
+    ("academy_course_quiz_pool.rs", &["start_course_quiz_pool"]),
     (
-        "course-submissions-db-tests.mjs",
-        &["set_course_exam_extra_time"],
-    ),
-    (
-        "academy-course-quiz-pool-db-tests.mjs",
-        &["start_course_quiz_pool"],
-    ),
-    (
-        "academy-course-h5p-import-db-tests.mjs",
+        "academy_course_h5p_import.rs",
         &["course_h5p_question_import", "course_h5p_collection_import"],
     ),
     (
-        "academy-question-bank-db-tests.mjs",
+        "academy_question_bank.rs",
         &[
             "course_question_bank",
             "course_question_bank_action",
@@ -103,11 +94,11 @@ const FEATURE_FIXTURE_OPERATIONS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "academy-course-competency-db-tests.mjs",
+        "academy_course_competency.rs",
         &["course_competencies", "course_competency_action"],
     ),
     (
-        "academy-course-peer-feedback-db-tests.mjs",
+        "academy_course_peer_feedback.rs",
         &[
             "course_peer_feedback",
             "course_peer_feedback_attachment",
@@ -117,18 +108,18 @@ const FEATURE_FIXTURE_OPERATIONS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "course-assignments-db-tests.mjs",
+        "course_assignments.rs",
         &["course_assignments", "course_assignment_action"],
     ),
     (
-        "course-completion-policy-db-tests.mjs",
+        "course_completion_policy.rs",
         &[
             "course_completion_policy",
             "course_completion_policy_action",
         ],
     ),
     (
-        "academy-course-text-exam-db-tests.mjs",
+        "academy_course_text_exam.rs",
         &[
             "course_text_exam",
             "course_text_exam_action",
@@ -136,11 +127,11 @@ const FEATURE_FIXTURE_OPERATIONS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "course-h5p-playback-db-tests.mjs",
+        "course_h5p_playback.rs",
         &["course_h5p_packages", "course_h5p_action"],
     ),
     (
-        "course-curriculum-catalogue-db-tests.mjs",
+        "course_curriculum_catalogue.rs",
         &["course_curriculum_catalogue"],
     ),
 ];
@@ -279,9 +270,9 @@ fn contains_word(haystack: &str, word: &str) -> bool {
 }
 
 async fn check_course_access(db: Arc<TestDatabase>, edition: &str) -> Result<(), qa::QaError> {
-    let scripts_dir = qa::util::repo_root().join("scripts");
+    let fixtures_dir = qa::util::repo_root().join("backend/tests/db");
     for (fixture, endpoints) in FEATURE_FIXTURE_OPERATIONS {
-        let source = std::fs::read_to_string(scripts_dir.join(fixture))?;
+        let source = std::fs::read_to_string(fixtures_dir.join(fixture))?;
         for endpoint in *endpoints {
             assert!(
                 contains_word(&source, endpoint),

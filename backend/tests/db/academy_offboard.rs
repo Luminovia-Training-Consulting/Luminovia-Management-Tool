@@ -24,7 +24,7 @@ fn resolve_academy_operator_bin() -> Result<PathBuf, QaError> {
         "luminovia-academy"
     };
     if let Ok(current) = std::env::current_exe() {
-        for ancestor in current.ancestors().skip(1).take(3) {
+        for ancestor in current.ancestors().skip(1).take(6) {
             let candidate = ancestor.join(exe_name);
             if candidate.is_file() {
                 return Ok(candidate);

@@ -388,11 +388,9 @@ The two Compose profiles and the first-install command are covered by the dedica
 
 ```sh
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test ops_academy_a --test ops_academy_cli_b
-node scripts/testing/academy-ingress-check.mjs "$caddy_binary" \
-  "$runtime_root/browser" "$package_directory/manifest.json" "$portal_origin" 45682 "$envoy_binary"
 ```
 
-Use the Caddy and Envoy binaries from the images pinned in `compose.override.yml`. The second command checks every signed browser file through a private local TLS certificate. It confirms deep links, PWA caching, the Realtime WebSocket handshake, the maintenance fence and the dedicated API surface. It also spends the entire test licence's API allowance and expects HTTP 429 with `Retry-After` on the next request. Use a staging licence with 60–1,000 requests per minute and reserve the chosen local port plus the port 10 higher. Repeat the browser and transport checks against the actual independently provisioned backend before public activation.
+Repeat the browser and transport checks against the actual independently provisioned backend using the pinned Caddy and Envoy images from `compose.override.yml` before public activation (confirming signed browser files, deep links, PWA caching, the Realtime WebSocket handshake, the maintenance fence, the dedicated API surface and HTTP 429 with `Retry-After` once the test licence's per-minute API allowance is exhausted).
 
 The dedicated public API has one shared allowance per Envoy instance. The signed amount is the burst size and the bucket refills each minute. Requests for static files and private service-to-service calls stay outside this allowance. Review occupancy, storage and mail limits alongside ingress when [renewing a licence](#apply-a-renewed-licence-on-the-same-release) or planning an upgrade.
 
@@ -448,7 +446,7 @@ sudo "$verified_absolute_operator_path" --recovery backup \
   "$runtime_root" "$installation_id" "$release_commit" --recipient "$age_recipient"
 ```
 
-The command verifies the dedicated mounts and cold database state before encrypting files directly to an archive in the private `backups` directory. The archive contains the physical PostgreSQL 17 cluster, including Auth, roles, databases and migration ledger, Storage objects, local mail capture if present, browser release, private runtime and configuration volumes. It also preserves the optional private `runtime.env.webhooks.env` receiver settings and the `runtime-handoff.json` operator receipt. The Deno cache volume, if present, is excluded and rebuilt from the reviewed images. Copy the encrypted set off the deployment machine while preserving private permissions, confirm its SHA-256 using the recorded value, then resume the approved original services. Keep the receipt with the archive. Health uses its `captured_at` time to report freshness after copies. Earlier receipts without a capture time report it as unverified. A new backup supplies the timestamp.
+The command verifies the dedicated mounts and cold database state before encrypting files directly to an archive in the private `backups` directory. The archive contains the physical PostgreSQL 17 cluster, including Auth, roles, databases and migration ledger, Storage objects, local mail capture if present, browser release, private runtime and configuration volumes. It also preserves the optional private `runtime.env.webhooks.env` receiver settings and the `runtime-handoff.json` operator receipt. Copy the encrypted set off the deployment machine while preserving private permissions, confirm its SHA-256 using the recorded value, then resume the approved original services. Keep the receipt with the archive. Health uses its `captured_at` time to report freshness after copies. Earlier receipts without a capture time report it as unverified. A new backup supplies the timestamp.
 
 To rehearse or recover, use an independent host with an empty Compose namespace and the same absolute runtime path. Keep ingress closed. Use only an archive from the agreed recovery storage and make sure the original installation's Linux ownership is usable on the recovery machine.
 

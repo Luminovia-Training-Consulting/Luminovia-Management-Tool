@@ -11,6 +11,7 @@ use crate::qa;
 use crate::qa::QaError;
 use crate::qa::academy::format_utc_millis;
 use crate::qa::db::{TestDatabase, q, with_default_test_database};
+use crate::qa::takeover::takeover_lecturer_fixtures;
 use crate::qa::util::{random_uuid, sha256_hex};
 
 fn to_utc_iso_millis(raw: &str) -> Result<String, QaError> {
@@ -660,4 +661,677 @@ async fn db_course_json_import() {
     })
     .await
     .expect("db_course_json_import failed");
+}
+
+async fn export_with_options(
+    db: &TestDatabase,
+    who: &str,
+    named_target: &str,
+    budget: bool,
+    materials: bool,
+    assignee: bool,
+) -> Result<Value, QaError> {
+    rpc(
+        db,
+        who,
+        "course_json_export",
+        &format!(
+            "{named_target}, p_include_budget => {budget}, \
+             p_include_materials => {materials}, p_include_assignee => {assignee}"
+        ),
+        "POST",
+    )
+    .await
+}
+
+async fn sql_utc_offset(db: &TestDatabase, interval: &str) -> Result<String, QaError> {
+    db.sql(&format!(
+        "select to_char((now() + interval {}) at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
+        q(interval),
+    ))
+    .await
+}
+
+async fn actor_id_list(db: &TestDatabase, who: &str, table: &str) -> Result<Vec<String>, QaError> {
+    let value = db
+        .actor_json(
+            who,
+            &format!("select coalesce(jsonb_agg(id order by id), '[]'::jsonb) from {table}"),
+        )
+        .await?;
+    value
+        .as_array()
+        .ok_or_else(|| QaError::new(format!("expected JSON array from {table}, got {value}")))?
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| QaError::new(format!("expected UUID string in {table}: {item}")))
+        })
+        .collect()
+}
+
+fn str_field<'a>(val: &'a Value, key: &str) -> Result<&'a str, QaError> {
+    val.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| QaError::new(format!("missing string field '{key}' in {val}")))
+}
+
+fn assert_json_number_eq(actual: &Value, expected: f64, label: &str) {
+    let num = actual
+        .as_f64()
+        .unwrap_or_else(|| panic!("expected numeric JSON for {label}, got {actual}"));
+    assert!(
+        (num - expected).abs() < 1e-6,
+        "numeric mismatch for {label}: got {num}, expected {expected}"
+    );
+}
+
+fn contains_object_key(value: &Value, keys: &[&str]) -> bool {
+    match value {
+        Value::Object(map) => map
+            .iter()
+            .any(|(key, child)| keys.contains(&key.as_str()) || contains_object_key(child, keys)),
+        Value::Array(items) => items.iter().any(|item| contains_object_key(item, keys)),
+        _ => false,
+    }
+}
+
+fn assert_workspace_sanitized(workspace: &Value, forbidden_substrings: &[&str]) {
+    let restricted_keys = ["planning_budget", "internal_customer_price", "pricing"];
+    assert!(
+        !contains_object_key(workspace, &restricted_keys),
+        "workspace leaked restricted pricing/budget key: {workspace}"
+    );
+    let serialized = workspace.to_string();
+    for needle in forbidden_substrings {
+        assert!(
+            !serialized.contains(needle),
+            "workspace leaked forbidden value '{needle}': {workspace}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn db_course_json_export_isolation() {
+    if !qa::require_portal_test_mode("db_course_json_export_isolation") {
+        return;
+    }
+
+    with_default_test_database("course_json_export_isolation", |db| async move {
+        let admin = random_uuid();
+        let management = random_uuid();
+        let company_a = random_uuid();
+        let company_b = random_uuid();
+        let client_a = random_uuid();
+        let client_b = random_uuid();
+        let lecturer_1 = random_uuid();
+        let lecturer_2 = random_uuid();
+        let lecturer_1_name = "Fictional Lecturer One";
+        let lecturer_2_name = "Fictional Lecturer Two";
+
+        let accounts = [
+            (&admin, "admin"),
+            (&management, "management"),
+            (&client_a, "client"),
+            (&client_b, "client"),
+            (&lecturer_1, "lecturer"),
+            (&lecturer_2, "lecturer"),
+        ];
+        let users_values = accounts
+            .iter()
+            .map(|(id, _)| {
+                format!(
+                    "({}, {}, now())",
+                    q(id),
+                    q(&format!("{id}@example.invalid"))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let roles_values = accounts
+            .iter()
+            .map(|(id, role)| format!("({}, {})", q(id), q(role)))
+            .collect::<Vec<_>>()
+            .join(",");
+
+        db.sql(&format!(
+            "insert into auth.users(id,email,email_confirmed_at) values {users_values};
+             insert into public.user_roles(user_id,role) values {roles_values};
+             update public.profiles set display_name = {l1_name} where id = {l1};
+             update public.profiles set display_name = {l2_name} where id = {l2};
+             insert into public.organisations(id,name,archived_at) values
+               ({comp_a},'Isolation Company A',null),
+               ({comp_b},'Isolation Company B',null);
+             insert into public.client_organisation_memberships(user_id,organisation_id) values
+               ({cl_a},{comp_a}),
+               ({cl_b},{comp_b});",
+            l1_name = q(lecturer_1_name),
+            l1 = q(&lecturer_1),
+            l2_name = q(lecturer_2_name),
+            l2 = q(&lecturer_2),
+            comp_a = q(&company_a),
+            comp_b = q(&company_b),
+            cl_a = q(&client_a),
+            cl_b = q(&client_b),
+        ))
+        .await?;
+
+        assert_eq!(
+            db.sql("select edition from private.installation_identity")
+                .await?,
+            "internal"
+        );
+        takeover_lecturer_fixtures(&db, &[&lecturer_1, &lecturer_2], true).await?;
+        for company in [&company_a, &company_b] {
+            db.actor(
+                &admin,
+                &format!(
+                    "select public.set_company_premium({},true,0,{})",
+                    q(company),
+                    q(&random_uuid()),
+                ),
+            )
+            .await?;
+        }
+
+        // Keep Course A within the default 168h assignment_customer_policy lead window
+        // so RLS allows the assigned lecturer to read their own course_runs row.
+        let claim_deadline = sql_utc_offset(&db, "1 day").await?;
+        let start_a = sql_utc_offset(&db, "2 days").await?;
+        let end_a = sql_utc_offset(&db, "2 days 2 hours").await?;
+        let start_b = sql_utc_offset(&db, "3 days").await?;
+        let end_b = sql_utc_offset(&db, "3 days 2 hours").await?;
+        let start_c = sql_utc_offset(&db, "4 days").await?;
+        let end_c = sql_utc_offset(&db, "4 days 2 hours").await?;
+
+        // Management (courses.manage + jobs.manage, without finance.gross.read) imports
+        // linked net offers so both admin and management can export job_a and job_b.
+        let course_a_payload = json!({
+            "format": "luminovia.course",
+            "version": 1,
+            "course": {
+                "title": "Isolation Course A",
+                "description": "Company A training course",
+                "syllabus": "Module A",
+                "prerequisites": "None",
+                "exam_required": false,
+                "planning_budget": { "amount": 425.5, "currency": "EUR", "rate_unit": "per_day" },
+            },
+            "run": {
+                "time_zone": "Europe/Berlin",
+                "delivery_type": "online",
+                "teaching_language": "en",
+                "exam_required": false,
+                "sessions": [{ "starts_at": start_a, "ends_at": end_a }],
+            },
+            "offer": {
+                "linked_course": true,
+                "audience": "marketplace",
+                "terms": "Fictional assignment A terms.",
+                "requires_contract": false,
+                "claim_deadline": claim_deadline,
+                "pricing": {
+                    "basis": "net",
+                    "amount": 125,
+                    "total_amount": 250,
+                    "currency": "EUR",
+                    "rate_unit": "per_hour",
+                },
+                "assignee": { "display_name": lecturer_1_name },
+            },
+        });
+        let course_b_payload = json!({
+            "format": "luminovia.course",
+            "version": 1,
+            "course": {
+                "title": "Isolation Course B",
+                "description": "Company B training course",
+                "syllabus": "Module B",
+                "prerequisites": "None",
+                "exam_required": false,
+                "planning_budget": { "amount": 675.25, "currency": "EUR", "rate_unit": "per_day" },
+            },
+            "run": {
+                "time_zone": "Europe/Berlin",
+                "delivery_type": "online",
+                "teaching_language": "en",
+                "exam_required": false,
+                "sessions": [{ "starts_at": start_b, "ends_at": end_b }],
+            },
+            "offer": {
+                "linked_course": true,
+                "audience": "marketplace",
+                "terms": "Fictional assignment B terms.",
+                "requires_contract": false,
+                "claim_deadline": claim_deadline,
+                "pricing": {
+                    "basis": "net",
+                    "amount": 150,
+                    "total_amount": 300,
+                    "currency": "EUR",
+                    "rate_unit": "per_hour",
+                },
+                "assignee": { "display_name": lecturer_2_name },
+            },
+        });
+        let draft_c_payload = json!({
+            "format": "luminovia.course",
+            "version": 1,
+            "course": {
+                "title": "Isolation Draft C",
+                "description": "Company B unpublished draft course",
+                "syllabus": "Module C",
+                "prerequisites": "None",
+                "exam_required": false,
+                "planning_budget": { "amount": 310.0, "currency": "EUR", "rate_unit": "per_day" },
+            },
+            "run": {
+                "time_zone": "Europe/Berlin",
+                "delivery_type": "online",
+                "teaching_language": "de",
+                "exam_required": false,
+                "sessions": [{ "starts_at": start_c, "ends_at": end_c }],
+            },
+        });
+
+        let course_a = save_import(
+            &db,
+            &management,
+            &random_uuid(),
+            Some(&company_a),
+            &course_a_payload,
+            true,
+        )
+        .await?;
+        let course_b = save_import(
+            &db,
+            &management,
+            &random_uuid(),
+            Some(&company_b),
+            &course_b_payload,
+            true,
+        )
+        .await?;
+        let draft_c = save_import(
+            &db,
+            &admin,
+            &random_uuid(),
+            Some(&company_b),
+            &draft_c_payload,
+            false,
+        )
+        .await?;
+
+        let run_a_id = str_field(&course_a, "course_run_id")?;
+        let template_a_id = str_field(&course_a, "template_id")?;
+        let job_a_id = str_field(&course_a, "job_id")?;
+        let run_b_id = str_field(&course_b, "course_run_id")?;
+        let template_b_id = str_field(&course_b, "template_id")?;
+        let job_b_id = str_field(&course_b, "job_id")?;
+        let run_c_id = str_field(&draft_c, "course_run_id")?;
+        let template_c_id = str_field(&draft_c, "template_id")?;
+        assert_eq!(draft_c.get("job_id"), Some(&Value::Null));
+        assert_eq!(draft_c["published"], false);
+
+        db.sql(&format!(
+            "update public.course_runs set published = true where id in ({}, {})",
+            q(run_a_id),
+            q(run_b_id),
+        ))
+        .await?;
+        assert_eq!(
+            db.sql(&format!(
+                "select published from public.course_runs where id = {}",
+                q(run_c_id),
+            ))
+            .await?,
+            "f"
+        );
+        assert_eq!(
+            db.sql(&format!(
+                "select status from public.jobs where id = {}",
+                q(job_a_id),
+            ))
+            .await?,
+            "filled"
+        );
+        assert_eq!(
+            db.sql(&format!(
+                "select status from public.jobs where id = {}",
+                q(job_b_id),
+            ))
+            .await?,
+            "filled"
+        );
+        assert_eq!(
+            db.sql(&format!(
+                "select count(*) from public.job_claims \
+                 where (job_id = {} and lecturer_id = {} and status = 'confirmed') \
+                    or (job_id = {} and lecturer_id = {} and status = 'confirmed')",
+                q(job_a_id),
+                q(&lecturer_1),
+                q(job_b_id),
+                q(&lecturer_2),
+            ))
+            .await?,
+            "2"
+        );
+
+        // 1. Admin & management can export Course A, Course B, Draft C (run + template),
+        //    Job A, and Job B, including budget, pricing, and assignee when requested.
+        for actor in [&admin, &management] {
+            let exported_a = export_with_options(
+                &db,
+                actor,
+                &format!("p_run_id => {}", q(run_a_id)),
+                true,
+                false,
+                true,
+            )
+            .await?;
+            assert_eq!(exported_a["organisation_name"], "Isolation Company A");
+            assert_eq!(exported_a["course"]["title"], "Isolation Course A");
+            assert_json_number_eq(
+                &exported_a["course"]["planning_budget"]["amount"],
+                425.5,
+                "course A planning_budget.amount",
+            );
+            assert_eq!(exported_a["course"]["planning_budget"]["currency"], "EUR");
+            assert_eq!(
+                exported_a["course"]["planning_budget"]["rate_unit"],
+                "per_day"
+            );
+
+            let exported_b = export_with_options(
+                &db,
+                actor,
+                &format!("p_run_id => {}", q(run_b_id)),
+                true,
+                false,
+                true,
+            )
+            .await?;
+            assert_eq!(exported_b["organisation_name"], "Isolation Company B");
+            assert_eq!(exported_b["course"]["title"], "Isolation Course B");
+            assert_json_number_eq(
+                &exported_b["course"]["planning_budget"]["amount"],
+                675.25,
+                "course B planning_budget.amount",
+            );
+
+            let exported_c = export_with_options(
+                &db,
+                actor,
+                &format!("p_run_id => {}", q(run_c_id)),
+                true,
+                false,
+                true,
+            )
+            .await?;
+            assert_eq!(exported_c["organisation_name"], "Isolation Company B");
+            assert_eq!(exported_c["course"]["title"], "Isolation Draft C");
+            assert_json_number_eq(
+                &exported_c["course"]["planning_budget"]["amount"],
+                310.0,
+                "draft C planning_budget.amount",
+            );
+
+            let exported_tpl_c = export_with_options(
+                &db,
+                actor,
+                &format!("p_template_id => {}", q(template_c_id)),
+                true,
+                false,
+                true,
+            )
+            .await?;
+            assert_eq!(exported_tpl_c.get("run"), Some(&Value::Null));
+            assert_eq!(exported_tpl_c.get("offer"), Some(&Value::Null));
+            assert_eq!(exported_tpl_c["course"]["title"], "Isolation Draft C");
+
+            let exported_job_a = export_with_options(
+                &db,
+                actor,
+                &format!("p_job_id => {}", q(job_a_id)),
+                true,
+                false,
+                true,
+            )
+            .await?;
+            assert_json_number_eq(
+                &exported_job_a["course"]["planning_budget"]["amount"],
+                425.5,
+                "job A planning_budget.amount",
+            );
+            assert_eq!(exported_job_a["offer"]["linked_course"], true);
+            assert_eq!(exported_job_a["offer"]["pricing"]["basis"], "net");
+            assert_json_number_eq(
+                &exported_job_a["offer"]["pricing"]["amount"],
+                125.0,
+                "job A pricing.amount",
+            );
+            assert_json_number_eq(
+                &exported_job_a["offer"]["pricing"]["total_amount"],
+                250.0,
+                "job A pricing.total_amount",
+            );
+            assert_eq!(exported_job_a["offer"]["pricing"]["currency"], "EUR");
+            assert_eq!(exported_job_a["offer"]["pricing"]["rate_unit"], "per_hour");
+            assert_eq!(
+                exported_job_a["offer"]["assignee"],
+                json!({ "display_name": lecturer_1_name })
+            );
+
+            let exported_job_b = export_with_options(
+                &db,
+                actor,
+                &format!("p_job_id => {}", q(job_b_id)),
+                true,
+                false,
+                true,
+            )
+            .await?;
+            assert_json_number_eq(
+                &exported_job_b["course"]["planning_budget"]["amount"],
+                675.25,
+                "job B planning_budget.amount",
+            );
+            assert_eq!(exported_job_b["offer"]["linked_course"], true);
+            assert_eq!(exported_job_b["offer"]["pricing"]["basis"], "net");
+            assert_json_number_eq(
+                &exported_job_b["offer"]["pricing"]["amount"],
+                150.0,
+                "job B pricing.amount",
+            );
+            assert_json_number_eq(
+                &exported_job_b["offer"]["pricing"]["total_amount"],
+                300.0,
+                "job B pricing.total_amount",
+            );
+            assert_eq!(
+                exported_job_b["offer"]["assignee"],
+                json!({ "display_name": lecturer_2_name })
+            );
+        }
+
+        let redacted_job_a = export_with_options(
+            &db,
+            &admin,
+            &format!("p_job_id => {}", q(job_a_id)),
+            false,
+            false,
+            false,
+        )
+        .await?;
+        assert!(redacted_job_a["course"].get("planning_budget").is_none());
+        assert!(redacted_job_a["offer"].get("assignee").is_none());
+
+        // 2. Company A (client_a) and Lecturer 1 cannot invoke course_json_export at all.
+        let restricted_targets = [
+            format!("p_run_id => {}", q(run_a_id)),
+            format!("p_run_id => {}", q(run_b_id)),
+            format!("p_run_id => {}", q(run_c_id)),
+            format!("p_template_id => {}", q(template_a_id)),
+            format!("p_template_id => {}", q(template_b_id)),
+            format!("p_template_id => {}", q(template_c_id)),
+            format!("p_job_id => {}", q(job_a_id)),
+            format!("p_job_id => {}", q(job_b_id)),
+        ];
+        for actor in [&client_a, &lecturer_1] {
+            for target in &restricted_targets {
+                assert_rejects_match(
+                    export_with_options(&db, actor, target, true, true, true).await,
+                    "42501",
+                );
+            }
+        }
+
+        // 3. Company A (client_a) RLS and workspace isolation.
+        assert_eq!(
+            actor_id_list(&db, &client_a, "public.course_runs").await?,
+            vec![run_a_id.to_owned()]
+        );
+        assert_eq!(
+            actor_id_list(&db, &client_a, "public.course_templates").await?,
+            vec![template_a_id.to_owned()]
+        );
+        assert_eq!(
+            actor_id_list(&db, &client_a, "public.job_claims").await?,
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            actor_id_list(&db, &client_a, "public.jobs").await?,
+            Vec::<String>::new()
+        );
+        let client_a_ws = rpc(
+            &db,
+            &client_a,
+            "course_workspace",
+            &format!("{},'browser_compact'", q(run_a_id)),
+            "GET",
+        )
+        .await?;
+        assert_eq!(client_a_ws["id"], run_a_id);
+        assert_eq!(client_a_ws["title"], "Isolation Course A");
+        assert_workspace_sanitized(
+            &client_a_ws,
+            &[lecturer_2.as_str(), lecturer_2_name, "425.5", "675.25"],
+        );
+        for foreign_run in [run_b_id, run_c_id] {
+            assert_rejects_match(
+                rpc(
+                    &db,
+                    &client_a,
+                    "course_workspace",
+                    &format!("{},'browser_compact'", q(foreign_run)),
+                    "GET",
+                )
+                .await,
+                "42501",
+            );
+        }
+
+        // 4. Symmetric Company B (client_b) isolation against Company A.
+        assert_rejects_match(
+            export_with_options(
+                &db,
+                &client_b,
+                &format!("p_run_id => {}", q(run_a_id)),
+                true,
+                true,
+                true,
+            )
+            .await,
+            "42501",
+        );
+        let mut expected_b_runs = vec![run_b_id.to_owned(), run_c_id.to_owned()];
+        expected_b_runs.sort();
+        assert_eq!(
+            actor_id_list(&db, &client_b, "public.course_runs").await?,
+            expected_b_runs
+        );
+        let mut expected_b_templates = vec![template_b_id.to_owned(), template_c_id.to_owned()];
+        expected_b_templates.sort();
+        assert_eq!(
+            actor_id_list(&db, &client_b, "public.course_templates").await?,
+            expected_b_templates
+        );
+        assert_eq!(
+            actor_id_list(&db, &client_b, "public.job_claims").await?,
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            actor_id_list(&db, &client_b, "public.jobs").await?,
+            Vec::<String>::new()
+        );
+        assert_rejects_match(
+            rpc(
+                &db,
+                &client_b,
+                "course_workspace",
+                &format!("{},'browser_compact'", q(run_a_id)),
+                "GET",
+            )
+            .await,
+            "42501",
+        );
+
+        // 5. Lecturer 1 RLS and workspace isolation.
+        assert_eq!(
+            actor_id_list(&db, &lecturer_1, "public.course_runs").await?,
+            vec![run_a_id.to_owned()]
+        );
+        assert_eq!(
+            actor_id_list(&db, &lecturer_1, "public.course_templates").await?,
+            vec![template_a_id.to_owned()]
+        );
+        assert_eq!(
+            actor_id_list(&db, &lecturer_1, "public.jobs").await?,
+            vec![job_a_id.to_owned()]
+        );
+        let lecturer_claims = db
+            .actor_json(
+                &lecturer_1,
+                "select coalesce(jsonb_agg(jsonb_build_object(\
+                 'job_id', job_id, 'lecturer_id', lecturer_id) order by id), '[]'::jsonb) \
+                 from public.job_claims",
+            )
+            .await?;
+        assert_eq!(
+            lecturer_claims,
+            json!([{ "job_id": job_a_id, "lecturer_id": lecturer_1 }])
+        );
+        for foreign_run in [run_b_id, run_c_id] {
+            assert_rejects_match(
+                rpc(
+                    &db,
+                    &lecturer_1,
+                    "course_workspace",
+                    &format!("{},'browser_compact'", q(foreign_run)),
+                    "GET",
+                )
+                .await,
+                "42501",
+            );
+        }
+        let lecturer_ws = rpc(
+            &db,
+            &lecturer_1,
+            "course_workspace",
+            &format!("{},'browser_compact'", q(run_a_id)),
+            "GET",
+        )
+        .await?;
+        assert_eq!(lecturer_ws["id"], run_a_id);
+        assert_eq!(lecturer_ws["title"], "Isolation Course A");
+        assert_workspace_sanitized(
+            &lecturer_ws,
+            &[lecturer_2.as_str(), lecturer_2_name, "425.5", "675.25"],
+        );
+
+        Ok(())
+    })
+    .await
+    .expect("db_course_json_export_isolation failed");
 }

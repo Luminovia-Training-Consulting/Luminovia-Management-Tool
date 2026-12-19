@@ -306,7 +306,7 @@ async fn db_replacements() {
                         .find(|o| o["id"].as_str() == Some(offer.as_str()))
                         .ok_or_else(|| QaError::new("expected visible offer in marketplace"))?;
                     assert_eq!(visible["reason"], Value::Null);
-                    assert_eq!(visible["quote"]["total_amount"], 240);
+                    assert_eq!(visible["quote"]["total_amount"].as_f64(), Some(240.0));
                     assert_eq!(visible["can_claim"], true);
                     let list_orig = list_marketplace(&db, &original, "aal1").await?;
                     let orig_visible = list_orig

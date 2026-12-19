@@ -1112,11 +1112,28 @@ async fn run_documents_db_suite() -> Result<(), QaError> {
     Ok(())
 }
 
-#[tokio::test]
-async fn db_documents() {
+#[test]
+fn db_documents() {
     if !qa::require_portal_test_mode("db_documents") {
         return;
     }
 
-    run_documents_db_suite().await.expect("db_documents failed");
+    const STACK_SIZE: usize = 16 * 1024 * 1024;
+    let handle = std::thread::Builder::new()
+        .name("db_documents".to_owned())
+        .stack_size(STACK_SIZE)
+        .spawn(|| {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("failed to build tokio runtime for db_documents");
+            rt.block_on(async {
+                run_documents_db_suite().await.expect("db_documents failed");
+            });
+        })
+        .expect("failed to spawn db_documents thread");
+
+    if let Err(payload) = handle.join() {
+        std::panic::resume_unwind(payload);
+    }
 }

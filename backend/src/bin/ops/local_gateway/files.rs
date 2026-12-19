@@ -52,7 +52,7 @@ const ICON_LIMIT: usize = 1_000_000;
 const MAX_AVATAR: usize = 2 * 1024 * 1024;
 const MAX_SOURCE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_ACCESS_BYTES: usize = 10 * 1024 * 1024;
-const MAX_JSON_BODY: usize = 8192;
+const MAX_JSON_BODY: usize = 4096;
 const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const PPTX: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -191,7 +191,7 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         .collect()
         .await
     else {
-        return error_response(StatusCode::PAYLOAD_TOO_LARGE, "request_too_large", cors);
+        return error_response(StatusCode::PAYLOAD_TOO_LARGE, "file_size", cors);
     };
     let Ok(input) = serde_json::from_slice::<Value>(&collected.to_bytes()) else {
         return error_response(StatusCode::BAD_REQUEST, "invalid_request", cors);
@@ -653,7 +653,7 @@ async fn process_upload(
             && (mime != "image/png"
                 || file_worker::validate_avatar_bytes(&bytes, 1_000_000).is_none())
         {
-            return Err((422, "avatar_image_invalid"));
+            return Err((400, "avatar_image_invalid"));
         }
         let digest = format!("{:x}", Sha256::digest(&bytes));
         Ok((bytes, name, digest, mime))
@@ -2144,7 +2144,7 @@ async fn read_document_row(
             token,
             "documents",
             &format!(
-                "select=id,owner_id,scope,kind,room_id,job_id,original_name,mime_type,size_bytes,status,current_version_id,deleted_at&id=eq.{document_id}"
+                "select=id,owner_id,uploaded_by,scope,kind,room_id,job_id,original_name,mime_type,size_bytes,status,current_version_id,created_at,deleted_at&id=eq.{document_id}"
             ),
         )
         .await?

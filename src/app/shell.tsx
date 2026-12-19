@@ -313,7 +313,10 @@ export function Shell() {
             : []),
           ...(!administration.some(({ to }) => to === "/changes") &&
           !teaching &&
-          staff
+          staff &&
+          profile.data?.active === true &&
+          !roles.isError &&
+          !permissions.isError
             ? [{ to: "/changes", icon: FileCheck2, label: "assignmentChanges" }]
             : []),
           { to: "/assistance", icon: BookOpen, label: "helpSupport" },

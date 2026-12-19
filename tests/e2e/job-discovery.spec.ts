@@ -118,12 +118,12 @@ test("bounded server discovery, saved-view persistence and private actor boundar
             new Set(await page.locator(".jobs-grid>.job-card h2 a").allTextContents())
                 .size,
         ).toBe(65);
-        await page
-            .getByRole("button", {
-                name: "Angewendete Filter speichern",
-                exact: true,
-            })
-            .click();
+        const saveViewButton = page.getByRole("button", {
+            name: "Angewendete Filter speichern",
+            exact: true,
+        });
+        if (!(await saveViewButton.isVisible())) await filterToggle.click();
+        await saveViewButton.click();
         let dialog = page.getByRole("dialog");
         await dialog.getByLabel("Name der Ansicht", {exact: true}).fill(name);
         await dialog
@@ -189,9 +189,11 @@ test("bounded server discovery, saved-view persistence and private actor boundar
             path: testInfo.outputPath("job-discovery.png"),
             fullPage: true,
         });
-        await page
-            .getByRole("button", {name: "Remove view", exact: true})
-            .click();
+        const removeViewBtn = page.getByRole("button", {name: "Remove view", exact: true});
+        if (!(await removeViewBtn.isVisible())) {
+            await filterToggle.click();
+        }
+        await removeViewBtn.click();
         dialog = page.getByRole("dialog");
         await dialog
             .getByRole("button", {name: "Remove view", exact: true})

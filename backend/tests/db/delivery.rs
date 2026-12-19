@@ -341,7 +341,7 @@ async fn db_delivery() {
                 .expect("submission id")
                 .to_owned();
             assert_eq!(submitted["status"], "submitted");
-            assert_eq!(submitted["actual_minutes"], 60);
+            assert_eq!(submitted["actual_minutes"].as_f64(), Some(60.0));
             assert_eq!(submit_delivery(&db, &a, 1, &key, &teacher).await?, submitted);
             assert_err_matches(submit_delivery(&db, &a, 2, &key, &teacher).await, "22023");
             assert_err_matches(
@@ -574,7 +574,7 @@ async fn db_delivery() {
             .await?;
             let corrected = submit_delivery(&db, &a, 6, &random_uuid(), &teacher).await?;
             assert_eq!(corrected["submission"]["revision"], 2);
-            assert_eq!(corrected["actual_minutes"], 30);
+            assert_eq!(corrected["actual_minutes"].as_f64(), Some(30.0));
             let history = rpc(&db, &teacher, "delivery_history", &[q(&a.session)], "aal1").await?;
             let submissions = history["submissions"].as_array().expect("submissions array");
             assert_eq!(submissions.len(), 2);
@@ -903,7 +903,7 @@ async fn db_delivery() {
                 ))
                 .await?;
             assert_eq!(c["currency"], "AUD");
-            assert_eq!(c["total_amount"], 100);
+            assert_eq!(c["total_amount"].as_f64(), Some(100.0));
             assert_eq!(c["terms"], "Immutable fictional deal");
             assert_eq!(c["terms_version"], 1);
             assert_eq!(

@@ -421,7 +421,7 @@ async fn db_learning_analytics() {
                     "completions": 1,
                     "certificates": 1,
                     "sessions": 3,
-                    "minutes": 240,
+                    "minutes": 240.0,
                     "present": 1,
                     "absent": 1,
                     "excused": 1,
@@ -896,9 +896,9 @@ async fn db_learning_analytics() {
                             "quiz_learners": 3,
                             "quiz_attempts": 4,
                             "quiz_passes": 2,
-                            "quiz_best_average": 75,
+                            "quiz_best_average": 75.0,
                             "published_grades": 3,
-                            "published_grade_average": 73,
+                            "published_grade_average": 73.0,
                             "submission_learners": 3,
                             "submission_attempts": 3,
                             "released_reviews": 3,
@@ -969,7 +969,7 @@ async fn db_learning_analytics() {
             assert_eq!(mixed["published_grade_average"], Value::Null);
             assert_eq!(mixed["submission_attempts"], 3);
             assert_eq!(mixed["released_reviews"], Value::Null);
-            assert_eq!(mixed["quiz_best_average"], 75);
+            assert_eq!(mixed["quiz_best_average"].as_f64(), Some(75.0));
 
             // The same credible facts become inadmissible as soon as a current
             // participant leaves. There must be no small-cohort totals or inference via

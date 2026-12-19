@@ -80,7 +80,6 @@ export function AdminNavigation() {
         ? administrationAreas.files.to
         : undefined;
   const controlCenter = matches("/control-center");
-  const isChanges = matches("/changes") || matches("/changes/:id");
   const context: AdministrationContext = {
     links,
     pending: permissions.isPending || roles.isPending || profile.isPending,
@@ -98,13 +97,13 @@ export function AdminNavigation() {
 
   // Mount administrative routes only for the capabilities used to advertise
   // them. Shared routes outside /admin still have their own audience rules.
-  if (inAdministration || legacyDestination || controlCenter || isChanges) {
+  if (inAdministration || legacyDestination || controlCenter) {
     if (
       [permissions.error, roles.error, profile.error].some(
         isDatabasePermissionDenied,
       )
     )
-      return isChanges ? <Navigate to="/" replace /> : <PageNotFound />;
+      return <PageNotFound />;
     if (failed) return <ErrorState retry={context.retry} />;
     if (context.pending) return <Loading />;
     const allowed = overview
@@ -117,8 +116,7 @@ export function AdminNavigation() {
           areaLinks.some(([, { to }]) => matches(to)) ||
           (matches("/admin/people") &&
             links.some(({ to }) => to === "/people"));
-    if (!allowed)
-      return isChanges ? <Navigate to="/" replace /> : <PageNotFound />;
+    if (!allowed) return <PageNotFound />;
   }
 
   const showSectionNavigation =

@@ -890,7 +890,7 @@ async fn db_course_text_exam() {
         assert!(
             read_exam(&db, &second_learner, None, None, 0, &run).await?["review"].is_null()
         );
-        assert_eq!(weighted_evidence(&db, &run, &learner).await?["score"], 70);
+        assert_eq!(weighted_evidence(&db, &run, &learner).await?["score"].as_f64(), Some(70.0));
         let learner_notices = grade_notices(&db, &learner).await?;
         assert_eq!(learner_notices.len(), 1);
         let receipt = &learner_notices[0];
@@ -905,7 +905,7 @@ async fn db_course_text_exam() {
         let xapi_first = xapi_scored(&db, &admin, &run).await?;
         assert_eq!(xapi_first.len(), 1);
         let first_statement = xapi_first[0].clone();
-        assert_eq!(first_statement["result"]["score"]["raw"], 70);
+        assert_eq!(first_statement["result"]["score"]["raw"].as_f64(), Some(70.0));
         assert!(
             first_statement["object"]["id"]
                 .as_str()
@@ -933,7 +933,7 @@ async fn db_course_text_exam() {
             read_exam(&db, &learner, None, None, 0, &run).await?["review"]["score"],
             7
         );
-        assert_eq!(weighted_evidence(&db, &run, &learner).await?["score"], 70);
+        assert_eq!(weighted_evidence(&db, &run, &learner).await?["score"].as_f64(), Some(70.0));
         assert_eq!(
             xapi_scored(&db, &admin, &run).await?,
             vec![first_statement.clone()]
@@ -955,7 +955,7 @@ async fn db_course_text_exam() {
             read_exam(&db, &learner, None, None, 0, &run).await?["review"]["passed"],
             false
         );
-        assert_eq!(weighted_evidence(&db, &run, &learner).await?["score"], 50);
+        assert_eq!(weighted_evidence(&db, &run, &learner).await?["score"].as_f64(), Some(50.0));
         let corrected_notices = grade_notices(&db, &learner).await?;
         let corrected_ids: Vec<Value> = corrected_notices
             .iter()
@@ -964,11 +964,11 @@ async fn db_course_text_exam() {
         assert_eq!(corrected_ids, vec![receipt["id"].clone()]);
 
         let scored = xapi_scored(&db, &admin, &run).await?;
-        let raw_scores: Vec<Value> = scored
+        let raw_scores: Vec<Option<f64>> = scored
             .iter()
-            .map(|entry| entry["result"]["score"]["raw"].clone())
+            .map(|entry| entry["result"]["score"]["raw"].as_f64())
             .collect();
-        assert_eq!(raw_scores, vec![json!(70), json!(50)]);
+        assert_eq!(raw_scores, vec![Some(70.0), Some(50.0)]);
         assert_eq!(scored[0], first_statement);
         assert_ne!(scored[0]["id"], scored[1]["id"]);
         assert_eq!(

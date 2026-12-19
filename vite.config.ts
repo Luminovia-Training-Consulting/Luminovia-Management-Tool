@@ -411,6 +411,7 @@ export default defineConfig(({ mode }) => {
             "**/record-tool-*.{js,css}",
             "**/calendar-tool-*.{js,css}",
             "**/course-json-transfer-*.{js,css}",
+            "**/course-json-catalogue-export-*.{js,css}",
             "**/platform-json-page-*.{js,css}",
             // Spreadsheet and iCalendar parsing are loaded on demand during online imports.
             "**/attendance-xlsx-*.js",

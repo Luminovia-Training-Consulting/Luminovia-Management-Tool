@@ -340,27 +340,89 @@ struct LegacyFixtureIds {
     reply_message: String,
 }
 
-#[tokio::test]
-async fn db_chat() {
+#[test]
+fn db_chat() {
     if !crate::qa::require_portal_test_mode("db_chat") {
         return;
     }
 
-    let guard = ChatDb::start().await.expect("failed to start chat test db");
-    let db = guard.arc();
-    let res = run_chat_suite(db).await;
-    let cleanup_res = guard.cleanup().await;
-    res.expect("db_chat failed");
-    cleanup_res.expect("failed to drop chat test db");
+    const STACK_SIZE: usize = 16 * 1024 * 1024;
+    let handle = std::thread::Builder::new()
+        .name("db_chat".to_owned())
+        .stack_size(STACK_SIZE)
+        .spawn(|| {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("failed to build tokio runtime for db_chat");
+            rt.block_on(async {
+                let guard = ChatDb::start().await.expect("failed to start chat test db");
+                let db = guard.arc();
+                let res = Box::pin(run_chat_suite(db)).await;
+                let cleanup_res = guard.cleanup().await;
+                res.expect("db_chat failed");
+                cleanup_res.expect("failed to drop chat test db");
+            });
+        })
+        .expect("failed to spawn db_chat thread");
+    if let Err(payload) = handle.join() {
+        std::panic::resume_unwind(payload);
+    }
+}
+
+struct ChatCtx<'a> {
+    db: &'a Arc<ChatDb>,
+    a: String,
+    b: String,
+    c: String,
+    admin: String,
+    participant: String,
+    outsider: String,
+    dm: String,
+    key: String,
+    first: String,
+    group: String,
+    checks: usize,
 }
 
 async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
-    let a = random_uuid();
-    let b = random_uuid();
-    let c = random_uuid();
-    let admin = random_uuid();
-    let participant = random_uuid();
-    let outsider = random_uuid();
+    let mut ctx = ChatCtx {
+        db: &db,
+        a: random_uuid(),
+        b: random_uuid(),
+        c: random_uuid(),
+        admin: random_uuid(),
+        participant: random_uuid(),
+        outsider: random_uuid(),
+        dm: String::new(),
+        key: String::new(),
+        first: String::new(),
+        group: String::new(),
+        checks: 0,
+    };
+
+    Box::pin(run_legacy_migration(&mut ctx)).await?;
+    Box::pin(run_dm_directory_pins_and_retry(&mut ctx)).await?;
+    Box::pin(run_encryption_history_hiding_and_search(&mut ctx)).await?;
+    Box::pin(run_edits_reactions_deletes_general_and_groups(&mut ctx)).await?;
+    Box::pin(run_pin_order_revocation_and_course_channels(&mut ctx)).await?;
+    Box::pin(run_validation_suspension_rate_limit_and_rls(&mut ctx)).await?;
+
+    println!(
+        "\n{} chat PostgreSQL checks passed (including concurrent DM and send races).",
+        ctx.checks
+    );
+    Ok(())
+}
+
+async fn run_legacy_migration(ctx: &mut ChatCtx<'_>) -> Result<(), QaError> {
+    let db = ctx.db;
+    let a = ctx.a.as_str();
+    let b = ctx.b.as_str();
+    let c = ctx.c.as_str();
+    let admin = ctx.admin.as_str();
+    let participant = ctx.participant.as_str();
+    let outsider = ctx.outsider.as_str();
 
     let legacy_actor = random_uuid();
     let legacy_peer = random_uuid();
@@ -381,7 +443,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
     .await?;
 
     {
-        let db_setup = db.clone();
+        let db_setup = Arc::clone(db);
         let legacy_actor_c = legacy_actor.clone();
         let legacy_peer_c = legacy_peer.clone();
         let legacy_message_key_c = legacy_message_key.clone();
@@ -469,7 +531,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         )
     };
 
-    let users_values = [&a, &b, &c, &admin, &participant, &outsider]
+    let users_values = [a, b, c, admin, participant, outsider]
         .iter()
         .map(|id| format!("('{id}')"))
         .collect::<Vec<_>>()
@@ -480,8 +542,6 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
  update public.profiles set display_name=case id when '{a}' then 'Fictional Alpha' when '{b}' then 'Fictional Beta' else 'Fictional Other' end;"
     ))
     .await?;
-
-    let mut checks: usize = 0;
 
     // 1. Legacy plaintext, revisions and retry receipts migrate without changing versions or idempotent outcomes
     {
@@ -601,21 +661,31 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             legacy_reply_message
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS Legacy plaintext, revisions and retry receipts migrate without changing versions or idempotent outcomes"
     );
+    Ok(())
+}
+
+async fn run_dm_directory_pins_and_retry(ctx: &mut ChatCtx<'_>) -> Result<(), QaError> {
+    let db = ctx.db;
+    let a = ctx.a.as_str();
+    let b = ctx.b.as_str();
+    let admin = ctx.admin.as_str();
+    let participant = ctx.participant.as_str();
+    let outsider = ctx.outsider.as_str();
 
     // 2. Concurrent opposing DM requests return one canonical private room
     let dm: String;
     {
-        let args_ab = [SqlArg::Str(&b)];
-        let args_ba = [SqlArg::Str(&a)];
-        let args_ab2 = [SqlArg::Str(&b)];
+        let args_ab = [SqlArg::Str(b)];
+        let args_ba = [SqlArg::Str(a)];
+        let args_ab2 = [SqlArg::Str(b)];
         let (r1, r2, r3) = tokio::join!(
-            db.value(&a, "create_dm", &args_ab),
-            db.value(&b, "create_dm", &args_ba),
-            db.value(&a, "create_dm", &args_ab2),
+            db.value(a, "create_dm", &args_ab),
+            db.value(b, "create_dm", &args_ba),
+            db.value(a, "create_dm", &args_ab2),
         );
         let r = [r1?, r2?, r3?];
         let distinct: HashSet<&String> = r.iter().collect();
@@ -629,12 +699,14 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             "2"
         );
     }
-    checks += 1;
+    ctx.dm = dm;
+    let dm = ctx.dm.as_str();
+    ctx.checks += 1;
     println!("PASS Concurrent opposing DM requests return one canonical private room");
 
     // 3. Names-only directory has current staff permissions and no participant/private profile spill
     {
-        let contacts = db.rows(&a, "chat_contacts", &[]).await?;
+        let contacts = db.rows(a, "chat_contacts", &[]).await?;
         assert!(contacts.iter().any(|x| x["id"] == b));
         assert!(!contacts.iter().any(|x| x["id"] == participant));
         assert_eq!(
@@ -642,19 +714,19 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             vec!["display_name", "id", "roles"]
         );
         assert_eq!(
-            db.rows(&participant, "chat_contacts", &[]).await?,
+            db.rows(participant, "chat_contacts", &[]).await?,
             Vec::<Value>::new()
         );
         assert_eq!(
             db.actor(
-                &a,
+                a,
                 &format!("select count(*) from public.profiles where id='{b}'")
             )
             .await?,
             "0"
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS Names-only directory has current staff permissions and no participant/private profile spill"
     );
@@ -662,12 +734,12 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
     // 4. Administrator cannot list, read, send to or inspect revisions of another private DM
     {
         assert_eq!(
-            db.rows(&admin, "chat_rooms_list", &[]).await?,
+            db.rows(admin, "chat_rooms_list", &[]).await?,
             Vec::<Value>::new()
         );
         assert_eq!(
             db.actor_with_aal(
-                &admin,
+                admin,
                 "aal1",
                 &format!("select count(*) from public.chat_rooms where id='{dm}'"),
             )
@@ -675,12 +747,12 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             "0"
         );
         assert_err_matches_ci(
-            db.rows(&admin, "chat_messages", &[SqlArg::Str(&dm)]).await,
+            db.rows(admin, "chat_messages", &[SqlArg::Str(dm)]).await,
             "access denied",
         );
-        assert_err_matches_ci(db.msg(&admin, &dm, "forged").await, "access denied");
+        assert_err_matches_ci(db.msg(admin, dm, "forged").await, "access denied");
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS Administrator cannot list, read, send to or inspect revisions of another private DM"
     );
@@ -688,7 +760,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
     // 5. Chat filters show only current rooms and authorized contact labels
     {
         let facets = |id: &str| {
-            let db = db.clone();
+            let db = Arc::clone(db);
             let id = id.to_owned();
             async move {
                 let raw = db.value(&id, "chat_directory_filters", &[]).await?;
@@ -697,7 +769,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             }
         };
         assert_eq!(
-            facets(&a).await?,
+            facets(a).await?,
             json!([{
                 "room_id": dm,
                 "category": "lecturer",
@@ -705,54 +777,54 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
                 "label": "Fictional Beta",
             }])
         );
-        assert_eq!(facets(&admin).await?, json!([]));
-        assert_eq!(facets(&outsider).await?, json!([]));
+        assert_eq!(facets(admin).await?, json!([]));
+        assert_eq!(facets(outsider).await?, json!([]));
         assert_eq!(
             db.sql("select has_function_privilege('anon', 'public.chat_directory_filters()', 'execute')")
                 .await?,
             "f"
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!("PASS Chat filters show only current rooms and authorized contact labels");
 
     // 6. Pins are personal, persist server-side and reject forged room access
     {
-        assert_eq!(db.value(&a, "chat_pinned_rooms", &[]).await?, "{}");
-        db.value(&a, "set_chat_pin", &[SqlArg::Str(&dm), SqlArg::Bool(true)])
+        assert_eq!(db.value(a, "chat_pinned_rooms", &[]).await?, "{}");
+        db.value(a, "set_chat_pin", &[SqlArg::Str(dm), SqlArg::Bool(true)])
             .await?;
-        assert!(db.value(&a, "chat_pinned_rooms", &[]).await?.contains(&dm));
-        assert_eq!(db.value(&b, "chat_pinned_rooms", &[]).await?, "{}");
+        assert!(db.value(a, "chat_pinned_rooms", &[]).await?.contains(dm));
+        assert_eq!(db.value(b, "chat_pinned_rooms", &[]).await?, "{}");
         assert_err_matches_ci(
             db.value_aal(
-                &admin,
+                admin,
                 "set_chat_pin",
-                &[SqlArg::Str(&dm), SqlArg::Bool(true)],
+                &[SqlArg::Str(dm), SqlArg::Bool(true)],
                 "aal2",
             )
             .await,
             "access denied",
         );
         assert_err_matches_ci(
-            db.value(&a, "set_chat_pin", &[SqlArg::Str(&dm), SqlArg::Null])
+            db.value(a, "set_chat_pin", &[SqlArg::Str(dm), SqlArg::Null])
                 .await,
             "Invalid pin",
         );
-        assert!(db.value(&a, "chat_pinned_rooms", &[]).await?.contains(&dm));
-        db.value(&a, "set_chat_pin", &[SqlArg::Str(&dm), SqlArg::Bool(false)])
+        assert!(db.value(a, "chat_pinned_rooms", &[]).await?.contains(dm));
+        db.value(a, "set_chat_pin", &[SqlArg::Str(dm), SqlArg::Bool(false)])
             .await?;
-        assert_eq!(db.value(&a, "chat_pinned_rooms", &[]).await?, "{}");
+        assert_eq!(db.value(a, "chat_pinned_rooms", &[]).await?, "{}");
     }
-    checks += 1;
+    ctx.checks += 1;
     println!("PASS Pins are personal, persist server-side and reject forged room access");
 
     // 7. Message retry preserves one row and one notification; altered body/key is rejected
     let key = random_uuid();
     let first: String;
     {
-        first = db.msg_with_key(&a, &dm, "Hallo Beta", &key, None).await?;
+        first = db.msg_with_key(a, dm, "Hallo Beta", &key, None).await?;
         assert_eq!(
-            db.msg_with_key(&a, &dm, "Hallo Beta", &key, None).await?,
+            db.msg_with_key(a, dm, "Hallo Beta", &key, None).await?,
             first
         );
         assert_eq!(
@@ -777,15 +849,26 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         assert!(stored_body.starts_with("chat-v1:"), "{stored_body}");
         assert_ne!(stored_body, "Hallo Beta");
         assert_err_matches(
-            db.msg_with_key(&a, &dm, "Altered content", &key, None)
-                .await,
+            db.msg_with_key(a, dm, "Altered content", &key, None).await,
             "Idempotency key conflicts",
         );
     }
-    checks += 1;
+    ctx.key = key;
+    ctx.first = first;
+    ctx.checks += 1;
     println!(
         "PASS Message retry preserves one row and one notification; altered body/key is rejected"
     );
+    Ok(())
+}
+
+async fn run_encryption_history_hiding_and_search(ctx: &mut ChatCtx<'_>) -> Result<(), QaError> {
+    let db = ctx.db;
+    let a = ctx.a.as_str();
+    let b = ctx.b.as_str();
+    let admin = ctx.admin.as_str();
+    let dm = ctx.dm.as_str();
+    let first = ctx.first.as_str();
 
     // 8. Stored text is authenticated ciphertext bound to its row and inaccessible to API roles
     {
@@ -793,7 +876,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         let ciphertext = db
             .sql(&format!(
                 "select body from public.messages where id={}",
-                q(&first)
+                q(first)
             ))
             .await?;
         assert!(ciphertext.starts_with("chat-v1:"), "{ciphertext}");
@@ -835,7 +918,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             "Chat ciphertext unavailable",
         );
         assert_eq!(
-            db.rows(&b, "chat_messages", &[SqlArg::Str(&dm)]).await?[0]["body"],
+            db.rows(b, "chat_messages", &[SqlArg::Str(dm)]).await?[0]["body"],
             "Hallo Beta"
         );
         assert_eq!(
@@ -846,7 +929,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             "t"
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS Stored text is authenticated ciphertext bound to its row and inaccessible to API roles"
     );
@@ -855,7 +938,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
     {
         assert_err_matches(
             db.actor(
-                &b,
+                b,
                 &format!("select body from public.messages where id='{first}'"),
             )
             .await,
@@ -863,7 +946,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_eq!(
             db.actor(
-                &b,
+                b,
                 &format!("select id from public.messages where room_id='{dm}'")
             )
             .await?,
@@ -871,14 +954,14 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_eq!(
             db.actor(
-                &admin,
+                admin,
                 &format!("select id from public.messages where room_id='{dm}'")
             )
             .await?,
             ""
         );
         assert_eq!(
-            db.rows(&b, "chat_messages", &[SqlArg::Str(&dm)]).await?[0]["body"],
+            db.rows(b, "chat_messages", &[SqlArg::Str(dm)]).await?[0]["body"],
             "Hallo Beta"
         );
         assert_eq!(
@@ -915,38 +998,34 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             ])
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS DM text is available through authorized history, not raw table or published columns"
     );
 
     // 10. Unread cursor, explicit mark and mute preferences persist server-side
     {
-        let rooms = db.rows(&b, "chat_rooms_list", &[]).await?;
+        let rooms = db.rows(b, "chat_rooms_list", &[]).await?;
         let dm_room = rooms
             .iter()
             .find(|x| x["id"] == dm)
             .expect("dm room present");
         assert_eq!(dm_room["unread_count"], 1);
-        db.value(
-            &b,
-            "mark_chat_read",
-            &[SqlArg::Str(&dm), SqlArg::Str(&first)],
-        )
-        .await?;
-        let rooms_after = db.rows(&b, "chat_rooms_list", &[]).await?;
+        db.value(b, "mark_chat_read", &[SqlArg::Str(dm), SqlArg::Str(first)])
+            .await?;
+        let rooms_after = db.rows(b, "chat_rooms_list", &[]).await?;
         let dm_after = rooms_after
             .iter()
             .find(|x| x["id"] == dm)
             .expect("dm room present");
         assert_eq!(dm_after["unread_count"], 0);
         db.value(
-            &b,
+            b,
             "mark_chat_read",
-            &[SqlArg::Str(&dm), SqlArg::Null, SqlArg::Bool(true)],
+            &[SqlArg::Str(dm), SqlArg::Null, SqlArg::Bool(true)],
         )
         .await?;
-        let muted = db.msg(&a, &dm, "Muted notification").await?;
+        let muted = db.msg(a, dm, "Muted notification").await?;
         assert_eq!(
             db.sql(&format!(
                 "select count(*) from public.notifications where resource_id='{muted}'"
@@ -954,20 +1033,20 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             .await?,
             "0"
         );
-        assert_eq!(db.rows(&b, "chat_rooms_list", &[]).await?[0]["muted"], true);
+        assert_eq!(db.rows(b, "chat_rooms_list", &[]).await?[0]["muted"], true);
     }
-    checks += 1;
+    ctx.checks += 1;
     println!("PASS Unread cursor, explicit mark and mute preferences persist server-side");
 
     // 11. Personal hiding filters direct reads, both history APIs, search and unread without changing the other member
     {
         db.value(
-            &b,
+            b,
             "mark_chat_read",
-            &[SqlArg::Str(&dm), SqlArg::Null, SqlArg::Bool(false)],
+            &[SqlArg::Str(dm), SqlArg::Null, SqlArg::Bool(false)],
         )
         .await?;
-        let hidden = db.msg(&a, &dm, "personal hide fictional marker").await?;
+        let hidden = db.msg(a, dm, "personal hide fictional marker").await?;
         assert_eq!(
             db.sql(&format!(
                 "select count(*) from public.notifications where user_id='{b}' and kind='chat_message' and resource_id='{hidden}'"
@@ -976,7 +1055,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             "1"
         );
         let unread_before = db
-            .rows(&b, "chat_rooms_list", &[])
+            .rows(b, "chat_rooms_list", &[])
             .await?
             .into_iter()
             .find(|x| x["id"] == dm)
@@ -984,15 +1063,15 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             .as_i64()
             .expect("unread_count");
         assert_err_matches_ci(
-            db.value_aal(&admin, "hide_chat_message", &[SqlArg::Str(&hidden)], "aal2")
+            db.value_aal(admin, "hide_chat_message", &[SqlArg::Str(&hidden)], "aal2")
                 .await,
             "access denied",
         );
-        db.value(&b, "hide_chat_message", &[SqlArg::Str(&hidden)])
+        db.value(b, "hide_chat_message", &[SqlArg::Str(&hidden)])
             .await?;
-        db.value(&b, "hide_chat_message", &[SqlArg::Str(&hidden)])
+        db.value(b, "hide_chat_message", &[SqlArg::Str(&hidden)])
             .await?;
-        let inbox: Value = serde_json::from_str(&db.value(&b, "notification_inbox", &[]).await?)?;
+        let inbox: Value = serde_json::from_str(&db.value(b, "notification_inbox", &[]).await?)?;
         assert!(
             inbox["items"]
                 .as_array()
@@ -1009,7 +1088,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             "1"
         );
         let unread_after = db
-            .rows(&b, "chat_rooms_list", &[])
+            .rows(b, "chat_rooms_list", &[])
             .await?
             .into_iter()
             .find(|x| x["id"] == dm)
@@ -1019,10 +1098,10 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         assert_eq!(unread_after, unread_before - 1);
         assert_eq!(
             db.rows(
-                &b,
+                b,
                 "chat_messages",
                 &[
-                    SqlArg::Str(&dm),
+                    SqlArg::Str(dm),
                     SqlArg::Null,
                     SqlArg::Null,
                     SqlArg::Str("personal hide fictional marker"),
@@ -1035,10 +1114,10 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_eq!(
             db.rows(
-                &b,
+                b,
                 "chat_messages_with_mentions",
                 &[
-                    SqlArg::Str(&dm),
+                    SqlArg::Str(dm),
                     SqlArg::Null,
                     SqlArg::Null,
                     SqlArg::Str("personal hide fictional marker"),
@@ -1051,7 +1130,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_eq!(
             db.actor(
-                &b,
+                b,
                 &format!("select count(*) from public.messages where id='{hidden}'")
             )
             .await?,
@@ -1059,10 +1138,10 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_eq!(
             db.rows(
-                &a,
+                a,
                 "chat_messages",
                 &[
-                    SqlArg::Str(&dm),
+                    SqlArg::Str(dm),
                     SqlArg::Null,
                     SqlArg::Null,
                     SqlArg::Str("personal hide fictional marker"),
@@ -1074,16 +1153,16 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             1
         );
         assert_err_matches_ci(
-            db.actor(&b, "select * from private.chat_hidden_messages")
+            db.actor(b, "select * from private.chat_hidden_messages")
                 .await,
             "permission denied",
         );
         let first_visible_page = db
             .rows(
-                &b,
+                b,
                 "chat_messages",
                 &[
-                    SqlArg::Str(&dm),
+                    SqlArg::Str(dm),
                     SqlArg::Null,
                     SqlArg::Null,
                     SqlArg::Str(""),
@@ -1093,7 +1172,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             .await?;
         assert_eq!(first_visible_page.len(), 1);
         assert_ne!(first_visible_page[0]["id"], hidden);
-        for (kind, id) in [("account", b.as_str()), ("chat_room", dm.as_str())] {
+        for (kind, id) in [("account", b), ("chat_room", dm)] {
             let scope = db
                 .sql_json(&format!(
                     "select private.deletion_snapshot('{kind}','{id}')"
@@ -1122,21 +1201,21 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
                 .any(|entry| entry["kind"] == "private.chat_hidden_messages")
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS Personal hiding filters direct reads, both history APIs, search and unread without changing the other member"
     );
 
     // 12. Authored text is searched and pages use a stable timestamp/id cursor
     {
-        db.msg(&b, &dm, "Search Needle <script>alert(1)</script>")
+        db.msg(b, dm, "Search Needle <script>alert(1)</script>")
             .await?;
         let page = db
             .rows(
-                &a,
+                a,
                 "chat_messages",
                 &[
-                    SqlArg::Str(&dm),
+                    SqlArg::Str(dm),
                     SqlArg::Null,
                     SqlArg::Null,
                     SqlArg::Str(""),
@@ -1150,10 +1229,10 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         let last_id = last["id"].as_str().expect("id");
         let older = db
             .rows(
-                &a,
+                a,
                 "chat_messages",
                 &[
-                    SqlArg::Str(&dm),
+                    SqlArg::Str(dm),
                     SqlArg::Str(last_created_at),
                     SqlArg::Str(last_id),
                     SqlArg::Str(""),
@@ -1169,10 +1248,10 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         let found = db
             .rows(
-                &a,
+                a,
                 "chat_messages",
                 &[
-                    SqlArg::Str(&dm),
+                    SqlArg::Str(dm),
                     SqlArg::Null,
                     SqlArg::Null,
                     SqlArg::Str("needle"),
@@ -1189,16 +1268,15 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_eq!(found[0]["sender_name"], "Fictional Beta");
     }
-    checks += 1;
+    ctx.checks += 1;
     println!("PASS Authored text is searched and pages use a stable timestamp/id cursor");
 
     // 13. History applies hiding and cursor ties before limiting both normal and searched pages
     {
         let mut ids = [
-            db.msg(&a, &dm, "Tied synthetic history match one").await?,
-            db.msg(&a, &dm, "Tied synthetic history match two").await?,
-            db.msg(&a, &dm, "Tied synthetic history match three")
-                .await?,
+            db.msg(a, dm, "Tied synthetic history match one").await?,
+            db.msg(a, dm, "Tied synthetic history match two").await?,
+            db.msg(a, dm, "Tied synthetic history match three").await?,
         ];
         ids.sort();
         ids.reverse();
@@ -1207,15 +1285,15 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             "update public.messages set created_at=now() where id in ({ids_in})"
         ))
         .await?;
-        db.value(&b, "hide_chat_message", &[SqlArg::Str(&ids[0])])
+        db.value(b, "hide_chat_message", &[SqlArg::Str(&ids[0])])
             .await?;
         for search in ["", "Tied synthetic history match"] {
             let first_page = db
                 .rows(
-                    &b,
+                    b,
                     "chat_messages_with_mentions",
                     &[
-                        SqlArg::Str(&dm),
+                        SqlArg::Str(dm),
                         SqlArg::Null,
                         SqlArg::Null,
                         SqlArg::Str(search),
@@ -1230,10 +1308,10 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             assert_eq!(first_ids, vec![ids[1].as_str()]);
             let next_page = db
                 .rows(
-                    &b,
+                    b,
                     "chat_messages_with_mentions",
                     &[
-                        SqlArg::Str(&dm),
+                        SqlArg::Str(dm),
                         SqlArg::Str(first_page[0]["created_at"].as_str().expect("created_at")),
                         SqlArg::Str(first_page[0]["id"].as_str().expect("id")),
                         SqlArg::Str(search),
@@ -1248,30 +1326,41 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             assert_eq!(next_ids, vec![ids[2].as_str()]);
         }
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS History applies hiding and cursor ties before limiting both normal and searched pages"
     );
+    Ok(())
+}
+
+async fn run_edits_reactions_deletes_general_and_groups(
+    ctx: &mut ChatCtx<'_>,
+) -> Result<(), QaError> {
+    let db = ctx.db;
+    let a = ctx.a.as_str();
+    let b = ctx.b.as_str();
+    let c = ctx.c.as_str();
+    let admin = ctx.admin.as_str();
+    let participant = ctx.participant.as_str();
+    let dm = ctx.dm.as_str();
+    let key = ctx.key.as_str();
+    let first = ctx.first.as_str();
 
     // 14. Only sender edits within15minutes; immutable original request key survives edit
     {
         assert_err_matches(
-            db.value(
-                &b,
-                "edit_message",
-                &[SqlArg::Str(&first), SqlArg::Str("No")],
-            )
-            .await,
+            db.value(b, "edit_message", &[SqlArg::Str(first), SqlArg::Str("No")])
+                .await,
             "denied",
         );
         db.value(
-            &a,
+            a,
             "edit_message",
-            &[SqlArg::Str(&first), SqlArg::Str("Corrected text")],
+            &[SqlArg::Str(first), SqlArg::Str("Corrected text")],
         )
         .await?;
         assert_eq!(
-            db.msg_with_key(&a, &dm, "Hallo Beta", &key, None).await?,
+            db.msg_with_key(a, dm, "Hallo Beta", key, None).await?,
             first
         );
         let stored_revision = db
@@ -1283,7 +1372,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         assert_ne!(stored_revision, "Hallo Beta");
         assert_err_matches(
             db.actor(
-                &a,
+                a,
                 &format!(
                     "select previous_body from public.chat_message_revisions where message_id='{first}'"
                 ),
@@ -1293,7 +1382,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_err_matches(
             db.actor_with_aal(
-                &admin,
+                admin,
                 "aal1",
                 &format!(
                     "select previous_body from public.chat_message_revisions where message_id='{first}'"
@@ -1308,15 +1397,15 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         .await?;
         assert_err_matches(
             db.value(
-                &a,
+                a,
                 "edit_message",
-                &[SqlArg::Str(&first), SqlArg::Str("Too late")],
+                &[SqlArg::Str(first), SqlArg::Str("Too late")],
             )
             .await,
             "window has closed",
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS Only sender edits within15minutes; immutable original request key survives edit"
     );
@@ -1324,23 +1413,23 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
     // 15. Reactions are idempotent safe allowlist aggregates with tombstone removal
     {
         db.value(
-            &b,
+            b,
             "react_to_message",
-            &[SqlArg::Str(&first), SqlArg::Str("👍"), SqlArg::Bool(false)],
+            &[SqlArg::Str(first), SqlArg::Str("👍"), SqlArg::Bool(false)],
         )
         .await?;
         db.value(
-            &b,
+            b,
             "react_to_message",
-            &[SqlArg::Str(&first), SqlArg::Str("👍"), SqlArg::Bool(false)],
+            &[SqlArg::Str(first), SqlArg::Str("👍"), SqlArg::Bool(false)],
         )
         .await?;
         let data = &db
             .rows(
-                &a,
+                a,
                 "chat_messages",
                 &[
-                    SqlArg::Str(&dm),
+                    SqlArg::Str(dm),
                     SqlArg::Null,
                     SqlArg::Null,
                     SqlArg::Str("Corrected"),
@@ -1353,17 +1442,17 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             json!([{"emoji": "👍", "count": 1, "mine": false}])
         );
         db.value(
-            &b,
+            b,
             "react_to_message",
-            &[SqlArg::Str(&first), SqlArg::Str("👍"), SqlArg::Bool(true)],
+            &[SqlArg::Str(first), SqlArg::Str("👍"), SqlArg::Bool(true)],
         )
         .await?;
         let data_after = &db
             .rows(
-                &a,
+                a,
                 "chat_messages",
                 &[
-                    SqlArg::Str(&dm),
+                    SqlArg::Str(dm),
                     SqlArg::Null,
                     SqlArg::Null,
                     SqlArg::Str("Corrected"),
@@ -1374,10 +1463,10 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         assert_eq!(data_after["reactions"], json!([]));
         assert_err_matches(
             db.value(
-                &b,
+                b,
                 "react_to_message",
                 &[
-                    SqlArg::Str(&first),
+                    SqlArg::Str(first),
                     SqlArg::Str("<img>"),
                     SqlArg::Bool(false),
                 ],
@@ -1386,19 +1475,18 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             "Invalid reaction",
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!("PASS Reactions are idempotent safe allowlist aggregates with tombstone removal");
 
     // 16. Deletes are text-free tombstones and administrator moderation cannot bypass DM privacy
     {
         assert_err_matches(
-            db.value_aal(&admin, "delete_message", &[SqlArg::Str(&first)], "aal1")
+            db.value_aal(admin, "delete_message", &[SqlArg::Str(first)], "aal1")
                 .await,
             "denied",
         );
-        db.value(&a, "delete_message", &[SqlArg::Str(&first)])
-            .await?;
-        let messages = db.rows(&b, "chat_messages", &[SqlArg::Str(&dm)]).await?;
+        db.value(a, "delete_message", &[SqlArg::Str(first)]).await?;
+        let messages = db.rows(b, "chat_messages", &[SqlArg::Str(dm)]).await?;
         let data = messages
             .iter()
             .find(|x| x["id"] == first)
@@ -1408,15 +1496,15 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         assert!(data["deleted_at"].as_str().is_some_and(|s| !s.is_empty()));
         assert_err_matches(
             db.value(
-                &b,
+                b,
                 "react_to_message",
-                &[SqlArg::Str(&first), SqlArg::Str("👍"), SqlArg::Bool(false)],
+                &[SqlArg::Str(first), SqlArg::Str("👍"), SqlArg::Bool(false)],
             )
             .await,
             "access denied",
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS Deletes are text-free tombstones and administrator moderation cannot bypass DM privacy"
     );
@@ -1424,33 +1512,33 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
     // 17. General room accepts administrators and lecturers, excludes participants and is singleton
     {
         let (id0, id1) = tokio::join!(
-            db.value(&a, "ensure_general_chat", &[]),
-            db.value(&b, "ensure_general_chat", &[]),
+            db.value(a, "ensure_general_chat", &[]),
+            db.value(b, "ensure_general_chat", &[]),
         );
         let general_id = id0?;
         assert_eq!(general_id, id1?);
         assert_eq!(
-            db.value_aal(&admin, "ensure_general_chat", &[], "aal1")
+            db.value_aal(admin, "ensure_general_chat", &[], "aal1")
                 .await?,
             general_id
         );
         assert!(
-            db.rows(&admin, "chat_rooms_list", &[])
+            db.rows(admin, "chat_rooms_list", &[])
                 .await?
                 .iter()
                 .any(|room| room["id"] == general_id)
         );
         let announcement = db
-            .msg(&admin, &general_id, "Fictional lounge message")
+            .msg(admin, &general_id, "Fictional lounge message")
             .await?;
         assert!(
-            db.rows(&a, "chat_messages", &[SqlArg::Str(&general_id)])
+            db.rows(a, "chat_messages", &[SqlArg::Str(&general_id)])
                 .await?
                 .iter()
                 .any(|entry| entry["id"] == announcement)
         );
         assert_err_matches(
-            db.value(&participant, "ensure_general_chat", &[]).await,
+            db.value(participant, "ensure_general_chat", &[]).await,
             "Lecturer lounge access denied",
         );
         db.sql(&format!(
@@ -1458,12 +1546,12 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         ))
         .await?;
         assert_err_matches(
-            db.rows(&b, "chat_messages", &[SqlArg::Str(&general_id)])
+            db.rows(b, "chat_messages", &[SqlArg::Str(&general_id)])
                 .await,
             "access denied",
         );
         assert!(
-            !db.rows(&b, "chat_rooms_list", &[])
+            !db.rows(b, "chat_rooms_list", &[])
                 .await?
                 .iter()
                 .any(|x| x["id"] == general_id)
@@ -1473,7 +1561,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         ))
         .await?;
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS General room accepts administrators and lecturers, excludes participants and is singleton"
     );
@@ -1484,31 +1572,31 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         let members_arg = format!("{{{b}}}");
         group = db
             .value(
-                &a,
+                a,
                 "create_chat_group",
                 &[SqlArg::Str("Private Topic"), SqlArg::Str(&members_arg)],
             )
             .await?;
         assert_eq!(
-            db.rows(&a, "chat_room_members", &[SqlArg::Str(&group)])
+            db.rows(a, "chat_room_members", &[SqlArg::Str(&group)])
                 .await?
                 .len(),
             2
         );
         assert_err_matches(
             db.value(
-                &b,
+                b,
                 "manage_chat_member",
-                &[SqlArg::Str(&group), SqlArg::Str(&c), SqlArg::Bool(false)],
+                &[SqlArg::Str(&group), SqlArg::Str(c), SqlArg::Bool(false)],
             )
             .await,
             "Membership management denied",
         );
         assert_err_matches(
             db.value_aal(
-                &admin,
+                admin,
                 "manage_chat_member",
-                &[SqlArg::Str(&group), SqlArg::Str(&c), SqlArg::Bool(false)],
+                &[SqlArg::Str(&group), SqlArg::Str(c), SqlArg::Bool(false)],
                 "aal1",
             )
             .await,
@@ -1516,11 +1604,11 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_err_matches(
             db.value(
-                &a,
+                a,
                 "manage_chat_member",
                 &[
                     SqlArg::Str(&group),
-                    SqlArg::Str(&participant),
+                    SqlArg::Str(participant),
                     SqlArg::Bool(false),
                 ],
             )
@@ -1529,56 +1617,68 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_err_matches(
             db.value(
-                &a,
+                a,
                 "manage_chat_member",
-                &[SqlArg::Str(&group), SqlArg::Str(&a), SqlArg::Bool(true)],
+                &[SqlArg::Str(&group), SqlArg::Str(a), SqlArg::Bool(true)],
             )
             .await,
             "owner must remain",
         );
         db.value(
-            &a,
+            a,
             "manage_chat_member",
-            &[SqlArg::Str(&group), SqlArg::Str(&c), SqlArg::Bool(false)],
+            &[SqlArg::Str(&group), SqlArg::Str(c), SqlArg::Bool(false)],
         )
         .await?;
         assert_eq!(
-            db.rows(&c, "chat_room_members", &[SqlArg::Str(&group)])
+            db.rows(c, "chat_room_members", &[SqlArg::Str(&group)])
                 .await?
                 .len(),
             3
         );
     }
-    checks += 1;
+    ctx.group = group;
+    ctx.checks += 1;
     println!("PASS Only the topic group owner manages membership; participants are excluded");
+    Ok(())
+}
+
+async fn run_pin_order_revocation_and_course_channels(
+    ctx: &mut ChatCtx<'_>,
+) -> Result<(), QaError> {
+    let db = ctx.db;
+    let a = ctx.a.as_str();
+    let b = ctx.b.as_str();
+    let c = ctx.c.as_str();
+    let admin = ctx.admin.as_str();
+    let participant = ctx.participant.as_str();
+    let outsider = ctx.outsider.as_str();
+    let dm = ctx.dm.as_str();
+    let group = ctx.group.as_str();
 
     // 19. Pin order is personal, persists, and rejects stale concurrent moves
     {
-        db.value(&a, "set_chat_pin", &[SqlArg::Str(&dm), SqlArg::Bool(true)])
+        db.value(a, "set_chat_pin", &[SqlArg::Str(dm), SqlArg::Bool(true)])
             .await?;
-        db.value(
-            &a,
-            "set_chat_pin",
-            &[SqlArg::Str(&group), SqlArg::Bool(true)],
-        )
-        .await?;
-        db.value(&b, "set_chat_pin", &[SqlArg::Str(&dm), SqlArg::Bool(true)])
+        db.value(a, "set_chat_pin", &[SqlArg::Str(group), SqlArg::Bool(true)])
             .await?;
-        let reviewed = db.value(&a, "chat_pinned_rooms", &[]).await?;
+        db.value(b, "set_chat_pin", &[SqlArg::Str(dm), SqlArg::Bool(true)])
+            .await?;
+        let reviewed = db.value(a, "chat_pinned_rooms", &[]).await?;
         assert_eq!(reviewed, format!("{{{dm},{group}}}"));
         let move_args_1 = [
-            SqlArg::Str(&group),
+            SqlArg::Str(group),
             SqlArg::Str("up"),
             SqlArg::Str(&reviewed),
         ];
         let move_args_2 = [
-            SqlArg::Str(&group),
+            SqlArg::Str(group),
             SqlArg::Str("up"),
             SqlArg::Str(&reviewed),
         ];
         let (m1, m2) = tokio::join!(
-            db.value(&a, "move_chat_pin", &move_args_1),
-            db.value(&a, "move_chat_pin", &move_args_2),
+            db.value(a, "move_chat_pin", &move_args_1),
+            db.value(a, "move_chat_pin", &move_args_2),
         );
         let moves = [m1, m2];
         assert_eq!(moves.iter().filter(|r| r.is_ok()).count(), 1);
@@ -1590,19 +1690,19 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             1
         );
         assert_eq!(
-            db.value(&a, "chat_pinned_rooms", &[]).await?,
+            db.value(a, "chat_pinned_rooms", &[]).await?,
             format!("{{{group},{dm}}}")
         );
         assert_eq!(
-            db.value(&b, "chat_pinned_rooms", &[]).await?,
+            db.value(b, "chat_pinned_rooms", &[]).await?,
             format!("{{{dm}}}")
         );
         assert_err_matches_ci(
             db.value(
-                &b,
+                b,
                 "move_chat_pin",
                 &[
-                    SqlArg::Str(&group),
+                    SqlArg::Str(group),
                     SqlArg::Str("down"),
                     SqlArg::Str(&format!("{{{dm}}}")),
                 ],
@@ -1612,10 +1712,10 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_err_matches_ci(
             db.value(
-                &a,
+                a,
                 "move_chat_pin",
                 &[
-                    SqlArg::Str(&group),
+                    SqlArg::Str(group),
                     SqlArg::Str("up"),
                     SqlArg::Str(&format!("{{{group},{dm}}}")),
                 ],
@@ -1624,75 +1724,63 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             "already at the edge",
         );
         db.value(
-            &a,
+            a,
             "set_chat_pin",
-            &[SqlArg::Str(&group), SqlArg::Bool(false)],
+            &[SqlArg::Str(group), SqlArg::Bool(false)],
         )
         .await?;
-        db.value(&a, "set_chat_pin", &[SqlArg::Str(&dm), SqlArg::Bool(false)])
+        db.value(a, "set_chat_pin", &[SqlArg::Str(dm), SqlArg::Bool(false)])
             .await?;
-        db.value(&b, "set_chat_pin", &[SqlArg::Str(&dm), SqlArg::Bool(false)])
+        db.value(b, "set_chat_pin", &[SqlArg::Str(dm), SqlArg::Bool(false)])
             .await?;
     }
-    checks += 1;
+    ctx.checks += 1;
     println!("PASS Pin order is personal, persists, and rejects stale concurrent moves");
 
     // 20. Revoked member immediately loses history/send/edit/reaction access but sees own revocation marker
     {
-        let m = db.msg(&b, &group, "Remove me").await?;
+        let m = db.msg(b, group, "Remove me").await?;
+        db.value(b, "set_chat_pin", &[SqlArg::Str(group), SqlArg::Bool(true)])
+            .await?;
+        assert!(db.value(b, "chat_pinned_rooms", &[]).await?.contains(group));
         db.value(
-            &b,
-            "set_chat_pin",
-            &[SqlArg::Str(&group), SqlArg::Bool(true)],
-        )
-        .await?;
-        assert!(
-            db.value(&b, "chat_pinned_rooms", &[])
-                .await?
-                .contains(&group)
-        );
-        db.value(
-            &a,
+            a,
             "manage_chat_member",
-            &[SqlArg::Str(&group), SqlArg::Str(&b), SqlArg::Bool(true)],
+            &[SqlArg::Str(group), SqlArg::Str(b), SqlArg::Bool(true)],
         )
         .await?;
-        assert!(
-            !db.value(&b, "chat_pinned_rooms", &[])
-                .await?
-                .contains(&group)
-        );
+        assert!(!db.value(b, "chat_pinned_rooms", &[]).await?.contains(group));
         assert_err_matches_ci(
             db.value(
-                &b,
+                b,
                 "set_chat_pin",
-                &[SqlArg::Str(&group), SqlArg::Bool(false)],
+                &[SqlArg::Str(group), SqlArg::Bool(false)],
             )
             .await,
             "access denied",
         );
         let b_facets: Vec<Value> =
-            serde_json::from_str(&db.value(&b, "chat_directory_filters", &[]).await?)?;
+            serde_json::from_str(&db.value(b, "chat_directory_filters", &[]).await?)?;
         assert!(!b_facets.iter().any(|facet| facet["room_id"] == group));
         let a_facets: Vec<Value> =
-            serde_json::from_str(&db.value(&a, "chat_directory_filters", &[]).await?)?;
+            serde_json::from_str(&db.value(a, "chat_directory_filters", &[]).await?)?;
         assert!(
             !a_facets
                 .iter()
                 .any(|facet| facet["room_id"] == group && facet["facet_key"] == b)
         );
         assert_err_matches(
-            db.rows(&b, "chat_messages", &[SqlArg::Str(&group)]).await,
+            db.rows(b, "chat_messages", &[SqlArg::Str(group)]).await,
             "access denied",
         );
-        assert_err_matches(db.msg(&b, &group, "After removal").await, "access denied");
+        assert_err_matches(db.msg(b, group, "After removal").await, "access denied");
         assert_err_matches(
-            db.value(&b, "hide_chat_message", &[SqlArg::Str(&m)]).await,
+            db.value(b, "hide_chat_message", &[SqlArg::Str(&m)]).await,
             "access denied",
         );
         assert_err_matches(
             db.value(
-                &b,
+                b,
                 "edit_message",
                 &[SqlArg::Str(&m), SqlArg::Str("After removal")],
             )
@@ -1701,7 +1789,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_err_matches(
             db.value(
-                &b,
+                b,
                 "react_to_message",
                 &[SqlArg::Str(&m), SqlArg::Str("👍"), SqlArg::Bool(false)],
             )
@@ -1710,7 +1798,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_eq!(
             db.actor(
-                &b,
+                b,
                 &format!("select count(*) from public.messages where room_id='{group}'")
             )
             .await?,
@@ -1718,7 +1806,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_eq!(
             db.actor(
-                &b,
+                b,
                 &format!(
                     "select removed_at is not null from public.chat_members where room_id='{group}'"
                 )
@@ -1727,13 +1815,13 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             "t"
         );
         assert!(
-            !db.rows(&b, "chat_rooms_list", &[])
+            !db.rows(b, "chat_rooms_list", &[])
                 .await?
                 .iter()
                 .any(|x| x["id"] == group)
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS Revoked member immediately loses history/send/edit/reaction access but sees own revocation marker"
     );
@@ -1763,7 +1851,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         });
         let job = db
             .actor_with_aal(
-                &admin,
+                admin,
                 "aal1",
                 &format!(
                     "select public.create_job({}::jsonb)",
@@ -1785,7 +1873,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         ))
         .await?;
         db.actor_with_aal(
-            &admin,
+            admin,
             "aal1",
             &format!(
                 "select public.set_company_premium({},true,0,'{}')",
@@ -1797,7 +1885,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         let members_arg = format!("{{{a},{b}}}");
         let room = db
             .value_aal(
-                &admin,
+                admin,
                 "create_chat_group",
                 &[
                     SqlArg::Str("Fictional course channel"),
@@ -1809,7 +1897,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             )
             .await?;
         assert!(
-            db.msg(&participant, &room, "Participant question")
+            db.msg(participant, &room, "Participant question")
                 .await
                 .is_err()
         );
@@ -1817,26 +1905,26 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             db.sql(&format!(
                 "select count(*) from public.chat_members where room_id={} and user_id={}",
                 q(&room),
-                q(&participant)
+                q(participant)
             ))
             .await?,
             "0"
         );
         assert!(
-            db.value(&participant, "create_dm", &[SqlArg::Str(&outsider)])
+            db.value(participant, "create_dm", &[SqlArg::Str(outsider)])
                 .await
                 .is_err()
         );
-        takeover_lecturer_fixtures(&db, &[&a], true).await?;
+        takeover_lecturer_fixtures(db, &[a], true).await?;
         let claimed = db
             .actor_json(
-                &a,
+                a,
                 &format!("select public.claim_job('{job}','{}',1)", random_uuid()),
             )
             .await?;
         assert_eq!(claimed["status"], "confirmed");
         let commercial = db
-            .rows(&a, "chat_rooms_list", &[])
+            .rows(a, "chat_rooms_list", &[])
             .await?
             .into_iter()
             .find(|x| x["job_id"] == job)
@@ -1844,12 +1932,11 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         let commercial_id = commercial["id"].as_str().expect("commercial id").to_owned();
         assert_eq!(commercial["kind"], "lecturer_course");
         assert_eq!(commercial["owner_id"], a);
-        let commercial_facets: Vec<Value> = serde_json::from_str::<Vec<Value>>(
-            &db.value(&a, "chat_directory_filters", &[]).await?,
-        )?
-        .into_iter()
-        .filter(|facet| facet["room_id"] == commercial_id)
-        .collect();
+        let commercial_facets: Vec<Value> =
+            serde_json::from_str::<Vec<Value>>(&db.value(a, "chat_directory_filters", &[]).await?)?
+                .into_iter()
+                .filter(|facet| facet["room_id"] == commercial_id)
+                .collect();
         assert!(
             commercial_facets
                 .iter()
@@ -1862,12 +1949,12 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         let policy = db
             .actor_json(
-                &admin,
+                admin,
                 "select public.save_assignment_customer_settings('on_confirmation',168,0)",
             )
             .await?;
         let disclosed_facets: Vec<Value> =
-            serde_json::from_str(&db.value(&a, "chat_directory_filters", &[]).await?)?;
+            serde_json::from_str(&db.value(a, "chat_directory_filters", &[]).await?)?;
         assert!(disclosed_facets.iter().any(|facet| {
             facet["room_id"] == commercial_id
                 && facet["category"] == "company"
@@ -1875,7 +1962,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
                 && facet["label"] == "Fictional participant academy"
         }));
         db.actor(
-            &admin,
+            admin,
             &format!(
                 "select public.save_assignment_customer_settings('scheduled',168,{})",
                 policy["revision"]
@@ -1883,21 +1970,17 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         )
         .await?;
         assert!(
-            db.rows(
-                &participant,
-                "chat_messages",
-                &[SqlArg::Str(&commercial_id)]
-            )
-            .await
-            .is_err()
+            db.rows(participant, "chat_messages", &[SqlArg::Str(&commercial_id)])
+                .await
+                .is_err()
         );
         assert_err_matches(
             db.value(
-                &a,
+                a,
                 "manage_chat_member",
                 &[
                     SqlArg::Str(&commercial_id),
-                    SqlArg::Str(&participant),
+                    SqlArg::Str(participant),
                     SqlArg::Bool(false),
                 ],
             )
@@ -1905,48 +1988,61 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             "Invalid group member",
         );
         db.value(
-            &a,
+            a,
             "manage_chat_member",
             &[
                 SqlArg::Str(&commercial_id),
-                SqlArg::Str(&c),
+                SqlArg::Str(c),
                 SqlArg::Bool(false),
             ],
         )
         .await?;
-        let theirs = db.msg(&c, &commercial_id, "Other staff").await?;
+        let theirs = db.msg(c, &commercial_id, "Other staff").await?;
         let delete_target = if theirs == "never" {
             theirs
         } else {
-            db.msg(&a, &commercial_id, "Owner content").await?
+            db.msg(a, &commercial_id, "Owner content").await?
         };
         assert_err_matches(
-            db.value(&c, "delete_message", &[SqlArg::Str(&delete_target)])
+            db.value(c, "delete_message", &[SqlArg::Str(&delete_target)])
                 .await,
             "denied",
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS Course channels require active portal members and stay separate from commercial channels"
     );
+    Ok(())
+}
+
+async fn run_validation_suspension_rate_limit_and_rls(
+    ctx: &mut ChatCtx<'_>,
+) -> Result<(), QaError> {
+    let db = ctx.db;
+    let a = ctx.a.as_str();
+    let b = ctx.b.as_str();
+    let c = ctx.c.as_str();
+    let dm = ctx.dm.as_str();
+    let first = ctx.first.as_str();
+    let group = ctx.group.as_str();
 
     // 22. Invalid documents, empty text, oversized text and direct table forgery fail
     {
         assert_err_matches(
-            db.msg_with_key(&a, &dm, "", &random_uuid(), None).await,
+            db.msg_with_key(a, dm, "", &random_uuid(), None).await,
             "Invalid message",
         );
-        assert_err_matches(db.msg(&a, &dm, &"x".repeat(8001)).await, "Invalid message");
+        assert_err_matches(db.msg(a, dm, &"x".repeat(8001)).await, "Invalid message");
         let missing_doc = random_uuid();
         assert_err_matches(
-            db.msg_with_key(&a, &dm, "", &random_uuid(), Some(&missing_doc))
+            db.msg_with_key(a, dm, "", &random_uuid(), Some(&missing_doc))
                 .await,
             "Attachment is not available",
         );
         assert_err_matches(
             db.actor(
-                &a,
+                a,
                 &format!(
                     "insert into public.messages(room_id, sender_id, client_id, request_hash, body)\n                     values ('{dm}', '{b}', '{}', 'forged', 'forged')",
                     random_uuid()
@@ -1957,58 +2053,51 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         );
         assert_err_matches(
             db.actor(
-                &a,
+                a,
                 &format!("update public.chat_members set removed_at=null where room_id='{group}'"),
             )
             .await,
             "permission denied",
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!("PASS Invalid documents, empty text, oversized text and direct table forgery fail");
 
     // 23. Suspension denies all existing-session chat access, including Realtime RLS source
     {
-        db.value(
-            &c,
-            "set_chat_pin",
-            &[SqlArg::Str(&group), SqlArg::Bool(true)],
-        )
-        .await?;
+        db.value(c, "set_chat_pin", &[SqlArg::Str(group), SqlArg::Bool(true)])
+            .await?;
         db.sql(&format!(
             "update public.profiles set active=false where id='{c}'"
         ))
         .await?;
-        assert_eq!(db.value(&c, "chat_pinned_rooms", &[]).await?, "{}");
+        assert_eq!(db.value(c, "chat_pinned_rooms", &[]).await?, "{}");
         assert_err_matches_ci(
             db.value(
-                &c,
+                c,
                 "set_chat_pin",
-                &[SqlArg::Str(&group), SqlArg::Bool(false)],
+                &[SqlArg::Str(group), SqlArg::Bool(false)],
             )
             .await,
             "access denied",
         );
         assert_eq!(
-            db.rows(&c, "chat_rooms_list", &[]).await?,
+            db.rows(c, "chat_rooms_list", &[]).await?,
             Vec::<Value>::new()
         );
-        assert_eq!(
-            db.rows(&c, "chat_contacts", &[]).await?,
-            Vec::<Value>::new()
-        );
-        assert_err_matches(db.msg(&c, &group, "suspended").await, "access denied");
+        assert_eq!(db.rows(c, "chat_contacts", &[]).await?, Vec::<Value>::new());
+        assert_err_matches(db.msg(c, group, "suspended").await, "access denied");
         assert_err_matches(
-            db.value(&c, "hide_chat_message", &[SqlArg::Str(&first)])
+            db.value(c, "hide_chat_message", &[SqlArg::Str(first)])
                 .await,
             "access denied",
         );
         assert_eq!(
-            db.actor(&c, "select count(*) from public.messages").await?,
+            db.actor(c, "select count(*) from public.messages").await?,
             "0"
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS Suspension denies all existing-session chat access, including Realtime RLS source"
     );
@@ -2020,10 +2109,10 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             "insert into auth.users(id) values('{fresh}');insert into public.user_roles(user_id,role) values('{fresh}','lecturer')"
         ))
         .await?;
-        let room = db.value(&fresh, "create_dm", &[SqlArg::Str(&a)]).await?;
+        let room = db.value(&fresh, "create_dm", &[SqlArg::Str(a)]).await?;
         let mut set = JoinSet::new();
         for _ in 0..31 {
-            let db = db.clone();
+            let db = Arc::clone(db);
             let fresh = fresh.clone();
             let room = room.clone();
             set.spawn(async move { db.msg(&fresh, &room, "Rate-limited content").await });
@@ -2041,7 +2130,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
         assert_eq!(ok_count, 30);
         assert_eq!(err_count, 1);
     }
-    checks += 1;
+    ctx.checks += 1;
     println!(
         "PASS Message rate limit is enforced transactionally and retries do not consume quota"
     );
@@ -2061,9 +2150,7 @@ async fn run_chat_suite(db: Arc<ChatDb>) -> Result<(), QaError> {
             "0"
         );
     }
-    checks += 1;
+    ctx.checks += 1;
     println!("PASS Anonymous RPC execution denied and all exposed chat tables enforce RLS");
-
-    println!("\n{checks} chat PostgreSQL checks passed (including concurrent DM and send races).");
     Ok(())
 }

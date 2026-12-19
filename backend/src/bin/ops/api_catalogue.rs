@@ -28,11 +28,51 @@ const LEGACY_HANDOVER_OPERATIONS: &[&str] = &[
     "respond_job_substitution",
 ];
 
+fn de_u64_from_str_or_num<'de, D>(deserializer: D) -> Result<u64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = Value::deserialize(deserializer)?;
+    match val {
+        Value::Number(n) => n
+            .as_u64()
+            .ok_or_else(|| serde::de::Error::custom("expected unsigned integer OID")),
+        Value::String(s) => s
+            .parse::<u64>()
+            .map_err(|e| serde::de::Error::custom(format!("invalid OID string {s}: {e}"))),
+        other => Err(serde::de::Error::custom(format!(
+            "expected OID number or string, got {other}"
+        ))),
+    }
+}
+
+fn de_opt_u64_from_str_or_num<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = Option::<Value>::deserialize(deserializer)?;
+    match val {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| serde::de::Error::custom("expected unsigned integer OID")),
+        Some(Value::String(s)) => s
+            .parse::<u64>()
+            .map(Some)
+            .map_err(|e| serde::de::Error::custom(format!("invalid OID string {s}: {e}"))),
+        Some(other) => Err(serde::de::Error::custom(format!(
+            "expected OID number, string, or null, got {other}"
+        ))),
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PgFunction {
     name: String,
     default_count: usize,
+    #[serde(deserialize_with = "de_u64_from_str_or_num")]
     result_type: u64,
     set: bool,
     args: Vec<PgArg>,
@@ -42,7 +82,7 @@ struct PgFunction {
 struct PgArg {
     name: Option<String>,
     mode: String,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", deserialize_with = "de_u64_from_str_or_num")]
     ty: u64,
 }
 
@@ -50,7 +90,9 @@ struct PgArg {
 struct PgType {
     name: String,
     kind: String,
+    #[serde(default, deserialize_with = "de_opt_u64_from_str_or_num")]
     element: Option<u64>,
+    #[serde(default, deserialize_with = "de_opt_u64_from_str_or_num")]
     base: Option<u64>,
     labels: Option<Vec<String>>,
     fields: Option<Vec<PgField>>,
@@ -59,7 +101,7 @@ struct PgType {
 #[derive(Debug, Deserialize)]
 struct PgField {
     name: String,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", deserialize_with = "de_u64_from_str_or_num")]
     ty: u64,
     nullable: Option<bool>,
 }
@@ -401,9 +443,109 @@ async fn probe_rest_gates(
     Ok(gates)
 }
 
-async fn build_catalogue(
+fn collect_rust_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> Result<(), String> {
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if path.is_dir() {
+            collect_rust_files(&path, out)?;
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn extract_api_route_names(src: &str, out: &mut BTreeSet<String>) {
+    let mut rest = src;
+    while let Some(pos) = rest.find("api_routes!") {
+        let after_macro = &rest[pos + "api_routes!".len()..];
+        let trimmed = after_macro.trim_start();
+        if let Some(body_start) = trimmed.strip_prefix('{') {
+            let mut depth = 1_usize;
+            let mut end = None;
+            for (idx, ch) in body_start.char_indices() {
+                match ch {
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            end = Some(idx);
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(end_idx) = end {
+                let body = &body_start[..end_idx];
+                if let Some((_, entries)) = body.split_once(';') {
+                    let mut cursor = entries;
+                    while let Some(quote) = cursor.find('"') {
+                        let after_quote = &cursor[quote + 1..];
+                        let Some(close_quote) = after_quote.find('"') else {
+                            break;
+                        };
+                        let name = &after_quote[..close_quote];
+                        let tail = after_quote[close_quote + 1..].trim_start();
+                        if let Some(after_comma) = tail.strip_prefix(',') {
+                            let flag = after_comma.trim_start();
+                            let is_bool = flag
+                                .strip_prefix("true")
+                                .or_else(|| flag.strip_prefix("false"))
+                                .is_some_and(|rem| {
+                                    rem.starts_with(|c: char| {
+                                        c.is_whitespace() || c == ',' || c == ';'
+                                    }) || rem.is_empty()
+                                });
+                            if is_bool && valid_rpc_name(name) {
+                                out.insert(name.to_owned());
+                            }
+                        }
+                        cursor = &after_quote[close_quote + 1..];
+                    }
+                }
+                rest = &body_start[end_idx + 1..];
+                continue;
+            }
+        }
+        rest = after_macro;
+    }
+}
+
+fn scan_invoice_repository_routes(root: &Path) -> Result<BTreeSet<String>, String> {
+    let repo_dir = root.join("backend/src/invoice_repository");
+    let mut files = Vec::new();
+    collect_rust_files(&repo_dir, &mut files)?;
+    files.sort();
+    let mut routes = BTreeSet::new();
+    for file in files {
+        if file.file_name().and_then(|n| n.to_str()) == Some("staff_api.rs") {
+            continue;
+        }
+        let src = fs::read_to_string(&file).map_err(|e| e.to_string())?;
+        extract_api_route_names(&src, &mut routes);
+    }
+    let routes_rs = fs::read_to_string(repo_dir.join("routes.rs")).map_err(|e| e.to_string())?;
+    let prefix = "\"/rest/v1/rpc/";
+    let mut cursor = routes_rs.as_str();
+    while let Some(pos) = cursor.find(prefix) {
+        let after_prefix = &cursor[pos + prefix.len()..];
+        let Some(end_quote) = after_prefix.find('"') else {
+            break;
+        };
+        let name = &after_prefix[..end_quote];
+        if valid_rpc_name(name) {
+            routes.insert(name.to_owned());
+        }
+        cursor = &after_prefix[end_quote + 1..];
+    }
+    Ok(routes)
+}
+
+async fn build_catalogue_with_reader(
     db: &OpsDatabase,
     references: &[RpcReference],
+    reader_routes: &BTreeSet<String>,
 ) -> Result<BTreeMap<String, OrderedJson>, String> {
     let functions_val = db
         .sql_json(
@@ -460,11 +602,16 @@ async fn build_catalogue(
 
     let mut browser_calls: BTreeMap<String, String> = BTreeMap::new();
     for r in references {
-        if !all_by_name.contains_key(&r.name) {
+        let has_sql = all_by_name.contains_key(&r.name);
+        let has_reader = reader_routes.contains(&r.name);
+        if !has_sql && !has_reader {
             return Err(format!(
-                "{}:{} calls {} without an authenticated invoker signature",
+                "{}:{} calls {} without an authenticated invoker signature or registered luminovia-reader route",
                 r.file, r.line, r.name
             ));
+        }
+        if !has_sql {
+            continue;
         }
         let feature = feature_for(&r.file);
         if browser_calls
@@ -489,14 +636,41 @@ async fn build_catalogue(
             "accounts",
             &["set_account_roles", "set_account_roles_with_organisation"],
         ),
-        ("accounting", &["company_invoice_intake_candidates"]),
-        ("changes", &["assignment_changes_for_view"]),
+        (
+            "accounting",
+            &[
+                "company_invoice_intake_candidates",
+                "company_invoice_intake_candidates_page",
+                "submit_company_invoice_intake",
+            ],
+        ),
+        (
+            "changes",
+            &[
+                "assignment_changes_for_view",
+                "decide_company_assignment_change",
+                "submit_company_assignment_change",
+            ],
+        ),
         (
             "commercial",
             &[
+                "cancel_client_request",
+                "client_request_brief",
+                "client_request_history",
+                "client_requests",
+                "client_spend_summary",
                 "commission_report",
+                "company_jobs_for_deletion",
+                "company_lecturer_decisions",
                 "company_monthly_accepted_spending",
+                "company_rejected_lecturers",
+                "create_client_request_with_brief",
+                "decide_company_lecturer",
                 "finance_earnings",
+                "publish_client_request",
+                "release_company_rejection",
+                "save_client_request_brief",
             ],
         ),
         (
@@ -521,6 +695,7 @@ async fn build_catalogue(
             "onboarding",
             &["get_welcome_progress", "save_welcome_progress"],
         ),
+        ("people", &["moderate_course_review"]),
         ("readiness", &["confirm_course_sessions"]),
         ("support", &["support_tickets"]),
     ];
@@ -637,8 +812,9 @@ pub fn serialize_catalogue(entries: &BTreeMap<String, OrderedJson>) -> Result<St
 
 pub async fn generate_native_rpc_catalogue(root: &Path) -> Result<usize, String> {
     let references = scan_frontend_rpc_references(root)?;
+    let reader_routes = scan_invoice_repository_routes(root)?;
     let entries = with_disposable_database("native_rpc_catalogue", |db| async move {
-        build_catalogue(&db, &references).await
+        build_catalogue_with_reader(&db, &references, &reader_routes).await
     })
     .await?;
     let serialized = serialize_catalogue(&entries)?;

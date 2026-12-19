@@ -880,7 +880,15 @@ async fn db_staff_lecturer_finance() {
                     m["month"].as_str().unwrap(),
                     m["assignments"].as_i64().unwrap(),
                     m["sessions"].as_i64().unwrap(),
-                    m["teaching_minutes"].as_i64().unwrap(),
+                    m["teaching_minutes"]
+                        .as_i64()
+                        .or_else(|| {
+                            m["teaching_minutes"]
+                                .as_f64()
+                                .filter(|v| v.is_finite() && v.fract() == 0.0)
+                                .map(|v| v as i64)
+                        })
+                        .unwrap(),
                 )
             })
             .collect();
@@ -893,7 +901,15 @@ async fn db_staff_lecturer_finance() {
             [
                 totals["assignments"].as_i64().unwrap(),
                 totals["sessions"].as_i64().unwrap(),
-                totals["teaching_minutes"].as_i64().unwrap(),
+                totals["teaching_minutes"]
+                    .as_i64()
+                    .or_else(|| {
+                        totals["teaching_minutes"]
+                            .as_f64()
+                            .filter(|v| v.is_finite() && v.fract() == 0.0)
+                            .map(|v| v as i64)
+                    })
+                    .unwrap(),
             ],
             [2, 3, 315]
         );
@@ -916,7 +932,7 @@ async fn db_staff_lecturer_finance() {
         assert_eq!(read_money(totals, "CHF")["gross"], Value::Null);
 
         let single_day = report(&admin, "2026-04-02", "2026-04-02", &lecturer).await?;
-        assert_eq!(single_day["totals"]["teaching_minutes"], 45);
+        assert_eq!(single_day["totals"]["teaching_minutes"].as_f64(), Some(45.0));
         assert_eq!(amounts(&single_day["totals"], "EUR"), [0.0, 0.0, 0.0, -3.0]);
         assert_eq!(amounts(&single_day["totals"], "CHF"), [0.0, 80.0, 80.0, 0.0]);
 
@@ -933,7 +949,15 @@ async fn db_staff_lecturer_finance() {
             [
                 fb_totals["assignments"].as_i64().unwrap(),
                 fb_totals["sessions"].as_i64().unwrap(),
-                fb_totals["teaching_minutes"].as_i64().unwrap(),
+                fb_totals["teaching_minutes"]
+                    .as_i64()
+                    .or_else(|| {
+                        fb_totals["teaching_minutes"]
+                            .as_f64()
+                            .filter(|v| v.is_finite() && v.fract() == 0.0)
+                            .map(|v| v as i64)
+                    })
+                    .unwrap(),
             ],
             [1, 1, 120]
         );
@@ -962,7 +986,7 @@ async fn db_staff_lecturer_finance() {
             ]
         );
         assert_eq!(range_items[0]["claim_id"], dst);
-        assert_eq!(range_items[0]["teaching_minutes"], 150);
+        assert_eq!(range_items[0]["teaching_minutes"].as_f64(), Some(150.0));
         assert_eq!(range_items[0]["fee_in_period"], false);
         let summary_currencies: Vec<(&str, &str, i64)> = range["summary"]["currencies"]
             .as_array()
@@ -991,14 +1015,9 @@ async fn db_staff_lecturer_finance() {
         assert_eq!(detail["title"], "Cross-month course");
         assert_eq!(detail["starts_at"], "2026-03-31T21:30:00+00:00");
         assert_eq!(detail["ends_at"], "2026-04-02T21:45:00+00:00");
-        assert_eq!(
-            [
-                detail["sessions"].clone(),
-                detail["teaching_minutes"].clone(),
-                detail["fee_in_period"].clone(),
-            ],
-            [json!(1), json!(45), json!(false)]
-        );
+        assert_eq!(detail["sessions"], json!(1));
+        assert_eq!(detail["teaching_minutes"].as_f64(), Some(45.0));
+        assert_eq!(detail["fee_in_period"], json!(false));
         assert_eq!(
             [
                 detail["confirmed_fee"].as_str().unwrap(),

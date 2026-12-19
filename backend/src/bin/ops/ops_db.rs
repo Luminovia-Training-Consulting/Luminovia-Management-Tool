@@ -235,11 +235,12 @@ async fn psql_exec_with_timeout(
         .spawn()
         .map_err(|e| format!("failed to spawn docker psql: {e}"))?;
 
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(sql_input.as_bytes())
-            .await
-            .map_err(|e| format!("failed to write psql stdin: {e}"))?;
+    let mut stdin_err = None;
+    if let Some(mut stdin) = child.stdin.take()
+        && let Err(e) = stdin.write_all(sql_input.as_bytes()).await
+        && e.kind() != std::io::ErrorKind::BrokenPipe
+    {
+        stdin_err = Some(format!("failed to write psql stdin: {e}"));
     }
     let output = timeout(wait, child.wait_with_output())
         .await
@@ -249,6 +250,9 @@ async fn psql_exec_with_timeout(
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     if !output.status.success() {
         return Err(if stderr.is_empty() { stdout } else { stderr });
+    }
+    if let Some(err) = stdin_err {
+        return Err(err);
     }
     Ok(stdout)
 }

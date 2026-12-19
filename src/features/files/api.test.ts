@@ -329,10 +329,16 @@ describe("files/api downloads, job sources and error mapping", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await saveJobSource("job-1", "src-1", "Briefing.pdf");
-    expect(saveBlob).toHaveBeenLastCalledWith(expect.any(Blob), "Briefing.pdf");
+    const firstCall = vi.mocked(saveBlob).mock.calls[0];
+    expect(firstCall?.[1]).toBe("Briefing.pdf");
+    await expect((firstCall?.[0] as Blob).text()).resolves.toBe("source-bytes");
 
     await saveExpenseReceipt("exp-1", "v-1", "Receipt.pdf");
-    expect(saveBlob).toHaveBeenLastCalledWith(expect.any(Blob), "Receipt.pdf");
+    const secondCall = vi.mocked(saveBlob).mock.calls[1];
+    expect(secondCall?.[1]).toBe("Receipt.pdf");
+    await expect((secondCall?.[0] as Blob).text()).resolves.toBe(
+      "receipt-bytes",
+    );
   });
 
   it.each([

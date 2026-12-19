@@ -282,7 +282,7 @@ async fn db_company_course_json() {
             &q(created_template_id),
         )
         .await?;
-        assert_eq!(budget["amount"], 900);
+        assert_eq!(budget["amount"].as_f64(), Some(900.0));
         assert!(budget.get("platform_percent").is_none());
         assert_eq!(
             draft_access(&db, &customer, &company, created_run_id).await?,

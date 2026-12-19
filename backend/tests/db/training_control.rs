@@ -103,8 +103,8 @@ async fn db_training_control() {
         let initial = fetch(&admin).await?;
         assert_eq!(initial["operations"]["upcoming"], json!(1));
         assert_eq!(initial["operations"]["unstaffed"], json!(1));
-        assert_eq!(initial["operations"]["assigned_minutes"], json!(0));
-        assert_eq!(initial["operations"]["unassigned_minutes"], json!(90));
+        assert_eq!(initial["operations"]["assigned_minutes"].as_f64(), Some(0.0));
+        assert_eq!(initial["operations"]["unassigned_minutes"].as_f64(), Some(90.0));
         assert_eq!(initial["operations"]["attention"], json!(1));
         assert_eq!(
             initial["filters"],
@@ -220,7 +220,14 @@ async fn db_training_control() {
             .as_array()
             .ok_or_else(|| QaError::new("expected capacity.weeks array"))?
             .iter()
-            .filter_map(|week| week["free_minutes"].as_i64())
+            .filter_map(|week| {
+                week["free_minutes"].as_i64().or_else(|| {
+                    week["free_minutes"]
+                        .as_f64()
+                        .filter(|v| v.is_finite() && v.fract() == 0.0)
+                        .map(|v| v as i64)
+                })
+            })
             .sum();
         assert_eq!(free_minutes_sum, 180);
         assert_eq!(

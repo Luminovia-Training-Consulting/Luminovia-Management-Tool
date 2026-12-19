@@ -168,11 +168,12 @@ async fn run_academy_composable_roles_edition(edition: &str) -> Result<(), QaErr
                 Ok::<Value, QaError>(val)
             }
         };
-        let change = |role: &str, scope: Option<&str>, enabled: bool, revision: i64, target: &str| {
+        let change = |role: &str, scope: Option<&str>, enabled: bool, revision: &str, target: &str| {
             let db = db.clone();
             let admin = admin.clone();
             let role = role.to_owned();
             let scope = scope.map(str::to_owned);
+            let revision = revision.to_owned();
             let target = target.to_owned();
             async move {
                 let scope_arg = match scope.as_deref() {
@@ -188,7 +189,7 @@ async fn run_academy_composable_roles_edition(edition: &str) -> Result<(), QaErr
                         RpcArg::Str(&role),
                         scope_arg,
                         RpcArg::Bool(enabled),
-                        RpcArg::Int(revision),
+                        RpcArg::Str(&revision),
                     ],
                 )
                 .await?;
@@ -224,7 +225,7 @@ async fn run_academy_composable_roles_edition(edition: &str) -> Result<(), QaErr
         };
 
         let initial = read(&combined).await?;
-        let initial_rev = initial["revision"].as_i64().expect("initial revision");
+        let initial_rev = initial["revision"].as_str().expect("initial revision");
         assert_eq!(
             initial["roles"],
             json!([{
@@ -269,7 +270,7 @@ async fn run_academy_composable_roles_edition(edition: &str) -> Result<(), QaErr
                     RpcArg::Str("lecturer"),
                     RpcArg::Null,
                     RpcArg::Bool(true),
-                    RpcArg::Int(initial_rev),
+                    RpcArg::Str(initial_rev),
                 ],
             )
             .await
@@ -295,7 +296,7 @@ async fn run_academy_composable_roles_edition(edition: &str) -> Result<(), QaErr
         // Three explicitly different scopes remain independent on the same seat.
         let company_teacher = change("lecturer", None, true, initial_rev, &combined).await?;
         let company_teacher_rev = company_teacher["revision"]
-            .as_i64()
+            .as_str()
             .expect("company_teacher revision");
 
         let err = change("participant", Some(&learning_org), true, initial_rev, &combined)
@@ -311,7 +312,7 @@ async fn run_academy_composable_roles_edition(edition: &str) -> Result<(), QaErr
             &combined,
         )
         .await?;
-        let all_rev = all["revision"].as_i64().expect("all revision");
+        let all_rev = all["revision"].as_str().expect("all revision");
         assert_eq!(all["roles"].as_array().expect("roles array").len(), 3);
         assert_eq!(
             db.sql("select occupied from private.academy_seat_usage()")
@@ -414,7 +415,7 @@ async fn run_academy_composable_roles_edition(edition: &str) -> Result<(), QaErr
         let without_learner =
             change("participant", Some(&learning_org), false, all_rev, &combined).await?;
         let without_learner_rev = without_learner["revision"]
-            .as_i64()
+            .as_str()
             .expect("without_learner revision");
         assert_eq!(without_learner["roles"], company_teacher["roles"]);
         assert_eq!(
@@ -455,7 +456,7 @@ async fn run_academy_composable_roles_edition(edition: &str) -> Result<(), QaErr
         )
         .await?;
         let another_company_rev = another_company["revision"]
-            .as_i64()
+            .as_str()
             .expect("another_company revision");
         let without_company = change(
             "client",
@@ -466,7 +467,7 @@ async fn run_academy_composable_roles_edition(edition: &str) -> Result<(), QaErr
         )
         .await?;
         let without_company_rev = without_company["revision"]
-            .as_i64()
+            .as_str()
             .expect("without_company revision");
         assert_eq!(
             workspace(&combined, &learning_course).await?["access"]["client"],
@@ -480,7 +481,7 @@ async fn run_academy_composable_roles_edition(edition: &str) -> Result<(), QaErr
         let without_teaching =
             change("lecturer", None, false, without_company_rev, &combined).await?;
         let without_teaching_rev = without_teaching["revision"]
-            .as_i64()
+            .as_str()
             .expect("without_teaching revision");
         assert_eq!(
             without_teaching["roles"]
@@ -514,12 +515,12 @@ async fn run_academy_composable_roles_edition(edition: &str) -> Result<(), QaErr
 
         let manager_before = read(&manager).await?;
         let manager_before_rev = manager_before["revision"]
-            .as_i64()
+            .as_str()
             .expect("manager_before revision");
         let manager_with_teaching =
             change("lecturer", None, true, manager_before_rev, &manager).await?;
         let manager_with_teaching_rev = manager_with_teaching["revision"]
-            .as_i64()
+            .as_str()
             .expect("manager_with_teaching revision");
         let manager_roles: Vec<&str> = manager_with_teaching["roles"]
             .as_array()

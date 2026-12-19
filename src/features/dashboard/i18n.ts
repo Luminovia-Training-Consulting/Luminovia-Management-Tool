@@ -320,7 +320,7 @@ const pairs: Record<string, [string, string]> = {
     "Review {{count}} open course requests or drafts",
   ],
   companyPendingRequests_one: [
-    "1 offene Kursanfrage oder Entwurf prüfen",
+    "1 offene Kursanfrage oder einen Entwurf prüfen",
     "Review 1 open course request or draft",
   ],
   companyPendingRequests_other: [

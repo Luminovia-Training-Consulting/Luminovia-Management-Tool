@@ -452,7 +452,7 @@ async fn db_course_competencies() {
             "attempt_id": attempt,
             "review_version": 2,
             "title": "Fictional lab write-up",
-            "score": 80,
+            "score": 80.0,
         });
         assert_eq!(
             read(&db, &teacher, &run, Some(&learner)).await?["assignment_options"],
@@ -562,8 +562,8 @@ async fn db_course_competencies() {
             learner_view["decisions"]
         );
         assert_eq!(
-            read(&db, &teacher, &run, Some(&learner)).await?["assignment_options"][0]["score"],
-            100
+            read(&db, &teacher, &run, Some(&learner)).await?["assignment_options"][0]["score"].as_f64(),
+            Some(100.0)
         );
         assert_rejects(
             db.actor(&learner, "select * from private.lms_competency_decisions")

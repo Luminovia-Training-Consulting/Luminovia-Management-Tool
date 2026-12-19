@@ -24,8 +24,8 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == github.sha))
     # Opt-in native artifacts target Debian 12-compatible glibc and OpenSSL 3.
-    runs-on: ${{ vars.PORTAL_RUST_PACKAGE == '1' && 'ubuntu-22.04' || 'ubuntu-latest' }}
-    timeout-minutes: ${{ vars.PORTAL_RUST_PACKAGE == '1' && 60 || 15 }}
+    runs-on: ${{ vars.PORTAL_RUST_PACKAGE == '0' && 'ubuntu-latest' || 'ubuntu-22.04' }}
+    timeout-minutes: ${{ vars.PORTAL_RUST_PACKAGE == '0' && 15 || 60 }}
     concurrency:
       group: cms-release-${{ github.sha }}
       cancel-in-progress: false
@@ -73,12 +73,12 @@ jobs:
       - name: Typecheck and build the current main release
         if: steps.gate.outputs.publish == 'true'
         env:
-          PORTAL_RUST_PACKAGE: ${{ vars.PORTAL_RUST_PACKAGE }}
-          PORTAL_RUST_STORAGE_ONLY: ${{ vars.PORTAL_RUST_STORAGE_ONLY || '0' }}
-          PORTAL_RUST_DELIVERY_ONLY: ${{ vars.PORTAL_RUST_DELIVERY_ONLY || '0' }}
-          PORTAL_RUST_NO_EDGE: ${{ vars.PORTAL_RUST_NO_EDGE || '0' }}
-          PORTAL_RUST_NATIVE_COMPOSE: ${{ vars.PORTAL_RUST_NATIVE_COMPOSE || '0' }}
-          PORTAL_KVM_BASELINE: ${{ vars.CMS_INSTALLED_BASELINE }}
+          PORTAL_RUST_PACKAGE: ${{ vars.PORTAL_RUST_PACKAGE || '1' }}
+          PORTAL_RUST_STORAGE_ONLY: ${{ vars.PORTAL_RUST_STORAGE_ONLY || '1' }}
+          PORTAL_RUST_DELIVERY_ONLY: ${{ vars.PORTAL_RUST_DELIVERY_ONLY || '1' }}
+          PORTAL_RUST_NO_EDGE: ${{ vars.PORTAL_RUST_NO_EDGE || '1' }}
+          PORTAL_RUST_NATIVE_COMPOSE: ${{ vars.PORTAL_RUST_NATIVE_COMPOSE || '1' }}
+          PORTAL_KVM_BASELINE: ${{ vars.CMS_INSTALLED_BASELINE || 'd9d0bed6' }}
           VITE_SUPABASE_URL: ${{ vars.CMS_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CMS_SUPABASE_PUBLISHABLE_KEY }}
         run: |
@@ -93,6 +93,9 @@ jobs:
               *) echo "Invalid native release profile at $flag" >&2; exit 1 ;;
             esac
           done
+          if [ "${PORTAL_RUST_STORAGE_ONLY:-0}" = "1" ]; then
+            test "$PORTAL_KVM_BASELINE" = "d9d0bed6"
+          fi
           test -n "$VITE_SUPABASE_URL"
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
           # Every profile uses the locked Rust release planner.

@@ -875,12 +875,12 @@ async fn db_delegated_pricing() {
                 }
 
                 let access = rpc(&db, &admin, "commission_access", &[], "aal1").await?;
-                assert_eq!(access["regular_lecturer_percent"], 31);
-                assert_eq!(access["senior_lecturer_percent"], 73);
+                assert_eq!(access["regular_lecturer_percent"].as_f64(), Some(31.0));
+                assert_eq!(access["senior_lecturer_percent"].as_f64(), Some(73.0));
                 let password_only_access =
                     rpc(&db, &admin, "commission_access", &[], "aal1").await?;
-                assert_eq!(password_only_access["regular_lecturer_percent"], 31);
-                assert_eq!(password_only_access["senior_lecturer_percent"], 73);
+                assert_eq!(password_only_access["regular_lecturer_percent"].as_f64(), Some(31.0));
+                assert_eq!(password_only_access["senior_lecturer_percent"].as_f64(), Some(73.0));
                 // The later individual compensation DTO is exercised by
                 // manual-pricing-db-tests on the current migration set.
 
@@ -1288,8 +1288,8 @@ async fn db_delegated_pricing() {
                     "aal1",
                 )
                 .await?;
-                assert_eq!(captured["regular_lecturer_percent"], 31);
-                assert_eq!(captured["senior_lecturer_percent"], 73);
+                assert_eq!(captured["regular_lecturer_percent"].as_f64(), Some(31.0));
+                assert_eq!(captured["senior_lecturer_percent"].as_f64(), Some(73.0));
                 assert_eq!(captured["policy_version"], 1);
 
                 let future = create_capacity_job(&db, &admin, &org, 6, 100.0, 1).await?;
@@ -1394,14 +1394,9 @@ async fn db_delegated_pricing() {
                     "aal1",
                 )
                 .await?;
-                assert_eq!(
-                    captured,
-                    json!({
-                        "regular_lecturer_percent": 32,
-                        "senior_lecturer_percent": 74,
-                        "policy_version": 2,
-                    })
-                );
+                assert_eq!(captured["regular_lecturer_percent"].as_f64(), Some(32.0));
+                assert_eq!(captured["senior_lecturer_percent"].as_f64(), Some(74.0));
+                assert_eq!(captured["policy_version"], 2);
                 assert_eq!(
                     db.sql(&format!(
                         "select amount||','||total_amount from public.jobs where id='{duplicate}'"

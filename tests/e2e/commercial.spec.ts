@@ -332,7 +332,7 @@ test("executed PDF receipt, original-currency earnings, invoice review and recor
     await dialog.getByLabel(/Gültig ab/).fill("2026-01-01T00:00");
     await uploadContractInRegistration(dialog, "fictional-contract.pdf", pdf);
     await dialog
-        .getByRole("button", {name: "Vertrag speichern", exact: true})
+        .getByRole("button", {name: "Vertrag prüfen und freischalten", exact: true})
         .click();
     await expect(dialog).not.toBeVisible();
     const staffFile = `fictional-admin-contract-${randomUUID().slice(0, 8)}.pdf`,
@@ -368,7 +368,7 @@ test("executed PDF receipt, original-currency earnings, invoice review and recor
             .locator("option", {hasText: staffFile}),
     ).toHaveCount(1);
     await dialog
-        .getByRole("button", {name: "Vertrag speichern", exact: true})
+        .getByRole("button", {name: "Vertrag prüfen und freischalten", exact: true})
         .click();
     await expect(dialog).not.toBeVisible();
     const uploaded = await service()
@@ -444,11 +444,11 @@ test("executed PDF receipt, original-currency earnings, invoice review and recor
     const eur = await acceptedJob(lecturer, "EUR", 123.45, 2);
     const aud = await acceptedJob(lecturer, "AUD", 456.78, 3);
     await page.goto("/finance");
-    const financeTotals = page.getByRole("region", {name: "Honorare und Zahlungen im Überblick", exact: true});
-    const eurTotals = financeTotals.locator("section").filter({has: page.getByRole("heading", {name: "EUR", level: 3, exact: true})});
-    const audTotals = financeTotals.locator("section").filter({has: page.getByRole("heading", {name: "AUD", level: 3, exact: true})});
-    await expect(eurTotals.getByText(/^123,45\s*€$/)).toBeVisible();
-    await expect(audTotals.getByText(/^456,78\s*AU\$$/)).toBeVisible();
+    const financeTotals = page.getByRole("region", {name: "Monatliche Entwicklung", exact: true});
+    await expect(financeTotals.getByRole("heading", {name: "EUR", level: 3, exact: true})).toBeVisible();
+    await expect(financeTotals.getByRole("heading", {name: "AUD", level: 3, exact: true})).toBeVisible();
+    await expect(financeTotals.getByText(/^123,45\s*€$/).first()).toBeVisible();
+    await expect(financeTotals.getByText(/^456,78\s*AU\$$/).first()).toBeVisible();
     await page
         .getByRole("button", {name: "Rechnung einreichen", exact: true})
         .click();
@@ -596,7 +596,7 @@ test("executed PDF receipt, original-currency earnings, invoice review and recor
     ).toBeVisible();
     await page.reload();
     await expect(
-        invoice.locator(".commercial-status-paid", {hasText: /^Bezahlt$/}),
+        invoice.getByRole("definition").filter({hasText: /^Bezahlt$/}),
     ).toBeVisible();
     const api = await actor(lecturer);
     const records = await api.rpc("invoice_records", {p_all: false});
@@ -847,7 +847,7 @@ test("a scanned exceptional invoice can be submitted and downloaded through the 
         await contract.getByLabel("Titel", {exact: true}).fill(`Fiktiver Rahmenvertrag ${tag}`);
         await contract.getByLabel(/Gültig ab/).fill("2026-01-01T00:00");
         await uploadContractInRegistration(contract, contractFile, pdf);
-        await contract.getByRole("button", {name: "Vertrag speichern"}).click();
+        await contract.getByRole("button", {name: "Vertrag prüfen und freischalten"}).click();
         await expect(contract).not.toBeVisible();
 
         const job = await acceptedJob(lecturer, "EUR", 200, 7, false);
@@ -1009,7 +1009,7 @@ async function checkInvoiceSeries(page: Page, browser: Browser, testInfo: TestIn
         await managementDialog.getByLabel("Titel", {exact: true}).fill(`Fiktiver Vertrag für Abschläge ${tag}`);
         await managementDialog.getByLabel(/Gültig ab/).fill("2026-01-01T00:00");
         await uploadContractInRegistration(managementDialog, contractFile, pdf);
-        await managementDialog.getByRole("button", {name: "Vertrag speichern", exact: true}).click();
+        await managementDialog.getByRole("button", {name: "Vertrag prüfen und freischalten", exact: true}).click();
         await expect(managementDialog).not.toBeVisible();
         const job = await acceptedJob(lecturer, "EUR", 300, 16, false, [17]);
         await finishAcceptedJob(job, 7, "2035-05-16T08:00:00Z");
@@ -1302,7 +1302,7 @@ test("course-wide schedule change preserves the agreement through corrected hist
                 .getByLabel("Hochgeladene Vertragsdatei")
                 .selectOption({label: fileName});
             await form
-                .getByRole("button", {name: "Vertrag speichern", exact: true})
+                .getByRole("button", {name: "Vertrag prüfen und freischalten", exact: true})
                 .click();
             await expect(form).not.toBeVisible();
         }

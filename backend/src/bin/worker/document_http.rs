@@ -171,6 +171,9 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
     }
     let body = match read_json(request.into_body()).await {
         Ok(value) if value.is_object() => value,
+        Err(ReadJsonError::TooLarge) if files => {
+            return error(StatusCode::PAYLOAD_TOO_LARGE, "file_size", Some(cors));
+        }
         _ => return error(StatusCode::BAD_REQUEST, "invalid_request", Some(cors)),
     };
     let mut response = if files {
@@ -203,18 +206,23 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
     response
 }
 
-async fn read_json(mut body: Incoming) -> Result<Value, ()> {
+enum ReadJsonError {
+    TooLarge,
+    Invalid,
+}
+
+async fn read_json(mut body: Incoming) -> Result<Value, ReadJsonError> {
     let mut bytes = Vec::new();
     while let Some(frame) = body.frame().await {
-        let frame = frame.map_err(|_| ())?;
+        let frame = frame.map_err(|_| ReadJsonError::Invalid)?;
         if let Some(data) = frame.data_ref() {
             if bytes.len().saturating_add(data.len()) > MAX_BODY {
-                return Err(());
+                return Err(ReadJsonError::TooLarge);
             }
             bytes.extend_from_slice(data);
         }
     }
-    serde_json::from_slice(&bytes).map_err(|_| ())
+    serde_json::from_slice(&bytes).map_err(|_| ReadJsonError::Invalid)
 }
 
 fn read_secret(path: &Path) -> Result<Zeroizing<String>, &'static str> {

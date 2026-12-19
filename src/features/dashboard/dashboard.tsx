@@ -490,7 +490,7 @@ export function Dashboard() {
         <section className="panel dashboard-account-destination">
           <h2>{t("myCourses")}</h2>
           <div className="dashboard-destination-actions">
-            <TextLink to="/courses">{t("courses")}</TextLink>
+            <TextLink to="/learning">{t("courses")}</TextLink>
           </div>
         </section>
       )}

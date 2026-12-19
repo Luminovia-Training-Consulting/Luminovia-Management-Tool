@@ -224,6 +224,27 @@ it.each([
   },
 );
 
+it("normalizes retired company contact links directly to core courses", async () => {
+  data[0].company_preparation = true;
+  data[0].can_manage = false;
+  data[0].checks = [
+    {
+      code: "contact",
+      applicable: true,
+      complete: false,
+      blocking: true,
+      responsible: "company",
+      href: `/client?company=${run}#company-dispatch`,
+    },
+  ];
+  mount();
+  expect(
+    await screen.findByRole("link", {
+      name: "Kurskontakt bearbeiten",
+    }),
+  ).toHaveAttribute("href", "/courses");
+});
+
 beforeEach(async () => {
   data = [course()];
   state.online = true;

@@ -870,14 +870,18 @@ async fn api_avatars() {
             .0,
             403
         );
-        assert_eq!(
-            request_files(
-                &teacher,
-                json!({ "action": "avatar", "user_id": teacher.id }),
-            )
-            .await?
-            .0,
-            403
+        let (suspended_status, _, suspended_body) = request_files(
+            &teacher,
+            json!({ "action": "avatar", "user_id": teacher.id }),
+        )
+        .await?;
+        assert!(
+            matches!(suspended_status, 401 | 403),
+            "expected 401 or 403 for suspended teacher avatar request, got {suspended_status}"
+        );
+        assert!(
+            !suspended_body.starts_with(b"\x89PNG"),
+            "suspended teacher avatar response leaked PNG bytes"
         );
 
         println!(

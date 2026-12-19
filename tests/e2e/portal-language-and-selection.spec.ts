@@ -29,7 +29,7 @@ test("selects a course card with its checkbox and opens the course separately", 
     await page.goto("/courses");
     await page.getByRole("searchbox", {name: "Suchen", exact: true}).fill(title);
     const row = page.getByRole("article").filter({has: page.getByRole("heading", {name: title, exact: true})});
-    await expect(row.getByText("Entwurf", {exact: true})).toBeVisible();
+    await expect(row.getByText("Keine Ausschreibung angelegt", {exact: true})).toBeVisible();
     await expect(row.getByRole("link", {name: "Auftrag ansehen", exact: true})).toHaveCount(0);
     const check = row.getByRole("checkbox");
     await expect(check).not.toBeChecked();
@@ -37,6 +37,6 @@ test("selects a course card with its checkbox and opens the course separately", 
     await expect(check).toBeChecked();
     await check.press("Space");
     await expect(check).not.toBeChecked();
-    await row.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
+    await row.getByRole("link", {name: "Kurs ansehen", exact: true}).click();
     await expect(page.getByRole("dialog")).toBeVisible();
 });

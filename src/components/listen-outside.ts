@@ -11,6 +11,12 @@ export function listenOutside(
     // A child editor can be portalled outside the panel. Keep its opener
     // visible so the dialog can return focus when editing is finished.
     const target = event.target;
+    if (
+      !event.isTrusted &&
+      target instanceof HTMLAnchorElement &&
+      target.hasAttribute("download")
+    )
+      return;
     if (target instanceof Element) {
       const dialog = target.closest(
         '[role="dialog"], [role="alertdialog"], dialog',

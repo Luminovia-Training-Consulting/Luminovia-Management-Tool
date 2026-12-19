@@ -212,11 +212,11 @@ fn validate_native(here: &Path, legacy: &Value, native: &Value) -> Check<()> {
     let baseline = legacy["services"]
         .as_object()
         .ok_or("missing baseline services")?;
-    if !baseline.contains_key("functions")
+    if baseline.contains_key("functions")
         || services.contains_key("functions")
-        || services.len() + 1 != baseline.len()
+        || services.len() != baseline.len()
     {
-        return Err("native profile did not retire the Edge service");
+        return Err("native profile must not contain the retired Edge service");
     }
     for (name, service) in services {
         if baseline
@@ -356,7 +356,7 @@ fn validate(routing: bool) -> Check<()> {
             }
         }
         compose::services(&base, &data)?;
-        policy::check(&here, &base, &server)?;
+        policy::check(&base, &server)?;
         let native = render(&here, Some(&out), true)?;
         validate_native(&here, &base, &native)?;
         compose::auth(&native["services"]["auth"]["environment"], false, false)?;
@@ -408,11 +408,14 @@ mod tests {
     }
     #[test]
     fn native_profile_rejects_edge_or_writable_cluster_mounts() {
-        let base = serde_json::json!({"services":{"functions":{},"api-gw":{"image":"test"}}});
+        let base = serde_json::json!({"services":{"api-gw":{"image":"test"}}});
         let source = Path::new("/test").join("envoy/cds.native.yaml");
         let mut native = serde_json::json!({"services":{"api-gw":{"image":"test","volumes":[{"type":"bind","read_only":true,"target":"/etc/envoy/cds.yaml","source":source.to_str().unwrap()}]}}});
         let validate = |v: &Value| validate_native(Path::new("/test"), &base, v);
         assert!(validate(&native).is_ok());
+        let mut with_functions = native.clone();
+        with_functions["services"]["functions"] = serde_json::json!({});
+        assert!(validate(&with_functions).is_err());
         assert!(validate(&base).is_err());
         native["services"]["api-gw"]["volumes"][0]["read_only"] = Value::Bool(false);
         assert!(validate(&native).is_err());

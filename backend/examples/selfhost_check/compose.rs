@@ -37,10 +37,6 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
 }
 
-fn number(value: &Value) -> Option<f64> {
-    value.as_f64().or_else(|| value.as_str()?.parse().ok())
-}
-
 fn image_is_digest(image: &str) -> bool {
     let Some((name, digest)) = image.rsplit_once("@sha256:") else {
         return false;
@@ -50,17 +46,6 @@ fn image_is_digest(image: &str) -> bool {
         && digest
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
-fn exact_array(value: Option<&Value>, expected: &[&str]) -> bool {
-    let Some(values) = value.and_then(Value::as_array) else {
-        return false;
-    };
-    values.len() == expected.len()
-        && values
-            .iter()
-            .zip(expected)
-            .all(|(value, expected)| value.as_str() == Some(expected))
 }
 
 fn volume_source_exists(volume: &Value, data_directory: &Path) -> bool {
@@ -82,15 +67,7 @@ pub(super) fn services(compose: &Value, data_directory: &Path) -> Result<(), &'s
     let mut names: Vec<_> = services.keys().map(String::as_str).collect();
     names.sort_unstable();
     let expected = [
-        "api-gw",
-        "auth",
-        "db",
-        "functions",
-        "mail-relay",
-        "mailpit",
-        "realtime",
-        "rest",
-        "storage",
+        "api-gw", "auth", "db", "mailpit", "realtime", "rest", "storage",
     ];
     if names != expected {
         return Err("compose service set does not match the self-hosted stack");
@@ -106,7 +83,6 @@ pub(super) fn services(compose: &Value, data_directory: &Path) -> Result<(), &'s
             .ok_or("a compose service healthcheck is missing")?;
         let expected_start = match name.as_str() {
             "mailpit" => "30s",
-            "mail-relay" => "10s",
             _ => "1m0s",
         };
         if healthcheck.get("interval").and_then(Value::as_str) != Some("30s")
@@ -130,21 +106,6 @@ pub(super) fn services(compose: &Value, data_directory: &Path) -> Result<(), &'s
             }
         } else if ports.is_some_and(|ports| !ports.is_empty()) {
             return Err("an unexpected host port is published");
-        }
-
-        if name == "mail-relay"
-            && (text(service, "network_mode") != Some("service:auth")
-                || text(service, "image")
-                    != Some(
-                        "python:3.13.18-alpine3.25@sha256:db8e2df4e2c2fda5756b27db844d5e68876ea07635c67f0a38b42db3a8c396b8",
-                    )
-                || service.get("read_only").and_then(Value::as_bool) != Some(true)
-                || text(service, "user") != Some("10001:10001")
-                || number(service.get("mem_limit").unwrap_or(&Value::Null))
-                    != Some(96.0 * 1024.0 * 1024.0)
-                || !exact_array(service.get("cap_drop"), &["ALL"]))
-        {
-            return Err("mail relay isolation settings do not match the required policy");
         }
 
         if let Some(volumes) = service.get("volumes") {

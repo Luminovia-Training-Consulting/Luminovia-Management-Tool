@@ -1246,7 +1246,7 @@ async fn db_course_assignments() {
                 ))
                 .await?;
             assert_eq!(evidence["attempt"], revised["id"]);
-            assert_eq!(evidence["score"], 100);
+            assert_eq!(evidence["score"].as_f64(), Some(100.0));
         }
         assert_eq!(completion_evidence(&outsider).await?, "f");
         for member in [&learner, &peer] {

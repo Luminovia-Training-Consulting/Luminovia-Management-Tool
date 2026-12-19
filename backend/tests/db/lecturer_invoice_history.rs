@@ -939,12 +939,24 @@ async fn run_lecturer_invoice_history(upgrade: bool) -> Result<(), QaError> {
             );
             db.upgrade_to_latest().await?;
             assert_eq!(take_snapshot().await?, before);
-            let inputs = rpc(&db, &owner, "public.dashboard_financial_summary('inputs')").await?;
-            assert!(inputs.is_array());
+            let inputs = db
+                .actor_json(
+                    &owner,
+                    "select coalesce(jsonb_agg(x), '[]'::jsonb) from public.dashboard_financial_summary() x",
+                )
+                .await?;
+            let rows = inputs
+                .as_array()
+                .ok_or_else(|| QaError::new("expected dashboard_financial_summary array"))?;
+            assert!(rows.iter().all(|row| {
+                row.get("kind").is_some()
+                    && row.get("currency").is_some()
+                    && row.get("amount").is_some()
+            }));
             let err = rpc(
                 &db,
                 &owner,
-                "public.finance_forecast('2026-12-01','2027-01-01','browser_payments',0)",
+                "public.finance_forecast('2026-12-01','2027-01-01','full',0)",
             )
             .await
             .expect_err("expected 42501");
@@ -952,7 +964,7 @@ async fn run_lecturer_invoice_history(upgrade: bool) -> Result<(), QaError> {
             let payments = rpc(
                 &db,
                 &staff,
-                "public.finance_forecast('2026-12-01','2027-01-01','browser_payments',0)",
+                "public.finance_forecast('2026-12-01','2027-01-01','full',0)",
             )
             .await?;
             let eur_row = payments["months"]

@@ -70,7 +70,40 @@ pub async fn handle_company(
         Ok(p) => p,
         Err(reply) => return company_reply(reply),
     };
-    let (rpc, args) = prepared.rpc_request();
+    let (rpc, args) = match prepared.command() {
+        integration_worker::http::PreparedCommand::Courses { limit, after } => (
+            "integration_course_index",
+            json!({
+                "p_id": prepared.credential_id(),
+                "p_secret_hash": prepared.credential_hash(),
+                "p_limit": limit,
+                "p_after": after,
+            }),
+        ),
+        integration_worker::http::PreparedCommand::Enrol {
+            course,
+            participant,
+        } => (
+            "integration_course_operation",
+            json!({
+                "p_id": prepared.credential_id(),
+                "p_secret_hash": prepared.credential_hash(),
+                "p_action": "enrol",
+                "p_course_id": course,
+                "p_participant_id": participant,
+            }),
+        ),
+        integration_worker::http::PreparedCommand::Report { course } => (
+            "integration_course_operation",
+            json!({
+                "p_id": prepared.credential_id(),
+                "p_secret_hash": prepared.credential_hash(),
+                "p_action": "report",
+                "p_course_id": course,
+                "p_participant_id": Value::Null,
+            }),
+        ),
+    };
     let Ok(val) = state.service_rpc_ok(rpc, &args).await else {
         return json_response(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -122,7 +155,10 @@ fn company_reply(data: Value) -> Response<Body> {
     if status == StatusCode::TOO_MANY_REQUESTS && data["retry_after"] == "60" {
         headers.insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
     }
-    json_response(status, &data["body"], headers)
+    let mut resp = json_response(status, &data["body"], headers);
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    resp
 }
 
 pub async fn handle_lti(state: Arc<GatewayState>, request: Request<Incoming>) -> Response<Body> {

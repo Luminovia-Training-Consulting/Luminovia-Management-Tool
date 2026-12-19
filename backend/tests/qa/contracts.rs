@@ -996,6 +996,9 @@ enum RegexNode {
     },
     AnchorStart,
     AnchorEnd,
+    WordBoundary {
+        negated: bool,
+    },
     AnyChar,
     Class {
         negated: bool,
@@ -1079,11 +1082,18 @@ impl RegexParser {
             '[' => self.parse_class(),
             '(' => self.parse_group(),
             '\\' => {
-                let item = self.parse_escape_item()?;
-                Ok(RegexNode::Class {
-                    negated: false,
-                    items: vec![item],
-                })
+                if matches!(self.peek(), Some('b' | 'B')) {
+                    let esc = self.next().expect("checked peek");
+                    Ok(RegexNode::WordBoundary {
+                        negated: esc == 'B',
+                    })
+                } else {
+                    let item = self.parse_escape_item()?;
+                    Ok(RegexNode::Class {
+                        negated: false,
+                        items: vec![item],
+                    })
+                }
             }
             other => Ok(RegexNode::Class {
                 negated: false,
@@ -1349,6 +1359,13 @@ fn match_node(
     match node {
         RegexNode::AnchorStart => pos == 0 && cont(pos, steps),
         RegexNode::AnchorEnd => pos == chars.len() && cont(pos, steps),
+        RegexNode::WordBoundary { negated } => {
+            let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+            let prev = pos.checked_sub(1).and_then(|i| chars.get(i)).copied();
+            let curr = chars.get(pos).copied();
+            let boundary = prev.is_some_and(is_word) != curr.is_some_and(is_word);
+            boundary != *negated && cont(pos, steps)
+        }
         RegexNode::AnyChar => {
             if let Some(&ch) = chars.get(pos)
                 && !matches!(ch, '\n' | '\r' | '\u{2028}' | '\u{2029}')

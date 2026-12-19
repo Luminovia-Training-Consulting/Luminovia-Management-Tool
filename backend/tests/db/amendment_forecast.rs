@@ -530,27 +530,25 @@ insert into public.organisations(id,name)values({},'Fictional effective forecast
                     .unwrap()
                     .contains_key("priced_lecturer_cost")
             );
-            let received_currencies: Vec<&str> = received_months
-                .iter()
-                .map(|m| m["currency"].as_str().unwrap())
-                .collect();
 
             for projection in ["browser_confirmed", "browser_payments"] {
                 let args = format!("'2058-01-01','2058-04-01',{}::text", q(projection));
-                let browser =
+                assert_rejects(
+                    call_json(&db, &admin, &format!("public.finance_forecast({args})"), "aal1")
+                        .await,
+                    "22023",
+                );
+            }
+            for projection in ["confirmed", "full"] {
+                let args = format!("'2058-01-01','2058-04-01',{}::text", q(projection));
+                let result =
                     call_json(&db, &admin, &format!("public.finance_forecast({args})"), "aal1")
                         .await?;
-                let browser_months = browser["months"].as_array().unwrap();
-                let browser_currencies: Vec<&str> = browser_months
-                    .iter()
-                    .map(|m| m["currency"].as_str().unwrap())
-                    .collect();
-                assert_eq!(browser_currencies, received_currencies);
-                for (index, m) in browser_months.iter().enumerate() {
-                    assert!(m["accepted_margin_known"].is_null());
+                let months = result["months"].as_array().unwrap();
+                for m in months {
                     let computed =
-                        json_f64(&m["accepted_gross_known"]) - json_f64(&m["priced_lecturer_cost"]);
-                    let expected = json_f64(&received_months[index]["accepted_margin_known"]);
+                        json_f64(&m["accepted_gross_known"]) - json_f64(&m["accepted_lecturer_cost"]);
+                    let expected = json_f64(&m["accepted_margin_known"]);
                     assert!(
                         (computed - expected).abs() < 1e-9,
                         "expected {expected}, got {computed}"
@@ -565,11 +563,9 @@ insert into public.organisations(id,name)values({},'Fictional effective forecast
                 .await?;
                 assert_eq!(restricted["gross_authorized"], false);
                 let restricted_months = restricted["months"].as_array().unwrap();
-                assert_eq!(restricted_months.len(), browser_months.len());
+                assert_eq!(restricted_months.len(), months.len());
                 assert!(restricted_months.iter().all(|m| {
-                    m["accepted_margin_known"].is_null()
-                        && m["accepted_gross_known"].is_null()
-                        && m["priced_lecturer_cost"].is_null()
+                    m["accepted_margin_known"].is_null() && m["accepted_gross_known"].is_null()
                 }));
                 assert_rejects(
                     call_json(
@@ -581,17 +577,17 @@ insert into public.organisations(id,name)values({},'Fictional effective forecast
                     .await,
                     "42501",
                 );
-                assert_rejects(
-                    call_json(
-                        &db,
-                        &admin,
-                        &format!("public.finance_forecast({args},0.5)"),
-                        "aal1",
-                    )
-                    .await,
-                    "22023",
-                );
             }
+            assert_rejects(
+                call_json(
+                    &db,
+                    &admin,
+                    "public.finance_forecast('2058-01-01','2058-04-01','invalid'::text,0.5)",
+                    "aal1",
+                )
+                .await,
+                "22023",
+            );
             assert_rejects(
                 call_json(
                     &db,

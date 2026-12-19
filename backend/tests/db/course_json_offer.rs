@@ -955,25 +955,27 @@ async fn db_course_json_offers() {
             "finance_forecast('2020-09-01','2020-10-01','confirmed'::text)",
         )
         .await?;
-        let preview = rpc(
+        let err = rpc(
             &db,
             &admin,
             "finance_forecast('2020-09-01','2020-10-01','browser_confirmed'::text)",
         )
-        .await?;
-        let preview_months: Vec<Value> = preview["months"]
+        .await
+        .expect_err("expected PostgreSQL to reject reader-only browser_confirmed projection");
+        assert_err_matches(err, &["22023"]);
+        let preview_months: Vec<Value> = period["months"]
             .as_array()
-            .ok_or_else(|| QaError::new("expected preview.months array"))?
+            .ok_or_else(|| QaError::new("expected period.months array"))?
             .iter()
             .map(|m| {
                 json!([
                     m["accepted_gross_known"],
-                    m["priced_lecturer_cost"],
+                    m["accepted_lecturer_cost"],
                     m["accepted_margin_known"],
                 ])
             })
             .collect();
-        assert_json_eq(&Value::Array(preview_months), &json!([[5250, 0, Value::Null]]));
+        assert_json_eq(&Value::Array(preview_months), &json!([[5250, 0, 5250]]));
         let period_months: Vec<Value> = period["months"]
             .as_array()
             .ok_or_else(|| QaError::new("expected period.months array"))?

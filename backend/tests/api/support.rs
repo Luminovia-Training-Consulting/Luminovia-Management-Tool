@@ -440,11 +440,28 @@ async fn api_support() {
                 .is_some(),
             "Current role revocation denies existing token"
         );
-        assert_eq!(download_support_file(&manager, &file, &origin).await?.0, 403);
-        assert_eq!(
-            download_support_file(&manager, &internal, &origin).await?.0,
-            403,
-            "Former support upload ownership cannot bypass internal ticket access"
+        let (revoked_status, revoked_bytes) = download_support_file(&manager, &file, &origin).await?;
+        assert!(
+            matches!(revoked_status, 401 | 403),
+            "expected 401 or 403 after role revocation, got {revoked_status}"
+        );
+        assert!(
+            !revoked_bytes
+                .windows(b"Fictional support log".len())
+                .any(|w| w == b"Fictional support log"),
+            "Revoked account must never receive support file bytes"
+        );
+        let (internal_status, internal_bytes) =
+            download_support_file(&manager, &internal, &origin).await?;
+        assert!(
+            matches!(internal_status, 401 | 403),
+            "Former support upload ownership cannot bypass internal ticket access, got {internal_status}"
+        );
+        assert!(
+            !internal_bytes
+                .windows(b"Fictional support log".len())
+                .any(|w| w == b"Fictional support log"),
+            "Former uploader must never receive internal support file bytes"
         );
 
         println!(

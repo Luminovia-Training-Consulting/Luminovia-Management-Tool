@@ -237,6 +237,14 @@ async fn api_commission() {
         let jobs_log: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let orgs_log: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
 
+        // Seed contract/CV fixtures before registering the claims cleanup so LIFO
+        // teardown deletes referencing job_claims before contracts.
+        tokio::try_join!(
+            seed_takeover_prerequisites(&fixture, &lecturer),
+            seed_takeover_prerequisites(&fixture, &senior),
+            seed_takeover_prerequisites(&fixture, &peer_admin),
+        )?;
+
         {
             let cleanup_fixture = Arc::clone(&fixture);
             let cleanup_users = users.clone();
@@ -1171,11 +1179,6 @@ async fn api_commission() {
             false
         );
 
-        tokio::try_join!(
-            seed_takeover_prerequisites(&fixture, &lecturer),
-            seed_takeover_prerequisites(&fixture, &senior)
-        )?;
-
         let teacher_offers = checked(
             lecturer.client.rpc_empty("job_offers").await?,
             "Own teacher quote",
@@ -1656,7 +1659,6 @@ async fn api_commission() {
                 .await?,
             "Grant the second administrator an explicit lecturer role",
         )?;
-        seed_takeover_prerequisites(&fixture, &peer_admin).await?;
         let own_offers = checked(
             peer_admin.client.rpc_empty("job_offers").await?,
             "Own functional lecturer quote",

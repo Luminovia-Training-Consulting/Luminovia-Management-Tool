@@ -1541,9 +1541,9 @@ async fn db_course_submissions() {
             ctx.results(&client, Some(&learner), Some(&company), None)
                 .await?,
         ] {
-            assert_eq!(result["average"], 86);
+            assert_eq!(result["average"].as_f64(), Some(86.0));
             assert_eq!(result["results"][0]["passed"], true);
-            assert_eq!(result["results"][0]["score"], 86);
+            assert_eq!(result["results"][0]["score"].as_f64(), Some(86.0));
         }
         for result in [
             ctx.results(&peer, Some(&learner), None, None).await?,
@@ -1581,7 +1581,7 @@ async fn db_course_submissions() {
             ))
             .await?;
         let history = ctx.results(&learner, None, None, None).await?;
-        assert_eq!(history["average"], 67);
+        assert_eq!(history["average"].as_f64(), Some(67.0));
         let history_run_ids: Vec<Value> = history["results"]
             .as_array()
             .expect("results array")
@@ -1589,7 +1589,7 @@ async fn db_course_submissions() {
             .map(|item| item["run_id"].clone())
             .collect();
         assert_eq!(history_run_ids, vec![json!(run), json!(previous_run)]);
-        let current = json!({"average": 86, "results": [history["results"][0]]});
+        let current = json!({"average": 86.0, "results": [history["results"][0]]});
         assert_eq!(
             ctx.results(&learner, None, None, Some(Some(&run))).await?,
             current
@@ -1604,11 +1604,9 @@ async fn db_course_submissions() {
                 .await?,
             current
         );
-        assert_eq!(
-            ctx.results(&learner, None, None, Some(Some(&previous_run)))
-                .await?,
-            json!({"average": 48, "results": [history["results"][1]]})
-        );
+        let prev_res = ctx.results(&learner, None, None, Some(Some(&previous_run))).await?;
+        assert_eq!(prev_res["average"].as_f64(), Some(48.0));
+        assert_eq!(prev_res["results"], json!([history["results"][1]]));
         for response in [
             ctx.results(&learner, None, None, Some(Some(&other_run)))
                 .await?,
@@ -1647,7 +1645,7 @@ async fn db_course_submissions() {
 
         // Completing a course does not end a current learner's company affiliation.
         // A withdrawn enrolment, however, cannot appear while the company link remains.
-        let previous = json!({"average": 48, "results": [history["results"][1]]});
+        let previous = json!({"average": 48.0, "results": [history["results"][1]]});
         let unavailable = json!({"average": null, "results": []});
         assert_eq!(
             ctx.results(
@@ -1662,8 +1660,9 @@ async fn db_course_submissions() {
         let prev_unrelated = ctx.state(&unrelated, &previous_run).await?;
         assert_eq!(
             find_row(&prev_unrelated, &learner)
-                .ok_or_else(|| QaError::new("learner row missing"))?["score"],
-            48
+                .ok_or_else(|| QaError::new("learner row missing"))?["score"]
+                .as_f64(),
+            Some(48.0)
         );
         ctx.db
             .sql(&format!(
@@ -1898,10 +1897,9 @@ async fn db_course_submissions() {
             ctx.results(&learner, None, None, Some(Some(&run))).await?,
             json!({"average": null, "results": []})
         );
-        assert_eq!(
-            ctx.results(&learner, None, None, None).await?,
-            json!({"average": 48, "results": [history["results"][1]]})
-        );
+        let final_hist = ctx.results(&learner, None, None, None).await?;
+        assert_eq!(final_hist["average"].as_f64(), Some(48.0));
+        assert_eq!(final_hist["results"], json!([history["results"][1]]));
         println!(
             "PASS timed exam announcement, paper window, scanned final submission, reviewed grade import, publication and scoped averages"
         );

@@ -146,8 +146,9 @@ impl JobBarrier {
             .map_err(|_| QaError::new("Job barrier did not acquire its actual row"))
             .and_then(|r| r)
         {
-            let _ = stdin.write_all(b"rollback;\n").await;
+            let _ = stdin.write_all(b"rollback;\n\\q\n").await;
             let _ = stdin.shutdown().await;
+            drop(stdin);
             let _ = child.wait().await;
             let err_text = stderr_task.await.unwrap_or_else(|_| Ok(String::new()))?;
             return Err(QaError::new(format!(
@@ -201,8 +202,9 @@ impl JobBarrier {
                 mut stdin,
                 stderr_task,
             } => {
-                let _ = stdin.write_all(b"commit;\n").await;
+                let _ = stdin.write_all(b"commit;\n\\q\n").await;
                 let _ = stdin.shutdown().await;
+                drop(stdin);
                 let status = child.wait().await?;
                 let err_text = stderr_task.await.unwrap_or_else(|_| Ok(String::new()))?;
                 if !status.success() {

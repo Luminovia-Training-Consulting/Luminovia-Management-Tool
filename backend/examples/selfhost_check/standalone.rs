@@ -148,7 +148,7 @@ pub(super) fn check(bin: &Path, here: &Path, env: &Path, dir: &Path, legacy: &Va
         .keys()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
-    expected.remove("functions");
+    expected.insert("mail-relay");
     expected.insert("removal-auth");
     if services.keys().map(String::as_str).collect::<BTreeSet<_>>() != expected {
         return Err("unexpected standalone service set");

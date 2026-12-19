@@ -83,6 +83,45 @@ export const profileContracts: Record<string, ProfileContract> = {
     request: { p_payload: jsonSchema(profileDetailsInput) },
     result: null,
   },
+  save_account_profile: {
+    summary: "Update your own account profile fields",
+    description:
+      "Active portal members and guest accounts may update their own editable profile fields. Omitted fields remain unchanged. Unknown fields are rejected. display_name must have 1–120 characters after trimming, bio_de and bio_en at most 4,000 characters, phone at most 50 characters or null, locale must be de or en, and time_zone must be an IANA zone recognised by PostgreSQL. Returns the refreshed account_me envelope.",
+    request: {
+      p_payload: jsonSchema(
+        z
+          .object({
+            display_name: z.string().min(1).max(120),
+            bio_de: z.string().max(4_000),
+            bio_en: z.string().max(4_000),
+            phone: z.string().max(50).nullable(),
+            time_zone: z.string(),
+            locale: z.enum(accountLanguages),
+          })
+          .partial()
+          .strict(),
+      ),
+    },
+    result: z.object({
+      profile: z.object({
+        id: uuid,
+        display_name: z.string().max(120),
+        bio_de: z.string().max(4_000),
+        bio_en: z.string().max(4_000),
+        phone: z.string().max(50).nullable(),
+        time_zone: z.string(),
+        locale: z.enum(accountLanguages),
+        active: z.boolean(),
+        created_at: z.iso.datetime({ offset: true }),
+        luminovia_user_id: z
+          .string()
+          .regex(/^LV-(?:[0-9A-F]{4}-){4}[0-9A-F]{4}$/),
+        email: z.string().nullable(),
+      }),
+      roles: z.array(z.string()),
+      permissions: z.array(z.string()),
+    }),
+  },
   people_directory: {
     summary: "Search the visible staff directory",
     description:

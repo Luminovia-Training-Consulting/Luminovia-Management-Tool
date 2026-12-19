@@ -544,7 +544,7 @@ async fn db_assignment_handover() {
                 offer["quote"]["sessions"].as_array().map(Vec::len),
                 Some(5)
             );
-            assert_eq!(offer["quote"]["total_amount"], 625);
+            assert_eq!(offer["quote"]["total_amount"].as_f64(), Some(625.0));
             let quote_json = serde_json::to_string(&offer["quote"])?;
             assert!(!quote_json.contains("contract_id"));
             assert!(!quote_json.contains("platform_percent"));

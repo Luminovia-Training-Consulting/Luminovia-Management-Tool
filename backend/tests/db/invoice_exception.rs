@@ -454,7 +454,7 @@ async fn db_invoice_exception() {
             .collect();
         assert_eq!(contracts_summary, vec![json!({ "id": contract, "version": 1 })]);
         assert_eq!(options["can_approve"], true);
-        assert_eq!(options["maximum_amount"], 200);
+        assert_eq!(options["maximum_amount"].as_f64(), Some(200.0));
 
         assert_rejects(approve(&cancellation_review, &alternate, 90.25).await, "22023");
         assert_rejects(approve(&cancellation_review, &contract, 200.01).await, "22023");

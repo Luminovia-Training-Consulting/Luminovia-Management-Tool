@@ -117,6 +117,7 @@ async fn api_files_discovery() {
                 .await?,
             "Create >1000 fictional metadata rows",
         )?;
+        fixture.sql("analyze public.documents;").await?;
 
         let legacy = checked(
             owner

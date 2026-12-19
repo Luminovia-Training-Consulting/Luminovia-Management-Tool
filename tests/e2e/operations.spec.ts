@@ -318,7 +318,7 @@ test("admin persists private customer/contact, course template/run and safe unpu
         .locator("article[data-course-run]")
         .filter({has: page.getByRole("heading", {name: title, exact: true})});
     await expect(card).toHaveCount(2);
-    await expect(card.filter({hasText: "Entwurf"})).toHaveCount(2);
+    await expect(card.filter({hasText: "Vorlage"})).toHaveCount(2);
     await a11y(page);
 });
 test("course editor publishes and withdraws the linked marketplace offer", async ({page}) => {
@@ -356,7 +356,7 @@ test("course editor publishes and withdraws the linked marketplace offer", async
         await page.getByRole("dialog").getByRole("button", {name: "Bearbeiten", exact: true}).click();
         return page.getByRole("dialog", {name: "Bearbeiten"});
     };
-    let editor = await openEditor("Entwurf");
+    let editor = await openEditor("Vorlage");
     await editor.getByRole("button", {name: "Ausschreibung prüfen"}).click();
     await page.getByRole("dialog", {name: "Ausschreibung prüfen"})
         .getByRole("button", {name: "In der Stellenbörse veröffentlichen"}).click();
@@ -403,7 +403,7 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     await page.goto("/courses");
     await page.getByRole("searchbox", {name: "Suchen", exact: true}).fill(title);
     const card = page.getByRole("article").filter({has: page.getByRole("heading", {name: title, exact: true})});
-    await card.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
+    await card.getByRole("link", {name: "Kurs ansehen", exact: true}).click();
     const details = page.getByRole("dialog", {name: title, exact: true});
     await details.getByRole("link", {name: "Auftrag erstellen", exact: true}).click();
     const form = page.getByRole("dialog", {name: "Auftrag erstellen"});

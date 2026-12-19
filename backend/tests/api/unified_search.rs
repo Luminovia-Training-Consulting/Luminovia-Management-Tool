@@ -153,6 +153,7 @@ async fn api_unified_search() {
                  from generate_series(1, 1005) i;"
             ))
             .await?;
+        fixture.sql("analyze public.documents;").await?;
 
         let mut ids = HashSet::new();
         let mut cursor: Option<Value> = None;

@@ -687,6 +687,154 @@ const labels = {
     "The export could not be completed. Check your connection and permissions and try again.",
   ],
   exportSupport: ["Exportproblem melden", "Report an export issue"],
+  catalogueExportTitle: [
+    "Kurse als JSON exportieren",
+    "Export courses as JSON",
+  ],
+  catalogueExportDescManagement: [
+    "Exportiere Kurse, Entwürfe, Vorlagen und optional Aufträge als strukturierte JSON-Datei.",
+    "Export courses, drafts, templates and optionally assignments as a structured JSON file.",
+  ],
+  catalogueExportDescCompany: [
+    "Exportiere die aktiven Kurse, Entwürfe und Vorlagen deiner Unternehmen ohne Preis- oder Auftragsdaten.",
+    "Export active courses, drafts and templates for your companies without pricing or assignment data.",
+  ],
+  catalogueExportDescLecturer: [
+    "Exportiere eine reduzierte Übersicht der Kurse, denen du verbindlich zugewiesen bist.",
+    "Export a redacted overview of the courses you are confirmed to teach.",
+  ],
+  catalogueExportDescMixed: [
+    "Exportiere aktive Daten deiner Unternehmen sowie eine reduzierte Übersicht eigener Lehraufträge.",
+    "Export active data for your companies and a redacted overview of courses you teach.",
+  ],
+  catalogueExportMode: ["Auswahlmodus", "Selection mode"],
+  catalogueExportModeFiltered: ["Nach Filtern auswählen", "Select by filters"],
+  catalogueExportModeManual: [
+    "Einzelne Kurse auswählen",
+    "Select individual courses",
+  ],
+  catalogueExportApplyPageFilters: [
+    "Aktuelle Seitenfilter übernehmen",
+    "Apply current page filters",
+  ],
+  catalogueExportStatus: ["Status", "Status"],
+  catalogueExportStatusAll: ["Alle aktiven Kurse", "All active courses"],
+  catalogueExportStatusAllWithArchived: [
+    "Alle inkl. Archiv",
+    "All incl. archived",
+  ],
+  catalogueExportStatusUnpublished: [
+    "Entwürfe und unveröffentlicht",
+    "Drafts and unpublished",
+  ],
+  catalogueExportStatusOpenOffer: ["Offene Ausschreibungen", "Open offers"],
+  catalogueExportStatusFilledOffer: ["Vergebene Kurse", "Assigned courses"],
+  catalogueExportStatusPublished: [
+    "Veröffentlichte Aufträge",
+    "Published offers",
+  ],
+  catalogueExportStatusClosedOffer: [
+    "Abgeschlossene Ausschreibungen",
+    "Closed offers",
+  ],
+  catalogueExportStatusArchived: [
+    "Nur archivierte Kurse",
+    "Archived courses only",
+  ],
+  catalogueExportCompany: ["Unternehmen", "Company"],
+  catalogueExportAllCompanies: ["Alle Unternehmen", "All companies"],
+  catalogueExportLecturer: ["Dozierende", "Lecturer"],
+  catalogueExportAllLecturers: ["Alle Dozierenden", "All lecturers"],
+  catalogueExportSearch: ["Suche", "Search"],
+  catalogueExportSearchPlaceholder: [
+    "Titel, Beschreibung oder Ort",
+    "Title, description or venue",
+  ],
+  catalogueExportSelectVisible: ["Sichtbare auswählen", "Select visible"],
+  catalogueExportClearSelection: ["Auswahl leeren", "Clear selection"],
+  catalogueExportNoCandidates: [
+    "Keine passenden Kurse gefunden.",
+    "No matching courses found.",
+  ],
+  catalogueExportNoTemplates: [
+    "Keine passenden Vorlagen gefunden.",
+    "No matching templates found.",
+  ],
+  catalogueExportContents: ["Exportinhalt", "Export contents"],
+  catalogueExportIncludeCourses: ["Kurse einschließen", "Include courses"],
+  catalogueExportIncludeTemplates: [
+    "Kursvorlagen einschließen",
+    "Include course templates",
+  ],
+  catalogueExportIncludeOffers: [
+    "Auftragsdaten einschließen",
+    "Include assignment details",
+  ],
+  catalogueExportIncludeOffersHelp: [
+    "Exportiert verknüpfte nicht archivierte Aufträge mit ihren Bedingungen und ggf. Preisdaten.",
+    "Exports linked non-archived assignments with their terms and pricing where available.",
+  ],
+  catalogueExportIncludeBudget: [
+    "Planungsbudget einschließen",
+    "Include planning budget",
+  ],
+  catalogueExportIncludeMaterials: [
+    "Freigegebene Dateien einbetten (max. 24 MiB gesamt)",
+    "Embed shared files (max. 24 MiB total)",
+  ],
+  catalogueExportIncludeAssignee: [
+    "Zugewiesene Dozierende einschließen",
+    "Include assigned lecturers",
+  ],
+  catalogueExportCoursesHeading: ["Kurse ({{count}})", "Courses ({{count}})"],
+  catalogueExportTemplatesHeading: [
+    "Kursvorlagen ({{count}})",
+    "Course templates ({{count}})",
+  ],
+  catalogueExportSummary: [
+    "Auswahl: {{courses}} Kurse · {{templates}} Vorlagen",
+    "Selection: {{courses}} courses · {{templates}} templates",
+  ],
+  catalogueExportSummaryLecturer: [
+    "Auswahl: {{courses}} Kurse",
+    "Selection: {{courses}} courses",
+  ],
+  catalogueExportLoading: [
+    "Kursdaten werden geladen …",
+    "Loading course data…",
+  ],
+  catalogueExportProgress: [
+    "Exportiere Element {{current}} von {{total}} …",
+    "Exporting item {{current}} of {{total}}…",
+  ],
+  catalogueExportDone: [
+    "Export abgeschlossen: {{courses}} Kurse und {{templates}} Vorlagen gespeichert ({{filename}}).",
+    "Export complete: {{courses}} courses and {{templates}} templates saved ({{filename}}).",
+  ],
+  catalogueExportDoneWithSkipped: [
+    "Export abgeschlossen: {{courses}} Kurse, {{templates}} Vorlagen gespeichert, {{skipped}} nicht verfügbare Einträge übersprungen ({{filename}}).",
+    "Export complete: {{courses}} courses, {{templates}} templates saved, {{skipped}} unavailable entries skipped ({{filename}}).",
+  ],
+  catalogueExportEmptyError: [
+    "Für die gewählte Auswahl sind keine exportierbaren Einträge mehr verfügbar.",
+    "No exportable items are currently available for this selection.",
+  ],
+  catalogueExportMaterialLimit: [
+    "Die eingebetteten Dateien überschreiten zusammen das Limit von 24 MiB. Deaktiviere die Dateieinbettung oder reduziere die Auswahl.",
+    "Embedded files exceed the combined 24 MiB limit. Disable file embedding or select fewer items.",
+  ],
+  catalogueExportOffline: [
+    "Für den Export ist eine Internetverbindung erforderlich.",
+    "An internet connection is required to export.",
+  ],
+  catalogueExportNoDate: ["Ohne Termin", "Unscheduled"],
+  catalogueExportNoCompany: ["Ohne Unternehmen", "No company"],
+  catalogueExportTemplateArchived: ["Archiviert", "Archived"],
+  catalogueExportAction: ["Export starten", "Start export"],
+  catalogueExportCourseViewBadge: [
+    "Reduzierte Kursansicht",
+    "Redacted course view",
+  ],
 } as const;
 
 for (const [index, locale] of ["de", "en"].entries())

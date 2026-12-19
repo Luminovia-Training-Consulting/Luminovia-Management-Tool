@@ -426,9 +426,9 @@ async fn db_jobs_lifecycle() {
             let claim_id = c["claim_id"].as_str().unwrap();
 
             db.sql(&format!(
-                "delete\
-                 from public.user_roles\
-                 where user_id in ('{TEACHER}', '{PEER}', '{LATE_READER}')\
+                "delete \
+                 from public.user_roles \
+                 where user_id in ('{TEACHER}', '{PEER}', '{LATE_READER}') \
                    and role in ('lecturer', 'senior_lecturer')"
             ))
             .await?;
@@ -1067,8 +1067,8 @@ async fn db_jobs_lifecycle() {
             ))
             .await?;
             db.sql(&format!(
-                "update public.assignment_sessions\
-                 set starts_at=starts_at-interval '25 years',ends_at=ends_at-interval '25 years'\
+                "update public.assignment_sessions \
+                 set starts_at=starts_at-interval '25 years',ends_at=ends_at-interval '25 years' \
                  where claim_id='{claim2_id}'"
             ))
             .await?;
@@ -1122,8 +1122,8 @@ async fn db_jobs_lifecycle() {
             let claim_id = c["claim_id"].as_str().unwrap().to_owned();
             let submit_sql = prepare_invoice(claim_id.clone()).await?;
             db.sql(&format!(
-                "update public.assignment_sessions\
-                 set starts_at=starts_at-interval '30 years',ends_at=ends_at-interval '30 years'\
+                "update public.assignment_sessions \
+                 set starts_at=starts_at-interval '30 years',ends_at=ends_at-interval '30 years' \
                  where claim_id='{claim_id}'"
             ))
             .await?;

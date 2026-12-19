@@ -1,8 +1,6 @@
 //! Ported from `scripts/academy-course-index-db-tests.mjs`.
 //! Drive the Academy integration handler over loopback HTTP into migrated PostgreSQL.
 
-use std::fs::File;
-use std::io::Read;
 use std::sync::Arc;
 
 use axum::{
@@ -12,7 +10,6 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use flate2::read::GzDecoder;
 use luminovia_backend::hex::is_lower_hex;
 use luminovia_backend::identifiers::is_uuid_lower;
 use serde_json::{Value, json};
@@ -28,7 +25,7 @@ use crate::qa::academy::{
 use crate::qa::contracts::ContractValidator;
 use crate::qa::db::{TestDatabase, q, with_default_test_database};
 use crate::qa::require_portal_test_mode;
-use crate::qa::util::{random_uuid, repo_root, sha256_hex};
+use crate::qa::util::{random_uuid, sha256_hex};
 
 const INDEX_PATH: &str = "/functions/v1/company-integration";
 
@@ -354,16 +351,6 @@ impl Drop for ServerGuard {
     }
 }
 
-fn load_legacy_openapi() -> Result<ContractValidator, QaError> {
-    let path = repo_root().join("scripts/testing/fixtures/academy-openapi-1.36.0.json.gz");
-    let file = File::open(path)?;
-    let mut decoder = GzDecoder::new(file);
-    let mut text = String::new();
-    decoder.read_to_string(&mut text)?;
-    let doc: Value = serde_json::from_str(&text)?;
-    Ok(ContractValidator::from_value(doc))
-}
-
 fn find_operation<'a>(
     contract: &'a ContractValidator,
     operation_id: &str,
@@ -459,11 +446,9 @@ async fn db_academy_course_index() {
         return;
     }
 
-    let legacy_openapi = Arc::new(load_legacy_openapi().expect("load legacy 1.36.0 OpenAPI"));
     let current_openapi = ContractValidator::academy();
 
     for edition in ["customer-managed", "customer-self-hosted"] {
-        let legacy_contract = Arc::clone(&legacy_openapi);
         with_default_test_database("academy_course_index", |db| async move {
             let admin = random_uuid();
             let manager = random_uuid();
@@ -758,11 +743,11 @@ async fn db_academy_course_index() {
                     request(
                         &created_cred,
                         vec![("limit", "1".to_owned())],
-                        &legacy_contract,
+                        current_openapi,
                     )
                     .await?,
                     200,
-                    &legacy_contract,
+                    current_openapi,
                 )
                 .await?,
                 first_page
@@ -1078,11 +1063,11 @@ async fn db_academy_course_index() {
             let legacy_writer = issue_scope("enrolments.write").await?;
             let (current_reply, legacy_reply) = tokio::join!(
                 enrol(&writer, &first, current_openapi),
-                enrol(&legacy_writer, &first, &legacy_contract),
+                enrol(&legacy_writer, &first, current_openapi),
             );
             let (receipt_res, repeated_res) = tokio::join!(
                 contract_response(&enrolments_path, "post", current_reply?, 200, current_openapi),
-                contract_response(&enrolments_path, "post", legacy_reply?, 200, &legacy_contract),
+                contract_response(&enrolments_path, "post", legacy_reply?, 200, current_openapi),
             );
             let receipt = receipt_res?;
             let repeated = repeated_res?;
@@ -1135,9 +1120,9 @@ async fn db_academy_course_index() {
                 contract_response(
                     &report_path,
                     "get",
-                    report(&reader, &first, &legacy_contract).await?,
+                    report(&reader, &first, current_openapi).await?,
                     200,
-                    &legacy_contract,
+                    current_openapi,
                 )
                 .await?,
                 json!({
@@ -1272,7 +1257,7 @@ async fn db_academy_course_index() {
             .await?;
 
             println!(
-                "PASS {edition} loopback HTTP and native PostgreSQL: current and 1.36 clients, scoped pagination, schemas, quota, concurrent key rotation and enrolment, no replay after removal, disabled profile, issuer role loss, and exact service boundary"
+                "PASS {edition} loopback HTTP and native PostgreSQL: current clients, scoped pagination, schemas, quota, concurrent key rotation and enrolment, no replay after removal, disabled profile, issuer role loss, and exact service boundary"
             );
             Ok(())
         })

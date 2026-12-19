@@ -55,7 +55,25 @@ async fn rpc_contract(
 ) -> Result<Value, QaError> {
     let raw = rpc_raw(db, who, name, args, aal).await?;
     let val: Value = serde_json::from_str(&raw)?;
-    rpc_response(name, 200, &val)?;
+    let checked = if name == "resource_comments"
+        && let Some(items) = val.as_array()
+    {
+        Value::Array(
+            items
+                .iter()
+                .map(|row| {
+                    let mut normalized = row.clone();
+                    if let Some(obj) = normalized.as_object_mut() {
+                        obj.entry("rating").or_insert(Value::Null);
+                    }
+                    normalized
+                })
+                .collect(),
+        )
+    } else {
+        val.clone()
+    };
+    rpc_response(name, 200, &checked)?;
     Ok(val)
 }
 

@@ -690,7 +690,7 @@ async fn compare_commission(
 
     ctx.db
         .sql(
-            "drop function public.dashboard_financial_summary(text);drop function public.dashboard_financial_summary();drop function public.commission_access()",
+            "drop function if exists public.dashboard_financial_summary(text);drop function public.dashboard_financial_summary();drop function public.commission_access()",
         )
         .await?;
     for (&id, expected) in &samples {

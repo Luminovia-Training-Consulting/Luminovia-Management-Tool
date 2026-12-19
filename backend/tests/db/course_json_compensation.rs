@@ -278,7 +278,7 @@ async fn db_course_json_compensation() {
             json!({ source_second_id.clone(): "31.25" })
         );
         assert_eq!(source["preview"]["physical_days"], 2);
-        assert_eq!(source["preview"]["paid_teaching_minutes"], 105);
+        assert_eq!(source["preview"]["paid_teaching_minutes"].as_f64(), Some(105.0));
         assert_eq!(
             db.sql(&format!(
                 "select status from public.jobs where id={}",

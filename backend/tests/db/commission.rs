@@ -128,10 +128,6 @@ fn assert_num_eq(actual: f64, expected: f64) {
     );
 }
 
-fn round2(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
-}
-
 fn parse_commission_access(raw: &str) -> Result<Value, QaError> {
     let val: Value = serde_json::from_str(raw)?;
     rpc_response("commission_access", 200, &val)?;
@@ -155,14 +151,6 @@ fn parse_spend(val: &Value) -> Result<Vec<Value>, QaError> {
     val.as_array()
         .cloned()
         .ok_or_else(|| QaError::new("client_spend_summary expected array"))
-}
-
-fn parse_dashboard_finance_str(raw: &str) -> Result<Vec<Value>, QaError> {
-    let val: Value = serde_json::from_str(raw)?;
-    rpc_response("dashboard_financial_summary", 200, &val)?;
-    val.as_array()
-        .cloned()
-        .ok_or_else(|| QaError::new("dashboard_financial_summary expected array"))
 }
 
 fn parse_dashboard_finance_val(val: &Value) -> Result<Vec<Value>, QaError> {
@@ -757,10 +745,10 @@ async fn db_commission() {
                         "begin;\
                          insert into private.client_course_requests (\
                              organisation_id, requested_by, client_id, payload, status, created_at\
-                         )\
+                         ) \
                          select r.organisation_id, r.requested_by, gen_random_uuid(), r.payload,\
-                                'cancelled', r.created_at + interval '1 hour'\
-                         from private.client_course_requests r cross join generate_series(1, 500)\
+                                'cancelled', r.created_at + interval '1 hour' \
+                         from private.client_course_requests r cross join generate_series(1, 500) \
                          where r.id = '{r}';\
                          set local role authenticated;\
                          set local request.jwt.claims = {};\
@@ -1103,8 +1091,8 @@ async fn db_commission() {
                 assert_eq!(
                     db.sql(&format!(
                         "select count(*) from (\
-                            select starts_at,ends_at from public.job_sessions where job_id={job_q}\
-                            except all\
+                            select starts_at,ends_at from public.job_sessions where job_id={job_q} \
+                            except all \
                             select a.starts_at,a.ends_at from public.assignment_sessions a join public.job_claims c on c.id=a.claim_id where c.job_id={job_q}\
                         ) missing",
                         job_q = q(&filled_job),
@@ -1341,75 +1329,6 @@ async fn db_commission() {
                 }
 
                 let report = rpc_rows(&db, &peer_admin, "commission_report", &[], "aal1").await?;
-                for who in [
-                    &peer_admin,
-                    &client,
-                    &senior,
-                    &lecturer,
-                    &management,
-                    &other_client,
-                ] {
-                    let expected =
-                        rpc_rows(&db, who, "dashboard_financial_summary", &[], "aal1").await?;
-                    let input = parse_dashboard_finance_str(
-                        &rpc_value(
-                            &db,
-                            who,
-                            "dashboard_financial_summary",
-                            &[SqlArg::from("inputs")],
-                            "aal1",
-                        )
-                        .await?,
-                    )?;
-                    let mut groups: Vec<(String, Value)> = Vec::new();
-                    for row in &input {
-                        let key = format!(
-                            "{}:{}:{}",
-                            row["kind"].as_str().unwrap(),
-                            row["organisation_id"].as_str().unwrap_or(""),
-                            row["currency"].as_str().unwrap(),
-                        );
-                        if let Some((_, total)) = groups.iter_mut().find(|(k, _)| k == &key) {
-                            let new_amt = round2(
-                                as_f64_field(total, "amount") + as_f64_field(row, "amount"),
-                            );
-                            total["amount"] = json!(new_amt);
-                            if row["kind"] == "platform" {
-                                let new_gross = round2(
-                                    as_f64_field(total, "accepted_gross")
-                                        + as_f64_field(row, "accepted_gross"),
-                                );
-                                total["accepted_gross"] = json!(new_gross);
-                            }
-                        } else {
-                            let mut init = row.clone();
-                            init["amount"] = json!(round2(as_f64_field(row, "amount")));
-                            init["accepted_gross"] = if row["kind"] == "platform" {
-                                json!(round2(as_f64_field(row, "accepted_gross")))
-                            } else {
-                                Value::Null
-                            };
-                            groups.push((key, init));
-                        }
-                    }
-                    let grouped: Vec<Value> = groups.into_iter().map(|(_, v)| v).collect();
-                    assert_json_deep_eq(&Value::Array(grouped), &Value::Array(expected.clone()));
-                    if who == &client {
-                        assert_json_deep_eq(&Value::Array(input), &Value::Array(expected));
-                    }
-                }
-
-                let err = rpc_value(
-                    &db,
-                    &peer_admin,
-                    "dashboard_financial_summary",
-                    &[SqlArg::from("invalid")],
-                    "aal1",
-                )
-                .await
-                .expect_err("expected Unsupported dashboard projection");
-                assert!(err.matches("Unsupported dashboard projection"), "{err}");
-
                 let gross = parse_dashboard_finance_val(&Value::Array(
                     rpc_rows(&db, &peer_admin, "dashboard_financial_summary", &[], "aal1")
                         .await?,

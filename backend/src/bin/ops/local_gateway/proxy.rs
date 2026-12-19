@@ -25,12 +25,12 @@ const HOP_BY_HOP: &[&str] = &[
     "host",
 ];
 
-fn is_hop_by_hop(name: &HeaderName, connection_tokens: &[String]) -> bool {
+pub(super) fn is_hop_by_hop(name: &HeaderName, connection_tokens: &[String]) -> bool {
     let lower = name.as_str().to_ascii_lowercase();
     HOP_BY_HOP.contains(&lower.as_str()) || connection_tokens.iter().any(|t| t == &lower)
 }
 
-fn connection_header_tokens(headers: &HeaderMap) -> Vec<String> {
+pub(super) fn connection_header_tokens(headers: &HeaderMap) -> Vec<String> {
     headers
         .get_all(header::CONNECTION)
         .iter()

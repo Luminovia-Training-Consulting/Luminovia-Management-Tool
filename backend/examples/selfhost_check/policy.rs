@@ -1,5 +1,3 @@
-use std::path::{Component, Path, PathBuf};
-
 use super::Env;
 use serde_json::Value;
 
@@ -26,29 +24,7 @@ fn exact(value: Result<&str, &'static str>, expected: &str) -> Result<(), &'stat
         Err("Self-hosted configuration failed a security policy check.")
     }
 }
-fn normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-fn required_env<'a>(env: &'a Value, name: &str) -> Result<&'a str, &'static str> {
-    let value = text(env, name)?;
-    if value.is_empty() {
-        Err("Self-hosted runtime configuration is incomplete.")
-    } else {
-        Ok(value)
-    }
-}
-
-pub(super) fn check(here: &Path, compose: &Value, server: &Env) -> Result<(), &'static str> {
+pub(super) fn check(compose: &Value, server: &Env) -> Result<(), &'static str> {
     // The readiness probe must reach Envoy's bound private listener.
     if field(field(service(compose, "api-gw")?, "healthcheck")?, "test")?
         != &serde_json::json!(["CMD-SHELL", "timeout 1 bash -c '</dev/tcp/127.0.0.1/8000'"])
@@ -87,92 +63,29 @@ pub(super) fn check(here: &Path, compose: &Value, server: &Env) -> Result<(), &'
         return Err("SMTP settings do not match the generated server configuration.");
     }
 
-    let workers = [
-        "files",
-        "invite-lecturer",
-        "accounts",
-        "course-documents",
-        "learning-lti",
-        "calendar-feed",
-        "human-login",
-        "company-integration",
-        "portal-api",
-        "website-enquiries",
-        "mail-admin",
-    ];
-    let function_volumes = field(service(compose, "functions")?, "volumes")?
-        .as_array()
-        .ok_or("Function worker mounts are invalid.")?;
-    let expected_root = normalize(&here.join("../../../supabase/functions"));
-    for worker in std::iter::once("_shared").chain(workers.iter().copied()) {
-        let target = format!("/home/deno/functions/{worker}");
-        let mount = function_volumes
-            .iter()
-            .find(|volume| volume.get("target").and_then(Value::as_str) == Some(target.as_str()))
-            .ok_or("Reviewed application worker mount is missing.")?;
-        if text(mount, "type")? != "bind" || field(mount, "read_only")?.as_bool() != Some(true) {
-            return Err("Reviewed application worker mount must be read-only.");
-        }
-        let source = Path::new(text(mount, "source")?);
-        if normalize(source) != normalize(&expected_root.join(worker)) {
-            return Err("Reviewed application worker source is invalid.");
+    let services = field(compose, "services")?
+        .as_object()
+        .ok_or("Self-hosted services map is invalid.")?;
+    if services.get("functions").is_some() {
+        return Err("Retired Edge functions service must not be present.");
+    }
+    for (name, definition) in services {
+        let name_lower = name.to_ascii_lowercase();
+        let def_lower = definition.to_string().to_ascii_lowercase();
+        if name_lower.contains("scanner")
+            || name_lower.contains("clamav")
+            || def_lower.contains("scanner")
+            || def_lower.contains("clamav")
+        {
+            return Err("Scanner services must not be present in self-hosted configuration.");
         }
     }
-
-    let functions = environment(compose, "functions")?;
-    for name in [
-        "SUPABASE_URL",
-        "SUPABASE_ANON_KEY",
-        "SUPABASE_SERVICE_ROLE_KEY",
-        "PORTAL_APP_ORIGIN",
-        "PORTAL_MAIL_RELAY_URL",
-        "PORTAL_MAIL_RELAY_CONTROL_TOKEN",
-        "PORTAL_ALLOWED_ORIGINS",
-        "PORTAL_INVITES_ENABLED",
-    ] {
-        required_env(functions, name)?;
-    }
-    let router = std::fs::read_to_string(here.join("runtime/index.ts"))
-        .map_err(|_| "Function router source is unavailable.")?;
-    let declared = router
-        .split_once("const PORTAL_FUNCTIONS = new Set([")
-        .and_then(|(_, tail)| tail.split_once("]);"))
-        .ok_or("Missing function router allowlist.")?
-        .0;
-    let active: Vec<String> =
-        serde_json::from_str(&format!("[{}]", declared.trim().trim_end_matches(',')))
-            .map_err(|_| "Malformed function router allowlist.")?;
-    if active.len() != workers.len()
-        || workers
-            .iter()
-            .any(|worker| !active.iter().any(|name| name == worker))
-        || !router.contains(r#"const retiredRecovery = pathname === "/human-recovery";"#)
-        || !router.contains("if (!retiredRecovery && !PORTAL_FUNCTIONS.has(service_name))")
-    {
-        return Err("Function router allowlist is invalid.");
-    }
-
     if server
         .get("PORTAL_WEBSITE_ENQUIRIES_ENABLED")
         .map(String::as_str)
         != Some("false")
     {
         return Err("Website enquiry integration must be disabled.");
-    }
-    for (name, value) in [
-        ("PORTAL_WEBSITE_ENQUIRIES_ENABLED", "false"),
-        ("PORTAL_WEBSITE_INTEGRATION_TOKEN", ""),
-        ("PORTAL_WEBSITE_ORIGIN", ""),
-        ("PORTAL_WEBSITE_PRIVACY_NOTICE_VERSION", ""),
-    ] {
-        if text(functions, name).unwrap_or("<missing>") != value {
-            return Err("Website enquiry integration settings are invalid.");
-        }
-    }
-    exact(text(functions, "VERIFY_JWT"), "true")?;
-    let functions_text = functions.to_string().to_ascii_lowercase();
-    if functions_text.contains("scanner") || functions_text.contains("clamav") {
-        return Err("Scanner services must not be exposed to application workers.");
     }
     exact(
         text(

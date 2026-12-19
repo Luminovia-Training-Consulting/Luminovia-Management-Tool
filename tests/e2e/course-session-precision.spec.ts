@@ -117,7 +117,7 @@ test("retained course editing preserves exact timestamps and reviewed schedule c
             has: page.getByRole("heading", {name: title, exact: true}),
         });
         await expect(card).toHaveCount(1);
-        await card.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
+        await card.getByRole("link", {name: "Kurs ansehen", exact: true}).click();
         await page.getByRole("dialog").getByRole("button", {name: "Bearbeiten", exact: true}).click();
         const dialog = page.getByRole("dialog", {
             name: "Bearbeiten",
@@ -187,7 +187,7 @@ test("retained course editing preserves exact timestamps and reviewed schedule c
         await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
         await page.getByLabel("Search", {exact: true}).fill(title);
         await expect(card).toHaveCount(1);
-        await card.getByRole("button", {name: "View course", exact: true}).click();
+        await card.getByRole("link", {name: "View course", exact: true}).click();
         await page.getByRole("dialog").getByRole("button", {name: "Edit", exact: true}).click();
         const reopened = page.getByRole("dialog", {name: "Edit", exact: true});
         await expect(

@@ -334,7 +334,7 @@ pub(crate) async fn check_candidate(options: CandidateCheckOptions) -> Result<()
 pub(super) async fn cli(args: &[OsString]) -> Result<(), String> {
     if args.is_empty() || (args.len() == 1 && args[0] == "--help") {
         println!(
-            "Read-only by default. --run --baseline-root ABSOLUTE_ARCHIVED_CHECKOUT tests a real retained-data old-to-candidate ten-service upgrade with fictional data and removes only owned resources. Requires Docker, OpenSSL and Cargo; never run on KVM1."
+            "Read-only by default. --run --baseline-root ABSOLUTE_ARCHIVED_CHECKOUT tests a real retained-data old-to-candidate eight-service upgrade with fictional data and removes only owned resources. Requires Docker, OpenSSL and Cargo; never run on KVM1."
         );
         return Ok(());
     }

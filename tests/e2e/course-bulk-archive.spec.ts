@@ -100,7 +100,7 @@ test("course managers can review, archive and recover multiple courses", async (
   await firstSelection.check();
   await expect(firstSelection).toBeChecked();
   await firstSelection.uncheck();
-  await row.getByRole("button", { name: "Kurs ansehen", exact: true }).click();
+  await row.getByRole("link", { name: "Kurs ansehen", exact: true }).click();
   const courseDetails = page.getByRole("dialog");
   await expect(courseDetails).toBeVisible();
   await page.keyboard.press("Escape");

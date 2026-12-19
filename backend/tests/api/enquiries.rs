@@ -1,48 +1,50 @@
 //! Ported from `scripts/enquiries-api-check.mjs`.
-//! Actual isolated Deno HTTP→Auth/REST/SQL intake and management conversion.
+//! Actual in-process Axum HTTP boundary→Auth/REST/SQL intake and management conversion.
 
 use crate::qa::academy::{format_utc_millis, now_ms};
 use crate::qa::api::{checked, with_api_fixture};
 use crate::qa::db::q;
 use crate::qa::require_portal_test_mode;
-use crate::qa::util::{QaError, parse_loopback_url, random_uuid, sha256_hex, test_workspace_root};
+use crate::qa::util::{QaError, random_uuid, sha256_hex};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use luminovia_backend::website_enquiry_http::{self, Configuration, ReceiveError, ReceiveResult};
 use serde_json::{Value, json};
-use std::process::Stdio;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
-use tokio::io::AsyncReadExt;
-use tokio::process::Command;
+use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
 
-fn parse_confirmed_project(config: &str) -> Option<String> {
-    for line in config.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("project_id") {
-            let after_eq = rest.trim_start().strip_prefix('=')?.trim();
-            if let Some(inner) = after_eq.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
-                && let Some(hex) = inner.strip_prefix("luminovia-portal-test-")
-                && !hex.is_empty()
-                && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-            {
-                return Some(inner.to_owned());
-            }
-        }
-    }
-    None
+struct EnquiryServerGuard {
+    shutdown: Option<oneshot::Sender<()>>,
+    task: Option<JoinHandle<()>>,
 }
 
-fn extract_ready_port(output: &str) -> Option<u16> {
-    for line in output.lines() {
-        if let Some(rest) = line.trim().strip_prefix("PORTAL_ENQUIRY_TEST_PORT=") {
-            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-            if !digits.is_empty()
-                && let Ok(port) = digits.parse::<u16>()
-            {
-                return Some(port);
-            }
+impl EnquiryServerGuard {
+    async fn stop(&mut self) {
+        if let Some(tx) = self.shutdown.take() {
+            let _ = tx.send(());
+        }
+        if let Some(mut task) = self.task.take()
+            && tokio::time::timeout(Duration::from_secs(5), &mut task)
+                .await
+                .is_err()
+        {
+            task.abort();
+            let _ = task.await;
         }
     }
-    None
+}
+
+impl Drop for EnquiryServerGuard {
+    fn drop(&mut self) {
+        if let Some(tx) = self.shutdown.take() {
+            let _ = tx.send(());
+        }
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
 }
 
 fn required_str<'a>(val: &'a Value, label: &str) -> Result<&'a str, QaError> {
@@ -215,95 +217,91 @@ async fn api_enquiries() {
             });
         }
 
-        // withApiFixture has already validated the canonical endpoint, or the native
+        // with_api_fixture has already validated the canonical endpoint, or the native
         // scratch adapter's exact project/origin and actual database ownership label.
-        // Carry that confirmed tuple to the listener rather than relaxing it to any
-        // loopback port. The child repeats the project/config/endpoint guards.
-        let workspace_root = test_workspace_root();
-        let config_text = std::fs::read_to_string(workspace_root.join("supabase/config.toml"))?;
-        let confirmed_project = parse_confirmed_project(&config_text)
-            .ok_or_else(|| QaError::new("Confirmed isolated enquiry project required"))?;
-        let api_origin = parse_loopback_url(&fixture.url, "SUPABASE_URL", true)?.origin;
+        // Mount the real Rust intake router in-process on loopback and forward its
+        // validated envelope to the fixture's service_role RPC.
+        let config = Configuration {
+            enabled: true,
+            integration_token: token.clone(),
+            website_origin: "https://website.example.invalid".to_owned(),
+            privacy_notice_version: "fictional-v1".to_owned(),
+        };
+        let service = fixture.service.clone();
+        let receive = move |sender: String, submission_id: String, payload: Value| {
+            let service = service.clone();
+            async move {
+                let args = json!({
+                    "p_sender_hash": sender,
+                    "p_submission_id": submission_id,
+                    "p_payload": payload,
+                });
+                match service.rpc("receive_website_enquiry", args).await {
+                    Ok(resp) => match resp.error {
+                        None => match resp.data {
+                            Some(Value::String(id)) => ReceiveResult {
+                                data: Some(id),
+                                error: None,
+                            },
+                            _ => ReceiveResult {
+                                data: None,
+                                error: Some(ReceiveError {
+                                    code: Some("08006".to_owned()),
+                                    message: Some("integration_unavailable".to_owned()),
+                                }),
+                            },
+                        },
+                        Some(err) => ReceiveResult {
+                            data: None,
+                            error: Some(ReceiveError {
+                                code: err.code,
+                                message: Some(err.message),
+                            }),
+                        },
+                    },
+                    Err(_) => ReceiveResult {
+                        data: None,
+                        error: Some(ReceiveError {
+                            code: Some("08006".to_owned()),
+                            message: Some("integration_unavailable".to_owned()),
+                        }),
+                    },
+                }
+            }
+        };
 
-        // Native candidate HTTPS uses its own fixture CA; keep verification enabled.
-        let mut child = Command::new("node")
-            .args([
-                "--experimental-strip-types",
-                "scripts/testing/enquiries-edge-http.ts",
-            ])
-            .current_dir(&workspace_root)
-            .env("SUPABASE_URL", &fixture.url)
-            .env("SUPABASE_SERVICE_ROLE_KEY", fixture.service.api_key())
-            .env("PORTAL_ENQUIRY_TEST_API_ORIGIN", &api_origin)
-            .env("PORTAL_ENQUIRY_TEST_PROJECT", &confirmed_project)
-            .env("PORTAL_WEBSITE_ENQUIRIES_ENABLED", "true")
-            .env("PORTAL_WEBSITE_INTEGRATION_TOKEN", &token)
-            .env("PORTAL_WEBSITE_ORIGIN", "https://website.example.invalid")
-            .env("PORTAL_WEBSITE_PRIVACY_NOTICE_VERSION", "fictional-v1")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            // Never relay a child stream that could contain runtime configuration.
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()?;
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let port = listener.local_addr()?.port();
+        let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+        let app = website_enquiry_http::routes(config, receive);
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app)
+                .with_graceful_shutdown(async move {
+                    let _ = shutdown_rx.await;
+                })
+                .await;
+        });
 
-        let mut child_stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| QaError::new("Failed to capture enquiry listener stdout"))?;
-        let child_handle = Arc::new(tokio::sync::Mutex::new(Some(child)));
+        let server_guard = Arc::new(tokio::sync::Mutex::new(Some(EnquiryServerGuard {
+            shutdown: Some(shutdown_tx),
+            task: Some(task),
+        })));
         {
-            let child_ref = Arc::clone(&child_handle);
+            let guard_ref = Arc::clone(&server_guard);
             fixture.defer(async move {
-                let mut guard = child_ref.lock().await;
-                if let Some(mut c) = guard.take()
-                    && c.try_wait()?.is_none()
-                {
-                    let _ = c.start_kill();
-                    let _ = tokio::time::timeout(Duration::from_secs(5), c.wait()).await;
+                let mut guard = guard_ref.lock().await;
+                if let Some(mut handle) = guard.take() {
+                    handle.stop().await;
                 }
                 Ok(())
             });
         }
 
-        let deadline = Instant::now() + Duration::from_secs(30);
-        let mut output = String::new();
-        let mut buf = [0_u8; 1024];
-        let port = loop {
-            let now = Instant::now();
-            if now >= deadline {
-                return Err(QaError::new("Isolated enquiry listener did not become ready"));
-            }
-            let remaining = deadline - now;
-            let read_res = tokio::time::timeout(remaining, child_stdout.read(&mut buf)).await;
-            match read_res {
-                Err(_) => {
-                    return Err(QaError::new("Isolated enquiry listener did not become ready"));
-                }
-                Ok(Err(err)) => return Err(QaError::from(err)),
-                Ok(Ok(0)) => {
-                    return Err(QaError::new(
-                        "Isolated enquiry listener exited before readiness; credentials withheld",
-                    ));
-                }
-                Ok(Ok(n)) => {
-                    output.push_str(&String::from_utf8_lossy(&buf[..n]));
-                    if let Some(p) = extract_ready_port(&output) {
-                        break p;
-                    }
-                }
-            }
-        };
-        tokio::spawn(async move {
-            let mut sink = tokio::io::sink();
-            let _ = tokio::io::copy(&mut child_stdout, &mut sink).await;
-        });
-
         let http = reqwest::Client::builder()
             .no_proxy()
             .timeout(Duration::from_secs(30))
             .build()?;
-        let endpoint = format!("http://127.0.0.1:{port}/website-enquiries");
+        let endpoint = format!("http://127.0.0.1:{port}{}", website_enquiry_http::ROUTE);
 
         let send = |body: Value, credential: String| {
             let http = http.clone();

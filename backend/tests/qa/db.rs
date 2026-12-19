@@ -246,16 +246,23 @@ impl SqlBackend {
                 let pool = self.pool_for(database).await?;
                 let mut conn = pool.acquire().await?;
                 let res = execute_raw_sql_on(&mut conn, text).await;
-                let reset_sql = if res.is_err() {
-                    "rollback; reset role; reset all;"
-                } else {
-                    "reset role; reset all;"
-                };
-                let cleanup = timeout(
+                let rollback = timeout(
                     Duration::from_secs(5),
-                    sqlx::raw_sql(reset_sql).execute(&mut *conn),
+                    execute_raw_sql_on(&mut conn, "rollback;"),
                 )
                 .await;
+                let cleanup = if matches!(rollback, Ok(Ok(_))) {
+                    timeout(
+                        Duration::from_secs(5),
+                        execute_raw_sql_on(
+                            &mut conn,
+                            "reset session authorization; reset role; reset all;",
+                        ),
+                    )
+                    .await
+                } else {
+                    rollback
+                };
                 if !matches!(cleanup, Ok(Ok(_))) {
                     let _ = conn.detach().close().await;
                 }

@@ -5856,7 +5856,7 @@ async fn check_lti_registration_and_launch(f: &Fixture) -> Result<(), QaError> {
             &deployment,
         )
         .await?,
-        json!([{"userId": launched["subject"], "resultScore": 24, "resultMaximum": 20}])
+        json!([{"userId": launched["subject"], "resultScore": 24.0, "resultMaximum": 20}])
     );
     assert_eq!(
         grades(
@@ -5882,8 +5882,9 @@ async fn check_lti_registration_and_launch(f: &Fixture) -> Result<(), QaError> {
             json!({}),
             &deployment
         )
-        .await?[0]["resultScore"],
-        30
+        .await?[0]["resultScore"]
+            .as_f64(),
+        Some(30.0)
     );
     let ledger = read_ledger(&f.teacher, &teacher_session).await?;
     let ledger_row = ledger
@@ -5892,7 +5893,7 @@ async fn check_lti_registration_and_launch(f: &Fixture) -> Result<(), QaError> {
         .iter()
         .find(|row| row["id"].as_str() == Some(item_id))
         .expect("ledger item");
-    assert_eq!(ledger_row["results"][0]["score"], 30);
+    assert_eq!(ledger_row["results"][0]["score"].as_f64(), Some(30.0));
     assert_rejects(read_ledger(&f.learner, &learner_session).await, "42501");
     assert_eq!(
         grades(
@@ -6256,7 +6257,10 @@ async fn check_weighted_gradebook(f: &Fixture) -> Result<(), QaError> {
     };
     let staff_view = read_weighted(&f.teacher, Some(&f.learner), None).await?;
     assert_eq!(staff_view["preview"]["percent"], Value::Null);
-    assert_eq!(find_comp(&staff_view, &assignment)["score"], 90);
+    assert_eq!(
+        json_as_f64(&find_comp(&staff_view, &assignment)["score"]),
+        Some(90.0)
+    );
     assert_eq!(find_comp(&staff_view, "exam")["status"], "missing");
 
     let exempt = json!({
@@ -6404,7 +6408,10 @@ async fn check_weighted_gradebook(f: &Fixture) -> Result<(), QaError> {
         json_as_f64(&exam_preview["preview"]["percent"]),
         Some(second_percent)
     );
-    assert_eq!(find_comp(&exam_preview, "exam")["score"], 80);
+    assert_eq!(
+        json_as_f64(&find_comp(&exam_preview, "exam")["score"]),
+        Some(80.0)
+    );
     assert_eq!(
         read_weighted(&f.learner, None, None).await?["history"],
         json!([first_release])

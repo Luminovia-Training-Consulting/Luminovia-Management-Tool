@@ -183,6 +183,24 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
             headers,
         );
     };
+    match state.authenticate(&bearer).await {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            return json_response(
+                StatusCode::UNAUTHORIZED,
+                &json!({"error": "authentication_required"}),
+                headers,
+            );
+        }
+        Err(()) => {
+            return json_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                &json!({"error": "service_unavailable"}),
+                headers,
+            );
+        }
+    }
+
     let (status, _, bytes) = match state.caller_rpc_raw(&bearer, operation, body.into()).await {
         Ok(r) => r,
         Err(_) => {

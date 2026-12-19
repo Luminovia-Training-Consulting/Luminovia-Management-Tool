@@ -95,9 +95,12 @@ test("calendar rejects invalid DST intervals, persists create/edit/delete and pr
     await dialog.getByLabel("Zeitzone", {exact: true}).selectOption("Europe/Berlin");
     let writes = 0;
     page.on("request", (request) => {
+        const pathname = new URL(request.url()).pathname;
         if (
-            new URL(request.url()).pathname === "/rest/v1/personal_events" &&
-            ["POST", "PATCH", "DELETE"].includes(request.method())
+            (pathname.endsWith("/rest/v1/personal_events") &&
+                ["POST", "PATCH", "DELETE"].includes(request.method())) ||
+            (pathname.endsWith("/rest/v1/rpc/apply_json_calendar_commands") &&
+                request.method() === "POST")
         )
             writes++;
     });
@@ -453,7 +456,6 @@ test("global calendar reveals published events and opens the precise published c
     await expect(dialog).toBeVisible();
     const description = dialog.getByRole("region", {name: "Kursbeschreibung", exact: true});
     await expect(description).toBeVisible();
-    await description.locator("summary").filter({hasText: /^Lehrplan$/}).click();
     await expect(
         description.getByText("Fictional published course detail", {exact: true}),
     ).toBeVisible();

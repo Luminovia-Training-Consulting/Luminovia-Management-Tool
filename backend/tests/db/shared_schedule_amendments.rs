@@ -380,9 +380,18 @@ async fn db_shared_schedule_amendments() {
                     q(&sessions.to_string()),
                     q(unit)
                 ))
-                .await?
+                .await?;
+            let actual = actual
                 .parse::<i64>()
-                .map_err(|e| QaError::new(format!("expected integer quantity: {e}")))?;
+                .or_else(|_| {
+                    actual
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite() && v.fract() == 0.0)
+                        .map(|v| v as i64)
+                        .ok_or(())
+                })
+                .map_err(|_| QaError::new(format!("expected integer quantity: {actual}")))?;
             assert_eq!(actual, quantity);
         }
         println!(

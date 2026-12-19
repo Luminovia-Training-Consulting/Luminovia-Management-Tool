@@ -1683,7 +1683,7 @@ async fn db_course_readiness() {
                 .filter_map(|item| item["code"].as_str())
                 .collect();
             assert_eq!(company_codes, vec!["delivery", "contact"]);
-            let contact_href = |_id: &str| "/courses".to_owned();
+            let contact_href = |id: &str| format!("/client?company={id}#company-dispatch");
             assert_eq!(
                 test_check(&company, "contact")
                     .ok_or_else(|| QaError::new("missing contact"))?["href"],

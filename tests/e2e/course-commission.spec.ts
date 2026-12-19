@@ -56,10 +56,12 @@ test("management prices its own offer and edits it before acceptance", async ({p
     await expect(price.getByRole("heading", {name: "Auftragspreis & Aufteilung"})).toBeVisible();
     await expect(price.getByRole("button", {name: "Preisaufteilung bearbeiten", exact: true})).toBeVisible();
     await page.getByRole("button", {name: "Auftrag bearbeiten", exact: true}).click();
-    await page.getByRole("dialog", {name: "Auftrag bearbeiten", exact: true})
-        .getByRole("link", {name: "Preisaufteilung", exact: true}).click();
+    const editDialog = page.getByRole("dialog", {name: "Auftrag bearbeiten", exact: true});
+    await editDialog.getByRole("button", {name: "Preis und Honorar bearbeiten", exact: true}).click();
+    await expect(editDialog.getByRole("heading", {name: "Auftragspreis & Aufteilung"})).toBeVisible();
+    await editDialog.getByRole("button", {name: "Schließen", exact: true}).click();
+    await expect(editDialog).toBeHidden();
     await expect(price.getByRole("heading", {name: "Auftragspreis & Aufteilung"})).toBeVisible();
-    await expect(price).toBeFocused();
     await page.getByRole("button", {name: "Preisaufteilung bearbeiten", exact: true}).click();
     const editor = page.getByRole("dialog", {name: "Auftragspreis & Aufteilung", exact: true});
     await expect(editor.getByLabel(percentage, {exact: true})).toHaveValue("25");

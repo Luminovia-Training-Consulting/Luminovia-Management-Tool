@@ -948,7 +948,11 @@ function CourseDetail({
                                 check.code === "delivery" &&
                                 check.href === `${workspace}#course-overview`
                               ? `${workspace}#course-schedule`
-                              : check.href
+                              : course.company_preparation &&
+                                  check.code === "contact" &&
+                                  check.href.split(/[?#]/, 1)[0] === "/client"
+                                ? "/courses"
+                                : check.href
                         }
                       >
                         {t(

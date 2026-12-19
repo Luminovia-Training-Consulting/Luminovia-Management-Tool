@@ -7,6 +7,8 @@
 mod accounts;
 mod auth_login;
 mod calendar;
+mod calendar_runs;
+mod comments;
 mod deletions;
 mod documents;
 mod files;
@@ -27,16 +29,11 @@ use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use reqwest::{Client, Url};
 use serde_json::{Value, json};
-use sqlx::{
-    PgPool,
-    postgres::{PgConnectOptions, PgPoolOptions},
-};
 use std::collections::BTreeSet;
 use std::io;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -46,7 +43,6 @@ pub const MAX_BEARER_TOKEN: usize = 16 * 1024;
 const USAGE: &str = "Usage: luminovia-ops --local-gateway (--listen ADDR | --unix-socket PATH) --upstream URL [--db-socket DIR --db-user USER --db-name DB --db-password-file FILE]";
 
 pub struct GatewayState {
-    pub pool: PgPool,
     pub http: Client,
     pub upstream: Url,
     pub service_key: Zeroizing<String>,
@@ -391,13 +387,11 @@ impl GatewayState {
     }
 
     pub async fn is_internal_installation(&self) -> bool {
-        let edition: Option<String> = sqlx::query_scalar(
-            "SELECT edition::text FROM private.installation_identity WHERE singleton LIMIT 1",
-        )
-        .fetch_optional(&self.pool)
-        .await
-        .ok()
-        .flatten();
+        let edition = self
+            .service_rpc_ok("installation_capabilities", &json!({}))
+            .await
+            .ok()
+            .and_then(|v| v.get("edition").and_then(Value::as_str).map(str::to_owned));
         edition.as_deref().is_none_or(|e| e == "internal")
     }
 }
@@ -613,6 +607,20 @@ async fn dispatch_request(state: Arc<GatewayState>, request: Request<Incoming>) 
     }
     if path == "/functions/v1" || path.starts_with("/functions/v1/") {
         return error_response(StatusCode::NOT_FOUND, "not_found", HeaderMap::new());
+    }
+    if path == "/rest/v1/rpc/calendar_course_runs" {
+        return calendar_runs::handle(state, request).await;
+    }
+    if *request.method() == Method::POST {
+        match path.as_str() {
+            "/rest/v1/rpc/add_resource_comment" | "/rest/v1/rpc/edit_resource_comment" => {
+                return comments::handle_write(state, request).await;
+            }
+            "/rest/v1/rpc/resource_comments" => {
+                return comments::handle_list(state, request).await;
+            }
+            _ => {}
+        }
     }
     proxy::handle(state, request).await
 }
@@ -833,20 +841,12 @@ struct CliArgs {
     listen: Option<SocketAddr>,
     unix_socket: Option<PathBuf>,
     upstream: Url,
-    db_socket: Option<PathBuf>,
-    db_user: Option<String>,
-    db_name: Option<String>,
-    db_password_file: Option<PathBuf>,
 }
 
 fn parse_args(args: &[String]) -> Result<CliArgs, String> {
     let mut listen = None;
     let mut unix_socket = None;
     let mut upstream = None;
-    let mut db_socket = None;
-    let mut db_user = None;
-    let mut db_name = None;
-    let mut db_password_file = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -889,10 +889,9 @@ fn parse_args(args: &[String]) -> Result<CliArgs, String> {
                 }
                 upstream = Some(url);
             }
-            "--db-socket" => db_socket = Some(PathBuf::from(next(&mut i)?)),
-            "--db-user" => db_user = Some(next(&mut i)?),
-            "--db-name" => db_name = Some(next(&mut i)?),
-            "--db-password-file" => db_password_file = Some(PathBuf::from(next(&mut i)?)),
+            "--db-socket" | "--db-user" | "--db-name" | "--db-password-file" => {
+                let _ = next(&mut i)?;
+            }
             other => return Err(format!("unknown option: {other}")),
         }
         i += 1;
@@ -905,10 +904,6 @@ fn parse_args(args: &[String]) -> Result<CliArgs, String> {
         listen,
         unix_socket,
         upstream: upstream.ok_or_else(|| "Missing required --upstream URL".to_owned())?,
-        db_socket,
-        db_user,
-        db_name,
-        db_password_file,
     })
 }
 
@@ -930,52 +925,7 @@ fn build_http_client() -> Result<Client, String> {
         .map_err(|e| format!("failed to build HTTP client: {e}"))
 }
 
-async fn connect_pool(cli: &CliArgs) -> Result<PgPool, String> {
-    let options = if let Some(sock_dir) = cli.db_socket.as_ref() {
-        let user = cli
-            .db_user
-            .as_deref()
-            .ok_or_else(|| "--db-socket requires --db-user".to_owned())?;
-        let name = cli
-            .db_name
-            .as_deref()
-            .ok_or_else(|| "--db-socket requires --db-name".to_owned())?;
-        let pw_file = cli
-            .db_password_file
-            .as_ref()
-            .ok_or_else(|| "--db-socket requires --db-password-file".to_owned())?;
-        let password = Zeroizing::new(
-            std::fs::read_to_string(pw_file)
-                .map_err(|e| format!("failed to read --db-password-file: {e}"))?
-                .trim_end_matches(['\r', '\n'])
-                .to_owned(),
-        );
-        PgConnectOptions::new()
-            .socket(sock_dir)
-            .username(user)
-            .database(name)
-            .password(password.as_str())
-    } else {
-        let url = std::env::var("DATABASE_URL")
-            .map_err(|_| "DATABASE_URL or --db-socket is required".to_owned())?;
-        PgConnectOptions::from_str(&url).map_err(|_| "invalid DATABASE_URL".to_owned())?
-    };
-
-    PgPoolOptions::new()
-        .max_connections(8)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect_lazy_with(options)
-        .pipe(Ok)
-}
-
-trait PipeExt: Sized {
-    fn pipe<T>(self, f: impl FnOnce(Self) -> T) -> T {
-        f(self)
-    }
-}
-impl<T> PipeExt for T {}
-
-fn build_state(cli: &CliArgs, pool: PgPool) -> Result<Arc<GatewayState>, String> {
+fn build_state(cli: &CliArgs) -> Result<Arc<GatewayState>, String> {
     let service_key = Zeroizing::new(
         std::env::var("SUPABASE_SERVICE_ROLE_KEY")
             .ok()
@@ -1040,7 +990,6 @@ fn build_state(cli: &CliArgs, pool: PgPool) -> Result<Arc<GatewayState>, String>
         .filter(|s| !s.is_empty());
 
     Ok(Arc::new(GatewayState {
-        pool,
         http: build_http_client()?,
         upstream: cli.upstream.clone(),
         service_key,
@@ -1101,14 +1050,7 @@ pub async fn run_local_gateway(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let pool = match connect_pool(&cli).await {
-        Ok(p) => p,
-        Err(err) => {
-            eprintln!("{err}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let state = match build_state(&cli, pool) {
+    let state = match build_state(&cli) {
         Ok(s) => s,
         Err(err) => {
             eprintln!("{err}");

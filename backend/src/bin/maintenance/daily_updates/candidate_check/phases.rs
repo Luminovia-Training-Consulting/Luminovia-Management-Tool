@@ -715,7 +715,7 @@ pub(super) async fn execute_candidate_phases(
     }
     let summary = json!({
         "status": "passed",
-        "topology": "actual candidate ten-service selfhost Compose",
+        "topology": "actual candidate eight-service selfhost Compose",
         "migrations": candidate_migrations.len(),
         "baselineUpgradePassed": true,
         "upgradeMigrationBatch": {

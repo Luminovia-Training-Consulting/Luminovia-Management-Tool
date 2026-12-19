@@ -391,8 +391,8 @@ async fn db_partial_replacement() {
                 )
                 .await?;
             let report: Value = serde_json::from_str(&report_raw)?;
-            assert_eq!(report["operations"]["assigned_minutes"], 360, "{report}");
-            assert_eq!(report["operations"]["unassigned_minutes"], 0);
+            assert_eq!(report["operations"]["assigned_minutes"].as_f64(), Some(360.0), "{report}");
+            assert_eq!(report["operations"]["unassigned_minutes"].as_f64(), Some(0.0));
             assert_eq!(report["operations"]["partly_staffed"], 0);
 
             let lifecycle = db

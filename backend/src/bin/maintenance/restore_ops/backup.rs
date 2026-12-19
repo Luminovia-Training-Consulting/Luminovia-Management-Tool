@@ -20,7 +20,7 @@ use tokio::{
 
 pub(crate) const ORIGINAL_DATABASE_IMAGE: &str = "supabase/postgres:17.6.1.136@sha256:f371b5f3f2ac0a05703f33d6e6134515fb2498cab708fb948a0aeb7481467c00";
 pub(crate) const CANDIDATE_DATABASE_IMAGE: &str = "supabase/postgres:17.12.0.000@sha256:8630950b489ecc70563300180287a98c192a4a48f5ae00b4febdaeea1abe85de";
-pub(crate) const DATABASE_IMAGE: &str = ORIGINAL_DATABASE_IMAGE;
+pub(crate) const DATABASE_IMAGE: &str = CANDIDATE_DATABASE_IMAGE;
 
 pub(crate) const MAX_METADATA_STDOUT_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) const MAX_PRIVATE_STDERR_BYTES: usize = 1024 * 1024;

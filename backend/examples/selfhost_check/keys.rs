@@ -166,7 +166,7 @@ pub(super) fn check(server: &Env, public: &Env) -> Result<(), &'static str> {
     }
 
     for (name, expected) in [
-        ("SMTP_HOST", "mail-relay"),
+        ("SMTP_HOST", "127.0.0.1"),
         ("SMTP_PORT", "2525"),
         ("SMTP_ADMIN_EMAIL", "no-reply@example.invalid"),
         ("SMTP_USER", value(server, "MAIL_RELAY_USERNAME")?),
