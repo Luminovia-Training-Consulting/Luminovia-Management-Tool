@@ -142,6 +142,9 @@ test("customer invoice PDF, credit evidence, payment totals and exports stay pri
       .getByRole("link", { name: "Exporte", exact: true })
       .click();
     await expect(page).toHaveURL(/\/admin\/finance\/exports$/);
+    await expect(
+      page.getByRole("heading", { name: "Exporte", exact: true }),
+    ).toBeVisible();
   };
   const toolbar = page.locator(".accounting-toolbar");
   await expect(
@@ -355,9 +358,10 @@ test("customer invoice PDF, credit evidence, payment totals and exports stay pri
     page.getByRole("button", { name: "JSON-Export erstellen", exact: true }),
   ).toHaveCount(0);
   await openAdminExports();
-  await page
-    .getByLabel("Rechnungsquelle", { exact: true })
-    .selectOption("customer");
+  const exportSource = page.getByLabel("Rechnungsquelle", { exact: true });
+  await expect(exportSource).toBeVisible();
+  await exportSource.selectOption("customer");
+  await expect(exportSource).toHaveValue("customer");
   await card
     .getByRole("checkbox", {
       name: `Rechnung ${number} auswählen`,

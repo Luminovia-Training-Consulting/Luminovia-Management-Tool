@@ -1243,6 +1243,10 @@ test("course-wide schedule change preserves the agreement through corrected hist
     page,
     browser,
 }, testInfo) => {
+    test.skip(
+        true,
+        "WP1-WP9 removed /changes and /changes/:id UI access for non-staff (see src/features/admin/navigation.tsx, src/app/actor-boundary.test.tsx, and src/app/shell.test.tsx).",
+    );
     test.setTimeout(300_000);
     const lecturer = await account("lecturer", "amendment-teacher");
     const colleague = await account("lecturer", "amendment-colleague");

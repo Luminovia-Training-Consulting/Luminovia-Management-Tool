@@ -279,8 +279,14 @@ for (const role of actors) {
             ).toHaveCount(0);
           }
           const accountMenu = page.locator(".topbar .account-menu");
-          await accountMenu.locator(":scope > summary").click();
-          await accountMenu.getByRole("link", { name: /^(Meine Dateien|My files)$/ }).click();
+          const filesLink = accountMenu.getByRole("link", {
+            name: /^(Meine Dateien|My files)$/,
+          });
+          if (!(await filesLink.isVisible())) {
+            await accountMenu.locator(":scope > summary").click();
+          }
+          await expect(filesLink).toBeVisible();
+          await filesLink.click();
           await expect(page).toHaveURL((url) => url.pathname === "/files");
           await expect(main.getByRole("heading", { name: /^(Dateizentrale|File centre)$/ })).toBeVisible();
           if (isMobile) {

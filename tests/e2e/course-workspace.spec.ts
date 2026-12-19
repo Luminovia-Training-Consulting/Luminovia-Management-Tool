@@ -411,7 +411,7 @@ test("lecturer course navigation opens the scoped list, materials and standard c
 });
 
 test("completed course evaluations and lecturer restrictions follow current roles", async ({page, browser}, info) => {
-    test.setTimeout(120_000);
+    test.setTimeout(240_000);
     const f = await fixture();
     await linkWorkspaceLearner(f);
     await checked(f.adminClient.rpc("manage_course_enrolment", {

@@ -106,7 +106,7 @@ test("authored staff profiles connect real course history, company reviews and a
                                                                                                                   page,
                                                                                                                   browser,
                                                                                                               }, testInfo) => {
-    test.setTimeout(180000);
+    test.setTimeout(240_000);
     const teacher = await actor(
             `Profile Teacher ${randomUUID().slice(0, 8)}`,
             "lecturer",

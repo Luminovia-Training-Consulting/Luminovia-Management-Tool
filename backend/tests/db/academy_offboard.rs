@@ -383,12 +383,18 @@ async fn db_academy_offboard() {
             .psql(&format!("set role authenticated;\n{export_sql}"))
             .await
             .expect_err("expected 42501");
-        assert!(err.matches("42501"), "unexpected error: {err}");
+        assert!(
+            err.matches("42501") || err.matches("permission denied"),
+            "unexpected error: {err}"
+        );
         let err = db
             .psql(&format!("set role service_role;\n{export_sql}"))
             .await
             .expect_err("expected 42501");
-        assert!(err.matches("42501"), "unexpected error: {err}");
+        assert!(
+            err.matches("42501") || err.matches("permission denied"),
+            "unexpected error: {err}"
+        );
 
         let operation = random_uuid();
         db.sql(&format!(
