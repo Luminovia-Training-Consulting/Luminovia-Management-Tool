@@ -30,9 +30,11 @@ const RemovalAppealNotification = __PORTAL_INTERNAL_EDITION__
 /** Categories filter only already-loaded authorized rows; neither totals nor server cursors change. */
 export function CategorySelector({
   value,
+  counts,
   onChange,
 }: {
   value: NotificationCategory;
+  counts?: Partial<Record<NotificationCategory, number>>;
   onChange: (value: NotificationCategory) => void;
 }) {
   const { t } = useTranslation("inbox");
@@ -52,6 +54,7 @@ export function CategorySelector({
     >
       {notificationCategories.map((category) => {
         const Icon = icons[category];
+        const count = counts?.[category] ?? 0;
         return (
           <Button
             key={category}
@@ -63,11 +66,35 @@ export function CategorySelector({
           >
             <Icon size={16} aria-hidden="true" />
             <span>{t(`category_${category}`)}</span>
+            {count > 0 && (
+              <>
+                {" "}
+                <span className="notification-category-count">{count}</span>
+              </>
+            )}
           </Button>
         );
       })}
     </div>
   );
+}
+
+/** Format recent timestamps relatively while keeping the full localized time in the tooltip. */
+function relativeTimestamp(
+  iso: string,
+  language: string,
+  zone: string,
+  t: (key: string, options?: Record<string, unknown>) => string,
+) {
+  const diffMs = Date.now() - Date.parse(iso);
+  if (Number.isNaN(diffMs) || diffMs < 0 || diffMs >= 7 * 86_400_000)
+    return dateTime(iso, language, zone);
+  if (diffMs < 60_000) return t("relativeJustNow");
+  if (diffMs < 3_600_000)
+    return t("relativeMinutes", { count: Math.floor(diffMs / 60_000) });
+  if (diffMs < 86_400_000)
+    return t("relativeHours", { count: Math.floor(diffMs / 3_600_000) });
+  return t("relativeDays", { count: Math.floor(diffMs / 86_400_000) });
 }
 
 /** Display validated internal destinations and bind each notification to its read action. */
@@ -90,9 +117,11 @@ export const NotificationRow = memo(function NotificationRow({
 }) {
   const { t, i18n } = useTranslation("inbox");
   const canMarkUnread = !readOnly && !disabled && !item.read_at;
+  const fullTime = dateTime(item.created_at, i18n.language, zone);
   return (
     <li
       className={`notification-row ${item.read_at ? "" : "notification-unread"}`}
+      data-clickable={canMarkUnread || undefined}
       onClick={(event) => {
         if (!canMarkUnread) return;
         if (
@@ -130,11 +159,16 @@ export const NotificationRow = memo(function NotificationRow({
             />
           </Suspense>
         )}
-        <time dateTime={item.created_at}>
-          {dateTime(item.created_at, i18n.language, zone)}
+        <time dateTime={item.created_at} title={fullTime}>
+          {relativeTimestamp(
+            item.created_at,
+            i18n.language,
+            zone,
+            (key, options) => String(t(key as never, options as never)),
+          )}
         </time>
       </div>
-      {(item.href || !compact || (!readOnly && !item.read_at)) && (
+      {(item.href || !compact || !readOnly) && (
         <div className="notification-row-actions">
           {item.href ? (
             <Link
@@ -148,7 +182,7 @@ export const NotificationRow = memo(function NotificationRow({
           ) : (
             !compact && <p className="muted">{t("unavailable")}</p>
           )}
-          {!readOnly && (!compact || !item.read_at) && (
+          {!readOnly && (
             <Button
               size="sm"
               variant="ghost"

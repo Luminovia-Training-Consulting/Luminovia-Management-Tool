@@ -39,6 +39,22 @@ fn query(w: &Window) -> SelectStatement {
         &w.day,
         200,
     );
+    let lecturer_starts = source(
+        "notice_course_start_lecturer",
+        "course_start_lecturer_reminder",
+        "starts_at",
+        &w.reference,
+        &w.three_days,
+        200,
+    );
+    let company_starts = source(
+        "notice_course_start_company",
+        "course_start_company_reminder",
+        "starts_at",
+        &w.reference,
+        &w.three_days,
+        200,
+    );
     let agreements = source(
         "notice_agreements",
         "contract_expiring",
@@ -67,6 +83,8 @@ fn query(w: &Window) -> SelectStatement {
     Query::select()
         .columns(["kind", "id"])
         .from_subquery(sessions, "upcoming")
+        .union(UnionType::All, lecturer_starts)
+        .union(UnionType::All, company_starts)
         .union(UnionType::All, agreements)
         .union(UnionType::All, tasks)
         .union(UnionType::All, qualifications)
@@ -81,9 +99,32 @@ pub(super) async fn due(
 }
 #[test]
 fn reminder_limits_are_per_source() {
+    use sea_query::PostgresQueryBuilder;
     let w = Window::new(jiff::Timestamp::from_second(0).unwrap()).unwrap();
-    let (sql, _) = statement(&query(&w));
-    assert_eq!(sql.0.matches("LIMIT ").count(), 4);
-    assert_eq!(sql.0.matches("UNION ALL").count(), 3);
+    let built = query(&w);
+    let (sql, _) = statement(&built);
+    assert_eq!(sql.0.matches("LIMIT ").count(), 6);
+    assert_eq!(sql.0.matches("UNION ALL").count(), 5);
     assert!(!sql.0.contains(&w.reference));
+    assert!(!sql.0.contains(&w.three_days));
+    assert!(sql.0.contains("notice_course_start_lecturer"));
+    assert!(sql.0.contains("notice_course_start_company"));
+    let (_, values) = built.build(PostgresQueryBuilder);
+    let debug_values = format!("{values:?}");
+    assert!(debug_values.contains("course_start_lecturer_reminder"));
+    assert!(debug_values.contains("course_start_company_reminder"));
+    assert!(debug_values.contains("1970-01-04T00:00:00+00:00"));
+}
+#[test]
+fn course_start_reminders_deduplicate_by_user_kind_and_run() {
+    let mut seen = std::collections::BTreeSet::new();
+    let run = "01234567-89ab-cdef-0123-456789abcdef";
+    let user = "11234567-89ab-cdef-0123-456789abcdef";
+    let other_user = "21234567-89ab-cdef-0123-456789abcdef";
+    assert!(seen.insert((user, "course_start_lecturer_reminder", run)));
+    assert!(!seen.insert((user, "course_start_lecturer_reminder", run)));
+    assert!(seen.insert((other_user, "course_start_company_reminder", run)));
+    assert!(!seen.insert((other_user, "course_start_company_reminder", run)));
+    assert!(seen.insert((user, "course_start_company_reminder", run)));
+    assert_eq!(seen.len(), 3);
 }

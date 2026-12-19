@@ -1,6 +1,7 @@
 /** Versioned editable planning packages shared by the browser and the API catalogue. */
 import { z } from "zod";
 import { currencyCodes } from "../../lib/currencies.ts";
+import { validScheduleIntervals, validZone } from "../../lib/dates.ts";
 import { courseTemplatePlanningBudgetSchema } from "../operations/course-building-block-schema.ts";
 
 const uuid = z.uuid();
@@ -8,6 +9,9 @@ const title = z.string().trim().min(1).max(200);
 const time = z.iso.datetime({ offset: true });
 const description = z.string().max(12000);
 const zone = z.string().min(1).max(100);
+const ianaZone = zone.refine(validZone, {
+  message: "Use a valid IANA time zone.",
+});
 const money = z.number().min(0).max(9999999999.99).multipleOf(0.01);
 const rate = z.enum([
   "per_hour",
@@ -20,14 +24,28 @@ const intervals = z
   .array(z.strictObject({ starts_at: time, ends_at: time }))
   .min(1)
   .max(60);
-const topics = z.array(uuid).max(100);
+const validIntervals = intervals.refine(validScheduleIntervals, {
+  message:
+    "Every session must end after it starts, and sessions may not overlap.",
+});
+const topics = z.array(uuid).max(50);
+const catalogueRevision = z.string().regex(/^[0-9a-f]{64}$/);
+const jobRevision = z.number().int().min(1);
+const reasonSchema = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine((value) => value.length === 0 || value.length >= 5, {
+    message: "Reason must be at least 5 characters when provided.",
+  })
+  .optional();
 const companyFields = {
   name: title,
   country: z.string().max(100).nullable(),
   time_zone: zone,
   industry: z.string().max(120),
   city: z.string().max(120),
-  tags: z.array(z.string().max(100)).max(30),
+  tags: z.array(z.string().max(60)).max(20),
   private_notes: z.string().max(12000),
   archived: z.boolean(),
   assignment_customer_visibility: z.strictObject({
@@ -102,12 +120,12 @@ const cataloguePatches = {
     .strictObject({
       template_id: uuid,
       organisation_id: uuid.nullable(),
-      time_zone: zone,
+      time_zone: ianaZone,
       delivery_type: delivery,
       venue: z.string().max(500),
       teaching_language: z.enum(["de", "en"]).nullable(),
       exam_required: z.boolean(),
-      sessions: intervals,
+      sessions: validIntervals,
       archived: z.boolean(),
     })
     .partial(),
@@ -124,10 +142,13 @@ export type JsonCatalogueKind = z.infer<typeof catalogueKindSchema>;
 export type JsonRecordKind = JsonCatalogueKind | "job";
 
 const values = z.record(z.string(), z.json());
+const nonEmpty = (patch: Record<string, unknown>) =>
+  Object.keys(patch).length > 0;
+const nonEmptyMessage = { message: "Provide at least one field to change." };
 export const catalogueSnapshotSchema = z.strictObject({
   kind: catalogueKindSchema,
   id: uuid,
-  revision: z.string().min(1).max(200),
+  revision: catalogueRevision,
   editable: z.array(z.string()),
   values,
 });
@@ -159,15 +180,15 @@ const format = z.literal("luminovia.record.change");
 const version = z.literal(1);
 const recordId = z.object({
   id: uuid,
-  revision: z.union([z.number().int().min(0), z.string().min(1).max(200)]),
+  revision: z.union([jobRevision, catalogueRevision]),
 });
 export const recordChangePackage = z.strictObject({
   format,
   version,
   kind: z.union([catalogueKindSchema, z.literal("job")]),
   target: recordId.strict(),
-  changes: values,
-  reason: z.string().trim().max(2000).optional(),
+  changes: values.refine(nonEmpty, nonEmptyMessage),
+  reason: reasonSchema,
 });
 
 export type JsonRecordPackage = z.infer<typeof recordChangePackage>;
@@ -219,23 +240,27 @@ export function readRecordPackage(input: unknown) {
   const schema =
     envelope.kind === "job" ? jobPatchSchema : cataloguePatches[envelope.kind];
   const nativeRevision =
-    envelope.kind === "job" ? z.number().int().min(0) : z.string().min(1);
+    envelope.kind === "job" ? jobRevision : catalogueRevision;
   nativeRevision.parse(envelope.target.revision);
   return { ...envelope, changes: schema.parse(envelope.changes) };
 }
 
 /** Provide a per-entry-point downloadable schema with the complete property list. */
 export function recordPackageSchema(kind: JsonRecordKind) {
+  const patchSchema = kind === "job" ? jobPatchSchema : cataloguePatches[kind];
   return z.strictObject({
     format,
     version,
     target: z.strictObject({
       id: uuid.describe("Use the existing target ID from the portal download."),
-      revision: kind === "job" ? z.number().int().min(0) : z.string().min(1),
+      revision: kind === "job" ? jobRevision : catalogueRevision,
     }),
     kind: z.literal(kind),
-    changes: kind === "job" ? jobPatchSchema : cataloguePatches[kind],
-    reason: z.string().trim().max(2000).optional(),
+    changes: (patchSchema as unknown as z.ZodObject<z.ZodRawShape>).refine(
+      nonEmpty,
+      nonEmptyMessage,
+    ),
+    reason: reasonSchema,
   });
 }
 
@@ -245,58 +270,107 @@ export const calendarScopeSchema = z.enum([
   "global",
 ]);
 export type JsonCalendarScope = z.infer<typeof calendarScopeSchema>;
-const calendarWriteFields = {
-  title,
-  description: z.string().max(12000),
-  meeting_url: z.string().max(2000),
-  link_url: z.string().max(2000),
+const commonCalendarWriteFields = {
   starts_at: time,
   ends_at: time,
   time_zone: zone,
-  kind: z.string().min(1).max(60),
-  notes: z.string().max(12000),
-  share_with_management: z.boolean(),
 };
-const calendarOperationSchema = z.strictObject({
-  action: z.enum([
-    "create",
-    "update",
-    "delete",
-    "publish",
-    "unpublish",
-    "archive",
-    "recover",
-  ]),
-  id: uuid.optional(),
-  expected_version: z.number().int().min(1).optional(),
-  values: z.strictObject(calendarWriteFields).partial().optional(),
-});
-export const calendarCommandsSchema = z
+const personalWriteFields = z
   .strictObject({
+    title,
+    description: z.string().max(12000),
+    meeting_url: z.string().max(2000),
+    ...commonCalendarWriteFields,
+  })
+  .partial();
+const availabilityWriteFields = z
+  .strictObject({
+    kind: z.string().min(1).max(60),
+    notes: z.string().max(12000),
+    share_with_management: z.boolean(),
+    ...commonCalendarWriteFields,
+  })
+  .partial();
+const globalWriteFields = z
+  .strictObject({
+    title,
+    description: z.string().max(12000),
+    link_url: z.string().max(2000),
+    ...commonCalendarWriteFields,
+  })
+  .partial();
+const calendarVersion = z.number().int().min(1);
+const personalOperationSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("create"),
+    values: personalWriteFields,
+  }),
+  z.strictObject({
+    action: z.literal("update"),
+    id: uuid,
+    expected_version: calendarVersion,
+    values: personalWriteFields,
+  }),
+  z.strictObject({
+    action: z.literal("delete"),
+    id: uuid,
+    expected_version: calendarVersion,
+  }),
+]);
+const availabilityOperationSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("create"),
+    values: availabilityWriteFields,
+  }),
+  z.strictObject({
+    action: z.literal("update"),
+    id: uuid,
+    expected_version: calendarVersion,
+    values: availabilityWriteFields,
+  }),
+  z.strictObject({
+    action: z.literal("delete"),
+    id: uuid,
+    expected_version: calendarVersion,
+  }),
+]);
+const globalOperationSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("create"),
+    values: globalWriteFields,
+  }),
+  z.strictObject({
+    action: z.literal("update"),
+    id: uuid,
+    expected_version: calendarVersion,
+    values: globalWriteFields,
+  }),
+  z.strictObject({
+    action: z.enum(["publish", "unpublish", "archive", "recover"]),
+    id: uuid,
+    expected_version: calendarVersion,
+  }),
+]);
+export const calendarCommandsSchema = z.discriminatedUnion("scope", [
+  z.strictObject({
     format: z.literal("luminovia.calendar.commands"),
     version,
-    scope: calendarScopeSchema,
-    operations: z.array(calendarOperationSchema).min(1).max(100),
-  })
-  .superRefine(({ scope, operations }, context) => {
-    for (const [index, command] of operations.entries()) {
-      const creates = command.action === "create";
-      const writes = creates || command.action === "update";
-      const invalidIdentity = creates
-        ? command.id !== undefined || command.expected_version !== undefined
-        : !command.id || command.expected_version === undefined;
-      const invalidScope =
-        scope === "global"
-          ? command.action === "delete"
-          : !["create", "update", "delete"].includes(command.action);
-      if (invalidIdentity || invalidScope || writes !== Boolean(command.values))
-        context.addIssue({
-          code: "custom",
-          path: ["operations", index],
-          message: "Invalid identity, scope or values for this action.",
-        });
-    }
-  });
+    scope: z.literal("personal"),
+    operations: z.array(personalOperationSchema).min(1).max(100),
+  }),
+  z.strictObject({
+    format: z.literal("luminovia.calendar.commands"),
+    version,
+    scope: z.literal("availability"),
+    operations: z.array(availabilityOperationSchema).min(1).max(100),
+  }),
+  z.strictObject({
+    format: z.literal("luminovia.calendar.commands"),
+    version,
+    scope: z.literal("global"),
+    operations: z.array(globalOperationSchema).min(1).max(100),
+  }),
+]);
 export const calendarSnapshotSchema = z.object({
   format: z.literal("luminovia.calendar.snapshot"),
   version,

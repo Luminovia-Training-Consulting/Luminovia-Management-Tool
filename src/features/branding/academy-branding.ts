@@ -11,7 +11,8 @@ import { academyBrandingSettings } from "./academy-branding-schema";
 export function verifyAcademyBranding(value: unknown) {
   const result = academyBrandingSettings.parse(value);
   if (
-    result.installation_id !== installationBrand.installationId ||
+    (installationBrand.installationId !== null &&
+      result.installation_id !== installationBrand.installationId) ||
     (result.name === null) !== (result.short_name === null) ||
     (result.name === null) !== (result.theme_color === null)
   ) {
@@ -38,10 +39,13 @@ export function useAcademyBrandingQuery() {
         .rpc("academy_public_branding", {}, { get: true })
         .abortSignal(signal);
       if (error) throw error;
-      return verifyAcademyBranding(data);
+      return data === null ? null : verifyAcademyBranding(data);
     },
   });
 }
 
 export const AcademyBrandContext = createContext(installationBrand);
 export const useAcademyBrand = () => useContext(AcademyBrandContext);
+
+export const AcademyBrandLogoContext = createContext<string | null>(null);
+export const useAcademyBrandLogo = () => useContext(AcademyBrandLogoContext);

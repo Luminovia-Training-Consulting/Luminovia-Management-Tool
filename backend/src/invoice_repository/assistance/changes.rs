@@ -5,7 +5,9 @@ mod dao;
 pub(crate) mod wire_read_dao;
 use super::super::period::stamp;
 use super::*;
+use crate::invoice_repository::builder::{statement, uuid};
 use crate::invoice_repository::support_changes_dao::Ticket as Change;
+use sea_query::{DeleteStatement, Expr, ExprTrait, Query};
 
 async fn limited(
     db: &mut PgConnection,
@@ -242,6 +244,58 @@ async fn transition(
     change.apply(db, key).await?;
     Ok(())
 }
+fn delete_reason(v: &Value) -> Result<&str> {
+    keys(v, &["reason"])?;
+    let reason = text(v, "reason", 2000)?.trim();
+    if reason.chars().count() < 5 {
+        return Err(BAD);
+    }
+    Ok(reason)
+}
+
+fn delete_query(
+    view: &'static str,
+    column: &'static str,
+    key: &str,
+    version: Option<i32>,
+) -> DeleteStatement {
+    let mut query = Query::delete();
+    query
+        .from_table(("private", view))
+        .and_where(Expr::col(column).eq(uuid(key)));
+    if let Some(expected) = version {
+        query.and_where(Expr::col("version").eq(expected));
+    }
+    query
+}
+
+async fn delete_ticket(db: &mut PgConnection, key: &str, version: i32) -> Result<()> {
+    for (view, column) in [
+        ("assist_delete_notifications", "resource_id"),
+        ("assist_delete_attachments", "ticket_id"),
+        ("assist_delete_events", "ticket_id"),
+        ("assist_delete_messages", "ticket_id"),
+        ("assist_delete_requests", "ticket_id"),
+    ] {
+        let (sql, args) = statement(&delete_query(view, column, key, None));
+        sqlx::query_with(sql, args).execute(&mut *db).await?;
+    }
+    let (sql, args) = statement(&delete_query(
+        "assist_delete_ticket",
+        "id",
+        key,
+        Some(version),
+    ));
+    let deleted = sqlx::query_with(sql, args)
+        .execute(&mut *db)
+        .await?
+        .rows_affected();
+    if deleted != 1 {
+        return Err(ReadError::Conflict);
+    }
+    Ok(())
+}
+
 pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
     let manager = lock(db).await?.0;
     let key = id(&p.p_ticket_id)?;
@@ -259,9 +313,13 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
                 | "reopen"
                 | "links"
                 | "attach"
+                | "delete"
         )
     {
         return Err(BAD);
+    }
+    if action == "delete" && !manager {
+        return Err(DENIED);
     }
     let signature =
         json!({"ticket":key,"action":action,"payload":v,"version":p.p_expected_version})
@@ -293,6 +351,13 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
         )
     {
         return Err(DENIED);
+    }
+    if action == "delete" {
+        let _reason = delete_reason(v)?;
+        // Record audit while the ticket row still exists so assist_lock_audit passes its check.
+        audit(db, "support.delete", &key).await?;
+        delete_ticket(db, &key, version).await?;
+        return Ok(json!(key));
     }
     let status: &str = ticket.try_get(1)?;
     let mut assignee: Option<String> = ticket.try_get(2)?;
@@ -386,4 +451,52 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
         notify(db, &key, ticket.try_get(0)?, assignee.as_deref()).await?
     }
     Ok(json!(key))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delete_reason_enforces_trimmed_length_and_exact_keys() {
+        assert_eq!(
+            delete_reason(&json!({"reason": "  Valid  "})).unwrap(),
+            "Valid"
+        );
+        assert!(delete_reason(&json!({"reason": "abcd"})).is_err());
+        assert!(delete_reason(&json!({"reason": "  ab  "})).is_err());
+        assert!(delete_reason(&json!({"reason": "Valid", "extra": true})).is_err());
+        assert!(delete_reason(&json!({})).is_err());
+    }
+
+    #[test]
+    fn delete_query_binds_ticket_id_and_optional_version() {
+        let (sql, _) = statement(&delete_query(
+            "assist_delete_notifications",
+            "resource_id",
+            "22222222-2222-4222-8222-222222222222",
+            None,
+        ));
+        assert!(
+            sql.0
+                .contains(r#"DELETE FROM "private"."assist_delete_notifications""#)
+        );
+        assert!(
+            sql.0
+                .contains(r#""resource_id" = CAST(CAST($1 AS text) AS uuid)"#)
+        );
+
+        let (ticket_sql, _) = statement(&delete_query(
+            "assist_delete_ticket",
+            "id",
+            "22222222-2222-4222-8222-222222222222",
+            Some(3),
+        ));
+        assert!(
+            ticket_sql
+                .0
+                .contains(r#"DELETE FROM "private"."assist_delete_ticket""#)
+        );
+        assert!(ticket_sql.0.contains(r#""version" = $2"#));
+    }
 }

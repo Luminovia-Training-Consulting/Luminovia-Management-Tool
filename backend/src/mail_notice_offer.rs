@@ -44,16 +44,34 @@ pub fn course_offer_content(
     with_schedule(offer, portal_url, language, "")
 }
 
+const DEFAULT_MAIL_BRAND: &str = "Luminovia";
+
 pub(crate) fn with_schedule(
     offer: &CourseOffer<'_>,
     portal_url: &str,
     language: Language,
     schedule: &str,
 ) -> (String, String) {
+    with_schedule_and_brand(offer, portal_url, language, schedule, None)
+}
+
+/// Variant of `with_schedule` that substitutes a saved platform brand name
+/// (falling back to `"Luminovia"` when absent or blank).
+pub fn with_schedule_and_brand(
+    offer: &CourseOffer<'_>,
+    portal_url: &str,
+    language: Language,
+    schedule: &str,
+    brand: Option<&str>,
+) -> (String, String) {
     let german = language == Language::German;
     let title = normalize_python_whitespace(offer.title);
+    let brand_name = brand
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_MAIL_BRAND);
     let subject = format!(
-        "Luminovia: {} – {title}",
+        "{brand_name}: {} – {title}",
         if german {
             "Neuer Kursauftrag"
         } else {
@@ -412,5 +430,33 @@ mod tests {
         let (_, body) = course_offer_content(&offer, "https://portal.example", Language::English);
         assert!(!body.contains("Course period"));
         assert!(!body.contains("2026-04-01"));
+    }
+
+    #[test]
+    fn with_schedule_and_brand_uses_saved_brand_and_defaults_to_luminovia() {
+        let offer = CourseOffer {
+            id: "offer-id",
+            title: "Course",
+            description: "Details",
+            internal: false,
+            quote: None,
+            period: None,
+        };
+        let (custom, _) = with_schedule_and_brand(
+            &offer,
+            "https://portal.example",
+            Language::English,
+            "",
+            Some("  Acme Academy  "),
+        );
+        assert_eq!(custom, "Acme Academy: New course assignment – Course");
+        let (blank, _) = with_schedule_and_brand(
+            &offer,
+            "https://portal.example",
+            Language::German,
+            "",
+            Some("   "),
+        );
+        assert_eq!(blank, "Luminovia: Neuer Kursauftrag – Course");
     }
 }

@@ -141,6 +141,7 @@ const invoiceSchema = z.object({
 
 function invoiceReady(row: EarningRecord, now: number) {
   return (
+    Number(row.total_amount) > 0 &&
     !row.invoice_review_required &&
     row.invoice_eligible_at !== null &&
     Date.parse(row.invoice_eligible_at) <= now
@@ -186,7 +187,9 @@ function SubmitInvoice({
     ...earningsQuery(actor, false),
     enabled: !exception,
   });
-  const seriesReady = Boolean(exception || seriesStatus === "success");
+  const seriesReady = Boolean(
+    exception || seriesStatus === "success" || seriesStatus === "error",
+  );
   const series = exception && "kind" in exception ? exception : null;
   const [selection, setSelection] = useState<string[] | null>(null);
   const [document, setDocument] = useState<PortalDocument | null>(null);
@@ -206,6 +209,7 @@ function SubmitInvoice({
   const defaultDue = resolveInvoiceDueDate(issued, "");
   const eligible: EarningRecord[] = [];
   const reviewRequired: EarningRecord[] = [];
+  const zeroAmount: EarningRecord[] = [];
   const notReady: EarningRecord[] = [];
   for (const row of earnings.data ?? []) {
     if (
@@ -215,7 +219,8 @@ function SubmitInvoice({
       seriesClaims.has(row.claim_id)
     )
       continue;
-    if (row.invoice_review_required) reviewRequired.push(row);
+    if (Number(row.total_amount) <= 0) zeroAmount.push(row);
+    else if (row.invoice_review_required) reviewRequired.push(row);
     else if (invoiceReady(row, invoiceNow)) eligible.push(row);
     else notReady.push(row);
   }
@@ -230,6 +235,13 @@ function SubmitInvoice({
   const selectedIds = new Set(selected);
   const rows = eligible.filter((row) => selectedIds.has(row.claim_id));
   const selectionChanged = rows.length !== selected.length;
+  const initialClaimMissing = Boolean(
+    !exception &&
+    !correction &&
+    initialClaimId &&
+    seriesReady &&
+    !eligible.some((row) => row.claim_id === initialClaimId),
+  );
   const currency = exception?.currency ?? rows[0]?.currency;
   const total =
     exception?.amount ??
@@ -301,10 +313,15 @@ function SubmitInvoice({
           ? error.message
           : "";
       setSubmissionError(
-        exception && error && "code" in error && error.code === "PT409"
+        error &&
+          typeof error === "object" &&
+          "code" in error &&
+          error.code === "PT409"
           ? series
             ? "invoiceSeriesStale"
-            : "invoiceExceptionConflict"
+            : exception
+              ? "invoiceExceptionConflict"
+              : "invoiceSeriesStale"
           : message === "invoice_correction_same_number" ||
               message.includes("invoices_user_id_number_key")
             ? "invoiceNumberConflict"
@@ -342,14 +359,29 @@ function SubmitInvoice({
       ) : !seriesReady ? (
         !online ? (
           <Notice>{t("translation:offline")}</Notice>
-        ) : seriesStatus === "error" ? (
-          <ErrorState retry={retrySeries} />
         ) : (
           <Loading />
         )
       ) : (
         <fieldset className="commercial-claim-picker">
           <legend>{t("chooseClaims")}</legend>
+          {seriesStatus === "error" && (
+            <Notice>
+              {t("invoiceSeriesWarning")}{" "}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={!online}
+                onClick={retrySeries}
+              >
+                {t("invoiceSeriesRetry")}
+              </Button>
+            </Notice>
+          )}
+          {initialClaimMissing && (
+            <Notice>{t("requestedClaimNotAvailable")}</Notice>
+          )}
           <p className="muted commercial-small">
             {t("oneCurrency")} {t("maxClaims")}
           </p>
@@ -372,6 +404,11 @@ function SubmitInvoice({
               key={`review-${row.claim_id}`}
             >
               {row.title}: {t("invoiceReviewRequired")}
+            </p>
+          ))}
+          {zeroAmount.map((row) => (
+            <p className="commercial-small muted" key={`zero-${row.claim_id}`}>
+              {row.title}: {t("invoiceZeroAmount")}
             </p>
           ))}
           {eligible.length ? (
@@ -1297,6 +1334,7 @@ export function FinancePage({
   };
   const seriesRecords = useQuery({
     ...invoiceSeriesRecordsQuery(actor, effectiveAll),
+    retry: 1,
     enabled:
       online &&
       !linkedReviewRequest &&
@@ -1319,13 +1357,13 @@ export function FinancePage({
   const invoiceNow = Math.max(invoiceClock, earnings.dataUpdatedAt);
   const nextInvoiceAt = useMemo(() => {
     let next = Infinity;
-    if (!canSubmit || !seriesRecords.isSuccess || !earnings.isSuccess)
-      return next;
+    if (!canSubmit || !earnings.isSuccess) return next;
     for (const row of earnings.data) {
       if (
         row.lecturer_id !== actor ||
         row.invoice_id ||
         row.invoice_review_required ||
+        Number(row.total_amount) <= 0 ||
         !row.invoice_eligible_at ||
         seriesClaims.has(row.claim_id)
       )
@@ -1341,13 +1379,37 @@ export function FinancePage({
     earnings.isSuccess,
     invoiceNow,
     seriesClaims,
-    seriesRecords.isSuccess,
   ]);
   useDeadlineClock(nextInvoiceAt, setInvoiceClock);
   const selectedSeries =
     selectedException && "kind" in selectedException ? selectedException : null;
+  const requestedClaim =
+    canSubmit && requestedClaimId && earnings.isSuccess
+      ? earnings.data.find(
+          (row) =>
+            row.claim_id === requestedClaimId && row.lecturer_id === actor,
+        )
+      : undefined;
+  const requestedClaimBlocked =
+    requestedClaim &&
+    (requestedClaim.invoice_id
+      ? ("invoiced" as const)
+      : seriesClaims.has(requestedClaim.claim_id)
+        ? ("series" as const)
+        : Number(requestedClaim.total_amount) <= 0
+          ? ("zero" as const)
+          : requestedClaim.invoice_review_required
+            ? ("review" as const)
+            : !invoiceReady(requestedClaim, invoiceNow)
+              ? ("upcoming" as const)
+              : null);
   const submitting = Boolean(
-    canSubmit && (openedInvoiceForm || requestedClaimId || requestedInvoice),
+    canSubmit &&
+    (openedInvoiceForm ||
+      requestedInvoice ||
+      (requestedClaimId &&
+        !requestedClaimBlocked &&
+        (earnings.isSuccess || earnings.isError))),
   );
   const requestedFilters =
     financeInvoiceExportFilters.safeParse(navigationState);
@@ -1993,6 +2055,48 @@ export function FinancePage({
         />
       </header>
       {invoiceConfirmation}
+      {requestedClaim && requestedClaimBlocked && (
+        <Notice>
+          {requestedClaimBlocked === "invoiced"
+            ? t("requestedClaimInvoiced", { title: requestedClaim.title })
+            : requestedClaimBlocked === "series"
+              ? t("requestedClaimSeries", { title: requestedClaim.title })
+              : requestedClaimBlocked === "zero"
+                ? t("requestedClaimZeroAmount", { title: requestedClaim.title })
+                : requestedClaimBlocked === "review"
+                  ? t("requestedClaimReview", { title: requestedClaim.title })
+                  : requestedClaim.invoice_eligible_at
+                    ? t("requestedClaimUpcomingAt", {
+                        title: requestedClaim.title,
+                        date: dateTime(
+                          requestedClaim.invoice_eligible_at,
+                          i18n.language,
+                          zone,
+                        ),
+                      })
+                    : t("requestedClaimUpcoming", {
+                        title: requestedClaim.title,
+                      })}{" "}
+          {requestedClaimBlocked === "invoiced" &&
+            requestedClaim.invoice_id && (
+              <Button asChild size="sm" variant="secondary">
+                <Link
+                  to={`/finance?invoice=${encodeURIComponent(requestedClaim.invoice_id)}`}
+                >
+                  {t("requestedClaimViewInvoice")}
+                </Link>
+              </Button>
+            )}{" "}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={clearInvoiceLink}
+          >
+            {t("requestedClaimDismiss")}
+          </Button>
+        </Notice>
+      )}
       <div className="section-stack finance-overview">
         {manager && (
           <Suspense fallback={<Loading />}>
@@ -2108,7 +2212,18 @@ export function FinancePage({
           />
         )}
         {(effectiveAll || canSubmit) && seriesRecords.isError && (
-          <ErrorState retry={() => void seriesRecords.refetch()} />
+          <Notice>
+            {t("invoiceSeriesWarning")}{" "}
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={!online}
+              onClick={() => void seriesRecords.refetch()}
+            >
+              {t("invoiceSeriesRetry")}
+            </Button>
+          </Notice>
         )}
         {manager && (
           <>
@@ -2148,7 +2263,8 @@ export function FinancePage({
                 zone={zone}
                 manageSeries={manager ? setManageSeries : undefined}
                 invoiceAction={
-                  canSubmit && seriesRecords.isSuccess
+                  canSubmit &&
+                  (seriesRecords.isSuccess || seriesRecords.isError)
                     ? (row) =>
                         row.lecturer_id === actor &&
                         !row.invoice_id &&

@@ -10,7 +10,7 @@ import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { dateTime, dateTimeRange, money } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
-import { sessionCacheBoundary } from "../auth/session-cache-boundary";
+import { sessionKey } from "./course-json-save";
 import {
   courseJsonExistingMatchHref,
   courseJsonMatchCandidates,
@@ -102,10 +102,6 @@ function useTransferSignal() {
     operation.current = new AbortController();
     return operation.current.signal;
   };
-}
-
-function sessionKey(session: Session) {
-  return `${session.user.id}:${sessionCacheBoundary(session.access_token) ?? "local"}`;
 }
 
 export function CourseJsonImportTool(props: ImportProps) {

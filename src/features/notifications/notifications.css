@@ -189,10 +189,86 @@
   border-end-end-radius: inherit;
 }
 
+.notification-popover-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.notification-settings-link {
+  display: inline-flex;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.5rem;
+  color: var(--muted);
+}
+
+.notification-settings-link:hover,
+.notification-settings-link:focus-visible {
+  background: var(--blue-soft);
+  color: var(--ink);
+}
+
 /* Use border/background as well as textual state to distinguish unread items. */
 .notification-row.notification-unread {
   border-inline-start: 3px solid var(--brand);
   background: var(--blue-soft);
+}
+
+.notification-row.notification-unread[data-clickable="true"] {
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.notification-row.notification-unread[data-clickable="true"]:hover {
+  background: color-mix(in srgb, var(--blue-soft) 80%, var(--brand) 10%);
+}
+
+.inbox-read-filter > .field {
+  margin: 0;
+  min-inline-size: min(14rem, 100%);
+}
+
+.inbox-search {
+  min-inline-size: min(14rem, 100%);
+}
+
+.inbox-date-group + .inbox-date-group {
+  margin-top: 1.25rem;
+}
+
+.inbox-date-heading {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.inbox-undo-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.notification-category-count {
+  display: inline-grid;
+  min-inline-size: 1.25rem;
+  block-size: 1.25rem;
+  place-items: center;
+  padding-inline: 0.3rem;
+  border-radius: 999px;
+  background: var(--accent-blue);
+  color: var(--surface);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 .inbox-reminders {

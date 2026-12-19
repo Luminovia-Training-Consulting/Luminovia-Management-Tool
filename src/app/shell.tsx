@@ -2,7 +2,13 @@
  * Shared desktop/mobile shell for navigation, search, notifications and preferences.
  * Loaded capabilities shape visible actions and guidance; the backend authorizes access.
  */
-import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   matchPath,
@@ -64,10 +70,9 @@ import { useSignOut } from "../features/auth/sign-out-state";
 import type { SearchSession } from "../features/search/search";
 import i18n from "../lib/i18n";
 import { permissionsQuery, profileQuery, userRolesQuery } from "../lib/queries";
-import {
-  installationBrand,
-  portalInternalEdition,
-} from "../lib/installation-brand";
+import { useAcademyBrand } from "../features/branding/academy-branding";
+import { AcademyBrandImage } from "../features/branding/academy-logo-image";
+import { portalInternalEdition } from "../lib/installation-brand";
 import { financeWorkspaceAccess } from "./finance-access";
 import { Button } from "../components/ui/button";
 import { ErrorState, Loading, Notice } from "../components/common";
@@ -116,6 +121,7 @@ function isMobileHeader() {
 
 export function Shell() {
   const { t } = useTranslation();
+  const brand = useAcademyBrand();
   const { session } = useAuth();
   const actor = session!.user.id;
   const { mutateAsync: saveAppearance } = useSaveUiPreferences(actor);
@@ -418,6 +424,7 @@ export function Shell() {
     <div className={`app-shell ${collapsed ? "is-collapsed" : ""}`}>
       <SkipToContent targetId="main" />
       <Sidebar
+        brandMark={<AcademyBrandImage fallback={brand.mark} alt="" />}
         collapsed={collapsed}
         navigation={navigation}
         onToggle={toggleSidebar}
@@ -565,12 +572,14 @@ export function Shell() {
 
 /** Keep tooltip interactions local to the rail so they do not render the workspace. */
 function Sidebar({
+  brandMark,
   collapsed,
   navigation,
   onToggle,
   onSignout,
   signoutPending,
 }: {
+  brandMark: ReactNode;
   collapsed: boolean;
   navigation: PortalNavigationItem[];
   onToggle: () => void;
@@ -578,6 +587,9 @@ function Sidebar({
   signoutPending: boolean;
 }) {
   const { t } = useTranslation();
+  const brand = useAcademyBrand();
+  const portalSuffix =
+    portalInternalEdition && brand.name === `${brand.shortName} Portal`;
   const [railTooltip, setRailTooltip] = useState<{
     label: string;
     top: number;
@@ -598,14 +610,18 @@ function Sidebar({
     <>
       <aside className="sidebar" aria-label={t("menu")}>
         <NavLink className="sidebar-brand" to="/">
-          <img src={installationBrand.mark} alt="" />
-          {portalInternalEdition ? (
+          {brandMark}
+          {portalSuffix ? (
             <span>
-              {installationBrand.shortName} <small>Portal</small>
+              {brand.shortName} <small>Portal</small>
             </span>
           ) : (
-            <span className="installation-brand-name">
-              {installationBrand.shortName}
+            <span
+              className={
+                portalInternalEdition ? undefined : "installation-brand-name"
+              }
+            >
+              {brand.shortName}
             </span>
           )}
         </NavLink>

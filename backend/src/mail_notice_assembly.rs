@@ -9,7 +9,7 @@ use crate::mail_notice_copy::{
     Language, assignment_change, customer_order_receipt, notice_intro, notice_subject,
 };
 use crate::mail_notice_message::{NoticeMessage, encode};
-use crate::mail_notice_offer::{CourseOffer, OfferPeriod, OfferQuote, with_schedule};
+use crate::mail_notice_offer::{CourseOffer, OfferPeriod, OfferQuote, with_schedule_and_brand};
 
 const MAX_PREPARED_JSON_BYTES: usize = 65_536;
 const MAX_ORIGIN_BYTES: usize = 2048;
@@ -153,6 +153,39 @@ fn valid_origin_hostname(host: &str) -> bool {
         })
 }
 
+/// Sanitize a dynamic platform brand name for MIME `From:` headers (ASCII letters,
+/// digits, spaces, hyphens only), falling back to `"Luminovia"`.
+fn from_display_name(brand: &str) -> String {
+    let mut mapped = String::with_capacity(brand.len());
+    for ch in brand.chars() {
+        match ch {
+            'ä' => mapped.push_str("ae"),
+            'ö' => mapped.push_str("oe"),
+            'ü' => mapped.push_str("ue"),
+            'ß' => mapped.push_str("ss"),
+            'Ä' => mapped.push_str("Ae"),
+            'Ö' => mapped.push_str("Oe"),
+            'Ü' => mapped.push_str("Ue"),
+            c if c.is_ascii_alphanumeric() || c == ' ' || c == '-' => mapped.push(c),
+            _ => mapped.push(' '),
+        }
+    }
+    let collapsed = mapped.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out = String::new();
+    for ch in collapsed.chars() {
+        if out.len() + ch.len_utf8() > 72 {
+            break;
+        }
+        out.push(ch);
+    }
+    let trimmed = out.trim();
+    if trimmed.is_empty() {
+        "Luminovia".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
 /// Validate the prepared JSON against the legacy worker contract, compose the
 /// selected notice, and return bounded MIME bytes ready for SMTP DATA.
 pub fn assemble(
@@ -182,8 +215,17 @@ pub fn assemble(
     } else {
         Language::English
     };
-    let (subject, body) = compose(&prepared, language, academy, portal)?;
-    let from = format!("Luminovia <{smtp_username}>");
+    let brand = if academy {
+        "Luminovia"
+    } else {
+        prepared
+            .brand_name
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("Luminovia")
+    };
+    let (subject, body) = compose(&prepared, language, academy, brand, portal)?;
+    let from = format!("{} <{smtp_username}>", from_display_name(brand));
     let message_id = if academy {
         format!("<academy-notification.{}@{}>", lease.id, portal.hostname())
     } else {
@@ -202,13 +244,100 @@ pub fn assemble(
     .map_err(|_| AssemblyError::InvalidMessage)
 }
 
+struct CourseStartLecturer<'a> {
+    id: &'a str,
+    display_name: &'a str,
+}
+
+struct CourseStart<'a> {
+    run_id: &'a str,
+    starts_at: &'a str,
+    time_zone: &'a str,
+    code: Option<&'a str>,
+    lecturers: Vec<CourseStartLecturer<'a>>,
+}
+
 struct ValidatedPrepared<'a> {
     recipient: &'a str,
     locale: &'a str,
     kind: &'a str,
     message_id: &'a str,
+    brand_name: Option<&'a str>,
     object: &'a Map<String, Value>,
     offer: Option<CourseOffer<'a>>,
+    course_start: Option<CourseStart<'a>>,
+}
+
+fn validate_brand_label<'a>(
+    object: &'a Map<String, Value>,
+    key: &str,
+    max_chars: usize,
+) -> Result<Option<&'a str>, AssemblyError> {
+    let Some(value) = object.get(key) else {
+        return Ok(None);
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    let text = value
+        .as_str()
+        .filter(|s| {
+            let count = s.chars().count();
+            (1..=max_chars).contains(&count) && !s.chars().any(char::is_control)
+        })
+        .ok_or(AssemblyError::InvalidPrepared)?;
+    Ok(Some(text))
+}
+
+fn parse_course_start(value: &Value) -> Result<CourseStart<'_>, AssemblyError> {
+    let obj = value.as_object().ok_or(AssemblyError::InvalidPrepared)?;
+    let run_id = string(obj, "run_id")
+        .filter(|s| is_uuid_lower(s))
+        .ok_or(AssemblyError::InvalidPrepared)?;
+    let starts_at = string(obj, "starts_at")
+        .filter(|s| s.parse::<jiff::Timestamp>().is_ok())
+        .ok_or(AssemblyError::InvalidPrepared)?;
+    let time_zone = string(obj, "time_zone")
+        .filter(|s| jiff::tz::TimeZone::get(s).is_ok())
+        .ok_or(AssemblyError::InvalidPrepared)?;
+    let code = match obj.get("code") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_str()
+                .filter(|s| {
+                    let count = s.chars().count();
+                    (1..=64).contains(&count) && !s.chars().any(char::is_control)
+                })
+                .ok_or(AssemblyError::InvalidPrepared)?,
+        ),
+    };
+    let mut lecturers = Vec::new();
+    if let Some(items) = obj.get("lecturers") {
+        let arr = items.as_array().ok_or(AssemblyError::InvalidPrepared)?;
+        if arr.len() > 16 {
+            return Err(AssemblyError::InvalidPrepared);
+        }
+        for item in arr {
+            let entry = item.as_object().ok_or(AssemblyError::InvalidPrepared)?;
+            let id = string(entry, "id")
+                .filter(|s| is_uuid_lower(s))
+                .ok_or(AssemblyError::InvalidPrepared)?;
+            let display_name = string(entry, "display_name")
+                .filter(|s| {
+                    let count = s.chars().count();
+                    (1..=120).contains(&count) && !s.chars().any(char::is_control)
+                })
+                .ok_or(AssemblyError::InvalidPrepared)?;
+            lecturers.push(CourseStartLecturer { id, display_name });
+        }
+    }
+    Ok(CourseStart {
+        run_id,
+        starts_at,
+        time_zone,
+        code,
+        lecturers,
+    })
 }
 
 fn validate_prepared<'a>(
@@ -239,10 +368,24 @@ fn validate_prepared<'a>(
         return Err(AssemblyError::InvalidPrepared);
     }
 
+    let brand_name = validate_brand_label(object, "brand_name", 72)?;
+    let _brand_short_name = validate_brand_label(object, "brand_short_name", 20)?;
+
     let offer = if kind == "course_offer_published" {
         Some(parse_course_offer(
             object.get("offer").ok_or(AssemblyError::InvalidPrepared)?,
         )?)
+    } else {
+        None
+    };
+    let course_start = if let Some(raw) = object.get("course_start") {
+        if !matches!(
+            kind,
+            "course_start_lecturer_reminder" | "course_start_company_reminder"
+        ) {
+            return Err(AssemblyError::InvalidPrepared);
+        }
+        Some(parse_course_start(raw)?)
     } else {
         None
     };
@@ -282,8 +425,10 @@ fn validate_prepared<'a>(
         locale,
         kind,
         message_id,
+        brand_name,
         object,
         offer,
+        course_start,
     })
 }
 
@@ -344,15 +489,77 @@ fn valid_email(value: &str) -> bool {
         && tld.bytes().all(|b| b.is_ascii_alphabetic())
 }
 
+fn format_course_start_details(
+    cs: &CourseStart<'_>,
+    kind: &str,
+    language: Language,
+    portal: &PortalOrigin,
+) -> Result<String, AssemblyError> {
+    use jiff::{Timestamp, tz::TimeZone};
+    use std::fmt::Write;
+    let german = language == Language::German;
+    let instant = cs
+        .starts_at
+        .parse::<Timestamp>()
+        .map_err(|_| AssemblyError::InvalidPrepared)?;
+    let zone = TimeZone::get(cs.time_zone).map_err(|_| AssemblyError::InvalidPrepared)?;
+    let local = zone.to_datetime(instant);
+    let formatted = local.strftime(if german {
+        "%d.%m.%Y %H:%M"
+    } else {
+        "%Y-%m-%d %H:%M"
+    });
+    let mut lines = Vec::new();
+    if let Some(code) = cs.code {
+        let code = normalize_python_whitespace(code);
+        if !code.is_empty() {
+            lines.push(if german {
+                format!("Kursnummer: {code}")
+            } else {
+                format!("Course code: {code}")
+            });
+        }
+    }
+    lines.push(if german {
+        format!("Kursstart: {formatted} ({})", cs.time_zone)
+    } else {
+        format!("Course start: {formatted} ({})", cs.time_zone)
+    });
+    if kind == "course_start_company_reminder" && !cs.lecturers.is_empty() {
+        let mut block = if german {
+            "Zugewiesene Dozierende:".to_owned()
+        } else {
+            "Assigned lecturers:".to_owned()
+        };
+        let origin = portal.as_str();
+        for lecturer in &cs.lecturers {
+            let name = normalize_python_whitespace(lecturer.display_name);
+            let label = if german {
+                "Profil & Lebenslauf (CV)"
+            } else {
+                "Profile & CV"
+            };
+            let _ = write!(
+                &mut block,
+                "\n• {name} – {label}: {origin}/people/{}",
+                lecturer.id
+            );
+        }
+        lines.push(block);
+    }
+    Ok(lines.join("\n"))
+}
+
 fn compose(
     prepared: &ValidatedPrepared<'_>,
     language: Language,
     academy: bool,
+    brand: &str,
     portal: &PortalOrigin,
 ) -> Result<(String, String), AssemblyError> {
     if !academy && let Some((subject, body)) = customer_order_receipt(prepared.kind, language) {
         return Ok((
-            format!("Luminovia: {subject}"),
+            format!("{brand}: {subject}"),
             format!("{body}\n\n{}/courses\n", portal.as_str()),
         ));
     }
@@ -363,7 +570,8 @@ fn compose(
             .as_ref()
             .ok_or(AssemblyError::InvalidPrepared)?;
         let schedule = course_schedule(&prepared.object["offer"], offer, language)?;
-        let (subject, body) = with_schedule(offer, portal.as_str(), language, &schedule);
+        let (subject, body) =
+            with_schedule_and_brand(offer, portal.as_str(), language, &schedule, Some(brand));
         return Ok((subject, body));
     }
 
@@ -373,6 +581,7 @@ fn compose(
         Some(job) if !academy => format!("/jobs/{job}"),
         _ => "/notifications".to_owned(),
     };
+    let mut details = String::new();
     if !academy
         && prepared.kind == "assignment_change"
         && let Some(change) = prepared
@@ -388,8 +597,17 @@ fn compose(
         let id = string(change, "id").ok_or(AssemblyError::InvalidPrepared)?;
         path = format!("/changes/{id}");
     }
+    if !academy && let Some(cs) = &prepared.course_start {
+        path = if prepared.kind == "course_start_lecturer_reminder" {
+            format!("/readiness/{}", cs.run_id)
+        } else {
+            format!("/courses?run={}", cs.run_id)
+        };
+        details = format_course_start_details(cs, prepared.kind, language, portal)?;
+    }
     if !academy {
-        subject.insert_str(0, "Luminovia: ");
+        subject.insert_str(0, ": ");
+        subject.insert_str(0, brand);
     }
     let heading = string(prepared.object, "course_heading").unwrap_or("");
     let heading = normalize_python_whitespace(heading);
@@ -406,11 +624,17 @@ fn compose(
             "Sign in to open the update securely. You can change your email preferences in the portal."
         }
     };
-    let body = [intro, heading.as_str(), link.as_str(), closing]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n")
+    let body = [
+        intro,
+        heading.as_str(),
+        details.as_str(),
+        link.as_str(),
+        closing,
+    ]
+    .into_iter()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join("\n\n")
         + "\n";
     Ok((subject, body))
 }
@@ -988,6 +1212,69 @@ mod tests {
         payload["message_id"] = json!("wrong");
         assert_eq!(
             assemble_value(&payload, Edition::Standard),
+            Err(AssemblyError::InvalidPrepared)
+        );
+    }
+
+    #[test]
+    fn custom_brand_applies_to_from_header_and_subject_with_umlaut_sanitization() {
+        let mut value = prepared("job_matching");
+        value["locale"] = json!("de");
+        value["brand_name"] = json!("Büro Süd Training & Co.");
+        let wire = assemble_value(&value, Edition::Standard).unwrap();
+        let text = String::from_utf8_lossy(&wire);
+        assert!(text.starts_with("From: Buero Sued Training Co <sender@example.test>\r\n"));
+        assert!(decoded_subject(&wire).starts_with("Büro Süd Training & Co.: "));
+    }
+
+    #[test]
+    fn course_start_reminders_render_readiness_and_company_cv_links() {
+        let run = "41234567-89ab-cdef-0123-456789abcdef";
+        let lecturer = "51234567-89ab-cdef-0123-456789abcdef";
+
+        let mut lec = prepared("course_start_lecturer_reminder");
+        lec["locale"] = json!("de");
+        lec["course_heading"] = json!("Rust Kompakt");
+        lec["course_start"] = json!({
+            "run_id": run,
+            "starts_at": "2026-12-22T08:00:00Z",
+            "time_zone": "Europe/Berlin",
+            "code": "RS-101",
+            "lecturers": []
+        });
+        let lec_wire = assemble_value(&lec, Edition::Standard).unwrap();
+        let lec_body = decoded_body(&lec_wire);
+        assert!(lec_body.contains("Kursnummer: RS-101"));
+        assert!(lec_body.contains("22.12.2026 09:00 (Europe/Berlin)"));
+        assert!(lec_body.contains(&format!("https://Portal.Example/readiness/{run}")));
+
+        let mut comp = prepared("course_start_company_reminder");
+        comp["locale"] = json!("de");
+        comp["brand_name"] = json!("Acme Akademie");
+        comp["course_heading"] = json!("Rust Kompakt");
+        comp["course_start"] = json!({
+            "run_id": run,
+            "starts_at": "2026-12-22T08:00:00Z",
+            "time_zone": "Europe/Berlin",
+            "code": "RS-101",
+            "lecturers": [{"id": lecturer, "display_name": "Ada Lovelace"}]
+        });
+        let comp_wire = assemble_value(&comp, Edition::Standard).unwrap();
+        assert!(
+            decoded_subject(&comp_wire).starts_with("Acme Akademie: Ihr Kurs startet in 3 Tagen")
+        );
+        let comp_body = decoded_body(&comp_wire);
+        assert!(comp_body.contains("Kursnummer: RS-101"));
+        assert!(comp_body.contains(&format!(
+            "• Ada Lovelace – Profil & Lebenslauf (CV): https://Portal.Example/people/{lecturer}"
+        )));
+        assert!(comp_body.contains(&format!("https://Portal.Example/courses?run={run}")));
+
+        // Reject course_start on unrelated notice kind
+        let mut wrong_kind = prepared("job_matching");
+        wrong_kind["course_start"] = comp["course_start"].clone();
+        assert_eq!(
+            assemble_value(&wrong_kind, Edition::Standard),
             Err(AssemblyError::InvalidPrepared)
         );
     }

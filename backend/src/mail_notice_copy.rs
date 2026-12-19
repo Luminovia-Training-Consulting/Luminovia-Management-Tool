@@ -141,6 +141,20 @@ const SCOPED_SUBJECTS: &[(&str, LocalizedPair)] = &[
         ],
     ),
     (
+        "course_start_lecturer_reminder",
+        [
+            "Dein Kurs startet in 3 Tagen — ist alles vorhanden?",
+            "Your course starts in 3 days — is everything ready?",
+        ],
+    ),
+    (
+        "course_start_company_reminder",
+        [
+            "Ihr Kurs startet in 3 Tagen",
+            "Your course starts in 3 days",
+        ],
+    ),
+    (
         "course_completion_issued",
         ["Kursabschluss bestätigt", "Course completion issued"],
     ),
@@ -400,6 +414,20 @@ const SCOPED_INTROS: &[(&str, LocalizedPair)] = &[
         ],
     ),
     (
+        "course_start_lecturer_reminder",
+        [
+            "Dein bestätigter Kurs startet in 3 Tagen. Bitte prüfe in der Kursvorbereitung, ob alle Unterlagen, Zugänge, Raum- bzw. Meeting-Links und Kursdetails vollständig vorliegen.",
+            "Your confirmed course starts in 3 days. Please check course readiness to confirm that all materials, access, room or meeting links, and details are in place.",
+        ],
+    ),
+    (
+        "course_start_company_reminder",
+        [
+            "Ihr gebuchter Kurs startet in 3 Tagen. Im Portal finden Sie die Kursdetails, die zugewiesenen Dozierenden sowie den Lebenslauf (CV) zum Herunterladen.",
+            "Your booked course starts in 3 days. Open the portal to review the course details, assigned lecturers, and download the lecturer CV.",
+        ],
+    ),
+    (
         "invoice_received_for_review",
         [
             "Eine Rechnung wartet auf deine Prüfung. Öffne die Benachrichtigung, um zur Rechnung zu gelangen.",
@@ -587,4 +615,38 @@ fn lookup(table: &'static [(&'static str, LocalizedPair)], key: &str) -> Option<
         .iter()
         .find(|(candidate, _)| *candidate == key)
         .map(|(_, pair)| *pair)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn course_start_reminder_copy_covers_de_and_en() {
+        assert_eq!(
+            notice_subject("course_start_lecturer_reminder", Language::German, false),
+            "Dein Kurs startet in 3 Tagen — ist alles vorhanden?"
+        );
+        assert_eq!(
+            notice_subject("course_start_lecturer_reminder", Language::English, false),
+            "Your course starts in 3 days — is everything ready?"
+        );
+        let lecturer_de = notice_intro("course_start_lecturer_reminder", Language::German, false);
+        assert!(lecturer_de.contains("Unterlagen") && lecturer_de.contains("Meeting-Links"));
+        let lecturer_en = notice_intro("course_start_lecturer_reminder", Language::English, false);
+        assert!(lecturer_en.contains("materials") && lecturer_en.contains("meeting links"));
+
+        assert_eq!(
+            notice_subject("course_start_company_reminder", Language::German, false),
+            "Ihr Kurs startet in 3 Tagen"
+        );
+        assert_eq!(
+            notice_subject("course_start_company_reminder", Language::English, false),
+            "Your course starts in 3 days"
+        );
+        let company_de = notice_intro("course_start_company_reminder", Language::German, false);
+        assert!(company_de.contains("Lebenslauf") && company_de.contains("3 Tagen"));
+        let company_en = notice_intro("course_start_company_reminder", Language::English, false);
+        assert!(company_en.contains("CV") && company_en.contains("3 days"));
+    }
 }

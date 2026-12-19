@@ -128,7 +128,9 @@ export function AcademyLogoEditor() {
                 type="button"
                 variant="secondary"
                 disabled={disabled}
-                onClick={() => setResetVersion(query.data.version)}
+                onClick={() =>
+                  query.data && setResetVersion(query.data.version)
+                }
               >
                 {word("Paketlogo verwenden", "Use package logo")}
               </Button>

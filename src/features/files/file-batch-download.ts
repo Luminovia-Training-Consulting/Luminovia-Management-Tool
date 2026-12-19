@@ -1,4 +1,5 @@
 import { saveBlob } from "../../lib/blob-download";
+import { runtimeBrandFilenameStem } from "../branding/runtime-brand";
 
 /** Use flat, unique ZIP entry names independent of user-supplied path text. */
 function uniqueZipFilename(
@@ -67,5 +68,6 @@ export async function downloadFileSelection(
   const archive = await writer.close();
   await assertSession();
   signal.throwIfAborted();
-  saveBlob(archive, "Luminovia.zip");
+  const brandStem = runtimeBrandFilenameStem();
+  saveBlob(archive, `${brandStem}.zip`);
 }

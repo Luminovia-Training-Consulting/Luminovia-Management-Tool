@@ -98,3 +98,39 @@ pub(super) async fn snapshot(db: &mut PgConnection) -> Result<String, Error> {
         statement(Query::select().expr(sea_query::Func::cust("pg_catalog.pg_export_snapshot")));
     sqlx::query_scalar_with(s, a).fetch_one(db).await
 }
+pub(super) async fn course_start(
+    db: &mut PgConnection,
+    company: bool,
+    run_id: &str,
+) -> Result<Option<(String, String, String, Option<String>)>, Error> {
+    let view = if company {
+        "notice_course_start_company"
+    } else {
+        "notice_course_start_lecturer"
+    };
+    let (s, a) = statement(
+        Query::select()
+            .column("title")
+            .expr(text("starts_at"))
+            .columns(["time_zone", "code"])
+            .from(("private", view))
+            .and_where(Expr::col("id").eq(uuid(run_id))),
+    );
+    sqlx::query_as_with(s, a).fetch_optional(db).await
+}
+pub(super) async fn course_start_lecturers(
+    db: &mut PgConnection,
+    run_id: &str,
+) -> Result<Vec<(String, String)>, Error> {
+    let (s, a) = statement(
+        Query::select()
+            .expr(text("lecturer_id"))
+            .column("display_name")
+            .from(("private", "notice_course_start_lecturers"))
+            .and_where(Expr::col("run_id").eq(uuid(run_id)))
+            .order_by("display_name", sea_query::Order::Asc)
+            .order_by("lecturer_id", sea_query::Order::Asc)
+            .limit(16),
+    );
+    sqlx::query_as_with(s, a).fetch_all(db).await
+}

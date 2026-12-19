@@ -7,20 +7,37 @@ use std::collections::BTreeMap;
 fn decode(s: &str) -> Result<Value> {
     serde_json::from_str(s).map_err(|_| INVALID)
 }
-async fn brand(db: &mut PgConnection) -> Result<Value> {
+async fn brand(db: &mut PgConnection, internal: bool) -> Result<Value> {
     let Some(row) = dao::brand(db).await? else {
         return Ok(Value::Null);
     };
-    let field = |key: &str, fallback: &str, default: &str| -> Result<String> {
-        Ok(row
+    let pick = |key: &str, fallback: &str| -> Result<Option<String>> {
+        if let Some(value) = row
             .try_get::<Option<String>, _>(key)?
-            .or(row.try_get::<Option<String>, _>(fallback)?)
-            .unwrap_or_else(|| default.into()))
+            .filter(|value| !value.trim().is_empty())
+        {
+            return Ok(Some(value));
+        }
+        Ok(row
+            .try_get::<Option<String>, _>(fallback)?
+            .filter(|value| !value.trim().is_empty()))
     };
-    Ok(
-        json!({"name":field("name","release_name","Academy")?,"short_name":field("short_name","release_short_name","Academy")?,
- "theme_color":field("theme_color","release_color","#172b4b")?}),
-    )
+    let name = pick("name", "release_name")?;
+    let short_name = pick("short_name", "release_short_name")?;
+    let theme_color = pick("theme_color", "release_color")?;
+    if internal && name.is_none() {
+        return Ok(Value::Null);
+    }
+    let (default_name, default_short) = if internal {
+        ("Luminovia Training & Consulting", "Luminovia Portal")
+    } else {
+        ("Academy", "Academy")
+    };
+    Ok(json!({
+        "name": name.unwrap_or_else(|| default_name.into()),
+        "short_name": short_name.unwrap_or_else(|| default_short.into()),
+        "theme_color": theme_color.unwrap_or_else(|| "#172b4b".into()),
+    }))
 }
 pub(super) async fn completion(db: &mut PgConnection, internal: bool) -> Result<Value> {
     let row = dao::completion(db).await?.ok_or(DENIED)?;
@@ -31,11 +48,11 @@ pub(super) async fn completion(db: &mut PgConnection, internal: bool) -> Result<
         "issued_at".into(),
         json!(instant(text(&row, "created_at")?)?),
     );
-    if !internal {
-        let selected = match row.try_get::<Option<&str>, _>("academy_pdf_brand")? {
-            Some(raw) => decode(raw)?,
-            None => brand(db).await?,
-        };
+    let selected = match row.try_get::<Option<&str>, _>("academy_pdf_brand")? {
+        Some(raw) => decode(raw)?,
+        None => brand(db, internal).await?,
+    };
+    if !internal || !selected.is_null() {
         fields.insert("academy_pdf_brand".into(), selected);
     }
     Ok(result)
@@ -80,8 +97,9 @@ pub(super) async fn attendance(db: &mut PgConnection, internal: bool, csv: bool)
     }
     let mut result = json!({"report_scope":"session","id":run,"course":title,"time_zone":register["time_zone"],
  "sessions":[{"id":session,"starts_at":register["starts_at"],"ends_at":register["ends_at"]}],"roster":roster});
-    if !internal {
-        result["academy_pdf_brand"] = brand(db).await?;
+    let selected = brand(db, internal).await?;
+    if !internal || !selected.is_null() {
+        result["academy_pdf_brand"] = selected;
     }
     if csv {
         if result["report_scope"] != "session" {

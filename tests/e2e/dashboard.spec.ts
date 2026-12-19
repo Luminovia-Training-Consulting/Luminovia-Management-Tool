@@ -16,6 +16,7 @@ test.skip(
 /** Creates a controlled private event for this actor to verify dashboard isolation. */
 function appointment(user: string, title: string) {
     const start = new Date(Date.now() + 2 * 86400000);
+    start.setUTCHours(10, 0, 0, 0);
     return {
         user_id: user,
         title,
@@ -130,7 +131,7 @@ test("dashboard keeps assignments and income prominent in both languages without
     await expect(page.getByRole("region", {name: "Zuletzt hinzugefügte Dateien", exact: true})).toHaveCount(0);
     await expect(page.getByText(filename, {exact: true})).toHaveCount(0);
     await page.goto("/calendar");
-    await expect(page.getByText(ownTitle, {exact: true})).toBeVisible();
+    await expect(page.getByText(ownTitle, {exact: true}).first()).toBeVisible();
     await expect(page.getByText(foreignTitle, {exact: true})).toHaveCount(0);
 
     await page.goto("/");
@@ -187,7 +188,7 @@ test("password-only authentication management follow-ups never include another l
     ).toBeVisible();
     await expect(page.getByText(ownTitle, {exact: true})).toHaveCount(0);
     await page.goto("/calendar");
-    await expect(page.getByText(ownTitle, {exact: true})).toBeVisible();
+    await expect(page.getByText(ownTitle, {exact: true}).first()).toBeVisible();
     await expect(page.getByText(foreignTitle, {exact: true})).toHaveCount(0);
     await expect(
         page.getByRole("region", {

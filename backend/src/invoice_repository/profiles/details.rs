@@ -126,6 +126,16 @@ async fn read(db: &mut PgConnection, full: bool) -> Result<Value> {
             }));
         }
         data["topics"] = Value::Array(topics);
+        data["cv"] = match (
+            r.try_get::<Option<String>, _>("cv_id")?,
+            r.try_get::<Option<String>, _>("cv_version_id")?,
+            r.try_get::<Option<String>, _>("cv_name")?,
+        ) {
+            (Some(id), Some(current_version_id), Some(name)) => {
+                json!({ "id": id, "current_version_id": current_version_id, "name": name })
+            }
+            _ => Value::Null,
+        };
     }
     Ok(data)
 }

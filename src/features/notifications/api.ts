@@ -47,12 +47,17 @@ export const notificationKeys = {
   preferences: (actor: string) => ["notification-preferences", actor] as const,
 };
 /** Read the notification_inbox server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
-export const notificationPreviewQuery = (actor: string) =>
+export const notificationPreviewQuery = (actor: string, unreadOnly = false) =>
   queryOptions({
-    queryKey: [...notificationKeys.all(actor), "preview"],
+    queryKey: unreadOnly
+      ? ([...notificationKeys.all(actor), "preview", "unread"] as const)
+      : ([...notificationKeys.all(actor), "preview"] as const),
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("notification_inbox", { p_limit: 8 })
+        .rpc("notification_inbox", {
+          p_limit: 8,
+          ...(unreadOnly ? { p_unread_only: true } : {}),
+        })
         .abortSignal(signal);
       if (error) throw error;
       return inboxPageSchema.parse(data);

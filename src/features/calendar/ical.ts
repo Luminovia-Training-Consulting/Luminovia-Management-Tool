@@ -1,5 +1,6 @@
 import { DateTime } from "luxon";
 import { z } from "zod";
+import { getRuntimeBrand } from "../branding/runtime-brand";
 import { calendarExportSchema } from "./schema";
 import type { GlobalEvent } from "./publications-schema";
 
@@ -53,10 +54,14 @@ function formatCalendar(
   name: string,
   generatedAt: string,
 ) {
+  const prodBrand =
+    getRuntimeBrand()
+      .shortName.replace(/[\r\n/]+/g, " ")
+      .trim() || "Luminovia";
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Luminovia//Portal Calendar//DE",
+    `PRODID:-//${prodBrand}//Portal Calendar//DE`,
     "CALSCALE:GREGORIAN",
     // A deliberate file snapshot is not an iTIP scheduling transaction.
     // METHOD:PUBLISH would require an ORGANIZER (RFC 5546 section 3.2.1).

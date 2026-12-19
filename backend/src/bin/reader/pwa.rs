@@ -111,17 +111,34 @@ fn pwa_publisher() -> SelectStatement {
             .and_where(Expr::col(("rp", "permission")).eq("courses.manage"))
             .take(),
     );
+    let customer = customer_edition()
+        .and(Expr::col(("l", "installation_id")).is_not_null())
+        .and(Expr::col(("a", "installation_id")).is_not_null())
+        .and(
+            Expr::col(("l", "terms"))
+                .binary(PgBinOper::CastJsonField, "release_commit")
+                .equals(("a", "release_commit")),
+        )
+        .and(
+            now.clone()
+                .gte(Expr::col(("l", "starts_at")))
+                .and(now.lt(Expr::col(("l", "expires_at")))),
+        )
+        .and(path().is_in([PUBLISH_LOGO, PUBLISH_ICON]));
+    let internal_logo = Expr::col(("i", "edition"))
+        .eq("internal")
+        .and(path().eq(PUBLISH_LOGO));
     Query::select()
         .columns([("p", "id"), ("i", "installation_id")])
         .from_as(("private", "installation_identity"), "i")
         .join_as(
-            InnerJoin,
+            sea_query::JoinType::LeftJoin,
             ("private", "installation_verified_licence"),
             "l",
             Expr::col(("l", "installation_id")).equals(("i", "installation_id")),
         )
         .join_as(
-            InnerJoin,
+            sea_query::JoinType::LeftJoin,
             ("private", "academy_course_access"),
             "a",
             Expr::col(("a", "installation_id")).equals(("i", "installation_id")),
@@ -143,20 +160,9 @@ fn pwa_publisher() -> SelectStatement {
                 .and(Expr::col(("u", "email_confirmed_at")).is_not_null()),
         )
         .and_where(Expr::col(("i", "singleton")))
-        .and_where(customer_edition())
-        .and_where(
-            Expr::col(("l", "terms"))
-                .binary(PgBinOper::CastJsonField, "release_commit")
-                .equals(("a", "release_commit")),
-        )
-        .and_where(
-            now.clone()
-                .gte(Expr::col(("l", "starts_at")))
-                .and(now.lt(Expr::col(("l", "expires_at")))),
-        )
+        .and_where(customer.or(internal_logo))
         .and_where(authorized_admin)
         .and_where(uid().is_null())
-        .and_where(path().is_in([PUBLISH_LOGO, PUBLISH_ICON]))
         .take()
 }
 

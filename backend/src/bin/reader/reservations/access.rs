@@ -247,8 +247,66 @@ pub(super) fn reservation_document_access() -> SelectStatement {
             )
             .take(),
     );
+    let booked_lecturer_cv = d("kind")
+        .eq("cv")
+        .and(d("status").eq("clean"))
+        .and(d("current_version_id").is_not_null())
+        .and(a("client"))
+        .and(Expr::exists(
+            relation("public", "document_versions", "v")
+                .and_where(c("v", "id").equals(("d", "current_version_id")))
+                .and_where(c("v", "document_id").equals(("d", "id")))
+                .and_where(c("v", "status").eq("clean"))
+                .take(),
+        ))
+        .and(Expr::exists(
+            relation("public", "job_claims", "c")
+                .join_as(
+                    InnerJoin,
+                    ("public", "jobs"),
+                    "j",
+                    c("j", "id")
+                        .equals(("c", "job_id"))
+                        .and(c("j", "status").ne("archived")),
+                )
+                .join_as(
+                    InnerJoin,
+                    ("private", "reader_job_owners"),
+                    "o",
+                    c("o", "job_id").equals(("j", "id")),
+                )
+                .join_as(
+                    InnerJoin,
+                    ("private", "dashboard_memberships"),
+                    "m",
+                    c("m", "organisation_id").equals(("o", "organisation_id")),
+                )
+                .and_where(c("c", "lecturer_id").equals(("d", "owner_id")))
+                .and_where(c("c", "status").eq("confirmed"))
+                .and_where(
+                    Expr::exists(
+                        relation("public", "course_runs", "r")
+                            .and_where(c("r", "id").equals(("j", "course_run_id")))
+                            .and_where(c("r", "archived_at").is_not_null())
+                            .take(),
+                    )
+                    .not(),
+                )
+                .and_where(
+                    Expr::exists(
+                        relation("private", "company_lecturer_blocks", "b")
+                            .and_where(c("b", "organisation_id").equals(("m", "organisation_id")))
+                            .and_where(c("b", "lecturer_id").equals(("c", "lecturer_id")))
+                            .and_where(c("b", "blocked"))
+                            .take(),
+                    )
+                    .not(),
+                )
+                .take(),
+        ));
     let personal = own()
         .or(d("kind").eq("cv").and(a("users")))
+        .or(booked_lecturer_cv)
         .or(d("kind")
             .eq("contract")
             .and(c("permitted", "contract_read")))
@@ -583,5 +641,15 @@ fn reservations_keep_document_class_priority_and_exact_room_scope() {
         "reservation_room_access",
     ] {
         assert!(scope.contains(marker), "{scope}");
+    }
+    for guard in [
+        "reader_job_owners",
+        "dashboard_memberships",
+        "company_lecturer_blocks",
+        "course_runs",
+        "archived_at",
+        "current_version_id",
+    ] {
+        assert!(access.contains(guard), "missing {guard} in {access}");
     }
 }

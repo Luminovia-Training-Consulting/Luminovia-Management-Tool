@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import {
   courseCatalogueExportDocumentSchema,
+  courseCatalogueExportJsonSchema,
   exportCourseCatalogueJson,
   filterExportCourses,
   filterExportTemplates,
@@ -43,6 +44,7 @@ vi.mock("../../lib/native-read", () => ({
 }));
 vi.mock("./course-json-save", () => ({
   downloadCourseJson: mocks.download,
+  sessionKey: (session: Session) => `${session.user.id}:test`,
 }));
 vi.mock("../files/api", () => ({
   downloadDocument: mocks.downloadDocument,
@@ -1331,5 +1333,211 @@ describe("CourseJsonCatalogueExportTool dialog", () => {
     expect(
       within(dialog).getByRole("button", { name: "Erneut versuchen" }),
     ).toBeVisible();
+  });
+
+  it("downloads the catalogue export JSON Schema from the dialog", async () => {
+    const user = userEvent.setup();
+    renderDialog({ runs: [allRuns[0]] });
+    await user.click(screen.getByRole("button", { name: "JSON exportieren" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Kurse als JSON exportieren",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "JSON-Schema" }),
+    );
+    expect(mocks.download).toHaveBeenCalledWith(
+      courseCatalogueExportJsonSchema(),
+      "luminovia-kurse-export-v1.schema.json",
+    );
+  });
+
+  it("maps unavailable, scope violation, and material changed errors to specific messages", async () => {
+    const user = userEvent.setup();
+    for (const [message, expected] of [
+      [
+        "course_json_export_unavailable",
+        "Der Katalogexport ist in dieser Edition nicht verfügbar.",
+      ],
+      [
+        "course_json_export_scope_violation",
+        "Der Export wurde wegen einer Bereichsverletzung abgebrochen.",
+      ],
+      [
+        "course_json_material_changed",
+        "Eine eingebettete Datei hat sich während des Exports geändert. Starte den Export erneut.",
+      ],
+    ] as const) {
+      mocks.rpc.mockReturnValueOnce(
+        chainableResponse({
+          data: null,
+          error: new Error(message),
+        }),
+      );
+      const { unmount } = renderDialog({ runs: [allRuns[0]] });
+      await user.click(
+        screen.getByRole("button", { name: "JSON exportieren" }),
+      );
+      const dialog = await screen.findByRole("dialog", {
+        name: "Kurse als JSON exportieren",
+      });
+      await user.click(
+        within(dialog).getByRole("button", { name: "Export starten" }),
+      );
+      expect(await within(dialog).findByText(expected)).toBeVisible();
+      unmount();
+    }
+  });
+});
+
+describe("exportCourseCatalogueJson multi-job material dedup and exam_required", () => {
+  it("requests and embeds course materials only once per run across multiple jobs", async () => {
+    const bytes = new TextEncoder().encode("Shared material");
+    const hash = await courseJsonSha256(bytes);
+    const secondJobId = "50000000-0000-4000-8000-000000000099";
+    const multiJobRun: CourseRun = {
+      ...allRuns[0],
+      jobs: [
+        ...allRuns[0].jobs!,
+        {
+          id: secondJobId,
+          title: "Second Offer",
+          status: "published",
+          company_internal: false,
+          capacity: 1,
+          first_session: [{ starts_at: futureSession.starts_at }],
+          job_claims: [],
+        },
+      ],
+    };
+    mocks.readPortalDocument.mockResolvedValue({
+      size: bytes.byteLength,
+      type: "text/plain",
+      arrayBuffer: async () => bytes.buffer,
+    });
+    const materialFlags: Record<string, boolean> = {};
+    mocks.rpc.mockImplementation(
+      (_name: string, args: Record<string, unknown>) => {
+        if (args.p_job_id) {
+          materialFlags[String(args.p_job_id)] = Boolean(
+            args.p_include_materials,
+          );
+          return chainableResponse({
+            data: makeCoursePackage("Multi-job Course", {
+              materials: args.p_include_materials
+                ? [
+                    {
+                      id: resourceId,
+                      audience: "staff",
+                      category: "material",
+                      name: "shared.txt",
+                      sha256: hash,
+                      size_bytes: bytes.byteLength,
+                    },
+                  ]
+                : [],
+            }),
+            error: null,
+          });
+        }
+        materialFlags[`run:${String(args.p_run_id)}`] = Boolean(
+          args.p_include_materials,
+        );
+        return chainableResponse({
+          data: makeCoursePackage("Multi-job Course"),
+          error: null,
+        });
+      },
+    );
+
+    await exportCourseCatalogueJson({
+      session: fakeSession,
+      role: "management",
+      portalInternalEdition: true,
+      canPrepareOffer: true,
+      allowedCompanyIds: [],
+      organisations,
+      runs: [multiJobRun],
+      templates: [],
+      now: NOW,
+      filters: makeFilters({ includeOffers: true, includeMaterials: true }),
+    });
+
+    expect(materialFlags[jobBookedA]).toBe(true);
+    expect(materialFlags[secondJobId]).toBe(false);
+    expect(materialFlags[`run:${runBookedA}`]).toBe(false);
+    expect(mocks.readPortalDocument).toHaveBeenCalledOnce();
+  });
+
+  it("preserves exam_required on management and company unscheduled draft runs", async () => {
+    mocks.rpc.mockImplementation((name: string) => {
+      if (name === "client_organisations") {
+        return chainableResponse({
+          data: [{ id: orgA, name: "Alpha Training GmbH" }],
+          error: null,
+        });
+      }
+      return chainableResponse({
+        data: makeTemplatePackage("Exam Draft"),
+        error: null,
+      });
+    });
+    const draftWithExam: CourseRun = {
+      ...allRuns[2],
+      exam_required: true,
+    };
+    await exportCourseCatalogueJson({
+      session: fakeSession,
+      role: "management",
+      portalInternalEdition: true,
+      canPrepareOffer: false,
+      allowedCompanyIds: [],
+      organisations,
+      runs: [draftWithExam],
+      templates: [],
+      now: NOW,
+      filters: makeFilters(),
+    });
+    const [[mgmtDoc]] = mocks.download.mock.calls;
+    expect(mgmtDoc.courses[0].draft.run.exam_required).toBe(true);
+    mocks.download.mockClear();
+
+    mocks.from.mockReturnValue(
+      chainableResponse({
+        data: {
+          id: runDraftZeroA,
+          organisation_id: orgA,
+          archived_at: null,
+          time_zone: "Europe/Berlin",
+          delivery_type: "online",
+          venue: "",
+          teaching_language: "de",
+          exam_required: true,
+          course_templates: {
+            title: "Exam Draft",
+            description: "Draft",
+            syllabus: "Outline",
+            prerequisites: "",
+            exam_required: true,
+            course_template_topics: [],
+          },
+          course_sessions: [],
+        },
+        error: null,
+      }),
+    );
+    await exportCourseCatalogueJson({
+      session: fakeSession,
+      role: "company",
+      portalInternalEdition: true,
+      canPrepareOffer: false,
+      allowedCompanyIds: [orgA],
+      organisations: [organisations[0]],
+      runs: [draftWithExam],
+      templates: [],
+      now: NOW,
+      filters: makeFilters(),
+    });
+    const [[companyDoc]] = mocks.download.mock.calls;
+    expect(companyDoc.courses[0].draft.run.exam_required).toBe(true);
   });
 });

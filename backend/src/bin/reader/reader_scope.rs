@@ -177,3 +177,31 @@ pub(super) fn material_learner() -> Expr {
             .take(),
     )
 }
+
+/// Active confirmed email admin holding `courses.manage` permission.
+pub(super) fn confirmed_course_admin(actor_col: (&'static str, &'static str)) -> Expr {
+    use sea_query::JoinType::InnerJoin;
+    Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("auth", "users"), "u")
+            .join_as(
+                InnerJoin,
+                ("public", "user_roles"),
+                "r",
+                Expr::col(("r", "user_id")).equals(("u", "id")),
+            )
+            .join_as(
+                InnerJoin,
+                ("public", "role_permissions"),
+                "p",
+                Expr::col(("p", "role"))
+                    .equals(("r", "role"))
+                    .and(Expr::col(("p", "permission")).eq("courses.manage")),
+            )
+            .and_where(Expr::col(("u", "id")).equals(actor_col))
+            .and_where(Expr::col(("u", "email_confirmed_at")).is_not_null())
+            .and_where(Expr::col(("r", "role")).eq("admin"))
+            .take(),
+    )
+}

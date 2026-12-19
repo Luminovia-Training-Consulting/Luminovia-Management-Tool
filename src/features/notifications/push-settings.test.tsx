@@ -334,3 +334,19 @@ it("removes a server-confirmed device from the list even when its local cleanup 
   ).toBeEnabled();
   expect(mocks.remove).toHaveBeenCalledExactlyOnceWith("this-browser");
 });
+
+it("sends a custom device label when entered before enabling push", async () => {
+  show();
+  const input = await screen.findByLabelText("Gerätename (optional)");
+  fireEvent.change(input, { target: { value: "  Arbeits-Laptop  " } });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Push auf diesem Gerät aktivieren" }),
+  );
+  expect(await screen.findByText("Push-Einstellung bestätigt.")).toBeVisible();
+  expect(mocks.register).toHaveBeenCalledWith(
+    { endpoint: "https://fcm.googleapis.com/token", keys: {} },
+    expect.any(String),
+    "Arbeits-Laptop",
+    mocks.status.public_key,
+  );
+});

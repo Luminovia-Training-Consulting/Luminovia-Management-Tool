@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ErrorState, Loading, Notice } from "../../components/common";
+import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { requireOnline, useOnline } from "../../lib/online";
 import {
@@ -38,6 +38,9 @@ const de = {
     "Die Freigabe für dieses Gerät läuft bald ab. Verlängere sie hier, wenn du weiter Push erhalten möchtest.",
   remove: "Gerät entfernen",
   current: "Dieses Gerät",
+  deviceLabel: "Gerätename (optional)",
+  deviceLabelHint:
+    "Zum Beispiel Arbeits-Laptop oder Privathandy (max. 80 Zeichen).",
   error:
     "Push konnte nicht geändert werden. Prüfe Browserberechtigung, installierte Web-App und Verbindung.",
   saved: "Push-Einstellung bestätigt.",
@@ -65,6 +68,9 @@ const en: Record<keyof typeof de, string> = {
     "Consent for this device expires soon. Renew it here to keep receiving push alerts.",
   remove: "Remove device",
   current: "This device",
+  deviceLabel: "Device name (optional)",
+  deviceLabelHint:
+    "For example Work laptop or Personal phone (max. 80 characters).",
   error:
     "Push could not be changed. Check browser permission, installed web app and connection.",
   saved: "Push setting confirmed.",
@@ -88,6 +94,7 @@ export function PushSettings({ actor }: { actor: string }) {
   const capability = pushCapability();
   const query = useQuery(pushDevicesQuery(actor));
   const [token, setToken] = useState<string | null>(null);
+  const [label, setLabel] = useState("");
   const [tokenError, setTokenError] = useState(false);
   const [removalCleanupFailed, setRemovalCleanupFailed] = useState(false);
   const [openedAt] = useState(Date.now);
@@ -140,7 +147,7 @@ export function PushSettings({ actor }: { actor: string }) {
         await registerPushDevice(
           subscription.toJSON(),
           deviceToken,
-          t("current"),
+          label.trim() || t("current"),
           key,
         );
         if (liveActor.current !== actor) throw new Error("push_actor_changed");
@@ -154,7 +161,10 @@ export function PushSettings({ actor }: { actor: string }) {
       }
     },
     onSuccess: () => {
-      if (liveActor.current === actor) setRemovalCleanupFailed(false);
+      if (liveActor.current === actor) {
+        setRemovalCleanupFailed(false);
+        setLabel("");
+      }
     },
     // A VAPID rotation or an expired consent can invalidate a cached key.
     // Refresh before the next explicit registration, never auto-subscribe.
@@ -207,6 +217,22 @@ export function PushSettings({ actor }: { actor: string }) {
           ) : capability === "ready" ? (
             <>
               {expiresSoon && <p>{t("expiresSoon")}</p>}
+              {(!currentDevice || expiresSoon) && (
+                <Field
+                  id={`push-device-label-${actor}`}
+                  label={t("deviceLabel")}
+                  hint={t("deviceLabelHint")}
+                >
+                  <input
+                    id={`push-device-label-${actor}`}
+                    maxLength={80}
+                    placeholder={t("current")}
+                    disabled={!online || enable.isPending || remove.isPending}
+                    value={label}
+                    onChange={(event) => setLabel(event.target.value)}
+                  />
+                </Field>
+              )}
               <Button
                 disabled={
                   !online ||

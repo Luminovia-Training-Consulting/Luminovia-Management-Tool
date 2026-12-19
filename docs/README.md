@@ -99,7 +99,7 @@ The backend is 100% Rust (`1.100.1`) + Supabase (PostgreSQL, Auth, Storage, Real
 - [Production-readiness evidence and implementation backlog](PRODUCTION-READINESS.md)
 - [User guide](GUIDE.md) and [feature catalogue](FEATURES.md)
 - [Design QA notes](design-qa.md)
-- [Hosted CMS](../deploy/hostinger/README.md), [Rust-only KVM 1 migration guide (DE)](../deploy/hostinger/MIGRATION_RUST_ONLY.md) and [customer Academy](../deploy/academy/README.md)
+- [Hosted CMS](../deploy/hostinger/README.md), [Rust-only KVM 1 migration guide (DE)](../deploy/hostinger/MIGRATION_RUST_ONLY.md), [Migrations- & Update-Anleitung (DE)](MIGRATION.md) and [customer Academy](../deploy/academy/README.md)
 - [API reference](API_REFERENCE.md)
 
 ## Scope, contribution and operation

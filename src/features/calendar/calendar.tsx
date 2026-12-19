@@ -178,23 +178,40 @@ function EventForm({
   const [initiator] = useState(session);
   async function writeAppointment(
     action: "create" | "update" | "delete",
-    values?: JsonCalendarPackage["operations"][number]["values"],
+    values?: Extract<
+      Extract<JsonCalendarPackage, { scope: "personal" }>["operations"][number],
+      { values: unknown }
+    >["values"],
   ) {
     if (!initiator || initiator.user.id !== userId)
       throw new Error("account_changed");
-    if (action !== "create" && !event?.edit_version)
-      throw new Error("event_changed");
+    let operation: Extract<
+      JsonCalendarPackage,
+      { scope: "personal" }
+    >["operations"][number];
+    if (action === "create") {
+      operation = { action: "create", values: values ?? {} };
+    } else {
+      if (!event?.edit_version) throw new Error("event_changed");
+      operation =
+        action === "update"
+          ? {
+              action: "update",
+              id: event.id,
+              expected_version: event.edit_version,
+              values: values ?? {},
+            }
+          : {
+              action: "delete",
+              id: event.id,
+              expected_version: event.edit_version,
+            };
+    }
     const payload: JsonCalendarPackage = {
       format: "luminovia.calendar.commands",
       scope: "personal",
       version: 1,
-      operations: [
-        {
-          action,
-          ...(event && { id: event.id, expected_version: event.edit_version }),
-          ...(values && { values }),
-        },
-      ],
+      operations: [operation],
     };
     const { applyPlanningCalendar } = await import("../json-planning/api");
     try {

@@ -193,6 +193,7 @@ export interface CourseRun {
   teaching_language?: "de" | "en" | null;
   creation_origin?: "staff" | "company" | "unknown";
   own_lecturers_only?: boolean;
+  exam_required?: boolean | null;
   archived_at: string | null;
   created_at?: string;
   course_sessions: { id: string; starts_at: string; ends_at: string }[];

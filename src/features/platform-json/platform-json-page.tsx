@@ -13,7 +13,7 @@ import {
   PageHeading,
 } from "../../components/common";
 import { Button } from "../../components/ui/button";
-import { saveBlob } from "../../lib/blob-download";
+import { saveBlob, saveJson } from "../../lib/blob-download";
 import { useOnline } from "../../lib/online";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { financeWorkspaceAccess } from "../../app/finance-access";
@@ -51,7 +51,7 @@ const deletionOperation = z.object({
 });
 
 function download(value: unknown, name: string) {
-  saveBlob(new Blob([formatJson(value)], { type: "application/json" }), name);
+  saveJson(value, name);
 }
 
 function operationLabel(kind: string, language: string) {

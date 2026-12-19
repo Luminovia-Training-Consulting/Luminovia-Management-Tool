@@ -10,6 +10,7 @@ import { useAuth } from "../auth/auth-context";
 import type { Job } from "../../lib/types";
 import { db } from "../../lib/supabase";
 import { InternalCoursePrice } from "./internal-course-prices";
+import { AcceptedSplitCorrection } from "./accepted-split-correction";
 import { lifecycleQuery } from "../jobs/lifecycle-api";
 import { money } from "../../lib/dates";
 import { portalInternalEdition } from "../../lib/installation-brand";
@@ -850,7 +851,18 @@ export function JobPricingPanel({ job }: { job: Job }) {
           <p className="muted">{t("privateCompensation")}</p>
         )}
         {locked ? (
-          <p className="muted commercial-small">{t("acceptedImmutable")}</p>
+          <>
+            <p className="muted commercial-small">{t("acceptedImmutable")}</p>
+            {fullFinance &&
+              confirmed.length === 1 &&
+              !perPosition &&
+              job.status !== "archived" &&
+              confirmed[0].pricing_model === "commission" &&
+              confirmed[0].gross_total_amount != null &&
+              confirmed[0].lecturer_id !== actor && (
+                <AcceptedSplitCorrection jobId={job.id} />
+              )}
+          </>
         ) : (
           <Button variant="secondary" onClick={() => setEditing(true)}>
             {t("configurePrice")}

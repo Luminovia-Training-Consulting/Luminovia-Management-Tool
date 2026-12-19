@@ -20,7 +20,7 @@ pub(super) fn installation() -> SelectStatement {
                     Query::select()
                         .expr(Expr::val(1))
                         .from(("private", "reader_identity"))
-                        .and_where(Expr::col("operational"))
+                        .and_where(Expr::col("operational").or(Expr::col("participant")))
                         .take(),
                 )),
         )
@@ -31,7 +31,11 @@ pub(super) fn name() -> SelectStatement {
     projection_base(
         "academy_public_branding",
         "/rpc/academy_public_branding",
-        Expr::col(("i", "edition")).ne("internal"),
+        Expr::col(("i", "edition"))
+            .ne("internal")
+            .or(Expr::col(("b", "version"))
+                .gt(0)
+                .or(Expr::col(("b", "name")).is_not_null())),
     )
     .columns([("b", "name"), ("b", "short_name"), ("b", "theme_color")])
     .take()
@@ -72,7 +76,11 @@ pub(super) fn logo() -> SelectStatement {
     projection_base(
         "academy_public_logo",
         "/rpc/academy_public_logo",
-        crate::pwa::customer_edition(),
+        crate::pwa::customer_edition().or(Expr::col(("i", "edition")).eq("internal").and(
+            Expr::col(("b", "version"))
+                .gt(0)
+                .or(Expr::col(("b", "png")).is_not_null()),
+        )),
     )
     .column(("b", "png"))
     .take()
@@ -89,21 +97,39 @@ pub(super) fn icon() -> SelectStatement {
 }
 
 pub(super) fn admin() -> SelectStatement {
-    Query::select()
-        .columns([("a", "id"), ("i", "installation_id")])
-        .from_as(("private", "academy_actor"), "a")
-        .from_as(("private", "installation_identity"), "i")
-        .and_where(Expr::col(("i", "singleton")))
-        .and_where(Expr::col(("a", "admin")))
-        .and_where(Expr::col(("a", "operational")))
-        .and_where(
+    let academy_admin = Expr::col(("i", "edition"))
+        .ne("internal")
+        .and(Expr::col(("act", "admin")))
+        .and(Expr::col(("act", "operational")))
+        .and(
             Expr::from(Func::cust("pg_catalog.statement_timestamp"))
-                .lt(Expr::col(("a", "expires_at"))),
+                .lt(Expr::col(("act", "expires_at"))),
         )
-        .and_where(path().is_in([
+        .and(path().is_in([
             "/rpc/save_academy_public_branding",
             "/rpc/save_academy_public_brand_links",
-        ]))
+        ]));
+    let internal = Expr::col(("i", "edition"))
+        .eq("internal")
+        .and(Expr::col(("a", "operational")))
+        .and(path().eq("/rpc/save_academy_public_branding"))
+        .and(crate::reader_scope::confirmed_course_admin(("a", "id")));
+    Query::select()
+        .columns([("a", "id"), ("i", "installation_id")])
+        .from_as(("private", "reader_identity"), "a")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "installation_identity"),
+            "i",
+            Expr::col(("i", "singleton")),
+        )
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "academy_actor"),
+            "act",
+            Expr::col(("act", "id")).equals(("a", "id")),
+        )
+        .and_where(academy_admin.or(internal))
         .take()
 }
 
@@ -121,7 +147,11 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
             "installation",
             "installation_id",
             "private.installation_identity",
-            Expr::col("singleton").and(Expr::col("edition").ne("internal")),
+            Expr::col("singleton").and(
+                Expr::col("edition")
+                    .ne("internal")
+                    .or(path().eq("/rpc/save_academy_public_branding")),
+            ),
             "select,update(installation_id)",
         ),
         (

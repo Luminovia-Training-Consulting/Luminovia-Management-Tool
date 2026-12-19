@@ -283,6 +283,7 @@ fn documentation_inventory_and_api_reference_match_contracts_and_frontend() {
         "REVAMP_ROADMAP.md",
         "PRODUCT.md",
         "GUIDE.md",
+        "MIGRATION.md",
         "FEATURES.md",
         "FILE-MALWARE-SCANNING.md",
         "LMS-BACKLOG.md",

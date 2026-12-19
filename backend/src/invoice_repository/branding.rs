@@ -39,7 +39,7 @@ async fn read(db: &mut PgConnection, path: &str) -> Result<Value> {
         .scalar_optional::<String>(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    if edition == "internal" {
+    if edition == "internal" && !matches!(path, NAME | LOGO) {
         return Ok(Value::Null);
     }
     let Some(row) = dao::public_fields(db, path).await? else {

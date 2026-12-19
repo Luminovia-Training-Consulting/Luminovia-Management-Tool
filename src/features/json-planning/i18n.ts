@@ -57,6 +57,10 @@ const labels = {
     "Die Datei passt nicht zum Schema. Prüfe die hervorgehobene Angabe.",
     "The file does not match the schema. Check the indicated field.",
   ],
+  fileSize: [
+    "Die JSON-Datei ist leer oder größer als 1 MiB.",
+    "The JSON file is empty or larger than 1 MiB.",
+  ],
   invalidIdentity: [
     "Die Datei gehört zu einem anderen Datensatz oder Kalender.",
     "The file belongs to a different record or calendar.",
@@ -107,14 +111,6 @@ const labels = {
   gross_amount: ["Unternehmenspreis je Einheit", "Customer price per unit"],
   gross_total_amount: ["Unternehmenspreis gesamt", "Total customer price"],
   sessions: ["Unterrichtstermine", "Teaching sessions"],
-  starts: [
-    "Beginn (Datum, Uhrzeit und UTC-Offset)",
-    "Start (date, time and UTC offset)",
-  ],
-  ends: [
-    "Ende (Datum, Uhrzeit und UTC-Offset)",
-    "End (date, time and UTC offset)",
-  ],
   startsLocal: ["Beginn", "Start"],
   endsLocal: ["Ende", "End"],
   scheduleInvalid: [
@@ -140,10 +136,6 @@ const labels = {
     "Neuen Auftrag per JSON anlegen",
     "Create a new assignment with JSON",
   ],
-  snapshotOnly: [
-    "Das ist eine Kalenderübersicht. Nutze das Beispiel für neue Termine oder lade eine Befehlsdatei für Änderungen herunter.",
-    "This is a calendar snapshot. Use the example for new events or download an edit command file.",
-  ],
   downloadCommands: [
     "Befehle für diese Termine herunterladen",
     "Download edit commands for these events",
@@ -151,10 +143,6 @@ const labels = {
   calendarFileHint: [
     "Zeitangaben enthalten die Zeitzone oder den UTC-Offset. Die Befehlsdatei verwendet Termin-IDs und Revisionen.",
     "Timestamps include a time zone or UTC offset. Commands use event IDs and revisions.",
-  ],
-  serverReason: [
-    "Die Datenbank hat die Änderung abgelehnt.",
-    "The database rejected the change.",
   ],
 } as const;
 

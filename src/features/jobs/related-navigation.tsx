@@ -11,6 +11,7 @@ import { Button } from "../../components/ui/button";
 import { Notice } from "../../components/common";
 import { useDismissibleDisclosure } from "../../components/use-dismissible-disclosure";
 import { useInternalLmsAvailability } from "../learning/platform-lms-access";
+import { courseCardReadinessQuery } from "../readiness/api";
 import "./related-navigation-i18n";
 
 const relatedSchema = z.object({
@@ -50,11 +51,28 @@ export function JobRelatedNavigation({
     refetchInterval: 10000,
   });
   const related = query.isSuccess ? query.data : undefined;
-  const courseId = lmsAvailable ? related?.course_id : null;
+  const rawCourseId = related?.course_id ?? null;
+  const readiness = useQuery({
+    ...courseCardReadinessQuery(actor, rawCourseId ? [rawCourseId] : []),
+    enabled: Boolean(rawCourseId),
+    refetchInterval: 30000,
+  });
+  const readinessCard =
+    rawCourseId && readiness.isSuccess
+      ? readiness.data.find((card) => card.id === rawCourseId)
+      : undefined;
+  const courseId = lmsAvailable ? rawCourseId : null;
   const rooms = related?.rooms.filter(
     ({ kind }) => lmsAvailable || kind === "lecturer_course",
   );
-  if (!query.isError && !actions && !courseId && !rooms?.length) return null;
+  if (
+    !query.isError &&
+    !actions &&
+    !courseId &&
+    !readinessCard &&
+    !rooms?.length
+  )
+    return null;
   return (
     <nav aria-label={t("related")} className="page-actions job-related-actions">
       {actions}
@@ -70,6 +88,16 @@ export function JobRelatedNavigation({
             {t("retry")}
           </Button>
         </Notice>
+      )}
+      {readinessCard && (
+        <Button asChild variant="secondary">
+          <Link to={`/readiness/${readinessCard.id}`}>
+            {t("readiness")}{" "}
+            <span className="badge">
+              {`${readinessCard.completed_count}/${readinessCard.applicable_count}`}
+            </span>
+          </Link>
+        </Button>
       )}
       {courseId && (
         <Button asChild variant="secondary">

@@ -114,4 +114,5 @@ export type SupportAction =
   | "priority"
   | "reopen"
   | "links"
-  | "attach";
+  | "attach"
+  | "delete";

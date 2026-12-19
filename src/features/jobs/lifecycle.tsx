@@ -11,12 +11,12 @@ import {
   Suspense,
   type ReactNode,
   type FormEvent,
-  type MouseEvent,
   useState,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { createPortal } from "react-dom";
+import { JobBriefing } from "./briefing";
 import { commissionAccessQuery } from "../commercial/commission-api";
 import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
@@ -121,10 +121,9 @@ export function JobLifecyclePanel({
   }>({ value: "", instant: null });
   const [copyTitle, setCopyTitle] = useState(job.title);
   const [editing, setEditing] = useState(false);
-  const [showPricing, setShowPricing] = useState(false);
-  const [editReturnTarget, setEditReturnTarget] = useState<HTMLElement | null>(
-    null,
-  );
+  const [editSection, setEditSection] = useState<
+    "details" | "briefing" | "allocation" | "pricing"
+  >("details");
   const request = useRequestKey();
   const change = useMutation({
     mutationFn: async (
@@ -182,12 +181,52 @@ export function JobLifecyclePanel({
       }
     />
   );
-  if (dispatchOnly || (!info.can_manage && !info.claims.length))
-    return info.can_edit_dispatch ? (
-      <section className="panel">{dispatch}</section>
+  if (dispatchOnly || (!info.can_manage && !info.claims.length)) {
+    const confirmedLecturers = dispatchOnly
+      ? info.claims.filter(
+          (claim) =>
+            claim.status === "confirmed" &&
+            claim.lecturer_id &&
+            claim.lecturer_id !== session!.user.id,
+        )
+      : [];
+    const lecturerLinks = confirmedLecturers.length > 0 && (
+      <section className="job-life-group" aria-label={t("dispatchLecturers")}>
+        <h3>{t("dispatchLecturers")}</h3>
+        <ul className="job-life-history">
+          {confirmedLecturers.map((claim) => (
+            <li key={claim.id}>
+              <div className="job-life-history-head">
+                <strong>{claim.lecturer_name}</strong>
+              </div>
+              <div className="job-life-actions job-life-claim-actions">
+                <Button asChild size="sm" variant="secondary">
+                  <Link
+                    to={`/chats?contact=${encodeURIComponent(claim.lecturer_id)}`}
+                  >
+                    {t("messageLecturer")}
+                  </Link>
+                </Button>
+                <Button asChild size="sm" variant="ghost">
+                  <Link to={`/people/${encodeURIComponent(claim.lecturer_id)}`}>
+                    {t("lecturerProfileCv")}
+                  </Link>
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+    return info.can_edit_dispatch || confirmedLecturers.length > 0 ? (
+      <section className="panel job-lifecycle">
+        {dispatch}
+        {lecturerLinks}
+      </section>
     ) : (
       dispatch
     );
+  }
   const cancelled = info.claims.some((claim) => claim.status === "cancelled");
   const canDelete = deletion.isSuccess && deletion.data.kinds.includes("job");
   const canReopen =
@@ -284,27 +323,87 @@ export function JobLifecyclePanel({
       disabled={!online || editorPending}
       onClick={() => {
         change.reset();
-        setEditReturnTarget(null);
-        setShowPricing(false);
+        setEditSection("details");
         setEditing(!editing);
       }}
     >
       {label}
     </Button>
   );
-  const openRelatedSection = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (editorPending) {
-      event.preventDefault();
-      return;
-    }
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-      return;
-    const target = document.getElementById(event.currentTarget.hash.slice(1));
-    // A jump from the editor reveals a collapsed destination before focusing it.
-    if (target instanceof HTMLDetailsElement) target.open = true;
-    setEditReturnTarget(target);
-    setEditing(false);
-  };
+  const claimHistory = info.claims.length > 0 && (
+    <section className="job-life-group">
+      <h3>{t("assignmentHistory")}</h3>
+      <ol className="job-life-history">
+        {info.claims.map((claim) => {
+          const canReplace =
+            info.can_manage && info.replaceable_claim_ids?.includes(claim.id);
+          const canCancel =
+            claim.can_cancel &&
+            info.can_manage &&
+            claim.lecturer_id !== session!.user.id;
+          return (
+            <li key={claim.id}>
+              <div className="job-life-history-head">
+                <strong>{claim.lecturer_name}</strong>
+                <span className="badge">{t(claim.status)}</span>
+                <small>
+                  {dateTime(claim.created_at, i18n.language, job.time_zone)}
+                </small>
+              </div>
+              {claim.events
+                .filter((event) => event.type === "cancelled")
+                .map((event) => (
+                  <p className="preserve-text" key={event.created_at}>
+                    {event.reason}
+                  </p>
+                ))}
+              {(canReplace || canCancel) && (
+                <div className="job-life-actions job-life-claim-actions">
+                  {canReplace && (
+                    <ManualAssignment
+                      jobId={job.id}
+                      version={info.version}
+                      replacement={{
+                        claimId: claim.id,
+                        lecturer: claim.lecturer_name,
+                      }}
+                    />
+                  )}
+                  {canCancel && (
+                    <Button
+                      variant="secondary"
+                      disabled={!online || change.isPending}
+                      onClick={() =>
+                        openConfirmation({
+                          kind: "cancel",
+                          claim: claim.id,
+                        })
+                      }
+                    >
+                      {t("cancel")}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+  const staffingControls = (canAssign || needsPublication) && (
+    <section className="job-life-group">
+      <h3>{t("staffingHeading")}</h3>
+      {canAssign && (
+        <div className="job-life-actions">
+          <ManualAssignment jobId={job.id} version={info.version} />
+        </div>
+      )}
+      {needsPublication && (
+        <p className="muted">{t("publishBeforeAssigning")}</p>
+      )}
+    </section>
+  );
   const changeError = change.isError && (
     <Notice kind="error">
       {typeof change.error === "object" &&
@@ -332,46 +431,96 @@ export function JobLifecyclePanel({
           }}
           title={t("editAssignment")}
           description={t("editAssignmentHelp")}
-          returnFocusTo={
-            editReturnTarget ?? editButtonTarget.querySelector("button")
-          }
+          returnFocusTo={editButtonTarget.querySelector("button")}
           closeDisabled={editorPending}
           wide
         >
-          <div className="page-actions job-editor-actions">
-            <Button asChild variant="secondary">
-              <a href="#job-briefing" onClick={openRelatedSection}>
-                {t("editReference")}
-              </a>
+          <div
+            className="page-actions job-editor-actions"
+            role="group"
+            aria-label={t("editSectionsAria")}
+          >
+            <Button
+              type="button"
+              aria-pressed={editSection === "details"}
+              variant={editSection === "details" ? "default" : "secondary"}
+              disabled={editorPending}
+              onClick={() => setEditSection("details")}
+            >
+              {t("editTabDetails")}
             </Button>
-            <Button asChild variant="secondary">
-              <a href="#job-allocation" onClick={openRelatedSection}>
-                {t("manageAllocation")}
-              </a>
+            <Button
+              type="button"
+              aria-pressed={editSection === "briefing"}
+              variant={editSection === "briefing" ? "default" : "secondary"}
+              disabled={editorPending}
+              onClick={() => setEditSection("briefing")}
+            >
+              {t("editReference")}
             </Button>
-            {correctionAction}
+            <Button
+              type="button"
+              aria-pressed={editSection === "allocation"}
+              variant={editSection === "allocation" ? "default" : "secondary"}
+              disabled={editorPending}
+              onClick={() => setEditSection("allocation")}
+            >
+              {t("manageAllocation")}
+            </Button>
             {canShowPricing && (
               <Button
                 type="button"
-                variant={showPricing ? "default" : "secondary"}
+                aria-pressed={editSection === "pricing"}
+                variant={editSection === "pricing" ? "default" : "secondary"}
                 disabled={editorPending}
-                aria-pressed={showPricing}
-                onClick={() => setShowPricing(!showPricing)}
+                onClick={() => setEditSection("pricing")}
               >
-                {t(showPricing ? "editDetails" : "editPricing")}
+                {t("editPricing")}
               </Button>
             )}
           </div>
-          <div hidden={canShowPricing && showPricing}>{editForm}</div>
-          {canShowPricing && showPricing && (
+          <div hidden={editSection !== "details"}>
+            {editForm}
+            {correctionAction && (
+              <div className="job-life-actions">{correctionAction}</div>
+            )}
+            {changeError}
+            {!info.can_edit &&
+              editing &&
+              canEditDetails &&
+              !correctionAction && (
+                <p className="muted">{t("scheduleLocked")}</p>
+              )}
+          </div>
+          {editing && editSection === "briefing" && (
+            <JobBriefing
+              jobId={job.id}
+              archived={job.status === "archived"}
+              managementHint={info.can_manage}
+              embedded
+            />
+          )}
+          {editing && editSection === "allocation" && (
+            <div className="section-stack">
+              <JobDispatchSummary
+                job={job}
+                organisationId={info.organisation_id}
+                classId={info.class_id}
+                className={info.class_name}
+                meetingUrl={info.meeting_url}
+                contact={info.dispatch_contact}
+                version={info.version}
+                editable={info.can_edit_dispatch === true}
+                embedded
+              />
+              {claimHistory}
+              {staffingControls}
+              {!info.claims.length && info.can_manage && <p>{t("empty")}</p>}
+            </div>
+          )}
+          {canShowPricing && editSection === "pricing" && (
             <div ref={pricingTargetRef} className="job-editor-price" />
           )}
-          {changeError}
-          {!info.can_edit &&
-            editing &&
-            canEditDetails &&
-            !correctionAction &&
-            !showPricing && <p className="muted">{t("scheduleLocked")}</p>}
         </Dialog>
       )}
       <h2>{t("heading")}</h2>
@@ -408,82 +557,9 @@ export function JobLifecyclePanel({
       {(!editing || !editButtonTarget) && changeError}
       {change.isSuccess && <Notice>{t("saved")}</Notice>}
       {cancelled && <p className="muted">{t("frozen")}</p>}
-      {info.claims.length > 0 && (
-        <section className="job-life-group">
-          <h3>{t("assignmentHistory")}</h3>
-          <ol className="job-life-history">
-            {info.claims.map((claim) => {
-              const canReplace =
-                info.can_manage &&
-                info.replaceable_claim_ids?.includes(claim.id);
-              const canCancel =
-                claim.can_cancel &&
-                info.can_manage &&
-                claim.lecturer_id !== session!.user.id;
-              return (
-                <li key={claim.id}>
-                  <div className="job-life-history-head">
-                    <strong>{claim.lecturer_name}</strong>
-                    <span className="badge">{t(claim.status)}</span>
-                    <small>
-                      {dateTime(claim.created_at, i18n.language, job.time_zone)}
-                    </small>
-                  </div>
-                  {claim.events
-                    .filter((event) => event.type === "cancelled")
-                    .map((event) => (
-                      <p className="preserve-text" key={event.created_at}>
-                        {event.reason}
-                      </p>
-                    ))}
-                  {(canReplace || canCancel) && (
-                    <div className="job-life-actions job-life-claim-actions">
-                      {canReplace && (
-                        <ManualAssignment
-                          jobId={job.id}
-                          version={info.version}
-                          replacement={{
-                            claimId: claim.id,
-                            lecturer: claim.lecturer_name,
-                          }}
-                        />
-                      )}
-                      {canCancel && (
-                        <Button
-                          variant="secondary"
-                          disabled={!online || change.isPending}
-                          onClick={() =>
-                            openConfirmation({
-                              kind: "cancel",
-                              claim: claim.id,
-                            })
-                          }
-                        >
-                          {t("cancel")}
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-      )}
+      {claimHistory}
       {!info.claims.length && info.can_manage && <p>{t("empty")}</p>}
-      {(canAssign || needsPublication) && (
-        <section className="job-life-group">
-          <h3>{t("staffingHeading")}</h3>
-          {canAssign && (
-            <div className="job-life-actions">
-              <ManualAssignment jobId={job.id} version={info.version} />
-            </div>
-          )}
-          {needsPublication && (
-            <p className="muted">{t("publishBeforeAssigning")}</p>
-          )}
-        </section>
-      )}
+      {staffingControls}
       {portalInternalEdition && info.can_manage && online && (
         <Suspense fallback={null}>
           <AssignmentMatchingRequirements
@@ -773,6 +849,7 @@ function JobDispatchSummary({
   contact,
   version,
   editable,
+  embedded = false,
 }: {
   job: Job;
   organisationId?: string | null;
@@ -782,6 +859,7 @@ function JobDispatchSummary({
   contact?: JobDispatchContact | null;
   version: number;
   editable: boolean;
+  embedded?: boolean;
 }) {
   const { t } = useTranslation("jobLifecycle");
   const online = useOnline();
@@ -798,10 +876,13 @@ function JobDispatchSummary({
   return (
     <section
       className="job-life-dispatch"
-      aria-labelledby="job-dispatch-heading"
+      aria-labelledby={embedded ? undefined : "job-dispatch-heading"}
+      aria-label={embedded ? t("dispatch") : undefined}
     >
       <div className="job-life-dispatch-heading">
-        <h3 id="job-dispatch-heading">{t("dispatch")}</h3>
+        <h3 id={embedded ? undefined : "job-dispatch-heading"}>
+          {t("dispatch")}
+        </h3>
         {company && editable && !editing && (
           <Button
             variant="secondary"

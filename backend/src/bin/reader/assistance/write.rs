@@ -23,7 +23,7 @@ const ANNOUNCEMENT_AUDIT_ACTIONS: [&str; 4] = [
     "announcement.archived",
     "announcement.recovered",
 ];
-const SUPPORT_AUDIT_ACTIONS: [&str; 9] = [
+const SUPPORT_AUDIT_ACTIONS: [&str; 10] = [
     "support.created",
     "support.reply",
     "support.internal_note",
@@ -33,6 +33,7 @@ const SUPPORT_AUDIT_ACTIONS: [&str; 9] = [
     "support.assign",
     "support.links",
     "support.attach",
+    "support.delete",
 ];
 
 fn own(field: &'static str) -> Expr {
@@ -384,6 +385,61 @@ fn install_update(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     )
 }
 
+fn install_delete(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+    let by_ticket = Expr::col("ticket_id").eq(setting_uuid("luminovia.support_ticket"));
+    let ticket_id = Expr::col("id").eq(setting_uuid("luminovia.support_ticket"));
+    c.install_built(
+        "assist_delete_",
+        path().eq(UPDATE).and(has_actor()).and(support()),
+        &[
+            (
+                "notifications",
+                "id,kind,resource_id",
+                "public.notifications",
+                Expr::col("kind")
+                    .eq("support_update")
+                    .and(Expr::col("resource_id").eq(setting_uuid("luminovia.support_ticket"))),
+                "select,delete",
+            ),
+            (
+                "attachments",
+                "id,ticket_id",
+                "private.support_attachments",
+                by_ticket.clone(),
+                "select,delete",
+            ),
+            (
+                "events",
+                "id,ticket_id",
+                "private.support_events",
+                by_ticket.clone(),
+                "select,delete",
+            ),
+            (
+                "messages",
+                "id,ticket_id",
+                "private.support_messages",
+                by_ticket.clone(),
+                "select,delete",
+            ),
+            (
+                "requests",
+                "actor_id,request_id,ticket_id",
+                "private.support_requests",
+                by_ticket,
+                "select,delete",
+            ),
+            (
+                "ticket",
+                "id,version",
+                "private.support_tickets",
+                ticket_id,
+                "select,delete",
+            ),
+        ],
+    )
+}
+
 pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     for install in [
         install_lock,
@@ -391,8 +447,46 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
         install_edit,
         install_write,
         install_update,
+        install_delete,
     ] {
         install(c)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delete_views_require_support_capability_and_allow_support_delete_audit() {
+        let mut out = Vec::new();
+        let mut cmds = Commands::new(&mut out, Some("writer"));
+        commands(&mut cmds).unwrap();
+        let rendered = String::from_utf8(out).unwrap();
+        assert!(rendered.contains("'support.delete'"));
+        for suffix in [
+            "notifications",
+            "attachments",
+            "events",
+            "messages",
+            "requests",
+            "ticket",
+        ] {
+            assert!(
+                rendered.contains(&format!(
+                    "grant select,delete on private.assist_delete_{suffix} to authenticated;"
+                )),
+                "missing delete grant for {suffix}"
+            );
+            assert!(
+                rendered.contains(&format!(
+                    "create or replace view private.assist_delete_{suffix} with (security_barrier=true) as"
+                )),
+                "missing view for {suffix}"
+            );
+        }
+        assert!(rendered.contains(r#"FROM "private"."assist_actor""#));
+        assert!(rendered.contains(r#"SELECT "support" FROM "private"."assist_actor""#));
+    }
 }

@@ -4,14 +4,14 @@ use crate::invoice_repository::builder::{statement, text};
 use sea_query::{Expr, ExprTrait, LockType, Order, Query};
 use sqlx::PgConnection;
 
-pub(super) async fn actor(db: &mut PgConnection) -> Result<String> {
+pub(super) async fn actor(db: &mut PgConnection) -> Result<(String, String)> {
     let (sql, args) = statement(
         Query::select()
-            .column("singleton")
+            .column("edition")
             .from(("private", "academy_upload_lock_installation"))
             .lock(LockType::Share),
     );
-    sqlx::query_with(sql, args)
+    let edition: String = sqlx::query_scalar_with(sql, args)
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
@@ -33,7 +33,7 @@ pub(super) async fn actor(db: &mut PgConnection) -> Result<String> {
             .lock(LockType::Share),
     );
     sqlx::query_with(sql, args).execute(db).await?;
-    Ok(profile)
+    Ok((profile, edition))
 }
 pub(super) async fn expiry(
     db: &mut PgConnection,

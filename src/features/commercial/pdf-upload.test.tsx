@@ -160,3 +160,31 @@ it("refreshes the file list and registration picker after a clean standalone con
   expect(client.getQueryState(documents)?.isInvalidated).toBe(true);
   expect(client.getQueryState(candidates)?.isInvalidated).toBe(true);
 });
+
+it("shows invoice-specific drop hint and maps scanner_unavailable error code", async () => {
+  const user = userEvent.setup();
+  uploadDocument.mockRejectedValue(new Error("scanner_unavailable"));
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+      }
+    >
+      <CommercialPdfUpload
+        kind="invoice"
+        ownerId="lecturer"
+        label="Rechnung als PDF"
+      />
+    </QueryClientProvider>,
+  );
+  expect(
+    screen.getByText("Oder eine Rechnungs-PDF hier ablegen."),
+  ).toBeVisible();
+  await user.upload(
+    screen.getByLabelText("Rechnung als PDF"),
+    new File(["%PDF-1.7"], "invoice.pdf", { type: "application/pdf" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Die Sicherheitsprüfung für Dateien ist derzeit nicht erreichbar.",
+  );
+});

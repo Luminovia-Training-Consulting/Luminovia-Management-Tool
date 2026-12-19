@@ -125,7 +125,7 @@ export function CalendarPlanningTool({
     end.diff(start, "hours").hours <= 93 * 24;
   const download = useMutation({
     mutationFn: async (asCommands: boolean) => {
-      if (!validRange) throw new Error("record_identity");
+      if (!validRange) throw new Error("calendar_range_invalid");
       const snapshot = await readPlanningCalendar(
         session,
         scope,

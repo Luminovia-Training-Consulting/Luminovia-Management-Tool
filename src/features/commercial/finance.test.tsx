@@ -1599,17 +1599,22 @@ it("enables invoicing when a scheduled assignment becomes eligible on the open p
     await act(async () => {
       await vi.advanceTimersByTimeAsync(100);
     });
-    const dialog = within(
-      screen.getByRole("dialog", { name: "Rechnung einreichen" }),
-    );
+    expect(
+      screen.queryByRole("dialog", { name: "Rechnung einreichen" }),
+    ).toBeNull();
+    expect(
+      screen.getByText(/Fictional course becomes-ready.*ist erst ab/),
+    ).toBeVisible();
     const startInvoice = { name: "Für diesen Kurs abrechnen" };
     const claim = { name: /Fictional course becomes-ready/ };
-    expect(dialog.queryByRole("checkbox", claim)).toBeNull();
     const earningsReads = calls("finance_earnings_snapshot").length;
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_900);
     });
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Rechnung einreichen" }),
+    );
     expect(dialog.getByRole("checkbox", claim)).toBeChecked();
     expect(calls("finance_earnings_snapshot")).toHaveLength(earningsReads);
     fireEvent.click(dialog.getByRole("button", { name: "Schließen" }));
@@ -1624,7 +1629,7 @@ it("enables invoicing when a scheduled assignment becomes eligible on the open p
   }
 });
 
-it("waits for series eligibility before displaying regular invoice assignments", async () => {
+it("shows a non-blocking warning when series eligibility fails and still allows standard claim selection", async () => {
   earnings = [earning("pending-series")];
   let rejectRead!: (error: unknown) => void;
   let blocked = true;
@@ -1646,9 +1651,19 @@ it("waits for series eligibility before displaying regular invoice assignments",
   const claim = { name: /Fictional course pending-series/ };
   expect(dialog.queryByRole("checkbox", claim)).toBeNull();
   await waitFor(() => expect(rejectRead).toBeTypeOf("function"));
+  const firstReject = rejectRead;
+  await act(async () => firstReject(new Error("series lookup unavailable")));
+  await waitFor(
+    () =>
+      expect(calls("invoice_series_records").length).toBeGreaterThanOrEqual(2),
+    { timeout: 3000 },
+  );
   await act(async () => rejectRead(new Error("series lookup unavailable")));
-  const retry = await dialog.findByRole("button", { name: "Erneut versuchen" });
-  expect(dialog.queryByRole("checkbox", claim)).toBeNull();
+  const retry = await dialog.findByRole("button", { name: "Erneut prüfen" });
+  expect(
+    dialog.getByText(/Rechnungsserien konnten nicht geladen werden/),
+  ).toBeVisible();
+  expect(await dialog.findByRole("checkbox", claim)).toBeChecked();
   expect(state.upload).not.toHaveBeenCalled();
   expect(calls("submit_invoice")).toHaveLength(0);
   blocked = false;

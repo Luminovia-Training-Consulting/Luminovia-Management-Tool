@@ -181,7 +181,8 @@ async fn db_commercial_business_receipts() {
         )
         .await?;
 
-        let start_ms = now_ms() + 21 * 86_400_000;
+        let base_day_ms = (now_ms() + 21 * 86_400_000) / 86_400_000 * 86_400_000;
+        let start_ms = base_day_ms + 10 * 3_600_000;
         let end_ms = start_ms + 3_600_000;
         let start_iso = format_utc_millis(start_ms)?;
         let end_iso = format_utc_millis(end_ms)?;

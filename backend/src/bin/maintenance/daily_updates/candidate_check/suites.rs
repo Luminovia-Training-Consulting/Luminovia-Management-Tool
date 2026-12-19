@@ -377,10 +377,35 @@ async fn resolve_test_binary(
     parse_artifact_executable_from_cargo_json(&out, target)
 }
 
-pub(super) async fn run_ops_subcommand(
+pub(crate) fn candidate_template_name(project: &str) -> Result<String, String> {
+    let suffix = if project.len() >= 8 {
+        let tail = &project[project.len() - 8..];
+        if tail
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+        {
+            Some(tail.to_owned())
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let suffix = match suffix {
+        Some(value) => value,
+        None => {
+            let mut rand = [0u8; 4];
+            getrandom::fill(&mut rand).map_err(|e| e.to_string())?;
+            rand.iter().map(|b| format!("{b:02x}")).collect()
+        }
+    };
+    Ok(format!("portal_test_template_{suffix}"))
+}
+
+async fn run_ops_args(
     ops_bin: &Path,
-    flag: &str,
-    scratch: &Path,
+    args: &[String],
+    cwd: &Path,
     child_env: &BTreeMap<String, String>,
     secrets: &[String],
     timeout_ms: u64,
@@ -388,8 +413,8 @@ pub(super) async fn run_ops_subcommand(
     let exe_str = ops_bin.to_string_lossy().into_owned();
     let _ = run_child(ChildCommand {
         file: &exe_str,
-        args: &[flag.to_owned()],
-        cwd: scratch,
+        args,
+        cwd,
         env_map: child_env,
         input: None,
         timeout_ms,
@@ -399,6 +424,25 @@ pub(super) async fn run_ops_subcommand(
     })
     .await?;
     Ok(())
+}
+
+pub(super) async fn run_ops_subcommand(
+    ops_bin: &Path,
+    flag: &str,
+    scratch: &Path,
+    child_env: &BTreeMap<String, String>,
+    secrets: &[String],
+    timeout_ms: u64,
+) -> Result<(), String> {
+    run_ops_args(
+        ops_bin,
+        &[flag.to_owned()],
+        scratch,
+        child_env,
+        secrets,
+        timeout_ms,
+    )
+    .await
 }
 
 pub(super) async fn run_candidate_rust_suites(
@@ -423,25 +467,62 @@ pub(super) async fn run_candidate_rust_suites(
     let targets_override = std::env::var("PORTAL_CANDIDATE_TEST_TARGETS").ok();
     let targets =
         discover_candidate_test_targets(candidate_root, targets_override.as_deref(), clean_env)?;
-    for target in targets {
+    let needs_template = targets.iter().any(|t| t.name == "db");
+    let mut suite_env = child_env.clone();
+    if needs_template {
+        let template_name = candidate_template_name(project)?;
+        suite_env.insert("PORTAL_TEST_DB_TEMPLATE".to_owned(), template_name);
         inspect_owned_container(project, &db_name, scratch, clean_env, secrets).await?;
-        let bin = resolve_test_binary(candidate_root, &target.name, clean_env, secrets).await?;
-        let bin_str = bin.to_string_lossy().into_owned();
-        let _ = run_child(ChildCommand {
-            file: &bin_str,
-            args: &[format!("--test-threads={}", target.threads)],
-            cwd: scratch,
-            env_map: child_env,
-            input: None,
-            timeout_ms: target.timeout_ms,
-            include_stderr: false,
-            journal: false,
+        run_ops_args(
+            ops_bin,
+            &["--prepare-database-template".to_owned()],
+            candidate_root,
+            &suite_env,
             secrets,
-        })
+            660_000,
+        )
         .await?;
-        println!("PASS candidate rust test target {}", target.name);
-        executed += 1;
+        println!("PASS candidate luminovia-ops --prepare-database-template");
     }
 
-    Ok(executed)
+    let loop_result = async {
+        for target in targets {
+            inspect_owned_container(project, &db_name, scratch, clean_env, secrets).await?;
+            let bin = resolve_test_binary(candidate_root, &target.name, clean_env, secrets).await?;
+            let bin_str = bin.to_string_lossy().into_owned();
+            let _ = run_child(ChildCommand {
+                file: &bin_str,
+                args: &[format!("--test-threads={}", target.threads)],
+                cwd: scratch,
+                env_map: &suite_env,
+                input: None,
+                timeout_ms: target.timeout_ms,
+                include_stderr: false,
+                journal: false,
+                secrets,
+            })
+            .await?;
+            println!("PASS candidate rust test target {}", target.name);
+            executed += 1;
+        }
+        Ok::<usize, String>(executed)
+    }
+    .await;
+
+    if needs_template {
+        let _ = run_ops_args(
+            ops_bin,
+            &[
+                "--prepare-database-template".to_owned(),
+                "--drop".to_owned(),
+            ],
+            candidate_root,
+            &suite_env,
+            secrets,
+            120_000,
+        )
+        .await;
+    }
+
+    loop_result
 }

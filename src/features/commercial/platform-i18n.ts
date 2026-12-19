@@ -520,6 +520,90 @@ const pairs: Record<string, [string, string]> = {
     "Volle Auftragspreise und Plattformanteile sind nur für die autorisierten Rollen sichtbar.",
     "Full contract fees and platform shares are shown only to authorised roles.",
   ],
+  splitCorrectionOpen: [
+    "Honorar & Aufteilung korrigieren",
+    "Correct fee & split",
+  ],
+  splitCorrectionTitle: [
+    "Honorar & Aufteilung nach Besetzung korrigieren",
+    "Correct fee & split after assignment",
+  ],
+  splitCorrectionGrossLocked: [
+    "Der vereinbarte Kundenpreis (Brutto) bleibt nach der Bestätigung gesperrt. Du kannst die interne Aufteilung über ein neues Dozierendenhonorar oder den Plattformanteil anpassen.",
+    "The confirmed customer price (gross) remains locked after confirmation. You can adjust the internal split by entering a new lecturer fee or target platform share.",
+  ],
+  splitCorrectionModeNet: [
+    "Neues Dozierendenhonorar",
+    "New lecturer fee (net)",
+  ],
+  splitCorrectionModePercent: [
+    "Ziel-Plattformanteil (%)",
+    "Target platform share (%)",
+  ],
+  splitCorrectionModeFixed: [
+    "Ziel-Plattformanteil (Betrag)",
+    "Target platform share (amount)",
+  ],
+  splitCorrectionNetRate: [
+    "Neuer Einheitssatz netto ({{currency}})",
+    "New net unit rate ({{currency}})",
+  ],
+  splitCorrectionNetTotal: [
+    "Neues Gesamthonorar netto ({{currency}})",
+    "New net total fee ({{currency}})",
+  ],
+  splitCorrectionPlatformPercent: ["Plattformanteil (%)", "Platform share (%)"],
+  splitCorrectionPlatformFixed: [
+    "Plattformanteil gesamt ({{currency}})",
+    "Total platform share ({{currency}})",
+  ],
+  splitCorrectionReason: [
+    "Begründung (mindestens 5 Zeichen)",
+    "Reason (at least 5 characters)",
+  ],
+  splitCorrectionReasonPlaceholder: [
+    "z. B. angepasste Aufteilung nach Rücksprache",
+    "e.g. adjusted split after review",
+  ],
+  splitCorrectionSubmit: [
+    "Korrektur verbindlich speichern",
+    "Save split correction",
+  ],
+  splitCorrectionCancel: ["Abbrechen", "Cancel"],
+  splitCorrectionUnavailable: [
+    "Diese Buchung kann derzeit nicht direkt korrigiert werden (z. B. bereits abgerechnet, in Prüfung, begonnen oder ohne Berechtigung).",
+    "This assignment cannot be corrected directly right now (e.g. already invoiced, under review, started, or missing permission).",
+  ],
+  splitCorrectionInvalidRange: [
+    "Das Dozierendenhonorar muss größer als 0 und darf höchstens so hoch wie der Bruttopreis sein.",
+    "The lecturer fee must be greater than 0 and cannot exceed the gross price.",
+  ],
+  splitCorrectionInvalidReason: [
+    "Bitte gib eine Begründung mit mindestens 5 Zeichen an.",
+    "Please enter a reason with at least 5 characters.",
+  ],
+  splitCorrectionPreviewGross: [
+    "Kundenpreis (gesperrt)",
+    "Customer price (locked)",
+  ],
+  splitCorrectionPreviewPlatform: ["Plattformanteil", "Platform share"],
+  splitCorrectionPreviewNet: ["Dozierendenhonorar (neu)", "Lecturer fee (new)"],
+  splitCorrectionSaved: [
+    "Die korrigierte Aufteilung wurde gespeichert.",
+    "The corrected split has been saved.",
+  ],
+  splitCorrectionConflict: [
+    "Der Auftrag wurde zwischenzeitlich geändert (409). Bitte lade den Stand neu.",
+    "The assignment changed in the meantime (409). Please reload and try again.",
+  ],
+  splitCorrectionBadRequest: [
+    "Ungültige Werte oder der Vorgang ist gesperrt (22023). Prüfe Honorgrenzen und Abrechnungsstatus.",
+    "Invalid values or the assignment is locked (22023). Check fee limits and billing status.",
+  ],
+  splitCorrectionDenied: [
+    "Keine Berechtigung zur Korrektur dieser Preisaufteilung (42501).",
+    "You do not have permission to correct this fee split (42501).",
+  ],
 };
 for (const [language, index] of [
   ["de", 0],

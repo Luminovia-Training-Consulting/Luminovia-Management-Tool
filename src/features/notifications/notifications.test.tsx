@@ -818,14 +818,14 @@ it("keeps the published course code, title and job link in the course preview", 
   expect(
     categories.getAllByRole("button").map((button) => button.textContent),
   ).toEqual([
-    "Alle",
+    "Alle 1",
     "Nachrichten",
-    "Kurse",
+    "Kurse 1",
     "Aufgaben",
     "Finanzen",
     "Support",
   ]);
-  await userEvent.click(categories.getByRole("button", { name: "Kurse" }));
+  await userEvent.click(categories.getByRole("button", { name: /^Kurse/ }));
   const row = within(preview.getByRole("listitem"));
   expect(row.getByText("Neuer Kursauftrag veröffentlicht")).toBeVisible();
   expect(row.getByText(offer.title)).toBeVisible();
@@ -864,7 +864,7 @@ it("shows a readable chat preview with its time and separate read action", async
     await screen.findByLabelText("Benachrichtigungen: 2 ungelesen"),
   );
   const panel = screen.getByRole("region", { name: "Benachrichtigungen" });
-  const messages = within(panel).getByRole("button", { name: "Nachrichten" });
+  const messages = within(panel).getByRole("button", { name: /^Nachrichten/ });
   await userEvent.click(messages);
   expect(messages).toHaveAttribute("aria-pressed", "true");
   expect(within(panel).queryByText(notice.title)).not.toBeInTheDocument();
@@ -1215,7 +1215,7 @@ it("filters only loaded preview categories and retains invoice and message rows 
   view(<NotificationsMenu id="actor-a" zone="UTC" />);
   fireEvent.click(document.querySelector(".notification-menu>summary")!);
   await screen.findByText(invoice.title);
-  await userEvent.click(screen.getByRole("button", { name: "Finanzen" }));
+  await userEvent.click(screen.getByRole("button", { name: /^Finanzen/ }));
   expect(screen.getByText(invoice.title)).toBeVisible();
   expect(screen.queryByText(notice.title)).not.toBeInTheDocument();
   expect(
@@ -1223,7 +1223,7 @@ it("filters only loaded preview categories and retains invoice and message rows 
       "Filtert die zuletzt geladenen Meldungen dieser Vorschau.",
     ),
   ).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Alle" }));
+  await userEvent.click(screen.getByRole("button", { name: /^Alle/ }));
   expect(screen.getByText(notice.title)).toBeVisible();
   expect(screen.getByText(invoice.title)).toBeVisible();
 });
@@ -1484,7 +1484,7 @@ it("marks only displayed unread IDs while a category is selected", async () => {
   });
   view(<NotificationsPage />);
   await screen.findByText(chat.title);
-  await userEvent.click(screen.getByRole("button", { name: /^Nachrichten$/ }));
+  await userEvent.click(screen.getByRole("button", { name: /^Nachrichten/ }));
   expect(screen.queryByText(notice.title)).not.toBeInTheDocument();
   await userEvent.click(
     screen.getByRole("button", {
@@ -1661,4 +1661,148 @@ describe("NotificationRow", () => {
       expect(mark).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("notifications UX enhancements", () => {
+  it("requests p_unread_only=true in bell menu, exposes /settings link, and allows marking read items unread", async () => {
+    const readRow = {
+      ...notice,
+      id: "aaaa1111-1111-4111-8111-111111111111",
+      title: "Already read item",
+      read_at: notice.created_at,
+    };
+    const unreadRow = {
+      ...notice,
+      id: "bbbb2222-2222-4222-8222-222222222222",
+      title: "Older unread item",
+      read_at: null,
+    };
+    const original = state.rpc.getMockImplementation()!;
+    state.rpc.mockImplementation((name, payload) => {
+      if (name === "notification_inbox") {
+        const result = Promise.resolve({
+          data: {
+            items: payload?.p_unread_only ? [unreadRow] : [readRow],
+            unread_count: 1,
+            as_of: "2026-12-19T12:00:00Z",
+          },
+          error: null,
+        });
+        return Object.assign(result, { abortSignal: () => result });
+      }
+      return original(name, payload);
+    });
+    view(<NotificationsMenu id="actor-a" zone="UTC" />);
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByLabelText("Benachrichtigungen: 1 ungelesen"),
+    );
+    expect(
+      screen.getByRole("link", { name: "Benachrichtigungen einstellen" }),
+    ).toHaveAttribute("href", "/settings");
+    expect(
+      screen.getByRole("button", { name: "Als ungelesen markieren" }),
+    ).toBeVisible();
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Lesestatus" }),
+      "unread",
+    );
+    expect(await screen.findByText("Older unread item")).toBeVisible();
+    expect(state.rpc).toHaveBeenCalledWith("notification_inbox", {
+      p_limit: 8,
+      p_unread_only: true,
+    });
+  });
+
+  it("supports keyword search, date grouping, relative timestamps, quiet-hours notice, and inline undo", async () => {
+    const now = Date.now();
+    const todayIso = new Date(now - 5 * 60_000).toISOString();
+    const yesterdayIso = new Date(now - 24 * 3_600_000).toISOString();
+    const olderIso = new Date(now - 10 * 86_400_000).toISOString();
+    const items = [
+      {
+        ...notice,
+        id: "11111111-1111-4111-8111-111111111111",
+        kind: "course_start_lecturer_reminder",
+        title: "Alpha Seminar",
+        created_at: todayIso,
+      },
+      {
+        ...notice,
+        id: "22222222-2222-4222-8222-222222222222",
+        kind: "course_start_company_reminder",
+        title: "Beta Workshop",
+        created_at: yesterdayIso,
+      },
+      {
+        ...notice,
+        id: "33333333-3333-4333-8333-333333333333",
+        kind: "support_update",
+        title: "Gamma Ticket",
+        created_at: olderIso,
+      },
+    ];
+    const original = state.rpc.getMockImplementation()!;
+    state.rpc.mockImplementation((name, payload) => {
+      if (name === "notification_inbox") {
+        const result = Promise.resolve({
+          data: {
+            items,
+            unread_count: 3,
+            quiet_active: true,
+            attention_count: 1,
+            as_of: new Date(now).toISOString(),
+          },
+          error: null,
+        });
+        return Object.assign(result, { abortSignal: () => result });
+      }
+      return original(name, payload);
+    });
+    view(<NotificationsPage />);
+    expect(await screen.findByText("Alpha Seminar")).toBeVisible();
+    expect(screen.getByText(/Ruhezeit aktiv/)).toBeVisible();
+    expect(screen.getByText(/1 wichtiger ungelesener Hinweis/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Heute" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Gestern" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Älter" })).toBeVisible();
+    expect(screen.getByText("vor 5 Min.")).toHaveAttribute("title");
+    expect(
+      screen.getByRole("button", { name: /Kurse\s*2/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Support\s*1/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Kursstart-Erinnerung (Lehrkraft)")).toBeVisible();
+    expect(
+      screen.getByText("Kursstart-Erinnerung (Unternehmen)"),
+    ).toBeVisible();
+
+    const user = userEvent.setup();
+    const search = screen.getByRole("searchbox", {
+      name: "Meldungen durchsuchen",
+    });
+    await user.type(search, "Beta");
+    expect(screen.queryByText("Alpha Seminar")).not.toBeInTheDocument();
+    expect(screen.getByText("Beta Workshop")).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Suche zurücksetzen" }),
+    );
+    expect(screen.getByText("Alpha Seminar")).toBeVisible();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Gesamten Posteingang als gelesen markieren",
+      }),
+    );
+    const undo = await screen.findByRole("button", { name: "Rückgängig" });
+    await user.click(undo);
+    await waitFor(() =>
+      expect(state.rpc).toHaveBeenCalledWith("mark_notifications", {
+        p_ids: [items[0].id, items[1].id, items[2].id],
+        p_all_before: null,
+        p_read: false,
+      }),
+    );
+  });
 });

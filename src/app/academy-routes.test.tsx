@@ -1056,7 +1056,10 @@ it("updates the signed-out Academy tab icon and restores the signed fallback", a
         `data:image/png;base64,${fake.brandLogo}`,
       ),
     );
-    expect(touchIcon).toHaveAttribute("href", "/icons/apple-touch-icon.png");
+    expect(touchIcon).toHaveAttribute(
+      "href",
+      `data:image/png;base64,${fake.brandLogo}`,
+    );
 
     fake.brandLogo = null;
     await act(async () =>
@@ -1065,6 +1068,7 @@ it("updates the signed-out Academy tab icon and restores the signed fallback", a
     await waitFor(() =>
       expect(favicon).toHaveAttribute("href", "/icons/icon-192.png"),
     );
+    expect(touchIcon).toHaveAttribute("href", "/icons/apple-touch-icon.png");
   } finally {
     favicon.remove();
     touchIcon.remove();

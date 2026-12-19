@@ -137,10 +137,89 @@ fn job_access() -> Expr {
         .and(Expr::exists(published)))
 }
 
+fn booked_lecturer_cv() -> Expr {
+    let client = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from(("private", "reader_roles"))
+            .and_where(Expr::col("role").eq("client"))
+            .take(),
+    );
+    let clean_current_version = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("public", "document_versions"), "v")
+            .and_where(Expr::col(("v", "id")).eq(doc("current_version_id")))
+            .and_where(Expr::col(("v", "document_id")).eq(doc("id")))
+            .and_where(Expr::col(("v", "status")).eq("clean"))
+            .take(),
+    );
+    let blocked = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "company_lecturer_blocks"), "b")
+            .and_where(Expr::col(("b", "organisation_id")).equals(("m", "organisation_id")))
+            .and_where(Expr::col(("b", "lecturer_id")).equals(("c", "lecturer_id")))
+            .and_where(Expr::col(("b", "blocked")))
+            .take(),
+    );
+    let archived_run = Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("public", "course_runs"), "r")
+            .and_where(Expr::col(("r", "id")).equals(("j", "course_run_id")))
+            .and_where(Expr::col(("r", "archived_at")).is_not_null())
+            .take(),
+    );
+    let active_booking = Query::select()
+        .expr(Expr::val(1))
+        .from_as(("public", "job_claims"), "c")
+        .join_as(
+            InnerJoin,
+            ("public", "jobs"),
+            "j",
+            Expr::col(("j", "id"))
+                .equals(("c", "job_id"))
+                .and(Expr::col(("j", "status")).ne("archived")),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", "reader_job_owners"),
+            "o",
+            Expr::col(("o", "job_id")).equals(("j", "id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("private", "dashboard_memberships"),
+            "m",
+            Expr::col(("m", "organisation_id")).equals(("o", "organisation_id")),
+        )
+        .and_where(Expr::col(("c", "lecturer_id")).eq(doc("owner_id")))
+        .and_where(Expr::col(("c", "status")).eq("confirmed"))
+        .and_where(archived_run.not())
+        .and_where(blocked.not())
+        .take();
+    doc("kind")
+        .eq("cv")
+        .and(doc("status").eq("clean"))
+        .and(doc("current_version_id").is_not_null())
+        .and(actor("route").is_in(["/rpc/document_index", "/rpc/file_delivery_metadata"]))
+        .and(
+            actor("route")
+                .ne("/rpc/file_delivery_metadata")
+                .or(actor("version_key").is_null())
+                .or(actor("version_key").eq(doc("current_version_id"))),
+        )
+        .and(clean_current_version)
+        .and(client)
+        .and(Expr::exists(active_booking))
+}
+
 fn standard_access() -> Expr {
     let personal = doc("owner_id")
         .eq(actor("id"))
         .or(doc("kind").eq("cv").and(actor("users")))
+        .or(booked_lecturer_cv())
         .or(doc("kind").eq("contract").and(grant("contracts.read")))
         .or(doc("kind").eq("invoice").and(grant("finance.manage")));
     let room = listed(doc("room_id"), "reader_task_rooms", "id");
@@ -409,4 +488,21 @@ pub(super) fn filing_delivery() -> SelectStatement {
         .and_where(unfenced())
         .and_where(visible("filing_visible").or(shared))
         .take()
+}
+
+#[test]
+fn filing_visible_scopes_booked_company_cv_access() {
+    let sql = filing_visible().to_string(sea_query::PostgresQueryBuilder);
+    for marker in [
+        "reader_job_owners",
+        "dashboard_memberships",
+        "company_lecturer_blocks",
+        "course_runs",
+        "archived_at",
+        "current_version_id",
+        "version_key",
+        "/rpc/file_delivery_metadata",
+    ] {
+        assert!(sql.contains(marker), "missing {marker} in {sql}");
+    }
 }

@@ -4,7 +4,10 @@
  */
 import { portalInternalEdition } from "../../lib/installation-brand";
 import { AcademyBrandImage } from "../branding/academy-logo-image";
-import { useAcademyBrand } from "../branding/academy-branding";
+import {
+  useAcademyBrand,
+  useAcademyBrandLogo,
+} from "../branding/academy-branding";
 import { type ReactNode, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -31,6 +34,7 @@ export function Login({
   returnPath = "/",
 }: { footer?: ReactNode; returnPath?: string } = {}) {
   const brand = useAcademyBrand();
+  const customLogo = useAcademyBrandLogo();
   const { t } = useTranslation();
   const { session, loading } = useAuth();
   const online = useOnline();
@@ -94,10 +98,12 @@ export function Login({
     <div className="login-layout">
       <section className="login-story">
         {portalInternalEdition ? (
-          <img
-            className="brand-full"
-            src={brand.logo}
-            alt="Luminovia Training & Consulting"
+          <AcademyBrandImage
+            className={
+              customLogo ? "brand-full academy-logo-preview" : "brand-full"
+            }
+            fallback={brand.logo}
+            alt={brand.name}
           />
         ) : (
           <AcademyBrandImage

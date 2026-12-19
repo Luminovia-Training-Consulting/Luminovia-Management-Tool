@@ -257,6 +257,10 @@ const pairs: Record<string, [string, string]> = {
     "Oder eine unterschriebene PDF hier ablegen.",
     "Or drop an executed PDF here.",
   ],
+  dropInvoicePdf: [
+    "Oder eine Rechnungs-PDF hier ablegen.",
+    "Or drop an invoice PDF here.",
+  ],
   uploading: [
     "PDF wird hochgeladen und geprüft … {{progress}} %",
     "Uploading and checking PDF … {{progress}}%",
@@ -264,6 +268,30 @@ const pairs: Record<string, [string, string]> = {
   uploadFailed: [
     "Das PDF wurde nicht hochgeladen oder freigegeben. Prüfe Dateityp, Größe und Verbindung und versuche es erneut.",
     "The PDF was not uploaded or approved. Check its type, size and connection and retry.",
+  ],
+  uploadScannerUnavailable: [
+    "Die Sicherheitsprüfung für Dateien ist derzeit nicht erreichbar. Bitte versuche es später erneut.",
+    "The file security scanner is currently unavailable. Please try again later.",
+  ],
+  uploadScanRejected: [
+    "Die Datei wurde von der Sicherheitsprüfung abgelehnt und nicht gespeichert.",
+    "The file was rejected by the security scan and was not saved.",
+  ],
+  uploadAccessDenied: [
+    "Dir fehlt die Berechtigung zum Hochladen dieser Datei.",
+    "You do not have permission to upload this file.",
+  ],
+  uploadFileSize: [
+    "Die Datei ist zu groß oder leer. Bitte wähle eine PDF bis maximal 100 MiB.",
+    "The file is too large or empty. Please choose a PDF up to 100 MiB.",
+  ],
+  uploadUnsupportedType: [
+    "Es werden nur PDF-Dateien (.pdf) akzeptiert.",
+    "Only PDF files (.pdf) are accepted.",
+  ],
+  uploadAccountChanged: [
+    "Dein Konto wurde gewechselt. Bitte lade die Seite neu und versuche es erneut.",
+    "Your account changed. Please reload the page and try again.",
   ],
   fileReady: ["PDF geprüft und bereit.", "PDF checked and ready."],
   profileContract: ["Mein Vertrag", "My contract"],
@@ -743,6 +771,45 @@ const pairs: Record<string, [string, string]> = {
   invoiceNotReady: [
     "Der letzte geplante Unterrichtstermin hat noch nicht geendet.",
     "The last scheduled session has not ended yet.",
+  ],
+  invoiceZeroAmount: [
+    "Für diesen Auftrag beträgt das Honorar 0,00 und kann nicht abgerechnet werden.",
+    "This assignment has a 0.00 fee and cannot be invoiced.",
+  ],
+  invoiceSeriesWarning: [
+    "Rechnungsserien konnten nicht geladen werden. Du kannst eine normale Rechnung dennoch einreichen; der Server prüft automatisch, ob eine Serie vorliegt.",
+    "Invoice series could not be loaded. You can still submit a standard invoice; the server automatically enforces series exclusivity.",
+  ],
+  invoiceSeriesRetry: ["Erneut prüfen", "Retry check"],
+  requestedClaimInvoiced: [
+    "Für „{{title}}“ wurde bereits eine Rechnung eingereicht.",
+    "An invoice has already been submitted for “{{title}}”.",
+  ],
+  requestedClaimViewInvoice: ["Rechnung ansehen", "View invoice"],
+  requestedClaimReview: [
+    "„{{title}}“ muss vor einer Rechnung zuerst geprüft werden.",
+    "“{{title}}” requires review before an invoice can be submitted.",
+  ],
+  requestedClaimUpcoming: [
+    "„{{title}}“ kann noch nicht abgerechnet werden. Der letzte geplante Unterrichtstermin hat noch nicht geendet.",
+    "“{{title}}” cannot be invoiced yet. The last scheduled session has not ended yet.",
+  ],
+  requestedClaimUpcomingAt: [
+    "„{{title}}“ ist erst ab {{date}} abrechenbar.",
+    "“{{title}}” becomes eligible for invoicing on {{date}}.",
+  ],
+  requestedClaimZeroAmount: [
+    "„{{title}}“ hat einen Betrag von 0,00 und kann nicht abgerechnet werden.",
+    "“{{title}}” has a 0.00 amount and cannot be invoiced.",
+  ],
+  requestedClaimSeries: [
+    "„{{title}}“ ist Teil einer Rechnungsserie. Nutze den Bereich „Rechnungsserien zur Einreichung“.",
+    "“{{title}}” belongs to an invoice series. Use the “Invoices in a series awaiting submission” section.",
+  ],
+  requestedClaimDismiss: ["Hinweis schließen", "Dismiss notice"],
+  requestedClaimNotAvailable: [
+    "Der verknüpfte Auftrag ist derzeit nicht als abrechenbare Buchung verfügbar. Du kannst stattdessen einen anderen berechtigten Auftrag auswählen.",
+    "The linked assignment is not currently available for invoicing. You can select another eligible assignment instead.",
   ],
   invoiceDueDefault: [
     "Ohne Angabe ist die Rechnung am {{date}} fällig (30 Tage nach Rechnungsdatum).",

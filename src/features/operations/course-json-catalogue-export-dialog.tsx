@@ -10,13 +10,14 @@ import { Dialog } from "../../components/ui/dialog";
 import { dateTimeOrNull, validZone } from "../../lib/dates";
 import { portalInternalEdition } from "../../lib/installation-brand";
 import { requireOnline, useOnline } from "../../lib/online";
-import { sessionCacheBoundary } from "../auth/session-cache-boundary";
+import i18n from "../../lib/i18n";
 import {
   scheduledCourseSummary,
   type CoursePhaseSelection,
 } from "../learning/course-phase";
 import { CoursePhaseFilter } from "../learning/course-phase-filter";
 import {
+  courseCatalogueExportJsonSchema,
   exportCourseCatalogueJson,
   filterExportCourses,
   filterExportTemplates,
@@ -26,10 +27,41 @@ import {
   type CourseCatalogueStatusFilter,
 } from "./course-json-catalogue-export";
 import { getCourseJsonRejection } from "./course-json-import-review";
+import { downloadCourseJson, sessionKey } from "./course-json-save";
 import { classifyCourseOffer } from "./course-offer-status";
 import type { CourseRun, Template } from "./data";
 import "./course-json-transfer-i18n";
 import "./course-json-transfer.css";
+
+const extraExportLabels = {
+  catalogueExportUnavailable: [
+    "Der Katalogexport ist in dieser Edition nicht verfügbar.",
+    "Catalogue export is not available in this edition.",
+  ],
+  catalogueExportScopeViolation: [
+    "Der Export wurde wegen einer Bereichsverletzung abgebrochen.",
+    "The export was stopped due to a scope violation.",
+  ],
+  catalogueExportMaterialChanged: [
+    "Eine eingebettete Datei hat sich während des Exports geändert. Starte den Export erneut.",
+    "An embedded file changed during export. Please start the export again.",
+  ],
+} as const;
+
+for (const [index, locale] of ["de", "en"].entries()) {
+  i18n.addResourceBundle(
+    locale,
+    "courseJsonTransfer",
+    Object.fromEntries(
+      Object.entries(extraExportLabels).map(([key, text]) => [
+        key,
+        text[index],
+      ]),
+    ),
+    true,
+    false,
+  );
+}
 
 export type CourseCataloguePageFilters = {
   search: string;
@@ -115,10 +147,6 @@ const descriptionKeyByRole: Record<CourseCatalogueExportRole, string> = {
   mixed: "catalogueExportDescMixed",
 };
 
-function sessionKey(session: Session) {
-  return `${session.user.id}:${sessionCacheBoundary(session.access_token) ?? "local"}`;
-}
-
 function defaultFilters(): CourseCatalogueExportFilters {
   return {
     selectionMode: "filtered",
@@ -144,6 +172,12 @@ function exportErrorMessageKey(error: unknown) {
       return "catalogueExportEmptyError";
     if (error.message === "course_json_material_limit")
       return "catalogueExportMaterialLimit";
+    if (error.message === "course_json_export_unavailable")
+      return "catalogueExportUnavailable";
+    if (error.message === "course_json_export_scope_violation")
+      return "catalogueExportScopeViolation";
+    if (error.message === "course_json_material_changed")
+      return "catalogueExportMaterialChanged";
   }
   return getCourseJsonRejection(error) ?? "exportError";
 }
@@ -970,6 +1004,19 @@ function CourseJsonCatalogueExportDialog({
                   {t(
                     exportMutation.isError ? "retry" : "catalogueExportAction",
                   )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    downloadCourseJson(
+                      courseCatalogueExportJsonSchema(),
+                      "luminovia-kurse-export-v1.schema.json",
+                    )
+                  }
+                >
+                  {t("schema")}
                 </Button>
               </div>
             </>

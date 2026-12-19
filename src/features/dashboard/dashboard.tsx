@@ -15,6 +15,7 @@ import {
   MapPin,
 } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
+import { useAcademyBrand } from "../branding/academy-branding";
 import {
   hasJobStaffRole,
   hasTeachingRole,
@@ -266,6 +267,7 @@ function CompanyOfferCard({
 /** Compose personal entry points, actual offers and confirmed assignments from shared queries. */
 export function Dashboard() {
   const { t, i18n } = useTranslation();
+  const brand = useAcademyBrand();
   const dashboard = useTranslation("dashboard").t;
   const inbox = useTranslation("inbox").t;
   const appeals = useTranslation("removalAppeals").t;
@@ -397,7 +399,7 @@ export function Dashboard() {
         <div className="dashboard-welcome-copy">
           <h1>
             {t("greeting", {
-              name: profile.data?.display_name.split(" ")[0] || "Luminovia",
+              name: profile.data?.display_name.split(" ")[0] || brand.shortName,
             })}
           </h1>
           <p>{dashboard("workspaceIntro")}</p>

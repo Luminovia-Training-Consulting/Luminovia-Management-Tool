@@ -392,7 +392,7 @@ test("authored staff profiles connect real course history, company reviews and a
             review.getByRole("button", {name: "Ausblenden", exact: true}),
         ).toHaveCount(0);
         const teacherReviews = (await checked(
-            adminClient.rpc("lecturer_reviews", {p_lecturer_id: teacher.id}),
+            adminClient.rpc("lecturer_reviews", { p_user_id: teacher.id }),
             {requireData: true},
         )) as {id: string; comment: string}[];
         const targetReview = teacherReviews.find(

@@ -46,6 +46,7 @@ type RecordToolProps = {
   id?: string;
   showForm?: boolean;
   showNewAssignmentLink?: boolean;
+  canManagePlatform?: boolean;
   label?: string;
 };
 
@@ -89,11 +90,16 @@ function planningError(error: unknown) {
   if (error instanceof SyntaxError) return "invalid";
   if (error instanceof Error && error.message === "record_identity")
     return "invalidIdentity";
+  if (error instanceof Error && error.message === "record_size")
+    return "fileSize";
+  if (error instanceof Error && error.message === "calendar_range_invalid")
+    return "rangeInvalid";
   if (error instanceof Error && error.message === "calendar_no_commands")
     return "noCalendarCommands";
   if (error instanceof Error && error.message === "calendar_too_many_commands")
     return "tooManyCalendarCommands";
   if (typeof error === "object" && error && "code" in error) {
+    if (error.code === "22023") return "invalid";
     if (error.code === "42501" || error.code === "PGRST116")
       return "unavailable";
     if (error.code === "40001" || error.code === "PT409") return "stale";
@@ -138,6 +144,7 @@ function RecordDialog({
   id,
   showForm,
   showNewAssignmentLink,
+  canManagePlatform,
   label,
 }: RecordToolProps) {
   const { t, i18n } = useTranslation("jsonPlanning");
@@ -432,13 +439,15 @@ function RecordDialog({
                     </Link>
                   </Button>
                 )}
-                <Button asChild variant="ghost">
-                  <Link
-                    to={`/admin/platform/json?${new URLSearchParams({ kind, ...(id ? { id } : {}) })}`}
-                  >
-                    {i18n.t("adminPlatformJson")}
-                  </Link>
-                </Button>
+                {canManagePlatform && (
+                  <Button asChild variant="ghost">
+                    <Link
+                      to={`/admin/platform/json?${new URLSearchParams({ kind, ...(id ? { id } : {}) })}`}
+                    >
+                      {i18n.t("adminPlatformJson")}
+                    </Link>
+                  </Button>
+                )}
               </div>
             </>
           )}

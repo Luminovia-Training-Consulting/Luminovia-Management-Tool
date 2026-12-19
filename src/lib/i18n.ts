@@ -351,6 +351,11 @@ const pairs: Record<string, [string, string]> = {
     "The current assignment view could not be exported.",
   ],
   adminPlatformJson: ["JSON-Import und -Export", "JSON import and export"],
+  adminPlatformBranding: ["Plattformname & Logo", "Platform name & logo"],
+  adminDestination_platformBranding: [
+    "Plattformnamen, Kurzname, Akzentfarbe und Logo für das gesamte Portal ändern",
+    "Change the platform name, short name, accent colour and logo across the portal",
+  ],
   adminPlatformLms: ["LMS-Verfügbarkeit", "LMS availability"],
   adminDestination_platformLms: [
     "LMS-Funktionen für diese Plattform ein- oder ausschalten.",
@@ -852,4 +857,26 @@ i18n.on("languageChanged", (language) => {
   writePreference("language", language);
   document.documentElement.lang = language;
 });
+
+/** Synchronize i18next default interpolation variables with the active platform brand name. */
+export function setI18nBrandName(name: string) {
+  const value = name.trim() || installationBrand.name;
+  if (i18n.options.interpolation) {
+    i18n.options.interpolation.defaultVariables = {
+      ...i18n.options.interpolation.defaultVariables,
+      academy: value,
+    };
+  }
+  const interpolatorOptions = (
+    i18n.services?.interpolator as
+      { options?: { defaultVariables?: Record<string, unknown> } } | undefined
+  )?.options;
+  if (interpolatorOptions) {
+    interpolatorOptions.defaultVariables = {
+      ...interpolatorOptions.defaultVariables,
+      academy: value,
+    };
+  }
+}
+
 export default i18n;

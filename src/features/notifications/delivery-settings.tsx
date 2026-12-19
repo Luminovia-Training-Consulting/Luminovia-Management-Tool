@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { TimeZoneOptions } from "../../components/time-zone-options";
 import { ErrorState, Field, Loading } from "../../components/common";
 import { requireOnline, useOnline } from "../../lib/online";
 import {
@@ -119,12 +120,14 @@ function DeliveryForm({
           </div>
         )}
         <Field id="email-quiet-zone" label={t("zone")}>
-          <input
+          <select
             id="email-quiet-zone"
+            required
             value={draft.time_zone}
             onChange={(event) => edit({ time_zone: event.target.value })}
-            autoComplete="off"
-          />
+          >
+            <TimeZoneOptions current={draft.time_zone} />
+          </select>
         </Field>
       </fieldset>
       <p>{t("help")}</p>

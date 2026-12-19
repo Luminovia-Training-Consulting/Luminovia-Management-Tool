@@ -59,6 +59,8 @@ pub(in crate::invoice_repository) fn categories(kind: &str) -> (&'static str, &'
             ("company_orders", "never")
         }
         "session_reminder"
+        | "course_start_lecturer_reminder"
+        | "course_start_company_reminder"
         | "contract_expiring"
         | "qualification_expiring"
         | "task_assigned"
@@ -175,6 +177,42 @@ pub(super) async fn target(
                     payload["customer_order_request_id"] = json!(id)
                 }
             }
+            "course_start_lecturer_reminder" | "course_start_company_reminder" => {
+                let run_id = text(n, "resource_id")?;
+                let company = kind == "course_start_company_reminder";
+                let Some((title, starts_at, time_zone, code)) =
+                    dao::course_start(&mut tx, company, run_id).await?
+                else {
+                    return Ok(false);
+                };
+                let starts_utc = utc(super::super::period::stamp(&starts_at)?);
+                payload["course_heading"] = json!(
+                    title
+                        .trim_matches(' ')
+                        .chars()
+                        .take(200)
+                        .collect::<String>()
+                );
+                let lecturers = if company {
+                    dao::course_start_lecturers(&mut tx, run_id)
+                        .await?
+                        .into_iter()
+                        .map(|(id, display_name)| json!({"id": id, "display_name": display_name}))
+                        .collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
+                let mut meta = json!({
+                    "run_id": run_id,
+                    "starts_at": starts_utc,
+                    "time_zone": time_zone,
+                    "lecturers": lecturers,
+                });
+                if let Some(code) = code.map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()) {
+                    meta["code"] = json!(code);
+                }
+                payload["course_start"] = meta;
+            }
             _ => {}
         }
     }
@@ -254,5 +292,39 @@ mod publication_tests {
         matching["available"] = json!(true);
         matching["mail_duplicate"] = json!(true);
         assert!(!allowed(&matching, true, false));
+    }
+
+    #[test]
+    fn course_start_reminders_follow_reminder_preferences_and_suppressed_kinds_stay_never() {
+        for kind in [
+            "course_start_lecturer_reminder",
+            "course_start_company_reminder",
+        ] {
+            assert_eq!(categories(kind), ("reminders", "reminders"));
+            let n = json!({"kind": kind, "email": "contact@example.test",
+                "email_enabled": true, "has_preferences": true, "reminders": true,
+                "delivery_channels": {"email": {"reminders": true}, "push": {"reminders": true}}});
+            assert!(allowed(&n, true, false));
+            assert!(allowed(&n, true, true));
+
+            let mut pref_off = n.clone();
+            pref_off["reminders"] = json!(false);
+            assert!(!allowed(&pref_off, true, false));
+            assert!(!allowed(&pref_off, true, true));
+
+            let mut email_off = n.clone();
+            email_off["delivery_channels"]["email"]["reminders"] = json!(false);
+            assert!(!allowed(&email_off, true, false));
+            assert!(allowed(&email_off, true, true));
+
+            let mut push_off = n;
+            push_off["delivery_channels"]["push"]["reminders"] = json!(false);
+            assert!(allowed(&push_off, true, false));
+            assert!(!allowed(&push_off, true, true));
+        }
+
+        // backend/tests/db/operational_forward.rs asserts both stay suppressed.
+        assert_eq!(categories("readiness_task"), ("other", "never"));
+        assert_eq!(categories("support_update"), ("other", "never"));
     }
 }

@@ -20,7 +20,9 @@
     "test:db": "bash scripts/db-test.sh",
     "db:pack": "cargo run --quiet --locked --manifest-path scripts/revamp/migration-history/Cargo.toml -- zip supabase/migrations .local",
     "format:check": "prettier --check src",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "check:integrity": "node tests/frontend-checks/code-integrity.mjs --exports",
+    "check:runtime": "node --test tests/frontend-checks/runtime-*.test.mjs"
   },
   "dependencies": {
     "@dnd-kit/dom": "0.5.3",

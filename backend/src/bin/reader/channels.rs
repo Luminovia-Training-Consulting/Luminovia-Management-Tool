@@ -4,7 +4,11 @@ use crate::{
     Projection,
     commands::{Commands, uid},
 };
-use sea_query::{Expr, ExprTrait, JoinType::InnerJoin, Query, SelectStatement};
+use sea_query::{
+    Expr, ExprTrait, Func,
+    JoinType::{InnerJoin, LeftJoin},
+    Query, SelectStatement,
+};
 use std::io::{self, Write};
 
 /// Mail diagnostics and the retry command must agree on eligible events.
@@ -29,6 +33,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("notice_push", push()),
     built_view!("notice_devices", devices()),
     built_view!("notice_upcoming", upcoming()),
+    built_view!("notice_course_start_lecturer", course_start_lecturer()),
+    built_view!("notice_course_start_company", course_start_company()),
+    built_view!("notice_course_start_lecturers", course_start_lecturers()),
 ];
 
 fn internal_actor() -> Expr {
@@ -126,6 +133,180 @@ fn upcoming() -> SelectStatement {
         .take()
 }
 
+fn unblocked_lecturer(lecturer: Expr) -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "company_lecturer_blocks"), "blk")
+            .and_where(Expr::col(("blk", "organisation_id")).equals(("r", "organisation_id")))
+            .and_where(Expr::col(("blk", "lecturer_id")).eq(lecturer))
+            .and_where(Expr::col(("blk", "blocked")))
+            .take(),
+    )
+    .not()
+}
+
+fn course_start_base() -> SelectStatement {
+    Query::select()
+        .column(("r", "id"))
+        .expr_as(Func::min(Expr::col(("s", "starts_at"))), "starts_at")
+        .columns([("t", "title"), ("r", "time_zone"), ("b", "code")])
+        .from_as(("public", "course_runs"), "r")
+        .join_as(
+            InnerJoin,
+            ("public", "course_templates"),
+            "t",
+            Expr::col(("t", "id")).equals(("r", "template_id")),
+        )
+        .join_as(
+            LeftJoin,
+            ("public", "building_blocks"),
+            "b",
+            Expr::col(("b", "id")).equals(("t", "building_block_id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "organisations"),
+            "o",
+            Expr::col(("o", "id"))
+                .equals(("r", "organisation_id"))
+                .and(Expr::col(("o", "archived_at")).is_null()),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "course_sessions"),
+            "s",
+            Expr::col(("s", "course_run_id")).equals(("r", "id")),
+        )
+        .and_where(Expr::col(("r", "archived_at")).is_null())
+        .and_where(internal_actor())
+        .group_by_columns([
+            ("r", "id"),
+            ("t", "title"),
+            ("r", "time_zone"),
+            ("b", "code"),
+        ])
+        .take()
+}
+
+fn course_start_lecturer() -> SelectStatement {
+    let confirmed_claim = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "job_claims"), "c")
+            .join_as(
+                InnerJoin,
+                ("public", "jobs"),
+                "j",
+                Expr::col(("j", "id")).equals(("c", "job_id")),
+            )
+            .and_where(Expr::col(("j", "course_run_id")).equals(("r", "id")))
+            .and_where(Expr::col(("c", "lecturer_id")).eq(uid()))
+            .and_where(Expr::col(("c", "status")).eq("confirmed"))
+            .take(),
+    );
+    course_start_base()
+        .and_where(confirmed_claim)
+        .and_where(unblocked_lecturer(uid()))
+        .take()
+}
+
+fn course_start_company() -> SelectStatement {
+    let client_role = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "user_roles"), "ur")
+            .and_where(Expr::col(("ur", "user_id")).eq(uid()))
+            .and_where(Expr::col(("ur", "role")).eq("client"))
+            .take(),
+    );
+    let assigned_lecturer = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "job_claims"), "c")
+            .join_as(
+                InnerJoin,
+                ("public", "jobs"),
+                "j",
+                Expr::col(("j", "id")).equals(("c", "job_id")),
+            )
+            .join_as(
+                InnerJoin,
+                ("public", "profiles"),
+                "p",
+                Expr::col(("p", "id"))
+                    .equals(("c", "lecturer_id"))
+                    .and(Expr::col(("p", "active"))),
+            )
+            .and_where(Expr::col(("j", "course_run_id")).equals(("r", "id")))
+            .and_where(Expr::col(("c", "status")).eq("confirmed"))
+            .and_where(unblocked_lecturer(Expr::col(("p", "id"))))
+            .take(),
+    );
+    course_start_base()
+        .join_as(
+            InnerJoin,
+            ("public", "client_organisation_memberships"),
+            "m",
+            Expr::col(("m", "organisation_id"))
+                .equals(("r", "organisation_id"))
+                .and(Expr::col(("m", "user_id")).eq(uid()))
+                .and(Expr::col(("m", "removed_at")).is_null()),
+        )
+        .and_where(client_role)
+        .and_where(assigned_lecturer)
+        .take()
+}
+
+fn course_start_lecturers() -> SelectStatement {
+    let unblocked = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "company_lecturer_blocks"), "blk")
+            .and_where(Expr::col(("blk", "organisation_id")).equals(("cr", "organisation_id")))
+            .and_where(Expr::col(("blk", "lecturer_id")).equals(("p", "id")))
+            .and_where(Expr::col(("blk", "blocked")))
+            .take(),
+    )
+    .not();
+    Query::select()
+        .distinct()
+        .expr_as(Expr::col(("cr", "id")), "run_id")
+        .expr_as(Expr::col(("p", "id")), "lecturer_id")
+        .column(("p", "display_name"))
+        .from_as(("private", "notice_course_start_company"), "v")
+        .join_as(
+            InnerJoin,
+            ("public", "course_runs"),
+            "cr",
+            Expr::col(("cr", "id")).equals(("v", "id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "jobs"),
+            "j",
+            Expr::col(("j", "course_run_id")).equals(("cr", "id")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "job_claims"),
+            "c",
+            Expr::col(("c", "job_id"))
+                .equals(("j", "id"))
+                .and(Expr::col(("c", "status")).eq("confirmed")),
+        )
+        .join_as(
+            InnerJoin,
+            ("public", "profiles"),
+            "p",
+            Expr::col(("p", "id"))
+                .equals(("c", "lecturer_id"))
+                .and(Expr::col(("p", "active"))),
+        )
+        .and_where(unblocked)
+        .take()
+}
+
 // Recurring reminders reuse their notification ID. Bind the outbox entry
 // to the actual occurrence, and push to the current device consent only.
 fn occurrence(outbox: &'static str) -> Expr {
@@ -175,6 +356,8 @@ pub(super) fn commands(access: &mut Commands<'_, impl Write>) -> io::Result<()> 
     let reminder = owned().and(Expr::col("kind").is_in([
         "task_due",
         "session_reminder",
+        "course_start_lecturer_reminder",
+        "course_start_company_reminder",
         "contract_expiring",
         "qualification_expiring",
     ]));
@@ -239,5 +422,27 @@ mod tests {
         assert!(sql.contains(
             r#""d"."consent_generation" = "notification_push_outbox"."subscription_generation""#
         ));
+    }
+    #[test]
+    fn course_start_reminder_views_and_grants_keep_isolation() {
+        let lecturer = course_start_lecturer().to_string(PostgresQueryBuilder);
+        assert!(lecturer.contains("company_lecturer_blocks"));
+        assert!(lecturer.contains("MIN("));
+        assert!(lecturer.contains("building_blocks"));
+        assert!(lecturer.contains("GROUP BY"));
+        let company = course_start_company().to_string(PostgresQueryBuilder);
+        assert!(company.contains("client_organisation_memberships"));
+        assert!(company.contains("company_lecturer_blocks"));
+        assert!(company.contains("MIN("));
+        assert!(company.contains("GROUP BY"));
+        let lecturers = course_start_lecturers().to_string(PostgresQueryBuilder);
+        assert!(lecturers.contains("notice_course_start_company"));
+        assert!(lecturers.contains("company_lecturer_blocks"));
+        assert!(lecturers.contains("DISTINCT"));
+        let mut out = Vec::new();
+        commands(&mut Commands::new(&mut out, Some("writer"))).unwrap();
+        let sql = String::from_utf8(out).unwrap();
+        assert!(sql.contains("course_start_lecturer_reminder"));
+        assert!(sql.contains("course_start_company_reminder"));
     }
 }

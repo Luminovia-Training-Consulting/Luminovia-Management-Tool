@@ -77,19 +77,15 @@ export function AuthCallback() {
   return (
     <main className="callback-layout">
       <section className="panel">
-        {portalInternalEdition ? (
-          <img src={brand.logo} alt="Luminovia Training & Consulting" />
-        ) : (
-          <AcademyBrandImage
-            className="academy-logo-preview"
-            fallback={brand.logo}
-            alt={brand.name}
-          />
-        )}
+        <AcademyBrandImage
+          className="academy-logo-preview"
+          fallback={brand.logo}
+          alt={brand.name}
+        />
         <h1>{t(action)}</h1>
         <p>
           {t(setup ? "setupWelcome" : "inviteWelcome", {
-            name: portalInternalEdition ? "Luminovia" : brand.name,
+            name: portalInternalEdition ? brand.shortName : brand.name,
           })}
         </p>
         {invite && (

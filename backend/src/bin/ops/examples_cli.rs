@@ -1,7 +1,6 @@
-//! Example CLI subcommands replacing Node/TS integration examples.
-//! Ported from `scripts/examples/academy-workflows.ts`,
-//! `scripts/examples/course-index.ts`, and
-//! `scripts/examples/platform-json/portal-plan.mjs`.
+//! Example CLI subcommands replacing retired Node/TS integration examples
+//! (previously `scripts/examples/academy-workflows.ts`,
+//! `scripts/examples/course-index.ts`, and `portal-plan.mjs`).
 
 use std::collections::BTreeMap;
 use std::fs;

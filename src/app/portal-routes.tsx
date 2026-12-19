@@ -45,8 +45,17 @@ import { InternalLmsRoute } from "../features/learning/internal-lms-route";
 import { canOpenPortalMaterials } from "../features/learning/portal-audience";
 import { isDatabasePermissionDenied } from "../lib/database-errors";
 import { portalSignInDestination } from "./sign-in-destination";
-// The shared shell/provider and contextual actions already load this module.
-import { DeletionsPage } from "../features/deletions/deletions";
+import { AcademyBrandProvider } from "../features/branding/academy-brand-provider";
+const DeletionsPage = lazy(() =>
+  import("../features/deletions/deletions").then((module) => ({
+    default: module.DeletionsPage,
+  })),
+);
+const PlatformBrandingPage = lazy(() =>
+  import("../features/admin/platform-branding").then((module) => ({
+    default: module.PlatformBrandingPage,
+  })),
+);
 
 // Public login and help do not need the private workspace runtime.
 const Shell = lazy(() =>
@@ -420,353 +429,378 @@ function LmsOnly() {
 
 export default function PortalRoutes() {
   return (
-    <Routes>
-      <Route path="/help" element={<HelpCenter />} />
-      <Route path="/login" element={<PortalLogin />} />
-      <Route path="/lti/authorize" element={<LtiAuthorize />} />
-      <Route path="/lti/selection" element={<LtiDeepLinkReview />} />
-      <Route path="/auth/callback" element={<AuthCallback />} />
-      <Route path="/reset-status" element={<PlatformResetStatus />} />
-      <Route element={<Protected />}>
-        <Route
-          path="/api/swagger"
-          element={
-            <SwaggerRoute>
-              <StandaloneSwagger />
-            </SwaggerRoute>
-          }
-        />
-        <Route path="welcome" element={<Navigate to="/" replace />} />
-        <Route element={<Shell />}>
-          <Route index element={<Dashboard />} />
-          <Route path="jobs" element={<JobDiscovery />} />
-          <Route path="jobs/:id" element={<JobDetailRoute />} />
-          <Route path="calendar" element={<CalendarPage />} />
-          <Route path="chats" element={<CommunicationWorkspace />}>
-            <Route index element={<ChatPage />} />
-            <Route path="forum" element={<CommunicationForum />} />
-          </Route>
-          <Route path="search" element={<PortalSearch />} />
-          <Route path="client" element={<Navigate to="/" replace />} />
-          <Route element={<LmsOnly />}>
-            <Route path="lms" element={<PortalLms />} />
-            <Route path="my-reviews" element={<PortalLms legacy="reviews" />} />
-            <Route path="delivery" element={<PortalLms legacy="classLog" />} />
-            <Route
-              path="courses/:id/workspace"
-              element={<CourseWorkspacePage />}
-            />
-          </Route>
-          <Route path="courses" element={<SectionHub kind="courses" />} />
+    <AcademyBrandProvider>
+      <Routes>
+        <Route path="/help" element={<HelpCenter />} />
+        <Route path="/login" element={<PortalLogin />} />
+        <Route path="/lti/authorize" element={<LtiAuthorize />} />
+        <Route path="/lti/selection" element={<LtiDeepLinkReview />} />
+        <Route path="/auth/callback" element={<AuthCallback />} />
+        <Route path="/reset-status" element={<PlatformResetStatus />} />
+        <Route element={<Protected />}>
           <Route
-            path="readiness"
-            element={
-              <SectionHub kind="courses" current="readiness">
-                <CourseReadinessPage />
-              </SectionHub>
-            }
-          />
-          <Route
-            path="readiness/:id"
-            element={
-              <SectionHub kind="courses" current="readiness">
-                <CourseReadinessPage />
-              </SectionHub>
-            }
-          />
-          <Route
-            path="support"
-            element={
-              <SectionHub kind="assistance" current="support">
-                <SupportDeskPage />
-              </SectionHub>
-            }
-          />
-          <Route
-            path="support/:id"
-            element={
-              <SectionHub kind="assistance" current="support">
-                <SupportDeskPage />
-              </SectionHub>
-            }
-          />
-          <Route
-            path="replacements"
-            element={<Navigate to="/jobs" replace />}
-          />
-          <Route element={<PortalAudience area="learning" />}>
-            <Route element={<LmsOnly />}>
-              <Route path="learning" element={<LearningHubPage />} />
-            </Route>
-          </Route>
-          <Route
-            path="timesheets"
-            element={<Navigate to="/finance" replace />}
-          />
-          <Route path="finance" element={<FinanceWorkspace scope="personal" />}>
-            <Route index element={<FinancePage />} />
-            <Route
-              path="accounting"
-              element={<AccountingPage key="personal" scope="personal" />}
-            />
-            <Route
-              path="exports"
-              element={
-                <AccountingPage
-                  key="personal-exports"
-                  scope="personal"
-                  exportsOnly
-                />
-              }
-            />
-            <Route
-              path="analytics"
-              element={<AnalyticsPage key="personal" scope="personal" />}
-            />
-            <Route element={<LmsOnly />}>
-              <Route
-                path="analytics/learning"
-                element={
-                  <LearningAnalyticsPage key="personal" scope="personal" />
-                }
-              />
-            </Route>
-          </Route>
-          <Route
-            path="client/finance"
-            element={<FinanceWorkspace scope="company" />}
-          >
-            <Route
-              path="accounting"
-              element={<AccountingPage key="company" scope="company" />}
-            />
-            <Route
-              path="exports"
-              element={
-                <AccountingPage
-                  key="company-exports"
-                  scope="company"
-                  exportsOnly
-                />
-              }
-            />
-            <Route
-              path="analytics"
-              element={<AnalyticsPage key="company" scope="company" />}
-            />
-            <Route element={<LmsOnly />}>
-              <Route
-                path="analytics/learning"
-                element={
-                  <LearningAnalyticsPage key="company" scope="company" />
-                }
-              />
-            </Route>
-          </Route>
-          <Route
-            path="analytics"
-            element={<LegacyFinanceRoute to="/finance/analytics" />}
-          />
-          <Route
-            path="analytics/learning"
-            element={<LegacyFinanceRoute to="/finance/analytics/learning" />}
-          />
-          <Route
-            path="accounting"
-            element={<LegacyFinanceRoute to="/finance/accounting" />}
-          />
-          <Route path="wiki" element={<LegacyWikiRoute />} />
-          <Route path="assistance" element={<SectionHub kind="assistance" />} />
-          <Route
-            path="api"
-            element={<SectionHub kind="assistance" current="api" />}
-          />
-          <Route path="forum" element={<LegacyForumRoute />} />
-          <Route path="files" element={<FilesPage />} />
-          <Route path="profile" element={<ProfilePage />} />
-          <Route
-            path="profile/contracts"
-            element={<ContractsPage key="personal" scope="personal" />}
-          />
-          <Route path="notifications" element={<NotificationsPage />} />
-          <Route path="announcements" element={<AnnouncementsPage />} />
-          <Route path="settings" element={<SettingsPage />} />
-          <Route
-            path="api/docs"
+            path="/api/swagger"
             element={
               <SwaggerRoute>
-                <ApiExplorer />
+                <StandaloneSwagger />
               </SwaggerRoute>
             }
           />
-          <Route
-            path="availability"
-            element={<Navigate to="/calendar" replace />}
-          />
-          <Route
-            path="security"
-            element={<Navigate to="/settings" replace />}
-          />
-          <Route path="auth/password" element={<PasswordRecovery />} />
-          <Route element={<AdminNavigation />}>
-            <Route path="clients" element={<ClientsPage />} />
+          <Route path="welcome" element={<Navigate to="/" replace />} />
+          <Route element={<Shell />}>
+            <Route index element={<Dashboard />} />
+            <Route path="jobs" element={<JobDiscovery />} />
+            <Route path="jobs/:id" element={<JobDetailRoute />} />
+            <Route path="calendar" element={<CalendarPage />} />
+            <Route path="chats" element={<CommunicationWorkspace />}>
+              <Route index element={<ChatPage />} />
+              <Route path="forum" element={<CommunicationForum />} />
+            </Route>
+            <Route path="search" element={<PortalSearch />} />
+            <Route path="client" element={<Navigate to="/" replace />} />
+            <Route element={<LmsOnly />}>
+              <Route path="lms" element={<PortalLms />} />
+              <Route
+                path="my-reviews"
+                element={<PortalLms legacy="reviews" />}
+              />
+              <Route
+                path="delivery"
+                element={<PortalLms legacy="classLog" />}
+              />
+              <Route
+                path="courses/:id/workspace"
+                element={<CourseWorkspacePage />}
+              />
+            </Route>
+            <Route path="courses" element={<SectionHub kind="courses" />} />
             <Route
-              path="reset"
-              element={<Navigate to="/admin/reset" replace />}
-            />
-            <Route path="people" element={<PeopleDirectory />} />
-            <Route path="people/:id" element={<PersonProfile />} />
-            <Route
-              path="control-center"
+              path="readiness"
               element={
-                <OnlineOnly>
-                  <ControlCenterPage />
-                </OnlineOnly>
+                <SectionHub kind="courses" current="readiness">
+                  <CourseReadinessPage />
+                </SectionHub>
               }
             />
-            <Route path="topics" element={<TaxonomyPage />} />
-            <Route path="contracts" element={<LegacyContractsRoute />} />
-            <Route element={<PortalAudience area="enquiries" />}>
-              <Route path="enquiries" element={<EnquiriesPage />} />
-              <Route path="enquiries/:id" element={<EnquiriesPage />} />
+            <Route
+              path="readiness/:id"
+              element={
+                <SectionHub kind="courses" current="readiness">
+                  <CourseReadinessPage />
+                </SectionHub>
+              }
+            />
+            <Route
+              path="support"
+              element={
+                <SectionHub kind="assistance" current="support">
+                  <SupportDeskPage />
+                </SectionHub>
+              }
+            />
+            <Route
+              path="support/:id"
+              element={
+                <SectionHub kind="assistance" current="support">
+                  <SupportDeskPage />
+                </SectionHub>
+              }
+            />
+            <Route
+              path="replacements"
+              element={<Navigate to="/jobs" replace />}
+            />
+            <Route element={<PortalAudience area="learning" />}>
+              <Route element={<LmsOnly />}>
+                <Route path="learning" element={<LearningHubPage />} />
+              </Route>
             </Route>
             <Route
-              path="workbench"
+              path="timesheets"
+              element={<Navigate to="/finance" replace />}
+            />
+            <Route
+              path="finance"
+              element={<FinanceWorkspace scope="personal" />}
+            >
+              <Route index element={<FinancePage />} />
+              <Route
+                path="accounting"
+                element={<AccountingPage key="personal" scope="personal" />}
+              />
+              <Route
+                path="exports"
+                element={
+                  <AccountingPage
+                    key="personal-exports"
+                    scope="personal"
+                    exportsOnly
+                  />
+                }
+              />
+              <Route
+                path="analytics"
+                element={<AnalyticsPage key="personal" scope="personal" />}
+              />
+              <Route element={<LmsOnly />}>
+                <Route
+                  path="analytics/learning"
+                  element={
+                    <LearningAnalyticsPage key="personal" scope="personal" />
+                  }
+                />
+              </Route>
+            </Route>
+            <Route
+              path="client/finance"
+              element={<FinanceWorkspace scope="company" />}
+            >
+              <Route
+                path="accounting"
+                element={<AccountingPage key="company" scope="company" />}
+              />
+              <Route
+                path="exports"
+                element={
+                  <AccountingPage
+                    key="company-exports"
+                    scope="company"
+                    exportsOnly
+                  />
+                }
+              />
+              <Route
+                path="analytics"
+                element={<AnalyticsPage key="company" scope="company" />}
+              />
+              <Route element={<LmsOnly />}>
+                <Route
+                  path="analytics/learning"
+                  element={
+                    <LearningAnalyticsPage key="company" scope="company" />
+                  }
+                />
+              </Route>
+            </Route>
+            <Route
+              path="analytics"
+              element={<LegacyFinanceRoute to="/finance/analytics" />}
+            />
+            <Route
+              path="analytics/learning"
+              element={<LegacyFinanceRoute to="/finance/analytics/learning" />}
+            />
+            <Route
+              path="accounting"
+              element={<LegacyFinanceRoute to="/finance/accounting" />}
+            />
+            <Route path="wiki" element={<LegacyWikiRoute />} />
+            <Route
+              path="assistance"
+              element={<SectionHub kind="assistance" />}
+            />
+            <Route
+              path="api"
+              element={<SectionHub kind="assistance" current="api" />}
+            />
+            <Route path="forum" element={<LegacyForumRoute />} />
+            <Route path="files" element={<FilesPage />} />
+            <Route path="profile" element={<ProfilePage />} />
+            <Route
+              path="profile/contracts"
+              element={<ContractsPage key="personal" scope="personal" />}
+            />
+            <Route path="notifications" element={<NotificationsPage />} />
+            <Route path="announcements" element={<AnnouncementsPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route
+              path="api/docs"
               element={
-                <OnlineOnly>
-                  <CourseCloseoutFollowupPage />
-                </OnlineOnly>
+                <SwaggerRoute>
+                  <ApiExplorer />
+                </SwaggerRoute>
               }
             />
-            <Route path="changes" element={<ChangeRequestsPage />} />
-            <Route path="changes/:id" element={<ChangeRequestsPage />} />
-            <Route path="admin">
-              <Route index element={<AdministrationIndex />} />
+            <Route
+              path="availability"
+              element={<Navigate to="/calendar" replace />}
+            />
+            <Route
+              path="security"
+              element={<Navigate to="/settings" replace />}
+            />
+            <Route path="auth/password" element={<PasswordRecovery />} />
+            <Route element={<AdminNavigation />}>
+              <Route path="clients" element={<ClientsPage />} />
               <Route
-                path="operations"
-                element={<AdministrationSection area="operations" />}
+                path="reset"
+                element={<Navigate to="/admin/reset" replace />}
               />
+              <Route path="people" element={<PeopleDirectory />} />
+              <Route path="people/:id" element={<PersonProfile />} />
               <Route
-                path="directory"
-                element={<AdministrationSection area="directory" />}
-              />
-              <Route
-                path="platform"
-                element={<AdministrationSection area="platform" />}
-              />
-              <Route
-                path="platform/json"
+                path="control-center"
                 element={
                   <OnlineOnly>
-                    <PlatformJsonPage />
+                    <ControlCenterPage />
                   </OnlineOnly>
                 }
               />
+              <Route path="topics" element={<TaxonomyPage />} />
+              <Route path="contracts" element={<LegacyContractsRoute />} />
+              <Route element={<PortalAudience area="enquiries" />}>
+                <Route path="enquiries" element={<EnquiriesPage />} />
+                <Route path="enquiries/:id" element={<EnquiriesPage />} />
+              </Route>
               <Route
-                path="platform/lms"
+                path="workbench"
                 element={
                   <OnlineOnly>
-                    <PlatformLmsSettingsPage />
+                    <CourseCloseoutFollowupPage />
                   </OnlineOnly>
                 }
               />
-              <Route
-                path="platform/support"
-                element={<SupportDeskPage staff />}
-              />
-              <Route
-                path="platform/support/:id"
-                element={<SupportDeskPage staff />}
-              />
-              <Route path="files" element={<FilesPage entry="operations" />} />
-              <Route
-                path="platform/files"
-                element={<LegacyAdministrationFiles />}
-              />
-              <Route
-                path="finance"
-                element={<FinanceWorkspace scope="staff" />}
-              >
+              <Route path="changes" element={<ChangeRequestsPage />} />
+              <Route path="changes/:id" element={<ChangeRequestsPage />} />
+              <Route path="admin">
+                <Route index element={<AdministrationIndex />} />
                 <Route
-                  index
-                  element={<FinancePage key="staff" scope="staff" />}
+                  path="operations"
+                  element={<AdministrationSection area="operations" />}
                 />
                 <Route
-                  path="accounting"
-                  element={<AccountingPage key="staff" scope="staff" />}
+                  path="directory"
+                  element={<AdministrationSection area="directory" />}
                 />
                 <Route
-                  path="incoming"
+                  path="platform"
+                  element={<AdministrationSection area="platform" />}
+                />
+                <Route
+                  path="platform/json"
                   element={
                     <OnlineOnly>
-                      <CompanyInvoiceReviewPage />
+                      <PlatformJsonPage />
                     </OnlineOnly>
                   }
                 />
                 <Route
-                  path="exports"
+                  path="platform/branding"
                   element={
-                    <AccountingPage
-                      key="staff-exports"
-                      scope="staff"
-                      exportsOnly
-                    />
+                    <OnlineOnly>
+                      <PlatformBrandingPage />
+                    </OnlineOnly>
                   }
                 />
                 <Route
-                  path="analytics"
-                  element={<AnalyticsPage key="staff" scope="staff" />}
+                  path="platform/lms"
+                  element={
+                    <OnlineOnly>
+                      <PlatformLmsSettingsPage />
+                    </OnlineOnly>
+                  }
                 />
-                <Route element={<LmsOnly />}>
+                <Route
+                  path="platform/support"
+                  element={<SupportDeskPage staff />}
+                />
+                <Route
+                  path="platform/support/:id"
+                  element={<SupportDeskPage staff />}
+                />
+                <Route
+                  path="files"
+                  element={<FilesPage entry="operations" />}
+                />
+                <Route
+                  path="platform/files"
+                  element={<LegacyAdministrationFiles />}
+                />
+                <Route
+                  path="finance"
+                  element={<FinanceWorkspace scope="staff" />}
+                >
                   <Route
-                    path="analytics/learning"
+                    index
+                    element={<FinancePage key="staff" scope="staff" />}
+                  />
+                  <Route
+                    path="accounting"
+                    element={<AccountingPage key="staff" scope="staff" />}
+                  />
+                  <Route
+                    path="incoming"
                     element={
-                      <LearningAnalyticsPage key="staff" scope="staff" />
+                      <OnlineOnly>
+                        <CompanyInvoiceReviewPage />
+                      </OnlineOnly>
                     }
                   />
+                  <Route
+                    path="exports"
+                    element={
+                      <AccountingPage
+                        key="staff-exports"
+                        scope="staff"
+                        exportsOnly
+                      />
+                    }
+                  />
+                  <Route
+                    path="analytics"
+                    element={<AnalyticsPage key="staff" scope="staff" />}
+                  />
+                  <Route element={<LmsOnly />}>
+                    <Route
+                      path="analytics/learning"
+                      element={
+                        <LearningAnalyticsPage key="staff" scope="staff" />
+                      }
+                    />
+                  </Route>
                 </Route>
+                <Route path="assignments" element={<AdminPage />} />
+                <Route path="people" element={<LegacyLecturersRoute />} />
+                <Route path="clients" element={<ClientsPage />} />
+                <Route path="accounts" element={<AccountsPage />} />
+                <Route
+                  path="contracts"
+                  element={<ContractsPage key="staff" scope="staff" />}
+                />
+                <Route
+                  path="mail"
+                  element={
+                    <OnlineOnly>
+                      <AdminMailPage />
+                    </OnlineOnly>
+                  }
+                />
+                <Route
+                  path="assignment-customer"
+                  element={<AssignmentCustomerSettingsPage />}
+                />
+                <Route path="white-label" element={<WhiteLabelSetupPage />} />
+                <Route path="reset" element={<PlatformResetPage />} />
+                <Route path="deletions" element={<DeletionsPage />} />
+                <Route
+                  path="audit"
+                  element={
+                    <OnlineOnly>
+                      <AdminAuditPage />
+                    </OnlineOnly>
+                  }
+                />
+                <Route
+                  path="announcements"
+                  element={<AdminAnnouncementsPage />}
+                />
               </Route>
-              <Route path="assignments" element={<AdminPage />} />
-              <Route path="people" element={<LegacyLecturersRoute />} />
-              <Route path="clients" element={<ClientsPage />} />
-              <Route path="accounts" element={<AccountsPage />} />
-              <Route
-                path="contracts"
-                element={<ContractsPage key="staff" scope="staff" />}
-              />
-              <Route
-                path="mail"
-                element={
-                  <OnlineOnly>
-                    <AdminMailPage />
-                  </OnlineOnly>
-                }
-              />
-              <Route
-                path="assignment-customer"
-                element={<AssignmentCustomerSettingsPage />}
-              />
-              <Route path="white-label" element={<WhiteLabelSetupPage />} />
-              <Route path="reset" element={<PlatformResetPage />} />
-              <Route path="deletions" element={<DeletionsPage />} />
-              <Route
-                path="audit"
-                element={
-                  <OnlineOnly>
-                    <AdminAuditPage />
-                  </OnlineOnly>
-                }
-              />
-              <Route
-                path="announcements"
-                element={<AdminAnnouncementsPage />}
-              />
             </Route>
           </Route>
         </Route>
-      </Route>
-      <Route path="*" element={<PageNotFound standalone />} />
-    </Routes>
+        <Route path="*" element={<PageNotFound standalone />} />
+      </Routes>
+    </AcademyBrandProvider>
   );
 }
 

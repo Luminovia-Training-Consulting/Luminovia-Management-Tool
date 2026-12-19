@@ -659,7 +659,8 @@ projections! {
     profiles_account => "profiles_account" [Col("operational"), Text("profile"), Col("email")];
     profiles_details => "profiles_details" [Text("id"), Col("lecturer"), Col("moderator"),
         Text("luminovia_user_id"), Col("display_name"), Col("bio_de"), Col("bio_en"), Col("time_zone"),
-        Col("country"), Col("teaching_experience"), Col("languages"), Col("labels")];
+        Col("country"), Col("teaching_experience"), Col("languages"), Col("labels"),
+        Text("cv_id"), Text("cv_version_id"), Col("cv_name")];
     profiles_welcome => "profiles_welcome" [Text("step"), Text("status"), Int("version")];
     proposal_review => "proposal_review" [Col("status"), Col("version"), Text("company_review_patch"),
         Text("claim_id"), Text("company_review_organisation_id"), Col("source_hash"), Col("reason")];

@@ -17,6 +17,8 @@ it.each([
   ["course_assignment_published", "courses"],
   ["course_weighted_grade_released", "courses"],
   ["course_text_exam_graded", "courses"],
+  ["course_start_lecturer_reminder", "courses"],
+  ["course_start_company_reminder", "courses"],
   ["readiness_task", "tasks"],
   ["course_preparation_updated", "tasks"],
   ["invoice_review_requested", "finance"],

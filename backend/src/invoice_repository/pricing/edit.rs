@@ -18,6 +18,7 @@ pub(super) struct Request {
     percent: Option<i64>,
     daily: Option<i64>,
     fixed: Option<i64>,
+    pub(super) clear_daily: bool,
 }
 fn scaled(v: &Value, max: i64) -> Option<i64> {
     let n = crate::dashboard::cents(v.as_number()?).ok()?;
@@ -64,6 +65,7 @@ impl Request {
             percent: None,
             daily: None,
             fixed: None,
+            clear_daily: false,
         };
         match path {
             DAILY => r.daily = Some(scaled(&raw[field], MAX)?),
@@ -157,11 +159,11 @@ pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value>
         .await?
         .ok_or(ReadError::Denied)?;
     let row = dao::editable(db, &r.id).await?;
-    if r.percent.is_none() && r.daily.is_none() && r.fixed.is_none() {
+    if !r.clear_daily && r.percent.is_none() && r.daily.is_none() && r.fixed.is_none() {
         r.daily = previous(&row, "platform_share_per_teaching_day")?;
         r.fixed = previous(&row, "platform_share_fixed_total")?;
     }
-    let explicit = r.daily.is_some() || r.fixed.is_some() || r.percent.is_some();
+    let explicit = r.clear_daily || r.daily.is_some() || r.fixed.is_some() || r.percent.is_some();
     if row.try_get::<bool, _>("company_internal")?
         || (!explicit && !row.try_get::<bool, _>("gross")?)
         || (explicit && text(&row, "edition")? != "internal")

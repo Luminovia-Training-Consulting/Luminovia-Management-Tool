@@ -135,6 +135,7 @@ const companyRunFieldsSchema = z.object({
   delivery_type: z.enum(["online", "onsite"]),
   venue: z.string(),
   teaching_language: z.enum(["de", "en"]).nullable(),
+  exam_required: z.boolean().optional(),
   course_templates: companyTemplateFieldsSchema,
   course_sessions: z.array(
     z.object({ starts_at: z.string(), ends_at: z.string() }),
@@ -229,6 +230,7 @@ const exportedManagementCourseSchema = z.strictObject({
         delivery_type: z.enum(["online", "onsite"]),
         venue: courseJsonLocationSchema.optional(),
         teaching_language: z.enum(["de", "en"]).nullable().optional(),
+        exam_required: z.boolean().optional(),
         sessions: z.array(z.never()).max(0),
       }),
       linked_jobs: z.array(exportedLinkedJobSchema),
@@ -251,6 +253,7 @@ const exportedCompanyCourseSchema = z.strictObject({
         delivery_type: z.enum(["online", "onsite"]),
         venue: courseJsonLocationSchema.optional(),
         teaching_language: z.enum(["de", "en"]).nullable().optional(),
+        exam_required: z.boolean().optional(),
         sessions: z.array(z.never()).max(0),
       }),
     })
@@ -314,6 +317,16 @@ export const courseCatalogueExportDocumentSchema = z.strictObject({
   ),
   templates: z.array(exportedTemplateSchema),
 });
+
+/** Publish the JSON Schema for configurable course catalogue export documents. */
+export function courseCatalogueExportJsonSchema() {
+  return {
+    ...z.toJSONSchema(courseCatalogueExportDocumentSchema),
+    title: "Luminovia course catalogue export v1",
+    description:
+      "Role-scoped export of courses, unscheduled drafts, templates and optional assignments.",
+  };
+}
 
 type ExportedCourseEntry = z.infer<
   typeof courseCatalogueExportDocumentSchema
@@ -809,7 +822,7 @@ export async function exportCourseCatalogueJson(
     const query = client
       .from("course_runs")
       .select(
-        `id,organisation_id,archived_at,time_zone,delivery_type,venue,teaching_language,course_templates(${companyTemplateSelect}),course_sessions(starts_at,ends_at)`,
+        `id,organisation_id,archived_at,time_zone,delivery_type,venue,teaching_language,exam_required,course_templates(${companyTemplateSelect}),course_sessions(starts_at,ends_at)`,
       )
       .eq("id", run.id)
       .eq("organisation_id", org.id)
@@ -837,6 +850,10 @@ export async function exportCourseCatalogueJson(
       return null;
     }
     const venue = sanitizedVenue(source.venue, source.delivery_type);
+    const examRequired =
+      source.exam_required !== undefined
+        ? { exam_required: source.exam_required }
+        : {};
     if (source.course_sessions.length >= 1) {
       if (source.course_sessions.length > 60) return null;
       const pkg = courseJsonPackageSchema.parse({
@@ -848,6 +865,7 @@ export async function exportCourseCatalogueJson(
           time_zone: source.time_zone,
           delivery_type: source.delivery_type,
           teaching_language: source.teaching_language,
+          ...examRequired,
           ...(venue ? { venue } : {}),
           sessions: source.course_sessions,
         },
@@ -872,6 +890,7 @@ export async function exportCourseCatalogueJson(
           delivery_type: source.delivery_type,
           ...(venue ? { venue } : {}),
           teaching_language: source.teaching_language,
+          ...examRequired,
           sessions: [],
         },
       },
@@ -1049,6 +1068,9 @@ export async function exportCourseCatalogueJson(
               delivery_type: run.delivery_type,
               ...(venue ? { venue } : {}),
               teaching_language: run.teaching_language ?? null,
+              ...(typeof run.exam_required === "boolean"
+                ? { exam_required: run.exam_required }
+                : {}),
               sessions: [],
             },
             linked_jobs: nonArchivedJobs.map((job) => ({
@@ -1064,6 +1086,7 @@ export async function exportCourseCatalogueJson(
       } else {
         const offers: z.infer<typeof exportedOfferSchema>[] = [];
         let hasOfferPackage = false;
+        let runMaterialsEmbedded = false;
         if (effectiveOptions.includeOffers && nonArchivedJobs.length > 0) {
           for (const job of nonArchivedJobs) {
             signal?.throwIfAborted();
@@ -1071,10 +1094,13 @@ export async function exportCourseCatalogueJson(
               const offerPkg = await fetchManagementPackage({
                 jobId: job.id,
                 includeBudget: effectiveOptions.includeBudget,
-                includeMaterials: effectiveOptions.includeMaterials,
+                includeMaterials:
+                  effectiveOptions.includeMaterials && !runMaterialsEmbedded,
                 includeAssignee: effectiveOptions.includeAssignee,
               });
               hasOfferPackage = true;
+              if (effectiveOptions.includeMaterials)
+                runMaterialsEmbedded = true;
               offers.push({
                 job_id: job.id,
                 title: job.title,
@@ -1109,7 +1135,9 @@ export async function exportCourseCatalogueJson(
           runId: run.id,
           includeBudget: effectiveOptions.includeBudget,
           includeMaterials:
-            effectiveOptions.includeMaterials && !hasOfferPackage,
+            effectiveOptions.includeMaterials &&
+            !hasOfferPackage &&
+            !runMaterialsEmbedded,
           includeAssignee: false,
         });
         exportedCourses.push({

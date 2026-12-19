@@ -22,6 +22,7 @@ pub(super) fn set(
         .minute(utc.minute())
         .second(utc.second())
         .utc_offset_hour(0);
+    let brand = brand.map(str::trim).filter(|value| !value.is_empty());
     let organization = brand
         .unwrap_or("Luminovia Training & Consulting")
         .to_owned();

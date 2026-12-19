@@ -155,6 +155,9 @@ pub(super) async fn save(db: &mut PgConnection, input: WhiteLabel) -> Result<Val
             .await?;
         }
         if changed.len() > brand_changes {
+            if actor.edition == "internal" {
+                return Err(DENIED);
+            }
             links_version = links_version.checked_add(1).ok_or(CONFLICT)?;
             dao::save_links(db, links_version, link_values.map(|(_, value)| value)).await?;
             audit(
@@ -214,7 +217,8 @@ async fn clear(db: &mut PgConnection, input: Clear, icon: bool) -> Result<Value>
     if !matches!(
         actor.edition.as_str(),
         "customer-managed" | "customer-self-hosted"
-    ) {
+    ) && (icon || actor.edition != "internal")
+    {
         return Ok(Value::Null);
     }
     if icon {

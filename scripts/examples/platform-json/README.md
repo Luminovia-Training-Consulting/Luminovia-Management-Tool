@@ -1,6 +1,6 @@
 # Run a Portal JSON plan from the terminal
 
-Use Node.js 22.12 or later and the API server from your **internal Portal** OpenAPI documentation. Set `LUMINOVIA_API_BASE_URL` to that server or pass it as `--url`. Set `LUMINOVIA_PUBLISHABLE_KEY` to the publishable key and `LUMINOVIA_ACCESS_TOKEN` to the current access token of your signed-in account. Permission and MFA checks are the same as in the Portal. Keep both values in the environment. [Portal guide](../../../docs/GUIDE.md#platform-as-json)
+Use the `luminovia-ops --example-portal-plan` CLI (Rust toolchain, no Node.js required) and the API server from your **internal Portal** OpenAPI documentation. Set `LUMINOVIA_API_BASE_URL` to that server or pass it as `--url`. Set `LUMINOVIA_PUBLISHABLE_KEY` to the publishable key and `LUMINOVIA_ACCESS_TOKEN` to the current access token of your signed-in account. Permission and MFA checks are the same as in the Portal. Keep both values in the environment. [Portal guide](../../../docs/GUIDE.md#platform-as-json)
 
 ## Examples
 
@@ -9,6 +9,7 @@ The files use fictional records. Replace example UUIDs with records you can acce
 | Plan | What it exercises |
 | --- | --- |
 | [Publish an assignment](publish-assignment.example.json) | Rehearse a complete marketplace offer with sessions, terms and a defined price. Adjust the dates and destination company before apply. |
+| [Change platform day rate](change-platform-day-rate.example.json) | Update `platform_share_per_teaching_day` on an existing unaccepted offer with a recorded revision and change reason. |
 | [Linked course draft](create-course-draft.example.json) | Create a company, course template and unpublished course using earlier IDs through `$ref`. |
 | [Read existing records](read-records.example.json) | Read one company and one course to obtain their current editable values and revisions. |
 | [Course tools](read-course-tools.example.json) | Read preparation requirements, exam configuration and a quiz draft for the selected run. |

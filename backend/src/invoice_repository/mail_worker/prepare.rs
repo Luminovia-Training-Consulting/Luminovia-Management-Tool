@@ -247,6 +247,28 @@ async fn prepare(
             "<luminovia-notification.{}@luminovia.org>",
             id(key)?
         ));
+        if let Ok(bytes) = reader
+            .public_branding("/rest/v1/rpc/academy_public_branding", b"")
+            .await
+            && let Ok(brand) = serde_json::from_slice::<Value>(&bytes)
+        {
+            if let Some(name) = brand
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                out["brand_name"] = json!(name);
+            }
+            if let Some(short) = brand
+                .get("short_name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                out["brand_short_name"] = json!(short);
+            }
+        }
         heading(db, &n, &mut out).await?;
     }
     super::outbox::dao::send(db, push, after(now, 300)?).await?;

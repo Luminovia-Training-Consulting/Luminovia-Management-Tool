@@ -6,11 +6,12 @@ import { lazy, memo, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { MessageCircle, Star } from "lucide-react";
+import { Download, MessageCircle, Star } from "lucide-react";
 import { UnavailablePerson } from "../accounts/unavailable-person";
 import { PersonManagementActions } from "../accounts/person-actions";
 import { Avatar } from "../profile/avatar";
 import { chatContactsQuery } from "../chat/api";
+import { saveDownload } from "../files/api";
 import { LoadMore } from "../../components/load-more";
 import { MoreActions } from "../../components/more-actions";
 import { PersonRatingButton } from "./person-rating";
@@ -280,6 +281,9 @@ function BookedPersonProfile({ id }: { id: string }) {
     enabled: person.isSuccess && id !== actor,
   });
   const [state, setState] = useState("");
+  const [downloadingCv, setDownloadingCv] = useState(false);
+  const [cvErrorId, setCvErrorId] = useState<string | null>(null);
+  const cvError = cvErrorId === id;
   const courseRows = courses.data;
   const coursesByState = useMemo(() => {
     const groups: Record<TaughtCourse["state"], TaughtCourse[]> = {
@@ -294,7 +298,23 @@ function BookedPersonProfile({ id }: { id: string }) {
   if (person.isError)
     return <UnavailablePerson id={id} retry={() => void person.refetch()} />;
   const details = person.data;
+  const cv =
+    details.cv && details.cv.id && details.cv.current_version_id
+      ? details.cv
+      : null;
   const bio = biographyForLanguage(details, i18n.language.startsWith("de"));
+  const handleDownloadCv = async () => {
+    if (!cv || downloadingCv || !online) return;
+    setDownloadingCv(true);
+    setCvErrorId(null);
+    try {
+      await saveDownload(cv.id, cv.name, cv.current_version_id);
+    } catch {
+      setCvErrorId(id);
+    } finally {
+      setDownloadingCv(false);
+    }
+  };
   return (
     <>
       <PageHeading
@@ -314,6 +334,17 @@ function BookedPersonProfile({ id }: { id: string }) {
           name={details.display_name}
         />
         <PersonManagementActions id={id} name={details.display_name} />
+        {cv && (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={downloadingCv || !online}
+            onClick={() => void handleDownloadCv()}
+          >
+            <Download size={17} aria-hidden="true" />
+            {downloadingCv ? t("downloadCvPending") : t("downloadCv")}
+          </Button>
+        )}
         {portalInternalEdition &&
           id !== actor &&
           roles.isSuccess &&
@@ -359,6 +390,12 @@ function BookedPersonProfile({ id }: { id: string }) {
             </MoreActions>
           )}
       </div>
+
+      {cvError && (
+        <p role="alert" className="field-error">
+          {t("downloadCvError")}
+        </p>
+      )}
 
       <div className="section-stack">
         <PersonContact actor={actor} target={id} />

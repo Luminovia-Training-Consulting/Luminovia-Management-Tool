@@ -430,6 +430,7 @@ pub(super) async fn configure(
     percent: &Value,
 ) -> Result<()> {
     let mut p = json!({"p_job_id":key,"p_gross_amount":payload["gross_amount"],"p_gross_total_amount":payload["gross_total_amount"]});
+    let mut clear_daily = false;
     let route = match (
         payload.get("platform_share_fixed_total"),
         payload.get("platform_share_per_teaching_day"),
@@ -438,6 +439,11 @@ pub(super) async fn configure(
         (Some(v), None, true) => {
             p["p_platform_share_fixed_total"] = v.clone();
             FIXED
+        }
+        (None, Some(v), true) if v.is_null() => {
+            p["p_platform_percent"] = Value::Null;
+            clear_daily = true;
+            PERCENT
         }
         (None, Some(v), true) => {
             p["p_platform_share_per_teaching_day"] = v.clone();
@@ -449,7 +455,8 @@ pub(super) async fn configure(
         }
         _ => return Err(BAD),
     };
-    let change = edit::Request::parse(route, p.to_string().as_bytes()).ok_or(BAD)?;
+    let mut change = edit::Request::parse(route, p.to_string().as_bytes()).ok_or(BAD)?;
+    change.clear_daily = clear_daily;
     edit::save(db, change).await?;
     Ok(())
 }

@@ -1,36 +1,57 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useLayoutEffect, useMemo } from "react";
+import { setI18nBrandName } from "../../lib/i18n";
 import { installationBrand } from "../../lib/installation-brand";
 import { useOnline } from "../../lib/online";
 import { isConfigured } from "../../lib/supabase";
 import {
   AcademyBrandContext,
+  AcademyBrandLogoContext,
   useAcademyBrandingQuery,
 } from "./academy-branding";
 import { useAcademyLogoPng } from "./academy-logo";
+import { setRuntimeBrand } from "./runtime-brand";
 
 export function AcademyBrandProvider({ children }: { children: ReactNode }) {
   const online = useOnline();
   const logo = useAcademyLogoPng();
   const branding = useQuery({
     ...useAcademyBrandingQuery(),
-    enabled:
-      online && isConfigured && Boolean(installationBrand.installationId),
+    enabled: online && isConfigured,
   });
+  const brandData =
+    branding.data &&
+    typeof branding.data === "object" &&
+    !Array.isArray(branding.data)
+      ? branding.data
+      : null;
   const brand = useMemo(
     () => ({
       ...installationBrand,
-      name: branding.data?.name ?? installationBrand.name,
-      shortName: branding.data?.short_name ?? installationBrand.shortName,
-      themeColor: branding.data?.theme_color ?? installationBrand.themeColor,
+      name:
+        typeof brandData?.name === "string"
+          ? brandData.name
+          : installationBrand.name,
+      shortName:
+        typeof brandData?.short_name === "string"
+          ? brandData.short_name
+          : installationBrand.shortName,
+      themeColor:
+        typeof brandData?.theme_color === "string"
+          ? brandData.theme_color
+          : installationBrand.themeColor,
     }),
-    [branding.data],
+    [brandData],
   );
   useLayoutEffect(() => {
     const { style } = document.documentElement;
     const theme = document.querySelector('meta[name="theme-color"]');
+    const appleTitle = document.querySelector(
+      'meta[name="apple-mobile-web-app-title"]',
+    );
     const previousTitle = document.title;
     const previousTheme = theme?.getAttribute("content");
+    const previousAppleTitle = appleTitle?.getAttribute("content");
     const previousStyles = ["--portal-mobile-brand", "--academy-accent"].map(
       (name) => [
         name,
@@ -42,24 +63,44 @@ export function AcademyBrandProvider({ children }: { children: ReactNode }) {
     style.setProperty("--portal-mobile-brand", JSON.stringify(brand.shortName));
     style.setProperty("--academy-accent", brand.themeColor);
     theme?.setAttribute("content", brand.themeColor);
+    appleTitle?.setAttribute("content", brand.shortName);
+    setRuntimeBrand({ name: brand.name, shortName: brand.shortName });
+    setI18nBrandName(brand.name);
     // Restore packaged branding when leaving the provider.
     return () => {
       document.title = previousTitle;
       if (previousTheme == null) theme?.removeAttribute("content");
       else theme?.setAttribute("content", previousTheme);
+      if (previousAppleTitle == null) appleTitle?.removeAttribute("content");
+      else appleTitle?.setAttribute("content", previousAppleTitle);
       for (const [name, value, priority] of previousStyles)
         style.setProperty(name, value, priority);
+      setRuntimeBrand({
+        name: installationBrand.name,
+        shortName: installationBrand.shortName,
+      });
+      setI18nBrandName(installationBrand.name);
     };
   }, [brand]);
   useLayoutEffect(() => {
     const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if (!icon) return;
-    icon.href = logo
-      ? `data:image/png;base64,${logo}`
-      : installationBrand.favicon;
+    const appleIcon = document.querySelector<HTMLLinkElement>(
+      'link[rel="apple-touch-icon"]',
+    );
+    const customHref = logo ? `data:image/png;base64,${logo}` : null;
+    if (icon) icon.href = customHref ?? installationBrand.favicon;
+    if (appleIcon)
+      appleIcon.href = customHref ?? installationBrand.appleTouchIcon;
     return () => {
-      icon.href = installationBrand.favicon;
+      if (icon) icon.href = installationBrand.favicon;
+      if (appleIcon) appleIcon.href = installationBrand.appleTouchIcon;
     };
   }, [logo]);
-  return <AcademyBrandContext value={brand}>{children}</AcademyBrandContext>;
+  return (
+    <AcademyBrandContext value={brand}>
+      <AcademyBrandLogoContext value={logo ?? null}>
+        {children}
+      </AcademyBrandLogoContext>
+    </AcademyBrandContext>
+  );
 }

@@ -32,11 +32,13 @@ export function JobBriefing({
   managementHint = false,
   archived = false,
   deferred = false,
+  embedded = false,
 }: {
   jobId: string;
   managementHint?: boolean;
   archived?: boolean;
   deferred?: boolean;
+  embedded?: boolean;
 }) {
   const { session } = useAuth();
   const identity = `${session!.user.id}:${jobId}`;
@@ -47,10 +49,10 @@ export function JobBriefing({
       jobId={jobId}
       managementHint={managementHint}
       archived={archived}
-      embedded={deferred}
+      embedded={deferred || embedded}
     />
   );
-  return deferred ? (
+  return deferred && !embedded ? (
     <OfferBriefingDisclosure key={identity}>{content}</OfferBriefingDisclosure>
   ) : (
     content

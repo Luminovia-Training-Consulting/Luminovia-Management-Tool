@@ -213,6 +213,20 @@ export function CompanyLecturerFeedback({
       ) : (
         <div className="section-stack">
           <div className="page-actions">
+            <Button asChild variant="secondary">
+              <Link to={`/chats?contact=${encodeURIComponent(lecturer)}`}>
+                {i18n.language.startsWith("de")
+                  ? "Dozent:in anschreiben"
+                  : "Message lecturer"}
+              </Link>
+            </Button>
+            <Button asChild variant="ghost">
+              <Link to={`/people/${encodeURIComponent(lecturer)}`}>
+                {i18n.language.startsWith("de")
+                  ? "Profil & Lebenslauf"
+                  : "Profile & CV"}
+              </Link>
+            </Button>
             <PersonRatingButton
               actor={actor}
               person={lecturer}

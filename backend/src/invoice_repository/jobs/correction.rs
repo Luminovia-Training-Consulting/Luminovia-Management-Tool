@@ -223,9 +223,18 @@ fn patch(input: &Value, snapshot: &Value) -> Result<Patch> {
             continue;
         }
         if FINANCIAL.contains(&k.as_str()) {
-            let n = integer(v)?;
-            if previous[k].is_number() && integer(&previous[k])? == n {
-                continue;
+            if v.is_null() {
+                if k != DAILY {
+                    return Err(BAD);
+                }
+                if previous.get(k).is_none_or(Value::is_null) {
+                    continue;
+                }
+            } else {
+                let n = integer(v)?;
+                if previous[k].is_number() && integer(&previous[k])? == n {
+                    continue;
+                }
             }
         }
         if k == "claim_deadline"

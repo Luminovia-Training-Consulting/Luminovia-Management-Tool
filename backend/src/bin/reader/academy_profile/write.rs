@@ -22,7 +22,12 @@ pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     let own = || Expr::col("user_id").eq(uid());
     let active = || Expr::col("id").eq(uid()).and(Expr::col("active"));
     let actor = || Expr::col("actor_id").eq(uid());
-    let singleton = || Expr::col("singleton").and(Expr::col("edition").ne("internal"));
+    let singleton = || {
+        Expr::col("singleton").and(Expr::col("edition").ne("internal").or(path().is_in([
+            "/rpc/save_academy_white_label",
+            "/rpc/clear_academy_public_logo",
+        ])))
+    };
     let admin = || exists("academy_support_actor", Expr::col("local_admin"));
     let licensed = || Expr::col("licensed");
     let appearance = "/rpc/academy_save_appearance";

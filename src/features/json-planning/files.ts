@@ -1,6 +1,6 @@
 /** Fixtures and download names used at the owning portal entry points. */
 import { z } from "zod";
-import { saveBlob } from "../../lib/blob-download";
+import { saveBlob, saveJson } from "../../lib/blob-download";
 import {
   calendarCommandsSchema,
   recordPackageSchema,
@@ -75,7 +75,7 @@ export function planningExample(
     kind,
     target: target ?? {
       id: exampleId,
-      revision: kind === "job" ? 1 : "revision-aus-dem-export",
+      revision: kind === "job" ? 1 : "0".repeat(64),
     },
     changes: examples[kind],
   };
@@ -108,10 +108,7 @@ export function printPlanningJson(value: unknown) {
 }
 
 export function downloadPlanningJson(value: unknown, filename: string) {
-  saveBlob(
-    new Blob([printPlanningJson(value)], { type: "application/json" }),
-    filename,
-  );
+  saveJson(value, filename);
 }
 
 export function downloadPlanningSchema(kind: JsonRecordKind | "calendar") {

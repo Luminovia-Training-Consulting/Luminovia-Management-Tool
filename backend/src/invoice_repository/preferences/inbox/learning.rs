@@ -62,6 +62,38 @@ pub(super) async fn resolve(
                 );
             }
         }
+        for (kind, view, prefix) in [
+            (
+                "course_start_lecturer_reminder",
+                "notice_course_start_lecturer",
+                "/readiness/",
+            ),
+            (
+                "course_start_company_reminder",
+                "notice_course_start_company",
+                "/courses?run=",
+            ),
+        ] {
+            let ids = courses
+                .iter()
+                .filter(|n| n.kind == kind)
+                .filter_map(|n| n.resource.as_deref())
+                .collect::<Vec<_>>();
+            if !ids.is_empty() {
+                let titles = super::targets_dao::course_start_runs(db, view, &ids)
+                    .await?
+                    .into_iter()
+                    .collect::<HashMap<_, _>>();
+                for n in &courses {
+                    if n.kind == kind
+                        && let Some(run) = n.resource.as_deref()
+                        && let Some(title) = titles.get(run)
+                    {
+                        out.put(n, format!("{prefix}{run}"), title);
+                    }
+                }
+            }
+        }
     }
     let mut runs = BTreeSet::<String>::new();
     let mut resources = vec![];

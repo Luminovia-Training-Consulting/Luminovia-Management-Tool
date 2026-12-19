@@ -40,15 +40,17 @@ struct Version {
     #[serde(default)]
     p_include_actor: bool,
 }
-async fn actor(db: &mut PgConnection) -> Result<String> {
+async fn actor(db: &mut PgConnection) -> Result<(String, String)> {
     dao::actor(db).await
 }
 async fn branding(db: &mut PgConnection, input: Version, icon: bool) -> Result<Value> {
-    let profile = actor(db).await?;
+    let (profile, edition) = actor(db).await?;
     let expected = input.p_expected_version;
-    let expires: String = dao::expiry(db).await?.ok_or(DENIED)?;
-    if jiff::Timestamp::now() >= super::period::stamp(&expires)? {
-        return Err(DENIED);
+    if !(edition == "internal" && !icon) {
+        let expires: String = dao::expiry(db).await?.ok_or(DENIED)?;
+        if jiff::Timestamp::now() >= super::period::stamp(&expires)? {
+            return Err(DENIED);
+        }
     }
     if expected < 0 {
         return Err(BAD);

@@ -381,6 +381,21 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
             .and_where(Expr::col("expires_at").gt(Func::cust("pg_catalog.statement_timestamp")))
             .take(),
     );
+    let internal_logo_admin = path().eq(LOGO).and(Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "installation_identity"), "i")
+            .join_as(
+                InnerJoin,
+                ("private", "reader_identity"),
+                "a",
+                Expr::col(("a", "operational")),
+            )
+            .and_where(Expr::col(("i", "singleton")))
+            .and_where(Expr::col(("i", "edition")).eq("internal"))
+            .and_where(crate::reader_scope::confirmed_course_admin(("a", "id")))
+            .take(),
+    ));
     let user = || Expr::col("user_id").eq(uid());
     let admin = |route: &'static str| {
         Expr::col("singleton")
@@ -389,13 +404,14 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
     };
     c.install_built(
         lock,
-        live.and(path().is_in(RESERVE.into_iter().chain([LOGO, ICON]))),
+        live.and(path().is_in(RESERVE.into_iter().chain([LOGO, ICON])))
+            .or(internal_logo_admin.clone()),
         &[
             (
                 "installation",
-                "singleton",
+                "singleton,edition",
                 "private.installation_identity",
-                Expr::col("singleton").and(Expr::col("edition").ne("internal")),
+                Expr::col("singleton").and(Expr::col("edition").ne("internal").or(path().eq(LOGO))),
                 "select,update(singleton)",
             ),
             (
@@ -416,7 +432,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
                 "logo",
                 "version",
                 "private.academy_public_logo",
-                admin(LOGO),
+                admin(LOGO).or(Expr::col("singleton").and(internal_logo_admin)),
                 "select",
             ),
             (

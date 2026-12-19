@@ -1137,6 +1137,149 @@ function SupportUpload({
   );
 }
 
+/** Permanently delete a ticket after explicit confirmation, a >= 5 char reason, and version verification. */
+function DeleteTicketDialog({
+  ticket,
+  confirmed,
+  refreshing,
+  reload,
+  onClose,
+  onDeleted,
+}: {
+  ticket: SupportTicket;
+  confirmed: SupportTicket;
+  refreshing: boolean;
+  reload: () => Promise<number | null>;
+  onClose: () => void;
+  onDeleted: () => Promise<void>;
+}) {
+  const { t } = useTranslation("support");
+  const online = useOnline();
+  const [reviewedVersion, setReviewedVersion] = useState(ticket.version);
+  const [reloadedVersion, setReloadedVersion] = useState<number | null>(null);
+  const [reason, setReason] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const retry = useRequestKey();
+  const remove = useMutation({
+    mutationFn: async (trimmedReason: string) => {
+      requireOnline();
+      const retryId = retry.forInput(
+        JSON.stringify(["delete", reviewedVersion, trimmedReason]),
+      );
+      return updateTicket(
+        ticket.id,
+        "delete",
+        { reason: trimmedReason },
+        reviewedVersion,
+        retryId,
+      );
+    },
+    onSuccess: async () => {
+      await onDeleted();
+    },
+  });
+  const error = remove.isError ? supportError(remove.error) : null;
+  const needsReview =
+    confirmed.version !== reviewedVersion || error === "conflict";
+  const showConfirmed =
+    confirmed.version !== reviewedVersion ||
+    reloadedVersion === confirmed.version;
+  const canSubmit = online && !remove.isPending && !needsReview;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={t("deleteConfirmTitle")}
+      description={t("deleteConfirmHint")}
+      closeDisabled={remove.isPending}
+    >
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!canSubmit) return;
+          const trimmed = reason.trim();
+          if (trimmed.length < 5) {
+            setInvalid(true);
+            return;
+          }
+          setInvalid(false);
+          remove.mutate(trimmed);
+        }}
+      >
+        <Field
+          id="support-delete-reason"
+          label={t("reason")}
+          hint={t("deleteReasonHint")}
+          error={invalid}
+        >
+          <textarea
+            required
+            rows={4}
+            maxLength={2000}
+            disabled={remove.isPending}
+            value={reason}
+            onChange={(event) => {
+              setReason(event.target.value);
+              if (invalid && event.target.value.trim().length >= 5)
+                setInvalid(false);
+            }}
+          />
+        </Field>
+        {invalid && <Notice kind="error">{t("deleteReasonInvalid")}</Notice>}
+        {needsReview && !remove.isPending && (
+          <div className="support-review">
+            <Notice kind="error">
+              {t(showConfirmed ? "reviewChanged" : "conflict")}
+            </Notice>
+            {showConfirmed ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!online || refreshing}
+                onClick={() => {
+                  setReviewedVersion(confirmed.version);
+                  setReloadedVersion(null);
+                  remove.reset();
+                }}
+              >
+                {t("confirmReview")}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!online || refreshing}
+                onClick={async () => setReloadedVersion(await reload())}
+              >
+                {t("refresh")}
+              </Button>
+            )}
+          </div>
+        )}
+        {error && error !== "conflict" && (
+          <Notice kind="error">{t(error)}</Notice>
+        )}
+        <div className="support-actions support-action-submit">
+          <Button variant="danger" disabled={!canSubmit}>
+            {t(remove.isPending ? "deleting" : "deleteConfirm")}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={remove.isPending}
+            onClick={onClose}
+          >
+            {t("cancel")}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 /** Render only current permitted messages, notes and files; hide retained staff-only content after a capability-denied refresh. */
 function TicketDetail({
   actor,
@@ -1150,6 +1293,7 @@ function TicketDetail({
   const { t, i18n } = useTranslation("support");
   const online = useOnline();
   const cache = useQueryClient();
+  const navigate = useNavigate();
   const { search } = useLocation();
   const back = { pathname: staff ? supportInboxPath : ownTicketsPath, search };
   const ticket = useQuery(supportTicketQuery(actor, id));
@@ -1164,6 +1308,7 @@ function TicketDetail({
     action: SupportAction;
     ticket: SupportTicket;
   } | null>(null);
+  const [deleting, setDeleting] = useState<SupportTicket | null>(null);
   const [downloadFailed, setDownloadFailed] = useState(false);
   const [downloading, setDownloading] = useState<string | null>(null);
   const refresh = async () => {
@@ -1291,6 +1436,15 @@ function TicketDetail({
                   onClick={() => setEditing({ action: "reopen", ticket: row })}
                 >
                   {t("reopen")}
+                </Button>
+              )}
+              {row.can_manage && (
+                <Button
+                  variant="danger"
+                  disabled={!online}
+                  onClick={() => setDeleting(row)}
+                >
+                  {t("deleteTicket")}
                 </Button>
               )}
             </div>
@@ -1440,6 +1594,30 @@ function TicketDetail({
           }}
           refresh={refresh}
           onClose={() => setEditing(null)}
+        />
+      )}
+      {deleting && (
+        <DeleteTicketDialog
+          ticket={deleting}
+          confirmed={row}
+          refreshing={ticket.isFetching}
+          reload={async () => {
+            const result = await ticket.refetch();
+            return result.isSuccess ? result.data.version : null;
+          }}
+          onClose={() => setDeleting(null)}
+          onDeleted={async () => {
+            setDeleting(null);
+            await Promise.all([
+              cache.removeQueries({
+                queryKey: ["support-ticket", actor, id],
+              }),
+              cache.invalidateQueries({ queryKey: ["support-tickets", actor] }),
+              cache.invalidateQueries({ queryKey: ["support-context", actor] }),
+              cache.invalidateQueries({ queryKey: ["notifications", actor] }),
+            ]);
+            navigate(back, { replace: true });
+          }}
         />
       )}
     </div>

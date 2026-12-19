@@ -176,6 +176,7 @@ it.each([
   "opens the relevant delivery section for company mode %s",
   async (company, section) => {
     data[0].company_preparation = company;
+    data[0].can_manage = !company;
     data[0].checks = [
       {
         code: "delivery",
@@ -187,11 +188,43 @@ it.each([
       },
     ];
     mount();
-    expect(
-      await screen.findByRole("link", {
+    if (company) {
+      expect(
+        await screen.findByRole("link", {
+          name: "Unterrichtsort oder Meeting öffnen",
+        }),
+      ).toHaveAttribute("href", `/courses/${run}/workspace${section}`);
+    } else {
+      const button = await screen.findByRole("button", {
         name: "Unterrichtsort oder Meeting öffnen",
-      }),
-    ).toHaveAttribute("href", `/courses/${run}/workspace${section}`);
+      });
+      await userEvent.click(button);
+      const dialog = await screen.findByRole("dialog", {
+        name: "Vorbereitung konfigurieren",
+      });
+      expect(
+        within(dialog).getByLabelText("Online-Meeting (HTTPS)"),
+      ).toBeVisible();
+      expect(
+        within(dialog).getByLabelText("Lehrmaterialien sind erforderlich"),
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByLabelText("Unternehmen ist erforderlich"),
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByLabelText("Unternehmenskontakt ist erforderlich"),
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByLabelText(
+          "Dokumentierte Vereinbarung ist erforderlich",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByLabelText(
+          "Bestätigung der Kurshinweise ist erforderlich",
+        ),
+      ).toBeInTheDocument();
+    }
   },
 );
 
@@ -204,7 +237,7 @@ it.each([
   async ({ company, available }) => {
     state.internalLms = available;
     data[0].company_preparation = company;
-    data[0].can_manage = !company;
+    data[0].can_manage = false;
     data[0].checks = [
       {
         code: "delivery",

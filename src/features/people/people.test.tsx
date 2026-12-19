@@ -19,8 +19,10 @@ const fixture = vi.hoisted(() => ({
   rpc: vi.fn(),
   avatar: vi.fn(),
   roles: vi.fn(),
+  download: vi.fn(),
 }));
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: fixture.rpc }) }));
+vi.mock("../files/api", () => ({ saveDownload: fixture.download }));
 vi.mock("../../lib/queries", () => ({
   topicsQuery: {
     queryKey: ["topics"],
@@ -397,5 +399,71 @@ it("links company viewers back to /courses and renders reviews without moderatio
     expect(
       screen.getByRole("link", { name: "Back to directory" }),
     ).toHaveAttribute("href", "/people"),
+  );
+});
+
+it("renders the CV download button when authorized and passes document metadata to saveDownload", async () => {
+  await i18n.changeLanguage("de");
+  fixture.roles.mockResolvedValue(["client"]);
+  fixture.download.mockResolvedValueOnce(undefined);
+  fixture.rpc.mockImplementation(async (name: string) => ({
+    data:
+      name === "person_profile"
+        ? {
+            ...person,
+            cv: {
+              id: "cv-doc-1",
+              current_version_id: "cv-ver-2",
+              name: "Lecturer_CV.pdf",
+            },
+          }
+        : [],
+    error: null,
+  }));
+  setup("/people/target").show();
+  const button = await screen.findByRole("button", {
+    name: "Lebenslauf (CV) herunterladen",
+  });
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(fixture.download).toHaveBeenCalledExactlyOnceWith(
+      "cv-doc-1",
+      "Lecturer_CV.pdf",
+      "cv-ver-2",
+    ),
+  );
+});
+
+it("hides the CV download button when cv is absent or null and shows an alert on failure", async () => {
+  fixture.roles.mockResolvedValue(["client"]);
+  fixture.rpc.mockImplementation(async (name: string) => ({
+    data: name === "person_profile" ? { ...person, cv: null } : [],
+    error: null,
+  }));
+  const first = setup("/people/target");
+  first.show();
+  await screen.findByText("Fictional profile");
+  expect(screen.queryByRole("button", { name: "Download CV" })).toBeNull();
+  cleanup();
+
+  fixture.download.mockRejectedValueOnce(new Error("forbidden"));
+  fixture.rpc.mockImplementation(async (name: string) => ({
+    data:
+      name === "person_profile"
+        ? {
+            ...person,
+            cv: {
+              id: "cv-doc-2",
+              current_version_id: "cv-ver-3",
+              name: "CV.pdf",
+            },
+          }
+        : [],
+    error: null,
+  }));
+  setup("/people/target").show();
+  fireEvent.click(await screen.findByRole("button", { name: "Download CV" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not download CV.",
   );
 });

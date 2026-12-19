@@ -84,8 +84,18 @@ fn render(input: &input::Input, face: &rustybuzz::Face<'_>) -> Option<Vec<u8>> {
         input.brand.as_deref(),
         input.issued_at.as_deref(),
     )?;
-    let footer = input.short_name.as_deref().unwrap_or("Luminovia Portal");
-    let mut heading = input.brand.as_deref().unwrap_or("LUMINOVIA");
+    let footer = input
+        .short_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("Luminovia Portal");
+    let mut heading = input
+        .brand
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("LUMINOVIA");
     if layout::width(heading, 20., face)? > 506. {
         heading = footer;
     }

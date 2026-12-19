@@ -11,7 +11,10 @@ import {
 
 function verifyLogo(value: unknown) {
   const result = academyPublicLogo.parse(value);
-  if (result.installation_id !== installationBrand.installationId) {
+  if (
+    installationBrand.installationId !== null &&
+    result.installation_id !== installationBrand.installationId
+  ) {
     throw new Error("academy_logo_unavailable");
   }
   return result;
@@ -33,7 +36,7 @@ export function useAcademyLogoQuery() {
         .rpc("academy_public_logo", {}, { get: true })
         .abortSignal(signal);
       if (error) throw error;
-      return verifyLogo(data);
+      return data === null ? null : verifyLogo(data);
     },
   });
 }
@@ -43,10 +46,11 @@ export function useAcademyLogoPng() {
   const online = useOnline();
   const query = useQuery({
     ...useAcademyLogoQuery(),
-    enabled:
-      online && isConfigured && Boolean(installationBrand.installationId),
+    enabled: online && isConfigured,
   });
-  return online && !query.isError ? query.data?.png_base64 : null;
+  return online && !query.isError && typeof query.data?.png_base64 === "string"
+    ? query.data.png_base64
+    : null;
 }
 
 export async function saveAcademyLogo(version: number, file: File | null) {

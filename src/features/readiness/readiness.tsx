@@ -300,6 +300,23 @@ function SettingsForm({
           />
         </Field>
       </div>
+      <fieldset className="readiness-requirement-flags">
+        <legend>{t("requirementsHeading")}</legend>
+        {(
+          [
+            "materials_required",
+            "customer_required",
+            "contact_required",
+            "agreement_required",
+            "instructions_required",
+          ] as const
+        ).map((flag) => (
+          <label className="checkbox-label" key={flag}>
+            <input type="checkbox" {...register(flag)} />
+            {t(flag)}
+          </label>
+        ))}
+      </fieldset>
       <Field
         id="readiness-instructions"
         label={t("instructions")}
@@ -862,6 +879,10 @@ function CourseDetail({
             <div className="readiness-progress">
               <CourseProgressRing course={course} />
               <span>{progress}</span>
+              <Status value={course.status} />
+              <TextLink to={`/readiness/${course.id}`}>
+                {t("openFullReadiness")}
+              </TextLink>
             </div>
           )}
           {embedded && deadline && (
@@ -938,32 +959,54 @@ function CourseDetail({
                             : "missing",
                       )}
                     </span>
-                    {!check.complete && check.href && check.code !== "exam" && (
-                      <TextLink
-                        to={
-                          !allowLms &&
-                          check.href.split(/[?#]/, 1)[0] === workspace
-                            ? courseDetail
-                            : course.company_preparation &&
-                                check.code === "delivery" &&
-                                check.href === `${workspace}#course-overview`
-                              ? `${workspace}#course-schedule`
-                              : course.company_preparation &&
-                                  check.code === "contact" &&
-                                  check.href.split(/[?#]/, 1)[0] === "/client"
-                                ? "/courses"
-                                : check.href
-                        }
-                      >
-                        {t(
-                          check.code === "delivery"
-                            ? "openDelivery"
-                            : check.code === "contact"
-                              ? "openContact"
-                              : "openStaffing",
-                        )}
-                      </TextLink>
-                    )}
+                    {!check.complete &&
+                      check.code !== "exam" &&
+                      (check.code === "delivery" && course.can_manage ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={!online}
+                          onClick={() => setSettingsEdit(course)}
+                        >
+                          {t("openDelivery")}
+                        </Button>
+                      ) : check.code === "contact" && course.jobs.length > 0 ? (
+                        <TextLink
+                          to={`/jobs/${encodeURIComponent(course.jobs[0].id)}#job-briefing`}
+                        >
+                          {t("openContact")}
+                        </TextLink>
+                      ) : (
+                        check.href && (
+                          <TextLink
+                            to={
+                              !allowLms &&
+                              check.href.split(/[?#]/, 1)[0] === workspace
+                                ? courseDetail
+                                : course.company_preparation &&
+                                    check.code === "delivery" &&
+                                    check.href ===
+                                      `${workspace}#course-overview`
+                                  ? `${workspace}#course-schedule`
+                                  : course.company_preparation &&
+                                      check.code === "contact" &&
+                                      check.href.split(/[?#]/, 1)[0] ===
+                                        "/client"
+                                    ? "/courses"
+                                    : check.href
+                            }
+                          >
+                            {t(
+                              check.code === "delivery"
+                                ? "openDelivery"
+                                : check.code === "contact"
+                                  ? "openContact"
+                                  : "openStaffing",
+                            )}
+                          </TextLink>
+                        )
+                      ))}
                   </div>
                   {check.code === "instructions" && (
                     <MaterialPreparation
@@ -1102,7 +1145,7 @@ function CourseDetail({
           </aside>
         )}
       </div>
-      {!embedded && course.settings.instructions.trim() && (
+      {course.settings.instructions.trim() && (
         <section
           className="panel readiness-instructions"
           aria-label={t("instructions")}
@@ -1133,6 +1176,44 @@ function CourseDetail({
                 {t("acknowledge")}
               </Action>
             ))}
+        </section>
+      )}
+      {embedded && (
+        <section className="panel readiness-tasks" aria-label={t("tasks")}>
+          <div className="section-heading">
+            <h2>{t("tasks")}</h2>
+            <TextLink to={`/readiness/${course.id}`}>
+              {t("openFullReadiness")}
+            </TextLink>
+          </div>
+          {course.tasks.length ? (
+            <>
+              <p className="muted">
+                {t("tasksSummary", {
+                  done: course.tasks.filter((task) => task.completed_at).length,
+                  total: course.tasks.length,
+                })}
+              </p>
+              <ul>
+                {course.tasks
+                  .filter((task) => !task.completed_at)
+                  .slice(0, 3)
+                  .map((task) => (
+                    <li key={task.id}>
+                      <div>
+                        <h3>{task.title}</h3>
+                        <p className="muted">
+                          {t("responsible", { name: task.responsible_name })} ·{" "}
+                          {t(task.required ? "required" : "optional")}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+              </ul>
+            </>
+          ) : (
+            <p className="muted">{t("noTasks")}</p>
+          )}
         </section>
       )}
       {!embedded && (

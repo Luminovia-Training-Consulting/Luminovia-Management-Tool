@@ -46,7 +46,7 @@ pub(super) fn access_file_brand() -> SelectStatement {
             Expr::val(true),
         )
         .join_as(
-            JoinType::InnerJoin,
+            JoinType::LeftJoin,
             ("private", "installation_verified_licence"),
             "l",
             Expr::col(("l", "installation_id")).equals(("i", "installation_id")),
@@ -69,7 +69,12 @@ pub(super) fn access_file_brand() -> SelectStatement {
         )
         .and_where(course_document())
         .and_where(Expr::col(("a", "kind")).is_in(["attendance", "completion"]))
-        .and_where(Expr::col(("a", "internal")).not())
+        .and_where(
+            Expr::col(("a", "internal"))
+                .not()
+                .and(Expr::col(("l", "installation_id")).is_not_null())
+                .or(Expr::col(("a", "internal")).and(Expr::col(("b", "name")).is_not_null())),
+        )
         .and_where(Expr::col(("i", "singleton")))
         .and_where(Expr::col(("b", "singleton")))
         .take()

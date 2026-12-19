@@ -157,3 +157,51 @@ it.each([false, undefined])(
     client.clear();
   },
 );
+
+it("shows Kursbereitschaft status badge and link when authorized and hides on revocation", async () => {
+  await i18n.changeLanguage("de");
+  let denied = false;
+  rpc.mockImplementation((name: string) => ({
+    abortSignal: async () =>
+      name === "job_related_navigation"
+        ? { data: { course_id: course, rooms: [] }, error: null }
+        : denied
+          ? { data: null, error: { code: "42501" } }
+          : {
+              data: [
+                {
+                  id: course,
+                  title: "Kurs",
+                  percentage: 50,
+                  completed_count: 2,
+                  applicable_count: 4,
+                },
+              ],
+              error: null,
+            },
+  }));
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <JobRelatedNavigation actor="actor" jobId={job} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const link = await screen.findByRole("link", {
+    name: /Kursbereitschaft.*2\/4/,
+  });
+  expect(link).toHaveAttribute("href", `/readiness/${course}`);
+  denied = true;
+  await client.invalidateQueries({
+    queryKey: ["readiness", "actor", "card-summary"],
+  });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("link", { name: /Kursbereitschaft/ }),
+    ).not.toBeInTheDocument(),
+  );
+  client.clear();
+});

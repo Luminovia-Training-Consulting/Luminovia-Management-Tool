@@ -1,6 +1,6 @@
 /** Private management inbox and course conversion UI; never submits public website input. */
 import { useRequestKey } from "../../lib/request-key";
-import { installationBrand } from "../../lib/installation-brand";
+import { useAcademyBrand } from "../branding/academy-branding";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -55,6 +55,7 @@ function actionLabel(action: TriageAction) {
 /** Search only after explicit submission and display only confirmed private server pages. */
 function EnquiryList({ actor }: { actor: string }) {
   const { t, i18n } = useTranslation("enquiries");
+  const brand = useAcademyBrand();
   const online = useOnline();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
@@ -66,7 +67,7 @@ function EnquiryList({ actor }: { actor: string }) {
   return (
     <>
       <PageHeading
-        eyebrow={installationBrand.name}
+        eyebrow={brand.name}
         title={t("title")}
         description={t("description")}
       />

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, type ImgHTMLAttributes } from "react";
-import { useAcademyLogoPng } from "./academy-logo";
+import { useAcademyBrandLogo } from "./academy-branding";
 
 type LogoImageProps = Pick<
   ImgHTMLAttributes<HTMLImageElement>,
@@ -37,7 +37,7 @@ export function AcademyLogoImage({
 }
 
 export function AcademyBrandImage(props: LogoImageProps) {
-  const encoded = useAcademyLogoPng();
+  const encoded = useAcademyBrandLogo();
   const blob = useMemo(() => {
     if (!encoded) return undefined;
     try {

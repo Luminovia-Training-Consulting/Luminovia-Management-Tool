@@ -99,6 +99,99 @@ pub(super) fn profiles_target() -> SelectStatement {
 }
 
 pub(super) fn profiles_details() -> SelectStatement {
+    let blocked = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "company_lecturer_blocks"), "b")
+            .and_where(c("b", "organisation_id").equals(("m", "organisation_id")))
+            .and_where(c("b", "lecturer_id").equals(("jc", "lecturer_id")))
+            .and_where(c("b", "blocked"))
+            .take(),
+    );
+    let archived_run = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "course_runs"), "r")
+            .and_where(c("r", "id").equals(("j", "course_run_id")))
+            .and_where(c("r", "archived_at").is_not_null())
+            .take(),
+    );
+    let active_booking = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "job_claims"), "jc")
+            .join_as(
+                InnerJoin,
+                ("public", "jobs"),
+                "j",
+                c("j", "id")
+                    .equals(("jc", "job_id"))
+                    .and(c("j", "status").ne("archived")),
+            )
+            .join_as(
+                InnerJoin,
+                ("private", "reader_job_owners"),
+                "o",
+                c("o", "job_id").equals(("j", "id")),
+            )
+            .join_as(
+                InnerJoin,
+                ("private", "dashboard_memberships"),
+                "m",
+                c("m", "organisation_id").equals(("o", "organisation_id")),
+            )
+            .and_where(c("jc", "lecturer_id").equals(("t", "id")))
+            .and_where(c("jc", "status").eq("confirmed"))
+            .and_where(archived_run.not())
+            .and_where(blocked.not())
+            .take(),
+    );
+    let cv_authorized = c("t", "path")
+        .eq("/rpc/person_profile")
+        .and(c("t", "lecturer"))
+        .and(grant("users.manage").or(c("t", "client").and(active_booking)));
+    let clean_current_version = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "document_versions"), "v")
+            .and_where(c("v", "id").equals(("doc", "current_version_id")))
+            .and_where(c("v", "document_id").equals(("doc", "id")))
+            .and_where(c("v", "status").eq("clean"))
+            .take(),
+    );
+    let fenced = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "learning_file_fences"), "f")
+            .and_where(c("f", "id").equals(("doc", "id")))
+            .take(),
+    );
+    let support = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "support_attachments"), "sa")
+            .and_where(c("sa", "document_id").equals(("doc", "id")))
+            .take(),
+    );
+    let latest_cv = Query::select()
+        .expr_as(c("doc", "id"), "cv_id")
+        .expr_as(c("doc", "current_version_id"), "cv_version_id")
+        .expr_as(c("doc", "original_name"), "cv_name")
+        .from_as(("public", "documents"), "doc")
+        .and_where(cv_authorized)
+        .and_where(c("doc", "owner_id").equals(("t", "id")))
+        .and_where(c("doc", "scope").eq("personal"))
+        .and_where(c("doc", "kind").eq("cv"))
+        .and_where(c("doc", "status").eq("clean"))
+        .and_where(c("doc", "deleted_at").is_null())
+        .and_where(c("doc", "current_version_id").is_not_null())
+        .and_where(clean_current_version)
+        .and_where(fenced.not())
+        .and_where(support.not())
+        .order_by(("doc", "created_at"), sea_query::Order::Desc)
+        .order_by(("doc", "id"), sea_query::Order::Desc)
+        .limit(1)
+        .take();
     Query::select()
         .columns([
             ("t", "id"),
@@ -113,6 +206,9 @@ pub(super) fn profiles_details() -> SelectStatement {
             ("d", "teaching_experience"),
             ("d", "languages"),
             ("d", "labels"),
+            ("cv", "cv_id"),
+            ("cv", "cv_version_id"),
+            ("cv", "cv_name"),
         ])
         .from_as(("private", "profiles_target"), "t")
         .join_as(
@@ -127,6 +223,7 @@ pub(super) fn profiles_details() -> SelectStatement {
             "d",
             c("d", "user_id").equals(("p", "id")),
         )
+        .join_lateral(LeftJoin, latest_cv, "cv", Expr::val(true))
         .and_where(c("t", "path").is_in(["/rpc/person_profile", "/rpc/own_profile_details"]))
         .take()
 }
@@ -138,9 +235,20 @@ fn email_is_scoped_to_the_reader_account() {
     assert!(account.contains(r#""u"."id" = "p"."id""#));
     assert!(account.contains(r#"AS "email""#));
     assert!(account.contains("/rpc/account_me") && account.contains("reader_installation"));
-    assert!(
-        !profiles_details()
-            .to_string(sea_query::PostgresQueryBuilder)
-            .contains("email")
-    );
+    let details = profiles_details().to_string(sea_query::PostgresQueryBuilder);
+    assert!(!details.contains("email"));
+    for guard in [
+        "cv_id",
+        "cv_version_id",
+        "cv_name",
+        "users.manage",
+        "dashboard_memberships",
+        "reader_job_owners",
+        "company_lecturer_blocks",
+        "job_claims",
+        "learning_file_fences",
+        "support_attachments",
+    ] {
+        assert!(details.contains(guard), "missing {guard} in {details}");
+    }
 }

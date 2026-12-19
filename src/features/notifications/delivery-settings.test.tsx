@@ -177,22 +177,27 @@ it.each(["confirmed", "failed"])(
   },
 );
 
-it("rejects an invalid zone without submitting and disables writes offline", async () => {
+it("offers valid time zones via select and disables writes offline", async () => {
   view();
-  const zone = await screen.findByRole("textbox", {
+  const zone = await screen.findByRole("combobox", {
     name: "Zeitzone der Ruhezeiten",
   });
-  await userEvent.clear(zone);
-  await userEvent.type(zone, "Invalid/Zone");
+  await userEvent.selectOptions(zone, "Australia/Adelaide");
   await userEvent.click(
     screen.getByRole("button", { name: "E-Mail-Einstellungen speichern" }),
   );
-  expect(await screen.findByText(/Wähle zwei unterschiedliche/)).toBeVisible();
   expect(
-    state.rpc.mock.calls.filter(
-      ([name]) => name === "save_delivery_preferences",
-    ),
-  ).toHaveLength(0);
+    await screen.findByText("E-Mail-Einstellungen gespeichert."),
+  ).toBeVisible();
+  expect(state.rpc).toHaveBeenCalledWith("save_delivery_preferences", {
+    p_payload: {
+      email_enabled: false,
+      quiet_start: null,
+      quiet_end: null,
+      time_zone: "Australia/Adelaide",
+    },
+    p_expected_version: 1,
+  });
   cleanup();
   state.online = false;
   view("actor-b");

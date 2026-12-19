@@ -174,6 +174,25 @@ pub(super) fn releases(
     sqlx::query_with(sql, args).fetch(db)
 }
 
+pub(super) async fn course_start_runs(
+    db: &mut PgConnection,
+    view: &'static str,
+    ids: &[&str],
+) -> Result<Vec<(String, String)>, Error> {
+    debug_assert!(matches!(
+        view,
+        "notice_course_start_lecturer" | "notice_course_start_company"
+    ));
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(text("id"), "id")
+            .column("title")
+            .from(("private", view))
+            .and_where(uuid_set("id", ids)),
+    );
+    sqlx::query_as_with(sql, args).fetch_all(db).await
+}
+
 #[cfg(test)]
 #[test]
 fn removal_reader_only_accepts_the_bound_pair_lookup() {

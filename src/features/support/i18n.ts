@@ -133,6 +133,14 @@ const en = {
   rateLimit: "Too many requests. Please wait before trying again.",
   error:
     "The server did not confirm this action. Reload or try again; no success is assumed.",
+  deleteTicket: "Permanently delete ticket",
+  deleteConfirmTitle: "Permanently delete ticket",
+  deleteConfirmHint:
+    "This permanently deletes the ticket, all messages, attachment links, and related notifications. Linked documents remain untouched.",
+  deleteReasonHint: "Enter an audit reason with at least 5 characters.",
+  deleteReasonInvalid: "The reason must be at least 5 characters long.",
+  deleteConfirm: "Delete permanently",
+  deleting: "Deleting…",
 };
 const de: typeof en = {
   title: "Meine Tickets",
@@ -271,6 +279,14 @@ const de: typeof en = {
   rateLimit: "Zu viele Anfragen. Bitte warte vor dem nächsten Versuch.",
   error:
     "Der Server hat diese Aktion nicht bestätigt. Lade neu oder versuche es erneut; ein Erfolg wird nicht angenommen.",
+  deleteTicket: "Ticket endgültig löschen",
+  deleteConfirmTitle: "Ticket endgültig löschen",
+  deleteConfirmHint:
+    "Dieser Vorgang löscht das Ticket, alle Nachrichten, Anhang-Verknüpfungen und zugehörige Benachrichtigungen unwiderruflich. Verknüpfte Dokumente bleiben erhalten.",
+  deleteReasonHint: "Bitte gib eine Begründung mit mindestens 5 Zeichen an.",
+  deleteReasonInvalid: "Die Begründung muss mindestens 5 Zeichen lang sein.",
+  deleteConfirm: "Endgültig löschen",
+  deleting: "Wird gelöscht…",
 };
 i18n.addResourceBundle("en", "support", en, true, true);
 i18n.addResourceBundle("de", "support", de, true, true);

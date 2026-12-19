@@ -17,7 +17,7 @@ use super::{
     },
     migrations::{accepted_baseline_migrations, baseline_fixture_migrations},
     suites::{
-        build_candidate_child_env, discover_candidate_test_targets,
+        build_candidate_child_env, candidate_template_name, discover_candidate_test_targets,
         parse_artifact_executable_from_cargo_json, verify_jwks_payload,
     },
 };
@@ -423,6 +423,20 @@ fn candidate_child_env_and_jwks_and_catalogue_restore_sql() {
     assert_eq!(
         child.get("PORTAL_TEST_ROOT").map(String::as_str),
         Some(dir.path().to_string_lossy().as_ref())
+    );
+    assert_eq!(
+        candidate_template_name(&project).unwrap(),
+        format!("portal_test_template_{}", "b".repeat(8))
+    );
+    let fallback_tpl = candidate_template_name("luminovia-portal-test-NOTHEX!").unwrap();
+    let fallback_hex = fallback_tpl
+        .strip_prefix("portal_test_template_")
+        .expect("template prefix");
+    assert_eq!(fallback_hex.len(), 8);
+    assert!(
+        fallback_hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
     );
 
     assert!(verify_jwks_payload(&json!({ "keys": [{ "kty": "EC", "x": "1" }] })).is_ok());

@@ -428,11 +428,14 @@ it("opens description and keeps a filled course schedule with its allocation", a
     dialog.getByText(/Termine sind bereits mit einem Kursplan/),
   ).toBeVisible();
   await userEvent.click(
-    dialog.getByRole("link", { name: "Klasse und Dozentenzuweisung" }),
+    dialog.getByRole("button", { name: "Klasse und Dozentenzuweisung" }),
   );
-  await waitFor(() =>
-    expect(document.getElementById("job-allocation")).toHaveFocus(),
-  );
+  expect(
+    await dialog.findByRole("heading", { name: "Besetzungsverlauf" }),
+  ).toBeVisible();
+  expect(
+    dialog.getByRole("button", { name: "Klasse und Dozentenzuweisung" }),
+  ).toHaveAttribute("aria-pressed", "true");
 });
 
 describe("job detail labels from the actor-scoped lifecycle", () => {

@@ -81,6 +81,9 @@ const de = {
   noBio: "Noch keine Beschreibung hinterlegt.",
   conflict:
     "Die Bewertung wurde zwischenzeitlich geändert. Bitte neu laden und deine Angaben erneut prüfen.",
+  downloadCv: "Lebenslauf (CV) herunterladen",
+  downloadCvPending: "Lebenslauf wird heruntergeladen …",
+  downloadCvError: "Lebenslauf konnte nicht heruntergeladen werden.",
 };
 const en: typeof de = {
   companyFeedbackDirectory: "Lecturers and reviews",
@@ -154,6 +157,9 @@ const en: typeof de = {
   noBio: "No biography yet.",
   conflict:
     "This review changed while you were editing. Reload and check your changes.",
+  downloadCv: "Download CV",
+  downloadCvPending: "Downloading CV …",
+  downloadCvError: "Could not download CV.",
 };
 i18n.addResourceBundle("de", "people", de);
 i18n.addResourceBundle("en", "people", en);

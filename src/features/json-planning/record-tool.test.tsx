@@ -142,6 +142,100 @@ describe("JSON planning examples", () => {
       }).success,
     ).toBe(false);
   });
+  it("enforces company.tags, topic_ids, revision format, non-empty changes, reason length, and course_run zone/schedule rules", () => {
+    expect(() =>
+      readRecordPackage({
+        ...planningExample("company"),
+        target: { id, revision: "not-hex" },
+      }),
+    ).toThrow();
+    expect(() =>
+      readRecordPackage({
+        ...planningExample("company"),
+        target: { id, revision: "A".repeat(64) },
+      }),
+    ).toThrow();
+    expect(() =>
+      readRecordPackage({
+        ...planningExample("job"),
+        target: { id, revision: 0 },
+      }),
+    ).toThrow();
+    expect(() =>
+      readRecordPackage({ ...planningExample("company"), changes: {} }),
+    ).toThrow();
+    expect(() =>
+      readRecordPackage({ ...planningExample("job"), reason: "abc" }),
+    ).toThrow();
+    expect(
+      readRecordPackage({ ...planningExample("job"), reason: "" }).reason,
+    ).toBe("");
+    expect(
+      readRecordPackage({ ...planningExample("job"), reason: "Korrigiert" })
+        .reason,
+    ).toBe("Korrigiert");
+    expect(() =>
+      readRecordPackage({
+        ...planningExample("company"),
+        changes: { tags: Array.from({ length: 21 }, (_, idx) => `t${idx}`) },
+      }),
+    ).toThrow();
+    expect(() =>
+      readRecordPackage({
+        ...planningExample("company"),
+        changes: { tags: ["x".repeat(61)] },
+      }),
+    ).toThrow();
+    expect(() =>
+      readRecordPackage({
+        ...planningExample("lecturer"),
+        changes: {
+          expertise_topic_ids: Array.from({ length: 51 }, () => id),
+        },
+      }),
+    ).toThrow();
+    expect(() =>
+      readRecordPackage({
+        ...planningExample("course_run"),
+        changes: { time_zone: "Not/A_Zone" },
+      }),
+    ).toThrow();
+    expect(() =>
+      readRecordPackage({
+        ...planningExample("course_run"),
+        changes: {
+          sessions: [
+            {
+              starts_at: "2027-10-25T10:00:00+02:00",
+              ends_at: "2027-10-25T12:00:00+02:00",
+            },
+            {
+              starts_at: "2027-10-25T11:00:00+02:00",
+              ends_at: "2027-10-25T13:00:00+02:00",
+            },
+          ],
+        },
+      }),
+    ).toThrow();
+    expect(
+      calendarCommandsSchema.safeParse({
+        ...calendarExample("global"),
+        operations: [{ action: "delete", id, expected_version: 1 }],
+      }).success,
+    ).toBe(false);
+    expect(
+      calendarCommandsSchema.safeParse({
+        ...calendarExample("personal"),
+        operations: [{ action: "publish", id, expected_version: 1 }],
+      }).success,
+    ).toBe(false);
+    expect(
+      calendarCommandsSchema.safeParse({
+        ...calendarExample("availability"),
+        operations: [{ action: "create", values: { title: "Wrong field" } }],
+      }).success,
+    ).toBe(false);
+  });
 });
 
 it("submits a staff change from the normal editor with one save and no approval prompt", async () => {
@@ -296,4 +390,62 @@ it("calculates a confirmed flat fee from the permitted share and saves only the 
       expect.any(String),
     ),
   );
+});
+
+it("gates the platform JSON link on canManagePlatform and maps record_size and 22023 errors", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <RecordPlanningTool session={session} kind="job" id={id} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Planung per JSON" }));
+  await screen.findByText(id);
+  expect(
+    screen.queryByRole("link", { name: /JSON-Import und -Export/i }),
+  ).toBeNull();
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <RecordPlanningTool
+          session={session}
+          kind="job"
+          id={id}
+          canManagePlatform
+        />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(
+    screen.getByRole("link", { name: /JSON-Import und -Export/i }),
+  ).toHaveAttribute("href", `/admin/platform/json?kind=job&id=${id}`);
+
+  api.applyPlanningRecord.mockRejectedValueOnce({ code: "22023" });
+  fireEvent.change(screen.getByLabelText("JSON-Datei bearbeiten"), {
+    target: {
+      value: JSON.stringify(planningExample("job", { id, revision: 3 })),
+    },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Änderungen übernehmen" }),
+  );
+  expect(
+    await screen.findByText(
+      "Die Datei passt nicht zum Schema. Prüfe die hervorgehobene Angabe.",
+    ),
+  ).toBeVisible();
+
+  const fileInput = screen.getByLabelText("JSON-Datei auswählen");
+  const oversized = new File([new Uint8Array(1024 * 1024 + 1)], "big.json", {
+    type: "application/json",
+  });
+  fireEvent.change(fileInput, { target: { files: [oversized] } });
+  expect(
+    await screen.findByText("Die JSON-Datei ist leer oder größer als 1 MiB."),
+  ).toBeVisible();
 });

@@ -38,6 +38,11 @@ export interface PersonDetails extends Omit<
 > {
   teaching_experience: string;
   teaching_minutes: number | null;
+  cv?: {
+    id: string;
+    current_version_id: string;
+    name: string;
+  } | null;
 }
 
 /** Own additional experience, language, country and label fields. */

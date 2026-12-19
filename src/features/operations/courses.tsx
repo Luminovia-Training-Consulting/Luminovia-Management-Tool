@@ -121,6 +121,8 @@ import { courseCardReadinessQuery } from "../readiness/api";
 import { courseCardReadinessLimit } from "../readiness/schema";
 import { courseListSections, type CourseSection } from "./course-list-sections";
 import { CourseOfferTable } from "./course-offer-table";
+import { LecturerDirectLinks } from "./lecturer-direct-links";
+import { earningsQuery } from "../commercial/api";
 import {
   classifyCourseOffer,
   hasConfirmedAssignment,
@@ -665,8 +667,10 @@ export function CoursesPage() {
         )
       : undefined;
   const company = params.get("company")?.toLowerCase() ?? "";
-  const companyOrganisations =
-    companyViewer && ownCompanies.isSuccess ? ownCompanies.data : [];
+  const companyOrganisations = useMemo(
+    () => (companyViewer && ownCompanies.isSuccess ? ownCompanies.data : []),
+    [companyViewer, ownCompanies.isSuccess, ownCompanies.data],
+  );
   // Only infer a company when there is exactly one active membership and no explicit request.
   const templateCompany = company
     ? companyOrganisations.find(({ id }) => id === company)
@@ -1659,16 +1663,26 @@ export function CoursesPage() {
         : undefined,
     [manage, filteredRuns, bulkItem],
   );
+  const companyOwnsRun = useCallback(
+    (run: CourseRun) =>
+      Boolean(
+        companyViewer &&
+        run.organisation_id &&
+        companyOrganisations.some(({ id }) => id === run.organisation_id),
+      ),
+    [companyViewer, companyOrganisations],
+  );
   const readinessBatches = useMemo(() => {
     if (
       !scopeReady ||
       !online ||
       tab !== "runs" ||
-      (!manage && !teachingCourseList)
+      (!manage && !teachingCourseList && !companyViewer)
     )
       return [];
     const ids = visibleRuns.flatMap(({ run }) =>
-      !run.archived_at && (manage || run.jobs?.some(hasOwnClaim))
+      !run.archived_at &&
+      (manage || companyOwnsRun(run) || run.jobs?.some(hasOwnClaim))
         ? [run.id]
         : [],
     );
@@ -1682,6 +1696,8 @@ export function CoursesPage() {
     tab,
     manage,
     teachingCourseList,
+    companyViewer,
+    companyOwnsRun,
     visibleRuns,
     hasOwnClaim,
   ]);
@@ -1696,12 +1712,64 @@ export function CoursesPage() {
     () => new Map(preparationSummaries.map((course) => [course.id, course])),
     [preparationSummaries],
   );
+  const hasCompletedOwnVisibleRun = useMemo(
+    () =>
+      teachingCourseList &&
+      tab === "runs" &&
+      visibleRuns.some(
+        ({ run, phase }) =>
+          phase === "completed" &&
+          !run.archived_at &&
+          run.jobs?.some((job) => !job.company_internal && hasOwnClaim(job)),
+      ),
+    [teachingCourseList, tab, visibleRuns, hasOwnClaim],
+  );
+  const ownEarnings = useQuery({
+    ...earningsQuery(actor, false),
+    enabled: scopeReady && online && hasCompletedOwnVisibleRun,
+    retry: false,
+  });
+  const eligibleInvoiceClaimByJob = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!ownEarnings.isSuccess) return map;
+    for (const row of ownEarnings.data) {
+      if (
+        row.lecturer_id === actor &&
+        !row.invoice_id &&
+        !row.invoice_review_required &&
+        Number(row.total_amount) > 0 &&
+        row.invoice_eligible_at !== null &&
+        Date.parse(row.invoice_eligible_at) <= courseNow
+      ) {
+        map.set(row.job_id, row.claim_id);
+      }
+    }
+    return map;
+  }, [ownEarnings.isSuccess, ownEarnings.data, actor, courseNow]);
+  function courseInvoiceLink(run: CourseRun) {
+    if (!teachingCourseList || run.archived_at) return null;
+    const claimId = run.jobs
+      ?.filter((job) => !job.company_internal && hasOwnClaim(job))
+      .map((job) => eligibleInvoiceClaimByJob.get(job.id))
+      .find(Boolean);
+    if (!claimId) return null;
+    return (
+      <Button asChild variant="secondary">
+        <Link to={`/finance?claim=${encodeURIComponent(claimId)}`}>
+          {i18n.language.startsWith("de")
+            ? "Rechnung einreichen"
+            : "Submit invoice"}
+        </Link>
+      </Button>
+    );
+  }
   function coursePreparation(run: CourseRun) {
-    if (run.archived_at || !(manage || teachingCourseList)) return null;
+    if (run.archived_at || !(manage || teachingCourseList || companyViewer))
+      return null;
     const course = preparationByRun.get(run.id);
     if (course) return <CourseCardProgress course={course} />;
     // The checklist link is available while the card summary is loading.
-    if (manage || run.jobs?.some(hasOwnClaim)) {
+    if (manage || companyOwnsRun(run) || run.jobs?.some(hasOwnClaim)) {
       return (
         <Link className="text-link" to={`/readiness/${run.id}`}>
           {t("detail", { ns: "readiness" })}
@@ -2025,6 +2093,7 @@ export function CoursesPage() {
             offerGroup === "noOffer" &&
             first &&
             marketplaceAction(run, true)}
+          {courseInvoiceLink(run)}
           {courseLinks(run.id)}
           {manage && (
             <CourseActionDisclosure>
@@ -2226,6 +2295,7 @@ export function CoursesPage() {
         </p>
         {coursePreparation(run)}
         <div className="course-card-actions">
+          {courseInvoiceLink(run)}
           {courseLinks(run.id)}
           {manage && (
             <CourseActionDisclosure>
@@ -2826,6 +2896,7 @@ export function CoursesPage() {
                   <CourseOfferTable
                     heading={heading}
                     rows={entries.map(offerRow)}
+                    showLecturerActions={Boolean(companyViewer)}
                   />
                 ) : (
                   <div className="operations-courses-grid">
@@ -3869,6 +3940,36 @@ export function CoursesPage() {
               tabIndex={-1}
               aria-label={t("courseOrderStaffing")}
             >
+              {companyViewer &&
+                companyOwnsDetail &&
+                (() => {
+                  const detailLecturers = Array.from(
+                    new Map(
+                      (assignmentsByRun.get(detail.id) ?? []).flatMap(
+                        ({ lecturers }) =>
+                          lecturers
+                            .filter((entry) => entry.id && entry.id !== actor)
+                            .map((entry) => [entry.id!, entry]),
+                      ),
+                    ).values(),
+                  );
+                  if (!detailLecturers.length) return null;
+                  return (
+                    <section className="course-marketplace-state">
+                      <h3>{t("courseLecturerFilter")}</h3>
+                      <ul className="job-life-history">
+                        {detailLecturers.map((entry) => (
+                          <li key={entry.id}>
+                            <span className="course-lecturer-entry">
+                              <strong>{entry.name}</strong>
+                              <LecturerDirectLinks lecturerId={entry.id!} />
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  );
+                })()}
               {detail.jobs?.map((job) => (
                 <CourseOrderOffer
                   actor={actor}

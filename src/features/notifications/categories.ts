@@ -48,6 +48,8 @@ const groups: Record<
     "course_schedule_changed",
     "course_start_due",
     "course_start_escalated",
+    "course_start_lecturer_reminder",
+    "course_start_company_reminder",
     "course_completion_issued",
     "course_completion_revoked",
     "delivery_submitted",
@@ -103,4 +105,18 @@ export function notificationCategory(
 /** Course and chat notices require online access, even from a loaded preview. */
 export function notificationMayShowOffline(kind: string) {
   return !kind.startsWith("course_") && kind !== "chat_message";
+}
+
+/** Count unread loaded notifications per category pill. */
+export function categoryUnreadCounts(
+  items: readonly { kind: string; read_at: string | null }[],
+): Partial<Record<NotificationCategory, number>> {
+  const counts: Partial<Record<NotificationCategory, number>> = {};
+  for (const item of items) {
+    if (item.read_at) continue;
+    counts.all = (counts.all ?? 0) + 1;
+    const cat = notificationCategory(item.kind);
+    if (cat !== "other") counts[cat] = (counts[cat] ?? 0) + 1;
+  }
+  return counts;
 }

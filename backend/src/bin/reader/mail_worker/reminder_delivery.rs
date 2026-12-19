@@ -9,6 +9,8 @@ pub(super) fn views(out: &mut impl Write, login: &str) -> io::Result<()> {
         "session_reminder",
         "qualification_expiring",
         "contract_expiring",
+        "course_start_lecturer_reminder",
+        "course_start_company_reminder",
     ]);
     let operation = refresh(&["refresh_email", "refresh_push"]);
     let recipients = |table: &'static str| {

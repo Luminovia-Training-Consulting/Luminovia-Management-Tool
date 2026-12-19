@@ -96,6 +96,26 @@ export function CommercialPdfUpload({
     if (file) upload.mutate(file);
   }
 
+  const uploadErrorKey = (error: unknown): string => {
+    const code = error instanceof Error ? error.message : "";
+    switch (code) {
+      case "scanner_unavailable":
+        return "uploadScannerUnavailable";
+      case "scan_rejected":
+        return "uploadScanRejected";
+      case "access_denied":
+        return "uploadAccessDenied";
+      case "file_size":
+        return "uploadFileSize";
+      case "unsupported_type":
+        return "uploadUnsupportedType";
+      case "account_changed":
+        return "uploadAccountChanged";
+      default:
+        return "uploadFailed";
+    }
+  };
+
   return (
     <div
       className={`commercial-upload${dragging ? " is-dragging" : ""}`}
@@ -138,7 +158,9 @@ export function CommercialPdfUpload({
         {label}
       </Button>
       <small>{t("pdfHint")}</small>
-      <p className="commercial-upload-drop">{t("dropPdf")}</p>
+      <p className="commercial-upload-drop">
+        {t(kind === "invoice" ? "dropInvoicePdf" : "dropPdf")}
+      </p>
       {upload.isPending && (
         <p role="status">
           <LoaderCircle size={16} className="spin" />
@@ -151,7 +173,9 @@ export function CommercialPdfUpload({
           {name} · {t("fileReady")}
         </p>
       )}
-      {upload.isError && <Notice kind="error">{t("uploadFailed")}</Notice>}
+      {upload.isError && (
+        <Notice kind="error">{t(uploadErrorKey(upload.error))}</Notice>
+      )}
     </div>
   );
 }

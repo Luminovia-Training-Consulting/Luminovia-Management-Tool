@@ -318,24 +318,40 @@ pub(super) fn academy_support_sessions() -> SelectStatement {
 }
 
 pub(super) fn academy_brand_admin() -> SelectStatement {
-    Query::select()
-        .columns([("a", "id"), ("i", "installation_id"), ("i", "edition")])
-        .from_as(("private", "academy_actor"), "a")
-        .join_as(
-            CrossJoin,
-            ("private", "installation_identity"),
-            "i",
-            Expr::val(true),
-        )
-        .and_where(Expr::col(("i", "singleton")))
-        .and_where(Expr::col(("a", "admin")))
-        .and_where(Expr::col(("a", "operational")))
-        .and_where(now().lt(Expr::col(("a", "expires_at"))))
-        .and_where(path().is_in([
+    let academy_admin = Expr::col(("i", "edition"))
+        .ne("internal")
+        .and(Expr::col(("act", "admin")))
+        .and(Expr::col(("act", "operational")))
+        .and(now().lt(Expr::col(("act", "expires_at"))))
+        .and(path().is_in([
             "/rpc/save_academy_white_label",
             "/rpc/clear_academy_public_logo",
             "/rpc/clear_academy_pwa_icon",
+        ]));
+    let internal_admin = Expr::col(("i", "edition"))
+        .eq("internal")
+        .and(Expr::col(("a", "operational")))
+        .and(path().is_in([
+            "/rpc/save_academy_white_label",
+            "/rpc/clear_academy_public_logo",
         ]))
+        .and(crate::reader_scope::confirmed_course_admin(("a", "id")));
+    Query::select()
+        .columns([("a", "id"), ("i", "installation_id"), ("i", "edition")])
+        .from_as(("private", "reader_identity"), "a")
+        .join_as(
+            InnerJoin,
+            ("private", "installation_identity"),
+            "i",
+            Expr::col(("i", "singleton")),
+        )
+        .join_as(
+            LeftJoin,
+            ("private", "academy_actor"),
+            "act",
+            Expr::col(("act", "id")).equals(("a", "id")),
+        )
+        .and_where(academy_admin.or(internal_admin))
         .take()
 }
 

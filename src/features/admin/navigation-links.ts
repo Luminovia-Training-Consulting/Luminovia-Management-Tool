@@ -204,6 +204,14 @@ export function administrationLinks(
       visible: has("mail.settings.manage"),
     },
     {
+      to: "/admin/platform/branding",
+      label: "adminPlatformBranding",
+      description: "adminDestination_platformBranding",
+      area: "platform",
+      visible: administrator,
+      placement: "danger",
+    },
+    {
       to: "/admin/white-label",
       label: "whiteLabel",
       description: "adminDestination_whiteLabel",

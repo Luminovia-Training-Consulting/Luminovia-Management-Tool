@@ -11,6 +11,7 @@ import {
   coursePhaseTone,
   type scheduledCourseSummary,
 } from "../learning/course-phase";
+import { LecturerDirectLinks } from "./lecturer-direct-links";
 
 const offerGroupPresentation = {
   noOffer: { label: "courseRunTemplate", tone: "amber" },
@@ -45,9 +46,11 @@ type CourseOfferRow = {
 export function CourseOfferTable({
   heading,
   rows,
+  showLecturerActions = false,
 }: {
   heading: string;
   rows: CourseOfferRow[];
+  showLecturerActions?: boolean;
 }) {
   const { t, i18n } = useTranslation("operations");
   const id = useId();
@@ -140,12 +143,19 @@ export function CourseOfferTable({
                         {lecturers.length
                           ? lecturers.map((lecturer) =>
                               lecturer.id ? (
-                                <Link
+                                <span
                                   key={lecturer.id}
-                                  to={`/people/${lecturer.id}`}
+                                  className="course-lecturer-entry"
                                 >
-                                  {lecturer.name}
-                                </Link>
+                                  <Link to={`/people/${lecturer.id}`}>
+                                    {lecturer.name}
+                                  </Link>
+                                  {showLecturerActions && (
+                                    <LecturerDirectLinks
+                                      lecturerId={lecturer.id}
+                                    />
+                                  )}
+                                </span>
                               ) : (
                                 <span key={lecturer.name}>{lecturer.name}</span>
                               ),

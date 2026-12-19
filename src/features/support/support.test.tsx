@@ -1013,3 +1013,112 @@ it("opens a personal ticket without waiting for the support option directory", a
     await act(async () => finish({ data: context, error: null }));
   }
 });
+
+describe("permanent support ticket deletion", () => {
+  it("hides the delete button from ordinary requesters", async () => {
+    mount(`/support/${id}`);
+    await screen.findByRole("heading", { name: ticket.title });
+    expect(
+      screen.queryByRole("button", { name: "Ticket endgültig löschen" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("validates reason length before calling update_support_ticket and deletes for staff/admin", async () => {
+    activeContext = { ...context, can_manage: true };
+    activeTicket = { ...ticket, mine: false, can_manage: true, version: 2 };
+    const { client } = mount(`/admin/platform/support/${id}`);
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Ticket endgültig löschen" }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    const reason = dialog.getByLabelText(/Begründung/);
+    await user.type(reason, "  ab  ");
+    await user.click(dialog.getByRole("button", { name: "Endgültig löschen" }));
+    expect(
+      await dialog.findByText(
+        "Die Begründung muss mindestens 5 Zeichen lang sein.",
+      ),
+    ).toBeVisible();
+    expect(state.rpc).not.toHaveBeenCalledWith(
+      "update_support_ticket",
+      expect.anything(),
+    );
+
+    await user.clear(reason);
+    await user.type(reason, "Duplicate test ticket");
+    await user.click(dialog.getByRole("button", { name: "Endgültig löschen" }));
+    await waitFor(() =>
+      expect(state.rpc).toHaveBeenCalledWith("update_support_ticket", {
+        p_ticket_id: id,
+        p_action: "delete",
+        p_payload: { reason: "Duplicate test ticket" },
+        p_expected_version: 2,
+        p_request_id: expect.stringMatching(/^[0-9a-f-]{36}$/i),
+      }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Supporttickets" }),
+    ).toBeVisible();
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["support-tickets", state.actor],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["support-context", state.actor],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["notifications", state.actor],
+    });
+  });
+
+  it("handles 409 conflict by keeping the reason and requiring reload and review before retry", async () => {
+    activeContext = { ...context, can_manage: true };
+    activeTicket = { ...ticket, mine: false, can_manage: true, version: 1 };
+    const original = state.rpc.getMockImplementation()!;
+    let attempts = 0;
+    state.rpc.mockImplementation((name, params) => {
+      if (name === "update_support_ticket" && ++attempts === 1) {
+        activeTicket = { ...activeTicket, version: 2 };
+        return response(null, { code: "PT409" });
+      }
+      return original(name, params);
+    });
+    mount(`/admin/platform/support/${id}`);
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Ticket endgültig löschen" }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    const reason = dialog.getByLabelText(/Begründung/);
+    await user.type(reason, "Confirmed spam request");
+    await user.click(dialog.getByRole("button", { name: "Endgültig löschen" }));
+    expect(
+      await dialog.findByText(/Dieses Ticket wurde geändert/),
+    ).toBeVisible();
+    expect(reason).toHaveValue("Confirmed spam request");
+    expect(
+      dialog.getByRole("button", { name: "Endgültig löschen" }),
+    ).toBeDisabled();
+
+    await user.click(
+      dialog.getByRole("button", { name: "Bestätigten Stand neu laden" }),
+    );
+    await user.click(
+      await dialog.findByRole("button", { name: "Aktuellen Stand geprüft" }),
+    );
+    await user.click(dialog.getByRole("button", { name: "Endgültig löschen" }));
+    await waitFor(() =>
+      expect(state.rpc).toHaveBeenCalledWith("update_support_ticket", {
+        p_ticket_id: id,
+        p_action: "delete",
+        p_payload: { reason: "Confirmed spam request" },
+        p_expected_version: 2,
+        p_request_id: expect.stringMatching(/^[0-9a-f-]{36}$/i),
+      }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Supporttickets" }),
+    ).toBeVisible();
+  });
+});

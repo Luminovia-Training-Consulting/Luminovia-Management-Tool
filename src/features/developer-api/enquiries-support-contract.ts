@@ -124,6 +124,9 @@ const supportCommands = {
       ),
   }),
   attach: z.strictObject({ document_id: id, internal: z.boolean() }),
+  delete: z.strictObject({
+    reason: z.string().trim().min(5).max(2000).regex(/[^ ]/),
+  }),
 } satisfies Record<SupportAction, z.ZodType>;
 
 function commands(resourceKey: string, payloads: Record<string, z.ZodType>) {
