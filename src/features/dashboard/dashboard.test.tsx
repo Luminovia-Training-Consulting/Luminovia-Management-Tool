@@ -1141,7 +1141,7 @@ describe("role-aware dashboard previews", () => {
       }),
     );
     expect(
-      followups.getByText("1 offene Kursanfrage oder Entwurf prüfen"),
+      followups.getByText("1 offene Kursanfrage oder einen Entwurf prüfen"),
     ).toBeVisible();
     expect(
       followups.getByText(

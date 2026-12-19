@@ -953,6 +953,11 @@ impl TestDatabase {
         self.backend.execute(&self.database, text).await
     }
 
+    /// Executes a script that may contain `psql` meta-commands via `docker exec psql`.
+    pub async fn psql(&self, text: &str) -> Result<String, QaError> {
+        run_docker_psql(&self.container, &self.database, text, false).await
+    }
+
     /// Executes SQL against an explicit target database in the same cluster.
     pub async fn sql_on(&self, target_database: &str, text: &str) -> Result<String, QaError> {
         self.backend.execute(target_database, text).await

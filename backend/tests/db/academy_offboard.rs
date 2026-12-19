@@ -176,7 +176,7 @@ async fn db_academy_offboard() {
             },
         });
 
-        let unprovisioned = db.sql(&export_sql).await?;
+        let unprovisioned = db.psql(&export_sql).await?;
         assert_eq!(
             sections(&unprovisioned).get("metadata").map(Vec::as_slice),
             Some(&[][..])
@@ -380,12 +380,12 @@ async fn db_academy_offboard() {
             "expired"
         );
         let err = db
-            .sql(&format!("set role authenticated;\n{export_sql}"))
+            .psql(&format!("set role authenticated;\n{export_sql}"))
             .await
             .expect_err("expected 42501");
         assert!(err.matches("42501"), "unexpected error: {err}");
         let err = db
-            .sql(&format!("set role service_role;\n{export_sql}"))
+            .psql(&format!("set role service_role;\n{export_sql}"))
             .await
             .expect_err("expected 42501");
         assert!(err.matches("42501"), "unexpected error: {err}");
@@ -404,7 +404,7 @@ async fn db_academy_offboard() {
         ))
         .await?;
 
-        let pending = db.sql(&export_sql).await?;
+        let pending = db.psql(&export_sql).await?;
         assert_eq!(sections(&pending)["metadata"][0]["pending"], true);
         let err = filter(&binary, &pending).expect_err("expected operator rejection");
         assert!(
@@ -417,7 +417,7 @@ async fn db_academy_offboard() {
         ))
         .await?;
 
-        let facts = db.sql(&export_sql).await?;
+        let facts = db.psql(&export_sql).await?;
         assert_eq!(sections(&facts)["metadata"][0]["pending"], false);
         let output = filter(&binary, &facts)?;
         let records = sections(&output);

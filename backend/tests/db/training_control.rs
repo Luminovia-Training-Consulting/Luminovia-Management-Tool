@@ -69,10 +69,10 @@ async fn db_training_control() {
     insert into public.course_runs(id,template_id,organisation_id,published) values
       ({},{},{},true);
     insert into public.course_sessions(course_run_id,starts_at,ends_at)
-      values ({},now()+interval '1 day',now()+interval '1 day 90 minutes');
+      values ({},(current_date + 1)::timestamptz + interval '9 hours',(current_date + 1)::timestamptz + interval '10 hours 30 minutes');
     insert into public.lecturer_availability(id,user_id,kind,starts_at,ends_at,share_with_management,notes)
-    values (gen_random_uuid(),{},'available',now()+interval '1 day',now()+interval '1 day 4 hours',true,'private availability note'),
-      (gen_random_uuid(),{},'unavailable',now()+interval '1 day 1 hour',now()+interval '1 day 2 hours',true,'private absence note');
+    values (gen_random_uuid(),{},'available',(current_date + 1)::timestamptz + interval '9 hours',(current_date + 1)::timestamptz + interval '13 hours',true,'private availability note'),
+      (gen_random_uuid(),{},'unavailable',(current_date + 1)::timestamptz + interval '10 hours',(current_date + 1)::timestamptz + interval '11 hours',true,'private absence note');
   ",
             q(&admin),
             q(&second),

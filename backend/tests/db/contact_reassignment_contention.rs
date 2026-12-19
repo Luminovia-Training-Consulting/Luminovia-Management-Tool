@@ -156,7 +156,7 @@ impl ContactLockWriter {
         }
         self.finished = true;
         let commit_sql = format!(
-            "insert into private.course_workspace_settings(run_id,contact_id,version)\n      values({},{},1);commit;\n\\q\n",
+            "insert into private.course_workspace_settings(run_id,contact_id,version)\n      values({},{},1);commit;\n",
             q(pending_run),
             q(source),
         );
@@ -179,6 +179,7 @@ impl ContactLockWriter {
                 stderr_task,
             } => {
                 stdin.write_all(commit_sql.as_bytes()).await?;
+                stdin.write_all(b"\\q\n").await?;
                 stdin.shutdown().await?;
                 drop(stdin);
                 let status = child.wait().await?;
