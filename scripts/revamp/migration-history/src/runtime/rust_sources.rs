@@ -108,6 +108,37 @@ fn stage(
     Ok((tree.to_owned(), lock.ok_or_else(invalid)?))
 }
 
+fn stage_extra_file(root: &Path, dest: &Path, revision: &str, rel_path: &str) -> io::Result<()> {
+    let listing = git(root, &["ls-tree", "-z", revision, "--", rel_path], &[])?;
+    let listing = std::str::from_utf8(&listing).map_err(|_| invalid())?;
+    let line = listing.split_terminator('\0').next().ok_or_else(invalid)?;
+    let (meta, name) = line.split_once('\t').ok_or_else(invalid)?;
+    let (mode, id) = meta.split_once(" blob ").ok_or_else(invalid)?;
+    if mode != "100644" || !oid(id) || name != rel_path {
+        return Err(invalid());
+    }
+    let (directory, file) = rel_path.rsplit_once('/').ok_or_else(invalid)?;
+    let dir = checkout_dir::open_directory(root, directory)?;
+    let data = checkout_dir::read_bounded(&dir, file, LIMIT)?;
+    if blob_id(&data) != id {
+        return Err(invalid());
+    }
+    let output = dest.join(rel_path);
+    fs::create_dir_all(output.parent().ok_or_else(invalid)?)?;
+    let mut options = fs::OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
+        .write(true)
+        .create_new(true)
+        .open(output)?
+        .write_all(&data)?;
+    Ok(())
+}
+
 pub(crate) fn run(root: &Path, dest: &Path, revision: &str, toolchain: &str) -> io::Result<()> {
     if !oid(revision) || toolchain != env!("CARGO_PKG_RUST_VERSION") || !dest.is_absolute() {
         return Err(invalid());
@@ -121,6 +152,12 @@ pub(crate) fn run(root: &Path, dest: &Path, revision: &str, toolchain: &str) -> 
     dir.create(dest)?;
     let (tree, lock) = stage(root, dest, revision, "backend", toolchain)?;
     stage(root, dest, revision, PLANNER, toolchain)?;
+    stage_extra_file(
+        root,
+        dest,
+        revision,
+        "deploy/hostinger/backups/extension-recovery.json",
+    )?;
     serde_json::to_writer(
         io::stdout().lock(),
         &json!({"sourceTree":tree,"cargoLockSha256":lock}),
