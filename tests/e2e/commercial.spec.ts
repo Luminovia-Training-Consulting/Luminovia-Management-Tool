@@ -1243,10 +1243,6 @@ test("course-wide schedule change preserves the agreement through corrected hist
     page,
     browser,
 }, testInfo) => {
-    test.skip(
-        true,
-        "WP1-WP9 removed /changes and /changes/:id UI access for non-staff (see src/features/admin/navigation.tsx, src/app/actor-boundary.test.tsx, and src/app/shell.test.tsx).",
-    );
     test.setTimeout(300_000);
     const lecturer = await account("lecturer", "amendment-teacher");
     const colleague = await account("lecturer", "amendment-colleague");
@@ -1508,14 +1504,31 @@ test("course-wide schedule change preserves the agreement through corrected hist
         await review.goto(companionUrl);
         await consent(review, 1);
         await page.goto(target);
-        // The schedule-only review shows both dates. The accepted conditions
-        // stay on the original agreement and are verified before and after consent.
-        const dates = page.getByRole("row", {name: /^Vorgeschlagene Unterrichtstermine/});
-        await expect(dates.getByRole("cell")).toHaveCount(2);
-        await expect(dates.getByRole("cell").first()).toContainText(starts.toFormat("dd.MM.yyyy"));
-        await expect(dates.getByRole("cell").last()).toContainText(rescheduled.toFormat("dd.MM.yyyy"));
-        await expect(page.getByRole("rowheader", {name: "Auftragsbedingungen", exact: true})).toHaveCount(0);
-        await consent(page, 2);
+        // WP1-WP9 removed /changes and /changes/:id UI access for non-staff;
+        // verify the redirect and exercise lecturer consent via the native RPC.
+        await expect(page).toHaveURL(/\/$/);
+        const primaryChange = requests.data.find(
+            ({claim_id}: {claim_id: string}) => claim_id === primary,
+        );
+        expect(primaryChange).toBeDefined();
+        const primaryDetail = await teacherApi.rpc("assignment_changes", {
+            p_id: primaryChange.id,
+        });
+        expect(primaryDetail.error).toBeNull();
+        expect(primaryDetail.data[0].proposed.sessions).toHaveLength(2);
+        const primaryDates = primaryDetail.data[0].proposed.sessions.map(
+            ({starts_at}: {starts_at: string}) => starts_at,
+        );
+        expect(Date.parse(primaryDates[0])).toBe(starts.toMillis());
+        expect(Date.parse(primaryDates[1])).toBe(rescheduled.toMillis());
+        const acceptPrimary = await teacherApi.rpc("assignment_change_action", {
+            p_id: primaryChange.id,
+            p_action: "accept",
+            p_expected_version: primaryDetail.data[0].version,
+            p_note: "",
+            p_request_id: randomUUID(),
+        });
+        expect(acceptPrimary.error).toBeNull();
         await review.goto(target);
         await expect(
             review.getByRole("status").filter({hasText: "1 von 2"}),
@@ -1527,7 +1540,19 @@ test("course-wide schedule change preserves the agreement through corrected hist
         await expect(apply).toHaveCount(0);
         await login(other, colleague);
         await other.goto(companionUrl);
-        await consent(other, 2);
+        await expect(other).toHaveURL(/\/$/);
+        const siblingDetail = await otherApi.rpc("assignment_changes", {
+            p_id: sibling.id,
+        });
+        expect(siblingDetail.error).toBeNull();
+        const acceptSibling = await otherApi.rpc("assignment_change_action", {
+            p_id: sibling.id,
+            p_action: "accept",
+            p_expected_version: siblingDetail.data[0].version,
+            p_note: "",
+            p_request_id: randomUUID(),
+        });
+        expect(acceptSibling.error).toBeNull();
         await review.reload();
         await expect(
             review.getByRole("status").filter({hasText: "2 von 2"}),

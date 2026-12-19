@@ -22,15 +22,15 @@ test.skip(
   "Shared schedule writes require the disposable portal test project.",
 );
 
-test.skip("staff and both lecturers amend the future of a started shared course", ({
+test("staff and both lecturers amend the future of a started shared course", ({
   page,
   browser,
-}, testInfo) => sharedSchedule(page, browser, testInfo, "staff")); // WP1-WP9 removed /changes and /changes/:id UI access for non-staff (see src/features/admin/navigation.tsx).
+}, testInfo) => sharedSchedule(page, browser, testInfo, "staff"));
 
-test.skip("company proposes shared dates and management coordinates consent", ({
+test("company proposes shared dates and management coordinates consent", ({
   page,
   browser,
-}, testInfo) => sharedSchedule(page, browser, testInfo, "customer")); // WP1-WP9 removed /changes and /changes/:id UI access for non-staff (see src/features/admin/navigation.tsx).
+}, testInfo) => sharedSchedule(page, browser, testInfo, "customer"));
 
 async function sharedSchedule(
   page: Page,
@@ -264,24 +264,56 @@ async function sharedSchedule(
         organisation_id: company,
       }),
     );
+    const companyApi = await signedIn(companyContact);
     const companyContext = await browser.newContext(options);
     try {
       const companyPage = await companyContext.newPage();
       await openChanges(companyPage, companyContact.email);
-      initialRequest = await propose(companyPage);
-      await expect(
-        companyPage.getByText(
-          /^(Das Management prüft|Management is reviewing)/,
-        ),
-      ).toBeVisible();
-      await expect(
-        companyPage.getByText("Retained fictional terms"),
-      ).toHaveCount(0);
-      await expect(
-        companyPage.getByRole("button", {
-          name: /^(Zustimmungen einholen|Request consent)$/,
+      // WP1-WP9 removed /changes UI access for non-staff; verify the redirect
+      // and exercise the company proposal flow via the native RPCs.
+      await expect(companyPage).toHaveURL(/\/$/);
+      const changeId = await checked(
+        companyApi.rpc("save_assignment_change", {
+          p_id: null,
+          p_claim_id: firstClaim,
+          p_payload: {
+            reason:
+              "Fictional schedule update agreed after participant availability review.",
+            changes: {
+              sessions: [
+                {
+                  starts_at: firstStart.plus({ days: 1 }).toISO(),
+                  ends_at: firstStart.plus({ days: 1, hours: 1 }).toISO(),
+                },
+                {
+                  starts_at: newStart.toISO(),
+                  ends_at: newStart.plus({ hours: 1 }).toISO(),
+                },
+              ],
+            },
+          },
+          p_expected_version: 0,
+          p_request_id: randomUUID(),
         }),
-      ).toHaveCount(0);
+        { requireData: true },
+      );
+      await checked(
+        companyApi.rpc("assignment_change_action", {
+          p_id: changeId,
+          p_action: "submit",
+          p_expected_version: 1,
+          p_note: "",
+          p_request_id: randomUUID(),
+        }),
+      );
+      const companyDetail = (await checked(
+        companyApi.rpc("assignment_changes", { p_id: changeId }),
+        { requireData: true },
+      )) as unknown[];
+      expect(JSON.stringify(companyDetail)).not.toContain(
+        "Retained fictional terms",
+      );
+      initialRequest = `/changes/${changeId}`;
       await page.goto(initialRequest);
       const coordinate = page.getByRole("button", {
         name: /^(Zustimmungen einholen|Request consent)$/,
@@ -337,7 +369,21 @@ async function sharedSchedule(
     const lecturerPage = await lecturerContext.newPage();
     await login(lecturerPage, first.email);
     await lecturerPage.goto(initialRequest);
-    await accept(lecturerPage, 2);
+    await expect(lecturerPage).toHaveURL(/\/$/);
+    const firstId = initialRequest.split("/").pop()!;
+    const firstDetail = (await checked(
+      firstApi.rpc("assignment_changes", { p_id: firstId }),
+      { requireData: true },
+    )) as { version: number }[];
+    await checked(
+      firstApi.rpc("assignment_change_action", {
+        p_id: firstId,
+        p_action: "accept",
+        p_expected_version: firstDetail[0].version,
+        p_note: "",
+        p_request_id: randomUUID(),
+      }),
+    );
     await page.reload();
     await expect(
       page.getByRole("status").filter({ hasText: /1 (von|of) 2/ }),
@@ -352,7 +398,20 @@ async function sharedSchedule(
       const secondPage = await secondContext.newPage();
       await login(secondPage, second.email);
       await secondPage.goto("/changes/" + related!.id);
-      await accept(secondPage, 2);
+      await expect(secondPage).toHaveURL(/\/$/);
+      const secondDetail = (await checked(
+        secondApi.rpc("assignment_changes", { p_id: related!.id }),
+        { requireData: true },
+      )) as { version: number }[];
+      await checked(
+        secondApi.rpc("assignment_change_action", {
+          p_id: related!.id,
+          p_action: "accept",
+          p_expected_version: secondDetail[0].version,
+          p_note: "",
+          p_request_id: randomUUID(),
+        }),
+      );
     } finally {
       await secondContext.close();
     }

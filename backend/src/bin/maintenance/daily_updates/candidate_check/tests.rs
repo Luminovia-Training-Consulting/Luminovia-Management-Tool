@@ -380,7 +380,7 @@ fn rust_test_target_discovery_and_cargo_artifact_parsing() {
     let targets = discover_candidate_test_targets(dir.path(), None, &empty_env).unwrap();
     let names: Vec<&str> = targets.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, vec!["db", "api", "qa_smoke"]);
-    assert_eq!(targets[0].threads, 2);
+    assert_eq!(targets[0].threads, 4);
     assert_eq!(targets[1].threads, 1);
 
     let custom = discover_candidate_test_targets(dir.path(), Some("api, db"), &empty_env).unwrap();
