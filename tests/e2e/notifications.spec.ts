@@ -241,7 +241,7 @@ test("email channel and IANA quiet hours persist across language, reload and off
             .fill("06:45");
         await emailSettings
             .getByLabel("Zeitzone der Ruhezeiten", {exact: true})
-            .fill("Australia/Brisbane");
+            .selectOption("Australia/Brisbane");
         await page
             .locator(".settings-section .preferences select[aria-label='Sprache']")
             .selectOption("en");

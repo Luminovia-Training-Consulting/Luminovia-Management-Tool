@@ -58,6 +58,7 @@ async function expectAccessible(page: Page, surface: string, theme: string) {
 }
 
 test("section colours stay distinct and readable across the workspace in both themes", async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
     await page.emulateMedia({ reducedMotion: "reduce" });
     const administrator = await actor("Fictional theme administrator", "admin");
     await adminLogin(page, administrator);

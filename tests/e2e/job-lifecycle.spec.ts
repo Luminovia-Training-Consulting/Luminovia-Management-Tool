@@ -148,9 +148,21 @@ test("reasoned cancellation, automatic reopening, same-page reclaim and safe cop
         await expect(page).toHaveURL(new RegExp(`/jobs/${job}$`));
         await page.getByRole("button", {name: "Auftrag bearbeiten", exact: true}).click();
         const occupiedEditor = page.getByRole("dialog", {name: "Auftrag bearbeiten"});
+        const allocationTab = occupiedEditor.getByRole("button", {
+          name: "Klasse und Dozentenzuweisung",
+          exact: true,
+        });
+        await expect(allocationTab).toBeVisible();
+        await allocationTab.click();
         await expect(
-            occupiedEditor.getByRole("link", {name: "Klasse und Dozentenzuweisung", exact: true}),
-        ).toHaveAttribute("href", "#job-allocation");
+          occupiedEditor.getByRole("heading", {
+            name: "Besetzungsverlauf",
+            exact: true,
+          }),
+        ).toBeVisible();
+        await occupiedEditor
+          .getByRole("button", { name: "Stammdaten & Inhalte", exact: true })
+          .click();
         await occupiedEditor.getByLabel("Auftragstitel", {exact: true}).fill("Fictional revised lifecycle block");
         await page.screenshot({path: `.local/screenshots/${testInfo.project.name}-filled-assignment-editor.png`});
         await occupiedEditor.getByRole("button", {name: "Auftrag speichern", exact: true}).click();

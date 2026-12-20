@@ -93,6 +93,8 @@ export interface ReviewableCourse {
     rating: number;
     comment: string;
     version: number;
+    hidden: boolean;
+    moderation_reason: string;
     deleted: boolean;
   } | null;
 }

@@ -63,6 +63,7 @@ const de = {
   ratingCount: "{{count}} Bewertungen",
   participant: "Kursteilnehmende Person",
   self: "Deine Bewertung",
+  hidden: "Durch Moderation ausgeblendet",
   reviewTasks: "Dozent:innen bewerten",
   reviewOffline:
     "Verbinde dich mit dem Internet, um aktuelle Bewertungen zu öffnen.",
@@ -141,6 +142,7 @@ const en: typeof de = {
   ratingCount: "{{count}} reviews",
   participant: "Course participant",
   self: "Your review",
+  hidden: "Hidden by moderation",
   reviewTasks: "Review lecturers",
   reviewOffline: "Connect to the internet to open your current reviews.",
   reviewHelp:

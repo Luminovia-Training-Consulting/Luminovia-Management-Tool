@@ -1,6 +1,6 @@
 //! SeaQuery persistence for support request idempotency.
 use crate::invoice_repository::builder::{statement, text, uuid};
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{DeleteStatement, Expr, ExprTrait, Func, Query};
 use sqlx::PgConnection;
 pub(super) async fn prior(
     db: &mut PgConnection,
@@ -305,4 +305,48 @@ pub(super) async fn event(
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
+}
+
+pub(super) fn delete_query(
+    view: &'static str,
+    column: &'static str,
+    key: &str,
+    version: Option<i32>,
+) -> DeleteStatement {
+    let mut query = Query::delete();
+    query
+        .from_table(("private", view))
+        .and_where(Expr::col(column).eq(uuid(key)));
+    if let Some(expected) = version {
+        query.and_where(Expr::col("version").eq(expected));
+    }
+    query
+}
+
+pub(super) async fn delete_ticket(
+    db: &mut PgConnection,
+    key: &str,
+    version: i32,
+) -> Result<bool, sqlx::Error> {
+    for (view, column) in [
+        ("assist_delete_notifications", "resource_id"),
+        ("assist_delete_attachments", "ticket_id"),
+        ("assist_delete_events", "ticket_id"),
+        ("assist_delete_messages", "ticket_id"),
+        ("assist_delete_requests", "ticket_id"),
+    ] {
+        let (sql, args) = statement(&delete_query(view, column, key, None));
+        sqlx::query_with(sql, args).execute(&mut *db).await?;
+    }
+    let (sql, args) = statement(&delete_query(
+        "assist_delete_ticket",
+        "id",
+        key,
+        Some(version),
+    ));
+    let deleted = sqlx::query_with(sql, args)
+        .execute(&mut *db)
+        .await?
+        .rows_affected();
+    Ok(deleted == 1)
 }
