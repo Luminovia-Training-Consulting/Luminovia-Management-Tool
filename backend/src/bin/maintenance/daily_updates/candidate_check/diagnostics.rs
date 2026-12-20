@@ -1,11 +1,10 @@
 //! Diagnostic redaction, receipt validation, and bounded failure inspection.
 
-#[path = "../../../common/api_key_prefix.rs"]
-mod api_key_prefix;
 use super::{
     OWNERSHIP_LABEL,
     process::{ChildCommand, compose_ps_id, inspect_owned_container, run_child, run_compose},
 };
+use crate::api_key_prefix;
 use crate::maintenance::daily_updates::is_sha64_lower;
 use serde_json::{Map, Value, json};
 use std::{

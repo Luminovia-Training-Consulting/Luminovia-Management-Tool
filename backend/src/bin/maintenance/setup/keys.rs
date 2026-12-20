@@ -1,5 +1,4 @@
-#[path = "../../common/api_key_prefix.rs"]
-mod api_key_prefix;
+use crate::api_key_prefix;
 use base64::{
     Engine as _,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},

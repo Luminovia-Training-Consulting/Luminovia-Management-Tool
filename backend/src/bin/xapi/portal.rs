@@ -1,6 +1,5 @@
-#[path = "../common/api_key_prefix.rs"]
-mod api_key_prefix;
 use super::*;
+use crate::api_key_prefix;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 
 pub(super) struct Portal {
