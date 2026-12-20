@@ -155,9 +155,18 @@ test("calendar secret links and explicit minimal offline schedule survive reload
             page.getByLabel("Von Unternehmen erstellte Kurse und Aufträge", {exact: true}),
         ).toHaveValue("#F5DDE7");
         await toolSummary.click();
+        await expect(tools).not.toHaveAttribute("open");
+        // The next tab stop after the tools can be replaced while FullCalendar
+        // mounts after reload. Check both directions against the stable filter.
+        await expect(
+            page.locator(".fc-event").filter({hasText: "Fictional offline teaching"}).first(),
+        ).toBeVisible();
+        const filterSummary = page.locator(".calendar-filter-menu > summary");
         await toolSummary.focus();
-        await page.keyboard.press("Tab");
+        await expect(toolSummary).toBeFocused();
         await page.keyboard.press("Shift+Tab");
+        await expect(filterSummary).toBeFocused();
+        await page.keyboard.press("Tab");
         await expect(toolSummary).toBeFocused();
         await page.keyboard.press("Enter");
         await expect(toolSummary).toBeFocused();
