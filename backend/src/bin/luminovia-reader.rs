@@ -506,6 +506,8 @@ impl Projection {
         reader_dao::write_projection_grant(out, name)
     }
 }
+#[path = "reader/cutover.rs"]
+mod cutover;
 #[path = "reader/refresh_plan.rs"]
 mod refresh_plan;
 
@@ -855,6 +857,7 @@ fn try_emit_special_mode(
     out: &mut impl Write,
 ) -> Option<io::Result<()>> {
     match first? {
+        "--check-cutover" => Some(cutover::emit(args, out)),
         mode @ ("--trigger-inventory" | "--trigger-status") => Some(if args.next().is_some() {
             Err(io::Error::other("unexpected trigger inventory argument"))
         } else if mode == "--trigger-inventory" {
