@@ -20,6 +20,27 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
   ].join('.')
   await page.route('**/backend/**', async (route) => {
     const path = new URL(route.request().url()).pathname.split('/').pop()
+    if (path === 'calendar_course_runs')
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id,
+              course_templates: { title: 'Vue Grundlagen' },
+              course_sessions: [
+                {
+                  id: 'f0b22d52-44fb-4385-8e06-da7510b78647',
+                  starts_at: new Date().toISOString(),
+                  ends_at: new Date(Date.now() + 3600000).toISOString(),
+                },
+              ],
+            },
+          ],
+          next_after: null,
+        },
+      })
+    if (path === 'global_calendar_events')
+      return route.fulfill({ json: { items: [], has_more: false, next_cursor: null } })
     const json =
       path === 'human-login'
         ? { access_token: token, refresh_token: 'isolated' }
@@ -73,5 +94,13 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
   await page.screenshot({ path: info.outputPath('calendar.png') })
   await page.getByRole('button', { name: 'Schließen' }).click()
   await expect(page.getByText('Testtermin')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Kurse & Veranstaltungen' }).click()
+  await expect(page.getByRole('link', { name: /Vue Grundlagen/ })).toHaveAttribute(
+    'href',
+    '/courses?run=' + id + '&view=course',
+  )
+  await expect(page.getByRole('button', { name: /Wochenplanung/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Meine Termine' }).click()
+  await expect(page.getByRole('button', { name: /Wochenplanung/ })).toBeVisible()
   expect(errors).toEqual([])
 })

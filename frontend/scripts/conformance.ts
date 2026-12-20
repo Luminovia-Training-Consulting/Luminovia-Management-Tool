@@ -2,13 +2,13 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { relative, resolve, sep } from 'node:path'
 const root = resolve('app')
 const layers = ['ui', 'atoms', 'molecules', 'organisms', 'templates']
-const failures = []
+const failures: string[] = []
 for (const file of readdirSync(root, { recursive: true })) {
   if (!file.endsWith('.vue')) continue
   const source = readFileSync(resolve(root, file), 'utf8')
   const [folder, layer] = file.split(sep)
   const component = folder === 'components'
-  const fail = (reason) => failures.push(relative(process.cwd(), resolve(root, file)) + ' ' + reason)
+  const fail = (reason: string) => failures.push(relative(process.cwd(), resolve(root, file)) + ' ' + reason)
   if (/#[\da-f]{3,8}\b|\b(?:rgb|hsl|oklch)a?\(|<style\b|\s:?[sS]tyle=/.test(source))
     fail('Use the central theme')
   if (layer !== 'ui' && /<(?:button|textarea|input|select|dialog)\b/.test(source))

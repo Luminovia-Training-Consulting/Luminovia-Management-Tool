@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { localDay, windowRows, type Appointment } from '~/lib/agenda'
+import { localDay, windowRows, assignmentRows, courseRows, eventRows, type Appointment } from '~/lib/agenda'
 import DateToolbar from '~/components/molecules/DateToolbar.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AgendaList from '~/components/organisms/AgendaList.vue'
@@ -11,7 +11,9 @@ import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
 const props = defineProps<{ compact?: boolean }>()
 const client = usePortal()
-const { session } = usePortalAuth()
+const { session, authenticated } = usePortalAuth()
+const shared = ref(false)
+const message = ref<string>()
 const first = ref(localDay(new Date()))
 const selected = ref<Appointment>()
 const items = ref<Appointment[]>([])
@@ -24,9 +26,10 @@ function move(n: number) {
   first.value = n ? localDay(first.value, 7 * n) : localDay(new Date())
 }
 watch(
-  [first, () => session.value?.user.id, refresh],
-  async ([from, actor], _, cleanup) => {
+  [first, () => (authenticated.value ? session.value?.user.id : undefined), shared, refresh],
+  async ([from, actor, courses], _, cleanup) => {
     selected.value = undefined
+    message.value = undefined
     items.value = []
     if (!actor || !client) {
       status.value = 'denied'
@@ -35,18 +38,37 @@ watch(
     const controller = new AbortController()
     cleanup(() => controller.abort())
     status.value = 'loading'
-    try {
-      const rows = await Promise.all(
-        (['personal', 'assignments'] as const).map((kind) =>
-          windowRows(client, actor, kind, from, localDay(from, 7), controller.signal),
-        ),
-      )
-      if (controller.signal.aborted) return
-      items.value = rows.flat().sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+    const to = localDay(from, 7)
+    const { signal } = controller
+    const results = await Promise.allSettled(
+      courses
+        ? [courseRows(client, from, to, signal), eventRows(client, from, to, signal)]
+        : [
+            windowRows(client, actor, 'personal', from, to, signal),
+            assignmentRows(client, actor, from, to, signal),
+          ],
+    )
+    if (signal.aborted) return
+    items.value = results
+      .flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+      .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+    const failures = results.filter((r) => r.status === 'rejected')
+    if (failures.length) {
+      status.value = failures.every((r) => r.reason?.code === '42501') ? 'denied' : 'unavailable'
+      if (failures.length === 1) {
+        const names = courses ? ['Kurstermine', 'Veranstaltungen'] : ['Persönliche Termine', 'Aufträge']
+        const name = names[results[0]?.status === 'rejected' ? 0 : 1]
+        message.value =
+          status.value === 'denied'
+            ? 'Kein Zugriff auf ' + name + '.'
+            : name + ' konnten nicht geladen werden.'
+      }
+    } else {
       status.value = items.value.length ? undefined : 'empty'
-    } catch (error) {
-      if (!controller.signal.aborted)
-        status.value = (error as { code?: string })?.code === '42501' ? 'denied' : 'unavailable'
+      if (!items.value.length)
+        message.value = courses
+          ? 'Keine Kurstermine oder Veranstaltungen in dieser Woche.'
+          : 'Keine persönlichen Termine oder bestätigten Aufträge in dieser Woche.'
     }
   },
   { immediate: true },
@@ -62,18 +84,9 @@ watch(
         </div>
         <Button as-child variant="outline"><NuxtLink to="/calendar">Zum Kalender</NuxtLink></Button>
       </div>
-      <DateToolbar v-else :label="label" @move="move" />
-      <AsyncState
-        v-if="status"
-        :state="status"
-        :message="
-          status === 'empty'
-            ? 'Keine persönlichen Termine oder bestätigten Aufträge in dieser Woche.'
-            : undefined
-        "
-        @retry="refresh++"
-      />
-      <AgendaList v-else :items="items" @select="selected = $event" />
+      <DateToolbar v-else v-model:shared="shared" :label="label" @move="move" />
+      <AsyncState v-if="status" :state="status" :message="message" @retry="refresh++" />
+      <AgendaList v-if="items.length" :items="items" @select="selected = $event" />
     </section>
     <DetailInspector
       :open="!!selected"
@@ -81,7 +94,9 @@ watch(
       @update:open="!$event && (selected = undefined)"
     >
       <template #metadata
-        ><Badge>{{ selected?.job ? 'Auftrag' : 'Privat' }}</Badge></template
+        ><Badge>{{
+          selected?.job ? 'Auftrag' : selected?.published ? 'Veranstaltung' : 'Privat'
+        }}</Badge></template
       >
       <div v-if="selected" class="grid gap-3 text-sm">
         <p>{{ full.format(new Date(selected.start)) }} – {{ full.format(new Date(selected.end)) }}</p>

@@ -1,4 +1,4 @@
-;(() => {
+export function applyInitialTheme() {
   let mode
   try {
     mode = localStorage.getItem('luminovia.theme')
@@ -7,4 +7,4 @@
   }
   const dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
   document.documentElement.classList.toggle('dark', dark)
-})()
+}

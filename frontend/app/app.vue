@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRuntimeConfig, useRouter } from '#app'
 import {
+  Bell,
   BookOpen,
   CalendarDays,
   LayoutDashboard,
@@ -36,6 +37,7 @@ const sections = [
       { to: '/courses', label: 'Kurse', icon: BookOpen },
       { to: '/templates', label: 'Vorlagen', icon: Files },
       { to: '/jobs', label: 'Stellenbörse', icon: BriefcaseBusiness },
+      { to: '/notifications', label: 'Benachrichtigungen', icon: Bell },
       { to: '/chat', label: 'Chats', icon: MessagesSquare },
     ],
   },

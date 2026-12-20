@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { windowRows, localDay } from '../app/lib/agenda'
+import { windowRows, localDay, courseRows, eventRows, assignmentRows } from '../app/lib/agenda'
 const actor = '86027c97-4536-4518-878d-37aaf37a3c30'
 const start = new Date('2026-03-29T12:00:00Z')
 const row = {
@@ -45,4 +45,86 @@ it('rejects actor mismatches, duplicates and stalled cursors', async () => {
   ).rejects.toThrow()
   await expect(read(() => response([row], true))).rejects.toThrow()
   await expect(read(() => response([], true))).rejects.toThrow()
+})
+
+const run = 'f0b22d52-44fb-4385-8e06-da7510b78647'
+const course = { id: run, course_templates: null, course_sessions: [row] }
+const end = localDay(start, 1)
+const signal = new AbortController().signal
+const page = (data: unknown) => ({ abortSignal: async () => ({ data }) })
+const client = (rpc: unknown) => ({ rpc }) as SupabaseClient
+
+it('pages visible courses by run, preserving separate session and run IDs even for hidden templates', async () => {
+  const rpc = vi
+    .fn()
+    .mockReturnValueOnce(page({ items: [course], next_after: run }))
+    .mockReturnValue(
+      page({
+        items: [
+          {
+            ...course,
+            id: actor,
+            course_templates: { title: 'Kurs A' },
+            course_sessions: [{ ...row, id: run }],
+          },
+        ],
+        next_after: null,
+      }),
+    )
+  const rows = await courseRows(client(rpc), start, end, signal)
+  expect(rows).toMatchObject([
+    { id: 'course-' + actor, title: 'Kurstermin', run },
+    { title: 'Kurs A', run: actor },
+  ])
+  expect(rpc).toHaveBeenLastCalledWith('calendar_course_runs', {
+    p_after_id: run,
+    p_from: start.toISOString(),
+    p_to: end.toISOString(),
+  })
+})
+it('rejects repeated runs and aborted requests', async () => {
+  const rpc = vi.fn().mockReturnValue(page({ items: [course], next_after: run }))
+  await expect(courseRows(client(rpc), start, end, signal)).rejects.toThrow('Duplicate')
+  await expect(courseRows(client(rpc), start, end, AbortSignal.abort())).rejects.toThrow()
+  expect(rpc).toHaveBeenCalledTimes(2)
+})
+it('only reads published events with the updated_at cursor, never draft or archived events', async () => {
+  const event = { ...row, updated_at: row.ends_at, published: true, archived_at: null }
+  const rpc = vi
+    .fn()
+    .mockReturnValueOnce(
+      page({ items: [event], has_more: true, next_cursor: { at: event.updated_at, id: actor } }),
+    )
+    .mockReturnValue(page({ items: [], has_more: false, next_cursor: null }))
+  expect(await eventRows(client(rpc), start, end, signal)).toMatchObject([
+    { published: true, title: row.title },
+  ])
+  expect(rpc).toHaveBeenLastCalledWith(
+    'global_calendar_events',
+    expect.objectContaining({ p_manage: false, p_before_at: event.updated_at, p_before_id: actor }),
+  )
+  for (const change of [{ published: false }, { archived_at: row.ends_at }]) {
+    const invalid = client(() =>
+      page({ items: [{ ...event, ...change }], has_more: false, next_cursor: null }),
+    )
+    await expect(eventRows(invalid, start, end, signal)).rejects.toThrow()
+  }
+})
+it('loads assignment metadata once per job and keeps assignments when metadata is unavailable', async () => {
+  const assignment = { ...row, job_claims: { job_id: actor } }
+  const rpc = vi
+    .fn()
+    .mockReturnValueOnce(response([assignment, { ...assignment, id: run }]))
+    .mockReturnValueOnce(page([{ id: actor, title: 'Schulung', course_run_id: run }]))
+  expect(await assignmentRows(client(rpc), actor, start, end, signal)).toMatchObject([
+    { title: 'Schulung', run, job: actor },
+    { run },
+  ])
+  expect(rpc).toHaveBeenLastCalledWith('assignment_calendar_metadata', { p_job_ids: [actor] })
+  rpc
+    .mockReturnValueOnce(response([assignment]))
+    .mockReturnValueOnce({ abortSignal: async () => ({ error: { code: '42501' } }) })
+  expect(await assignmentRows(client(rpc), actor, start, end, signal)).toMatchObject([
+    { job: actor, title: 'Bestätigter Auftrag' },
+  ])
 })

@@ -7,7 +7,7 @@
     "build": "nuxt generate",
     "typecheck": "nuxt typecheck",
     "test": "vitest run",
-    "check": "node scripts/conformance.mjs",
+    "check": "node scripts/conformance.ts",
     "e2e": "playwright test"
   },
   "dependencies": {

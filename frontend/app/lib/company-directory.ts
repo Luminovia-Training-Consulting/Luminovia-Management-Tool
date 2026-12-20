@@ -1,0 +1,190 @@
+import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import { z } from 'zod'
+import { assertCurrent } from './portal-setup'
+import { canManageSetup, canResend, readAccounts, resendSetup, type SendResult } from './people-directory'
+
+const id = z.uuid()
+const instant = z.iso.datetime({ offset: true })
+const company = z.object({
+  id,
+  name: z.string(),
+  country: z.string().nullable(),
+  city: z.string().nullable(),
+  industry: z.string().nullable(),
+  time_zone: z.string().nullable(),
+  tags: z.array(z.string()),
+  archived_at: instant.nullable(),
+})
+const contact = z.object({
+  id,
+  organisation_id: id,
+  name: z.string().nullable(),
+  position: z.string().nullable(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  archived_at: instant.nullable(),
+})
+const employee = z.object({
+  id,
+  display_name: z.string(),
+  active: z.boolean(),
+  added_at: instant,
+  can_manage: z.boolean(),
+})
+export type Company = z.infer<typeof company>
+export type CompanyContact = z.infer<typeof contact>
+export type CompanyEmployee = z.infer<typeof employee>
+export type CompanyContext = {
+  client: SupabaseClient
+  session: Session
+  permissions: readonly string[]
+  signal: AbortSignal
+}
+export type CompanySetup = 'eligible' | 'restricted' | SendResult
+export const companyLimit = 250
+export const employeeLimit = 25
+export function companyAccess(permissions: readonly string[]) {
+  return permissions.includes('organisations.manage')
+}
+export function rosterAccess(permissions: readonly string[]) {
+  return companyAccess(permissions) && canManageSetup(permissions)
+}
+export function canCheckCompanySetup(company: Company, member: CompanyEmployee, actor: string) {
+  return !!actor && !company.archived_at && member.active && member.can_manage && member.id !== actor
+}
+
+function ordered<T extends { id: string }>(rows: T[], after?: string) {
+  let previous = after
+  for (const row of rows) {
+    if (previous && row.id <= previous) throw new Error('company_cursor_invalid')
+    previous = row.id
+  }
+  return rows
+}
+
+export function companyPage(data: unknown, after?: string) {
+  return ordered(z.array(company).max(companyLimit).parse(data), after)
+}
+export function contactPage(data: unknown, companyId: string, after?: string) {
+  const rows = ordered(z.array(contact).max(companyLimit).parse(data), after)
+  if (rows.some((row) => row.organisation_id !== companyId)) throw new Error('company_contact_mismatch')
+  return rows
+}
+
+function micros(value: string) {
+  const fraction = value.match(/\.(\d+)/)?.[1] ?? ''
+  return BigInt(Date.parse(value)) * 1000n + BigInt(fraction.padEnd(6, '0').slice(3, 6))
+}
+
+export function employeePage(data: unknown, existing: readonly CompanyEmployee[]) {
+  const page = z.object({ items: z.array(employee).max(employeeLimit), has_more: z.boolean() }).parse(data)
+  if (page.has_more && !page.items.length) throw new Error('company_cursor_invalid')
+  const seen = new Set(existing.map((row) => row.id))
+  let previous = existing.at(-1)
+  for (const row of page.items) {
+    if (seen.has(row.id)) throw new Error('company_duplicate_member')
+    if (previous) {
+      const difference = micros(row.added_at) - micros(previous.added_at)
+      if (difference > 0n || (difference === 0n && row.id >= previous.id))
+        throw new Error('company_cursor_invalid')
+    }
+    previous = row
+    seen.add(row.id)
+  }
+  return page
+}
+
+export function companyFailure(error: unknown) {
+  const denied = error && typeof error === 'object' && 'code' in error && error.code === '42501'
+  return denied || (error instanceof Error && ['denied', 'session_changed'].includes(error.message))
+    ? 'denied'
+    : 'unavailable'
+}
+
+async function rpc(ctx: CompanyContext, route: string, args: Record<string, unknown>) {
+  const { client, session, signal } = ctx
+  if (!companyAccess(ctx.permissions)) throw new Error('denied')
+  await assertCurrent(client, session)
+  signal.throwIfAborted()
+  const { data, error } = await client
+    .rpc(route, args)
+    .setHeader('Authorization', 'Bearer ' + session.access_token)
+    .abortSignal(signal)
+  signal.throwIfAborted()
+  if (error) throw error
+  return data
+}
+
+export async function readCompanies(ctx: CompanyContext, after?: string) {
+  return companyPage(
+    await rpc(ctx, 'organisation_directory', {
+      p_lookup: 'companies',
+      active: false,
+      after: after && id.parse(after),
+    }),
+    after,
+  )
+}
+export async function readCompanyContacts(ctx: CompanyContext, companyId: string, after?: string) {
+  return contactPage(
+    await rpc(ctx, 'organisation_directory', {
+      p_lookup: 'contacts',
+      company: id.parse(companyId),
+      after: after && id.parse(after),
+    }),
+    companyId,
+    after,
+  )
+}
+async function checkRoster(ctx: CompanyContext) {
+  if (!rosterAccess(ctx.permissions)) throw new Error('denied')
+  const access = z
+    .object({ can_manage_client_memberships: z.boolean() })
+    .parse(await rpc(ctx, 'commission_access', {}))
+  if (!access.can_manage_client_memberships) throw new Error('denied')
+}
+export async function readCompanyEmployees(
+  ctx: CompanyContext,
+  companyId: string,
+  existing: readonly CompanyEmployee[],
+) {
+  await checkRoster(ctx)
+  const previous = existing.at(-1)
+  const rows = await rpc(ctx, 'company_employee_accounts', {
+    p_organisation_id: id.parse(companyId),
+    p_limit: employeeLimit,
+    ...(previous && { p_before_at: previous.added_at, p_before_id: previous.id }),
+  })
+  return employeePage(rows, existing)
+}
+
+/** Recheck the membership on both explicit actions. The shared mail flow resolves
+ * the current account and its registered address again immediately before send. */
+export async function companySetup(
+  ctx: CompanyContext,
+  selected: Company,
+  member: CompanyEmployee,
+  action: 'check' | 'send',
+): Promise<CompanySetup> {
+  const { client, session, permissions, signal } = ctx
+  if (!canCheckCompanySetup(selected, member, session.user.id)) return 'denied'
+  await checkRoster(ctx)
+  const memberships = z
+    .array(z.object({ organisation_id: id }))
+    .max(10000)
+    .parse(await rpc(ctx, 'organisation_directory', { p_lookup: 'memberships', user: id.parse(member.id) }))
+  if (!memberships.some((row) => row.organisation_id === selected.id)) return 'changed'
+  const page = await readAccounts(client, session, member.id, 0, signal)
+  const account = page.rows[0]
+  if (
+    page.total !== 1 ||
+    page.rows.length !== 1 ||
+    !account ||
+    account.id !== member.id ||
+    !account.account?.roles.includes('client')
+  )
+    return 'changed'
+  if (!canResend(account, session.user.id, permissions)) return 'restricted'
+  if (action === 'check') return 'eligible'
+  return resendSetup(client, session, permissions, account, member.id, signal)
+}

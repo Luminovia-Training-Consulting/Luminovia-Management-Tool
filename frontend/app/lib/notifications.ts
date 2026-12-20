@@ -1,0 +1,105 @@
+import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import { z } from 'zod'
+import { assertCurrent } from './portal-setup'
+
+const limit = 40
+const timestamp = z.iso.datetime({ offset: true })
+// This read-only view intentionally drops destinations and action metadata.
+const notice = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  created_at: timestamp,
+  read_at: timestamp.nullable(),
+})
+const count = z.number().int().nonnegative()
+const page = z
+  .object({
+    items: z.array(notice).max(limit),
+    as_of: timestamp,
+    unread_count: count,
+    quiet_active: z.boolean().optional(),
+    attention_count: count.optional(),
+  })
+  .refine((value) =>
+    value.quiet_active
+      ? value.attention_count !== undefined && value.attention_count <= value.unread_count
+      : value.attention_count === undefined,
+  )
+
+export type NotificationItem = z.infer<typeof notice>
+export type Inbox = z.infer<typeof page> & { more: boolean; unreadOnly: boolean }
+
+export function appendNotifications(data: unknown, unreadOnly: boolean, previous?: Inbox): Inbox {
+  const result = page.parse(data)
+  if (previous && (!previous.more || previous.unreadOnly !== unreadOnly)) throw new Error('inbox_cursor')
+  const rows = new Map(previous?.items.map((item) => [item.id, item]))
+  for (const item of result.items) {
+    if (unreadOnly && item.read_at !== null) throw new Error('inbox_filter')
+    if (!rows.has(item.id)) rows.set(item.id, item)
+  }
+  if (result.items.length === limit && rows.size === (previous?.items.length ?? 0))
+    throw new Error('inbox_cursor')
+  return { ...result, items: [...rows.values()], more: result.items.length === limit, unreadOnly }
+}
+
+// The server derives actor, edition and per-resource visibility from the session.
+// There is no staff-only permission and no client-supplied recipient.
+export async function readNotifications(
+  client: SupabaseClient,
+  session: Session,
+  signal: AbortSignal,
+  unreadOnly: boolean,
+  previous?: Inbox,
+) {
+  signal.throwIfAborted()
+  await assertCurrent(client, session)
+  signal.throwIfAborted()
+  const cursor = previous?.items.at(-1)
+  const { data, error, status } = await client
+    .rpc('notification_inbox', {
+      p_limit: limit,
+      p_unread_only: unreadOnly,
+      p_before_at: cursor?.created_at ?? null,
+      p_before_id: cursor?.id ?? null,
+    })
+    .setHeader('Authorization', 'Bearer ' + session.access_token)
+    .abortSignal(signal)
+  signal.throwIfAborted()
+  if (status === 401 || status === 403 || error?.code === '42501') throw new Error('inbox_denied')
+  if (error) throw new Error('inbox_read')
+  await assertCurrent(client, session)
+  signal.throwIfAborted()
+  return appendNotifications(data, unreadOnly, previous)
+}
+
+export function notificationZone(zone?: string | null) {
+  if (zone) {
+    try {
+      return new Intl.DateTimeFormat('de', { timeZone: zone }).resolvedOptions().timeZone
+    } catch {
+      /* Older profiles may carry an unavailable IANA zone. */
+    }
+  }
+  return 'Europe/Berlin'
+}
+
+export function notificationGroups(items: readonly NotificationItem[], asOf: string, timeZone: string) {
+  const day = new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short' })
+  const stamp = new Intl.DateTimeFormat('de-DE', { timeZone, dateStyle: 'medium', timeStyle: 'short' })
+  const today = day.format(new Date(asOf))
+  // Subtract a calendar day from the local date, including 23/25-hour days.
+  const prior = new Date(today + 'T00:00:00Z')
+  prior.setUTCDate(prior.getUTCDate() - 1)
+  const yesterday = prior.toISOString().slice(0, 10)
+  const groups = ['Heute', 'Gestern', 'Älter'].map((label) => ({
+    label,
+    rows: [] as { item: NotificationItem; time: string }[],
+  }))
+  for (const item of items) {
+    const date = new Date(item.created_at)
+    const key = day.format(date)
+    const index = key === today ? 0 : key === yesterday ? 1 : 2
+    groups[index]!.rows.push({ item, time: stamp.format(date) })
+  }
+  return groups.filter((group) => group.rows.length)
+}

@@ -2,6 +2,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import Button from '~/components/ui/Button.vue'
 defineProps<{ label: string }>()
+const shared = defineModel<boolean>('shared', { required: true })
 defineEmits<{ move: [number] }>()
 </script>
 <template>
@@ -15,5 +16,17 @@ defineEmits<{ move: [number] }>()
         ><ChevronRight
       /></Button>
     </div>
+  </div>
+  <div role="group" aria-label="Kalenderansicht" class="flex flex-wrap gap-2">
+    <Button
+      size="sm"
+      :variant="shared ? 'outline' : 'default'"
+      :aria-pressed="!shared"
+      @click="shared = false"
+      >Meine Termine</Button
+    >
+    <Button size="sm" :variant="shared ? 'default' : 'outline'" :aria-pressed="shared" @click="shared = true"
+      >Kurse &amp; Veranstaltungen</Button
+    >
   </div>
 </template>

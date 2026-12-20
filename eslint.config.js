@@ -10,6 +10,7 @@ export default tseslint.config(
         // Pinned upstream source and generated/private files are excluded from local JS lint rules.
         ignores: [
             "dist",
+            "frontend/.theme",
             "frontend/.nuxt",
             "frontend/.output",
             "frontend/dist",
@@ -28,7 +29,7 @@ export default tseslint.config(
     js.configs.recommended,
     ...tseslint.configs.recommended,
     {
-        files: ["frontend/scripts/**/*.mjs"],
+        files: ["frontend/scripts/**/*.ts"],
         languageOptions: {globals: globals.node},
     },
     {

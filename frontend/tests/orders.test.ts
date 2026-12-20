@@ -33,7 +33,7 @@ const file = {
 function fixture(...pages: unknown[]) {
   const signal = new AbortController().signal
   const headers = vi.fn()
-  const rpc = vi.fn((_route: string, _params: unknown) => {
+  const rpc = vi.fn<(route: string, params: unknown) => unknown>(() => {
     const call = {
       setHeader: (key: string, value: string) => {
         headers(key, value)
