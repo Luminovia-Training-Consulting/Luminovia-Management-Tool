@@ -24,7 +24,8 @@ pub(crate) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             name,
             routine,
             definition,
-            privileged: true,
+            // Both grade-release triggers share the pinned SECURITY INVOKER function.
+            privileged: *routine != "notify_lms_grade_release",
             original: original_ddl,
         }
         .verify(login, [PROBE]);
@@ -42,4 +43,27 @@ pub(crate) fn trigger_pins() -> impl Iterator<Item = (String, String, String, St
             h.definition.to_owned(),
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn grade_release_checks_require_invoker_rights() {
+        let mut out = Vec::new();
+        super::install(&mut out, "luminovia_command").unwrap();
+        let sql = String::from_utf8(out).unwrap();
+        let checks: Vec<_> = sql
+            .lines()
+            .filter(|line| line.contains("prosecdef"))
+            .collect();
+        assert_eq!(checks.len(), super::HOOKS.len());
+        for line in checks {
+            let expected = if line.contains("notify_lms_grade_release") {
+                "FALSE"
+            } else {
+                "TRUE"
+            };
+            assert!(line.contains(&format!("\"prosecdef\" = {expected}")));
+        }
+    }
 }
