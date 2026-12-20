@@ -4,12 +4,18 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
-const { auth } = vi.hoisted(() => ({
+const { auth, rpc } = vi.hoisted(() => ({
+  rpc: vi.fn(),
   auth: { getSession: vi.fn() },
 }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ auth }) }));
+vi.mock("../../lib/supabase", () => ({ db: () => ({ auth, rpc }) }));
 vi.mock("../../lib/online", () => ({ requireOnline: vi.fn() }));
-import { prepareAvatar, readAvatar, sourceImageSize } from "./avatar-api";
+import {
+  avatarQuery,
+  prepareAvatar,
+  readAvatar,
+  sourceImageSize,
+} from "./avatar-api";
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -152,4 +158,37 @@ describe("version-bound avatar transport", () => {
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+it("limits directory bursts and skips cancelled avatars before requesting them", async () => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  const client = new QueryClient();
+  const releases: Array<() => void> = [];
+  rpc.mockImplementation(() => ({
+    abortSignal: () =>
+      new Promise((resolve) =>
+        releases.push(() => resolve({ data: null, error: null })),
+      ),
+  }));
+  const options = ["a", "b", "cancel", "last"].map((id) =>
+    avatarQuery("viewer", id),
+  );
+  const pending = Promise.allSettled(options.map((q) => client.fetchQuery(q)));
+  await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+  await client.cancelQueries({ queryKey: options[2].queryKey });
+  releases.shift()!();
+  await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(3));
+  expect(rpc.mock.calls.map(([, params]) => params.p_user_id)).toEqual([
+    "a",
+    "b",
+    "last",
+  ]);
+  releases.forEach((release) => release());
+  expect((await pending).map((r) => r.status)).toEqual([
+    "fulfilled",
+    "fulfilled",
+    "rejected",
+    "fulfilled",
+  ]);
+  client.clear();
 });

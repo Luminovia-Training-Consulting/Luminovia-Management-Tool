@@ -23,7 +23,15 @@ export function readFailure(error: unknown) {
     return { key: "readBusy", code: "429" };
   if (code === "57014" || status === 408 || status === 504)
     return { key: "readTimeout", code: status || code };
-  if (code === "finance_unavailable") return { key: "readService", code };
+  if (
+    [
+      "finance_busy",
+      "portal_busy",
+      "portal_unavailable",
+      "finance_unavailable",
+    ].includes(code)
+  )
+    return { key: "readService", code };
   if (status === 502 || status === 503 || code === "PT503" || code === "PT502")
     return { key: "readService", code: status || code };
 }
