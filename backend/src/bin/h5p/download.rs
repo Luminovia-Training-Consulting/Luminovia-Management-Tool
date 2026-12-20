@@ -1,4 +1,3 @@
-use sha2::{Digest, Sha256};
 use std::{
     fmt, fs,
     future::Future,
@@ -98,9 +97,7 @@ pub(super) enum FetchOutcome {
     SizeExceeded,
 }
 
-pub(super) fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
+pub(super) use luminovia_backend::hex::sha256_hex;
 
 /// Downloads an official H5P package using injectable request and pause hooks.
 pub(super) async fn download_official_package_with<FReq, FutReq, FPause, FutPause>(

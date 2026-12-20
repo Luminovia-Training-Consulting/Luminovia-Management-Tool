@@ -2214,7 +2214,7 @@ impl<D: HostDriver> UpdateController<D> {
     async fn legacy_backup(&mut self, commit: &str) -> OrchestratorResult<PathBuf> {
         let root = self.config.private_dir.join("update-backups");
         let stamp = self.driver.now_utc().strftime("%Y%m%dT%H%M%SZ").to_string();
-        let rand_suffix = format!("{:08x}", rand::random::<u32>());
+        let rand_suffix = luminovia_backend::hex::random_hex(4).expect("system RNG unavailable");
         let dir_name = format!("{stamp}-{}-{rand_suffix}", &commit[..12]);
         let backup_dir = tokio::task::spawn_blocking(move || -> OrchestratorResult<PathBuf> {
             config::ensure_private_directory(&root)?;

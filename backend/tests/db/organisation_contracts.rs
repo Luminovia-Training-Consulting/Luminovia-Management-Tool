@@ -116,13 +116,13 @@ async fn db_organisation_contracts() {
         return;
     }
 
-    // The runtime runner uses an 8-digit hex project ID and PR SQL uses 32.
+    // Runtime uses 8 hex chars, candidate-check uses 24, and PR SQL uses 32.
     // Refuse the shared development cluster instead of using the helper's default.
     let container = std::env::var("PORTAL_DB_CONTAINER").unwrap_or_default();
     let container_ok = container
         .strip_prefix("supabase_db_luminovia-portal-test-")
         .is_some_and(|hex| {
-            (hex.len() == 8 || hex.len() == 32)
+            matches!(hex.len(), 8 | 24 | 32)
                 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         });
     assert!(

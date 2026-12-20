@@ -68,27 +68,105 @@ Details zur `recovery-reader`-Verifikation ohne Schlüssel stehen in [Abschnitt 
   --root /opt/luminovia-portal
 ```
 
-## 4. Rust-Reader-Views installieren & Dienste sauber neu starten
+## 4. Rust-Reader-Views installieren & Dienste sauber starten
 
-1. Die aktuellen Projektionen/Views über `luminovia-reader` in PostgreSQL einspielen und das PostgREST-Schema neu laden:
+### 4.1 Projektionen & Maintenance-Views (Erst-Cutover)
+
+Während alle Rust-Clients gestoppt sind, die Projektionen in genau dieser Reihenfolge per Pipe in PostgreSQL einspielen (`supabase_admin` / `postgres`) und danach den PostgREST-Schema-Cache neu laden:
 
 ```bash
+set -euo pipefail
 READER_BIN=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-reader
-# Einzelne Logins / Projektionen gemäß Abschnitt 5.3 des Migrationshandbuchs einspielen, z. B.:
-"$READER_BIN" "$LUMINOVIA_INVOICE_DB_LOGIN" "$LUMINOVIA_COMMAND_DB_LOGIN" | psql -X -v ON_ERROR_STOP=1
-psql -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema';"
+MAINT_BIN=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance
+PSQL="docker exec -i luminovia-supabase-db-1 psql -U postgres -d postgres -X -v ON_ERROR_STOP=1"
+PSQL_ADMIN="docker exec -i luminovia-supabase-db-1 psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1"
+
+# Reader- & Command-Projektionen (Reihenfolge beachten):
+"$READER_BIN" luminovia_reader luminovia_command | $PSQL
+"$READER_BIN" --chat-keys luminovia_chat | $PSQL
+"$READER_BIN" --calendar luminovia_calendar | $PSQL
+"$READER_BIN" --deletion-all luminovia_deletion | $PSQL
+"$READER_BIN" --mail-writer luminovia_command | $PSQL
+"$READER_BIN" --entry-worker luminovia_entry_worker | $PSQL
+"$READER_BIN" --files-worker luminovia_files_worker | $PSQL
+"$READER_BIN" --identity-worker luminovia_identity_worker | $PSQL
+"$READER_BIN" --integration-worker luminovia_integration_worker | $PSQL
+"$READER_BIN" --launch-worker luminovia_launch_worker | $PSQL
+"$READER_BIN" --mail-worker luminovia_mail_worker | $PSQL
+"$READER_BIN" --webhook-worker luminovia_webhook_worker | $PSQL
+# Optional (nur bei aktiviertem xAPI-Export):
+# "$READER_BIN" --xapi-key luminovia_xapi | $PSQL
+
+# Maintenance-, Publication-, Alerts-, Auth-Events- & Push-Views:
+"$MAINT_BIN" --emit-views | $PSQL_ADMIN
+"$MAINT_BIN" --emit-publication-views | $PSQL_ADMIN
+"$MAINT_BIN" --emit-alerts-views | $PSQL_ADMIN
+"$MAINT_BIN" --emit-auth-events-views | $PSQL_ADMIN
+"$MAINT_BIN" --emit-push-views | $PSQL_ADMIN
+
+# PostgREST-Schema neu laden:
+docker exec -i luminovia-supabase-db-1 psql -U postgres -d postgres -X -qAt \
+  -c "NOTIFY pgrst, 'reload schema';"
 ```
 
 Für spätere automatische Releases mit `projectionPlan: native-projections-v1` übernimmt der Updater den atomar gerahmten Aufruf `luminovia-reader --refresh-plan`.
 
-2. Relevante systemd-Dienste/Timer neu laden und starten, danach den Health-Check ausführen:
+### 4.2 Schema-5-Vorabprüfung, reale systemd-Units & Health-Checks
 
 ```bash
+set -euo pipefail
+MAINT_BIN=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance
+
+# Caddy-Routing und systemd-Konfiguration vor dem Start prüfen:
+"$MAINT_BIN" --render-storage-routes \
+  < /opt/luminovia-portal/source/deploy/hostinger/Caddyfile >/dev/null
+systemd-analyze verify /etc/systemd/system/luminovia-*.service /etc/systemd/system/luminovia-*.socket
+# Hinweis: --verify-native-compose und --verify-native-relay erwarten das gerenderte Schema-5-Compose-YAML auf stdin
+# (werden von luminovia-updater automatisch bzw. in CI über selfhost_check --gateway-routing ausgeführt).
+
+# Einheiten neu einlesen und in Startreihenfolge aktivieren:
 systemctl daemon-reload
-systemctl restart luminovia-api luminovia-worker
-systemctl restart luminovia-update.timer luminovia-maintenance.timer
-/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance \
-  --deployment-monitor --once --recover-stateless
+systemctl enable --now \
+  luminovia-worker@entry.service \
+  luminovia-worker@files.service \
+  luminovia-worker@identity.service \
+  luminovia-worker@integration.service \
+  luminovia-worker@launch.service \
+  luminovia-worker@platform.service \
+  luminovia-worker@mail.service \
+  luminovia-worker@webhook.service
+systemctl enable --now \
+  luminovia-finance.service \
+  luminovia-invite-http.service \
+  luminovia-deletions-http.service \
+  luminovia-website-enquiry.service \
+  luminovia-webhook.service
+systemctl enable --now \
+  luminovia-finance-proxy.socket \
+  luminovia-login-proxy.socket \
+  luminovia-invite-proxy.socket \
+  luminovia-documents-proxy.socket \
+  luminovia-branding-proxy.socket \
+  luminovia-lti-proxy.socket \
+  luminovia-integration-proxy.socket \
+  luminovia-deletions-proxy.socket \
+  luminovia-website-proxy.socket
+systemctl enable --now \
+  luminovia-update.timer \
+  luminovia-maintenance.timer \
+  luminovia-notices.timer \
+  luminovia-push.timer \
+  luminovia-alerts.timer \
+  luminovia-auth-events.timer \
+  luminovia-publication.timer \
+  luminovia-deployment-monitor.timer \
+  luminovia-complete-backup.timer
+
+# Interne Health- und Monitor-Prüfungen:
+curl -fsS http://127.0.0.1:18765/health/live
+docker exec luminovia-supabase-mail-relay-1 /app/luminovia-worker --mail-relay-health
+systemctl --no-pager --failed
+"$MAINT_BIN" --deployment-monitor --once --recover-stateless
 ```
 
 ## 5. Verifikations-Checkliste & Rollback
@@ -97,7 +175,8 @@ systemctl restart luminovia-update.timer luminovia-maintenance.timer
 
 - [ ] Migration-Ledger unverändert auf Baseline `d9d0bed6` (784 Migrationen bis `20261213161000`).
 - [ ] `luminovia-updater --installed --root /opt/luminovia-portal` meldet den Ziel-Commit ohne offene Fehler.
-- [ ] Kein `functions`-Container und kein `deno-cache`-Volume aktiv; alle erwarteten Dienste (`api`, `worker`, `mail-relay`, `web`) gesund.
+- [ ] Docker-Container gesund (`db`, `auth`, `rest`, `realtime`, `storage`, `api-gw`, `mailpit`, `mail-relay`, `web`); **kein** `functions`-Container und **kein** `deno-cache`-Volume aktiv.
+- [ ] Host-systemd-Dienste gesund (`luminovia-finance.service`, `luminovia-worker@*.service`, alle 9 Proxy-Sockets und 9 Timer; `systemctl --no-pager --failed` leer).
 - [ ] Anmeldung, Dateidownload (SHA-256-Abgleich), Kursansicht, JSON-Planung/Export und API-Referenz (`/api/docs`, siehe [API_REFERENCE.md](API_REFERENCE.md)) stichprobenartig geprüft.
 - [ ] Erstes frisches verschlüsseltes `--complete-backup --run` nach dem Cutover erfolgreich erstellt und off-host gesichert.
 

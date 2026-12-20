@@ -276,7 +276,8 @@ async fn verify(request: Request, plan: catalogue::Plan, root: &Path) -> Result<
         within(90, resume(&source.id)).await?;
     }
     copied?;
-    let name = format!("luminovia-pg-preflight-{:032x}", rand::random::<u128>());
+    let suffix = luminovia_backend::hex::random_hex(16).expect("system RNG unavailable");
+    let name = format!("luminovia-pg-preflight-{suffix}");
     let result = within(210, rehearse(&name, args, &plan, &baseline)).await;
     if let Err(error) = cleanup(&name).await {
         // Never unlink files that might still be mounted by a container.

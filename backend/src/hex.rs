@@ -11,6 +11,27 @@ pub fn encode_lower(bytes: &[u8]) -> String {
     out
 }
 
+/// Decode an even-length lowercase ASCII hexadecimal string into bytes.
+/// Returns `None` on odd length or any character outside `0-9` and `a-f`.
+pub fn decode_lower(text: &str) -> Option<Vec<u8>> {
+    fn nibble(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            _ => None,
+        }
+    }
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    text.as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| Some((nibble(pair[0])? << 4) | nibble(pair[1])?))
+        .collect()
+}
+
 /// Return `true` when `value` has exact byte length `expected_len` and
 /// contains only lowercase ASCII hexadecimal characters (`0-9`, `a-f`).
 pub fn is_lower_hex(value: &str, expected_len: usize) -> bool {
@@ -37,7 +58,8 @@ pub fn is_hex_key64(bytes: &[u8]) -> bool {
     feature = "finance-db",
     feature = "contract-review",
     feature = "revamp-tools",
-    feature = "ci-tools"
+    feature = "ci-tools",
+    feature = "h5p-runtime"
 ))]
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
@@ -57,23 +79,6 @@ pub fn random_hex(num_bytes: usize) -> Result<String, getrandom::Error> {
 mod tests {
     use super::*;
 
-    fn decode_lower(text: &str) -> Vec<u8> {
-        fn nibble(byte: u8) -> u8 {
-            match byte {
-                b'0'..=b'9' => byte - b'0',
-                b'a'..=b'f' => byte - b'a' + 10,
-                _ => panic!("unexpected non-lowercase-hex byte: {byte}"),
-            }
-        }
-        assert!(text.len().is_multiple_of(2));
-        text.as_bytes()
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| (nibble(pair[0]) << 4) | nibble(pair[1]))
-            .collect()
-    }
-
     #[test]
     fn encode_lower_round_trips_all_byte_values() {
         assert_eq!(encode_lower(b""), "");
@@ -83,7 +88,20 @@ mod tests {
         let encoded = encode_lower(&all_bytes);
         assert_eq!(encoded.len(), 512);
         assert!(is_lower_hex(&encoded, 512));
-        assert_eq!(decode_lower(&encoded), all_bytes);
+        assert_eq!(decode_lower(&encoded).unwrap(), all_bytes);
+    }
+
+    #[test]
+    fn decode_lower_rejects_odd_length_uppercase_and_invalid_bytes() {
+        assert_eq!(decode_lower(""), Some(Vec::new()));
+        assert_eq!(
+            decode_lower("000f10abff"),
+            Some(vec![0x00, 0x0f, 0x10, 0xab, 0xff])
+        );
+        assert_eq!(decode_lower("a"), None);
+        assert_eq!(decode_lower("abC0"), None);
+        assert_eq!(decode_lower("zz"), None);
+        assert_eq!(decode_lower("0g"), None);
     }
 
     #[test]
@@ -121,7 +139,8 @@ mod tests {
         feature = "finance-db",
         feature = "contract-review",
         feature = "revamp-tools",
-        feature = "ci-tools"
+        feature = "ci-tools",
+        feature = "h5p-runtime"
     ))]
     #[test]
     fn sha256_hex_matches_known_vectors() {

@@ -209,7 +209,8 @@ pub(super) fn save(path: &Path, value: &impl Serialize) -> Result<(), &'static s
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         _ => return Err("unsafe_private_recovery_metadata"),
     }
-    let temporary = parent.join(format!(".{name}.{:032x}", rand::random::<u128>()));
+    let suffix = luminovia_backend::hex::random_hex(16).expect("system RNG unavailable");
+    let temporary = parent.join(format!(".{name}.{suffix}"));
     let mut options = OpenOptions::new();
     options
         .write(true)

@@ -9,7 +9,7 @@ const SECRET: &str = "ababababababababababababababababababababababababababababab
 fn sign_webhook(payload: &Value, secret: &str, now_ms: i64) -> (Vec<u8>, HeaderMap) {
     let ts = (now_ms / 1000).to_string();
     let body = payload.to_string().into_bytes();
-    let key = decode_hex_bytes(secret).unwrap();
+    let key = decode_lower(secret).unwrap();
     let mut mac = HmacSha256::new_from_slice(&key).unwrap();
     mac.update(ts.as_bytes());
     mac.update(b".");

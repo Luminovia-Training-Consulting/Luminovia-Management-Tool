@@ -282,7 +282,10 @@ function AccountsDirectory({
       : accounts.data;
   const openAccount = requestedUser
     ? accountPage?.items.find(({ id }) => id === requestedUser)
-    : selectedProfile;
+    : selectedProfile
+      ? (accountPage?.items.find(({ id }) => id === selectedProfile.id) ??
+        selectedProfile)
+      : null;
   function closeAccountDetails() {
     setOpenAccount(null);
     if (requestedUser) {

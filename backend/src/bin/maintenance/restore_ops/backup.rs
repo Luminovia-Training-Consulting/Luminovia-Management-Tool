@@ -52,10 +52,7 @@ pub(crate) fn random_uuid_v4() -> String {
 
 pub(crate) fn random_base64url(num_bytes: usize) -> String {
     let mut bytes = vec![0u8; num_bytes];
-    for chunk in bytes.chunks_mut(16) {
-        let random_block: [u8; 16] = rand::random();
-        chunk.copy_from_slice(&random_block[..chunk.len()]);
-    }
+    getrandom::fill(&mut bytes).expect("system RNG unavailable");
     URL_SAFE_NO_PAD.encode(&bytes)
 }
 

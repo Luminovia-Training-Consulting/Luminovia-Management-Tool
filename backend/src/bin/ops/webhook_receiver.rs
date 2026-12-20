@@ -17,7 +17,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use hmac::{Hmac, Mac};
 use jiff::Timestamp;
-use luminovia_backend::hex::is_lower_hex;
+use luminovia_backend::hex::{decode_lower, is_lower_hex};
 use luminovia_backend::identifiers::is_uuid_lower;
 use luminovia_backend::sysutil::now_utc_iso;
 use serde::{Deserialize, Serialize};
@@ -73,28 +73,6 @@ pub fn is_webhook_signing_secret(secret: &str) -> bool {
     is_lower_hex(secret, 64)
 }
 
-fn decode_hex_bytes(hex: &str) -> Option<Vec<u8>> {
-    if !hex.len().is_multiple_of(2) {
-        return None;
-    }
-    let bytes = hex.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len() / 2);
-    for pair in bytes.as_chunks::<2>().0 {
-        let hi = hex_nibble(pair[0])?;
-        let lo = hex_nibble(pair[1])?;
-        out.push((hi << 4) | lo);
-    }
-    Some(out)
-}
-
-fn hex_nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        _ => None,
-    }
-}
-
 fn parse_webhook_timestamp(s: &str) -> Option<i64> {
     if s.is_empty() || s.len() > 12 || s.starts_with('0') || !s.bytes().all(|b| b.is_ascii_digit())
     {
@@ -125,8 +103,8 @@ pub fn verify_company_course_webhook(
         return None;
     }
 
-    let key_bytes = decode_hex_bytes(secret)?;
-    let sig_bytes = decode_hex_bytes(sig_hex)?;
+    let key_bytes = decode_lower(secret)?;
+    let sig_bytes = decode_lower(sig_hex)?;
     let mut mac = HmacSha256::new_from_slice(&key_bytes).ok()?;
     mac.update(timestamp.as_bytes());
     mac.update(b".");

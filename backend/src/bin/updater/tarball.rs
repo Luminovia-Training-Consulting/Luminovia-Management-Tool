@@ -1058,7 +1058,8 @@ fn validate_plain_target_parent_and_file(path: &Path) -> Result<(&Path, &str), T
 }
 
 fn make_temp_sibling(parent: &Path, name: &str) -> PathBuf {
-    parent.join(format!(".{name}.{:032x}.tmp", rand::random::<u128>()))
+    let suffix = luminovia_backend::hex::random_hex(16).expect("system RNG unavailable");
+    parent.join(format!(".{name}.{suffix}.tmp"))
 }
 
 fn create_temp_file(temporary: &Path) -> Result<File, TarballError> {

@@ -157,7 +157,8 @@ impl Uuid {
 
     #[cfg(test)]
     fn random() -> Self {
-        let mut bytes: [u8; 16] = rand::random();
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).expect("system RNG unavailable");
         bytes[6] = (bytes[6] & 0x0f) | 0x40;
         bytes[8] = (bytes[8] & 0x3f) | 0x80;
         Self(bytes)
@@ -2897,8 +2898,8 @@ async fn cli_plan_or_apply(apply: bool) -> Result<(), ResetError> {
         password.chars().count() >= 16 && password != current_password && password == repeated,
         "new_password_confirmation_failed",
     )?;
-    let token: [u8; 4] = rand::random();
-    let signature = format!("RESET {ORIGIN} {}", encode_lower(&token));
+    let token = luminovia_backend::hex::random_hex(4).expect("system RNG unavailable");
+    let signature = format!("RESET {ORIGIN} {token}");
     let entered = read_prompt_line(&format!(
         "Type {signature} to irreversibly replace all active data: "
     ))?;

@@ -144,11 +144,18 @@ fn database_options_and_memory_health_diagnostics() {
     let db = json!({ "mem_limit": 384 * 1024 * 1024, "command": cmd });
     let updated = candidate_database_options(&db);
     assert_eq!(updated["mem_limit"].as_u64(), Some(1024 * 1024 * 1024));
-    let large = json!({ "mem_limit": 1536 * 1024 * 1024, "command": cmd });
+    let low_pids = json!({ "mem_limit": 1536 * 1024 * 1024, "pids_limit": 256, "command": cmd });
     assert_eq!(
-        candidate_database_options(&large)["mem_limit"].as_u64(),
+        candidate_database_options(&low_pids)["pids_limit"].as_u64(),
+        Some(1024)
+    );
+    let large = json!({ "mem_limit": 1536 * 1024 * 1024, "pids_limit": 2048, "command": cmd });
+    let large_updated = candidate_database_options(&large);
+    assert_eq!(
+        large_updated["mem_limit"].as_u64(),
         Some(1536 * 1024 * 1024)
     );
+    assert_eq!(large_updated["pids_limit"].as_u64(), Some(2048));
 
     let mem_diag = candidate_database_memory_diagnostics(
         &json!({ "HostConfig": { "Memory": 402_653_184 }, "State": { "OOMKilled": false } }),

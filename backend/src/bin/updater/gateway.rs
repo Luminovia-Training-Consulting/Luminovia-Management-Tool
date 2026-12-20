@@ -187,7 +187,8 @@ pub(crate) fn fence_gateway(www_dir: &Path, reason: FenceReason) -> GatewayResul
         return Err("unsafe_maintenance_marker");
     }
 
-    let tmp_name = format!(".maintenance.enabled.{:016x}.tmp", rand::random::<u64>());
+    let suffix = luminovia_backend::hex::random_hex(8).expect("system RNG unavailable");
+    let tmp_name = format!(".maintenance.enabled.{suffix}.tmp");
     let tmp_path = www_dir.join(tmp_name);
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);

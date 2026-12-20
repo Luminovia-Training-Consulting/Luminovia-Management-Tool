@@ -81,6 +81,22 @@ pub(crate) fn candidate_database_options(database: &Value) -> Value {
     {
         obj.insert("mem_limit".to_owned(), json!(candidate_minimum));
     }
+    let pids: Option<u64> = match database.get("pids_limit") {
+        Some(Value::Number(n)) => n.as_u64(),
+        Some(Value::String(s))
+            if !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            s.parse::<u64>().ok()
+        }
+        _ => None,
+    };
+    let pids_minimum = 1024u64;
+    if let Some(limit) = pids
+        && limit > 0
+        && limit < pids_minimum
+    {
+        obj.insert("pids_limit".to_owned(), json!(pids_minimum));
+    }
     Value::Object(obj)
 }
 

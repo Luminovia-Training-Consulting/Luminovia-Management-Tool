@@ -127,7 +127,7 @@ async fn db_organisation_contract_members() {
     let container_ok = container
         .strip_prefix("supabase_db_luminovia-portal-test-")
         .is_some_and(|hex| {
-            (hex.len() == 8 || hex.len() == 32)
+            matches!(hex.len(), 8 | 24 | 32)
                 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         });
     assert!(

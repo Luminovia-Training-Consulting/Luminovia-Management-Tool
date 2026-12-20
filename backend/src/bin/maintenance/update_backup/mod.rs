@@ -50,11 +50,8 @@ fn prepare(root: &Path, commit: &str) -> Outcome<PathBuf> {
     retention::prune(&parent)?;
     files::space(&parent, 0)?;
     let timestamp = jiff::Timestamp::now().strftime("%Y%m%dT%H%M%SZ");
-    let dir = parent.join(format!(
-        "{timestamp}-{}-{:08x}",
-        &commit[..12],
-        rand::random::<u32>()
-    ));
+    let suffix = luminovia_backend::hex::random_hex(4).expect("system RNG unavailable");
+    let dir = parent.join(format!("{timestamp}-{}-{suffix}", &commit[..12]));
     files::create(&dir)?;
     Ok(dir)
 }

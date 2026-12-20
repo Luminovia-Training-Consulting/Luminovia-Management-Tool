@@ -393,11 +393,7 @@ pub(crate) fn candidate_template_name(project: &str) -> Result<String, String> {
     };
     let suffix = match suffix {
         Some(value) => value,
-        None => {
-            let mut rand = [0u8; 4];
-            getrandom::fill(&mut rand).map_err(|e| e.to_string())?;
-            rand.iter().map(|b| format!("{b:02x}")).collect()
-        }
+        None => luminovia_backend::hex::random_hex(4).map_err(|e| e.to_string())?,
     };
     Ok(format!("portal_test_template_{suffix}"))
 }
