@@ -24,6 +24,8 @@ mod packer;
 #[allow(dead_code)]
 #[path = "updater/tarball.rs"]
 mod tarball;
+#[path = "updater/uploads.rs"]
+mod uploads;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {

@@ -142,7 +142,9 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
             .next()
             .is_some_and(|t| t.trim().eq_ignore_ascii_case("multipart/form-data"))
         {
-            if std::env::var("LUMINOVIA_UPLOAD_CLAMAV_ADDR").as_deref() != Ok("127.0.0.1:3310") {
+            if std::env::var("LUMINOVIA_UPLOAD_CLAMAV_ADDR").as_deref()
+                != Ok(super::clamd::UPLOAD_ENDPOINT)
+            {
                 return error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "scanner_unavailable",

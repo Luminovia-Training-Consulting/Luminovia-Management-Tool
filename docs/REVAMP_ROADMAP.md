@@ -1,10 +1,47 @@
 # Luminovia — Full-Stack Rust-First Modernization Roadmap
 
-**Status:** Proposed engineering programme; execution requires repository-grounded verification.  
+**Status:** In progress. Acceptance is tracked separately for each release and workflow.
 **Repository:** https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool  
 **Audience:** Human maintainers and autonomous coding agents.  
 **Language:** English.  
 **Primary objective:** Replace all first-party non-browser application and operational implementation with Rust wherever technically feasible, retain native Supabase infrastructure, consolidate database history safely, modernize the browser with selective Rust/WASM, preserve every capability and establish measurable acceptance.
+
+## Release checkpoint, 2026-12-20
+
+The KVM 2 production release is `7dce043`. The client on that host is still React.
+The [parallel Nuxt 4 client](../frontend/MIGRATION.md) uses Vue, TypeScript, shared
+components and Tailwind. Treat the older browser technology proposals below as
+historical wherever they conflict with that choice.
+
+- [x] Verify the production release against 568 files, 35 initial assets, 111 object
+  keys and sizes and 85 available document hashes. The recorded database inventory
+  is 784 migrations and 18 accounts. This does not establish correct ownership.
+- [x] Run the [native runtime check](../deploy/hostinger/finance/check-native-runtime.md).
+  72 checks passed. The database retained a previous OOM flag. Subsequent notice
+  and push jobs succeeded. Test a coordinated cold start separately.
+- [ ] Deploy the new reservation probe alongside its Reader projection and scanner
+  preflight. Reproduce the three CBW ZIP uploads in isolation, including an
+  interrupted retry, replay, quota and invalid attachment. Verify one receipt and
+  one file per item. Profile planning for existing reservations and writes.
+- [ ] Verify JSON import and export coverage, automatic expertise creation, error
+  codes, safe diagnostics and links to the correct CV and qualification owners.
+- [ ] Exercise invitation resends, registration status, booking eligibility and
+  24-hour recovery with test accounts. Check expiry, replay and database cleanup.
+- [ ] Exercise course and series planning, calendar deep links, job listings,
+  order files, confirmed assignments, finance, contracts, template deletion and
+  chat filters. Verify that LMS-disabled courses create no automatic chat.
+  Keep account deletion disabled. Verify single-language profile editing.
+- [ ] Compare admin, management, lecturer and company workflows on desktop and
+  mobile in both themes. Complete notifications, help, audit logs, translations,
+  deep links and offline support before switching clients. Preserve build IDs.
+- [ ] Compare equal workloads on Rust and the prior runtime with representative
+  data. Record throughput, error rate, p50/p95 latency, CPU, peak memory and
+  query counts separately from builds. Keep display transforms client-side and
+  authorization, financial integrity and data validation authoritative on the server.
+- [ ] Reconcile duplicates, stale invitations, incomplete accounts, orphaned
+  references, policies, indexes, legacy functions, triggers, views and log
+  retention against actual use. Require evidence before removing any stored data.
+  Record a successful isolated restore and retest CI on the final candidate.
 
 ## 0. Read this first — binding execution rules
 

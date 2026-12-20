@@ -4,6 +4,8 @@ mod account_invite;
 mod branding_flow;
 mod branding_http;
 mod branding_input;
+#[path = "../common/clamd.rs"]
+mod clamd;
 mod company_http;
 mod company_invite;
 mod deletion_flow;

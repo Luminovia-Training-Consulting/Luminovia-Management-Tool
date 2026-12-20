@@ -1170,6 +1170,7 @@ struct ReleaseHandoff {
 
 /// Abstract host/runtime driver enabling both real production execution and offline fake testing.
 pub(crate) trait HostDriver {
+    fn preflight_uploads<'a>(&'a self, origin: &'a str) -> BoxFuture<'a, OrchestratorResult<()>>;
     fn now_utc(&self) -> Timestamp;
     fn reboot_pending(&self) -> bool;
     fn maintenance_lock_path(&self) -> &Path;
@@ -1307,6 +1308,14 @@ impl SystemHostDriver {
 }
 
 impl HostDriver for SystemHostDriver {
+    fn preflight_uploads<'a>(&'a self, origin: &'a str) -> BoxFuture<'a, OrchestratorResult<()>> {
+        Box::pin(async move {
+            super::uploads::check(origin)
+                .await
+                .map_err(UpdateFailure::new)
+        })
+    }
+
     fn now_utc(&self) -> Timestamp {
         Timestamp::now()
     }
@@ -3421,6 +3430,12 @@ impl<D: HostDriver> UpdateController<D> {
             .to_owned();
         let env = verify_public_build(&self.config, manifest)?;
         let switches = HostSwitches::from_config(&self.config)?;
+        if super::uploads::required(&env, switches.no_edge) {
+            let origin = env
+                .get("PORTAL_APP_ORIGIN")
+                .ok_or_else(|| UpdateFailure::new("upload_origin_missing"))?;
+            self.driver.preflight_uploads(origin).await?;
+        }
         self.storage_only = switches.storage_only;
         self.no_edge = switches.no_edge;
         self.removal_accounts = switches.removal_accounts;
@@ -5079,6 +5094,7 @@ mod tests {
         pull_results: VecDeque<OrchestratorResult<()>>,
         sql_results: VecDeque<OrchestratorResult<String>>,
         command_fn: Option<CommandFn>,
+        fail_upload_preflight: bool,
         fail_health_once: bool,
         fail_public_health: bool,
         health_error: Option<UpdateFailure>,
@@ -5111,6 +5127,7 @@ mod tests {
                 pull_results: VecDeque::new(),
                 sql_results: VecDeque::new(),
                 command_fn: None,
+                fail_upload_preflight: false,
                 fail_health_once: false,
                 fail_public_health: false,
                 health_error: None,
@@ -5124,6 +5141,18 @@ mod tests {
     }
 
     impl HostDriver for FakeDriver {
+        fn preflight_uploads<'a>(
+            &'a self,
+            _origin: &'a str,
+        ) -> BoxFuture<'a, OrchestratorResult<()>> {
+            let fail = self.fail_upload_preflight;
+            Box::pin(async move {
+                if fail {
+                    return Err(UpdateFailure::new("upload_scanner_unavailable"));
+                }
+                Ok(())
+            })
+        }
         fn now_utc(&self) -> Timestamp {
             self.now
         }
@@ -6998,6 +7027,22 @@ mod tests {
         let partial = HostSwitches::from_config(&cfg).unwrap();
         assert!(partial.storage_only && partial.no_edge);
         assert!(!partial.all_edge_handlers_native);
+    }
+
+    #[tokio::test]
+    async fn native_upload_failure_stops_before_staging_or_maintenance() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, _) = schema5_fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        fs::write(&cfg.selfhost_env_file, schema5_env_text()).unwrap();
+        fs::write(cfg.private_dir.join("web.env"), schema5_env_text()).unwrap();
+        let mut driver = FakeDriver::new(tmp.path());
+        driver.fail_upload_preflight = true;
+        let mut ctrl = UpdateController::new(cfg.clone(), driver).unwrap();
+        let error = ctrl.apply(&archive, &manifest, None).await.unwrap_err();
+        assert_eq!(error.code, "upload_scanner_unavailable");
+        assert!(!cfg.maintenance_flag.exists());
+        assert!(ctrl.driver.calls.is_empty());
     }
 
     #[tokio::test]
