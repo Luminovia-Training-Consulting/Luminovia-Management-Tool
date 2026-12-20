@@ -1,0 +1,33 @@
+-- Install with psql -X -v apply=1 as the local Supabase administrator.
+-- Without apply, exercise the cleanup and roll it back. Auth validates
+-- expiration synchronously. This job only removes obsolete persisted state.
+\set ON_ERROR_STOP on
+begin;
+set local lock_timeout = '2s';
+set local statement_timeout = '15s';
+select $cleanup$
+set local lock_timeout = '2s';
+set local statement_timeout = '15s';
+update auth.users
+   set recovery_token = ''
+ where nullif(recovery_token, '') is not null
+   and recovery_sent_at < now() - interval '24 hours';
+delete from auth.one_time_tokens
+ where token_type = 'recovery_token'
+   and greatest(created_at, updated_at) < (now() at time zone 'UTC') - interval '24 hours'
+   and (expires_at is null or expires_at < now());
+delete from auth.flow_state
+ where authentication_method = 'recovery'
+   and greatest(created_at, updated_at, auth_code_issued_at) < now() - interval '24 hours';
+$cleanup$ as cleanup
+\gset
+select :'cleanup'
+\gexec
+\if :{?apply}
+  \if :apply
+    select cron.schedule('portal-expired-recovery', '*/5 * * * *', :'cleanup');
+    commit;
+    \quit
+  \endif
+\endif
+rollback;

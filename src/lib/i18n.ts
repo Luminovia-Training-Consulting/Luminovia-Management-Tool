@@ -485,8 +485,8 @@ const pairs: Record<string, [string, string]> = {
   forgot: ["Passwort vergessen?", "Forgot password?"],
   recover: ["Link anfordern", "Request reset link"],
   recoverSent: [
-    "Wenn ein Konto existiert, erhältst du einen Link zur Wiederherstellung.",
-    "If an account exists, you will receive a recovery link.",
+    "Wenn ein Konto existiert, erhältst du einen einmaligen Link zur Wiederherstellung. Er ist 24 Stunden gültig. Öffne ihn in diesem Browser.",
+    "If an account exists, you will receive a single-use recovery link valid for 24 hours. Open it in this browser.",
   ],
   invitationOnly: [
     "Willkommen bei {{academy}}. Melde dich mit deinem eingeladenen Konto an.",
