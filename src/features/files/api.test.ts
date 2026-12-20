@@ -157,6 +157,26 @@ afterEach(() => {
 });
 
 describe("files/api upload edge cases", () => {
+  it.each([
+    [
+      503,
+      '{"error":"scanner_unavailable","document_id":"secret"}',
+      "scanner_unavailable",
+    ],
+    [502, "private upstream response", "upload_failed"],
+    [403, '{"error":"upload_not_allowed"}', "upload_not_allowed"],
+  ] as const)(
+    "retains HTTP %i with a safe upload message",
+    async (status, response, message) => {
+      const pending = uploadDocument(sampleFile(), { scope: "personal" });
+      await vi.waitFor(() => expect(MockXHR.instances).toHaveLength(1));
+      const xhr = MockXHR.instances[0];
+      xhr.status = status;
+      xhr.responseText = response;
+      xhr.onload?.();
+      await expect(pending).rejects.toMatchObject({ status, message });
+    },
+  );
   it.each(["cv", "certificate"])(
     "keeps a delegated %s upload and existing list bound to the selected person",
     async (kind) => {

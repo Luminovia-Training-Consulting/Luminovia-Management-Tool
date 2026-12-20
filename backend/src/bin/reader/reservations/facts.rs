@@ -1,3 +1,4 @@
+use crate::commands::{setting_uuid, uid};
 use sea_query::{
     Expr, ExprTrait, Func,
     JoinType::{CrossJoin, InnerJoin, LeftJoin},
@@ -18,6 +19,24 @@ fn has(schema: &'static str, table: &'static str, alias: &'static str, condition
 }
 fn fenced(id: Expr) -> Expr {
     has("private", "learning_file_fences", "f", c("f", "id").eq(id))
+}
+
+/// A negative answer rules out a replay without planning any access joins.
+/// The upload actor is always the authenticated caller, never the selected owner.
+pub(super) fn reservation_exists() -> SelectStatement {
+    Query::select()
+        .expr_as(
+            has(
+                "public",
+                "document_versions",
+                "v",
+                c("v", "uploaded_by")
+                    .eq(uid())
+                    .and(c("v", "client_id").eq(setting_uuid("luminovia.resv_client"))),
+            ),
+            "present",
+        )
+        .take()
 }
 
 pub(super) fn reservation_prior() -> SelectStatement {
@@ -95,6 +114,22 @@ pub(super) fn reservation_prior() -> SelectStatement {
             c("d", "id").equals(("v", "document_id")),
         )
         .take()
+}
+
+#[test]
+fn reservation_probe_is_self_scoped_and_independent_of_access_joins() {
+    let sql = reservation_exists().to_string(sea_query::PostgresQueryBuilder);
+    assert!(sql.starts_with("SELECT EXISTS("), "{sql}");
+    assert!(
+        sql.contains(r#"FROM "public"."document_versions" AS "v""#),
+        "{sql}"
+    );
+    assert!(sql.contains(r#""v"."uploaded_by" = auth.uid()"#), "{sql}");
+    assert!(sql.contains(r#"AND "v"."client_id" = CAST(NULLIF(pg_catalog.current_setting('luminovia.resv_client', TRUE), '') AS uuid)"#), "{sql}");
+    assert!(
+        !sql.contains("JOIN") && !sql.contains("resv_owner"),
+        "{sql}"
+    );
 }
 
 pub(super) fn reservation_versions() -> SelectStatement {

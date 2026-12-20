@@ -354,13 +354,22 @@ async function transferUpload(
       clearTimeout(timer);
       return true;
     }
-    function fail() {
-      if (finish()) reject(new Error("upload_failed"));
+    function uploadError(
+      message = "upload_failed",
+      transport?: "network" | "timeout" | "invalid_response",
+    ) {
+      return Object.assign(new Error(message), {
+        status: xhr.status >= 400 && xhr.status <= 599 ? xhr.status : undefined,
+        transport,
+      });
+    }
+    function fail(reason?: "network" | "timeout") {
+      if (finish()) reject(uploadError("upload_failed", reason));
     }
     function restartTimeout(delay: number) {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        fail();
+        fail("timeout");
         xhr.abort();
       }, delay);
     }
@@ -379,9 +388,9 @@ async function transferUpload(
       validating = true;
       restartTimeout(validationTimeout);
     };
-    xhr.onerror = fail;
-    xhr.ontimeout = fail;
-    xhr.onabort = fail;
+    xhr.onerror = () => fail("network");
+    xhr.ontimeout = () => fail("timeout");
+    xhr.onabort = () => fail();
     xhr.onload = async () => {
       if (!finish()) return;
       try {
@@ -394,7 +403,7 @@ async function transferUpload(
             !result?.document ||
             !cleanUploadIdentity.safeParse(result).success
           ) {
-            reject(new Error("upload_failed"));
+            reject(uploadError("upload_failed", "invalid_response"));
             return;
           }
           const kind = form.get("kind");
@@ -424,7 +433,7 @@ async function transferUpload(
         } else {
           const code = result?.error;
           reject(
-            new Error(
+            uploadError(
               typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code)
                 ? code
                 : "upload_failed",
@@ -432,7 +441,7 @@ async function transferUpload(
           );
         }
       } catch {
-        reject(new Error("upload_failed"));
+        reject(uploadError("upload_failed", "invalid_response"));
       }
     };
     restartTimeout(progressTimeout);

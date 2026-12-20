@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import type { Session } from "@supabase/supabase-js";
 import { beforeEach, expect, it, vi } from "vitest";
 import { importCourseJsonPackage } from "./course-json-api";
+import { courseJsonContext } from "./course-json-context";
 import {
   courseJsonExample,
   readCourseJsonPackage,
@@ -196,6 +197,42 @@ it("stages a staff PDF privately and preserves nine sessions and gross pricing i
       ],
     }),
   });
+});
+
+it("reuses the private upload reservation after the scanner recovers", async () => {
+  const course = courseJsonExample("offer");
+  const input = {
+    session,
+    requestId,
+    organisationId: actor,
+    publish: false,
+    assign: false,
+    packageData: {
+      ...course,
+      materials: [{ ...course.materials![0], audience: "staff" as const }],
+    },
+  };
+  const error = Object.assign(new Error("scanner_unavailable"), {
+    status: 503,
+  });
+  fixture.upload
+    .mockRejectedValueOnce(error)
+    .mockResolvedValueOnce({
+      status: "clean",
+      current_version_id: firstVersion,
+    });
+  await expect(importCourseJsonPackage(input)).rejects.toBe(error);
+  expect(courseJsonContext(error)).toEqual({
+    material: 1,
+    step: "upload",
+    status: 503,
+  });
+  expect(fixture.rpc).not.toHaveBeenCalled();
+  await expect(importCourseJsonPackage(input)).resolves.toEqual(receipt);
+  expect(fixture.upload.mock.calls[0][1].clientId).toBe(
+    fixture.upload.mock.calls[1][1].clientId,
+  );
+  expect(fixture.rpc).toHaveBeenCalledTimes(1);
 });
 
 it.each(["staff", "job_before"] as const)(

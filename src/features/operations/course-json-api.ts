@@ -142,7 +142,7 @@ async function prepareCourseJsonMaterial(
       },
       signal,
       session.access_token,
-    );
+    ).catch((error) => courseJsonFailure(error, { step: "lookup" }));
     if (indexed) return indexed;
     if (!import.meta.env.PORTAL_STORAGE_ONLY && indexed === undefined) {
       const lookup = client
@@ -158,7 +158,7 @@ async function prepareCourseJsonMaterial(
       const { data, error } = await (
         signal ? lookup.abortSignal(signal) : lookup
       ).maybeSingle<{ current_version_id: string | null }>();
-      if (error) throw error;
+      if (error) courseJsonFailure(error, { step: "lookup" });
       if (data?.current_version_id) return data.current_version_id;
     }
   }
@@ -174,7 +174,7 @@ async function prepareCourseJsonMaterial(
       expectedActor: actor,
       expectedSession: initial,
     },
-  );
+  ).catch((error) => courseJsonFailure(error, { step: "upload" }));
   if (uploaded.status !== "clean" || !uploaded.current_version_id)
     throw new Error("course_json_material_pending");
   return uploaded.current_version_id;

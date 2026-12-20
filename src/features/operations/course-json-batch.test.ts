@@ -15,6 +15,7 @@ import {
   type CourseJsonBatchSelection,
 } from "./course-json-batch";
 import { courseJsonExample } from "./course-json-package";
+import { courseJsonFailure } from "./course-json-context";
 
 const actor = "b7f914fb-5ed0-4715-a433-cf5f52dd5339";
 const otherActor = "f4573bbd-ab98-4384-bee5-b2e05a62a8b7";
@@ -379,6 +380,28 @@ describe("batch native import requests", () => {
       attempts[0].requestId,
       attempts[0].requestId,
       attempts[1].requestId,
+    ]);
+  });
+
+  it("pauses the remaining batch after one exact replay during a scanner outage", async () => {
+    const attempts = await createCourseJsonBatchPlan(
+      (await offers()).map(selection),
+      actor,
+    );
+    const importer = vi.fn(async (_attempt: CourseJsonBatchAttempt) =>
+      courseJsonFailure(new Error("scanner_unavailable"), {
+        status: 503,
+        material: 1,
+        step: "upload",
+      }),
+    );
+    const outcomes = await applyCourseJsonBatch(attempts, importer);
+    expect(outcomes).toMatchObject([
+      { status: "failed", key: attempts[0].key },
+    ]);
+    expect(importer.mock.calls.map(([attempt]) => attempt.requestId)).toEqual([
+      attempts[0].requestId,
+      attempts[0].requestId,
     ]);
   });
 

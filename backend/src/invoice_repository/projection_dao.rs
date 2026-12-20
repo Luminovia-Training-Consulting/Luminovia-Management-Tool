@@ -718,6 +718,7 @@ projections! {
         Text("portable_offer"), Col("version"), Text("content")];
     reservation_actor => "reservation_actor" [Text("id"), Col("internal")];
     reservation_contract_target => "reservation_contract_target" [Col("company_shared")];
+    reservation_exists => "reservation_exists" [Col("present")];
     reservation_invoice_profiles => "reservation_invoice_profiles" [Text("id")] order ["id": Asc] lock Share;
     reservation_portfolio_binding => "reservation_portfolio_binding" [Col("expected_sha256")];
     reservation_prior => "reservation_prior" [Text("document_id"), Text("version_id"), Col("version"),

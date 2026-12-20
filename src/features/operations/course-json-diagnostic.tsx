@@ -26,6 +26,15 @@ const localCodes = new Set([
   "file_size",
   "scanner_unavailable",
   "scan_rejected",
+  "upload_failed",
+  "upload_not_allowed",
+  "upload_busy",
+  "invalid_request",
+  "idempotency_conflict",
+  "version_superseded",
+  "authentication_required",
+  "origin_not_allowed",
+  "deletion_unavailable",
   "offline",
 ]);
 
@@ -33,6 +42,18 @@ function diagnosticError(error: unknown) {
   if (error instanceof CourseJsonValidationError && error.syntax)
     return error.syntax;
   const { status } = courseJsonContext(error);
+  if (
+    error instanceof Error &&
+    error.message === "upload_failed" &&
+    "transport" in error
+  ) {
+    if (error.transport === "network")
+      return { code: "JSON_UPLOAD_NETWORK", status };
+    if (error.transport === "timeout")
+      return { code: "JSON_UPLOAD_TIMEOUT", status };
+    if (error.transport === "invalid_response")
+      return { code: "JSON_UPLOAD_RESPONSE", status };
+  }
   if (error instanceof Error && localCodes.has(error.message))
     return {
       code: "JSON_" + error.message.replace(/^course_json_/, "").toUpperCase(),
@@ -41,6 +62,32 @@ function diagnosticError(error: unknown) {
   if (status && error && typeof error === "object" && !("status" in error))
     return { code: "code" in error ? error.code : undefined, status };
   return error;
+}
+
+function attachmentHint(error: unknown) {
+  const { step, status } = courseJsonContext(error);
+  if (step === "lookup") return "diagnosticLookup";
+  if (step !== "upload" || !(error instanceof Error))
+    return "diagnosticStaging";
+  switch (error.message) {
+    case "scanner_unavailable":
+      return "diagnosticScanner";
+    case "scan_rejected":
+      return "diagnosticRejected";
+    case "upload_not_allowed":
+    case "access_denied":
+      return "diagnosticUploadAccess";
+    case "idempotency_conflict":
+    case "version_superseded":
+      return "diagnosticUploadConflict";
+    default:
+      return status === 401 ||
+        status === 403 ||
+        status === 413 ||
+        status === 415
+        ? "diagnosticStaging"
+        : "diagnosticUpload";
+  }
 }
 
 function safeId(value: unknown) {
@@ -124,7 +171,7 @@ export function CourseJsonDiagnostic({
         getCourseJsonRejection(error) === "batchImportAccess" && (
           <div>{t("batchImportAccess")}</div>
         )}
-      {stage === "import" && material && <div>{t("diagnosticStaging")}</div>}
+      {stage === "import" && material && <div>{t(attachmentHint(error))}</div>}
       <TransferDiagnostic error={diagnosticError(error)} stage={stage} />
       {error instanceof CourseJsonValidationError &&
         error.issues.length > 0 && (

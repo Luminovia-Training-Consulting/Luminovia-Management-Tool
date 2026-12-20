@@ -14,6 +14,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { CourseJsonValidationError } from "./course-json-package";
 import { courseJsonFailure } from "./course-json-context";
+import { CourseJsonDiagnostic } from "./course-json-diagnostic";
 import {
   CourseJsonExportTool,
   CourseJsonImportTool,
@@ -146,6 +147,27 @@ it("reports the rejected field without echoing private validation data", async (
   expect(alert).toHaveTextContent("attachment checksum");
   expect(alert).not.toHaveTextContent("private-file.pdf");
 });
+
+it.each([
+  ["scanner_unavailable", "JSON_SCANNER_UNAVAILABLE", "virus scanner"],
+  ["upload_failed", "JSON_UPLOAD_FAILED", "file service"],
+  ["private-detail", "HTTP_503", "file service"],
+])(
+  "explains an attachment failure without printing raw messages (%s)",
+  (message, code, hint) => {
+    const error = new Error(message);
+    expect(() =>
+      courseJsonFailure(error, { status: 503, material: 1, step: "upload" }),
+    ).toThrow();
+    const { container } = mount(
+      <CourseJsonDiagnostic error={error} stage="import" />,
+    );
+    expect(container).toHaveTextContent(code);
+    expect(container).toHaveTextContent(hint);
+    expect(container).toHaveTextContent("Attachment 1");
+    expect(container).not.toHaveTextContent(/private-detail|TRANSFER_FAILED/);
+  },
+);
 
 it.each(["e91bde04-48b2-48bd-b578-56fa6fc973cf", "731"])(
   "shows only safe attachment context, error code and import identifiers for %s",

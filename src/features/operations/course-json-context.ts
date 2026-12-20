@@ -1,5 +1,9 @@
 /** Keep the original error for retry classification, including frozen SDK errors. */
-type FailureContext = { material?: number; status?: number };
+type FailureContext = {
+  material?: number;
+  status?: number;
+  step?: "lookup" | "upload";
+};
 const context = new WeakMap<object, FailureContext>();
 
 export function courseJsonContext(error: unknown): FailureContext {
@@ -18,4 +22,16 @@ export function courseJsonFailure(
   if (error && typeof error === "object")
     context.set(error, { ...context.get(error), ...detail });
   throw error;
+}
+
+/** Reuse the reviewed client ID only after transport or temporary gateway failures. */
+export function temporaryUploadFailure(error: unknown) {
+  const { step, status } = courseJsonContext(error);
+  if (step !== "upload") return false;
+  if (status) return [502, 503, 504].includes(status);
+  return (
+    error instanceof Error &&
+    "transport" in error &&
+    (error.transport === "timeout" || error.transport === "network")
+  );
 }

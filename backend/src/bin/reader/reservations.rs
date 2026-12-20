@@ -33,6 +33,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "reservation_course_message_replacement",
         access::reservation_course_message_replacement()
     ),
+    built_view!("reservation_exists", facts::reservation_exists()),
     built_view!("reservation_prior", facts::reservation_prior()),
     built_view!("reservation_versions", facts::reservation_versions()),
     built_view!("reservation_recent", facts::reservation_recent()),

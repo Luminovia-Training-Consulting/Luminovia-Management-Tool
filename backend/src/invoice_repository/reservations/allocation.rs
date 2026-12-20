@@ -137,6 +137,14 @@ pub(super) async fn locks(db: &mut PgConnection, actor: &str, owner: &str) -> Re
 }
 
 pub(super) async fn previous(db: &mut PgConnection) -> Result<Option<PgRow>> {
+    // Both callers hold the reservation locks. Only a confirmed miss may
+    // skip the full access projection. A probe cannot authorize a replay.
+    if !crate::invoice_repository::projection_dao::reservation_exists()
+        .scalar_one::<bool>(&mut *db)
+        .await?
+    {
+        return Ok(None);
+    }
     Ok(
         crate::invoice_repository::projection_dao::reservation_prior()
             .row_optional(db)

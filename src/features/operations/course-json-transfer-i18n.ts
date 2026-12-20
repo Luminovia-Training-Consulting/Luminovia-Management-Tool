@@ -42,6 +42,30 @@ const labels = {
   diagnosticMaterial: ["Anhang {{index}}", "Attachment {{index}}"],
   diagnosticImport: ["Import-ID {{id}}", "Import ID {{id}}"],
   diagnosticTrace: ["Server-ID {{id}}", "Server ID {{id}}"],
+  diagnosticLookup: [
+    "Die Suche nach einem bereits importierten Anhang ist fehlgeschlagen. Prüfe Verbindung und Zugriffsrechte.",
+    "The check for a previously imported attachment failed. Check your connection and permissions.",
+  ],
+  diagnosticScanner: [
+    "Der Virenscanner ist nicht erreichbar. Wiederhole den Import in dieser Ansicht, sobald der Dienst wieder verfügbar ist.",
+    "The virus scanner is unavailable. Retry the import in this view once the service is back online.",
+  ],
+  diagnosticRejected: [
+    "Der Virenscanner hat den Anhang abgelehnt. Prüfe die Datei vor einem neuen Import.",
+    "The virus scanner rejected the attachment. Check the file before starting a new import.",
+  ],
+  diagnosticUploadAccess: [
+    "Der Dateidienst hat den Upload verweigert. Prüfe Schreibrechte und verfügbaren Speicherplatz.",
+    "The file service denied the upload. Check write permissions and available storage.",
+  ],
+  diagnosticUploadConflict: [
+    "Die gespeicherte Version stimmt nicht mehr mit dem Anhang überein. Prüfe die Datei vor einem neuen Import.",
+    "The stored version no longer matches the attachment. Check the file before starting a new import.",
+  ],
+  diagnosticUpload: [
+    "Der Dateidienst hat den Upload nicht bestätigt. Prüfe die Verbindung und versuche es in dieser Ansicht erneut.",
+    "The file service did not confirm the upload. Check the connection and retry in this view.",
+  ],
   diagnosticStaging: [
     "Der Anhang konnte vor dem Speichern nicht bereitgestellt werden. Prüfe Dateiformat und Freigabe.",
     "The attachment could not be prepared before saving. Check the file format and clearance.",

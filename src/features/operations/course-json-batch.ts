@@ -2,6 +2,10 @@
 import { z } from "zod";
 import { parseInstantPoint } from "../../lib/dates";
 import { isCourseJsonSessionFailure } from "./course-json-session";
+import {
+  courseJsonContext,
+  temporaryUploadFailure,
+} from "./course-json-context";
 import type { CourseJsonExistingCandidate } from "./course-json-batch-existing";
 import { consumePackageEntry } from "../learning/course-package-archive";
 import {
@@ -443,10 +447,18 @@ export async function applyCourseJsonBatch<T>(
               typeof error.message === "string" &&
               /failed to fetch|networkerror|load failed/i.test(error.message),
             ));
-        if (!connectionLost && code !== "40001" && code !== "40P01")
+        const uploadRetry = temporaryUploadFailure(error);
+        if (
+          !uploadRetry &&
+          !connectionLost &&
+          code !== "40001" &&
+          code !== "40P01"
+        )
           throw error;
         options?.signal?.throwIfAborted();
-        await new Promise((resolve) => setTimeout(resolve, 350));
+        await new Promise((resolve) =>
+          setTimeout(resolve, uploadRetry ? 1000 : 350),
+        );
         options?.signal?.throwIfAborted();
         receipt = await importer(attempt, options?.signal);
       }
@@ -460,6 +472,8 @@ export async function applyCourseJsonBatch<T>(
     if (
       outcome.status === "failed" &&
       (isCourseJsonSessionFailure(outcome.error) ||
+        temporaryUploadFailure(outcome.error) ||
+        courseJsonContext(outcome.error).status === 429 ||
         (outcome.error instanceof Error && outcome.error.message === "offline"))
     )
       break;
