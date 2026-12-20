@@ -183,6 +183,12 @@ export function getCourseJsonRejection(error: unknown) {
     return "batchImportUnavailable";
   if (error.code !== "22023") return undefined;
   switch (error.message) {
+    case "course_json_course_invalid":
+      return "invalidCourseData";
+    case "course_json_offer_invalid":
+      return "invalidOfferData";
+    case "course_json_material_invalid":
+      return "invalidMaterialData";
     case "course_json_recorded_terms_invalid":
       return "recordedTermsInvalid";
     case "course_json_recorded_schedule_invalid":

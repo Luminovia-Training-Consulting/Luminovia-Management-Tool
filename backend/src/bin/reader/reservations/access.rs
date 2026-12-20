@@ -534,15 +534,30 @@ pub(super) fn reservation_scope() -> SelectStatement {
         .and(self_owned().or(delegated))
         .and(base_scope);
 
+    // Both branches operate on the same actor and route. Resolve the academy
+    // policy once rather than planning a second correlated lookup for chat.
+    let mut permissions = permitted_rooms();
+    permissions.cte(
+        CommonTableExpression::new()
+            .table_name("academy_access")
+            .materialized(true)
+            .query(
+                Query::select()
+                    .columns(["route", "room_id"])
+                    .from(("private", "academy_upload_scope"))
+                    .and_where(Expr::col("internal").not())
+                    .take(),
+            )
+            .to_owned(),
+    );
     let academy = |room: Expr| {
-        found(
-            "private",
-            "academy_upload_scope",
-            "x",
-            c("x", "internal")
-                .not()
-                .and(c("x", "route").equals(("a", "route")))
-                .and(room),
+        Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as("academy_access", "x")
+                .and_where(c("x", "route").equals(("a", "route")))
+                .and_where(room)
+                .take(),
         )
     };
     let mut personal = route("/rpc/reserve_organisation_contract")
@@ -621,8 +636,21 @@ pub(super) fn reservation_scope() -> SelectStatement {
         .and_where(a("client_id").is_not_null())
         .and_where(a("owner_id").is_not_null())
         .and_where(generic.or(specialised))
-        .with_cte(permitted_rooms())
+        .with_cte(permissions)
         .take()
+}
+
+#[test]
+fn academy_access_keeps_internal_route_and_room_checks_in_one_plan() {
+    let sql = reservation_scope().to_string(sea_query::PostgresQueryBuilder);
+    assert_eq!(
+        sql.matches(r#""private"."academy_upload_scope""#).count(),
+        1
+    );
+    assert_eq!(sql.matches(r#"FROM "academy_access" AS "x""#).count(), 2);
+    assert_eq!(sql.matches(r#""x"."route" = "a"."route""#).count(), 2);
+    assert!(sql.contains(r#""x"."room_id" IS NULL"#));
+    assert!(sql.contains(r#""x"."room_id" = "a"."room_id""#));
 }
 
 pub(super) fn reservation_room_target() -> SelectStatement {

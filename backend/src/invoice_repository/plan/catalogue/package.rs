@@ -248,7 +248,15 @@ pub(in crate::invoice_repository) async fn exchange_item(
                 .await
                 .map_err(Failure::at_step("course_json_course"))?;
             local_context!(&mut *db, "plan_run" => &r).await?;
-            delivery::save(db, dest, &r, &p["run"]).await?;
+            delivery::save(db, dest, &r, &p["run"], offer)
+                .await
+                .map_err(|error| match error {
+                    ReadError::BadRequest => {
+                        Failure::Invalid("course_json_delivery_config_invalid")
+                    }
+                    ReadError::Denied => Failure::Denied("course_json_course"),
+                    other => Failure::Storage(other),
+                })?;
             Some(r)
         };
         (Some(t), r)

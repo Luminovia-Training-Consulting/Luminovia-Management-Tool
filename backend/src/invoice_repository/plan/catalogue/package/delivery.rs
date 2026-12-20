@@ -65,11 +65,19 @@ fn time(s: &str) -> Result<i64> {
         .map_err(|_| BAD)?
         .as_microsecond())
 }
+// A portable package cannot carry meeting credentials. Marketplace publication
+// exposes a job, not the course to learners. A recorded assignment, on the
+// other hand, publishes the run itself and must be ready before it can commit.
+fn publishes_run(offer: &Value) -> bool {
+    offer["publication"] == "recorded"
+}
+
 pub(super) async fn save(
     db: &mut PgConnection,
     company: Option<&str>,
     run: &str,
     data: &Value,
+    offer: &Value,
 ) -> Result<()> {
     if data["delivery"].is_null() {
         return Ok(());
@@ -78,9 +86,12 @@ pub(super) async fn save(
     if input.overrides.len() > 60 {
         return Err(BAD);
     }
+    let needs_venue = std::iter::once(&input.defaults)
+        .chain(input.overrides.iter().map(|item| &item.config))
+        .any(|fields| fields["venue_name"].is_string());
     let directory = match company {
-        Some(id) => venues::locations(db, id).await?,
-        None => vec![],
+        Some(id) if needs_venue => venues::locations(db, id).await?,
+        _ => vec![],
     };
     let defaults = config(
         &input.defaults,
@@ -119,5 +130,21 @@ pub(super) async fn save(
         overrides,
         overrides_enabled: input.overrides_enabled,
     };
-    apply(db, run, 0, plan, true).await.map(|_| ())
+    apply(db, run, 0, plan, publishes_run(offer)).await
+}
+
+#[test]
+fn portable_drafts_keep_platform_without_importing_meeting_secrets() {
+    let source = json!({"mode": "online", "meeting_platform": "teams"});
+    assert_eq!(config(&source, &[], Some("online")).unwrap(), source);
+    for field in ["meeting_url", "meeting_id", "meeting_access", "venue_id"] {
+        let mut invalid = source.clone();
+        invalid[field] = json!("private");
+        assert!(config(&invalid, &[], Some("online")).is_err());
+    }
+    assert!(!publishes_run(&Value::Null));
+    for state in ["draft", "published"] {
+        assert!(!publishes_run(&json!({"publication":state})));
+    }
+    assert!(publishes_run(&json!({"publication":"recorded"})));
 }

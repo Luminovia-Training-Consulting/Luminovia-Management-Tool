@@ -658,6 +658,8 @@ fn import_failure(
     use luminovia_backend::invoice_repository::{ImportFailure as F, ReadError};
     let step = match &error {
         F::Denied(step) => Some(*step),
+        F::Invalid(reason) if reason.starts_with("course_json_") => Some(*reason),
+        F::Ineligible(_) => Some("course_json_assignee"),
         _ => None,
     };
     let (status, code, message, details) = match error {

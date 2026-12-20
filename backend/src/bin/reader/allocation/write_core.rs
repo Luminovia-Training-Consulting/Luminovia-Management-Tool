@@ -1,9 +1,12 @@
-use crate::commands::{Definition, member, path, scalar_field, uid};
+use super::scope::{offer_id as offer, teacher_id as teacher};
+use crate::commands::{Definition, member, path, uid};
 use sea_query::{Expr, ExprTrait};
 
 pub(super) fn definitions() -> [Definition<Expr>; 7] {
-    let teacher = || scalar_field("allocation_scope", "teacher");
-    let offer = || scalar_field("allocation_scope", "offer");
+    // Every command is gated by EXISTS(allocation_scope). Use the exact same
+    // transaction-local UUID expressions as the scope projection for row pins.
+    // Re-selecting each constant expands the entire actor and release plan
+    // three times per claim, including in all downstream receipt checks.
     [
         (
             "profile",

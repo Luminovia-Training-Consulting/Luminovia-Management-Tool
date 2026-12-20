@@ -52,6 +52,15 @@ it.each([
   ).toBe(expected);
 });
 
+it.each([
+  ["course_json_course_invalid", "invalidCourseData"],
+  ["course_json_offer_invalid", "invalidOfferData"],
+  ["course_json_material_invalid", "invalidMaterialData"],
+  ["course_json_delivery_config_invalid", "invalidDeliveryPlan"],
+])("distinguishes a server validation error in %s", (message, key) => {
+  expect(getCourseJsonRejection({ code: "22023", message })).toBe(key);
+});
+
 const actor = "staff";
 const courseReceipt = {
   template_id: "template",

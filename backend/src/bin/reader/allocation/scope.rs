@@ -16,9 +16,17 @@ fn role(role_name: &'static str) -> Expr {
     )
 }
 
+pub(super) fn offer_id() -> Expr {
+    setting_uuid("luminovia.offer_id")
+}
+
+pub(super) fn teacher_id() -> Expr {
+    setting_uuid("luminovia.teacher_id")
+}
+
 pub(super) fn allocation_scope() -> SelectStatement {
-    let offer = setting_uuid("luminovia.offer_id");
-    let teacher = setting_uuid("luminovia.teacher_id");
+    let offer = offer_id();
+    let teacher = teacher_id();
     let replacement_target = exists(
         Query::select()
             .expr(Expr::val(1))

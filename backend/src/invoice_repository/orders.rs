@@ -93,7 +93,7 @@ fn valid(email: &str) -> bool {
         && host.len() > 2
         && host.as_bytes()[1..host.len() - 1].contains(&b'.')
 }
-async fn recipient(db: &mut PgConnection, actor: Option<&str>) -> Result<Option<String>> {
+async fn preferred_email(db: &mut PgConnection) -> Result<Option<String>> {
     let preferred = crate::invoice_repository::projection_dao::order_settings()
         .scalar_optional::<Option<String>>(&mut *db)
         .await?;
@@ -111,23 +111,54 @@ async fn recipient(db: &mut PgConnection, actor: Option<&str>) -> Result<Option<
     } else {
         None
     };
-    let mut choice = None;
+    Ok(contact)
+}
+
+// The requester outranks a preferred contact. If there is no tie, resolving
+// the organisation's address book (two additional scoped queries) cannot
+// affect delivery. Keep validating every returned account before deciding.
+fn unambiguous<'a>(ids: impl Iterator<Item = &'a str>, requester: Option<&str>) -> Option<&'a str> {
+    let mut ids = ids.peekable();
+    let first = ids.next()?;
+    if Some(first) == requester || ids.peek().is_none() {
+        return Some(first);
+    }
+    ids.find(|id| Some(*id) == requester)
+}
+
+async fn recipient(db: &mut PgConnection, actor: Option<&str>) -> Result<Option<String>> {
+    let mut candidates = Vec::new();
     for r in bounded(wire_read_dao::accounts(db).await?)? {
         let who: String = r.try_get("user_id")?;
         let Some(email) = r.try_get::<Option<&str>, _>("email")?.filter(|s| valid(s)) else {
             continue;
         };
-        let rank = (
-            actor != Some(who.as_str()),
-            contact.as_ref().is_some_and(|s| *s != email.to_lowercase()),
-            stamp(r.try_get("created_at")?)?,
-            who,
-        );
-        if choice.as_ref().is_none_or(|old| rank < *old) {
-            choice = Some(rank);
-        }
+        candidates.push((who, stamp(r.try_get("created_at")?)?, email.to_lowercase()));
     }
-    Ok(choice.map(|(_, _, _, id)| id))
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    if let Some(id) = unambiguous(candidates.iter().map(|(id, ..)| id.as_str()), actor) {
+        return Ok(Some(id.to_owned()));
+    }
+    let contact = preferred_email(db).await?;
+    Ok(candidates
+        .into_iter()
+        .map(|(id, at, email)| (contact.as_ref().is_some_and(|s| *s != email), at, id))
+        .min()
+        .map(|(_, _, id)| id))
+}
+
+#[test]
+fn address_book_is_needed_only_to_break_a_tie_without_the_requester() {
+    assert_eq!(unambiguous([].into_iter(), None), None);
+    assert_eq!(unambiguous(["a"].into_iter(), Some("b")), Some("a"));
+    let ids = ["a", "b", "c"];
+    for who in ids {
+        assert_eq!(unambiguous(ids.into_iter(), Some(who)), Some(who));
+    }
+    assert_eq!(unambiguous(ids.into_iter(), None), None);
+    assert_eq!(unambiguous(ids.into_iter(), Some("missing")), None);
 }
 async fn send(
     db: &mut PgConnection,

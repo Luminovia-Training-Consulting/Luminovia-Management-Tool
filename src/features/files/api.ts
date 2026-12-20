@@ -703,6 +703,19 @@ const scanWindows = new WeakMap<
   { signature: string; started: number }
 >();
 
+class InvalidDocumentPage extends Error {
+  constructor() {
+    super("invalid_document_page");
+  }
+}
+
+// A different or deleted record can never validate a previously captured file.
+export function isDocumentAccessRejected(error: unknown) {
+  return (
+    error instanceof InvalidDocumentPage || isDatabasePermissionDenied(error)
+  );
+}
+
 /** Poll pending scans quickly for at most two minutes, then return to the slower metadata interval. */
 function documentRefreshInterval(
   query: object,
@@ -711,7 +724,7 @@ function documentRefreshInterval(
     | undefined,
   error: unknown,
 ) {
-  if (isDatabasePermissionDenied(error)) return false;
+  if (isDocumentAccessRejected(error)) return false;
   const pending = !error
     ? files?.filter((file) => ["quarantined", "scanning"].includes(file.status))
     : undefined;
@@ -747,7 +760,7 @@ export const documentQuery = (actor: string, id: string) =>
           indexed.length > 1 ||
           indexed.some((item) => item?.id !== id || item.deleted_at !== null)
         )
-          throw new Error("invalid_document_page");
+          throw new InvalidDocumentPage();
         return indexed[0] ?? null;
       }
       const { data, error } = await db()
@@ -758,12 +771,11 @@ export const documentQuery = (actor: string, id: string) =>
         .maybeSingle();
       if (error) throw error;
       if (data && (data.id !== id || data.deleted_at !== null))
-        throw new Error("invalid_document_page");
+        throw new InvalidDocumentPage();
       return data as PortalDocument | null;
     },
     staleTime: 15000,
-    retry: (attempt, error) =>
-      !isDatabasePermissionDenied(error) && attempt < 1,
+    retry: (attempt, error) => !isDocumentAccessRejected(error) && attempt < 1,
     refetchInterval: (query) =>
       query.state.data === null
         ? false
@@ -825,7 +837,7 @@ export const documentsQuery = (
           page = data ?? [];
         }
         if (!Array.isArray(page) || page.length > size)
-          throw new Error("invalid_document_page");
+          throw new InvalidDocumentPage();
         for (const item of page) {
           if (
             !item?.id ||
@@ -839,7 +851,7 @@ export const documentsQuery = (
                 item.kind !== "material" ||
                 (item.scope !== "job_before" && item.scope !== "job_after")))
           )
-            throw new Error("invalid_document_page");
+            throw new InvalidDocumentPage();
           if (seen.has(item.id))
             throw new InvalidDocumentCursor("duplicate_document");
           seen.add(item.id);
@@ -862,7 +874,7 @@ export const documentsQuery = (
     },
     retry: (attempt, error) =>
       !(error instanceof InvalidDocumentCursor) &&
-      !isDatabasePermissionDenied(error) &&
+      !isDocumentAccessRejected(error) &&
       attempt < 1,
     refetchInterval: (query) =>
       documentRefreshInterval(query, query.state.data, query.state.error),

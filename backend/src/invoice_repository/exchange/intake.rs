@@ -63,6 +63,12 @@ impl Failure {
     ) -> impl FnOnce(ReadError) -> Self {
         move |error| match error {
             ReadError::Denied => Self::Denied(step),
+            ReadError::BadRequest => Self::Invalid(match step {
+                "course_json_course" => "course_json_course_invalid",
+                "course_json_offer" => "course_json_offer_invalid",
+                "course_json_material" => "course_json_material_invalid",
+                _ => "course_json_package_invalid",
+            }),
             other => Self::Storage(other),
         }
     }

@@ -234,6 +234,51 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
     }
 }
 
+fn request_budget(path: &str, method: &axum::http::Method) -> Duration {
+    if cfg!(feature = "calendar-api") && path == "/functions/v1/calendar-feed" {
+        return Duration::from_secs(11);
+    }
+    if cfg!(feature = "finance-db") && path == "/functions/v1/mail-admin" {
+        return Duration::from_secs(32);
+    }
+    // A package creates a template, sessions, job, files and a replay receipt
+    // in one transaction. Allow for several bounded statements while staying
+    // below the proxy's 12 s response deadline. Reads keep the short deadline.
+    #[cfg(feature = "finance-db")]
+    if method == axum::http::Method::POST
+        && (luminovia_backend::invoice_repository::IMPORT_ROUTES.contains(&path)
+            || matches!(
+                path,
+                "/rest/v1/rpc/company_import_course_json"
+                    | "/rest/v1/rpc/company_import_course_json_batch_item"
+            ))
+    {
+        return Duration::from_secs(10);
+    }
+    #[cfg(not(feature = "finance-db"))]
+    let _ = method;
+    REQUEST_TIMEOUT
+}
+
+#[cfg(all(test, feature = "finance-db"))]
+#[test]
+fn import_deadline_is_exact_and_inside_the_proxy_window() {
+    use axum::http::Method;
+    for path in luminovia_backend::invoice_repository::IMPORT_ROUTES {
+        let budget = request_budget(path, &Method::POST);
+        assert!(budget > REQUEST_TIMEOUT && budget < Duration::from_secs(12));
+        assert_eq!(request_budget(path, &Method::GET), REQUEST_TIMEOUT);
+        assert_eq!(
+            request_budget(&format!("{path}/extra"), &Method::POST),
+            REQUEST_TIMEOUT
+        );
+    }
+    assert_eq!(
+        request_budget("/health/live", &Method::GET),
+        REQUEST_TIMEOUT
+    );
+}
+
 /// Apply correlation and the deadline to every request admitted by the router.
 /// An elapsed deadline drops the in-flight body read or handler future.
 async fn transport(mut request: Request, next: Next) -> Response {
@@ -245,17 +290,7 @@ async fn transport(mut request: Request, next: Next) -> Response {
     request.headers_mut().remove("x-request-id");
     request.extensions_mut().insert(id);
 
-    // The calendar handler has its own ten-second deadline across both authorized snapshots.
-    // Keep the existing transport limit for every other route.
-    let budget = if cfg!(feature = "calendar-api")
-        && request.uri().path() == "/functions/v1/calendar-feed"
-    {
-        Duration::from_secs(11)
-    } else if cfg!(feature = "finance-db") && request.uri().path() == "/functions/v1/mail-admin" {
-        Duration::from_secs(32)
-    } else {
-        REQUEST_TIMEOUT
-    };
+    let budget = request_budget(request.uri().path(), request.method());
     let mut response = match timeout(budget, bounded_request(request, next, id)).await {
         Ok(response) => response,
         Err(_) => api_error(StatusCode::REQUEST_TIMEOUT, "request_timeout", id),

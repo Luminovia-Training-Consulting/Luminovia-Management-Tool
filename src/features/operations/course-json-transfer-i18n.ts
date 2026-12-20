@@ -2,6 +2,18 @@
 import i18n from "../../lib/i18n";
 
 const labels = {
+  invalidCourseData: [
+    "Der Server hat die Kursdaten abgelehnt. Prüfe Titel, Zeitzone, Termine und die Reihenfolge der Unterrichtszeiten unter course und run.",
+    "The server rejected the course data. Check the title, time zone, dates and session order in course and run.",
+  ],
+  invalidOfferData: [
+    "Der Server hat den Auftrag abgelehnt. Prüfe unter offer die Vergütung, Zielgruppe, Bedingungen und den Bezug zur Durchführung.",
+    "The server rejected the assignment. Check the pricing, audience, terms and course link in offer.",
+  ],
+  invalidMaterialData: [
+    "Der Server konnte den Anhang nicht zuordnen. Prüfe Kategorie und Zielgruppe unter materials sowie den zugehörigen Auftrag oder Kurs.",
+    "The server could not attach the file. Check its category and audience in materials and the associated assignment or course.",
+  ],
   diagnosticSyntax: [
     "Ungültiges JSON. Prüfe Anführungszeichen, Kommas und Klammern.",
     "Invalid JSON. Check quotes, commas and brackets.",

@@ -61,6 +61,7 @@ import {
 } from "../../components/common";
 import {
   acceptedFiles,
+  isDocumentAccessRejected,
   documentQuery,
   documentsQuery,
   downloadDocument,
@@ -254,7 +255,7 @@ export function FileUpload({
       <div className={file ? "selected-file" : undefined}>
         <span role="status">
           {file &&
-            `${file.name} · ${(file.size / 1024).toLocaleString(undefined, {
+            `${file.name} Â· ${(file.size / 1024).toLocaleString(undefined, {
               maximumFractionDigits: 1,
             })} KB`}
         </span>
@@ -326,7 +327,7 @@ function Versions({ file, actor }: { file: PortalDocument; actor: string }) {
           <li key={v.id}>
             <div>
               <strong>
-                {t("version", { number: v.version })} · {t(v.status)}
+                {t("version", { number: v.version })} Â· {t(v.status)}
               </strong>
               <small>{dateTime(v.created_at, i18n.language, "UTC")} UTC</small>
               {v.sha256 && (
@@ -413,7 +414,7 @@ function CapturedDocumentGuard({
   );
   const rejected =
     !exact.isFetching &&
-    ((exact.isSuccess && !valid) || isDatabasePermissionDenied(exact.error));
+    ((exact.isSuccess && !valid) || isDocumentAccessRejected(exact.error));
   useEffect(() => {
     if (rejected) onRevoked();
   }, [rejected, onRevoked]);
@@ -468,7 +469,7 @@ export function DocumentDetails({
       <dt>{t("detailsVersion")}</dt>
       <dd>
         {!file.current_version_id
-          ? "—"
+          ? "â€”"
           : version.isFetching
             ? t("detailsLoading")
             : version.isError || !version.data
@@ -734,7 +735,7 @@ const DocumentList = memo(function DocumentList({
                 <strong>{file.original_name}</strong>
               )}
               <small>
-                {t(file.kind)} · {t(file.scope)} ·{" "}
+                {t(file.kind)} Â· {t(file.scope)} Â·{" "}
                 {fileSize.format(file.size_bytes / 1024)} KB
               </small>
               <span className={`file-status status-${file.status}`}>
@@ -1202,7 +1203,7 @@ function LinkedDocument({
         <Notice>{t("translation:offline")}</Notice>
       ) : document.isFetching && !document.isSuccess ? (
         <Loading />
-      ) : document.isError && !isDatabasePermissionDenied(document.error) ? (
+      ) : document.isError && !isDocumentAccessRejected(document.error) ? (
         <ErrorState retry={() => void document.refetch()} />
       ) : !document.isSuccess ||
         !file ||
@@ -1380,7 +1381,7 @@ export function FilesPage({
             >
               {!uploadKind && (
                 <option value="" disabled>
-                  —
+                  â€”
                 </option>
               )}
               {allowedKinds.map((k) => (
