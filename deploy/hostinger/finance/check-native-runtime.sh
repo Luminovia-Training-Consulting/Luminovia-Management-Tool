@@ -246,13 +246,77 @@ self_test() {
     ! signature_ok 'ClamAV 1.4.3/12345/Mon Dec  1 00:00:00 2025' "$now"
 }
 
+# Snapshot only process counters and kernel names, never argv, URLs or environment.
+cpu_snapshot() {
+    local path row
+    IFS= read -r row < /proc/stat || return 1
+    [[ $row == 'cpu '* ]] || return 1
+    printf '%s\n' "$row"
+    for path in /proc/[0-9]*/stat; do
+        IFS= read -r row 2>/dev/null < "$path" || continue
+        printf '%s\n' "$row"
+    done
+}
+
+cpu_delta() {
+    awk '
+    $1 == "cpu" {
+        ++sample
+        # user through steal, excluding guest counters already included in user.
+        for (i=2;i<=9;i++) total[sample]+=$i
+        idle[sample]=$5; waitio[sample]=$6; steal[sample]=$9
+        next
+    }
+    /^[0-9]+ \(.*\) [A-Z] / {
+        pid=$1
+        name=$0; sub(/^[0-9]+ \(/,"",name); sub(/\) [A-Z] .*/,"",name)
+        sub(/^[0-9]+ \(.*\) /,"")
+        # After removing pid and comm, utime/stime are 12/13 and starttime 20.
+        key=pid ":" $20
+        ticks=$12+$13
+        if (sample==1) { first[key]=ticks; next }
+        if (!(key in first) || ticks<first[key]) next
+        group="other"
+        if (name ~ /^(rustc|cargo|cc1|ld|ld.lld|rust-lld|clang|collect2)$/) group="build"
+        else if (name ~ /^luminovia-/) group="portal"
+        else if (name ~ /^(postgres|postmaster)$/) group="db"
+        else if (name ~ /^(clamd|freshclam)$/) group="scan"
+        else if (name ~ /^(node|deno)$/) group="js"
+        used[group]+=ticks-first[key]
+    }
+    END {
+        span=total[2]-total[1]
+        if (sample!=2 || span<=0) exit 1
+        scale=100/span
+        printf "host %% idle=%.1f iowait=%.1f steal=%.1f\n", (idle[2]-idle[1])*scale, (waitio[2]-waitio[1])*scale, (steal[2]-steal[1])*scale
+        printf "sampled %% build=%.1f portal=%.1f db=%.1f scan=%.1f js=%.1f other=%.1f\n", used["build"]*scale, used["portal"]*scale, used["db"]*scale, used["scan"]*scale, used["js"]*scale, used["other"]*scale
+    }'
+}
+
+cpu_fixture() {
+    local output
+    output=$(cpu_delta <<'DATA'
+cpu 10 0 0 5 0 0 0 0 0 0
+12 (rustc) S 0 0 0 0 0 0 0 0 0 0 2 3 0 0 0 0 0 0 14
+13 (postgres) R 0 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 22
+cpu 110 0 0 85 10 0 0 10 20 0
+12 (rustc) S 0 0 0 0 0 0 0 0 0 0 82 23 0 0 0 0 0 0 14
+13 (postgres) R 0 0 0 0 0 0 0 0 0 0 50 50 0 0 0 0 0 0 23
+DATA
+    ) || return 1
+    [[ $output == *'idle=40.0 iowait=5.0 steal=5.0'*'build=50.0 portal=0.0 db=0.0'* ]]
+}
+
 case "$#:$*" in
+    1:--cpu)
+        export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+        { cpu_snapshot && sleep 5 && cpu_snapshot; } | cpu_delta ;;
     1:--self-test)
-        if self_test >/dev/null; then printf '%s\n' 'Runtime check fixtures passed'
+        if self_test >/dev/null && cpu_fixture; then printf '%s\n' 'Runtime check fixtures passed'
         else printf '%s\n' 'Runtime check fixtures failed' >&2; exit 1; fi ;;
     0:)
         export PATH=/usr/sbin:/usr/bin:/sbin:/bin
         unset DOCKER_CONTEXT DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH
         inventory ;;
-    *) printf '%s\n' 'Usage: bash check-native-runtime.sh [--self-test]' >&2; exit 2 ;;
+    *) printf '%s\n' 'Usage: bash check-native-runtime.sh [--self-test|--cpu]' >&2; exit 2 ;;
 esac

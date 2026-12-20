@@ -14,6 +14,21 @@ For the on-host inventory, use an authorized local shell with access to systemd,
 sudo bash deploy/hostinger/finance/check-native-runtime.sh
 ```
 
+### Investigate a CPU spike
+
+Run `bash deploy/hostinger/finance/check-native-runtime.sh --cpu` during the
+spike and again when the host is quiet. This takes two Linux procfs snapshots
+five seconds apart. No persistent agent, host configuration or files are needed.
+Percentages refer to total VM capacity across all cores. Host idle, I/O wait
+and hypervisor steal are separate from the sampled process groups.
+
+The groups cover compiler and linker processes, Luminovia binaries, PostgreSQL,
+ClamAV, JavaScript runtimes and other visible processes. Names are approximate.
+Short-lived processes and processes hidden by procfs permissions may be missed.
+A PID with a changed start time is discarded. The sampled shares therefore
+need not add up to total utilization. Compare the readings with build times,
+request latency and query planning times before attributing a spike to a service.
+
 The check neither starts units nor connects to socket-activated services. It reads selected properties from the system manager, local Docker state and the kernel's Unix listener list. It sends a loopback GET to the API liveness route and a scanner version query followed by a four-byte clean test stream. It never submits a user document, authenticates to the database, reads deployment secrets, invokes a deletion, sends a notification or starts a backup. Avoid shell tracing and do not attach environment dumps or container logs.
 
 ## Scope and interpretation
