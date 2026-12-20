@@ -63,7 +63,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  or (starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$)
  and obj_description(t.oid,'pg_trigger')=({seal}))))
  then '{login}' else '' end)::regrole;
-{shape} when ((session_user='{login}'::name and current_user='authenticated'::name
+create or replace trigger {name} after insert on {table} for each row when ((session_user='{login}'::name and current_user='authenticated'::name
  and pg_trigger_depth()=0 and (current_query()=$command${}$command$ or encode(sha256(convert_to(current_query(),'UTF8')),'hex')='{}')
  and current_setting('luminovia.commerce_query',true)=current_query()
  and nullif(current_setting('luminovia.commerce_batch',true),'') is not null
@@ -77,4 +77,25 @@ select format('comment on trigger {name} on {table} is %L',{seal})
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn replaces_each_verified_legacy_trigger() {
+        let mut sql = Vec::new();
+        super::install(&mut sql, "luminovia_command").unwrap();
+        let sql = String::from_utf8(sql).unwrap();
+        for source in super::SOURCES {
+            let name = format!("company_accounting_webhook_{}", source.name);
+            let guard = sql.find(&format!("and t.tgname='{name}'")).unwrap();
+            let replace = sql
+                .find(&format!(
+                    "create or replace trigger {name} after insert on {}",
+                    source.table
+                ))
+                .unwrap();
+            assert!(guard < replace);
+        }
+    }
 }
