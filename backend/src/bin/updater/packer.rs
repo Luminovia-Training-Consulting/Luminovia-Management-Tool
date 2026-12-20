@@ -2714,6 +2714,7 @@ fn rust_artifacts(
 fn assert_no_credentials(
     data: &[u8],
     source: &str,
+    generated: bool,
     public_key: &str,
     forbidden_values: &[String],
 ) -> Result<(), String> {
@@ -2736,19 +2737,39 @@ fn assert_no_credentials(
             .take_while(|&&b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
             .count();
         if count >= 16 {
-            return Err("Release content contains a secret-key value.".to_owned());
+            return Err("Release content contains a secret-key value (API key).".to_owned());
         }
         search_from = start;
     }
 
+    // The updater and TLS libraries contain standalone PEM delimiters in
+    // their string tables. Only generated ELF programs may contain a bare
+    // delimiter. Check every occurrence, including keys after library strings.
+    let native_elf = generated && is_native_binary_path(source) && data.starts_with(b"\x7fELF");
     for marker in [
         "-----BEGIN PRIVATE KEY-----",
         "-----BEGIN RSA PRIVATE KEY-----",
         "-----BEGIN EC PRIVATE KEY-----",
         "-----BEGIN OPENSSH PRIVATE KEY-----",
+        "-----BEGIN ENCRYPTED PRIVATE KEY-----",
+        "-----BEGIN DSA PRIVATE KEY-----",
     ] {
-        if text.contains(marker) {
-            return Err("Release content contains a secret-key value.".to_owned());
+        for (offset, _) in text.match_indices(marker) {
+            let rest = &text[offset + marker.len()..];
+            let body = rest.trim_start_matches([' ', '\t']);
+            if !native_elf
+                || body.starts_with(['\r', '\n'])
+                || body.starts_with(r"\n")
+                || body.starts_with(r"\r")
+                || body.starts_with("Proc-Type:")
+                || body.as_bytes().get(..16).is_some_and(|prefix| {
+                    prefix
+                        .iter()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+                })
+            {
+                return Err("Release content contains a secret-key value (PEM).".to_owned());
+            }
         }
     }
 
@@ -3761,7 +3782,20 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
         if total > MAX_TOTAL_BYTES || data.len() as u64 != expected_size {
             return Err("Release input changed or exceeded its size bound.".to_owned());
         }
-        assert_no_credentials(&data, name, public_key, &options.forbidden_values)?;
+        assert_no_credentials(
+            &data,
+            name,
+            generated.contains_key(name),
+            public_key,
+            &options.forbidden_values,
+        )
+        .map_err(|error| {
+            if generated.contains_key(name) && is_native_binary_path(name) {
+                format!("{error} Native artifact: {name}")
+            } else {
+                error
+            }
+        })?;
 
         if name.starts_with("site/")
             && name.ends_with(".js")
@@ -5089,6 +5123,30 @@ mod tests {
         fs::write(&outside, "fictional outside payload").unwrap();
         std::os::unix::fs::symlink(&outside, f.root.join("dist/assets/escape.txt")).unwrap();
         assert!(f.release().unwrap_err().contains("symbolic link"));
+    }
+
+    #[test]
+    fn generated_elf_accepts_only_standalone_pem_delimiters() {
+        let controller = super::super::config::CONTROLLER;
+        let marker = "-----BEGIN PRIVATE KEY-----";
+        let library = format!("\x7fELF\0{marker}-----END PRIVATE KEY-----\0{marker}\0");
+        let check = |data: &[u8], name: &str, generated: bool| {
+            assert_no_credentials(data, name, generated, "", &[])
+        };
+        check(library.as_bytes(), controller, true).unwrap();
+        assert!(check(library.as_bytes(), controller, false).is_err());
+        assert!(check(library.as_bytes(), "site/assets/app.js", true).is_err());
+        assert!(check(marker.as_bytes(), controller, true).is_err());
+        for body in ["\nA", " \r\nA", r"\nABC", "ABCDEFGHIJKLMNOP"] {
+            let bytes = format!("{library}{marker}{body}\n-----END PRIVATE KEY-----");
+            assert!(check(bytes.as_bytes(), controller, true).is_err());
+        }
+        let api = format!("{library}sb_secret_FictionalFixtureMustNeverShip123456789");
+        assert!(check(api.as_bytes(), controller, true).is_err());
+        assert!(
+            assert_no_credentials(library.as_bytes(), controller, true, "", &[marker.into()])
+                .is_err()
+        );
     }
 
     #[test]
