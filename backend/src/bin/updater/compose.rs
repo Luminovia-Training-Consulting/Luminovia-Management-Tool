@@ -2311,6 +2311,31 @@ mod tests {
         assert!(!args_v5.iter().any(|a| a.ends_with("native-database.yml")));
         assert!(!args_v5.iter().any(|a| a == "--profile"));
 
+        // Template-only native removal never installs the account Auth bridge.
+        write_file(
+            &private.join("selfhost.env"),
+            b"PORTAL_RUST_RUNTIME=1\nPORTAL_RUST_REMOVAL_WORKER=1\nPORTAL_RUST_DELETIONS_INGRESS=1\nPORTAL_RUST_REMOVAL_ACCOUNT=0\n",
+        );
+        let template_profile = ComposeProfile {
+            no_edge: true,
+            all_edge_handlers_native: true,
+            removal_accounts: false,
+        };
+        let (_, _, template_args) = compose_command_args(
+            &private,
+            &tree,
+            ComposeKind::Backend,
+            &template_profile,
+            false,
+            &["config"],
+        )
+        .unwrap();
+        assert!(
+            !template_args
+                .iter()
+                .any(|a| a.ends_with("native-removal-auth.yml"))
+        );
+
         let incomplete = ComposeProfile {
             no_edge: true,
             all_edge_handlers_native: false,

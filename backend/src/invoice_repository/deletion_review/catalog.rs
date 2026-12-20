@@ -208,6 +208,62 @@ fn frozen(out: &mut Scope, t: String, p: String, selection: Option<String>) {
 mod key_tests {
     use super::*;
     #[test]
+    fn template_removal_only_owns_direct_topic_links_and_planning_budget() {
+        let id = "00000000-0000-4000-8000-000000000033";
+        let other = "00000000-0000-4000-8000-000000000044";
+        let mut catalog = Catalog::default();
+        let mut refs = vec![];
+        let children = [
+            "public.course_template_topics",
+            "private.course_template_planning_budgets",
+        ];
+        let retained = [
+            "public.course_runs",
+            "public.jobs",
+            "public.documents",
+            "public.document_versions",
+            "private.resource_comments",
+            "private.wiki_revision_course_templates",
+            "public.building_blocks",
+            "public.topics",
+        ];
+        for child in children.into_iter().chain(retained) {
+            refs.push(Foreign {
+                child: child.into(),
+                name: "template_fk".into(),
+                cascade: true,
+                columns: vec![("template_id".into(), "id".into())],
+            });
+        }
+        catalog.refs.insert("public.course_templates".into(), refs);
+        let scope = Scope::base(&catalog, "course_template", id).unwrap();
+        let entries = scope
+            .0
+            .iter()
+            .map(|(t, p)| (t.as_str(), p.as_str()))
+            .collect::<Vec<_>>();
+        assert_eq!(entries.len(), 3);
+        assert!(scope::template_scope(id, entries.iter().copied()).is_ok());
+        assert!(scope::template_scope(id, entries[..1].iter().copied()).is_ok());
+        assert!(scope::template_scope(other, entries.iter().copied()).is_err());
+        for table in retained {
+            assert!(scope.selector(table).is_none());
+            assert!(
+                scope::template_scope(id, entries.iter().copied().chain([(table, entries[1].1)]))
+                    .is_err()
+            );
+        }
+        assert!(scope::template_scope(id, entries.iter().copied().chain([entries[1]])).is_err());
+        catalog.refs.get_mut("public.course_templates").unwrap()[0].columns[0].0 =
+            "topic_id".into();
+        let wrong = Scope::base(&catalog, "course_template", id).unwrap();
+        assert!(
+            scope::template_scope(id, wrong.0.iter().map(|(t, p)| (t.as_str(), p.as_str())))
+                .is_err()
+        );
+    }
+
+    #[test]
     fn primary_key_preserves_constraint_order_and_requires_known_table() {
         let mut c = Catalog::default();
         c.keys.insert(

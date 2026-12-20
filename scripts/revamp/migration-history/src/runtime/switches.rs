@@ -72,8 +72,8 @@ pub(super) fn validate(
         ),
         (
             delete,
-            storage && worker && removal,
-            "Native deletions ingress requires storage-only mode, the removal worker and removal account support.",
+            storage && worker && (removal || compose),
+            "Native deletions ingress requires storage-only mode, the removal worker and either native Compose or account support.",
         ),
     ] {
         if enabled && !ready {

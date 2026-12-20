@@ -25,7 +25,7 @@ mod preflight;
 pub(super) mod storage;
 
 pub mod fence;
-pub use preflight::{approve, templates_only, verify};
+pub use preflight::{approve, configured_templates_only, templates_only, verify};
 pub use storage::{ObjectStorage, verify_storage};
 
 /// Execution is opt-in per kind even when the preview registry grows. Accounts
@@ -51,6 +51,7 @@ pub fn account_read_path(name: &str) -> Option<&'static str> {
 /// authenticates only this Unix IPC request.
 #[cfg(target_os = "linux")]
 pub async fn account_operation(
+    templates_only: bool,
     key: &zeroize::Zeroizing<String>,
     token: &str,
     name: &'static str,
@@ -88,7 +89,13 @@ pub async fn account_operation(
     }
     let path = dir.join("removal.sock");
     let client = Client::new(key, &path, metadata.uid(), Family::Removal).map_err(|_| 503u16)?;
-    let envelope = serde_json::json!({"token":token,"args":args,"accounts":true});
+    // Keep the full-account wire format for existing deployments. Older workers
+    // reject the template marker, so a mixed-version pair cannot widen scope.
+    let envelope = if templates_only {
+        serde_json::json!({"token":token,"args":args,"templates_only":true})
+    } else {
+        serde_json::json!({"token":token,"args":args,"accounts":true})
+    };
     let started = Instant::now();
     let wait = Duration::from_secs(12);
     match client

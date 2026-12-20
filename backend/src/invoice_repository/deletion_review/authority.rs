@@ -123,8 +123,20 @@ pub(super) async fn replay(db: &mut PgConnection, r: &sqlx::postgres::PgRow) -> 
         return Err(ReadError::TooLarge);
     }
     let scope: Value = serde_json::from_str(raw).map_err(|_| DENIED)?;
+    let entries = scope.as_array().ok_or(DENIED)?;
+    if removal::templates_only() && r.try_get::<&str, _>("status")? != "completed" {
+        scope::template_scope(
+            r.try_get("target_id")?,
+            entries.iter().map(|entry| {
+                (
+                    entry["table"].as_str().unwrap_or_default(),
+                    entry["predicate"].as_str().unwrap_or_default(),
+                )
+            }),
+        )?;
+    }
     let a = actor(db).await?;
-    for entry in scope.as_array().ok_or(DENIED)? {
+    for entry in entries {
         let table = entry["table"].as_str().ok_or(DENIED)?;
         if table == "public.invoices" && !a.has("finance.manage") {
             return Err(DENIED);

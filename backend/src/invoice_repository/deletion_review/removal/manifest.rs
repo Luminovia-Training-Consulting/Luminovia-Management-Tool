@@ -1,4 +1,17 @@
 use super::*;
+
+// Reject older full-scope manifests before issuing a permit, including
+// retries after database apply. No template-only operation owns any files.
+fn validate_objects(objects: &[DeletionObject], restricted: bool) -> Result<()> {
+    if restricted && !objects.is_empty() {
+        return Err(CHANGED);
+    }
+    if !crate::deletion_worker::valid_objects(objects) {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+
 pub(super) async fn operation(
     db: &mut PgConnection,
     id: &str,
@@ -34,9 +47,7 @@ pub(super) async fn operation(
         return Err(ReadError::TooLarge);
     }
     let objects = checked(serde_json::from_str::<Vec<DeletionObject>>(raw).map_err(|_| INVALID)?)?;
-    if !crate::deletion_worker::valid_objects(&objects) {
-        return Err(INVALID);
-    }
+    validate_objects(&objects, templates_only())?;
     let expected = if status == DeletionStatus::Completed {
         if !applied || !objects.is_empty() {
             return Err(INVALID);
@@ -277,12 +288,14 @@ mod tests {
             path: path.to_owned(),
         };
         let mut objects = vec![];
+        assert!(validate_objects(&objects, true).is_ok());
         assert!(paired_paths(&objects).is_ok_and(|keys| keys.is_empty()));
         for name in ["file/a", "file/b"] {
             objects.push(object("portal-clean", name));
             assert!(paired_paths(&objects).is_err());
             objects.push(object("portal-quarantine", name));
-            assert!(crate::deletion_worker::valid_objects(&objects));
+            assert!(validate_objects(&objects, false).is_ok());
+            assert!(validate_objects(&objects, true).is_err());
         }
         objects.reverse();
         assert_eq!(

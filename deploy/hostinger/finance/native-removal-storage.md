@@ -5,11 +5,20 @@ and an isolated removal database login. The fixture and ordinary reader
 installer can run without this provisioning.
 
 For a template-only rollout, set `LUMINOVIA_REMOVAL_SCOPE=course_template`
-on the private removal worker and leave the account bridge disabled. This
+on both the private removal worker and the deletions HTTP adapter, and set
+`LUMINOVIA_REMOVAL_ACCOUNT_ENABLED=0` on the worker. This
 restricts discovery, previews, confirmation and resumed execution to template
 targets. Check outstanding operations before switching scope. An unset scope
 uses the full supported registry. Unknown scope values prevent startup.
-The usual dependency, permission and storage checks still apply.
+The usual dependency, permission and database policy checks still apply.
+Install the storage SQL below to verify the private buckets and the six
+policies. For this restricted scope, omit the two lines referencing
+`storage.jwt` from the worker's installed `isolation.conf`. Do not set a
+Storage origin or token file. Do not mount an account bridge. The worker
+rejects object operations and does not construct an HTTP storage client.
+Confirm a fictional template on an isolated instance before opening
+ingress. Verify that linked courses block removal and that attempting to
+resume a different kind is denied.
 
 The dedicated Storage role `luminovia_removal_storage` has no login, no bypass
 of row policies and no membership in other roles. Only the configured
@@ -33,7 +42,7 @@ deployed gateway must forward `X-Luminovia-Removal-Permit` and
 a fresh permit for every object and keeps it through the corresponding absence
 check. Keep authorization and permit headers out of request logs.
 
-Give the worker the locally signed JWT for `luminovia_removal_storage` using
+For a full removal deployment only, give the worker the locally signed JWT for `luminovia_removal_storage` using
 its private token file. Use the existing publishable API key. Keep the token and
 the database login on the native worker side of the Unix socket. Configure the
 isolated HTTPS Storage gateway at `LUMINOVIA_REMOVAL_STORAGE_ORIGIN`, whose

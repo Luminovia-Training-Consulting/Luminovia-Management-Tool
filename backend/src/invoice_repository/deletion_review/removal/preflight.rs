@@ -11,12 +11,16 @@ pub fn templates_only() -> bool {
         .get()
         .is_some_and(|approval| approval.templates_only)
 }
+/// Both sides of the authenticated IPC channel must explicitly agree on scope.
+pub fn configured_templates_only() -> Result<bool> {
+    match std::env::var_os("LUMINOVIA_REMOVAL_SCOPE") {
+        None => Ok(false),
+        Some(scope) if scope == "course_template" => Ok(true),
+        _ => Err(DENIED),
+    }
+}
 pub fn approve(login: &str, hash: &str) -> Result<()> {
-    let templates_only = match std::env::var_os("LUMINOVIA_REMOVAL_SCOPE") {
-        None => false,
-        Some(scope) if scope == "course_template" => true,
-        _ => return Err(DENIED),
-    };
+    let templates_only = configured_templates_only()?;
     if !fence::valid(login)
         || hash.len() != 64
         || !hash

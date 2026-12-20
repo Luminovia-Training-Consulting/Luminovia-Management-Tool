@@ -305,8 +305,10 @@ impl Switches {
             ),
             (
                 self.deletions_ingress,
-                self.storage_only && self.removal_worker && self.removal_account,
-                "Native deletions ingress requires storage-only mode, the removal worker and removal account support.",
+                self.storage_only
+                    && self.removal_worker
+                    && (self.removal_account || self.native_compose),
+                "Native deletions ingress requires storage-only mode, the removal worker and either native Compose or account support.",
             ),
         ] {
             if enabled && !ready {
@@ -5960,6 +5962,10 @@ mod tests {
         sw.deletions_ingress = true;
         assert!(sw.validate_profile("5", None).is_err());
         sw.removal_worker = true;
+        assert!(sw.validate_profile("5", None).is_ok());
+        sw.native_compose = false;
+        assert!(sw.validate_profile("4", None).is_err());
+        sw.native_compose = true;
         sw.removal_account = true;
         assert!(sw.validate_profile("5", None).is_ok());
     }

@@ -28,7 +28,14 @@ pub(super) async fn run() -> Result<(), &'static str> {
     if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(CONFIG);
     }
-    let service = Arc::new(Service { root, key });
+    let templates_only =
+        luminovia_backend::invoice_repository::removal::configured_templates_only()
+            .map_err(|_| CONFIG)?;
+    let service = Arc::new(Service {
+        root,
+        key,
+        templates_only,
+    });
     let listener = Bound::bind(dir.join("http.sock"))?;
     let mut tasks = JoinSet::new();
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -59,7 +66,11 @@ impl Service {
         #[cfg(target_os = "linux")]
         {
             luminovia_backend::invoice_repository::removal::account_operation(
-                &self.key, token, name, args,
+                self.templates_only,
+                &self.key,
+                token,
+                name,
+                args,
             )
             .await
         }

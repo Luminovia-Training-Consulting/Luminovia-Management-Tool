@@ -39,7 +39,8 @@ pub(in crate::invoice_repository::deletion_review) fn planned_objects(
 
 /// Fixed Storage API origin and a dedicated, bucket-scoped token. Neither is
 /// supplied by the request. Redirects and HTTP proxy discovery are disabled.
-pub struct ObjectStorage {
+pub struct ObjectStorage(Option<StorageApi>);
+struct StorageApi {
     api: Url,
     client: Client,
     token: HeaderValue,
@@ -91,8 +92,18 @@ pub async fn verify_storage(db: &mut PgConnection) -> Result<()> {
 }
 
 impl ObjectStorage {
+    /// Templates never own storage objects. Do not mount a token or construct
+    /// an HTTP client. A non-empty object manifest must fail closed.
+    pub fn templates() -> Result<Self> {
+        preflight::enabled()?;
+        templates_only().then_some(Self(None)).ok_or(DENIED)
+    }
+
     pub fn new(origin: &str, token: &str, api_key: &str) -> Result<Self> {
         preflight::enabled()?;
+        if templates_only() {
+            return Err(DENIED);
+        }
         let api = Url::parse(origin).map_err(|_| BAD)?;
         if api.scheme() != "https"
             || api.host_str().is_none()
@@ -117,16 +128,16 @@ impl ObjectStorage {
             .timeout(Duration::from_secs(12))
             .build()
             .map_err(|_| ReadError::Unavailable)?;
-        Ok(Self {
+        Ok(Self(Some(StorageApi {
             api,
             client,
             token,
             api_key,
-        })
+        })))
     }
     fn url(&self, item: &DeletionObject, info: bool) -> Result<Url> {
         validate(item)?;
-        let mut url = self.api.clone();
+        let mut url = self.0.as_ref().ok_or(DENIED)?.api.clone();
         let mut path = url.path_segments_mut().map_err(|_| BAD)?;
         path.clear().extend(["storage", "v1", "object"]);
         if info {
@@ -142,16 +153,17 @@ impl ObjectStorage {
         item: &DeletionObject,
         info: bool,
     ) -> Result<reqwest::Response> {
+        let api = self.0.as_ref().ok_or(DENIED)?;
         let url = self.url(item, info)?;
         let req = if info {
-            self.client.get(url)
+            api.client.get(url)
         } else {
-            self.client.delete(url)
+            api.client.delete(url)
         };
         let mut permit = HeaderValue::from_str(scope.permit()).map_err(|_| BAD)?;
         permit.set_sensitive(true);
-        req.header("apikey", self.api_key.clone())
-            .header("authorization", self.token.clone())
+        req.header("apikey", api.api_key.clone())
+            .header("authorization", api.token.clone())
             .header("x-luminovia-removal-operation", scope.operation_id())
             .header("x-luminovia-removal-permit", permit)
             .send()

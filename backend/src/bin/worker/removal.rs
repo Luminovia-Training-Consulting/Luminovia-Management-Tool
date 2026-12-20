@@ -30,7 +30,7 @@ pub(super) struct Worker {
     repository: InvoiceRepository,
     pool: PgPool,
     storage: removal::ObjectStorage,
-    storage_expires_at: u64,
+    storage_expires_at: Option<u64>,
     client: Client,
     endpoint: Url,
     key: HeaderValue,
@@ -43,6 +43,8 @@ struct Envelope<'a> {
     args: Value,
     #[serde(default)]
     accounts: bool,
+    #[serde(default)]
+    templates_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -95,6 +97,20 @@ fn jwt_payload(token: &str) -> Option<&str> {
 }
 
 fn request(name: &str, body: &[u8]) -> Result<Plan, &'static str> {
+    scoped_request(
+        name,
+        body,
+        removal::templates_only(),
+        removal::supports("account"),
+    )
+}
+
+fn scoped_request(
+    name: &str,
+    body: &[u8],
+    templates_only: bool,
+    accounts: bool,
+) -> Result<Plan, &'static str> {
     let path = match name {
         "deletion_preview" => "/rest/v1/rpc/deletion_preview",
         "deletion_confirm" => "/rest/v1/rpc/deletion_confirm",
@@ -102,10 +118,15 @@ fn request(name: &str, body: &[u8]) -> Result<Plan, &'static str> {
         _ => removal::account_read_path(name).ok_or(ACCESS)?,
     };
     let envelope: Envelope<'_> = serde_json::from_slice(body).map_err(|_| BAD)?;
-    // Confirmation and retry expose only opaque IDs. Both ends must agree
-    // on enabling account removal before accepting even an opaque request.
-    if envelope.accounts != removal::supports("account")
-        || (!envelope.accounts && removal::account_read_path(name).is_some())
+    // Never infer scope from an opaque confirmation or operation ID. Only
+    // a matching native HTTP adapter can opt in to the restricted reads.
+    if envelope.templates_only != templates_only
+        || envelope.accounts != accounts
+        || (templates_only && accounts)
+        || (!accounts && !templates_only && removal::account_read_path(name).is_some())
+        || (templates_only
+            && matches!(name, "deletion_resources" | "deletion_preview")
+            && envelope.args["p_kind"] != "course_template")
     {
         return Err(ACCESS);
     }
@@ -175,16 +196,29 @@ impl Worker {
             &required("LUMINOVIA_REMOVAL_FENCE_SHA256")?,
         )
         .map_err(|_| MISCONFIGURED)?;
-        let token_path =
-            env::var_os("LUMINOVIA_REMOVAL_STORAGE_TOKEN_FILE").ok_or(MISCONFIGURED)?;
-        let token = private_file(Path::new(&token_path))?;
-        let storage_expires_at = storage_claims(&token).ok_or(MISCONFIGURED)?;
-        let storage = removal::ObjectStorage::new(
-            &required("LUMINOVIA_REMOVAL_STORAGE_ORIGIN")?,
-            &token,
-            key.to_str().map_err(|_| MISCONFIGURED)?,
-        )
-        .map_err(|_| MISCONFIGURED)?;
+        let (storage, storage_expires_at) = if removal::templates_only() {
+            if env::var_os("LUMINOVIA_REMOVAL_STORAGE_TOKEN_FILE").is_some()
+                || env::var_os("LUMINOVIA_REMOVAL_STORAGE_ORIGIN").is_some()
+            {
+                return Err(MISCONFIGURED);
+            }
+            (
+                removal::ObjectStorage::templates().map_err(|_| MISCONFIGURED)?,
+                None,
+            )
+        } else {
+            let token_path =
+                env::var_os("LUMINOVIA_REMOVAL_STORAGE_TOKEN_FILE").ok_or(MISCONFIGURED)?;
+            let token = private_file(Path::new(&token_path))?;
+            let expiry = storage_claims(&token).ok_or(MISCONFIGURED)?;
+            let api = removal::ObjectStorage::new(
+                &required("LUMINOVIA_REMOVAL_STORAGE_ORIGIN")?,
+                &token,
+                key.to_str().map_err(|_| MISCONFIGURED)?,
+            )
+            .map_err(|_| MISCONFIGURED)?;
+            (api, Some(expiry))
+        };
         let repository = InvoiceRepository::connect(reader, 2)
             .await
             .map_err(|_| MISCONFIGURED)?
@@ -215,7 +249,7 @@ impl Worker {
         match env::var_os("LUMINOVIA_REMOVAL_ACCOUNT_ENABLED").as_deref() {
             None => {}
             Some(v) if v == "0" => {}
-            Some(v) if v == "1" => {
+            Some(v) if v == "1" && !removal::templates_only() => {
                 let mut db = pool.acquire().await.map_err(|_| MISCONFIGURED)?;
                 removal::require_account_storage(&mut db)
                     .await
@@ -248,12 +282,6 @@ impl Worker {
                     _ => STORAGE,
                 })?;
         if let Some(path) = removal::account_read_path(name) {
-            if removal::templates_only()
-                && name == "deletion_resources"
-                && request.args["p_kind"] != "course_template"
-            {
-                return Err(ACCESS);
-            }
             // Use only the authenticated reader. The executor's elevated
             // connection and its credentials are never used for discovery.
             let args = serde_json::to_vec(&request.args).map_err(|_| BAD)?;
@@ -333,7 +361,10 @@ impl Worker {
         installation: &str,
         check_fence: bool,
     ) -> Result<(), &'static str> {
-        if unix_seconds().is_none_or(|now| now >= self.storage_expires_at) {
+        if !match self.storage_expires_at {
+            Some(expiry) => unix_seconds().is_some_and(|now| now < expiry),
+            None => removal::templates_only(),
+        } {
             return Err(STORAGE);
         }
         let mut connection = self.pool.acquire().await.map_err(|_| STORAGE)?;
@@ -348,4 +379,42 @@ impl Worker {
         }
         Ok(())
     }
+}
+
+#[test]
+fn template_gateway_requires_matching_scope_and_never_accepts_account_requests() {
+    let template = br#"{"token":"a.b.c","args":{},"templates_only":true}"#;
+    let account = br#"{"token":"a.b.c","args":{},"accounts":true}"#;
+    let mixed = br#"{"token":"a.b.c","args":{},"accounts":true,"templates_only":true}"#;
+    let legacy = br#"{"token":"a.b.c","args":{}}"#;
+    for name in [
+        "account_me",
+        "deletion_access",
+        "deletion_operations",
+        "deletion_confirm",
+        "deletion_execution",
+    ] {
+        assert!(scoped_request(name, template, true, false).is_ok());
+        assert!(scoped_request(name, account, false, true).is_ok());
+        for body in [account.as_slice(), mixed.as_slice(), legacy.as_slice()] {
+            assert!(scoped_request(name, body, true, false).is_err());
+        }
+        assert!(scoped_request(name, template, false, true).is_err());
+        assert!(scoped_request(name, template, false, false).is_err());
+        assert!(scoped_request(name, mixed, true, true).is_err());
+    }
+    for name in ["deletion_resources", "deletion_preview"] {
+        for kind in ["course_template", "account", "document", "course_run"] {
+            let body = serde_json::to_vec(
+                &json!({"token":"a.b.c","args":{"p_kind":kind},"templates_only":true}),
+            )
+            .unwrap();
+            assert_eq!(
+                scoped_request(name, &body, true, false).is_ok(),
+                kind == "course_template"
+            );
+        }
+    }
+    assert!(scoped_request("account_me", legacy, false, false).is_err());
+    assert!(scoped_request("deletion_confirm", legacy, false, false).is_ok());
 }

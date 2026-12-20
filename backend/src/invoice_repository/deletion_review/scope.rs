@@ -96,6 +96,9 @@ impl Scope {
             s.merge();
         }
         removal::cleanup::Cleanup::include(db, &mut s).await?;
+        if kind == "course_template" && removal::templates_only() {
+            template_scope(&id, s.0.iter().map(|(t, p)| (t.as_str(), p.as_str())))?;
+        }
         Ok(s)
     }
     pub(super) fn archives(&mut self) {
@@ -184,14 +187,7 @@ impl Scope {
                     continue;
                 }
                 let alias = format!("parent{i}");
-                s.add(
-                    &fk.child,
-                    format!(
-                        "exists(select 1 from {t} {alias} where ({}) and {})",
-                        p.replace("x.", &format!("{alias}.")),
-                        fk.join(&alias)
-                    ),
-                );
+                s.add(&fk.child, owned_predicate(&t, &p, &alias, &fk.join(&alias)));
             }
         }
         if kind == "chat_room" {
@@ -342,6 +338,40 @@ impl Scope {
         self.merge();
     }
 }
+fn owned_predicate(table: &str, predicate: &str, alias: &str, join: &str) -> String {
+    format!(
+        "exists(select 1 from {table} {alias} where ({}) and {join})",
+        predicate.replace("x.", &format!("{alias}."))
+    )
+}
+
+// A root restriction alone is insufficient if an ownership edge or cleanup
+// rule grows. Only the template's own two direct, template-keyed associations
+// are eligible. Other references remain outside the scope and block removal.
+pub(super) fn template_scope<'a>(
+    id: &str,
+    mut entries: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Result<()> {
+    let table = "public.course_templates";
+    let key = Key::Id.one(&uuid(id)?);
+    if entries.next() != Some((table, key.as_str())) {
+        return Err(CHANGED);
+    }
+    let linked = owned_predicate(table, &key, "parent1", "x.template_id=parent1.id");
+    let mut seen = BTreeSet::new();
+    for (child, predicate) in entries {
+        if !matches!(
+            child,
+            "public.course_template_topics" | "private.course_template_planning_budgets"
+        ) || predicate != linked
+            || !seen.insert(child)
+        {
+            return Err(CHANGED);
+        }
+    }
+    Ok(())
+}
+
 mod edges;
 mod relations;
 
