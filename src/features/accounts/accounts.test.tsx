@@ -29,6 +29,7 @@ const fake = vi.hoisted(() => ({
   companyAccess: false,
   directory: vi.fn(),
   invoke: vi.fn(),
+  sendSetup: vi.fn(),
   rpc: vi.fn(),
 }));
 vi.mock("../commercial/lecturer-compensation", () => ({
@@ -46,6 +47,13 @@ vi.mock("../../lib/supabase", () => ({
         ? fake.directory(route, ...args)
         : fake.rpc(route, ...args),
     functions: { invoke: fake.invoke },
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: "own-actor" } } },
+        error: null,
+      }),
+      resetPasswordForEmail: fake.sendSetup,
+    },
   }),
 }));
 let client: QueryClient;
@@ -95,6 +103,7 @@ beforeEach(() => {
       },
     );
   fake.invoke.mockReset();
+  fake.sendSetup.mockReset().mockResolvedValue({ error: null });
   fake.rpc.mockReset();
   fake.rpc.mockImplementation(async (name: string) => ({
     data:
@@ -161,6 +170,60 @@ afterEach(async () => {
   });
 });
 describe("Account administration", () => {
+  it.each([
+    "pending",
+    "changed",
+    "inactive",
+    "completed",
+    "revoked",
+    "different",
+    "privileged",
+  ])(
+    "checks the current company account before requesting a setup link (%s)",
+    async (mode) => {
+      fake.capabilities = ["users.manage", "users.roles.manage"];
+      fake.currentRoles = ["management"];
+      const original = fake.invoke.getMockImplementation()!;
+      fake.invoke.mockImplementation(async (path: string) => {
+        const response = await original(path);
+        if (!path.includes("/users?")) return response;
+        const exact = path.includes("q=teacher-id&limit=1&offset=0");
+        Object.assign(response.data.items[0], {
+          roles:
+            exact && mode === "privileged" ? ["client", "admin"] : ["client"],
+          can_resend_setup: !(exact && mode === "completed"),
+          active: !(exact && mode === "inactive"),
+          can_assign_roles: !(exact && mode === "revoked"),
+          id: exact && mode === "different" ? "another-id" : "teacher-id",
+          email:
+            exact && mode === "changed"
+              ? "other@example.invalid"
+              : "anna@example.invalid",
+        });
+        return response;
+      });
+      page();
+      const button = await screen.findByRole("button", {
+        name: "Einrichtungslink erneut senden",
+      });
+      expect(fake.sendSetup).not.toHaveBeenCalled();
+      await userEvent.click(button);
+      if (mode === "pending") {
+        expect(
+          await screen.findByText(/Einrichtungs-E-Mail angefordert/),
+        ).toBeVisible();
+        expect(fake.sendSetup).toHaveBeenCalledExactlyOnceWith(
+          "anna@example.invalid",
+          {
+            redirectTo: window.location.origin + "/auth/callback?setup=1",
+          },
+        );
+      } else {
+        expect(await screen.findByText(/Prüfe Kontostatus/)).toBeVisible();
+        expect(fake.sendSetup).not.toHaveBeenCalled();
+      }
+    },
+  );
   it("shows account API controls only to an administrator and loads the selected target on demand", async () => {
     fake.capabilities = ["users.manage"];
     fake.currentRoles = ["management"];

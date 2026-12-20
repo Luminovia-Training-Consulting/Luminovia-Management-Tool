@@ -12,6 +12,7 @@ const INSERT: &str = "course_room_insert";
 const PEOPLE: &str = "people_readiness";
 const REQUIRED: &[(&str, &str, &str, &str)] = &[
     (access::GATE, "authorized", "bool", "SELECT"),
+    ("staff_accounts_people", "setup_pending", "bool", "SELECT"),
     (PEOPLE, "user_id", "uuid", "SELECT"),
     (PEOPLE, "confirmed_after_invite", "bool", "SELECT"),
     (PEOPLE, "confirmed", "bool", "SELECT"),
@@ -213,6 +214,7 @@ mod tests {
             super::REQUIRED.len()
         );
         assert!(sql.contains("private.people_readiness.confirmed_after_invite bool SELECT"));
+        assert!(sql.contains("private.staff_accounts_people.setup_pending bool SELECT"));
         assert!(sql.contains("private.people_readiness.version int4 SELECT"));
         assert!(sql.contains("private.people_readiness.revoked_at contracts SELECT"));
         assert!(sql.contains(r"SESSION_USER = \'portal_command\'::name"));

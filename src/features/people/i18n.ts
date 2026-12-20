@@ -11,6 +11,7 @@ const de = {
   inviteConfirmed: "E-Mail bestätigt",
   inviteSent: "Gesendet",
   resendSetup: "Einrichtungslink erneut senden",
+  sendingSetup: "Einrichtungslink wird angefordert …",
   setupRequested:
     "Einrichtungs-E-Mail angefordert. Bitte auch den Spamordner prüfen.",
   setupFailed:
@@ -111,6 +112,7 @@ const en: typeof de = {
   inviteConfirmed: "Email confirmed",
   inviteSent: "Sent",
   resendSetup: "Resend setup link",
+  sendingSetup: "Requesting setup link …",
   setupRequested: "Setup email requested. Please check the spam folder too.",
   setupFailed:
     "Request failed. Check account status and permissions before retrying.",

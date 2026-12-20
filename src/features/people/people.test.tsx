@@ -540,6 +540,7 @@ it.each([
           id: mode === "wrongTarget" ? "someone-else" : person.id,
           active: true,
           can_assign_roles: mode !== "noGrant",
+          can_resend_setup: true,
           roles: ["lecturer"],
           email: "student@example.invalid",
         },

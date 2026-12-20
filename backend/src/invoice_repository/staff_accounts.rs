@@ -79,6 +79,16 @@ impl Actor {
             && (self.authority == 3
                 || self.authority > roles.iter().map(|r| rank(r)).max().unwrap_or(0))
     }
+    fn can_resend_setup(&self, user: &str, roles: &[String], pending: bool) -> bool {
+        pending
+            && self.users
+            && self.authority >= 2
+            && self.manages(user, roles)
+            && !roles.is_empty()
+            && roles
+                .iter()
+                .all(|role| (1..self.authority).contains(&rank(role)))
+    }
 }
 async fn catalog(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let actor = Actor::load(db).await?;
@@ -114,11 +124,15 @@ fn person(row: PgRow, roles: Vec<String>, a: &Actor) -> Result<Value> {
     let id: &str = row.try_get("id")?;
 
     let manages = a.manages(id, &roles);
+    let email = row.try_get::<Option<&str>, _>("email")?;
+    let can_resend_setup = email.is_some_and(|value| !value.trim().is_empty())
+        && row.try_get::<bool, _>("active")?
+        && a.can_resend_setup(id, &roles, row.try_get("setup_pending")?);
     Ok(
         json!({"id":id,"luminovia_user_id":row.try_get::<Option<&str>,_>("luminovia_user_id")?,
  "display_name":row.try_get::<&str,_>("display_name")?,"active":row.try_get::<bool,_>("active")?,
  "locale":row.try_get::<&str,_>("locale")?,"time_zone":row.try_get::<&str,_>("time_zone")?,
- "created_at":instant(row.try_get("created_at")?)?,"email":row.try_get::<Option<&str>,_>("email")?,
+ "created_at":instant(row.try_get("created_at")?)?,"email":email,"can_resend_setup":can_resend_setup,
  "can_assign_roles":manages,"can_change_active":manages,"roles":roles}),
     )
 }
@@ -144,4 +158,32 @@ async fn directory(db: &mut PgConnection, p: Search) -> Result<Value> {
         .map(|(row, roles)| person(row, roles, &a))
         .collect::<Result<Vec<_>>>()?;
     Ok(json!({"items":items,"total":total,"limit":p.p_limit,"offset":p.p_offset}))
+}
+
+#[test]
+fn setup_requires_an_unfinished_subordinate_account_and_current_grants() {
+    let mut actor = Actor {
+        id: "staff".into(),
+        authority: 2,
+        owner: false,
+        users: true,
+        grants: true,
+        memberships: false,
+        courses: false,
+    };
+    let roles = ["client".to_owned(), "lecturer".to_owned()];
+    assert!(actor.can_resend_setup("company", &roles, true));
+    assert!(!actor.can_resend_setup("company", &roles, false));
+    assert!(!actor.can_resend_setup("staff", &roles, true));
+    assert!(!actor.can_resend_setup("peer", &["management".into()], true));
+    actor.authority = 3;
+    assert!(actor.can_resend_setup("company", &["client".into()], true));
+    assert!(!actor.can_resend_setup("peer", &["client".into(), "admin".into()], true));
+    assert!(!actor.can_resend_setup("owner", &["owner".into()], true));
+    assert!(!actor.can_resend_setup("unknown", &[], true));
+    actor.grants = false;
+    assert!(!actor.can_resend_setup("company", &roles, true));
+    actor.grants = true;
+    actor.users = false;
+    assert!(!actor.can_resend_setup("company", &roles, true));
 }

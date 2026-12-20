@@ -32,6 +32,8 @@ Record the completed set ID and manifest hash. Copy the encrypted set off host a
 
 ## 3. Install and check the base projections
 
+For an existing Rust installation, refresh the base projections with the matching release before switching the API. Account setup reminders require the boolean column `private.staff_accounts_people.setup_pending`. The Reader's `--check-cutover` verifies that the column exists and is readable. Keep traffic fenced if it fails. No password reset, invitation replay or change to profile activation is part of this refresh.
+
 Use the staged release Reader as the schema owner against the verified target. The following Bash example uses the standard container and login names. Confirm them against the installation first. Run the entire block in one shell. Each generator must succeed before its SQL reaches PostgreSQL.
 
 ```bash

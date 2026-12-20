@@ -73,6 +73,30 @@ pub(super) fn staff_accounts_permissions() -> SelectStatement {
 }
 
 pub(super) fn staff_accounts_people() -> SelectStatement {
+    // Staff may resend setup for an imported account with a pending password
+    // or an unconfirmed invitation. Never disclose a token or invitation time.
+    let pending = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "account_password_setup"), "pw")
+            .and_where(Expr::col(("pw", "user_id")).equals(("p", "id")))
+            .take(),
+    );
+    let invited = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("public", "invitation_requests"), "i")
+            .and_where(Expr::col(("i", "auth_user_id")).equals(("p", "id")))
+            .and_where(Expr::col(("i", "status")).eq("sent"))
+            .take(),
+    );
+    let internal = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from(("private", "reader_installation"))
+            .and_where(Expr::col("edition").eq("internal"))
+            .take(),
+    );
     Query::select()
         .columns([
             ("p", "id"),
@@ -84,6 +108,19 @@ pub(super) fn staff_accounts_people() -> SelectStatement {
             ("p", "created_at"),
             ("u", "email"),
         ])
+        .expr_as(
+            internal
+                .and(actor_field("roles"))
+                .and(actor_field("admin").or(actor_field("management")))
+                .and(Expr::col(("p", "id")).ne(actor_field("id")))
+                .and(Expr::col(("p", "active")))
+                .and(
+                    pending.or(Expr::col(("u", "email_confirmed_at"))
+                        .is_null()
+                        .and(invited)),
+                ),
+            "setup_pending",
+        )
         .from_as(("public", "profiles"), "p")
         .join_as(
             InnerJoin,
@@ -130,6 +167,21 @@ fn staff_account_reads_keep_route_and_target_scopes() {
     assert!(permissions.contains("senior_lecturer"));
     assert!(people.contains("account_users"));
     assert!(people.contains("auth"));
+    for field in [
+        "setup_pending",
+        "account_password_setup",
+        "email_confirmed_at",
+        "invitation_requests",
+        "sent",
+        "reader_installation",
+        "internal",
+        "roles",
+        "management",
+        "admin",
+        "active",
+    ] {
+        assert!(people.contains(field), "{people}");
+    }
     assert!(roles.contains("staff_accounts_actor"));
     assert!(roles.contains("target"));
     assert!(roles.contains("memberships"));

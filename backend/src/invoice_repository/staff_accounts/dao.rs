@@ -63,6 +63,7 @@ pub(super) async fn directory(
             "time_zone",
             "created_at",
             "email",
+            "setup_pending",
         ])
         .from(("private", "staff_accounts_people"))
         .and_where(predicate)
@@ -81,6 +82,7 @@ pub(super) async fn directory(
                 "locale",
                 "time_zone",
                 "email",
+                "setup_pending",
             ])
             .expr_as(Expr::col("created_at").cast_as("text"), "created_at")
             .expr_as(Expr::col(("r", "role")).cast_as("text"), "role")

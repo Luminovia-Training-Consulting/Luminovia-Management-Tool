@@ -47,6 +47,7 @@ import { useManagedProfileBusy } from "./managed-profile-api";
 import { PersonContractAction } from "./person-contract-action";
 import { AccountActivationAction } from "./account-activation-action";
 import { AccountApiAccessPanel } from "./account-api-access";
+import { ResendSetup } from "../people/resend-setup";
 import "./i18n";
 import "./accounts.css";
 
@@ -154,6 +155,9 @@ function AccountProfileDialog({
             disabled={profileBusy}
           >
             {accessAction}
+            {person.can_resend_setup && (
+              <ResendSetup key={person.id} account={person} />
+            )}
             {canChangeActivation && (
               <AccountActivationAction
                 actor={actorId}
@@ -705,6 +709,9 @@ function AccountsDirectory({
                   </Button>
                 )}
                 {accessAction(person)}
+                {!paginationPending && person.can_resend_setup && (
+                  <ResendSetup account={person} />
+                )}
                 {person.id !== actorId && person.can_change_active && (
                   <PermanentDeleteAction
                     kind="account"

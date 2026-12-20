@@ -35,6 +35,7 @@ export interface AccountPerson {
   roles: AccountRole[];
   can_assign_roles: boolean;
   can_change_active: boolean;
+  can_resend_setup?: boolean;
 }
 
 /** Server-provided role capabilities; browser state never grants assignment authority. */
