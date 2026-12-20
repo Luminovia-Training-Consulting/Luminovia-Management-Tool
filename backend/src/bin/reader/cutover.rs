@@ -1,6 +1,7 @@
 //! Validate the installed reader/command contract without reading business data.
 //! Run the emitted SQL with psql -X -v ON_ERROR_STOP=1 as the schema owner.
 use super::{access, reader_dao, valid};
+use luminovia_backend::transaction_dao::ScriptProfile;
 use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query};
 use std::io::{self, Write};
 
@@ -116,9 +117,10 @@ pub(super) fn emit(
     if reader == writer || args.next().is_some() {
         return Err(usage());
     }
+    ScriptProfile::Evidence.begin(out)?;
     writeln!(
         out,
-        "begin isolation level repeatable read read only;\nset local search_path=pg_catalog;\nset local statement_timeout='10s';"
+        "set local search_path=pg_catalog;\nset local statement_timeout='10s';"
     )?;
     for login in [&reader, &writer] {
         reader_dao::write_login_checks(out, login)?;
@@ -201,7 +203,9 @@ mod tests {
     fn cutover_verifies_effective_privileges_without_reading_private_rows() {
         let (result, sql) = script(&["portal_reader", "portal_command"]);
         result.unwrap();
-        assert!(sql.starts_with("begin isolation level repeatable read read only;"));
+        let mut opening = Vec::new();
+        super::ScriptProfile::Evidence.begin(&mut opening).unwrap();
+        assert!(sql.as_bytes().starts_with(&opening));
         assert!(sql.ends_with("commit;\n"));
         assert_eq!(sql.matches("pg_catalog.pg_has_role").count(), 2);
         assert_eq!(

@@ -363,6 +363,9 @@ pub fn migration_digest(root: &Path) -> Result<String, RuntimeError> {
 fn write_staged_file_with_mode(path: &Path, bytes: &[u8], mode: u32) -> Result<(), RuntimeError> {
     let mut options = fs::OpenOptions::new();
     options.create_new(true).write(true);
+    // Non-Unix targets inherit access controls from the staging directory.
+    #[cfg(not(unix))]
+    let _ = mode;
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
