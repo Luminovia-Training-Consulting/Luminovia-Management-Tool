@@ -105,22 +105,8 @@ export function CourseOrderOffer({
           {t("confirmedCourseLecturers", { names: lecturers.join(", ") })}
         </span>
       ) : null}
-      {offer.company_internal &&
-        manageOffer &&
-        ordinaryOffer &&
-        offer.status === "filled" &&
-        pricingAccess.data?.can_manage_gross && (
-          <Button asChild variant="secondary">
-            <Link state={origin} to={`${jobPath}#job-pricing`}>
-              {i18n.getFixedT(
-                i18n.language,
-                "commercial",
-              )("internalCoursePriceTitle")}
-            </Link>
-          </Button>
-        )}
       {offer.company_internal ? (
-        <span>
+        <span className="muted">
           {i18n.getFixedT(i18n.language, "platform")("internalStaffing")}
         </span>
       ) : (
@@ -182,6 +168,20 @@ export function CourseOrderOffer({
             <Button asChild variant="secondary">
               <Link state={origin} to={`${jobPath}#job-allocation`}>
                 {t("courseOrderManageStaffing")}
+              </Link>
+            </Button>
+          )}
+        {offer.company_internal &&
+          manageOffer &&
+          ordinaryOffer &&
+          offer.status === "filled" &&
+          pricingAccess.data?.can_manage_gross && (
+            <Button asChild variant="secondary">
+              <Link state={origin} to={`${jobPath}#job-pricing`}>
+                {i18n.getFixedT(
+                  i18n.language,
+                  "commercial",
+                )("internalCoursePriceTitle")}
               </Link>
             </Button>
           )}
