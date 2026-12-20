@@ -1,0 +1,95 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { Save } from 'lucide-vue-next'
+import Button from '~/components/ui/Button.vue'
+import Input from '~/components/ui/Input.vue'
+import Textarea from '~/components/ui/Textarea.vue'
+import Select from '~/components/ui/Select.vue'
+import { editableProfile, profilePatch, type Profile, type ProfileFields } from '~/lib/profile'
+
+const props = defineProps<{ profile: Profile; busy: boolean; notice: string; error: string }>()
+const emit = defineEmits<{ save: [fields: ProfileFields]; reload: []; edit: [] }>()
+const fields = ref(editableProfile(props.profile))
+watch(
+  () => props.profile,
+  (profile) => {
+    fields.value = editableProfile(profile)
+  },
+)
+const dirty = computed(() => Object.keys(profilePatch(props.profile, fields.value)).length > 0)
+const zones = computed(() =>
+  Array.from(new Set([props.profile.time_zone, 'UTC', ...Intl.supportedValuesOf('timeZone')])).filter(
+    (value): value is string => !!value,
+  ),
+)
+</script>
+
+<template>
+  <form
+    class="grid gap-5"
+    :aria-busy="busy"
+    @submit.prevent="emit('save', { ...fields })"
+    @input="emit('edit')"
+  >
+    <header>
+      <h2 class="text-lg font-semibold">Mein Profil</h2>
+      <p v-if="profile.luminovia_user_id" class="text-sm text-muted-foreground">
+        Benutzer-ID <code>{{ profile.luminovia_user_id }}</code>
+      </p>
+    </header>
+    <div class="space-y-2">
+      <label class="text-sm font-medium" for="display-name">Anzeigename</label>
+      <Input
+        id="display-name"
+        v-model="fields.name"
+        autocomplete="name"
+        required
+        maxlength="120"
+        :disabled="busy"
+      />
+    </div>
+    <div class="space-y-2">
+      <label class="text-sm font-medium" for="biography">Über mich</label>
+      <Textarea
+        id="biography"
+        v-model="fields.biography"
+        maxlength="4000"
+        rows="6"
+        :disabled="busy"
+        aria-describedby="bio-count"
+      />
+      <p id="bio-count" class="text-right text-xs text-muted-foreground">
+        {{ fields.biography.length }} / 4000
+      </p>
+    </div>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div class="space-y-2">
+        <label class="text-sm font-medium" for="phone">Telefon</label>
+        <Input
+          id="phone"
+          v-model="fields.phone"
+          type="tel"
+          autocomplete="tel"
+          maxlength="50"
+          :disabled="busy"
+        />
+      </div>
+      <div class="min-w-0 space-y-2">
+        <label class="text-sm font-medium" for="zone">Zeitzone</label>
+        <Select id="zone" v-model="fields.zone" :disabled="busy" required>
+          <option v-for="zone in zones" :key="zone" :value="zone">{{ zone }}</option>
+        </Select>
+      </div>
+    </div>
+    <p v-if="notice" role="status" class="text-sm text-success">{{ notice }}</p>
+    <p v-if="error" role="alert" class="text-sm text-danger">{{ error }}</p>
+    <div class="flex flex-wrap gap-3">
+      <Button type="submit" :disabled="busy || !dirty || !fields.name.trim()">
+        <Save aria-hidden="true" />{{ busy ? 'Wird gespeichert …' : 'Profil speichern' }}
+      </Button>
+      <Button v-if="dirty || error" type="button" variant="outline" :disabled="busy" @click="emit('reload')"
+        >Änderungen verwerfen und neu laden</Button
+      >
+    </div>
+  </form>
+</template>

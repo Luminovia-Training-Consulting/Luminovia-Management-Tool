@@ -1,0 +1,150 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { z } from 'zod'
+
+const id = z.uuid()
+const instant = z.iso.datetime({ offset: true })
+const count = z.int().nonnegative()
+const cursor = z.strictObject({
+  id,
+  number: z.string().regex(/^-?\d+(?:\.\d+)?$/),
+  text: z.string(),
+  urgent: z.boolean(),
+  fingerprint: z.string().regex(/^[a-f0-9]{32}$/),
+})
+const job = z.object({
+  id,
+  title: z.string(),
+  description: z.string(),
+  customer_name: z.string(),
+  customer_hidden: z.boolean().optional(),
+  dispatch_only: z.boolean().optional(),
+  company_internal: z.boolean().optional(),
+  status: z.enum(['draft', 'published', 'filled', 'archived']),
+  delivery_type: z.enum(['online', 'onsite']),
+  delivery_summary: z.object({ mode: z.enum(['online', 'onsite', 'hybrid', 'mixed']) }).nullish(),
+  location: z.string(),
+  time_zone: z.string().refine((zone) => {
+    try {
+      new Intl.DateTimeFormat('de-DE', { timeZone: zone })
+      return true
+    } catch {
+      return false
+    }
+  }),
+  total_amount: z.number().nonnegative().nullable(),
+  currency: z.enum(['EUR', 'AUD', 'USD', 'CHF']),
+})
+const card = job.extend({ first_starts_at: instant.nullable(), session_count: count })
+const page = z.object({
+  items: z.array(card).max(50),
+  has_more: z.boolean(),
+  next_cursor: cursor.nullable(),
+})
+const detail = job.extend({
+  capacity: z.int().positive(),
+  open_positions: count,
+  confirmed_count: count,
+  claim_deadline: instant.nullable(),
+  requires_contract: z.boolean(),
+  terms: z.string(),
+  job_sessions: z.array(z.object({ id, job_id: id, starts_at: instant, ends_at: instant })),
+})
+
+export type JobCard = z.infer<typeof card>
+export type JobDetail = z.infer<typeof detail>
+export type JobCursor = z.infer<typeof cursor>
+export type JobError = 'denied' | 'unavailable'
+export const jobStatus = {
+  draft: 'Entwurf',
+  published: 'Veröffentlicht',
+  filled: 'Besetzt',
+  archived: 'Archiviert',
+}
+const modes = { online: 'Online', onsite: 'Vor Ort', hybrid: 'Hybrid', mixed: 'Gemischt' }
+
+export function jobMode(value: JobCard | JobDetail) {
+  return modes[value.delivery_summary?.mode ?? value.delivery_type]
+}
+
+export function jobCustomer(value: JobCard | JobDetail) {
+  return value.customer_hidden || value.dispatch_only ? '' : value.customer_name
+}
+
+export function jobTotal(value: JobCard | JobDetail) {
+  if (value.dispatch_only || value.company_internal || value.total_amount === null) return null
+  return new Intl.NumberFormat('de-DE', { style: 'currency', currency: value.currency }).format(
+    value.total_amount,
+  )
+}
+
+export function jobTime(zone: string, start: string, end?: string) {
+  const format = new Intl.DateTimeFormat('de-DE', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' })
+  return end ? format.formatRange(new Date(start), new Date(end)) : format.format(new Date(start))
+}
+
+export function jobError(error: unknown): JobError {
+  return error && typeof error === 'object' && 'code' in error && error.code === '42501'
+    ? 'denied'
+    : 'unavailable'
+}
+
+// Keep the signed cursor opaque. A repeated page or a mismatched last key
+// must not silently duplicate results or offer an endless "load more" action.
+export function parseJobs(data: unknown, existing: readonly JobCard[]) {
+  const result = page.parse(data)
+  const seen = new Set(existing.map((item) => item.id))
+  for (const item of result.items) {
+    if (seen.has(item.id)) throw new Error('duplicate_job')
+    seen.add(item.id)
+  }
+  if (
+    result.has_more !== Boolean(result.next_cursor) ||
+    (result.next_cursor && result.next_cursor.id !== result.items.at(-1)?.id)
+  )
+    throw new Error('invalid_job_cursor')
+  return result
+}
+
+export function parseJob(data: unknown, selected: string) {
+  const result = detail.parse(data)
+  if (
+    result.id !== selected ||
+    result.job_sessions.some(
+      (slot) => slot.job_id !== selected || Date.parse(slot.ends_at) <= Date.parse(slot.starts_at),
+    )
+  )
+    throw new Error('invalid_job_detail')
+  return result
+}
+
+export function jobId(value: unknown) {
+  return id.safeParse(value).data?.toLowerCase()
+}
+
+export async function discoverJobs(
+  client: SupabaseClient,
+  query: string,
+  history: boolean,
+  after: JobCursor | null,
+  existing: readonly JobCard[],
+  signal: AbortSignal,
+) {
+  const { data, error } = await client
+    .rpc('job_discovery', {
+      p_filters: { q: query.trim(), include_history: history, zone: 'Europe/Berlin', sort: 'soonest' },
+      p_projection: 'card',
+      p_limit: 50,
+      p_cursor: after,
+    })
+    .abortSignal(signal)
+  signal.throwIfAborted()
+  if (error) throw error
+  return parseJobs(data, existing)
+}
+
+export async function readJob(client: SupabaseClient, selected: string, signal: AbortSignal) {
+  const { data, error } = await client.rpc('job_detail', { p_job_id: id.parse(selected) }).abortSignal(signal)
+  signal.throwIfAborted()
+  if (error) throw error
+  return parseJob(data, selected)
+}

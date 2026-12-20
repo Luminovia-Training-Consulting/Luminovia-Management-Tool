@@ -1,0 +1,58 @@
+<script setup lang="ts">
+import { ReceiptText } from 'lucide-vue-next'
+import Badge from '~/components/ui/Badge.vue'
+import Button from '~/components/ui/Button.vue'
+import type { CourseOrder, PriceView } from '~/lib/course-library'
+
+defineProps<{ order: CourseOrder; showPrices: boolean; price?: PriceView }>()
+defineEmits<{ priceRequest: [id: string] }>()
+const statuses: Record<string, string> = {
+  draft: 'Entwurf',
+  published: 'Veröffentlicht',
+  filled: 'Besetzt',
+  archived: 'Archiviert',
+}
+</script>
+
+<template>
+  <li class="space-y-2 rounded-lg border p-3">
+    <h4 class="text-sm font-medium wrap-anywhere">{{ order.title }}</h4>
+    <div class="flex flex-wrap items-center gap-2">
+      <Badge variant="secondary">{{ statuses[order.status] ?? order.status }}</Badge>
+      <Button
+        v-if="showPrices && !order.company_internal"
+        size="sm"
+        variant="outline"
+        class="w-fit"
+        :disabled="price?.state === 'loading'"
+        :aria-expanded="!!price"
+        @click="$emit('priceRequest', order.id)"
+      >
+        <ReceiptText aria-hidden="true" />
+        {{
+          price?.state === 'loading'
+            ? 'Lädt …'
+            : price?.state === 'unavailable'
+              ? 'Erneut versuchen'
+              : price
+                ? 'Preis ausblenden'
+                : 'Preis anzeigen'
+        }}
+      </Button>
+    </div>
+    <p v-for="(claim, index) in order.job_claims" :key="index" class="text-xs wrap-anywhere">
+      {{ claim.profiles?.display_name || 'Lehrkraft bestätigt' }}
+    </p>
+    <div v-if="price" class="space-y-1 text-xs text-muted-foreground" aria-live="polite">
+      <p v-if="price.state === 'denied'">Keine Berechtigung für Preisdaten.</p>
+      <p v-else-if="price.state === 'unavailable'">Preisdaten momentan nicht verfügbar.</p>
+      <template v-else-if="price.state === 'ready'">
+        <p v-if="!price.rows.length">Kein Preis hinterlegt.</p>
+        <p v-for="(item, index) in price.rows" :key="index">
+          {{ item.label }} · Gesamtpreis
+          <strong class="block text-sm text-foreground tabular-nums">{{ item.value }}</strong>
+        </p>
+      </template>
+    </div>
+  </li>
+</template>

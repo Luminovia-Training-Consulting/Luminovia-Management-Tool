@@ -1,0 +1,179 @@
+import { z } from 'zod'
+
+export const coursePageSize = 50
+const id = z.uuid()
+const instant = z.iso.datetime({ offset: true })
+const content = z.object({
+  title: z.string().nullable(),
+  description: z.string().nullable(),
+  syllabus: z.string().nullable().optional(),
+  prerequisites: z.string().nullable().optional(),
+  exam_required: z.boolean(),
+})
+const order = z.object({
+  id,
+  title: z.string(),
+  status: z.string(),
+  company_internal: z.boolean(),
+  job_claims: z
+    .array(
+      z.object({
+        status: z.literal('confirmed'),
+        profiles: z.object({ display_name: z.string() }).nullable(),
+      }),
+    )
+    .optional(),
+})
+const run = z.object({
+  id,
+  created_at: instant,
+  archived_at: instant.nullable(),
+  published: z.boolean(),
+  time_zone: z.string().nullable(),
+  venue: z.string().nullable(),
+  delivery_type: z.enum(['online', 'onsite']).nullable(),
+  teaching_language: z.string().nullable(),
+  organisations: z.object({ name: z.string() }).nullable(),
+  course_sessions: z.array(z.object({ id, starts_at: instant, ends_at: instant })),
+  jobs: z.array(order),
+})
+const listSchema = z.array(run.extend({ course_template_summary: content.nullable() })).max(coursePageSize)
+const detailSchema = z.array(run.extend({ course_templates: content.nullable() })).max(1)
+
+export type CourseSummary = z.infer<typeof listSchema>[number]
+export type CourseDetail = z.infer<typeof detailSchema>[number]
+export type CourseOrder = z.infer<typeof order>
+export type CourseFailure = 'denied' | 'unavailable'
+export type CourseCursor = Pick<CourseSummary, 'id' | 'created_at'>
+
+export function courseRequest(actor: string, selection?: CourseCursor | string, assignments = false) {
+  return {
+    p_lookup: 'runs',
+    actor,
+    metadata: true,
+    assignments,
+    own: false,
+    internal: false,
+    ...(typeof selection === 'string'
+      ? { run: id.parse(selection) }
+      : selection && { before_at: selection.created_at, before_id: selection.id }),
+  }
+}
+
+// PostgreSQL cursor values include fractions beyond JavaScript's millisecond precision.
+function timestamp(value: string) {
+  const subsecond = value.match(/\.(\d+)/)?.[1] ?? ''
+  return BigInt(Date.parse(value)) * 1_000n + BigInt(subsecond.padEnd(6, '0').slice(3, 6))
+}
+
+export function coursePage(data: unknown, cursor?: CourseCursor) {
+  const page = listSchema.parse(data)
+  let previous = cursor
+  const seen = new Set<string>()
+  for (const row of page) {
+    if (previous) {
+      const newer = timestamp(row.created_at) - timestamp(previous.created_at)
+      if (newer > 0n || (newer === 0n && row.id <= previous.id)) throw new Error('COURSE_CURSOR_INVALID')
+    }
+    if (seen.has(row.id)) throw new Error('COURSE_DUPLICATE')
+    seen.add(row.id)
+    previous = row
+  }
+  return page
+}
+
+export function courseDetail(data: unknown, requested: string) {
+  const row = detailSchema.parse(data)[0]
+  if (row && row.id !== requested) throw new Error('COURSE_DETAIL_MISMATCH')
+  return row
+}
+
+export function courseFailure(error: unknown): CourseFailure {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : null
+  return code === '42501' || code === 'PT403' || code === 'PT401' ? 'denied' : 'unavailable'
+}
+
+export function courseTitle(row: CourseDetail | CourseSummary) {
+  const template = 'course_templates' in row ? row.course_templates : row.course_template_summary
+  return template?.title?.trim() || row.jobs[0]?.title || 'Kurs ohne Titel'
+}
+
+export function courseStatus(row: CourseDetail | CourseSummary) {
+  if (row.archived_at) return 'Archiviert'
+  return row.published ? 'Veröffentlicht' : 'Entwurf'
+}
+
+function fold(value: string) {
+  return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ß', 'ss')
+}
+
+export function indexCourse(row: CourseSummary) {
+  const title = courseTitle(row)
+  const search = fold(
+    [
+      title,
+      row.organisations?.name,
+      row.venue,
+      courseStatus(row),
+      row.delivery_type === 'online' ? 'Online' : row.delivery_type === 'onsite' ? 'Vor Ort' : '',
+      ...row.jobs.map((job) => job.title),
+    ].join(' '),
+  )
+  return { row, title, search }
+}
+export type CourseEntry = ReturnType<typeof indexCourse>
+
+export function filterCourses(entries: CourseEntry[], term: string) {
+  if (!term.trim()) return entries
+  const words = fold(term.trim()).split(/\s+/)
+  return entries.filter((entry) => words.every((word) => entry.search.includes(word)))
+}
+
+const dates = new Map<string, Intl.DateTimeFormat>()
+export function courseTime(value: string, timeZone: string | null) {
+  const zone = timeZone || 'UTC'
+  let formatter = dates.get(zone)
+  if (!formatter) {
+    try {
+      formatter = new Intl.DateTimeFormat('de-DE', {
+        timeZone: zone,
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })
+    } catch {
+      return courseTime(value, 'UTC')
+    }
+    dates.set(zone, formatter)
+  }
+  return formatter.format(new Date(value)) + (zone === 'UTC' ? ' UTC' : '')
+}
+
+export const priceAccess = z.object({ can_manage_gross: z.boolean() })
+const report = z.array(
+  z.object({
+    job_id: id,
+    claim_id: id.nullable(),
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    gross_total_amount: z.number().nonnegative().nullable(),
+  }),
+)
+
+export function orderPrices(data: unknown, job: string) {
+  return report.parse(data).map((row) => {
+    if (row.job_id !== job) throw new Error('COURSE_ORDER_MISMATCH')
+    return {
+      label: row.claim_id ? 'Bestätigter Auftrag' : 'Angebot',
+      value:
+        row.gross_total_amount === null
+          ? 'Nicht hinterlegt'
+          : new Intl.NumberFormat('de-DE', { style: 'currency', currency: row.currency }).format(
+              row.gross_total_amount,
+            ),
+    }
+  })
+}
+export type PriceView = {
+  job: string
+  state: 'loading' | CourseFailure | 'ready'
+  rows: ReturnType<typeof orderPrices>
+}

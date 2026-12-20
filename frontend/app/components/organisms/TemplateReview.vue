@@ -1,0 +1,97 @@
+<script setup lang="ts">
+import { AlertTriangle } from 'lucide-vue-next'
+import { RouterLink } from 'vue-router'
+import Button from '~/components/ui/Button.vue'
+import Input from '~/components/ui/Input.vue'
+import type { TemplatePlan } from '~/lib/template-removal'
+
+defineProps<{
+  plan?: TemplatePlan
+  linked: { id: string }[]
+  busy: boolean
+  failure?: string
+}>()
+const acknowledged = defineModel<boolean>('acknowledged', { required: true })
+const confirmation = defineModel<string>('confirmation', { required: true })
+defineEmits<{ confirm: []; cancel: []; retry: [] }>()
+const dependencyNames: Record<string, string> = {
+  'public.course_runs': 'Kursdurchführungen',
+  'private.wiki_revision_course_templates': 'Wiki-Verknüpfungen',
+  'public.documents': 'Dokumente',
+  'public.jobs': 'Aufträge',
+}
+</script>
+
+<template>
+  <section class="space-y-4 border-t border-hairline pt-4 text-sm" aria-label="Löschvorschau">
+    <h3 class="flex items-center gap-2 font-semibold text-danger">
+      <AlertTriangle class="size-4" aria-hidden="true" />Vorlage endgültig löschen
+    </h3>
+    <p v-if="busy" role="status">Anfrage wird verarbeitet …</p>
+    <p v-else-if="failure" role="alert">{{ failure }}</p>
+    <div v-else-if="linked.length" class="space-y-2">
+      <p role="alert">Diese Vorlage wird noch verwendet. Verknüpfte Kurse verhindern die Löschung.</p>
+      <Button
+        v-for="(run, index) in linked"
+        :key="run.id"
+        as-child
+        variant="link"
+        class="w-full justify-start px-0"
+      >
+        <RouterLink :to="{ path: '/courses', query: { run: run.id } }"
+          >Durchführung {{ index + 1 }} öffnen</RouterLink
+        >
+      </Button>
+    </div>
+    <template v-else-if="plan">
+      <p class="font-medium wrap-anywhere">{{ plan.label }}</p>
+      <div v-if="!plan.can_confirm || plan.blockers.length" role="alert">
+        <p>Geschützte Verknüpfungen verhindern die Löschung.</p>
+        <ul class="mt-2 list-inside list-disc">
+          <li v-for="(blocker, index) in plan.blockers" :key="index">
+            {{ dependencyNames[blocker.kind] ?? 'Weitere Abhängigkeiten' }} ({{ blocker.count }})
+          </li>
+        </ul>
+      </div>
+      <template v-else>
+        <p>
+          Die Vorlage und die folgenden Zuordnungen werden unwiderruflich gelöscht. Es gibt keinen Papierkorb.
+        </p>
+        <ul class="list-inside list-disc">
+          <li>Themenzuordnungen ({{ plan.counts['public.course_template_topics'] ?? 0 }})</li>
+          <li>Planungsbudgets ({{ plan.counts['private.course_template_planning_budgets'] ?? 0 }})</li>
+        </ul>
+        <Button
+          variant="outline"
+          type="button"
+          class="w-full whitespace-normal aria-pressed:bg-secondary"
+          :aria-pressed="acknowledged"
+          @click="acknowledged = !acknowledged"
+          >{{ acknowledged ? 'Löschumfang bestätigt' : 'Löschumfang bestätigen' }}</Button
+        >
+        <label class="grid gap-2">
+          Zur Bestätigung DELETE eingeben
+          <Input v-model="confirmation" autocomplete="off" autocapitalize="off" :spellcheck="false" />
+        </label>
+        <Button
+          type="button"
+          variant="destructive"
+          class="w-full whitespace-normal"
+          :disabled="!acknowledged || confirmation !== 'DELETE'"
+          @click="$emit('confirm')"
+          >Jetzt endgültig löschen</Button
+        >
+      </template>
+    </template>
+    <div v-if="!busy" class="flex flex-wrap gap-2">
+      <Button variant="outline" @click="$emit('cancel')">Abbrechen</Button>
+      <Button
+        v-if="failure || linked.length || plan?.blockers.length || !plan?.can_confirm"
+        variant="ghost"
+        @click="$emit('retry')"
+      >
+        Neu prüfen
+      </Button>
+    </div>
+  </section>
+</template>

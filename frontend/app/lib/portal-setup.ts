@@ -1,0 +1,93 @@
+import type { SupabaseClient, Session } from '@supabase/supabase-js'
+
+export type PortalLink = { type: 'invite' | 'recovery' | 'pkce'; token: string } | { type: 'invalid' }
+
+export function readPortalLink(location: URL): PortalLink | null {
+  if (location.pathname.replace(/\/$/, '') !== '/auth/callback') return null
+  const params = location.searchParams
+  const type = params.get('type')
+  const hash = params.get('token_hash')
+  const code = params.get('code')
+  if (location.hash) return { type: 'invalid' }
+  if (
+    params.size === 2 &&
+    (type === 'invite' || type === 'recovery') &&
+    hash &&
+    /^[A-Za-z0-9_-]{20,512}$/.test(hash)
+  )
+    return { type, token: hash }
+  if (params.size === 1 && code && /^[A-Za-z0-9_-]{20,512}$/.test(code)) return { type: 'pkce', token: code }
+  return { type: 'invalid' }
+}
+
+export function validPassword(value: string) {
+  return (
+    value.length >= 8 &&
+    value.length <= 128 &&
+    /[A-Z]/.test(value) &&
+    /[a-z]/.test(value) &&
+    /[0-9]/.test(value) &&
+    /[!@#$%^&*()_+\-=[\]{}|;:,.<>?/]/.test(value)
+  )
+}
+
+export async function assertCurrent(client: SupabaseClient, expected: Session) {
+  const { data, error } = await client.auth.getSession()
+  if (
+    error ||
+    data.session?.user.id !== expected.user.id ||
+    data.session.access_token !== expected.access_token
+  )
+    throw new Error('session_changed')
+}
+
+/** Pin the initiating token. Do not write an SDK session captured before a possible logout. */
+export async function savePortalPassword(
+  client: SupabaseClient,
+  expected: Session,
+  backend: string,
+  key: string,
+  password: string,
+) {
+  if (!validPassword(password)) throw new Error('invalid_password')
+  await assertCurrent(client, expected)
+  const response = await fetch(backend.replace(/\/+$/, '') + '/auth/v1/user', {
+    method: 'PUT',
+    headers: {
+      apikey: key,
+      Authorization: 'Bearer ' + expected.access_token,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ password }),
+    cache: 'no-store',
+    credentials: 'omit',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!response.ok || (await response.json())?.id !== expected.user.id)
+    throw new Error('password_not_confirmed')
+  await assertCurrent(client, expected)
+}
+
+export async function enrollAuthenticator(client: SupabaseClient, expected: Session) {
+  const mfa = client.auth.mfa
+  const friendlyName = 'Portal authenticator'
+  const { data, error } = await mfa.listFactors()
+  if (error || data.totp.some((f) => f.status === 'verified')) throw new Error('factor_changed')
+  for (const factor of data.all) {
+    if (
+      factor.factor_type === 'totp' &&
+      factor.status === 'unverified' &&
+      factor.friendly_name === friendlyName
+    ) {
+      await assertCurrent(client, expected)
+      const removed = await mfa.unenroll({ factorId: factor.id })
+      if (removed.error) throw removed.error
+    }
+  }
+  await assertCurrent(client, expected)
+  const result = await mfa.enroll({ factorType: 'totp', issuer: 'Luminovia', friendlyName })
+  if (result.error) throw result.error
+  await assertCurrent(client, expected)
+  return { id: result.data.id, secret: result.data.totp.secret, qr: result.data.totp.qr_code }
+}

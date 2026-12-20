@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest'
+import {
+  courseDetail,
+  courseFailure,
+  coursePage,
+  courseRequest,
+  courseTime,
+  courseTitle,
+  filterCourses,
+  indexCourse,
+  orderPrices,
+  priceAccess,
+} from '../app/lib/course-library'
+
+const actor = 'be672220-50b6-404b-9710-df92d2e8c95c'
+const id = '045360e7-cb22-42d2-8d55-11fc4d8745f3'
+const job = 'f7d15bd2-d907-4300-8037-94d12cc9e315'
+const run = {
+  id,
+  created_at: '2026-03-04T10:00:00.123456+00:00',
+  archived_at: null,
+  published: false,
+  time_zone: 'Europe/Berlin',
+  delivery_type: 'onsite',
+  venue: 'Hauptstraße',
+  teaching_language: 'de',
+  organisations: { name: 'Köln GmbH' },
+  course_sessions: [{ id, starts_at: '2026-03-29T00:30:00+00:00', ends_at: '2026-03-29T01:30:00+00:00' }],
+  jobs: [{ id: job, title: 'Einführung SQL', status: 'draft', company_internal: false }],
+}
+const summary = { title: 'Datenbanken', description: null, exam_required: false }
+const row = { ...run, course_template_summary: summary }
+
+describe('Kursbibliothek', () => {
+  it('uses the exact Rust selector and keeps detail requests separate from cursors', () => {
+    expect(courseRequest(actor, run)).toEqual({
+      actor,
+      p_lookup: 'runs',
+      assignments: false,
+      own: false,
+      metadata: true,
+      internal: false,
+      before_at: run.created_at,
+      before_id: run.id,
+    })
+    expect(courseRequest(actor, id, true)).toEqual({
+      actor,
+      p_lookup: 'runs',
+      assignments: true,
+      own: false,
+      metadata: true,
+      internal: false,
+      run: id,
+    })
+    expect(() => courseRequest(actor, 'kein-kurs')).toThrow()
+  })
+
+  it('preserves microsecond ordering and rejects oversized, duplicate or reversed pages', () => {
+    const earlier = { ...row, created_at: '2026-03-04T10:00:00.123455+00:00' }
+    expect(coursePage([earlier], { ...run, id: job })).toHaveLength(1)
+    expect(() => coursePage([row], { ...earlier, id: actor })).toThrow()
+    expect(() => coursePage([row, row])).toThrow()
+    expect(() => coursePage([row, { ...row, id: job }, earlier])).toThrow()
+    expect(() => coursePage(Array(51).fill(row))).toThrow()
+    expect(() => coursePage(null)).toThrow()
+  })
+
+  it('accepts restricted metadata, validates the requested ID and preserves full course content', () => {
+    expect(courseDetail([], id)).toBeUndefined()
+    const detail = { ...run, course_templates: { ...summary, syllabus: 'Joins' } }
+    expect(courseDetail([detail], id)?.course_templates?.syllabus).toBe('Joins')
+    expect(() => courseDetail([detail], actor)).toThrow()
+    expect(() => courseDetail([row], id)).toThrow()
+    expect(courseTitle({ ...row, course_template_summary: null })).toBe('Einführung SQL')
+  })
+
+  it('searches normalized titles, places and jobs without requiring another request', () => {
+    const entries = coursePage([row]).map(indexCourse)
+    expect(filterCourses(entries, 'koln  STRASSE Daten SQL')).toEqual(entries)
+    expect(filterCourses(entries, '  ')).toBe(entries)
+    expect(filterCourses(entries, 'Berlin')).toEqual([])
+  })
+
+  it('renders times in the course timezone across the spring clock change', () => {
+    expect(courseTime(run.course_sessions[0]!.starts_at, run.time_zone)).toContain('01:30')
+    expect(courseTime(run.course_sessions[0]!.ends_at, run.time_zone)).toContain('03:30')
+    expect(courseTime(run.course_sessions[0]!.ends_at, 'unknown')).toContain('UTC')
+  })
+
+  it('rejects mismatched prices and never converts restricted totals to zero', () => {
+    const price = { job_id: job, claim_id: null, gross_total_amount: null, currency: 'EUR' }
+    expect(orderPrices([price], job)[0]?.value).toBe('Nicht hinterlegt')
+    expect(orderPrices([{ ...price, gross_total_amount: 250.25 }], job)[0]?.value).toContain('250,25')
+    expect(() => orderPrices([price], id)).toThrow()
+    expect(priceAccess.safeParse({ can_manage_gross: 'true' }).success).toBe(false)
+    expect(courseFailure({ code: '42501' })).toBe('denied')
+    expect(courseFailure({ code: '503' })).toBe('unavailable')
+  })
+})

@@ -1,0 +1,62 @@
+<script setup lang="ts">
+import { X } from 'lucide-vue-next'
+import { onMounted, onUnmounted, ref } from 'vue'
+import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
+
+withDefaults(defineProps<{ open?: boolean; title: string; description?: string }>(), { open: false })
+const emit = defineEmits<{ 'update:open': [value: boolean] }>()
+
+const query = typeof window === 'undefined' ? undefined : window.matchMedia('(min-width: 80rem)')
+const wide = ref(Boolean(query?.matches))
+function resize() {
+  wide.value = Boolean(query?.matches)
+}
+onMounted(() => {
+  resize()
+  query?.addEventListener('change', resize)
+})
+onUnmounted(() => query?.removeEventListener('change', resize))
+</script>
+
+<template>
+  <aside v-if="open && wide" :aria-label="title" class="sticky top-5 w-80 max-w-full shrink-0 self-start">
+    <Card
+      class="flex max-h-[calc(100dvh-2.5rem)] flex-col overflow-hidden rounded-xl border border-hairline bg-surface p-0 shadow-none"
+    >
+      <header class="flex items-start justify-between gap-3 border-b border-hairline p-5">
+        <div class="min-w-0">
+          <h2 class="text-base font-semibold wrap-anywhere">{{ title }}</h2>
+          <p v-if="description" class="mt-1 text-sm text-muted-foreground">{{ description }}</p>
+        </div>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          aria-label="Details schließen"
+          class="-mt-1.5 -mr-1.5 shrink-0"
+          @click="emit('update:open', false)"
+        >
+          <X class="size-4" aria-hidden="true" />
+        </Button>
+      </header>
+      <div class="min-h-0 space-y-5 overflow-y-auto p-5">
+        <div v-if="$slots.metadata" class="flex flex-wrap gap-2"><slot name="metadata" /></div>
+        <slot />
+      </div>
+      <footer v-if="$slots.footer" class="border-t border-hairline p-5"><slot name="footer" /></footer>
+    </Card>
+  </aside>
+  <PanelDrawer
+    v-else-if="!wide"
+    :open="open"
+    :title="title"
+    :description="description"
+    @update:open="emit('update:open', $event)"
+  >
+    <div v-if="$slots.metadata" class="mb-5 flex flex-wrap gap-2"><slot name="metadata" /></div>
+    <slot />
+    <template v-if="$slots.footer" #footer><slot name="footer" /></template>
+  </PanelDrawer>
+</template>

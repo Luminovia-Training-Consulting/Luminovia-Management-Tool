@@ -10,6 +10,11 @@ export default tseslint.config(
         // Pinned upstream source and generated/private files are excluded from local JS lint rules.
         ignores: [
             "dist",
+            "frontend/.nuxt",
+            "frontend/.output",
+            "frontend/dist",
+            "frontend/test-results",
+            "frontend/playwright-report",
             "deploy/lms-content/h5p/dist",
             // Tests replace this generated report tree; it contains no maintained source.
             "coverage",
@@ -22,6 +27,14 @@ export default tseslint.config(
     },
     js.configs.recommended,
     ...tseslint.configs.recommended,
+    {
+        files: ["frontend/scripts/**/*.mjs"],
+        languageOptions: {globals: globals.node},
+    },
+    {
+        files: ["frontend/public/**/*.js"],
+        languageOptions: {globals: globals.browser},
+    },
     {
         files: ["tests/frontend-checks/**/*.mjs", "vite-plugins/**/*.ts", "*.{js,ts}"],
         // Frontend check, Vite plugin and root config programs run in Node, not in the browser.
