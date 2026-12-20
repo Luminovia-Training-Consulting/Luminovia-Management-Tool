@@ -33,8 +33,8 @@
         "supabase/functions/_shared/request-logging.ts:23",
         "supabase/functions/portal-api/handler.ts:194"
       ],
-      "proposed_test": "Überlanger Request-Stream liefert `413 request_too_large` ohne Upstream-Aufruf.",
-      "open_boundary": "Abbruchverhalten und installierte Limits"
+      "proposed_test": "An oversized request stream returns `413 request_too_large` without calling upstream.",
+      "open_boundary": "Cancellation behavior and installed limits"
     },
     {
       "id": "P1-02",
@@ -47,8 +47,8 @@
         "supabase/functions/portal-api/handler.ts:145,286",
         "supabase/functions/accounts/openapi.ts:221"
       ],
-      "proposed_test": "Unbekannter Alias liefert 404, unzulässige Methode 405 mit `Allow`.",
-      "open_boundary": "Installierte Aliasvarianten und externe Aufrufer"
+      "proposed_test": "An unknown alias returns 404. A disallowed method returns 405 with `Allow`.",
+      "open_boundary": "Installed alias variants and external callers"
     },
     {
       "id": "P1-03",
@@ -62,8 +62,8 @@
         "src/features/auth/auth-context.tsx:65",
         "src/features/chat/realtime.ts:143"
       ],
-      "proposed_test": "Verspätetes `getSession()` nach Akteurwechsel überschreibt weder Sitzung noch Cache.",
-      "open_boundary": "Browser-Aufrufe, effektive Grants und Realtime-Publikation"
+      "proposed_test": "A delayed `getSession()` result after an actor change leaves both the session and the cache intact.",
+      "open_boundary": "Browser calls, effective grants and Realtime publication"
     },
     {
       "id": "P1-04",
@@ -77,8 +77,8 @@
         "src/features/jobs/lifecycle-api.ts:135",
         "src/features/operations/courses.tsx:1021"
       ],
-      "proposed_test": "Zwei berechtigte Bewerbungen auf den letzten Platz ergeben genau eine bestätigte Reservierung.",
-      "open_boundary": "Wirksame Claim-Transaktion unter Konkurrenz"
+      "proposed_test": "Two eligible applications for the last place produce exactly one confirmed reservation.",
+      "open_boundary": "Effective claim transaction under contention"
     },
     {
       "id": "P1-05",
@@ -92,8 +92,8 @@
         "src/features/commercial/invoice-settlement.ts:81",
         "src/features/commercial/api.ts:83"
       ],
-      "proposed_test": "Bei einem vereinbarten Cent und Zahlung von 1 auf 2 rundet der anteilige Cent auf 1.",
-      "open_boundary": "Rundungsgleichheit mit SQL und Währungsfälle"
+      "proposed_test": "With one cent agreed and 1 of 2 paid, the prorated amount rounds to 1 cent.",
+      "open_boundary": "Rounding parity with SQL and currency cases"
     },
     {
       "id": "P1-06",
@@ -107,8 +107,8 @@
         "src/features/accounts/academy-licence-api.ts:17",
         "supabase/migrations/20261210100006_platform_lms_switch.sql:125"
       ],
-      "proposed_test": "LMS-Schalter aus sperrt die nächste LMS-Mutation. Der Academy-Lizenzstatus bleibt unabhängig.",
-      "open_boundary": "Sperrverhalten, Grants und Editionsmatrix"
+      "proposed_test": "Disabling the LMS switch blocks the next LMS mutation. Academy license status remains independent.",
+      "open_boundary": "Blocking behavior, grants and edition matrix"
     },
     {
       "id": "P1-07",
@@ -122,8 +122,8 @@
         "src/features/chat/realtime.ts:143",
         "src/features/notifications/api.ts:55"
       ],
-      "proposed_test": "Überlappender Termin erscheint. Ein Termin mit Ende exakt am Fensterbeginn fehlt.",
-      "open_boundary": "Realtime-Zustellung nach Mitgliedschaftsentzug und Inbox-Autorisierung"
+      "proposed_test": "An overlapping event appears. An event ending exactly at the start of the window is excluded.",
+      "open_boundary": "Realtime delivery after membership revocation and inbox authorization"
     },
     {
       "id": "P1-08",
@@ -137,8 +137,8 @@
         "supabase/functions/files/index.ts:653,827",
         "src/features/learning/scorm-package.ts:269"
       ],
-      "proposed_test": "Wiederholte Scanner-Ablehnung liefert 422. Die exakte Version bleibt in Quarantäne und ist nicht herunterladbar.",
-      "open_boundary": "Separater Nachweis für Wiederholung bei Scanner-Ausfall"
+      "proposed_test": "Repeated scanner rejection returns 422. The exact version remains quarantined and unavailable for download.",
+      "open_boundary": "Separate evidence of retries during scanner outages"
     },
     {
       "id": "P1-09",
@@ -152,8 +152,8 @@
         "scripts/notification-push-worker.mjs:412",
         "deploy/hostinger/selfhost/runtime/worker-dispatch.mjs:10"
       ],
-      "proposed_test": "SMTP nimmt die Nachricht an, der Abschluss-RPC scheitert. Erwartet sind genau ein Versand, ein unbestätigter Abschluss und keine sofortige Wiederholung.",
-      "open_boundary": "Lease-Ablauf, Scheduler und Providerverhalten"
+      "proposed_test": "SMTP accepts the message and the completion RPC fails. Expect exactly one send, one unconfirmed completion and no immediate retry.",
+      "open_boundary": "Lease expiration, scheduler and provider behavior"
     },
     {
       "id": "P1-10",
@@ -167,8 +167,8 @@
         "src/lib/supabase.ts:13",
         "src/features/commercial/api.ts:1"
       ],
-      "proposed_test": "Beim selben Datensatz mit fehlendem optionalem Job-Feld zeigt der Verbraucher für Alt- und Neuvertrag dasselbe Verhalten.",
-      "open_boundary": "Laufzeitverhalten bei fehlenden oder ungültigen Werten"
+      "proposed_test": "For the same record missing an optional job field, the consumer behaves identically under the old and new contracts.",
+      "open_boundary": "Runtime behavior with missing or invalid values"
     },
     {
       "id": "P1-11",
@@ -182,8 +182,8 @@
         "scripts/revamp/migration-history/src/replay.rs:7",
         "scripts/testing/database.mjs:103"
       ],
-      "proposed_test": "Intakte Migrationsfolge passiert. Fehlende frühere Version oder veränderte Statements stoppen den Lauf.",
-      "open_boundary": "Tatsächlicher Ledger und isolierter Replay"
+      "proposed_test": "An intact migration sequence passes. A missing earlier version or changed statements stop the run.",
+      "open_boundary": "Actual ledger and isolated replay"
     },
     {
       "id": "P1-12",
@@ -197,8 +197,8 @@
         "supabase/migrations/20261115203718_taxonomy_catalogue_management.sql:20",
         "supabase/migrations/20261123013000_shared_training_taxonomy.sql:178"
       ],
-      "proposed_test": "Nach einem normalen Replay haben Linux/Python die erwarteten Referenz-IDs ohne Duplikate.",
-      "open_boundary": "Aktiver Katalog und Verhalten mit Bestandsdaten"
+      "proposed_test": "After a standard replay, Linux/Python have the expected reference IDs without duplicates.",
+      "open_boundary": "Active catalog and behavior with existing data"
     },
     {
       "id": "P1-13",
@@ -211,8 +211,8 @@
         "supabase/migrations/20261211070220_scope_finance_earnings_snapshot.sql:107",
         "src/features/commercial/api.ts:116"
       ],
-      "proposed_test": "Der Finanz-Snapshot zeigt die eigene Buchung. Fremde Buchungen bleiben der Finanzrolle vorbehalten, anonyme Aufrufe und GET werden abgelehnt.",
-      "open_boundary": "Effektive RPC-Signatur, Grants und Laufzeitfilter"
+      "proposed_test": "The finance snapshot shows the caller's own entry. Only the finance role can see other users' entries. Anonymous calls and GET requests are rejected.",
+      "open_boundary": "Effective RPC signature, grants and runtime filters"
     },
     {
       "id": "P1-14",
@@ -225,8 +225,8 @@
         "supabase/migrations/20261115111133_portal_foundation.sql:211,391",
         "supabase/migrations/20261211083733_course_json_direct_platform_staffing.sql:1"
       ],
-      "proposed_test": "Die Importausnahme endet mit der Transaktion. Der direkte Helper-Aufruf bleibt gesperrt.",
-      "open_boundary": "Effektive ACLs und Identität bei Pool-Wiederverwendung"
+      "proposed_test": "The import exception ends with the transaction. Direct calls to the helper remain blocked.",
+      "open_boundary": "Effective ACLs and identity on pooled connection reuse"
     },
     {
       "id": "P1-15",
@@ -239,8 +239,8 @@
         "supabase/migrations/20261115111133_portal_foundation.sql:298",
         "supabase/migrations/20261122115202_fence_blocked_lecturer_quote_status.sql:5"
       ],
-      "proposed_test": "Wiederholung mit demselben Schlüssel und Konkurrenz um den letzten Platz erzeugen jeweils höchstens eine dauerhafte Buchung ohne Teilwirkungen.",
-      "open_boundary": "Aktive Claim-Definition und tatsächliche Sperrfolge"
+      "proposed_test": "Retries with the same key and contention for the last place each produce at most one durable booking with no partial effects.",
+      "open_boundary": "Active claim definition and actual locking order"
     },
     {
       "id": "P1-16",
@@ -253,8 +253,8 @@
         "supabase/migrations/20261210221003_company_monthly_spending_window.sql:39",
         "supabase/migrations/20261210220011_page_company_invoice_intake_agreements.sql:4"
       ],
-      "proposed_test": "Berliner Zeitumstellung und exklusive Monatsgrenze liefern die erwarteten Summen je Währung.",
-      "open_boundary": "Reale Query-Pläne und Datenverteilung"
+      "proposed_test": "The Berlin daylight saving time transition and exclusive month boundary yield the expected totals per currency.",
+      "open_boundary": "Actual query plans and data distribution"
     },
     {
       "id": "P1-17",
@@ -268,8 +268,8 @@
         "src/features/auth/auth-context.test.tsx:107",
         "supabase/migrations/20261122013600_privileged_authenticator_policy.sql:23"
       ],
-      "proposed_test": "AAL1→AAL2 leert den privaten Cache. Ein reiner Ablaufzeit-Refresh derselben AAL2-Sitzung erhält ihn.",
-      "open_boundary": "Tatsächliche MFA-Richtlinie und Pool-Isolation"
+      "proposed_test": "AAL1→AAL2 clears the private cache. Refreshing only the expiration time of the same AAL2 session preserves it.",
+      "open_boundary": "Actual MFA policy and pool isolation"
     },
     {
       "id": "P1-18",
@@ -283,8 +283,8 @@
         "src/features/jobs/jobs.tsx:328",
         "vite.config.ts:470"
       ],
-      "proposed_test": "Zwei parallele Anfragen desselben Akteurs mit demselben Schlüssel ergeben eine Buchung und konsistente Belege.",
-      "open_boundary": "Aktiver Vertrag und ausgeführte Charakterisierung"
+      "proposed_test": "Two concurrent requests from the same actor with the same key produce one booking and consistent supporting records.",
+      "open_boundary": "Active contract and characterization tests run"
     },
     {
       "id": "P1-19",
@@ -298,8 +298,8 @@
         "deploy/hostinger/Caddyfile:91",
         "deploy/hostinger/backups/README.md:166"
       ],
-      "proposed_test": "Digest-Abweichung stoppt die Übernahme. Geprüfte Replik und Nachweis bleiben erhalten.",
-      "open_boundary": "Installierter Stand, Restore-Nachweis und Alarmierung"
+      "proposed_test": "A digest mismatch stops promotion. The verified replica and evidence remain intact.",
+      "open_boundary": "Installed version, restore evidence and alerting"
     },
     {
       "id": "P1-20",
@@ -313,8 +313,8 @@
         "deploy/hostinger/updates/updater.py:621",
         "docs/REVAMP_ROADMAP.md:150,188"
       ],
-      "proposed_test": "Upgrade mit passender Migrationsfolge gelingt. Lücke oder Abweichung stoppt vor der ersten anstehenden Änderung.",
-      "open_boundary": "Unterstützte Editionsmatrix, Replay und Laufzeiten"
+      "proposed_test": "An upgrade succeeds with a matching migration sequence. A gap or mismatch stops the upgrade before the first pending change.",
+      "open_boundary": "Supported edition matrix, replay and execution times"
     }
   ]
 }
