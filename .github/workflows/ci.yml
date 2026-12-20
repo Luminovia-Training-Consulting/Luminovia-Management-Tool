@@ -529,28 +529,7 @@ jobs:
           PORTAL_KVM_BASELINE: ${{ vars.CMS_INSTALLED_BASELINE || 'd9d0bed6' }}
           VITE_SUPABASE_URL: ${{ vars.CMS_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CMS_SUPABASE_PUBLISHABLE_KEY }}
-        run: |
-          set -euo pipefail
-          # Profiles are cumulative. Reject gaps before compiling the site.
-          previous=1
-          for flag in PORTAL_RUST_PACKAGE PORTAL_RUST_STORAGE_ONLY PORTAL_RUST_DELIVERY_ONLY PORTAL_RUST_NO_EDGE PORTAL_RUST_NATIVE_COMPOSE; do
-            value="${!flag:-0}"
-            case "$previous:$value" in
-              1:1|1:0|0:0) previous="$value" ;;
-              *) echo "Invalid native release profile at $flag" >&2; exit 1 ;;
-            esac
-          done
-          if [ "${PORTAL_RUST_STORAGE_ONLY:-0}" = "1" ]; then
-            test "$PORTAL_KVM_BASELINE" = "d9d0bed6"
-          fi
-          test -n "$VITE_SUPABASE_URL"
-          test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
-          # Every profile uses the locked Rust release planner.
-          rustup toolchain install 1.100.1 --profile minimal --no-self-update
-          export RUSTUP_TOOLCHAIN=1.100.1
-          # The exact same-run Typecheck gate already passed before this release job.
-          npx vite build
-          CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo run --locked --manifest-path backend/Cargo.toml --features release-pack --bin luminovia-package -- --package-release --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/cms-release"
+        run: bash scripts/build-cms-candidate.sh --already-typechecked
       - name: Publish immutable update after verification
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,51 @@
+name: Native CMS candidate
+run-name: Validate native CMS candidate ${{ github.sha }}
+on:
+  workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: Exact main commit for isolated acceptance, without publishing
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: native-candidate-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'Luminovia-Training-Consulting/Luminovia-Management-Tool' && github.ref == 'refs/heads/main' && inputs.expected_commit == github.sha
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --prefer-offline
+      - name: Build Linux binaries and static client
+        env:
+          PORTAL_RUST_PACKAGE: "1"
+          PORTAL_RUST_STORAGE_ONLY: "1"
+          PORTAL_RUST_DELIVERY_ONLY: "1"
+          PORTAL_RUST_NO_EDGE: "1"
+          PORTAL_RUST_NATIVE_COMPOSE: "1"
+          PORTAL_KVM_BASELINE: ${{ vars.CMS_INSTALLED_BASELINE || 'd9d0bed6' }}
+          VITE_SUPABASE_URL: ${{ vars.CMS_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CMS_SUPABASE_PUBLISHABLE_KEY }}
+        run: bash scripts/build-cms-candidate.sh
+      - name: Retain the exact candidate for isolated acceptance
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-cms-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/cms-release/cms-release.json
+            ${{ runner.temp }}/cms-release/cms-release.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
