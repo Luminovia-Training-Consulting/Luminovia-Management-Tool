@@ -347,6 +347,9 @@ pub(crate) fn package_group(name: &str) -> &str {
     if name.starts_with("@tiptap/") {
         return "tiptap";
     }
+    if name.starts_with("@dnd-kit/") {
+        return "dnd-kit";
+    }
     if matches!(
         name,
         "react" | "react-dom" | "@types/react" | "@types/react-dom"

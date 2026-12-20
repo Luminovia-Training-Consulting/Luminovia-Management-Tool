@@ -1613,6 +1613,10 @@ services:
             package_group("@playwright/test"),
             package_group("playwright-core")
         );
+        assert_eq!(
+            package_group("@dnd-kit/dom"),
+            package_group("@dnd-kit/react")
+        );
     }
 
     #[tokio::test]

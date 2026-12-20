@@ -310,6 +310,20 @@ pub(crate) async fn check_candidate(options: CandidateCheckOptions) -> Result<()
     })
     .await;
 
+    if env::var("GITHUB_ACTIONS").ok().as_deref() == Some("true") {
+        if let Err(ref err) = run_result {
+            println!(
+                "{}",
+                diagnostics::format_github_actions_error_annotation(err, &secrets)
+            );
+        } else if let Err(ref err) = cleanup_result {
+            println!(
+                "{}",
+                diagnostics::format_github_actions_error_annotation(err, &secrets)
+            );
+        }
+    }
+
     let (mut summary, pg_proof) = run_result?;
     cleanup_result?;
     summary["cleanupPassed"] = json!(true);

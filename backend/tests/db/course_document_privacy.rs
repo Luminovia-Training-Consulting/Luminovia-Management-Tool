@@ -54,6 +54,7 @@ async fn build_course_registry_fixture() -> Result<PathBuf, QaError> {
         "HOME",
         "CARGO_HOME",
         "RUSTUP_HOME",
+        "RUSTUP_TOOLCHAIN",
         "TMPDIR",
         "TEMP",
         "TMP",

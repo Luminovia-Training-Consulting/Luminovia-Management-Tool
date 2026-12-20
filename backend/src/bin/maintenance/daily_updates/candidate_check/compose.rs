@@ -37,6 +37,12 @@ pub(crate) fn candidate_database_command(command: Option<&[String]>) -> Option<V
             .map(|(index, argument)| {
                 if argument == "log_min_messages=fatal" && index > 0 && cmd[index - 1] == "-c" {
                     "log_min_messages=log".to_owned()
+                } else if let Some(val) = argument.strip_prefix("max_connections=")
+                    && index > 0
+                    && cmd[index - 1] == "-c"
+                    && val.parse::<u32>().ok().is_some_and(|n| n < 120)
+                {
+                    "max_connections=120".to_owned()
                 } else {
                     argument.clone()
                 }

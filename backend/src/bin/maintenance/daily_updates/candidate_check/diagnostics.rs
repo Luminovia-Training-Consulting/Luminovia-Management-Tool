@@ -348,6 +348,26 @@ pub(crate) fn candidate_command_failure(
     )
 }
 
+/// Format a bounded, redacted GitHub Actions `::error::` annotation preserving the header and tail.
+pub(crate) fn format_github_actions_error_annotation(message: &str, secrets: &[String]) -> String {
+    let redacted = redact_candidate_diagnostic(message, secrets);
+    let char_count = redacted.chars().count();
+    let bounded = if char_count <= 2_000 {
+        redacted
+    } else {
+        let first_line = redacted.lines().next().unwrap_or("");
+        let head: String = first_line.chars().take(160).collect();
+        let skip = char_count - 1_800;
+        let tail: String = redacted.chars().skip(skip).collect();
+        format!("{head}\n...\n{tail}")
+    };
+    let escaped = bounded
+        .replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A");
+    format!("::error title=candidate-check::{escaped}")
+}
+
 /// Accept only a completed candidate-owned probe receipt, never an empty success exit.
 pub(crate) fn financial_probe_receipt(output: &str, phase: &str) -> Result<Value, String> {
     let last_line = output

@@ -13,7 +13,7 @@ use super::{
     diagnostics::{
         candidate_command_failure, candidate_container_health_diagnostics,
         candidate_database_memory_diagnostics, candidate_service_diagnostics,
-        changed_runtime_services, financial_probe_receipt,
+        changed_runtime_services, financial_probe_receipt, format_github_actions_error_annotation,
     },
     migrations::{accepted_baseline_migrations, baseline_fixture_migrations},
     suites::{
@@ -119,6 +119,8 @@ fn database_options_and_memory_health_diagnostics() {
         "postgres".to_owned(),
         "-c".to_owned(),
         "log_min_messages=fatal".to_owned(),
+        "-c".to_owned(),
+        "max_connections=60".to_owned(),
     ];
     assert_eq!(
         candidate_database_command(Some(&cmd)).unwrap(),
@@ -126,7 +128,18 @@ fn database_options_and_memory_health_diagnostics() {
             "postgres".to_owned(),
             "-c".to_owned(),
             "log_min_messages=log".to_owned(),
+            "-c".to_owned(),
+            "max_connections=120".to_owned(),
         ]
+    );
+    let high_conn_cmd = vec![
+        "postgres".to_owned(),
+        "-c".to_owned(),
+        "max_connections=200".to_owned(),
+    ];
+    assert_eq!(
+        candidate_database_command(Some(&high_conn_cmd)).unwrap(),
+        high_conn_cmd
     );
     let db = json!({ "mem_limit": 384 * 1024 * 1024, "command": cmd });
     let updated = candidate_database_options(&db);
@@ -499,4 +512,30 @@ async fn check_candidate_fails_closed_before_docker_on_missing_or_inside_proof_o
     .await
     .unwrap_err();
     assert!(err.contains("outside source checkouts"));
+}
+
+#[test]
+fn format_github_actions_error_annotation_redacts_escapes_and_bounds() {
+    let secret = "fictional-candidate-password-12345";
+    let token = "eyJmaWN0aW9uYWw.eyJmaXh0dXJlLnVzZXI.signature";
+    let key = "sb_secret_fictional_fixture_key";
+    let short = format!("Candidate operation failed: api 100%\n{secret}\r\n{token} {key}");
+    let short_annotation = format_github_actions_error_annotation(&short, &[secret.to_owned()]);
+    assert!(short_annotation.starts_with("::error title=candidate-check::"));
+    assert!(short_annotation.contains("100%25%0A[redacted]%0D%0A[redacted JWT] [redacted key]"));
+    assert!(!short_annotation.contains(secret));
+    assert!(!short_annotation.contains(token));
+    assert!(!short_annotation.contains(key));
+
+    let long_msg = format!(
+        "Candidate operation failed: /tmp/api-bin header {secret}\n{}\nfailures:\n    api_example_failure\ntest result: FAILED. 1 failed; 64 passed",
+        "ä".repeat(2_500)
+    );
+    let long_annotation = format_github_actions_error_annotation(&long_msg, &[secret.to_owned()]);
+    assert!(long_annotation.starts_with("::error title=candidate-check::"));
+    assert!(long_annotation.contains("Candidate operation failed: /tmp/api-bin header [redacted]"));
+    assert!(long_annotation.contains("%0A...%0A"));
+    assert!(long_annotation.contains("failures:%0A    api_example_failure%0Atest result: FAILED"));
+    assert!(!long_annotation.contains(secret));
+    assert!(long_annotation.chars().count() < 2_100);
 }
