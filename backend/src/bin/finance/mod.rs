@@ -25,6 +25,24 @@ use repository::DashboardRepository;
 // Limit simultaneously buffered snapshots per router, including CPU work
 // that may outlive a disconnected client.
 const IN_FLIGHT: usize = 8;
+
+// Several panels can arrive together on navigation. Queue at most one more
+// wave briefly before starting any work. Dropping the request releases its
+// place and never replays a command or holds a database connection.
+async fn request_slot(capacity: Arc<Semaphore>) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    static WAITING: Semaphore = Semaphore::const_new(IN_FLIGHT);
+    if let Ok(permit) = capacity.clone().try_acquire_owned() {
+        return Some(permit);
+    }
+    let _waiting = WAITING.try_acquire().ok()?;
+    tokio::time::timeout(
+        std::time::Duration::from_millis(400),
+        capacity.acquire_owned(),
+    )
+    .await
+    .ok()?
+    .ok()
+}
 use luminovia_backend::invoice_repository::routes::*;
 use luminovia_backend::invoice_repository::{
     CATALOGUE_ROUTES, EDITOR_ROUTES, EXCHANGE_ROUTES, ExchangeRequest, FRAMEWORK_ROUTES,
@@ -597,7 +615,7 @@ async fn summary(
         let Some(args) = args.filter(|_| supported) else {
             return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
         };
-        let Ok(_permit) = capacity.try_acquire_owned() else {
+        let Some(_permit) = request_slot(capacity).await else {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
         };
         let session = match repository.direct_session(authorization).await {
@@ -624,7 +642,7 @@ async fn summary(
     let Some(query) = finance_query(uri.path(), &body) else {
         return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
     };
-    let Ok(_permit) = capacity.try_acquire_owned() else {
+    let Some(_permit) = request_slot(capacity).await else {
         return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
     };
     match repository.direct_read(reader, authorization, query).await {

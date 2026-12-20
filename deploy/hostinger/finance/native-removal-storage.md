@@ -4,6 +4,13 @@ Provision this only with the separately approved native removal database fence
 and an isolated removal database login. The fixture and ordinary reader
 installer can run without this provisioning.
 
+For a template-only rollout, set `LUMINOVIA_REMOVAL_SCOPE=course_template`
+on the private removal worker and leave the account bridge disabled. This
+restricts discovery, previews, confirmation and resumed execution to template
+targets. Check outstanding operations before switching scope. An unset scope
+uses the full supported registry. Unknown scope values prevent startup.
+The usual dependency, permission and storage checks still apply.
+
 The dedicated Storage role `luminovia_removal_storage` has no login, no bypass
 of row policies and no membership in other roles. Only the configured
 `supabase_storage_admin` connector may assume it. The role can inspect or remove

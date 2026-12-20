@@ -25,7 +25,7 @@ mod preflight;
 pub(super) mod storage;
 
 pub mod fence;
-pub use preflight::{approve, verify};
+pub use preflight::{approve, templates_only, verify};
 pub use storage::{ObjectStorage, verify_storage};
 
 /// Execution is opt-in per kind even when the preview registry grows. Accounts
@@ -118,6 +118,24 @@ fn valid_user_token(token: &str) -> bool {
 }
 
 fn root(kind: &str) -> Result<&'static str> {
+    scoped_root(kind, templates_only())
+}
+
+#[test]
+fn template_worker_refuses_other_registered_targets() {
+    assert!(scoped_root("course_template", true).is_ok());
+    for kind in ["document", "account", "course_run", "organisation", "job"] {
+        assert!(scoped_root(kind, true).is_err());
+    }
+    assert!(scoped_root("course_run", false).is_ok());
+}
+
+fn scoped_root(kind: &str, restricted: bool) -> Result<&'static str> {
+    // Both confirmation and resumption resolve the stored kind here. An
+    // opaque plan or operation from an earlier deployment cannot widen scope.
+    if restricted && kind != "course_template" {
+        return Err(DENIED);
+    }
     match kind {
         "account" if auth::ready() => review_root(kind),
         "course_run"

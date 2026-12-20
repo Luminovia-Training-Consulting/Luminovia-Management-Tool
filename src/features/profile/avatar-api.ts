@@ -4,6 +4,7 @@
  * structural validation. The file gateway does not scan images for malware.
  */
 import { queryOptions } from "@tanstack/react-query";
+import { profileRead, profileReadPolicy } from "./profile-read";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 
@@ -13,51 +14,13 @@ interface AvatarSelection {
   updated_at: string;
 }
 
-// A directory can mount dozens of avatars in one frame. Reserve server capacity
-// for the page itself and discard queued work on navigation or session changes.
-let activeSelections = 0;
-const waitingSelections = new Set<() => void>();
-async function selectionSlot(signal: AbortSignal) {
-  signal.throwIfAborted();
-  if (activeSelections < 2) {
-    activeSelections++;
-    return;
-  }
-  await new Promise<void>((resolve, reject) => {
-    const cancel = () => {
-      waitingSelections.delete(start);
-      reject(signal.reason);
-    };
-    const start = () => {
-      waitingSelections.delete(start);
-      signal.removeEventListener("abort", cancel);
-      resolve();
-    };
-    waitingSelections.add(start);
-    signal.addEventListener("abort", cancel, { once: true });
-  });
-}
-
 /** Read the profile_avatar server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
 export const avatarQuery = (actor: string, target: string) =>
   queryOptions({
     queryKey: ["avatar", actor, target],
-    queryFn: async ({ signal }) => {
-      await selectionSlot(signal);
-      try {
-        signal.throwIfAborted();
-        const result = await db()
-          .rpc("profile_avatar", { p_user_id: target })
-          .abortSignal(signal);
-        if (result.error) throw result.error;
-        return result.data as AvatarSelection | null;
-      } finally {
-        const next = waitingSelections.values().next();
-        if (next.done) activeSelections--;
-        else next.value();
-      }
-    },
-    retry: false,
+    queryFn: ({ signal }) =>
+      profileRead<AvatarSelection | null>("profile_avatar", target, signal),
+    ...profileReadPolicy,
     staleTime: 30000,
     refetchInterval: 30000,
     gcTime: 0,

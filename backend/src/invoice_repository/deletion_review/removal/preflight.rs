@@ -3,9 +3,20 @@ use std::sync::OnceLock;
 struct Approval {
     login: String,
     policy: String,
+    templates_only: bool,
 }
 static APPROVED: OnceLock<Approval> = OnceLock::new();
+pub fn templates_only() -> bool {
+    APPROVED
+        .get()
+        .is_some_and(|approval| approval.templates_only)
+}
 pub fn approve(login: &str, hash: &str) -> Result<()> {
+    let templates_only = match std::env::var_os("LUMINOVIA_REMOVAL_SCOPE") {
+        None => false,
+        Some(scope) if scope == "course_template" => true,
+        _ => return Err(DENIED),
+    };
     if !fence::valid(login)
         || hash.len() != 64
         || !hash
@@ -18,6 +29,7 @@ pub fn approve(login: &str, hash: &str) -> Result<()> {
         .set(Approval {
             login: login.to_owned(),
             policy: hash.to_owned(),
+            templates_only,
         })
         .map_err(|_| DENIED)
 }

@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import { profileRead, profileReadPolicy } from "./profile-read";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 import {
@@ -44,15 +45,12 @@ export async function saveContactVisibility(
 export const personContactQuery = (actor: string, target: string) =>
   queryOptions({
     queryKey: ["person-contact", actor, target],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await db()
-        .rpc("person_contact", { p_user_id: target })
-        .abortSignal(signal);
-      if (error) throw error;
-      return personContactSchema.parse(data);
-    },
+    queryFn: async ({ signal }) =>
+      personContactSchema.parse(
+        await profileRead("person_contact", target, signal),
+      ),
     staleTime: 15000,
-    retry: false,
+    ...profileReadPolicy,
   });
 
 export function contactEmailLink(value: string) {

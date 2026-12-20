@@ -5524,6 +5524,24 @@ it("selects all 51 courses across pages and reviews only the next archive batch"
   );
 });
 
+it("requests staff history for the selected company run even when LMS is disabled", async () => {
+  state.rpc.mockImplementation((name) =>
+    name === "course_workspace_entitlement"
+      ? { data: { lms_enabled: false }, error: null }
+      : { abortSignal: async () => ({ data: [], error: null }) },
+  );
+  renderCourses({
+    path: `/courses?run=${run.id}&view=course`,
+    organisations: [organisation],
+    runs: [{ ...run, organisation_id: companyId }],
+  });
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith("course_timeline", {
+      p_run_id: run.id,
+    }),
+  );
+});
+
 it("shows the course dates and staff milestones chronologically in German and English", async () => {
   state.rpc.mockImplementation((name) => {
     if (name === "course_workspace_entitlement")

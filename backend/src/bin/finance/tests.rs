@@ -7,6 +7,21 @@ use tokio::net::TcpListener;
 const KEY: &str = "sb_publishable_fictional";
 
 #[tokio::test]
+async fn short_panel_bursts_wait_without_exceeding_active_capacity() {
+    let slots = Arc::new(Semaphore::new(1));
+    let first = request_slot(slots.clone()).await.unwrap();
+    let next = tokio::spawn(request_slot(slots.clone()));
+    tokio::task::yield_now().await;
+    assert!(!next.is_finished());
+    assert_eq!(slots.available_permits(), 0);
+    drop(first);
+    let second = next.await.unwrap().unwrap();
+    assert!(request_slot(slots.clone()).await.is_none());
+    drop(second);
+    assert_eq!(slots.available_permits(), 1);
+}
+
+#[tokio::test]
 async fn import_denial_links_the_visible_step_to_the_server_log() {
     let response = import_failure(
         luminovia_backend::invoice_repository::ImportFailure::Denied("course_json_material"),

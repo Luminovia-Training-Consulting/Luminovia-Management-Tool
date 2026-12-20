@@ -3,7 +3,7 @@
  * profiles remain separate; target person IDs are not proof of permission.
  */
 import { queryOptions } from "@tanstack/react-query";
-import { callRpc } from "../../lib/rpc";
+import { profileRead, profileReadPolicy } from "../profile/profile-read";
 import { db } from "../../lib/supabase";
 
 /** Intentionally shared expertise projection with verification status. */
@@ -136,22 +136,25 @@ export const peopleDirectoryQuery = (
 export const personQuery = (actor: string, target: string) =>
   queryOptions({
     queryKey: ["person", actor, target],
-    queryFn: () =>
-      callRpc<PersonDetails>("person_profile", { p_user_id: target }),
+    queryFn: ({ signal }) =>
+      profileRead<PersonDetails>("person_profile", target, signal),
+    ...profileReadPolicy,
   });
 /** Read only the selected person's teaching history permitted for the caller. */
 export const profileCoursesQuery = (actor: string, target: string) =>
   queryOptions({
     queryKey: ["profile-courses", actor, target],
-    queryFn: () =>
-      callRpc<TaughtCourse[]>("profile_courses", { p_user_id: target }),
+    queryFn: ({ signal }) =>
+      profileRead<TaughtCourse[]>("profile_courses", target, signal),
+    ...profileReadPolicy,
   });
 /** Read visible reviews without exposing private course relationships. */
 export const reviewsQuery = (actor: string, target: string) =>
   queryOptions({
     queryKey: ["lecturer-reviews", actor, target],
-    queryFn: () =>
-      callRpc<CourseReview[]>("lecturer_reviews", { p_user_id: target }),
+    queryFn: ({ signal }) =>
+      profileRead<CourseReview[]>("lecturer_reviews", target, signal),
+    ...profileReadPolicy,
   });
 
 /** Split comma lists, bound count/length and reject controls before saving own profile labels. */

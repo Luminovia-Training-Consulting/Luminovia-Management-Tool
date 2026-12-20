@@ -22,7 +22,15 @@ const fixture = vi.hoisted(() => ({
   roles: vi.fn(),
   download: vi.fn(),
 }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: fixture.rpc }) }));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({
+    rpc: (...args: unknown[]) => {
+      const response = fixture.rpc(...args);
+      if (response.abortSignal) return response;
+      return Object.assign(response, { abortSignal: () => response });
+    },
+  }),
+}));
 vi.mock("../accounts/api", () => ({ accountRequest: fixture.directory }));
 vi.mock("../auth/mutation-session", () => ({
   checkedMutationSession: fixture.checked,

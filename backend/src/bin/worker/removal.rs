@@ -248,6 +248,12 @@ impl Worker {
                     _ => STORAGE,
                 })?;
         if let Some(path) = removal::account_read_path(name) {
+            if removal::templates_only()
+                && name == "deletion_resources"
+                && request.args["p_kind"] != "course_template"
+            {
+                return Err(ACCESS);
+            }
             // Use only the authenticated reader. The executor's elevated
             // connection and its credentials are never used for discovery.
             let args = serde_json::to_vec(&request.args).map_err(|_| BAD)?;
@@ -262,7 +268,19 @@ impl Worker {
             if bytes.len() > 1024 * 1024 {
                 return Err(STORAGE);
             }
-            let data: Value = serde_json::from_slice(&bytes).map_err(|_| STORAGE)?;
+            let mut data: Value = serde_json::from_slice(&bytes).map_err(|_| STORAGE)?;
+            if removal::templates_only() && name == "deletion_access" {
+                data["kinds"]
+                    .as_array_mut()
+                    .ok_or(STORAGE)?
+                    .retain(|kind| kind == "course_template");
+            }
+            if removal::templates_only() && name == "deletion_operations" {
+                data["items"]
+                    .as_array_mut()
+                    .ok_or(STORAGE)?
+                    .retain(|item| item["kind"] == "course_template");
+            }
             if name == "account_me" {
                 if !data.is_object() {
                     return Err(ACCESS);

@@ -79,6 +79,9 @@ pub(super) fn enrol_context() -> SelectStatement {
         )),
     );
     let jobs = grant("jobs.manage");
+    // Managers can review planning history independently of the LMS. Keep
+    // the exception inside the active-organisation guard and on this RPC only.
+    let timeline = crate::commands::path().eq("/rpc/course_timeline");
     let client = Expr::exists(
         one("private", "reader_lms_clients", "x")
             .and_where(Expr::col(("x", "organisation_id")).equals(("r", "organisation_id")))
@@ -137,12 +140,13 @@ pub(super) fn enrol_context() -> SelectStatement {
                 .and(
                     Expr::col(("i", "edition"))
                         .ne("internal")
-                        .or(Expr::col(("i", "enabled"))),
+                        .or(Expr::col(("i", "enabled")))
+                        .or(Expr::col(("a", "staff")).and(timeline.clone())),
                 )
                 .or(Expr::col(("r", "organisation_id"))
                     .is_null()
                     .and(Expr::col(("a", "edition")).eq("internal"))
-                    .and(crate::commands::path().eq("/rpc/course_timeline"))),
+                    .and(timeline)),
         )
         .take()
 }
@@ -541,6 +545,23 @@ pub(super) fn enrol_events() -> SelectStatement {
             .take(),
     );
     events
+}
+
+#[test]
+fn timeline_for_active_company_runs_is_independent_of_lms_for_managers_only() {
+    use sea_query::PostgresQueryBuilder;
+    let context = enrol_context().to_string(PostgresQueryBuilder);
+    let (company, unassigned) = context
+        .rsplit_once(r#""r"."organisation_id" IS NULL"#)
+        .unwrap();
+    assert!(company.contains(r#""r"."archived_at" IS NULL"#));
+    assert!(company.contains(r#""o"."id" IS NOT NULL"#));
+    assert!(
+        company.contains(r#""i"."enabled" OR ("a"."staff" AND "#),
+        "{context}"
+    );
+    assert!(company.contains("'/rpc/course_timeline'"));
+    assert!(unassigned.contains("'/rpc/course_timeline'"));
 }
 
 #[test]
