@@ -305,8 +305,12 @@ set local lock_timeout='3s';
 -- Preserve the existing checks for other roles, unrelated operations and completed identities.
 {patch}
 \gexec
+-- Reassert the actor lookup after upgrades that reset auth schema grants.
+grant usage on schema auth to "{reviewer}";
+grant execute on function auth.uid() to "{reviewer}";
 grant usage on schema public,auth,private,storage to "{worker}";
 grant execute on function auth.uid() to "{worker}";
+grant select(user_id) on private.account_password_setup to "{worker}";
 grant select(bucket_id,name) on storage.objects to "{worker}";
 grant select(id,actor_id,operation_id,expires_at),update(id) on private.deletion_permits to "{worker}";
 grant insert(actor_id,action,resource_id,details) on public.audit_events to "{worker}";
@@ -347,3 +351,21 @@ grant select,insert(actor_id,operation_id),delete on private.removal_permits to 
 }
 #[path = "removal/targets.rs"]
 pub(super) mod targets;
+
+#[test]
+fn template_removal_checks_actor_and_password_setup() {
+    let mut output = Vec::new();
+    install(
+        &mut output,
+        "luminovia_deletion",
+        "luminovia_removal",
+        false,
+    )
+    .unwrap();
+    let sql = String::from_utf8(output).unwrap();
+    assert!(sql.contains(r#"grant usage on schema auth to "luminovia_deletion";"#));
+    assert!(sql.contains(r#"grant execute on function auth.uid() to "luminovia_deletion";"#));
+    assert!(sql.contains(
+        r#"grant select(user_id) on private.account_password_setup to "luminovia_removal";"#
+    ));
+}
