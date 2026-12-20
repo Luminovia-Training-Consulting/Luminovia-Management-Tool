@@ -308,9 +308,9 @@ fn documentation_inventory_and_api_reference_match_contracts_and_frontend() {
     assert_eq!(
         handoff,
         [
-            "ACCEPTANCE-AND-HANDOVER.de.md",
-            "CUSTOMER-LICENCE.de.md",
-            "OPERATIONS-AND-SUPPORT.de.md",
+            "ACCEPTANCE-AND-HANDOVER.en.md",
+            "CUSTOMER-LICENCE.en.md",
+            "OPERATIONS-AND-SUPPORT.en.md",
             "README.md",
         ]
         .into_iter()

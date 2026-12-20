@@ -1,11 +1,13 @@
-# Kundenvorlagen für die Luminovia Academy
+# Luminovia Academy customer templates
 
-| Vorlage | Verwendung |
+These English drafts are for individual review and completion before signature.
+
+| Template | Purpose |
 | --- | --- |
-| [Kundenlizenz](CUSTOMER-LICENCE.de.md) | Rechtsinhaber, Nutzungsumfang, Edition, Laufzeit und Vergütung vereinbaren |
-| [Betriebs- und Supportvereinbarung](OPERATIONS-AND-SUPPORT.de.md) | Zuständigkeiten, Support, Wiederherstellung und Ausstieg vereinbaren |
-| [Übergabe- und Abnahmeprotokoll](ACCEPTANCE-AND-HANDOVER.de.md) | Die konkrete Installation, Prüfergebnisse und Freigaben beider Parteien belegen |
+| [Customer licence](CUSTOMER-LICENCE.en.md) | Agree on the rights holder, scope of use, edition, term and fees. |
+| [Operations and support agreement](OPERATIONS-AND-SUPPORT.en.md) | Define responsibilities, support, recovery and exit arrangements. |
+| [Handover and acceptance record](ACCEPTANCE-AND-HANDOVER.en.md) | Document the specific installation, test results and approvals from both parties. |
 
-Die eckigen Platzhalter werden für einen Auftrag in privaten Kopien ausgefüllt. Vertrags-, Kunden- und Systemdaten sowie Zugangsdaten gehören in die dafür vorgesehenen privaten Ablagen. Die Vorlagen verwenden das technische [Fulfilment-Verfahren](../../deploy/academy/FULFILMENT.md) und den [Installationsleitfaden](../../deploy/academy/README.md).
+Fill in the bracketed placeholders in private copies for each order. Keep contract, customer and system data and credentials in their designated private storage locations. The templates follow the technical [fulfilment procedure](../../deploy/academy/FULFILMENT.md) and [installation guide](../../deploy/academy/README.md).
 
-Vor Unterschrift prüfen die Parteien die gewählte Rechtsordnung, zwingendes Recht, tatsächlich vorhandene Vertriebsrechte und die Rollen beim Datenschutz. Für einen Vertrag nach deutschem Recht sind unter anderem der Umfang der Nutzungsrechte und gegebenenfalls die AGB-Kontrolle zu prüfen. Bei Auftragsverarbeitung im Anwendungsbereich der DSGVO wird die erforderliche Vereinbarung gesondert abgeschlossen. [§ 31 UrhG](https://www.gesetze-im-internet.de/urhg/__31.html) · [§ 307 BGB](https://www.gesetze-im-internet.de/bgb/__307.html) · [Art. 28 DSGVO](https://eur-lex.europa.eu/eli/reg/2016/679/oj)
+Before signing, both parties review the chosen governing law, mandatory legal requirements, actual distribution rights and their respective data protection roles. For contracts governed by German law, review the scope of usage rights and, where applicable, the rules governing standard terms and conditions. Where processing on behalf of a controller falls within the scope of the GDPR, conclude the required agreement separately. [Section 31 UrhG](https://www.gesetze-im-internet.de/urhg/__31.html) · [Section 307 BGB](https://www.gesetze-im-internet.de/bgb/__307.html) · [Article 28 GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj)

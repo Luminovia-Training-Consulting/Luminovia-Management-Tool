@@ -460,21 +460,22 @@ printf '["portal","login","invite","documents","branding","lti","lti_full","inte
   | jq .
 ```
 
-Verify the Schema 5 manifest, relay ownership, gateway and generated storage routes. Complete endpoint tests before stopping the old functions runtime. Retain the old image, source and Deno cache through the rollback window.
+Verify the Schema 5 manifest, relay ownership, gateway and generated storage routes on the staged, generated release tree before stopping services. Supply the standalone Compose file on standard input to both verifiers. Repeat the checks against the installed tree. Complete endpoint tests before stopping the old functions runtime. Retain the old image, source and Deno cache through the rollback window. After verifying the switch on the clone and draining writers, remove only the legacy functions container using its original Compose project. Even a stopped functions container blocks acceptance. Verify the service list and volumes before any removal.
 
 ```bash
-/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --verify-native-compose
-/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --verify-native-relay
-
-/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --render-storage-routes \
-  < /opt/luminovia-portal/source/deploy/hostinger/Caddyfile >/dev/null && echo "Caddyfile OK"
+set -euo pipefail
+: "${RELEASE_ROOT:?Set the root of the verified release tree}"
+host="$RELEASE_ROOT/deploy/hostinger"
+"$host/rust/luminovia-maintenance" --verify-native-compose < "$host/selfhost/compose.yml"
+"$host/rust/luminovia-maintenance" --verify-native-relay < "$host/selfhost/compose.yml"
+"$host/rust/luminovia-maintenance" --render-storage-routes < "$host/Caddyfile" >/dev/null
 ```
 
 ## 7. Configuration and secret rotation
 
 ### 7.1 Configuration templates
 
-Merge settings into the existing private files. Never overwrite the entire environment from these excerpts. Substitute real digests, allowed origins, groups and deployment-specific values. Keep optional features disabled unless provisioned. Verify the H5P origin separately when enabled.
+Merge settings into the existing private files. Never overwrite the entire environment from these excerpts. Substitute real digests, allowed origins, groups and deployment-specific values. Keep optional features disabled unless provisioned. Verify the H5P origin separately when enabled. The first excerpt targets `private/web.env`.
 
 ```dotenv
 PORTAL_DOMAIN=cms.luminovia.org
@@ -510,6 +511,8 @@ PORTAL_RUST_UPLOADS_INGRESS=1
 PORTAL_RUST_BRANDING_INGRESS=1
 PORTAL_RUST_MAIL_ADMIN_INGRESS=1
 ```
+
+The second excerpt targets `private/selfhost.env`. Match the native login names to section 5 and verify the [host profile](../../docs/architecture/revamp/native-only-preflight.md).
 
 ```dotenv
 PORTAL_APP_ORIGIN="https://cms.luminovia.org"
@@ -572,7 +575,7 @@ Rotate one credential family at a time with an overlap period and rollback copy.
 
 ### 8.1 Start order
 
-Keep public traffic fenced. Verify PostgreSQL, socket access, authentication, storage and relay health before starting Rust clients. Check all unit paths and credentials. Enable each queue owner only after its old owner has stopped.
+Keep public traffic fenced. Verify PostgreSQL, socket access, authentication, storage and relay health before starting Rust clients. Check all unit paths and credentials. Enable each queue owner only after its old owner has stopped. Run each delivery checker with its actual unit environment and managed-runtime bind mount. The service path under `/opt/luminovia-portal/finance` exists inside the unit namespace. See [notices](finance/native-notices.md), [push](finance/native-push.md) and [webhooks](finance/webhook-delivery.md). Follow the overlay order in the [controller](../../backend/src/bin/updater/compose.rs). Include the removal overlay before mail when the account-removal profile is active.
 
 ```bash
 set -euo pipefail
@@ -597,18 +600,14 @@ systemctl enable --now \
   luminovia-worker@mail.service \
   luminovia-worker@webhook.service
 
-sudo -u luminovia-notices -- /opt/luminovia-portal/finance/luminovia-notices --check
-sudo -u luminovia-push -- /opt/luminovia-portal/finance/luminovia-push --check
-sudo -u luminovia-webhook-relay -- /opt/luminovia-portal/finance/luminovia-webhook --check
-
 docker compose --project-name luminovia-supabase --project-directory "$PWD" \
   --env-file /opt/luminovia-portal/private/selfhost.env \
   -f compose.yml \
   -f ../finance/native-mail.yml \
   -f ../finance/native-mail-admin.yml \
-  -f ../finance/native-database.yml \
   -f compose.native.yml \
-  up -d --wait --remove-orphans
+  -f ../finance/native-database.yml \
+  up -d --wait
 
 systemctl enable --now \
   luminovia-finance.service \

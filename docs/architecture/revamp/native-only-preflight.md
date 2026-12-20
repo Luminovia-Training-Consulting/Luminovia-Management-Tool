@@ -1,5 +1,7 @@
 # Managed KVM 1 native-only preflight
 
+Use the [Rust migration guide](../../../deploy/hostinger/MIGRATION_RUST_ONLY.md) for a Schema 5 cutover. The compatibility checks below for legacy Edge services and JavaScript workers apply only to profiles that retain those components. Keep them out of the native deployment. Complete the [projection installation](projection-releases.md) before API startup.
+
 The updater checks an existing installation. It never switches traffic, provisions credentials, grants access or enables workers to satisfy these checks. Prepare and verify the host and current release under a separately approved cutover before enabling this profile. A site-only update also checks the running containers. Recovery can start with services stopped and must pass the post-start checks before the maintenance fence opens.
 
 The switch lives in `private/web.env`. An absent `PORTAL_RUST_NATIVE_ONLY` or value `0` keeps compatibility mode, including packages without native executables. Use literal `0` or `1`. A conflicting ambient switch or conflicting copy in `private/selfhost.env` is refused. In strict mode keep all configuration files root-owned, regular, without group or public write permission and with simple, unique assignments. Changes during an update stop activation. Never put passwords, service keys or credential contents in the update plan.

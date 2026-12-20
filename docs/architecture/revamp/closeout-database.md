@@ -1,10 +1,10 @@
-# Datenbank und ältere Supabase-Schnittstellen
+# Database and legacy Supabase interfaces
 
-Stand der Quellenprüfung ist `f06ef63d1867644e9b604d98ca9149ae5b05c62a`. Die ursprüngliche Quellenprüfung war offline. Die nachfolgenden Datenbanktests liefen lokal. Die Stilllegung installierter Routinen und externer Aufrufer bleibt offen.
+The original offline source review covered `f06ef63d1867644e9b604d98ca9149ae5b05c62a`. Subsequent database tests ran locally. Retirement of installed routines and external callers remains open. The historical results below do not establish the current state of KVM 1.
 
-## Reproduzierbare Prüfung
+## Reproducing the checks
 
-Im Git-Checkout vom Projektstamm aus ausführen.
+Run these commands from the root of a Git checkout.
 
 ```sh
 cargo test --locked --manifest-path scripts/revamp/migration-history/Cargo.toml --test database_closeout
@@ -12,102 +12,103 @@ scripts/revamp/migration-history/target/debug/migration-history check-sources
 scripts/revamp/migration-history/target/debug/migration-history checkout .
 ```
 
-Der [Rust-Test](../../../scripts/revamp/migration-history/tests/database_closeout.rs) lief lokal mit `rustc --test` und den zuvor gebauten Bibliotheken. Alle drei Prüfungen bestanden. Die beiden Befehle des vorhandenen Werkzeugs liefen separat. `check-sources` prüft den Commit, `checkout` zusätzlich den lokalen Archivinhalt. Vor einer Freigabe auf dem endgültigen Commit wiederholen.
+The historical [Rust test](../../../scripts/revamp/migration-history/tests/database_closeout.rs) ran locally with `rustc --test` and previously built libraries. All three original checks passed. The two tool commands ran separately. `check-sources` examines the commit. `checkout` also verifies the local archive. The current suite includes a fourth check for shared query digests. Repeat the full suite on the final release commit.
 
-| Gruppe | Dateien | Zweck und verbleibende Abhängigkeit |
+| Group | Files | Purpose and remaining dependency |
 | --- | ---: | --- |
-| `deploy/hostinger/supabase/upstream/` | 7 | Supabase-Initialisierung. Darunter sind Rollen, Realtime, Pooler, JWT und Webhooks. Änderungen mit der eingesetzten Upstream-Version abgleichen. |
+| `deploy/hostinger/supabase/upstream/` | 7 | Supabase initialization, including roles, Realtime, the pooler, JWT and webhooks. Compare changes with the deployed upstream version. |
 
-Der Betriebsbericht entsteht mit `migration-history database-summary` aus typisierten SeaQuery-Abfragen in `scripts/revamp/migration-history/src/summary/`. Der Paketbau liefert mit `migration-history capture-plan` die Zusammenfassung, sechs benannte Leseoperationen, fünf Prüfungen für den Datenbankwechsel und die Updater-Abfragen als `database-queries.json` aus. Paketbau und Verbraucher prüfen den freigegebenen SHA-256-Wert des Abfragepakets. Die Versionsprüfung, die Liste der erreichbaren Datenbanken und beide Kollationsprüfungen sind auf einem isolierten PostgreSQL-17-Cluster geprüft. Für den Vergleich der Daten und Rechte erstellt SeaQuery die Projektionen. PostgreSQL schützt vertrauliche Spalten, indem es nur sortierte SHA-256-Zeilenprüfsummen ausgibt. Die dynamische Tabellenabfrage verwendet zwei getrennte `%I`-Bezeichner und `psql` mit `\gexec` in einer schreibgeschützten Transaktion. `luminovia-maintenance --fingerprint-preflight` prüft die Abschnitte und bildet den Gesamtwert. Beim Imagewechsel vergleicht der separat freigegebene Rust-Helfer die Werte direkt im Prozess. Auch ältere Profile benötigen dafür diesen Helfer. Der Python-Updater übergibt die Compose-Einstellungen und speichert das Ergebnis. Die technische Tabellenzählung verwendet weiterhin PostgreSQL-Katalogfunktionen und `query_to_xml` mit maskierten Bezeichnern aus dem Katalog. Die Ausführung in PostgreSQL entfällt erst mit dem Ersatz dieser Verbraucher.
+`migration-history database-summary` generates the operational report from typed SeaQuery queries in `scripts/revamp/migration-history/src/summary/`. The package builder uses `migration-history capture-plan` to deliver the summary, six named reads, five database cutover checks and the updater queries as `database-queries.json`. Both the builder and consumers check the approved SHA-256 digest of the query bundle.
 
-Lokal lieferten die frühere und die generierte Abfrage auf PostgreSQL 17 identische JSON-Daten in einer leeren und einer befüllten Datenbank mit Partitionen, Sonderzeichen, Richtlinien, überladenen Routinen und rollenspezifischen Einstellungen. Der Abgleich auf KVM 1 ist offen.
+The version check, reachable database list and both collation checks ran on an isolated PostgreSQL 17 cluster. SeaQuery generates the projections for comparing data and privileges. PostgreSQL returns only sorted SHA-256 row digests to protect confidential columns. The dynamic table query uses two separate `%I` identifiers and `psql` with `\gexec` inside a read-only transaction. `luminovia-maintenance --fingerprint-preflight` verifies the sections and calculates the overall digest.
 
-Der Test vergleicht alle 7 in Git erfassten SQL-Pfade und ihre Inhalte. Die Prüfsumme basiert auf sortierten Pfaden mit Tabulator, SHA-256 des auf LF normalisierten Inhalts und Zeilenende. Neue oder veränderte Dateien vor Anpassung der Prüfsumme einzeln einordnen. In Rust eingebettete SQL-Texte und installierte Datenbankobjekte erfasst diese Dateiprüfung nicht.
+During an image change the separately approved Rust helper compares the values in process. Older profiles also require this helper. The historical Python updater passed the Compose settings and saved the result. The current checkout contains the [Rust updater](../../../backend/src/bin/updater/orchestrator.rs). Technical table counts still use PostgreSQL catalog functions and `query_to_xml` with quoted identifiers from the catalog. These operations remain in PostgreSQL until their consumers are replaced.
 
-## Archiv und Versionsgrenze
+On PostgreSQL 17 the original and generated queries produced identical JSON in both an empty database and a populated database containing partitions, special characters, policies, overloaded routines and per-role settings. The KVM 1 comparison remains open.
 
-* `supabase/migration-history.gz` enthält ausführbare historische SQL-Quellen. Der Abgleich von Pfaden, Git-Blob-IDs und SHA-256 ergab 784 Versionen in acht Manifesten bis `20261213161000` für den Stand `d9d0bed6`. Der pfadabhängige SHA-256-Wert lautet `0fb36a6501960888456504782d5cae634b06ce7127e0a1099ab7e91bbe2c3f3b`.
-* Die zusätzlichen Manifeste [e3d94c5a](main-e3d94c5a-migration-additions.tsv) und [0ce87acd](main-0ce87acd-migration-additions.tsv) dokumentieren `20261213170000` und `20261213180000` des historischen Vergleichs mit 786 Versionen. Der Test prüft hier die dokumentierten Versionen und Prüfsummen. Beide SQL-Quellen fehlen im 784er Archiv. Den produktiven Stand aus dem jeweiligen installierten Ledger feststellen.
-* Vor Entfernung des Archivs müssen alle Verbraucher einschließlich Releasepaketierung und Installationsprüfung auf eine separat geprüfte Datenstruktur umgestellt sein. Die Übernahme vorhandener Daten und die Installation in einer isolierten leeren Instanz getrennt belegen. Ein Entfernen des Archivs löscht keine installierte Funktion.
+The test compares all seven tracked SQL paths and their contents. Its digest covers sorted paths, each followed by a tab, the SHA-256 digest of the LF-normalized content and a newline. Classify every new or changed file before updating the digest. This file check excludes SQL embedded in Rust and installed database objects.
 
-## Wann dürfen alte Aufrufer und RPCs entfallen?
+## Archive and version boundary
 
-1. Im untersuchten Commit sind 11 Edge-Einstiege und 26 TypeScript-Dateien mit `legacy` im Namen vorhanden. Direkte Verweise auf `rpc-client-legacy` bestehen in `_shared/service-rpc.ts` und den Einstiegen für Accounts, Kursdokumente, Dateien, Dozenteneinladungen, LTI und Mailverwaltung. Der Test sperrt zusätzliche direkte Verweise in TypeScript-Quelldateien unter `supabase/functions`. Umbenannte Adapter, dynamische Aufrufe und externe Clients erfordern eine eigene Prüfung.
-2. Für jede Signatur dieselbe Installation, Releaseversion und Rollenverteilung verwenden. Katalog, effektive Rechte und Abhängigkeiten gemeinsam erfassen. Mit `reconcile_inventory`, `routine_access` und `routine_classification` gegen die geprüften Quellen abgleichen. Aktive Trigger, Policies, Zeitaufträge, externe Integrationen, alte Browserclients und direkte PostgREST-Verbindungen gesondert nachweisen. Fehlende statische Treffer reichen für eine Freigabe nicht aus.
-3. Pro Route Authentifizierung, Rechte, Antwortformat und Nebenwirkungen mit dem Rust-Handler vergleichen. Bei Ausfall des Rust-Dienstes einen zweiten Schreibversuch über Edge oder PostgREST ausschließen. Alte Schreibsignaturen bis zum belegten Wechsel aller beteiligten Worker und Clients erhalten. Für Änderungen an den signierten Auth- und Veröffentlichungsansichten die Ausgabe von `--refresh-auth-events-views` und `--refresh-publication-views` vor dem Wechsel prüfen. Letzterer setzt einen pausierten Scheduler voraus.
-4. Die [öffentliche Fassade](rpc-retirement.md) und danach die [private Implementierung](private-rpc-retirement.md) getrennt freigeben. Die 236 Einträge in `backend/src/bin/reader/retirement_private.pins` belegen bekannte Identitäten. Die lokale Ausgabe der lesenden Katalogabfrage für `account_me` öffentlich und `academy_administration` privat gelang. Der private Modus lehnte `account_me` ab. Keine Ausgabe wurde an PostgreSQL übergeben. Für jede ungeklärte Abhängigkeit bleibt die Entfernung gesperrt. Nach genehmigten Änderungen den Katalog und die Aufrufer erneut prüfen.
+* `supabase/migration-history.gz` contains executable historical SQL. Comparing paths, Git blob IDs and SHA-256 digests established 784 versions in eight manifests through `20261213161000` at `d9d0bed6`. The path-sensitive SHA-256 digest is `0fb36a6501960888456504782d5cae634b06ce7127e0a1099ab7e91bbe2c3f3b`.
+* The additional manifests [e3d94c5a](main-e3d94c5a-migration-additions.tsv) and [0ce87acd](main-0ce87acd-migration-additions.tsv) document `20261213170000` and `20261213180000` from the historical 786-version comparison. The test checks the documented versions and digests. Neither SQL source belongs to the 784-version archive. Determine production state from each installation's ledger.
+* Before removing the archive, migrate all consumers, including release packaging and installation verification, to a separately verified data structure. Provide separate evidence for retaining existing data and installing into an isolated empty instance. Removing the archive leaves installed functions intact.
 
-Weitere Nachweise stehen in der [Verbraucherprüfung](rpc-consumer-evidence.md) und im [Migrationsabschluss](migration-closeout.md).
+## Retiring legacy callers and RPCs
 
+1. The original review found 11 Edge entry points and 26 TypeScript files with `legacy` in their names. `_shared/service-rpc.ts` and the accounts, course documents, files, lecturer invitations, LTI and mail administration entry points referenced `rpc-client-legacy` directly. The current source test rejects any tracked file under `supabase/functions` and any tracked Python file. Check renamed adapters, dynamic calls and external clients separately.
+2. Use the same installation, release and role assignments for each signature. Capture the catalog, effective privileges and dependencies together. Compare them against the reviewed sources with `reconcile_inventory`, `routine_access` and `routine_classification`. Obtain separate evidence for active triggers, policies, scheduled jobs, integrations, older browser clients and direct PostgREST connections. A static search alone cannot authorize removal.
+3. Compare authentication, permissions, response format and side effects with the Rust handler for each route. Prevent a second write through Edge or PostgREST when Rust is unavailable. Preserve old write signatures until all affected workers and clients have demonstrably switched. Before changing signed Auth and publication views, review the output of `--refresh-auth-events-views` and `--refresh-publication-views`. Pause the scheduler for the latter. Follow the [projection release procedure](projection-releases.md) for the matching reader and writer.
+4. Approve the [public facade](rpc-retirement.md) first and the [private implementation](private-rpc-retirement.md) separately. The 236 entries in `backend/src/bin/reader/retirement_private.pins` record known identities. Local generation of read-only catalog queries succeeded for public `account_me` and private `academy_administration`. Private mode rejected `account_me`. None of that output went to PostgreSQL. Unresolved dependencies block removal. Repeat the catalog and caller review after approved changes.
 
-## Routinenrechte lokal prüfen
+See the [consumer review](rpc-consumer-evidence.md) and [migration closeout](migration-closeout.md) for further evidence.
 
-Der Rust-Exporter liest Rollen, Schemas und Routinen mit drei SeaQuery-Abfragen in einer schreibgeschützten Transaktion. PostgreSQL ermittelt die effektiven Rechte mit den eingebauten Katalogfunktionen. Rust bildet die Rollenmatrix, sortiert Überladungen und schreibt den Bericht im bisherigen Format. Der Aufruf benötigt ein lokales Socket-Verzeichnis und den Namen der isolierten Testdatenbank.
+## Checking routine privileges locally
+
+The Rust exporter reads roles, schemas and routines through three SeaQuery queries in one read-only transaction. PostgreSQL calculates effective privileges with built-in catalog functions. Rust builds the role matrix, sorts overloads and preserves the report format. Provide the local socket directory and isolated test database name.
 
 ```sh
 cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_access -- "$PGHOST" "$PGDATABASE" > catalogue-routine-access.json
 ```
 
-Der lokale Vergleich mit dem früheren Export aus `5fd0778` auf PostgreSQL 17 war in drei Fällen bytegleich. Geprüft wurden ein leeres Inventar, zwei Überladungen und eine Prozedur bei zwei fehlenden Rollen sowie alle drei Rollen mit vererbten Rechten. Für KVM 1 fehlen weiterhin die Prüfung des installierten Katalogs und die Zuordnung externer Aufrufer.
+Comparisons against the earlier exporter from `5fd0778` on PostgreSQL 17 were byte-identical in three cases. These covered an empty inventory, two overloads and one procedure with two missing roles, and all three roles with inherited permissions. The installed KVM 1 catalog and external caller mapping remain unverified.
 
-## Direkte Abhängigkeiten in Rust
+## Direct dependencies in Rust
 
-[`catalogue_dependencies.rs`](../../../backend/examples/catalogue_dependencies.rs) ersetzt die bisherige SQL-Datei. Für den Vergleich mit den historischen SQL-Prüfsummen dieselbe lokale Testdatenbank verwenden.
+[`catalogue_dependencies.rs`](../../../backend/examples/catalogue_dependencies.rs) replaces the earlier SQL file. Use the same local test database for comparison with the historical SQL digests.
 
 ```sh
 cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_dependencies -- "$PGHOST" "$PGDATABASE" > catalogue-dependencies.json
 ```
 
-## Objektkatalog, Rechte und Vergleich
+## Object catalog, privileges and comparison
 
-Der [Rust-Exporter](../../../backend/examples/catalogue_inventory.rs) nutzt dieselbe lokale Verbindungskonfiguration und dieselben Formatregeln wie die beiden anderen Exporte. Alle Abfragen eines Exports laufen in einer schreibgeschützten Transaktion. Für den Vergleich aller Berichte dieselbe unveränderte Testdatenbank verwenden.
+The [Rust exporter](../../../backend/examples/catalogue_inventory.rs) uses the same local connection settings and format rules as the other two exporters. Each export runs all queries in one read-only transaction. Keep the same test database unchanged across all three reports.
 
 ```sh
 cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --example catalogue_inventory -- "$PGHOST" "$PGDATABASE" > catalogue.json
 ```
 
-Auf PostgreSQL 17 stimmten die vollständigen JSON-Dateien für Objektinventar und Abhängigkeiten jeweils bytegenau mit den beiden SQL-Exportern aus `538c6ae` überein.
+On PostgreSQL 17 the complete JSON inventories and dependency reports were byte-identical to the outputs of the two SQL exporters from `538c6ae`.
 
-| Lokaler Prüfbestand | Objekte | Rechte-Datensätze | Direkte Abhängigkeiten |
+| Local fixture | Objects | Privilege records | Direct dependencies |
 | --- | ---: | ---: | ---: |
-| Leere Anwendungsdatenbank | 2 | 1 | 0 |
-| Mit zwei Erweiterungen, Aggregat, überladenen Routinen, Partitionen und Richtlinien | 139 | 100 | 371 |
-| Mit 2.700 Views | 2.706 | 2.703 | 13.504 |
+| Empty application database | 2 | 1 | 0 |
+| Two extensions, aggregate, overloaded routines, partitions and policies | 139 | 100 | 371 |
+| 2,700 views | 2,706 | 2,703 | 13,504 |
 
-Die Vergleichsfälle enthalten globale und schemabezogene Standardrechte, Spaltenrechte, eine explizit leere Zugriffsliste und Verweise auf Auth und Storage. Der Abhängigkeitsbericht löst identische Objektadressen einmalig in Gruppen von bis zu 1.024 auf. PostgreSQL liefert die systemeigenen Objektbeschreibungen. Auswahl, Zuordnung und Sortierung erfolgen in Rust. Der Bericht erfasst nur katalogisierte Abhängigkeiten. Dynamische Aufrufe und externe Prozesse sind gesondert zu prüfen.
+The comparisons covered global and schema-level default privileges, column permissions, an explicitly empty access list and references to Auth and Storage. The dependency report resolves identical object addresses once in groups of up to 1,024. PostgreSQL supplies native object descriptions. Rust selects, maps and sorts the results. Only cataloged dependencies appear in the report. Review dynamic calls and external processes separately.
 
-Der Vergleich mit `routine_access` über alle drei Exportpaare bestätigte bei drei vorhandenen API-Rollen 79 unveränderte Routinen und keine Änderungen der direkten Routinenabhängigkeiten. Die Gegenprobe mit fehlender Rolle `anon` wurde wie vorgesehen abgewiesen. Das Werkzeug benennt die fehlende Rolle vor der Prüfung ihrer dann leeren Login-Attribute.
+Across all three export pairs, `routine_access` confirmed 79 unchanged routines and no changes to direct routine dependencies when all three API roles were present. The negative control with `anon` missing failed as expected. The tool identifies the missing role before checking its empty login attributes.
 
+## Academy export
 
-## Academy-Export
+The [database test](../../../backend/tests/db/academy_offboard.rs) runs the Rust operator with `--offboard-read` and `--offboard-filter`. SeaQuery generates all 17 sections. Fixed psql commands still manage the connection to the database container, opening a read-only transaction and setting timeouts and session options. The operator interpolates no user input.
 
-Der [Datenbanktest](../../../backend/tests/db/academy_offboard.rs) ruft den Rust-Operator mit `--offboard-read` und `--offboard-filter` auf. Die Abfragen aller 17 Abschnitte werden durch SeaQuery erzeugt. Die feste psql-Steuerung bleibt für die bestehende Verbindung zum Datenbankcontainer erforderlich. Sie startet eine schreibgeschützte Transaktion und setzt Zeit- und Sitzungsoptionen. Der Operator interpoliert keine Benutzereingaben.
+On an isolated PostgreSQL 17 database with simulated legacy helpers, the parsed JSON sections matched the old fixture and the previous Rust export after excluding the capture time. Four of ten file versions were approved. A pending deletion blocked completion. Testing with the full Supabase migration history in a container and verification on KVM 1 remain open.
 
-Auf einer isolierten PostgreSQL-17-Testdatenbank mit simulierten Legacy-Hilfsfunktionen stimmten die geparsten JSON-Abschnitte nach Herausnahme des Erfassungszeitpunkts mit der alten Testdatei und dem bisherigen Rust-Export überein. Vier von zehn Dateiversionen waren freigegeben. Eine offene Löschung verhinderte den Abschluss. Der Test mit der vollständigen Supabase-Migrationshistorie im Container und die Prüfung auf KVM 1 bleiben offen.
+## Course document privacy
 
-## Kursdatenschutz
+The [Rust fixture](../../../backend/examples/course_registry_fixture/main.rs) replaces the optional test registry from `a9bf9f0`. That commit retains the earlier provenance evidence and removed SQL extract. Use the helper only in isolated test databases. Historical course actions and authorization checks come from the archived migration baseline.
 
-Der [Rust-Testhelfer](../../../backend/examples/course_registry_fixture/main.rs) ersetzt die optionale Testregistrierung aus Commit `a9bf9f0`. Der frühere Herkunftsnachweis ist zusammen mit dem entfernten SQL-Auszug in diesem Commit nachvollziehbar. Der Helfer gehört ausschließlich zu den isolierten Testdatenbanken. Die historischen Kursaktionen und die Berechtigungsprüfung kommen aus dem archivierten Migrationsstand.
+On PostgreSQL 17 the original 18 groups and then all 22 expanded groups passed. The tests installed the private registries both before and after the course resources. They covered active and withdrawn shares, both orders of concurrent writes, uploads by others, invalid labels, stale versions and duplicate requests. Two concurrent identical requests produced one attachment, one request, one event and one audit entry. The local run redirected the container command to a dedicated PostgreSQL 17 cluster over a Unix socket. It used neither Docker nor the production database.
 
-Auf PostgreSQL 17 bestanden zunächst die 18 bisherigen und anschließend alle 22 erweiterten Prüfgruppen. Die Tests installierten die privaten Register vor und nach den Kursressourcen. Sie prüften aktive und entfernte Freigaben, beide Reihenfolgen konkurrierender Schreibzugriffe, fremde Uploads, unzulässige Beschriftungen, veraltete Versionen und doppelte Anfragen. Zwei parallele identische Anfragen ergaben genau einen Anhang, eine Anfrage, einen Ereignis- und einen Auditeintrag. Der lokale Lauf leitete den Containeraufruf an einen eigenen PostgreSQL-17-Cluster auf einem Unix-Socket weiter. Docker und die Produktionsdatenbank waren nicht Teil dieses Tests.
+The historical isolated test command was `node scripts/course-document-privacy-db-tests.mjs`. The current [Rust test](../../../backend/tests/db/course_document_privacy.rs) is `db_course_document_privacy`. SeaQuery generates the tables and parameterized queries. The transport requires psql 16 or newer for `\bind`. Static privilege revocation remains isolated in `schema.rs` because the schema builder lacks privilege statements. Transaction control contains no input values.
 
-Der reguläre Aufruf lautet `node scripts/course-document-privacy-db-tests.mjs` im isolierten Testprofil. SeaQuery erzeugt die Tabellen und die parametrisierten Abfragen. Der Transport benötigt psql ab Version 16 für `\bind`. Die statische Rechteentziehung in `schema.rs` bleibt isoliert, weil der Schema-Builder keine Berechtigungsanweisungen unterstützt. Die Transaktionssteuerung enthält keine Eingabewerte.
+## Supabase distribution
 
-## Umfang der Supabase-Auslieferung
+The [provenance file](../../../deploy/hostinger/supabase/upstream-provenance.json) records the original digests of all 66 paths from Supabase `self-hosted/v0.8.4`. The Rust `upstream_inventory` test checks 60 tracked files. Two empty placeholders were already absent. The removed demo profile, its reset script and two SQL files belonged to no Luminovia profile. The seven active initializers match the originals byte for byte.
 
-Die [Herkunftsdatei](../../../deploy/hostinger/supabase/upstream-provenance.json) enthält die ursprünglichen Prüfsummen aller 66 Pfade aus Supabase `self-hosted/v0.8.4`. Der Rust-Test `upstream_inventory` prüft die 60 in Git enthaltenen Dateien. Zwei leere Platzhalter fehlten schon zuvor. Das Demo-Profil, sein Reset-Skript und seine zwei SQL-Dateien gehören zu keinem Luminovia-Profil und wurden entfernt. Die sieben aktiven Initialisierer sind bytegleich mit den ursprünglichen Quellen.
+For 15 files with existing differences, the review retrieved the originals from the declared commit and checked their original SHA-256 digests. The eight YAML files had identical parsed structures. The three TypeScript examples produced identical compiler output without comments. The four Markdown files matched after normalizing whitespace and table separators. Local digests are recorded separately. Database scripts must match their original digests exactly.
 
-Bei 15 bereits abweichenden Dateien wurden die Originale vom ausgewiesenen Commit geladen und gegen die ursprünglichen SHA-256-Werte geprüft. Die acht YAML-Dateien hatten identische geparste Strukturen, die drei TypeScript-Beispiele identischen vom Compiler ausgegebenen Code ohne Kommentare. In vier Markdown-Dateien stimmte der Text nach Normalisierung der Leerzeichen und Tabellenstriche überein. Die lokalen Prüfsummen sind separat festgehalten. Für Datenbankskripte sind keine abweichenden Prüfsummen zulässig.
+Package verification checks the file list and actual mounts in generated Compose profiles 4 and 5. With synthetic credentials, `docker compose config` showed seven initializers for profile 4 and only `_supabase.sql`, `jwt.sql`, `realtime.sql` and `roles.sql` for profile 5. Profile 5 requires neither webhook initialization nor the Logflare and Supavisor schemas. The updater removes omitted scripts only when package ownership and digests match. Installed data and schemas remain intact. First boot with the database image remains unverified. Packaging skips a remaining empty development file. Unexpected initializers or a nonempty development file block packaging. The local test starts no production services.
 
-Die Paketprüfung prüft die Dateiliste und die tatsächlichen Einbindungen in den erzeugten Compose-Profilen 4 und 5. Mit synthetischen Zugangsdaten ergab `docker compose config` für Profil 4 sieben Initialisierer und für Profil 5 nur `_supabase.sql`, `jwt.sql`, `realtime.sql` und `roles.sql`. Profil 5 benötigt weder die Webhook-Initialisierung noch die Schemas für Logflare und Supavisor. Der Updater entfernt ausgelassene Skripte nur bei dokumentierter Paketzugehörigkeit und passender Prüfsumme. Installierte Daten und Schemas bleiben erhalten. Ein Erststart mit dem Datenbankimage steht noch aus. Eine noch vorhandene, leere Entwicklungsdatei wird beim Paketbau ausgelassen. Unerwartete Initialisierer oder ein nicht leerer Entwicklungsstand verhindern den Paketbau. Der lokale Test startet keine Produktivdienste.
+### Updater operations
 
+`backend/src/bin/maintenance/probe_queries.rs` generates queries for the native service and release package. The compatibility path checks collation versions in the controller. The native profile still requires the verified Rust checker. PostgreSQL-specific transaction boundaries and local timeouts remain part of historical script execution. `REINDEX DATABASE` and `ALTER DATABASE … REFRESH COLLATION VERSION` require an explicitly approved database list and a fresh catalog comparison. PostgREST still reloads its schema through `NOTIFY`. Operational SQL and historical replay remain part of the installation path.
 
-### Technische Befehle des Updatecontrollers
+### Mixed-profile reset
 
-`backend/src/bin/maintenance/probe_queries.rs` erzeugt die Abfragen des nativen Dienstes und des Releasepakets. Der Kompatibilitätspfad prüft die gelesenen Kollationsversionen im Controller. Das native Profil verlangt weiterhin den verifizierten Rust-Prüfer. PostgreSQL-spezifische Transaktionsgrenzen und lokale Zeitlimits bleiben Teil der Ausführung historischer Skripte. `REINDEX DATABASE` und `ALTER DATABASE … REFRESH COLLATION VERSION` benötigen eine ausdrücklich freigegebene Datenbankliste und einen erneuten Katalogabgleich. Das Neuladen des PostgREST-Schemas verwendet weiterhin `NOTIFY`. Diese Betriebsbefehle und die historische Wiedereinspielung sind noch keine vollständig SQL-freie Installation.
+`reset_dao.rs` generates six operations covering role and session checks, journal, quota, schema refresh, administrator assignment and final verification. The caller inserts only canonical UUIDs into designated fields. The session check uses database query time. The verifier checks the start and expiry times and requires a new login less than five minutes old. One bounded query checks accounts, roles, Storage entries and companies against a common snapshot.
 
-### Zurücksetzen im gemischten Profil
-
-`reset_dao.rs` erzeugt die sechs Operationen für Rollen- und Sitzungsprüfung, Journal, Kontingent, Schemaaktualisierung, Administratorzuweisung und Abschlussprüfung. Der Aufrufer setzt nur kanonische UUID-Werte in die dafür vorgesehenen Felder ein. Die Sitzungsprüfung nutzt den Zeitpunkt der Datenbankabfrage. Das Prüfprogramm wertet Beginn und Ablauf aus und verlangt für die neue Anmeldung ein Alter unter fünf Minuten. Eine begrenzte Abfrage prüft Konten, Rollen, Storage-Einträge und Unternehmen mit einem gemeinsamen Datenstand.
-
-Auf PostgreSQL 17 wurden diese Operationen gegen isolierte Testtabellen ausgeführt. Die 14 Controller-Tests verwenden temporäre Verzeichnisse und simulierte Systemdienste. Es wurde kein Reset einer Installation durchgeführt. Die Freigabe für einen nativen Reset ohne historische Migration steht aus.
+These operations ran against isolated PostgreSQL 17 test tables. The 14 controller tests use temporary directories and simulated system services. No installation was reset. Approval for a native reset without historical migrations remains outstanding.

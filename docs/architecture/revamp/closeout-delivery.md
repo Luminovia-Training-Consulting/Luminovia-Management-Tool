@@ -1,52 +1,52 @@
-# Versand und eindeutige Zuständigkeit
+# Delivery and exclusive ownership
 
-Die lokalen Prüfungen belegen die Paketgrenzen, die Konfiguration der mitgelieferten Units und das Verhalten der vorhandenen Rust-Binärdateien mit Testdaten. Für KVM 1 fehlen hier der installierte Stand, die tatsächlichen Prozesse, die Belegung der Warteschlangen und Zustellbelege. Es wurde keine Nachricht versendet und kein Timer aktiviert.
+The local checks cover package boundaries, the configuration of the supplied units and the behavior of the available Rust binaries with test data. Evidence from KVM 1 is still missing for the installed version, running processes, queue contents and delivery receipts. No messages were sent or timers enabled.
 
-## Academy und native Maildienste
+## Academy and native mail services
 
-Die fünf Einstellungen für Mail in `runtime.env` wählen gemeinsam das native Compose-Profil. Teilkonfigurationen führen zum Abbruch. Für beide Editionen wurde lokal mit Docker Compose geprüft, dass die aufgelöste Konfiguration die Rust-Programme einbindet und den Maildiensten keinen Service-Role-Schlüssel übergibt. Der Rust-Zustandscheck vergleicht Image, Programm, Benutzer und schreibgeschützte Bind-Mounts mit dem Profil. Beim gemeinsamen Netzwerk muss das Relay den Auth-Container desselben Projekts verwenden.
+The five mail settings in `runtime.env` jointly select the native Compose profile. Partial configurations abort the operation. Local Docker Compose checks for both editions confirmed that the resolved configuration includes the Rust programs and supplies no service-role key to the mail services. The Rust health check compares the image, executable, user and read-only bind mounts with the profile. On a shared network the relay must use the Auth container from the same project.
 
-Im Kompatibilitätsprofil muss der Benachrichtigungsdienst zum konfigurierten Versandstatus passen. Das signierte native Profil schließt einen zweiten Versanddienst im Container aus. Für den Betriebsnachweis sind der laufende Host-Worker, die Zuständigkeit für jede Queue und eine erfolgreiche Zustellung weiterhin vor Ort zu prüfen.
+In the compatibility profile, the notification service must match the configured delivery state. The signed native profile excludes a second delivery service in the container. Operators still need to verify the running host worker, ownership of each queue and successful delivery on site.
 
-## Prüfstand nach Paketprofil
+## Checks by package profile
 
-Der [Rust-Planer](../../../scripts/revamp/migration-history/src/runtime/inputs.rs) verwendet für die Dateiauswahl dasselbe Verzeichnis wie die Paketprüfung. Nur `mixed` und `storage-edge` übernehmen die sieben Quelldateien der bisherigen Zustellung und fordern den Bau der JavaScript-Worker an. Bei `storage-edge-native-delivery` bleibt der Edge-Eingang aktiv, die Zustellung übernimmt Rust. Bei `native` entfallen beide Altpfade. Das Paketwerkzeug prüft die Entscheidung gegen die gewählten Schalter. Diese Auswahl belegt noch keine laufenden Dienste auf KVM 1.
+The [Rust planner](../../../scripts/revamp/migration-history/src/runtime/inputs.rs) selects files from the same directory as the package verifier. Only `mixed` and `storage-edge` include the seven legacy delivery source files and request a JavaScript worker build. With `storage-edge-native-delivery`, Edge ingress remains active and Rust handles delivery. The `native` profile removes both legacy paths. The package tool checks this decision against the selected flags. The selection alone cannot establish which services run on KVM 1.
 
-| Schema | Versand und Relay | Lokal geprüft |
+| Schema | Delivery and relay | Local evidence |
 | --- | --- | --- |
-| 1 | Kompatibilitätsprofil ohne garantierte Übernahme der Zustellung | Die unveränderte Basisdatei mit Python-Relay wird von beiden nativen Prüfungen abgelehnt. |
-| 2 | Der Paketplan fordert `native-delivery-v1` für Mail, Push und Webhook. Das SMTP-Relay hat eine eigene Übergabe. | Die Deklaration wurde im Paketplan nachgelesen. Kein installiertes Paket geprüft. |
-| 3 | Historisches Zwischenprofil für die Übergabe der Functions | Der aktuelle Rust-Planer erzeugt dieses Schema nicht. |
-| 4 | Native Zustellung, Functions und SMTP-Relay | Das lokal gerenderte Profil erfüllt `--verify-native-relay`. Die strengere Prüfung für Schema 5 lehnt es ab. |
-| 5 | Wie Schema 4 mit eigener nativer Compose-Konfiguration | Beide Prüfungen akzeptieren die gerenderte Datei. Die Ausgabe enthält `native-relay-v1` und `native-compose-v1` mit beiden Vorlagenprüfsummen. |
+| 1 | Compatibility profile without guaranteed delivery handoff | Both native checks reject the unmodified base file with its Python relay. |
+| 2 | The package plan requires `native-delivery-v1` for mail, push and webhooks. The SMTP relay has a separate handoff. | The declaration was verified in the package plan. No installed package was checked. |
+| 3 | Historical intermediate profile for the Functions handoff | The current Rust planner does not generate this schema. |
+| 4 | Native delivery, Functions and SMTP relay | The locally rendered profile passes `--verify-native-relay`. The stricter Schema 5 check rejects it. |
+| 5 | Schema 4 with a dedicated native Compose configuration | Both checks accept the rendered file. Output includes `native-relay-v1` and `native-compose-v1` with both template checksums. |
 
-Der [Paketplaner](../../../scripts/revamp/migration-history/src/runtime/owners.rs) bindet das Relay und die Healthcheck-Vorlage ein. Für die lokale Prüfung erhielt `migration-history compose 4` die Basisdatei und die Relay-Vorlage als JSON-Liste über die Standardeingabe. Bei `compose 5` kam die Healthcheck-Vorlage hinzu. Die Ausgabe ging unverändert an die beiden Prüfungen von `luminovia-maintenance`. Die gerenderte Vorlage allein belegt keine laufenden Container oder wirksamen Umgebungsvariablen.
+The [package planner](../../../scripts/revamp/migration-history/src/runtime/owners.rs) includes the relay and health check templates. In the local check, `migration-history compose 4` received the base file and relay template as a JSON list on standard input. The `compose 5` check added the health check template. The output passed unchanged to both `luminovia-maintenance` checks. The rendered template alone cannot establish which containers run or which environment values apply.
 
-## Zuständigkeiten der mitgelieferten Units
+## Ownership in the supplied units
 
-| Kanal | Auslöser | Zuständiger Prozess | Vor einer Übernahme prüfen |
+| Channel | Trigger | Responsible process | Before handoff |
 | --- | --- | --- | --- |
-| [Mail](../../../deploy/hostinger/finance/native-notices.md) | `luminovia-notices.timer` alle fünf Minuten UTC | `luminovia-notices --run` mit `luminovia-worker@mail.service` | Alter Mail-Timer und Dienst inaktiv und gegen Neustart gesperrt. Offene SMTP-Bestätigungen einzeln abgleichen. |
-| [Push](../../../deploy/hostinger/finance/native-push.md) | `luminovia-push.timer` alle fünf Minuten UTC | `luminovia-push --run` mit demselben Mail-Worker | Alter Push-Timer und Dienst inaktiv. Zustellbelege, Gerätestand und ablaufende Reservierungen prüfen. |
-| [Webhook](../../../deploy/hostinger/finance/webhook-delivery.md) | Dauerbetrieb ohne zweiten Timer | `luminovia-webhook --watch` mit `luminovia-worker@webhook.service` | Auch separat gestartete Node-Prozesse, Timer und externe Aufrufer ausschließen. |
-| SMTP-Relay | Verbindungen aus dem Auth-Netz und dem Mailversand | `luminovia-worker --mail-relay` im Dienst `mail-relay` bei Schema 4 und 5 | Gerenderte und laufende Compose-Konfiguration einschließlich Worker-Socket, Authentifizierung und Healthcheck vergleichen. |
+| [Mail](../../../deploy/hostinger/finance/native-notices.md) | `luminovia-notices.timer` every five minutes UTC | `luminovia-notices --run` with `luminovia-worker@mail.service` | Verify the old mail timer and service are inactive and blocked from restarting. Reconcile pending SMTP confirmations individually. |
+| [Push](../../../deploy/hostinger/finance/native-push.md) | `luminovia-push.timer` every five minutes UTC | `luminovia-push --run` with the same mail worker | Verify the old push timer and service are inactive. Check delivery receipts, device state and expiring leases. |
+| [Webhook](../../../deploy/hostinger/finance/webhook-delivery.md) | Continuous operation without a second timer | `luminovia-webhook --watch` with `luminovia-worker@webhook.service` | Rule out independently started Node processes, timers and external callers. |
+| SMTP relay | Connections from the Auth network and mail delivery | `luminovia-worker --mail-relay` in the `mail-relay` service for Schemas 4 and 5 | Compare the rendered and running Compose configurations, including the worker socket, authentication and health check. |
 
-Die lokalen Servicevorlagen haben pro Kanal genau einen Startbefehl. Mail und Push sind jeweils einem Timer zugeordnet. Ihre Freigabedateien stimmen zwischen Timer und Dienst überein. Alle drei Dienste setzen ihren jeweiligen Worker über `After` und `Requisite` voraus. Der [Updater](../../../backend/src/bin/updater/compose.rs) prüft den Zustand der alten Mail- und Push-Units ausdrücklich. Für separat gestartete Webhook-Sender liefert diese Prüfung keinen Ausschluss. Eine systemd-Oneshot-Unit verhindert eine überlappende eigene Ausführung, aber keine zweite Anwendung mit denselben Zugangsdaten.
+The local service templates specify one start command per channel. Mail and push each use one timer. Each timer and its service agree on the file that enables delivery. All three services require their respective workers through `After` and `Requisite`. The [updater](../../../backend/src/bin/updater/compose.rs) explicitly checks the old mail and push units. Independently started webhook senders fall outside this check. A systemd oneshot unit prevents its own executions from overlapping. Another application with the same credentials could still run.
 
-## Gleichzeitige Webhook-Sender
+## Concurrent webhook senders
 
-Der [Rust-Dispatcher](../../../backend/src/bin/webhook/ownership.rs) sperrt für `--run` und `--watch` das bereits vorhandene Verzeichnis `/run/luminovia-webhook` exklusiv. Ein zweiter kooperierender Prozess auf demselben Verzeichnis beendet sich, bevor er eine Zustellung reserviert. Die beiden Prüfmodi beanspruchen die Sperre nicht. Der Dienst benötigt wie in der mitgelieferten Unit Lesezugriff über die Worker-Gruppe. Die erwartete Eigentümer-ID kommt aus `LUMINOVIA_WEBHOOK_WORKER_UID`.
+The [Rust dispatcher](../../../backend/src/bin/webhook/ownership.rs) takes an exclusive lock on the existing `/run/luminovia-webhook` directory for `--run` and `--watch`. A second cooperating process using the same directory exits before reserving a delivery. Neither check mode takes the lock. The service needs read access through the worker group as specified in the supplied unit. `LUMINOVIA_WEBHOOK_WORKER_UID` provides the expected owner ID.
 
-Vor jeder neuen Reservierung prüft der Dispatcher Eigentümer, Rechte und Identität des Verzeichnisses. Wird das Verzeichnis beim Worker-Neustart ersetzt, beendet er die aktuelle Verarbeitung und gibt beim nächsten Prüfschritt einen Fehler für den Dienstneustart zurück. Der Kernel gibt die Sperre auch beim Prozessabbruch frei. Eine lokale Probe mit zwei getrennten Prozessen bestätigte die Ablehnung des zweiten Zugriffs und die anschließende Übernahme nach Beenden des ersten Prozesses. Das Verzeichnis blieb leer. Ältere Programme ohne diese Sperre und Sender auf anderen Hosts müssen separat überprüft werden. Die Zustellreservierung und deren serverseitige Prüfung bleiben erforderlich.
+Before each new reservation the dispatcher checks the directory owner, permissions and identity. If a worker restart replaces the directory, the dispatcher finishes the current operation and returns an error at the next check so the service can restart. The kernel also releases the lock on abnormal termination. A local test with two separate processes confirmed that the second was denied access and could take over once the first exited. The directory remained empty. Check older programs without the lock and senders on other hosts separately. Delivery reservations and server-side validation remain necessary.
 
-## Prüfungen wiederholen
+## Repeat the checks
 
-Der [Rust-Integrationstest](../../../backend/tests/delivery_ownership.rs) prüft den tatsächlichen Wartungsbefehl mit synthetischen Fakten. Jede fehlende und doppelte Zeile muss scheitern. Die Reihenfolge darf variieren. Fremde Installationen, aktive Altplaner, ein veränderter Passwortschutz und ein doppeltes oder geändertes Relay müssen abgelehnt werden. Mail und Push melden ohne Konfiguration null Netzwerkzugriffe. Der lokale Webhook-Konfigurationscheck scheitert ohne Schlüssel wie vorgesehen.
+The [Rust integration test](../../../backend/tests/delivery_ownership.rs) exercises the actual maintenance command with synthetic facts. Every missing or duplicate row must fail. Row order may vary. The check must reject unrelated installations, active legacy schedulers, changed password protection and duplicate or modified relays. Without configuration, mail and push report zero network requests. The local webhook configuration check fails without a key as expected.
 
 ```sh
 cargo test --manifest-path backend/Cargo.toml --features finance-db --test delivery_ownership --bin luminovia-webhook
 ```
 
-Der lokale Durchlauf verwendete die vorhandenen Binärdateien und einen separat mit Rust kompilierten Testtreiber. Alle vier Fälle bestanden. Zusätzlich bestanden 59 ausgewählte Bibliothekstests für Mail, Einwilligung und Webhook-Reservierung, sechs Push-Tests und acht Wartungstests. Der mit den vorhandenen Abhängigkeiten neu kompilierte Webhook-Testlauf bestand alle neun Fälle einschließlich der drei Sperrprüfungen. Die Ergebnisse beziehen sich auf die lokal vorhandenen Programme. Ein frischer Release-Build und ein Versandtest auf dem Host sind getrennt nachzuweisen.
+The local run used existing binaries and a test driver compiled separately with Rust. All four cases passed. Another 59 selected library tests for mail, consent and webhook reservations passed, along with six push tests and eight maintenance tests. The webhook test suite rebuilt with the available dependencies passed all nine cases, including three lock checks. These results apply to the programs available locally. A fresh release build and a delivery test on the host still require separate evidence.
 
-`--verify-schedule-owners` erwartet `native-schedules-v2` als erfolgreiche Ausgabe. Es prüft Aufbewahrung, Veröffentlichung, Alarme und Auth-Zuständigkeit. Der Eintrag `maintenance|company-course-webhook|t` bestätigt nur die Bereinigung der Zustellhistorie. Vor der Freigabe auf KVM 1 für jeden Kanal den aktiven Besitzer, offene Reservierungen, bereits bestätigte Ereignisse und den letzten Zustellversuch abgleichen. Bei ungeklärtem Ergebnis nach einer externen Annahme zuerst den Empfangsbeleg prüfen. Eine erneute Zustellung könnte dieselbe Nachricht doppelt versenden.
+Successful output from `--verify-schedule-owners` is `native-schedules-v2`. It checks retention, publication, alerts and Auth ownership. The entry `maintenance|company-course-webhook|t` confirms only the cleanup of delivery history. Before approval on KVM 1, reconcile each channel's active owner, pending reservations, acknowledged events and last delivery attempt. If the outcome is uncertain after external acceptance, check the receipt first. A retry could send the same message twice.

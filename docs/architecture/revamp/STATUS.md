@@ -436,13 +436,7 @@ compares that inventory with the final staged files. Storage-only profiles
 still require the exact baseline and reject loose migrations. Legacy builds
 without Rust retain their separate Node.js validator.
 
-Releases with `projectionPlan: native-projections-v1` use a single sandboxed
-`luminovia-reader --refresh-plan` call with the updated host controller.
-Rust validates the locally selected logins and refresh order against the
-embedded inventory. Operator-only selectors are excluded. The controller
-checks the entire framed output before applying any script. Database sessions
-remain separate, so a database error can still leave earlier steps committed.
-Older signed readers retain the per-selector protocol.
+The release metadata declares `projectionPlan: native-projections-v1` for the reader inventory. The repository updater does not invoke `luminovia-reader --refresh-plan`. Keep automatic updates disabled until the installed controller has demonstrated the required refresh before API startup. Follow the [projection installation order](projection-releases.md) while traffic is fenced. The optional renderer validates selected logins and refresh order against the inventory and excludes operator-only selectors. Verify all NUL-terminated scripts before executing them in separate database sessions. Earlier steps can remain committed if a later one fails.
 
 The API requires the matching reader before activation. In particular,
 `history_room_list.empty_room_created_at` supplies the private tie-breaking
@@ -713,12 +707,9 @@ to the job customer name. The reader limits both fields to staff review
 and withholds the job label when an organisation name exists. Personal
 reports receive neither customer name.
 
-Deploy the API before refreshing the chat and expense readers. During the
-transition the API recognizes older views and uses their existing ordering
-and customer labels. Both new columns are appended to their views.
+Earlier releases deployed the API first when appending two columns to the chat and expense views. Those versions recognized the previous ordering and customer labels. Current releases require matching reader projections before API startup, including the chat ordering column described above.
 
-Deploy the updated Rust API before refreshing the company assignment,
-attendance and training block reader views. The API accepts both the
+Earlier company assignment, attendance and training block updates also supported an API-first rollout. The API accepts both the
 previous zero revision and an absent
 revision for an unsigned lesson. The new views leave that default and the
 public display of empty course codes to Rust. The API response shapes and
