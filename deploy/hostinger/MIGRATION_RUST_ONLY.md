@@ -171,6 +171,8 @@ docker compose --project-name luminovia-supabase \
 
 ### 4.1 Package on a trusted Linux builder
 
+Prefer the published `cms-dev-<full commit>` package. Match the exact tag and commit, both uploaded asset digests, the public build settings and every manifest entry before staging. Build on a separate Linux machine only when no matching package is available. The build-only launcher shares the updater's packager and keeps the release build isolated. Its small dependency set avoids compiling the application with the development profile before compiling the native release. A production host receiving the verified archive needs no build container.
+
 Prefer the verified `cms-release.tar.gz` and `cms-release.json` pair from Automatic CMS release. For a reproducible build use the versions in the selected workflow. Use a clean workspace and a new output directory.
 
 ```bash
@@ -186,7 +188,7 @@ export VITE_SUPABASE_PUBLISHABLE_KEY="${VITE_SUPABASE_PUBLISHABLE_KEY:?Set the p
 
 npm ci
 npx vite build
-cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-updater -- \
+CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo run --locked --manifest-path backend/Cargo.toml --features release-pack --bin luminovia-package -- \
   --package-release --commit "$(git rev-parse HEAD)" --output /tmp/cms-release
 ```
 

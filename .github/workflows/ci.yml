@@ -550,7 +550,7 @@ jobs:
           export RUSTUP_TOOLCHAIN=1.100.1
           # The exact same-run Typecheck gate already passed before this release job.
           npx vite build
-          cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-updater -- --package-release --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/cms-release"
+          CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo run --locked --manifest-path backend/Cargo.toml --features release-pack --bin luminovia-package -- --package-release --commit "$GITHUB_SHA" --output "$RUNNER_TEMP/cms-release"
       - name: Publish immutable update after verification
         env:
           GH_TOKEN: ${{ github.token }}

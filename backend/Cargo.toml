@@ -11,6 +11,9 @@ autobins = false
 default = []
 contract-review = ["dep:sha2"]
 revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
+# The packaging launcher uses the same packer as the deployed updater.
+# Its isolated builds still select the full release features for each service.
+release-pack = ["revamp-tools", "dep:base64", "dep:flate2", "dep:getrandom", "dep:rustix", "dep:serde", "dep:sha1", "dep:tempfile"]
 # Preserve both build entry points. A runtime with business routes always
 # uses scoped storage and may only contact Supabase Auth for identity.
 finance-api = ["finance-db"]
@@ -185,6 +188,11 @@ required-features = ["finance-db"]
 name = "luminovia-updater"
 path = "src/bin/luminovia-updater.rs"
 required-features = ["finance-db"]
+
+[[bin]]
+name = "luminovia-package"
+path = "src/bin/luminovia-package.rs"
+required-features = ["release-pack"]
 
 [[bin]]
 name = "luminovia-ops"

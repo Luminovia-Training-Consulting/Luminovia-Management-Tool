@@ -1,5 +1,8 @@
-#[path = "../common/release_paths.rs"]
-pub(super) mod release_paths;
+#[path = "package_config.rs"]
+mod package_config;
+pub(crate) use package_config::{
+    CONTROLLER, is_lower_hex, is_native_binary_path, release_paths, sha256_hex,
+};
 
 use reqwest::Url;
 use std::{
@@ -43,7 +46,6 @@ pub(crate) const REVIEWED_ROOT_UID: u32 = 0;
 pub(crate) const REVIEWED_PLAN_FORMAT: &str = "luminovia-reviewed-migration-plan-v1";
 
 pub(crate) const CAPTURE_PLAN: &str = "deploy/hostinger/backups/database-queries.json";
-pub(crate) const CONTROLLER: &str = "deploy/hostinger/rust/luminovia-updater";
 pub(crate) const MONITOR_SCRIPT: &str = "deploy/hostinger/maintenance/deployment_monitor.py";
 pub(crate) const MONITOR_SERVICE: &str =
     "deploy/hostinger/maintenance/luminovia-deployment-monitor.service";
@@ -376,8 +378,6 @@ impl UpdaterConfig {
     }
 }
 
-pub(crate) use luminovia_backend::hex::{is_lower_hex, sha256_hex};
-
 /// Return `true` when `s` is a lowercase 40-character hexadecimal Git SHA-1.
 pub(crate) fn is_sha40(s: &str) -> bool {
     is_lower_hex(s, 40)
@@ -450,19 +450,6 @@ pub(crate) fn edge_group_digest(group: &str) -> Option<&'static str> {
         .iter()
         .find(|(name, _)| *name == group)
         .map(|(_, digest)| *digest)
-}
-
-/// Return `true` when `path` identifies a compiled native host executable in a release tree.
-pub(crate) fn is_native_binary_path(path: &str) -> bool {
-    if path == "deploy/hostinger/updates/luminovia-release-check" {
-        return true;
-    }
-    let rest = path
-        .strip_prefix("deploy/hostinger/rust/")
-        .or_else(|| path.strip_prefix("deploy/hostinger/finance/"));
-    rest.is_some_and(|name| {
-        name.starts_with("luminovia-") && !name.contains('/') && !name.contains('.')
-    })
 }
 
 /// Limit archive member paths to the known app tree; reject private paths and traversal.

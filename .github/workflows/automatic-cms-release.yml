@@ -102,7 +102,7 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal --no-self-update
           export RUSTUP_TOOLCHAIN=1.100.1
           npm run build
-          cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-updater -- --package-release --commit "$TARGET_SHA" --output "$RUNNER_TEMP/cms-release"
+          CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo run --locked --manifest-path backend/Cargo.toml --features release-pack --bin luminovia-package -- --package-release --commit "$TARGET_SHA" --output "$RUNNER_TEMP/cms-release"
       - name: Publish immutable release for still-current main
         if: steps.gate.outputs.publish == 'true'
         env:

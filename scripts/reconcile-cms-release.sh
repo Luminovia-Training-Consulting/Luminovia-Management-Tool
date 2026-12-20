@@ -121,7 +121,7 @@ if [[ "$1" == --local ]]; then
   trap 'rm -rf -- "$package_dir"' EXIT
   npm ci
   npm run build
-  cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-updater -- --package-release --commit "$TARGET_SHA" --output "$package_dir"
+  CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo run --locked --manifest-path backend/Cargo.toml --features release-pack --bin luminovia-package -- --package-release --commit "$TARGET_SHA" --output "$package_dir"
 else
   package_dir="$1"
 fi
