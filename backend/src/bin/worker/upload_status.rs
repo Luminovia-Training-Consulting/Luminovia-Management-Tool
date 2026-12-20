@@ -39,23 +39,54 @@ pub(super) async fn current(
         let observed = json!({"sha256":status["sha256"],"status":doc["status"]});
         return Ok((doc, observed));
     }
-    let doc = service
+    let snapshot = service
         .rpc(
             token,
             "file_delivery_metadata",
-            &json!({"p_document_id":document_id}),
+            &json!({"p_document_id":document_id,"p_version_id":version_id,"p_upload_state":true}),
         )
         .await
-        .map_err(|_| (403, "access_denied"))?;
-    let observed = service
-        .rpc(
-            token,
-            "file_delivery_metadata",
-            &json!({"p_document_id":document_id,"p_version_id":version_id}),
+        .map_err(snapshot_failure)?;
+    upload_snapshot(snapshot, document_id, version_id)
+}
+
+fn snapshot_failure(status: u16) -> Failure {
+    match status {
+        401 => (401, "authentication_required"),
+        403 => (403, "access_denied"),
+        429 => (429, "upload_busy"),
+        _ => (503, "upload_failed"),
+    }
+}
+
+fn upload_snapshot(
+    mut snapshot: Value,
+    document: &str,
+    version: &str,
+) -> Result<(Value, Value), Failure> {
+    if snapshot.is_null() {
+        return Err((403, "access_denied"));
+    }
+    if snapshot["document"]["id"].as_str() != Some(document)
+        || !snapshot["document"]["kind"].is_string()
+        || !snapshot["document"]["status"].is_string()
+        || snapshot["document"].get("current_version_id").is_none()
+    {
+        return Err((503, "upload_failed"));
+    }
+    if snapshot["document"]["current_version_id"].as_str() != Some(version) {
+        return Err((409, "version_superseded"));
+    }
+    if snapshot["version"]["id"].as_str() != Some(version)
+        || !snapshot["version"]["status"].is_string()
+        || !matches!(
+            snapshot["version"].get("sha256"),
+            Some(Value::String(_) | Value::Null)
         )
-        .await
-        .map_err(|_| (503, "upload_failed"))?;
-    Ok((doc, observed))
+    {
+        return Err((503, "upload_failed"));
+    }
+    Ok((snapshot["document"].take(), snapshot["version"].take()))
 }
 
 pub(super) fn terminal(
@@ -92,6 +123,57 @@ pub(super) fn terminal(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn snapshot_outages_do_not_report_a_permission_failure() {
+        for status in [400, 408, 500, 502, 503, 504] {
+            assert_eq!(snapshot_failure(status), (503, "upload_failed"));
+        }
+        assert_eq!(snapshot_failure(401), (401, "authentication_required"));
+        assert_eq!(snapshot_failure(403), (403, "access_denied"));
+        assert_eq!(snapshot_failure(429), (429, "upload_busy"));
+        assert_eq!(
+            upload_snapshot(Value::Null, "doc", "v"),
+            Err((403, "access_denied"))
+        );
+        assert_eq!(
+            upload_snapshot(json!({}), "doc", "v"),
+            Err((503, "upload_failed"))
+        );
+    }
+
+    #[test]
+    fn upload_requires_an_exact_authorized_snapshot_at_each_check() {
+        let doc = json!({"id":"doc","current_version_id":"v","kind":"material","status":"clean"});
+        let version = json!({"id":"v","status":"clean","sha256":"digest"});
+        let snapshot = json!({"document":doc,"version":version});
+        assert_eq!(
+            upload_snapshot(snapshot.clone(), "doc", "v"),
+            Ok((doc.clone(), version))
+        );
+        assert_eq!(
+            upload_snapshot(snapshot.clone(), "other", "v"),
+            Err((503, "upload_failed"))
+        );
+        assert_eq!(
+            upload_snapshot(snapshot.clone(), "doc", "older"),
+            Err((409, "version_superseded"))
+        );
+        for invalid in [
+            Value::Null,
+            doc,
+            json!({}),
+            json!({"id":"v","status":"clean"}),
+            json!({"id":"other","status":"clean","sha256":"digest"}),
+        ] {
+            let mut bad = snapshot.clone();
+            bad["version"] = invalid;
+            assert_eq!(
+                upload_snapshot(bad, "doc", "v"),
+                Err((503, "upload_failed"))
+            );
+        }
+        assert!(upload_snapshot(snapshot["document"].clone(), "doc", "v").is_err());
+    }
     #[test]
     fn retry_only_accepts_a_clean_matching_current_version() {
         let reservation = json!({"version_id":"current"});

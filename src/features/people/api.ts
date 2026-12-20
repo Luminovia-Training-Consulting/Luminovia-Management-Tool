@@ -136,8 +136,16 @@ export const peopleDirectoryQuery = (
 export const personQuery = (actor: string, target: string) =>
   queryOptions({
     queryKey: ["person", actor, target],
-    queryFn: ({ signal }) =>
-      profileRead<PersonDetails>("person_profile", target, signal),
+    queryFn: async ({ signal }) => {
+      const profile = await profileRead<PersonDetails>(
+        "person_profile",
+        target,
+        signal,
+      );
+      if (profile?.id !== target.toLowerCase())
+        throw new Error("invalid_person_profile");
+      return profile;
+    },
     ...profileReadPolicy,
   });
 /** Read only the selected person's teaching history permitted for the caller. */

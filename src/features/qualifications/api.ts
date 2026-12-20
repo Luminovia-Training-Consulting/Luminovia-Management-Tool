@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
+import { assertDocumentProgress } from "../files/document-cursor";
 import {
   qualificationCertificatePage,
   qualificationHistoryPage,
@@ -12,6 +13,29 @@ export type { Certificate, Cursor } from "./schema";
 
 export const qualificationKey = (actor: string, user: string, topic: string) =>
   ["qualification", actor, user, topic] as const;
+
+// Both qualification endpoints use descending (created_at, id) keysets.
+// Certificate IDs identify a version, not its parent document.
+function checkPage<T extends { created_at: string }>(
+  page: { items: T[]; next_cursor: Cursor | null },
+  previous: Cursor | null,
+  key: (row: T) => string,
+) {
+  if (page.items.length > 20) throw new Error("invalid_qualification_page");
+  let last = previous;
+  for (const item of page.items) {
+    const current = { at: item.created_at, id: key(item) };
+    assertDocumentProgress(last, current);
+    last = current;
+  }
+  if (
+    page.next_cursor &&
+    (!page.items.length ||
+      last?.id !== page.next_cursor.id ||
+      last.at !== page.next_cursor.at)
+  )
+    throw new Error("invalid_qualification_page");
+}
 
 export function qualificationReviewQuery(
   actor: string,
@@ -55,7 +79,9 @@ export function certificatesQuery(
         })
         .abortSignal(signal);
       if (error) throw error;
-      return qualificationCertificatePage.parse(data);
+      const page = qualificationCertificatePage.parse(data);
+      checkPage(page, cursor, (row) => row.version_id);
+      return page;
     },
     retry: false,
     refetchOnWindowFocus: false,
@@ -81,7 +107,9 @@ export function qualificationHistoryQuery(
         })
         .abortSignal(signal);
       if (error) throw error;
-      return qualificationHistoryPage.parse(data);
+      const page = qualificationHistoryPage.parse(data);
+      checkPage(page, cursor, (row) => row.id);
+      return page;
     },
     retry: false,
     refetchOnWindowFocus: false,

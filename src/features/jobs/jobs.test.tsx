@@ -1504,7 +1504,10 @@ it("uses the scoped company detail without querying private material or renderin
       confirmed_count: 1,
     },
     ["client"],
+    ["jobs.manage"],
   );
+  expect(rpc).not.toHaveBeenCalledWith("commission_access");
+  expect(document.querySelector(".job-detail-disclosures")).toBeNull();
   expect(
     await screen.findByText("Fictional company job summary"),
   ).toBeVisible();

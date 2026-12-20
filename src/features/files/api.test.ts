@@ -403,6 +403,81 @@ describe("files/api downloads, job sources and error mapping", () => {
 });
 
 describe("files/api documentQuery and documentsQuery fallbacks and intervals", () => {
+  it("only opens a single live document matching the requested ID", async () => {
+    const file = makeDoc();
+    for (const result of [
+      [makeDoc({ id: "other" })],
+      [file, file],
+      [makeDoc({ deleted_at: file.created_at })],
+    ]) {
+      supabase.rpc.mockReturnValue(rpcResponse(result));
+      await expect(
+        queryClient().fetchQuery(documentQuery("actor-1", file.id)),
+      ).rejects.toThrow("invalid_document_page");
+    }
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+  it("preserves both job visibility stages and rejects unrelated metadata", async () => {
+    const options = documentsQuery("actor-1", undefined, undefined, "job-1");
+    const before = makeDoc({ job_id: "job-1", scope: "job_before" });
+    const after = makeDoc({ job_id: "job-1", scope: "job_after", id: "after" });
+    supabase.rpc.mockReturnValue(rpcResponse([before, after]));
+    await expect(queryClient().fetchQuery(options)).resolves.toEqual([
+      before,
+      after,
+    ]);
+    for (const invalid of [
+      { job_id: "job-2" },
+      { scope: "personal" },
+      { kind: "certificate" },
+      { deleted_at: after.created_at },
+    ]) {
+      supabase.rpc.mockReturnValue(
+        rpcResponse([before, { ...after, ...invalid }]),
+      );
+      await expect(queryClient().fetchQuery(options)).rejects.toThrow(
+        "invalid_document_page",
+      );
+    }
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+  it.each(["cv", "certificate"])(
+    "retains every %s after the native 250-row boundary, including microseconds",
+    async (kind) => {
+      const first = Array.from({ length: 250 }, (_, i) =>
+        makeDoc({
+          id: String(999 - i),
+          kind,
+          created_at: "2026-03-01T10:00:00.000002Z",
+        }),
+      );
+      const next = makeDoc({ kind, created_at: "2026-03-01T10:00:00.000001Z" });
+      const options = documentsQuery("actor-1", "actor-1", kind);
+      supabase.rpc
+        .mockReturnValueOnce(rpcResponse(first))
+        .mockReturnValueOnce(rpcResponse([next]));
+      await expect(queryClient().fetchQuery(options)).resolves.toEqual([
+        ...first,
+        next,
+      ]);
+      expect(supabase.rpc).toHaveBeenLastCalledWith(
+        "document_index",
+        expect.objectContaining({
+          p_lookup: "page",
+          owner: "actor-1",
+          kind,
+          before_id: "750",
+          before_at: first[249].created_at,
+        }),
+      );
+      supabase.rpc
+        .mockReturnValueOnce(rpcResponse(first))
+        .mockReturnValueOnce(rpcResponse([first[12], next]));
+      await expect(queryClient().fetchQuery(options)).rejects.toThrow(
+        InvalidDocumentCursor,
+      );
+    },
+  );
   const missingRpc = {
     code: "PGRST202",
     message: "Could not find the function public.document_index",
@@ -450,14 +525,21 @@ describe("files/api documentQuery and documentsQuery fallbacks and intervals", (
 
   it("falls back to REST with filters and cursor in documentsQuery and checks page bounds and retries", async () => {
     supabase.rpc.mockReturnValue(rpcResponse(null, missingRpc));
+    const jobFile = {
+      owner_id: "owner-1",
+      job_id: "job-1",
+      scope: "job_before",
+    } as const;
     const firstPage = Array.from({ length: 250 }, (_, index) =>
       makeDoc({
+        ...jobFile,
         id: `00000000-0000-4000-8000-${String(250 - index).padStart(12, "0")}`,
         created_at: "2026-03-01T10:00:00Z",
       }),
     );
     const secondPage = [
       makeDoc({
+        ...jobFile,
         id: "00000000-0000-4000-8000-000000000000",
         created_at: "2026-03-01T09:00:00Z",
       }),

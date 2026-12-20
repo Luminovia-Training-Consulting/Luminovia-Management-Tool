@@ -1132,6 +1132,12 @@ An internal administrator investigating a company with Premium OFF can use `insp
 
 The internal OpenAPI download documents the compatibility `POST /functions/v1/invite-lecturer` endpoint. It requires an approved browser Origin, bearer JWT, enabled invitation configuration and a JSON body with `email`, optional `display_name` and stable `idempotency_key` UUID (maximum 2,048 request bytes). Only `status:"sent"` confirms delivery; reservation conflicts, throttling, unavailable delivery and uncertain sends must be handled without an automatic second email. The account administration screen uses the account facade's current invitation route, with its own schema and permission checks.
 
+### Upload state checks
+
+The files worker calls `POST /rest/v1/rpc/file_delivery_metadata` with the caller's bearer token, `p_document_id`, `p_version_id` and `p_upload_state: true`. Both IDs must be UUIDs. The response contains the authorized `document` and a `version` with only `id`, `status` and `sha256` from the same database snapshot. An inaccessible document yields no metadata. A missing or superseded version yields `version: null` and never discloses another revision's digest. The worker verifies both IDs and checks the digest and clean state again after finalization. A missing or malformed response cannot authorize an upload.
+
+Omitting `p_upload_state` preserves the separate document and exact-version lookup responses used for downloads. Install the updated Reader projections, including `private.filing_upload_state`, before starting the updated API and then the worker. An older API rejects the new request.
+
 ## Dedicated Academy ingress errors
 
 In both dedicated editions, the API gateway returns HTTP 429 with the plain-text body `local_rate_limited` when the installation-wide signed request allowance is exhausted. The bucket replenishes every 60 seconds. A maintenance window returns HTTP 503 with a bilingual plain-text message. Both responses include `Retry-After: 60` and occur before the request reaches the application handler. Respect the retry delay and keep the original idempotency key for any supported retry. The dedicated OpenAPI catalogue documents these transport responses alongside operation-specific JSON responses. An upstream error with the same status may omit the header.

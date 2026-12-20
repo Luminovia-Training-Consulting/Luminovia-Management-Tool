@@ -376,7 +376,10 @@ it.each([
   "skips contact discovery for %s when it cannot offer messaging",
   async (path, denied) => {
     fixture.rpc.mockImplementation(async (name: string) => ({
-      data: name === "person_profile" ? person : [],
+      data:
+        name === "person_profile"
+          ? { ...person, id: path.split("/").at(-1) }
+          : [],
       error:
         name === "person_profile" && denied ? new Error("forbidden") : null,
     }));
@@ -433,6 +436,26 @@ it("links company viewers back to /courses and renders reviews without moderatio
       screen.getByRole("link", { name: "Back to directory" }),
     ).toHaveAttribute("href", "/people"),
   );
+});
+
+it("does not display another person's CV from a mismatched profile response", async () => {
+  fixture.rpc.mockResolvedValue({
+    data: {
+      ...person,
+      id: "other",
+      cv: { id: "doc", current_version_id: "v", name: "Other.pdf" },
+    },
+    error: null,
+  });
+  const { client, show } = setup("/people/target");
+  show();
+  await waitFor(() =>
+    expect(client.getQueryState(["person", "viewer", "target"])?.status).toBe(
+      "error",
+    ),
+  );
+  expect(screen.queryByRole("button", { name: "Download CV" })).toBeNull();
+  expect(fixture.download).not.toHaveBeenCalled();
 });
 
 it("renders the CV download button when authorized and passes document metadata to saveDownload", async () => {

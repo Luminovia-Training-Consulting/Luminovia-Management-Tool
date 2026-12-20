@@ -39,6 +39,24 @@ pub(super) struct Search {
     pub tag: String,
     pub folder: Option<String>,
 }
+// Apply resource boundaries before the LIMIT. A personal training-block file
+// can be visible by ID but is not a job attachment in the document index.
+fn filter_page(q: &mut SelectStatement, filters: Filters) {
+    if let Some(owner) = filters.owner {
+        q.and_where(Expr::col("owner_id").eq(uuid(&owner)));
+    }
+    if let Some(kind) = filters.kind {
+        if matches!(kind.as_str(), "cv" | "certificate") {
+            q.and_where(Expr::col("scope").eq("personal"));
+        }
+        q.and_where(Expr::col("kind").eq(kind));
+    }
+    if let Some(job) = filters.job {
+        q.and_where(Expr::col("job_id").eq(uuid(&job)))
+            .and_where(Expr::col("kind").eq("material"))
+            .and_where(Expr::col("scope").is_in(["job_before", "job_after"]));
+    }
+}
 pub(super) async fn page(
     db: &mut PgConnection,
     cursor: &Cursor,
@@ -85,15 +103,7 @@ pub(super) async fn page(
     } else {
         q.from_as(("private", "filing_catalog"), "d");
     }
-    if let Some(owner) = filters.owner {
-        q.and_where(Expr::col("owner_id").eq(uuid(&owner)));
-    }
-    if let Some(kind) = filters.kind {
-        q.and_where(Expr::col("kind").eq(kind));
-    }
-    if let Some(job) = filters.job {
-        q.and_where(Expr::col("job_id").eq(uuid(&job)));
-    }
+    filter_page(&mut q, filters);
     if let (Some(at), Some(key)) = (&cursor.at, &cursor.key) {
         q.and_where(
             Expr::tuple([Expr::col(("d", "created_at")), Expr::col(("d", "id"))]).lt(Expr::tuple(
@@ -110,6 +120,32 @@ pub(super) async fn page(
             .limit(limit),
     );
     sqlx::query_with(sql, args).fetch_all(db).await
+}
+#[test]
+fn scoped_pages_keep_profile_and_job_files_separate() {
+    let parameters = |kind: Option<&str>, job: Option<&str>| {
+        let mut query = columns();
+        query.from_as(("private", "filing_catalog"), "d");
+        filter_page(
+            &mut query,
+            Filters {
+                owner: Some("00000000-0000-4000-8000-000000000001".into()),
+                kind: kind.map(str::to_owned),
+                job: job.map(str::to_owned),
+            },
+        );
+        statement(&query).1.0.0
+    };
+    for kind in ["certificate", "cv"] {
+        let values = parameters(Some(kind), None);
+        assert_eq!(values[1..], ["personal", kind].map(sea_query::Value::from));
+    }
+    let job = parameters(None, Some("00000000-0000-4000-8000-000000000002"));
+    assert_eq!(
+        job[2..],
+        ["material", "job_before", "job_after"].map(sea_query::Value::from)
+    );
+    assert_eq!(parameters(None, None).len(), 1);
 }
 pub(super) async fn documents(
     db: &mut PgConnection,

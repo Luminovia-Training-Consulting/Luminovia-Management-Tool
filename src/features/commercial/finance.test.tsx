@@ -468,6 +468,24 @@ it("keeps available earnings usable and retries only the failed invoice list", a
   expect(calls("invoice_records")).toHaveLength(2);
 });
 
+it("does not fetch aggregate payments or retry denied series reads after permission denial", async () => {
+  invoiceReadError = Object.assign(new Error("denied"), { code: "42501" });
+  const rpc = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name: string, args?: unknown) =>
+    name === "invoice_series_records"
+      ? Promise.resolve({ data: null, error: { code: "42501" } })
+      : rpc(name, args),
+  );
+  view(["/admin/finance"], ["admin"], "staff");
+  expect(
+    await screen.findByText(/Rechnungsserien konnten nicht geladen werden/),
+  ).toBeVisible();
+  expect(calls("invoice_series_records")).toHaveLength(1);
+  expect(calls("invoice_records")).toHaveLength(1);
+  expect(browserInputs).not.toHaveBeenCalled();
+  expect(calls("invoice_history_overview")).toHaveLength(0);
+});
+
 it("keeps the invoice list visible when earnings fail independently", async () => {
   earningsReadError = new Error("Temporary earnings read failure");
   view();

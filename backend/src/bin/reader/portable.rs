@@ -17,15 +17,18 @@ fn staff() -> Expr {
     )
 }
 
-fn portable_clean_files() -> SelectStatement {
-    let platform = Expr::exists(
+fn platform_enabled() -> Expr {
+    Expr::exists(
         Query::select()
             .expr(Expr::val(1))
             .from(("private", "platform_lms_settings"))
             .and_where(Expr::col("singleton"))
             .and_where(Expr::col("enabled"))
             .take(),
-    );
+    )
+}
+
+fn clean_files() -> SelectStatement {
     let attendance = Expr::exists(
         Query::select()
             .expr(Expr::val(1))
@@ -41,14 +44,6 @@ fn portable_clean_files() -> SelectStatement {
             .take(),
     );
     Query::select()
-        .columns([
-            ("d", "id"),
-            ("d", "current_version_id"),
-            ("d", "job_id"),
-            ("d", "scope"),
-        ])
-        .expr_as(Expr::col(("v", "id")), "version_id")
-        .columns([("v", "original_name"), ("v", "sha256"), ("v", "size_bytes")])
         .from_as(("public", "documents"), "d")
         .join_as(
             JoinType::InnerJoin,
@@ -57,7 +52,6 @@ fn portable_clean_files() -> SelectStatement {
             Expr::col(("v", "document_id")).equals(("d", "id")),
         )
         .and_where(staff())
-        .and_where(platform)
         .and_where(Expr::col(("d", "kind")).eq("material"))
         .and_where(Expr::col(("d", "deleted_at")).is_null())
         .and_where(Expr::col(("v", "status")).eq("clean"))
@@ -67,6 +61,50 @@ fn portable_clean_files() -> SelectStatement {
         .and_where(crate::outline_dao::deletion_operation().not())
         .and_where(crate::outline_dao::storage_fence().not())
         .take()
+}
+
+fn portable_clean_files() -> SelectStatement {
+    clean_files()
+        .columns([
+            ("d", "id"),
+            ("d", "current_version_id"),
+            ("d", "job_id"),
+            ("d", "scope"),
+        ])
+        .expr_as(Expr::col(("v", "id")), "version_id")
+        .columns([("v", "original_name"), ("v", "sha256"), ("v", "size_bytes")])
+        .and_where(platform_enabled())
+        .take()
+}
+
+// Only the two command views use this predicate. Ordinary JSON imports run
+// under the platform plan route, priced imports under their direct RPCs.
+// The command locks the submitted versions and verifies each exact SHA-256.
+// Keep the public export projection and all LMS reads on the existing gate.
+pub(super) fn import_version() -> Expr {
+    use crate::commands::{path, uid};
+    let own_upload = path()
+        .is_in([
+            "/rpc/platform_json_plan",
+            "/rpc/import_course_json",
+            "/rpc/import_course_json_batch_item",
+        ])
+        .and(Expr::col(("d", "owner_id")).eq(uid()))
+        .and(Expr::col(("d", "uploaded_by")).eq(uid()))
+        .and(Expr::col(("d", "status")).eq("clean"))
+        .and(Expr::col(("d", "job_id")).is_null())
+        .and(Expr::col(("d", "room_id")).is_null())
+        .and(Expr::col(("d", "message_only")).not())
+        .and(Expr::col(("v", "sha256")).is_not_null())
+        .and(crate::file_receipts::current());
+    let file = clean_files()
+        .expr(1)
+        .and_where(Expr::col(("v", "id")).equals(("document_versions", "id")))
+        .and_where(Expr::col(("d", "current_version_id")).equals(("v", "id")))
+        .and_where(Expr::col(("d", "scope")).eq("personal"))
+        .and_where(platform_enabled().or(own_upload))
+        .take();
+    Expr::col("uploaded_by").eq(uid()).and(Expr::exists(file))
 }
 // Explicit portable fields. In particular, never select credentials, meeting
 // links, arbitrary venue details, audit bodies or settlement history.
@@ -461,6 +499,54 @@ mod tests {
             assert!(!sql.contains("meeting_url"));
         }
     }
+    #[test]
+    fn lms_off_exception_is_only_in_the_reviewed_import_commands() {
+        let export = portable_clean_files().to_string(PostgresQueryBuilder);
+        let import = Query::select()
+            .expr(import_version())
+            .to_string(PostgresQueryBuilder);
+        for route in [
+            "/rpc/platform_json_plan",
+            "/rpc/import_course_json",
+            "/rpc/import_course_json_batch_item",
+        ] {
+            assert!(import.contains(route), "{import}");
+            assert!(!export.contains(route));
+        }
+        for sql in [&export, &import] {
+            for term in [
+                "platform_lms_settings",
+                "exchange_scope",
+                "staff",
+                "course_attendance_evidence",
+                "course_exam_documents",
+                "support_attachments",
+                "accounting_customer_invoices",
+                r#""d"."kind" = 'material'"#,
+                r#""d"."deleted_at" IS NULL"#,
+                r#""v"."status" = 'clean'"#,
+            ] {
+                assert!(sql.contains(term), "{sql}");
+            }
+        }
+        for term in [
+            r#""d"."owner_id" = auth.uid()"#,
+            r#""d"."uploaded_by" = auth.uid()"#,
+            r#""uploaded_by" = auth.uid()"#,
+            r#""d"."scope" = 'personal'"#,
+            r#""v"."id" = "document_versions"."id""#,
+            r#""d"."current_version_id" = "v"."id""#,
+            r#""d"."status" = 'clean'"#,
+            r#""d"."job_id" IS NULL"#,
+            r#""d"."room_id" IS NULL"#,
+            r#""d"."message_only""#,
+            r#""v"."sha256" IS NOT NULL"#,
+            r#""v"."scanner_version""#,
+        ] {
+            assert!(import.contains(term), "{import}");
+        }
+    }
+
     #[test]
     fn exports_exclude_attendance_and_invoices() {
         let course = course_files().to_string(PostgresQueryBuilder);

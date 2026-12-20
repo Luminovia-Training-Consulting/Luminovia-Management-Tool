@@ -55,10 +55,19 @@ export async function paged<T>(
       : route === "course_library" && args.p_lookup === "templates"
         ? 50
         : 250;
+  return collectPages(limit, key, (after) =>
+    nativeRead<T[]>(route, { ...args, after }, signal),
+  );
+}
+async function collectPages<T>(
+  limit: number,
+  key: (row: T) => string,
+  read: (after?: string) => Promise<T[] | undefined>,
+) {
   const rows: T[] = [];
   let after: string | undefined;
   for (;;) {
-    const page = await nativeRead<T[]>(route, { ...args, after }, signal);
+    const page = await read(after);
     if (page === undefined && !after) return undefined;
     if (!Array.isArray(page) || page.length > limit)
       throw new Error("invalid_directory_page");
@@ -73,21 +82,37 @@ export async function paged<T>(
   }
 }
 export async function directoryExpertise(user: string, signal: AbortSignal) {
-  const rows = await paged<Expertise>(
+  let rows = await paged<Expertise>(
     { p_lookup: "expertise", user },
     (r) => r.topic_id,
     signal,
   );
   if (!import.meta.env.PORTAL_STORAGE_ONLY && rows === undefined) {
-    const { data, error } = await db()
-      .from("lecturer_topics")
-      .select("user_id,topic_id,verified,valid_until")
-      .eq("user_id", user)
-      .abortSignal(signal);
-    if (error) throw error;
-    return (data ?? []) as Expertise[];
+    // Older installations without session_directory still cap REST responses.
+    // Keep every continuation scoped to the same person and ordered by topic.
+    const limit = 500;
+    rows = await collectPages<Expertise>(
+      limit,
+      (row) => row.topic_id,
+      async (after) => {
+        signal.throwIfAborted();
+        const request = db()
+          .from("lecturer_topics")
+          .select("user_id,topic_id,verified,valid_until")
+          .eq("user_id", user)
+          .order("topic_id")
+          .limit(limit);
+        if (after) request.gt("topic_id", after);
+        const { data, error } = await request.abortSignal(signal);
+        signal.throwIfAborted();
+        if (error) throw error;
+        return data as Expertise[];
+      },
+    );
   }
-  if (!rows) throw new Error("invalid_directory_page");
+  const expected = user.toLowerCase();
+  if (!rows || rows.some((row) => row.user_id !== expected))
+    throw new Error("invalid_directory_page");
   return rows;
 }
 export function directoryTopics(signal: AbortSignal) {

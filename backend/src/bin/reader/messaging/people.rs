@@ -1,6 +1,8 @@
 //! Contact directory and room member projections for messaging.
 use crate::{commands::uid, reader_scope::Source};
-use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
+use sea_query::{
+    CommonTableExpression, Expr, ExprTrait, JoinType, Query, SelectStatement, WithClause,
+};
 
 fn roles_for(user: Expr, roles: &[&'static str]) -> Expr {
     Expr::exists(
@@ -12,13 +14,33 @@ fn roles_for(user: Expr, roles: &[&'static str]) -> Expr {
             .take(),
     )
 }
-fn history(source: Source, client: Expr, lecturer: Expr) -> Expr {
-    Expr::exists(
+
+// Both contact projections use this local CTE. Keep the underlying history
+// scoped to the current identity and to the caller's private or preview source.
+impl Source {
+    pub(crate) fn contact_history(self) -> WithClause {
+        let history = Query::select()
+            .columns(["lecturer_id", "client_id"])
+            .from(self.table("reader_chat_history"))
+            .take();
+        WithClause::new()
+            .cte(
+                CommonTableExpression::new()
+                    .table_name("history")
+                    .materialized(true)
+                    .query(history)
+                    .to_owned(),
+            )
+            .to_owned()
+    }
+}
+
+fn history(contact: Expr, peer: &'static str, actor: &'static str) -> Expr {
+    contact.in_subquery(
         Query::select()
-            .expr(Expr::val(1))
-            .from_as(source.table("reader_chat_history"), "h")
-            .and_where(Expr::col(("h", "client_id")).eq(client))
-            .and_where(Expr::col(("h", "lecturer_id")).eq(lecturer))
+            .column(peer)
+            .from("history")
+            .and_where(Expr::col(actor).eq(uid()))
             .take(),
     )
 }
@@ -52,11 +74,12 @@ pub(super) fn contact_permission(source: Source, contact: Expr) -> Expr {
             .and_where(Expr::col("role").eq("client"))
             .take(),
     );
-    let client_branch = target_client
-        .clone()
-        .not()
-        .and(history(source, uid(), contact.clone()));
-    let target_client_branch = history(source, contact.clone(), uid());
+    let client_branch =
+        target_client
+            .clone()
+            .not()
+            .and(history(contact.clone(), "lecturer_id", "client_id"));
+    let target_client_branch = history(contact.clone(), "client_id", "lecturer_id");
     let staff_branch = Expr::exists(
         Query::select()
             .expr(Expr::val(1))
@@ -94,6 +117,7 @@ pub(super) fn messaging_contacts() -> SelectStatement {
         .and_where(Expr::col(("p", "id")).ne(uid()))
         .and_where(super::operational())
         .and_where(contact_permission(Source::Private, Expr::col(("p", "id"))))
+        .with_cte(Source::Private.contact_history())
         .take()
 }
 pub(super) fn messaging_members() -> SelectStatement {
@@ -132,4 +156,19 @@ pub(super) fn messaging_members() -> SelectStatement {
         )
         .and_where(Expr::col(("m", "removed_at")).is_null())
         .take()
+}
+
+#[test]
+fn messaging_directory_reuses_history_and_keeps_internal_scope() {
+    let sql = messaging_contacts()
+        .to_string(sea_query::PostgresQueryBuilder)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert_eq!(sql.matches(r#""private"."reader_chat_history""#).count(), 1);
+    assert_eq!(sql.matches(r#""history" AS MATERIALIZED"#).count(), 1);
+    assert_eq!(sql.matches(r#""p"."id" IN (SELECT"#).count(), 2);
+    assert!(sql.contains(r#""edition" = 'internal'"#));
+    assert!(sql.contains(r#""p"."active""#));
+    assert!(sql.contains(r#""private"."reader_chat_peers""#));
 }

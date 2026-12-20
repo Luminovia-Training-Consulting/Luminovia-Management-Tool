@@ -641,7 +641,7 @@ function adjustDayCell({ el }: DayCellMountArg) {
 }
 
 function adjustCalendarEvent({ el, event }: EventMountArg) {
-  if (event.url) return;
+  if (event.url || event.extendedProps.kind === "assignment") return;
   // FullCalendar activates href-less anchors with Enter/Space.
   const target = el.matches("a")
     ? el
@@ -896,6 +896,7 @@ export function CalendarPage() {
   if (viewAnchor && viewAnchor.assignment !== assignment)
     setViewAnchor(undefined);
   const personalRows = personal.isError ? undefined : personal.data;
+  const resolvingAssignments = jobOptions.enabled && jobs.isPending;
   const jobsById = useMemo(
     () => new Map(jobs.isError ? [] : jobs.data?.map((job) => [job.id, job])),
     [jobs.data, jobs.isError],
@@ -980,9 +981,14 @@ export function CalendarPage() {
                   ? colors.customer_event_color
                   : colors.assignment_event_color,
                 textColor: "#17283a",
-                url: courseRunId
-                  ? calendarCourseDetailHref(courseRunId)
-                  : `/jobs/${encodeURIComponent(jobId)}`,
+                // Keep the time block visible without a misleading job link
+                // until metadata distinguishes a course from a standalone job.
+                interactive: !resolvingAssignments,
+                url: resolvingAssignments
+                  ? undefined
+                  : courseRunId
+                    ? calendarCourseDetailHref(courseRunId)
+                    : `/jobs/${encodeURIComponent(jobId)}`,
                 extendedProps: {
                   kind: "assignment",
                   courseRunId,
@@ -1003,6 +1009,7 @@ export function CalendarPage() {
       personalRows,
       assignmentRows,
       jobsById,
+      resolvingAssignments,
       colors,
       t,
     ],

@@ -28,14 +28,13 @@ pub(super) fn reader_task_rooms(source: Source) -> SelectStatement {
             .take(),
     );
     let unblocked = Query::select()
-        .expr(Expr::val(1))
-        .from_as(source.table("reader_unblocked_jobs"), "j")
-        .and_where(Expr::col(("j", "id")).equals(("r", "job_id")))
+        .column("id")
+        .from(source.table("reader_unblocked_jobs"))
         .take();
     let job_access = Expr::col(("r", "job_id"))
         .is_null()
         .or(source.grant("jobs.manage"))
-        .or(Expr::exists(unblocked));
+        .or(Expr::col(("r", "job_id")).in_subquery(unblocked));
     let kind_access = Expr::case(
         Expr::col(("r", "kind")).eq("participant_course"),
         participant,
@@ -58,9 +57,8 @@ pub(super) fn reader_task_rooms(source: Source) -> SelectStatement {
         ]))
         .take();
     let dm_contact = Query::select()
-        .expr(Expr::val(1))
-        .from_as(source.table("reader_chat_contacts"), "dm")
-        .and_where(Expr::col(("dm", "room_id")).equals(("r", "id")))
+        .column("room_id")
+        .from(source.table("reader_chat_contacts"))
         .take();
     Query::select()
         .expr(Expr::col(("r", "id")))
@@ -93,11 +91,37 @@ pub(super) fn reader_task_rooms(source: Source) -> SelectStatement {
         .and_where(
             Expr::col(("r", "kind"))
                 .ne("dm")
-                .or(Expr::exists(dm_contact)),
+                .or(Expr::col(("r", "id")).in_subquery(dm_contact)),
         )
         .take()
 }
 
 fn scalar(query: SelectStatement) -> Expr {
     Expr::SubQuery(None, Box::new(query.into()))
+}
+
+#[test]
+fn room_membership_uses_uncorrelated_actor_sets_in_both_scopes() {
+    for (source, schema) in [(Source::Private, r#""private"."#), (Source::Local, "")] {
+        let sql = reader_task_rooms(source).to_string(sea_query::PostgresQueryBuilder);
+        for (outer, key, view) in [
+            ("id", "room_id", "reader_chat_contacts"),
+            ("job_id", "id", "reader_unblocked_jobs"),
+        ] {
+            let membership = format!(r#""r"."{outer}" IN (SELECT "{key}" FROM {schema}"{view}")"#);
+            assert!(sql.contains(&membership), "{sql}");
+        }
+        for condition in [
+            r#""m"."removed_at" IS NULL"#,
+            r#""r"."job_id" IS NULL"#,
+            "jobs.manage",
+            "courses.manage",
+            "participant_course",
+            "lecturer_course",
+            "general",
+            "dm",
+        ] {
+            assert!(sql.contains(condition), "{sql}");
+        }
+    }
 }

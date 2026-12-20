@@ -741,8 +741,15 @@ export const documentQuery = (actor: string, id: string) =>
     queryKey: ["document", actor, id],
     queryFn: async ({ signal }) => {
       const indexed = await documentIndex("documents", { ids: [id] }, signal);
-      if (import.meta.env.PORTAL_STORAGE_ONLY || indexed !== undefined)
-        return indexed![0] ?? null;
+      if (import.meta.env.PORTAL_STORAGE_ONLY || indexed !== undefined) {
+        if (
+          !Array.isArray(indexed) ||
+          indexed.length > 1 ||
+          indexed.some((item) => item?.id !== id || item.deleted_at !== null)
+        )
+          throw new Error("invalid_document_page");
+        return indexed[0] ?? null;
+      }
       const { data, error } = await db()
         .from("documents")
         .select<string, PortalDocument>(documentMetadataColumns)
@@ -750,6 +757,8 @@ export const documentQuery = (actor: string, id: string) =>
         .abortSignal(signal)
         .maybeSingle();
       if (error) throw error;
+      if (data && (data.id !== id || data.deleted_at !== null))
+        throw new Error("invalid_document_page");
       return data as PortalDocument | null;
     },
     staleTime: 15000,
@@ -776,6 +785,7 @@ export const documentsQuery = (
     queryFn: async ({ signal }) => {
       const size = 250;
       const documents: PortalDocument[] = [];
+      const seen = new Set<string>();
       for (;;) {
         signal.throwIfAborted();
         const cursor = documents.at(-1);
@@ -816,21 +826,34 @@ export const documentsQuery = (
         }
         if (!Array.isArray(page) || page.length > size)
           throw new Error("invalid_document_page");
-        if (
-          owner &&
-          (kind === "cv" || kind === "certificate") &&
-          page.some(
-            (item) =>
-              item.owner_id !== owner ||
-              item.kind !== kind ||
-              item.scope !== "personal",
+        for (const item of page) {
+          if (
+            !item?.id ||
+            item.deleted_at !== null ||
+            (owner && item.owner_id !== owner) ||
+            (kind && item.kind !== kind) ||
+            ((kind === "cv" || kind === "certificate") &&
+              item.scope !== "personal") ||
+            (job &&
+              (item.job_id !== job ||
+                item.kind !== "material" ||
+                (item.scope !== "job_before" && item.scope !== "job_after")))
           )
-        )
-          throw new Error("invalid_document_page");
-        const last = page.at(-1);
-        if (last && (cursor || page.length >= size))
+            throw new Error("invalid_document_page");
+          if (seen.has(item.id))
+            throw new InvalidDocumentCursor("duplicate_document");
+          seen.add(item.id);
+        }
+        const first = page[0];
+        if (first && cursor)
           assertDocumentProgress(
-            cursor ? { at: cursor.created_at, id: cursor.id } : null,
+            { at: cursor.created_at, id: cursor.id },
+            { at: first.created_at, id: first.id },
+          );
+        const last = page.at(-1);
+        if (last && page.length === size)
+          assertDocumentProgress(
+            { at: first.created_at, id: first.id },
             { at: last.created_at, id: last.id },
           );
         documents.push(...page);

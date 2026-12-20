@@ -55,17 +55,6 @@ fn upload() -> Expr {
         .and(personal.or(assigned))
 }
 
-fn version() -> Expr {
-    let file = Query::select()
-        .expr(Expr::val(1))
-        .from_as(("private", "portable_clean_files"), "f")
-        .and_where(Expr::col(("f", "version_id")).equals(("document_versions", "id")))
-        .and_where(Expr::col(("f", "current_version_id")).equals(("document_versions", "id")))
-        .and_where(Expr::col(("f", "scope")).eq("personal"))
-        .take();
-    Expr::col("uploaded_by").eq(uid()).and(Expr::exists(file))
-}
-
 fn staged() -> Expr {
     let sibling = Query::select()
         .expr(Expr::val(1))
@@ -289,7 +278,7 @@ pub(super) fn install(access: &mut Commands<'_, impl std::io::Write>) -> std::io
             "versions",
             "id,document_id,client_id,original_name,mime_type,sha256,size_bytes,version",
             "public.document_versions",
-            version(),
+            crate::portable::import_version(),
             "select",
         ),
         (

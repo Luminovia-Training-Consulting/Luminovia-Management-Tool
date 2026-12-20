@@ -12,7 +12,10 @@ import { jobDetailQuery } from "../jobs/discovery-api";
 import { lifecycleQuery } from "../jobs/lifecycle-api";
 import { ManualAssignment } from "../jobs/manual-assignment";
 import { PublishOfferDraft } from "../jobs/publish-draft";
-import { hasConfirmedAssignment } from "./course-offer-status";
+import {
+  hasConfirmedAssignment,
+  needsOwnAllocation,
+} from "./course-offer-status";
 import type { CourseRun } from "./data";
 
 type Offer = NonNullable<CourseRun["jobs"]>[number];
@@ -69,11 +72,15 @@ export function CourseOrderOffer({
         offer.status === "filled",
       ),
   });
+  const readClaim = teaching && needsOwnAllocation(offer, actor);
   const claim = useQuery({
     ...ownJobClaimQuery(actor, offer.id),
-    enabled: teaching,
+    enabled: readClaim,
   });
-  const job = detail.isSuccess ? detail.data : undefined;
+  const job =
+    canManage && detail.isSuccess && !detail.data.dispatch_only
+      ? detail.data
+      : undefined;
   const assignment = lifecycle.isSuccess ? lifecycle.data : undefined;
   const hasConfirmedLecturer =
     hasConfirmedAssignment(offer) ||
@@ -88,7 +95,9 @@ export function CourseOrderOffer({
   const canAssign =
     offer.status === "published" || assignment?.can_assign_unpublished;
   const ownTerms =
-    claim.isSuccess && claim.data?.status === "confirmed" ? claim.data : null;
+    readClaim && claim.isSuccess && claim.data?.status === "confirmed"
+      ? claim.data
+      : null;
   const lecturers = offer.job_claims?.flatMap(({ status, profiles }) =>
     status === "confirmed" && profiles?.display_name
       ? [profiles.display_name]

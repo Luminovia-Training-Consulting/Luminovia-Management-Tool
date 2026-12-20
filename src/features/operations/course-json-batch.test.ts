@@ -390,7 +390,9 @@ describe("batch native import requests", () => {
         (await offers()).map(selection),
         actor,
       );
-      const importer = vi.fn(async (_attempt: CourseJsonBatchAttempt) =>
+      const importer = vi.fn<
+        (attempt: CourseJsonBatchAttempt) => Promise<never>
+      >(async () =>
         courseJsonFailure(
           new Error(status === 408 ? "upload_failed" : "scanner_unavailable"),
           {

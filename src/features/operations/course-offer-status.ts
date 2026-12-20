@@ -22,6 +22,19 @@ export function hasConfirmedAssignment({
   return Boolean(own_claim?.length) || status === "filled";
 }
 
+/** Skip individual allocation reads only when the course already excludes
+ * a confirmed claim. Older projections may omit assignments or lecturer IDs. */
+export function needsOwnAllocation(offer: CourseOffer, actor: string) {
+  if (offer.own_claim !== undefined)
+    return offer.own_claim.some(({ lecturer_id }) => lecturer_id === actor);
+  return (
+    offer.job_claims?.some(
+      ({ status, lecturer_id }) =>
+        status === "confirmed" && (!lecturer_id || lecturer_id === actor),
+    ) ?? true
+  );
+}
+
 /** A published offer stops accepting claims at its deadline or first session. */
 export function isCourseOfferOpen(offer: CourseOffer, now: number) {
   const { status, claim_deadline, first_session, capacity, job_claims } = offer;

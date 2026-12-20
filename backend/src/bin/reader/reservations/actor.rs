@@ -1,6 +1,6 @@
 use crate::{
     commands::{path, setting, setting_uuid},
-    reader_scope::{grant, teaching_role},
+    reader_scope::Source,
 };
 use sea_query::{
     Asterisk, CommonTableExpression, Expr, ExprTrait, Func, JoinType, Query, SelectStatement,
@@ -19,7 +19,7 @@ pub(super) fn reservation_actor() -> SelectStatement {
         .and(Expr::col(("i", "expires_at")).gt(now()));
     let client = Query::select()
         .expr(1)
-        .from(("private", "reader_roles"))
+        .from("reader_roles")
         .and_where(Expr::col("role").eq("client"))
         .take();
     let mut actor = Query::select();
@@ -29,7 +29,7 @@ pub(super) fn reservation_actor() -> SelectStatement {
         .expr_as(Func::coalesce([licensed, Expr::val(false)]), "licensed")
         .expr_as(path(), "route")
         .expr_as(Expr::exists(client), "client")
-        .expr_as(teaching_role(), "teacher")
+        .expr_as(Source::Local.teaching_role(), "teacher")
         .expr_as(Expr::val(None::<i32>).cast_as("integer"), "rank")
         .from_as(("private", "reader_identity"), "a")
         .join_as(
@@ -47,7 +47,7 @@ pub(super) fn reservation_actor() -> SelectStatement {
         ("qualifications.verify", "verify"),
         ("jobs.manage", "jobs"),
     ] {
-        actor.expr_as(grant(permission), name);
+        actor.expr_as(Source::Local.grant(permission), name);
     }
     let eligible = a("operational").or(a("participant"));
     let internal = a("internal").and(a("operational"));
@@ -89,21 +89,45 @@ pub(super) fn reservation_actor() -> SelectStatement {
                 "/rpc/reserve_academy_attendance_pdf",
                 "/rpc/reserve_academy_course_chat_file",
             ])));
+    // Both projections are already restricted to the active caller. Share
+    // them within this statement only, including when a write rechecks access.
+    let rights = |name: &'static str, field: &'static str| {
+        CommonTableExpression::new()
+            .table_name(name)
+            .materialized(true)
+            .query(Query::select().column(field).from(("private", name)).take())
+            .to_owned()
+    };
     Query::select()
         .column(("a", Asterisk))
         .from_as("actor", "a")
         .and_where(scope)
         .with_cte(
             WithClause::new()
+                .cte(rights("reader_grants", "permission"))
+                .cte(rights("reader_roles", "role"))
                 .cte(
                     CommonTableExpression::new()
                         .table_name("actor")
+                        .materialized(true)
                         .query(actor)
                         .to_owned(),
                 )
                 .to_owned(),
         )
         .take()
+}
+
+#[test]
+fn caller_grants_are_loaded_once_without_cross_request_caching() {
+    let sql = reservation_actor().to_string(sea_query::PostgresQueryBuilder);
+    for relation in ["reader_grants", "reader_roles"] {
+        let source = format!(r#""private"."{relation}""#);
+        assert_eq!(sql.matches(&source).count(), 1);
+    }
+    assert_eq!(sql.matches("MATERIALIZED").count(), 3);
+    assert_eq!(sql.matches(r#"FROM "reader_grants""#).count(), 7);
+    assert_eq!(sql.matches(r#"FROM "reader_roles""#).count(), 2);
 }
 
 pub(super) fn reservation_request() -> SelectStatement {

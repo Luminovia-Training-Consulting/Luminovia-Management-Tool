@@ -8,19 +8,34 @@ use sqlx::Row;
 pub(super) struct Lookup {
     p_document_id: String,
     p_version_id: Option<String>,
+    #[serde(default)]
+    p_upload_state: bool,
 }
 
 pub(super) async fn lookup(db: &mut PgConnection, p: Lookup) -> Result<Value> {
     let key = id(&p.p_document_id)?;
-    let version = p.p_version_id.as_deref().map(id).transpose()?;
-    target(db, &key, version.as_deref(), None).await?;
-    let Some(row) = crate::invoice_repository::projection_dao::filing_delivery()
-        .row_optional(db)
-        .await?
-    else {
+    let requested = p.p_version_id.as_deref().map(id).transpose()?;
+    // Upload checks must verify the exact requested version. Select the
+    // authorized document and its current revision in one statement.
+    let (version, query) = if p.p_upload_state {
+        if requested.is_none() {
+            return Err(BAD);
+        }
+        (
+            None,
+            crate::invoice_repository::projection_dao::filing_upload_state(),
+        )
+    } else {
+        (
+            requested.as_deref(),
+            crate::invoice_repository::projection_dao::filing_delivery(),
+        )
+    };
+    target(db, &key, version, None).await?;
+    let Some(row) = query.row_optional(db).await? else {
         return Ok(Value::Null);
     };
-    let expected = version.as_deref().unwrap_or(&key);
+    let expected = version.unwrap_or(&key);
     if row.try_get::<&str, _>("id")? != expected {
         return Err(DENIED);
     }
@@ -48,6 +63,69 @@ pub(super) async fn lookup(db: &mut PgConnection, p: Lookup) -> Result<Value> {
             out[field] = json!(row.try_get::<Option<&str>, _>(field)?);
         }
         out["deleted_at"] = Value::Null;
+        if p.p_upload_state {
+            return Ok(upload_state(
+                out,
+                requested.as_deref().ok_or(BAD)?,
+                row.try_get("version_status")?,
+                row.try_get("sha256")?,
+            ));
+        }
     }
     Ok(out)
+}
+
+fn upload_state(
+    document: Value,
+    requested: &str,
+    status: Option<&str>,
+    digest: Option<&str>,
+) -> Value {
+    let version = status
+        .filter(|_| document["current_version_id"].as_str() == Some(requested))
+        .map(|status| json!({"id":requested, "status":status, "sha256":digest}));
+    json!({"document":document,"version":version})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_delivery_shapes_remain_explicit_and_upload_state_is_opt_in() {
+        for body in [
+            json!({"p_document_id":"a"}),
+            json!({"p_document_id":"a","p_version_id":"b"}),
+        ] {
+            assert!(
+                !serde_json::from_value::<Lookup>(body)
+                    .unwrap()
+                    .p_upload_state
+            );
+        }
+        assert!(
+            serde_json::from_value::<Lookup>(json!({"p_document_id":"a","p_upload_state":"true"}))
+                .is_err()
+        );
+        assert!(
+            serde_json::from_value::<Lookup>(json!({"p_document_id":"a","actor_id":"other"}))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn upload_checks_never_disclose_a_different_revisions_digest() {
+        let doc = json!({"id":"doc","current_version_id":"current","status":"clean"});
+        let snapshot = upload_state(doc.clone(), "current", Some("scanning"), None);
+        assert_eq!(
+            snapshot["version"],
+            json!({"id":"current","status":"scanning","sha256":null})
+        );
+        for (requested, status) in [("older", Some("clean")), ("current", None)] {
+            let snapshot = upload_state(doc.clone(), requested, status, Some("secret"));
+            assert_eq!(snapshot["document"], doc);
+            assert!(snapshot["version"].is_null());
+            assert!(!snapshot.to_string().contains("secret"));
+        }
+    }
 }

@@ -36,6 +36,11 @@ async function readChatRooms() {
   const { data, error, status } = await db().rpc(
     "chat_rooms_with_manual_unread",
   );
+  if (error && (status === 401 || status === 403))
+    throw Object.assign(new Error("Chat access denied"), {
+      code: error.code,
+      status,
+    });
   if (error) throwPagedReadError(error, status);
   return (data ?? []) as ChatRoom[];
 }

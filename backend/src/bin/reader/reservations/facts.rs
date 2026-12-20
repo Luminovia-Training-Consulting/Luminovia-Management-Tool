@@ -40,8 +40,10 @@ pub(super) fn reservation_exists() -> SelectStatement {
 }
 
 pub(super) fn reservation_prior() -> SelectStatement {
+    // Both sets are bounded by the current request. Project their non-null
+    // keys independently so replay does not plan correlated access subqueries.
     let room = Query::select()
-        .expr(1)
+        .column(("r", "id"))
         .from_as(("public", "chat_rooms"), "r")
         .join_as(
             InnerJoin,
@@ -49,7 +51,6 @@ pub(super) fn reservation_prior() -> SelectStatement {
             "visible",
             c("visible", "id").equals(("r", "id")),
         )
-        .and_where(c("r", "id").equals(("d", "room_id")))
         .and_where(c("r", "kind").eq("participant_course"))
         .take();
     let own_room = c("a", "internal")
@@ -60,7 +61,8 @@ pub(super) fn reservation_prior() -> SelectStatement {
         .and(c("d", "scope").eq("room"))
         .and(c("d", "kind").eq("chat"))
         .and(c("d", "message_only"))
-        .and(Expr::exists(room));
+        .and(c("d", "room_id").is_not_null())
+        .and(c("d", "room_id").in_subquery(room));
     let special = c("a", "kind")
         .is_in([
             "portfolio_evidence",
@@ -69,17 +71,18 @@ pub(super) fn reservation_prior() -> SelectStatement {
             "expense_receipt",
         ])
         .and(c("d", "kind").equals(("a", "kind")));
-    let access = has(
-        "private",
-        "reservation_document_access",
-        "visible",
-        c("visible", "id").equals(("d", "id")),
-    )
-    .or(c("d", "owner_id")
-        .equals(("a", "id"))
-        .and(c("d", "deleted_at").is_null())
-        .and(fenced(c("d", "id")).not())
-        .and(special.or(own_room)));
+    let access = c("d", "id")
+        .in_subquery(
+            Query::select()
+                .column("id")
+                .from(("private", "reservation_document_access"))
+                .take(),
+        )
+        .or(c("d", "owner_id")
+            .equals(("a", "id"))
+            .and(c("d", "deleted_at").is_null())
+            .and(fenced(c("d", "id")).not())
+            .and(special.or(own_room)));
     Query::select()
         .expr_as(c("d", "id"), "document_id")
         .expr_as(c("v", "id"), "version_id")
@@ -114,6 +117,23 @@ pub(super) fn reservation_prior() -> SelectStatement {
             c("d", "id").equals(("v", "document_id")),
         )
         .take()
+}
+
+#[test]
+fn replay_keeps_access_checks_bound_to_the_exact_actor_document_and_room() {
+    let sql = reservation_prior().to_string(sea_query::PostgresQueryBuilder);
+    for guard in [
+        r#""v"."uploaded_by" = "a"."id""#,
+        r#""v"."client_id" = "a"."client_id""#,
+        r#""d"."id" IN (SELECT "id" FROM "private"."reservation_document_access""#,
+        r#""d"."room_id" IS NOT NULL"#,
+        r#""d"."room_id" IN (SELECT "r"."id""#,
+        r#""private"."reservation_room_access""#,
+        r#""r"."kind" = 'participant_course'"#,
+        r#""private"."learning_file_fences""#,
+    ] {
+        assert!(sql.contains(guard), "{guard} missing from {sql}");
+    }
 }
 
 #[test]

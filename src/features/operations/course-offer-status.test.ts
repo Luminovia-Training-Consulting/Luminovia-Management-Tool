@@ -2,7 +2,7 @@
 /** Lock down course grouping for publication, claim availability and mixed offers. */
 import { describe, expect, it } from "vitest";
 import type { CourseRun } from "./data";
-import { classifyCourseOffer } from "./course-offer-status";
+import { classifyCourseOffer, needsOwnAllocation } from "./course-offer-status";
 
 const now = Date.parse("2026-12-03T08:00:00Z");
 const firstSession = { starts_at: "2026-12-04T08:00:00Z" };
@@ -92,4 +92,36 @@ describe("classifyCourseOffer", () => {
       ),
     ).toBe("archivedRun");
   });
+});
+
+it("avoids one allocation read per unrelated offer but checks sparse or matching projections", () => {
+  const base = offer("filled");
+  expect(needsOwnAllocation(base, "me")).toBe(true);
+  expect(needsOwnAllocation({ ...base, own_claim: [] }, "me")).toBe(false);
+  expect(
+    needsOwnAllocation({ ...base, own_claim: [{ lecturer_id: "me" }] }, "me"),
+  ).toBe(true);
+  const claim = { status: "confirmed", profiles: null };
+  expect(needsOwnAllocation({ ...base, job_claims: [claim] }, "me")).toBe(true);
+  expect(
+    needsOwnAllocation(
+      { ...base, job_claims: [{ ...claim, lecturer_id: "other" }] },
+      "me",
+    ),
+  ).toBe(false);
+  expect(
+    needsOwnAllocation(
+      { ...base, job_claims: [{ ...claim, lecturer_id: "me" }] },
+      "me",
+    ),
+  ).toBe(true);
+  expect(
+    needsOwnAllocation(
+      {
+        ...base,
+        job_claims: [{ ...claim, lecturer_id: "me", status: "cancelled" }],
+      },
+      "me",
+    ),
+  ).toBe(false);
 });

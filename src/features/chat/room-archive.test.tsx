@@ -19,7 +19,9 @@ vi.mock("../../lib/supabase", () => ({
     }),
   }),
 }));
-vi.mock("./thread", () => ({ ChatThread: () => null }));
+vi.mock("./thread", () => ({
+  ChatThread: () => <div data-testid="active-thread" />,
+}));
 afterEach(() => {
   cleanup();
   fake.rpc.mockReset();
@@ -217,3 +219,39 @@ it("clears a selected course chat after confirmation and lists it again with a n
   expect(await screen.findByText(course.title)).toBeVisible();
   client.clear();
 });
+
+it.each([401, 403])(
+  "closes a previously authorized deep-linked thread after HTTP %s",
+  async (status) => {
+    let denied = false;
+    fake.rpc.mockImplementation(async (name: string) => {
+      if (name !== "chat_rooms_with_manual_unread")
+        return { data: [], error: null };
+      return denied
+        ? {
+            data: null,
+            error: { code: status === 403 ? "42501" : "expired" },
+            status,
+          }
+        : { data: rooms, error: null };
+    });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/chats?room=topic"]}>
+          <ChatPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId("active-thread")).toBeInTheDocument();
+    denied = true;
+    await client.invalidateQueries({ queryKey: ["chat-rooms", "actor"] });
+    await waitFor(() =>
+      expect(screen.queryByTestId("active-thread")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText("Fictional group")).not.toBeInTheDocument();
+    client.clear();
+  },
+);

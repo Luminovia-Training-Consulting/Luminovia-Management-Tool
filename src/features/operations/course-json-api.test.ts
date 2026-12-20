@@ -215,12 +215,10 @@ it("reuses the private upload reservation after the scanner recovers", async () 
   const error = Object.assign(new Error("scanner_unavailable"), {
     status: 503,
   });
-  fixture.upload
-    .mockRejectedValueOnce(error)
-    .mockResolvedValueOnce({
-      status: "clean",
-      current_version_id: firstVersion,
-    });
+  fixture.upload.mockRejectedValueOnce(error).mockResolvedValueOnce({
+    status: "clean",
+    current_version_id: firstVersion,
+  });
   await expect(importCourseJsonPackage(input)).rejects.toBe(error);
   expect(courseJsonContext(error)).toEqual({
     material: 1,

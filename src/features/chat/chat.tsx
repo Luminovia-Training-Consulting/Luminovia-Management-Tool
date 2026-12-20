@@ -27,6 +27,7 @@ import {
 import { useAuth } from "../auth/auth-context";
 import { readPreference, writePreference } from "../../lib/preferences";
 import { db } from "../../lib/supabase";
+import { readFailure } from "../../lib/database-errors";
 import { requireOnline, useOnline } from "../../lib/online";
 import {
   permissionsQuery,
@@ -48,7 +49,6 @@ import {
 import { ContactPicker, CreateGroup, RoomIcon } from "./manage";
 import { ChatThread } from "./thread";
 
-import type { ChatRoom } from "./types";
 import { RoomActivity } from "./room-activity";
 import { RoomUnread } from "./room-unread";
 import { TopicInvitationInbox } from "./topic-invitations";
@@ -111,9 +111,16 @@ function ChatDirectory({ actor }: { actor: string }) {
   const archiveOptions = chatRoomArchivesQuery(actor);
   const pins = useQuery(pinOptions);
   const archives = useQuery(archiveOptions);
+  // A background denial can leave data in the query cache. Do not mount
+  // the previous thread or expose its title while access is revoked.
+  const failure = readFailure(rooms.error)?.key;
+  const authorizedRooms =
+    failure === "readForbidden" || failure === "readSession"
+      ? undefined
+      : rooms.data;
   const decoratedRooms = useMemo(
-    () => decorateChatRooms(rooms.data ?? [], pins.data, archives.data),
-    [rooms.data, pins.data, archives.data],
+    () => decorateChatRooms(authorizedRooms ?? [], pins.data, archives.data),
+    [authorizedRooms, pins.data, archives.data],
   );
   // The shell owns the profile request; observe its cached zone without initiating another request.
   const profile = useQuery({ ...profileQuery(actor), enabled: false });
@@ -158,7 +165,13 @@ function ChatDirectory({ actor }: { actor: string }) {
   const archiveText = useTranslation("chatRoomArchive").t;
   const [contactsOpen, setContactsOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
-  const [roomToClear, setRoomToClear] = useState<ChatRoom | null>(null);
+  const [clearRoomId, setClearRoomId] = useState<string | null>(null);
+  const roomToClear = clearRoomId
+    ? decoratedRooms.find(
+        (room) => room.id === clearRoomId && !room.personal_deleted,
+      )
+    : undefined;
+  if (clearRoomId && !roomToClear) setClearRoomId(null);
   const [clearTrigger, setClearTrigger] = useState<HTMLButtonElement | null>(
     null,
   );
@@ -347,7 +360,7 @@ function ChatDirectory({ actor }: { actor: string }) {
         client.invalidateQueries({ queryKey: ["course-chat-rooms", actor] }),
         client.invalidateQueries({ queryKey: ["unified-search", actor] }),
       ]);
-      setRoomToClear(null);
+      setClearRoomId(null);
     },
   });
   const pinnedOrder = decoratedRooms
@@ -676,6 +689,12 @@ function ChatDirectory({ actor }: { actor: string }) {
                 </Button>
               </div>
             )}
+            {archives.isError && archives.data && (
+              <ErrorState
+                error={archives.error}
+                retry={() => void archives.refetch()}
+              />
+            )}
             {pins.isError && (
               <div className="chat-list-empty">
                 <Notice kind="error">{t("pinLoadError")}</Notice>
@@ -797,6 +816,7 @@ function ChatDirectory({ actor }: { actor: string }) {
                         }
                         disabled={
                           !online ||
+                          !archives.isSuccess ||
                           archive.isPending ||
                           (room.id === selectedId && !room.personal_archived)
                         }
@@ -850,7 +870,7 @@ function ChatDirectory({ actor }: { actor: string }) {
                       onClick={(event) => {
                         setClearTrigger(event.currentTarget);
                         clearRoom.reset();
-                        setRoomToClear(room);
+                        setClearRoomId(room.id);
                       }}
                     >
                       <Trash2 size={16} aria-hidden="true" />
@@ -977,7 +997,7 @@ function ChatDirectory({ actor }: { actor: string }) {
       <Dialog
         open={Boolean(roomToClear)}
         onOpenChange={(open) => {
-          if (!open && !clearRoom.isPending) setRoomToClear(null);
+          if (!open && !clearRoom.isPending) setClearRoomId(null);
         }}
         title={t("clearRoom")}
         description={t("clearRoomDescription", {
@@ -991,7 +1011,7 @@ function ChatDirectory({ actor }: { actor: string }) {
         <div className="form-actions">
           <Button
             variant="secondary"
-            onClick={() => setRoomToClear(null)}
+            onClick={() => setClearRoomId(null)}
             disabled={clearRoom.isPending}
           >
             {common("cancel")}

@@ -37,6 +37,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("filing_catalog", catalogue::filing_catalog()),
     built_view!("filing_versions", catalogue::filing_versions()),
     built_view!("filing_delivery", visibility::filing_delivery()),
+    built_view!("filing_upload_state", visibility::filing_upload_state()),
     built_view!("filing_search", catalogue::filing_search()),
     built_view!("filing_outline", course::filing_outline()),
     built_view!("filing_course", course::filing_course()),

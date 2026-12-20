@@ -1,5 +1,5 @@
 //! Mutation views for bounded document reservation and upload operations.
-use crate::commands::{Commands, Definition, distinct, uid};
+use crate::commands::{Commands, Definition, distinct, setting_uuid, uid};
 use sea_query::{Expr, ExprTrait, Query, SelectStatement, extension::postgres::PgExpr};
 use std::io::{self, Write};
 
@@ -188,39 +188,35 @@ fn replace_row_expr() -> Expr {
     ))
 }
 
+// The version insert has the same session gate and the same authorized
+// reservation row as the document write. Share every document predicate
+// without expanding another writable view and its nested scope checks.
+fn document_matches_scope() -> Expr {
+    let a = |field: &'static str| Expr::col(("a", field));
+    let d = |field: &'static str| Expr::col(("documents", field));
+    a("document_id")
+        .eq(d("id"))
+        .and(a("owner_id").eq(d("owner_id")))
+        .and(a("kind").eq(d("kind")))
+        .and(a("scope").eq(d("scope")))
+        .and(distinct(a("room_id"), d("room_id")).not())
+        .and(distinct(a("job_id"), d("job_id")).not())
+        .and(
+            a("replace_id")
+                .eq(d("id"))
+                .and(document_owner_or_uploader())
+                .or(a("replace_id")
+                    .is_null()
+                    .and(d("uploaded_by").eq(a("id")))
+                    .and(d("client_id").eq(a("client_id")))
+                    .and(d("message_only").eq(a("message_only")))),
+        )
+}
+
 fn document_write_expr() -> Expr {
     Expr::exists(
         exists_from("private", "reservation_scope", "a")
-            .and_where(Expr::col(("a", "document_id")).equals(("documents", "id")))
-            .and_where(Expr::col(("a", "owner_id")).equals(("documents", "owner_id")))
-            .and_where(Expr::col(("a", "kind")).equals(("documents", "kind")))
-            .and_where(Expr::col(("a", "scope")).equals(("documents", "scope")))
-            .and_where(
-                distinct(
-                    Expr::col(("a", "room_id")),
-                    Expr::col(("documents", "room_id")),
-                )
-                .not(),
-            )
-            .and_where(
-                distinct(
-                    Expr::col(("a", "job_id")),
-                    Expr::col(("documents", "job_id")),
-                )
-                .not(),
-            )
-            .and_where(
-                Expr::col(("a", "replace_id"))
-                    .equals(("documents", "id"))
-                    .and(document_owner_or_uploader())
-                    .or(Expr::col(("a", "replace_id"))
-                        .is_null()
-                        .and(Expr::col(("documents", "uploaded_by")).equals(("a", "id")))
-                        .and(Expr::col(("documents", "client_id")).equals(("a", "client_id")))
-                        .and(
-                            Expr::col(("documents", "message_only")).equals(("a", "message_only")),
-                        )),
-            )
+            .and_where(document_matches_scope())
             .take(),
     )
 }
@@ -235,21 +231,21 @@ fn version_write_expr() -> Expr {
             .concatenate(Expr::col(("a", "new_version")).cast_as("text")));
     Expr::exists(
         exists_from("private", "reservation_scope", "a")
+            .join(
+                sea_query::JoinType::InnerJoin,
+                ("public", "documents"),
+                document_matches_scope(),
+            )
             .and_where(Expr::col(("a", "document_id")).equals(("document_versions", "document_id")))
             .and_where(Expr::col(("a", "new_version")).equals(("document_versions", "id")))
             .and_where(Expr::col(("a", "id")).equals(("document_versions", "uploaded_by")))
             .and_where(Expr::col(("a", "client_id")).equals(("document_versions", "client_id")))
-            .and_where(Expr::exists(
-                exists_from("private", "reservation_write_document", "d")
-                    .and_where(Expr::col(("d", "id")).equals(("document_versions", "document_id")))
-                    .and_where(
-                        Expr::col(("d", "mime_type")).equals(("document_versions", "mime_type")),
-                    )
-                    .and_where(
-                        Expr::col(("d", "size_bytes")).equals(("document_versions", "size_bytes")),
-                    )
-                    .take(),
-            ))
+            .and_where(
+                Expr::col(("documents", "mime_type")).equals(("document_versions", "mime_type")),
+            )
+            .and_where(
+                Expr::col(("documents", "size_bytes")).equals(("document_versions", "size_bytes")),
+            )
             .and_where(version_object_path)
             .take(),
     )
@@ -383,7 +379,7 @@ fn install_scope_views(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                     .take(),
             ),
         );
-    let second: [Definition<Expr>; 9] = [
+    let second: [Definition<Expr>; 6] = [
         (
             "write_limits",
             "singleton,owner_quota_bytes,total_quota_bytes",
@@ -397,27 +393,6 @@ fn install_scope_views(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
             "public.documents",
             replace_row_expr(),
             "select,update(id)",
-        ),
-        (
-            "write_document",
-            "id,owner_id,uploaded_by,scope,kind,room_id,job_id,original_name,mime_type,size_bytes,client_id,message_only,status,current_version_id",
-            "public.documents",
-            document_write_expr(),
-            "select,insert(id,owner_id,uploaded_by,scope,kind,room_id,job_id,original_name,mime_type,size_bytes,client_id,message_only),update(status,original_name,mime_type,size_bytes,current_version_id)",
-        ),
-        (
-            "write_version",
-            "id,document_id,version,object_path,original_name,mime_type,size_bytes,uploaded_by,client_id",
-            "public.document_versions",
-            version_write_expr(),
-            "insert",
-        ),
-        (
-            "write_audit",
-            "actor_id,action,resource_id,details",
-            "public.audit_events",
-            write_audit,
-            "insert",
         ),
         (
             "contract_delegate_audit",
@@ -449,12 +424,109 @@ fn install_scope_views(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
         ),
     ];
     let scope = Expr::exists(exists_from("private", "reservation_scope", "a").take());
-    c.install_built("reservation_", scope, &second)
+    c.install_built("reservation_", scope, &second)?;
+
+    // Each of these row predicates already requires the exact document
+    // in reservation_scope. Pin its key directly for the outer scan instead
+    // of planning another uncorrelated EXISTS over the same scope.
+    let writes: [(&str, Definition<Expr>); 3] = [
+        (
+            "id",
+            (
+                "write_document",
+                "id,owner_id,uploaded_by,scope,kind,room_id,job_id,original_name,mime_type,size_bytes,client_id,message_only,status,current_version_id",
+                "public.documents",
+                document_write_expr(),
+                "select,insert(id,owner_id,uploaded_by,scope,kind,room_id,job_id,original_name,mime_type,size_bytes,client_id,message_only),update(status,original_name,mime_type,size_bytes,current_version_id)",
+            ),
+        ),
+        (
+            "document_id",
+            (
+                "write_version",
+                "id,document_id,version,object_path,original_name,mime_type,size_bytes,uploaded_by,client_id",
+                "public.document_versions",
+                version_write_expr(),
+                "insert",
+            ),
+        ),
+        (
+            "resource_id",
+            (
+                "write_audit",
+                "actor_id,action,resource_id,details",
+                "public.audit_events",
+                write_audit,
+                "insert",
+            ),
+        ),
+    ];
+    for (column, write) in writes {
+        let target = Expr::col(column).eq(setting_uuid("luminovia.resv_document"));
+        c.install_built("reservation_", target, &[write])?;
+    }
+    Ok(())
 }
 
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     install_actor_views(c)?;
     install_scope_views(c)
+}
+
+#[test]
+fn common_writes_expand_one_authorized_scope_and_pin_the_target() {
+    let mut output = Vec::new();
+    super::commands(&mut Commands::new(&mut output, Some("reader_fixture"))).unwrap();
+    let sql = String::from_utf8(output).unwrap();
+    for (name, key) in [
+        ("document", "id"),
+        ("version", "document_id"),
+        ("audit", "resource_id"),
+    ] {
+        let view = sql
+            .split_once(&format!(
+                "create or replace view private.reservation_write_{name} "
+            ))
+            .unwrap()
+            .1
+            .split_once(';')
+            .unwrap()
+            .0;
+        assert_eq!(
+            view.matches(r#""private"."reservation_scope""#).count(),
+            1,
+            "{view}"
+        );
+        assert!(view.contains(&format!(r#"where session_user='reader_fixture'::name and ("{key}" = CAST(NULLIF(pg_catalog.current_setting('luminovia.resv_document', TRUE)"#)), "{view}");
+        assert!(view.ends_with("with local check option"));
+        if name == "audit" {
+            assert!(view.contains("document.quarantined") && view.contains("auth.uid()"));
+            continue;
+        }
+        for pin in [
+            r#""a"."document_id" = "documents"."id""#,
+            r#""a"."owner_id" = "documents"."owner_id""#,
+            r#""a"."kind" = "documents"."kind""#,
+            r#""a"."scope" = "documents"."scope""#,
+            r#""a"."room_id" IS DISTINCT FROM "documents"."room_id""#,
+            r#""a"."job_id" IS DISTINCT FROM "documents"."job_id""#,
+            r#""a"."replace_id" = "documents"."id""#,
+            r#""documents"."uploaded_by" = "a"."id""#,
+            r#""documents"."client_id" = "a"."client_id""#,
+            r#""documents"."message_only" = "a"."message_only""#,
+        ] {
+            assert!(view.contains(pin), "{pin} missing from {view}");
+        }
+        if name == "version" {
+            assert!(!view.contains("reservation_write_document"));
+            assert!(view.contains(r#"INNER JOIN "public"."documents""#));
+            for field in ["mime_type", "size_bytes"] {
+                assert!(view.contains(&format!(
+                    r#""documents"."{field}" = "document_versions"."{field}""#
+                )));
+            }
+        }
+    }
 }
 
 #[test]

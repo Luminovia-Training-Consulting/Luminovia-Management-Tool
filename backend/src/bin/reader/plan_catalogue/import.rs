@@ -22,7 +22,6 @@ fn actor_gate() -> Expr {
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     let runs = "plan_cat_runs";
     let versions = "plan_cat_versions";
-    let files = ("private", "portable_clean_files");
     c.install_built(
         "plan_cat_",
         actor_gate(),
@@ -50,16 +49,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
                 "versions",
                 "id,document_id,client_id,original_name,mime_type,sha256,size_bytes,version",
                 "public.document_versions",
-                Expr::col("uploaded_by").eq(uid()).and(exists(
-                    files,
-                    Expr::col("version_id")
-                        .equals(("document_versions", "id"))
-                        .and(
-                            Expr::col("current_version_id")
-                                .equals(("document_versions", "id"))
-                                .and(Expr::col("scope").eq("personal")),
-                        ),
-                )),
+                crate::portable::import_version(),
                 "select,update(id)",
             ),
             (

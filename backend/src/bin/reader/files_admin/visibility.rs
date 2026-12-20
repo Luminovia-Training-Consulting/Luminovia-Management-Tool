@@ -1,8 +1,8 @@
 //! Registry-specific rules take precedence over personal and job ownership.
-use crate::{file_receipts::unfenced, reader_scope::grant};
+use crate::{commands::setting_uuid, file_receipts::unfenced, reader_scope::grant};
 use sea_query::{
     Expr, ExprTrait,
-    JoinType::{CrossJoin, InnerJoin},
+    JoinType::{CrossJoin, InnerJoin, LeftJoin},
     Query, SelectStatement, UnionType,
 };
 
@@ -437,12 +437,14 @@ pub(super) fn filing_delivery() -> SelectStatement {
         .and_where(actor("version_key").is_null())
         .union(UnionType::All, revision)
         .take();
+    // Both access views are already target-scoped on this route. Keep the
+    // subplans independent of the outer document and its lateral revision.
     let visible = |table: &'static str| {
-        Expr::exists(
+        doc("id").in_subquery(
             Query::select()
-                .expr(Expr::val(1))
+                .column("id")
                 .from(("private", table))
-                .and_where(Expr::col("id").eq(doc("id")))
+                .and_where(Expr::col("id").eq(setting_uuid("luminovia.filing_target")))
                 .take(),
         )
     };
@@ -488,6 +490,63 @@ pub(super) fn filing_delivery() -> SelectStatement {
         .and_where(unfenced())
         .and_where(visible("filing_visible").or(shared))
         .take()
+}
+
+/// Read the revision only through the authorized document. Both shared
+/// files and booked CVs permit exactly the current revision. Never join a
+/// historical version or disclose its storage path through the upload view.
+pub(super) fn filing_upload_state() -> SelectStatement {
+    Query::select()
+        .columns([
+            ("d", "id"),
+            ("d", "owner_id"),
+            ("d", "scope"),
+            ("d", "kind"),
+            ("d", "room_id"),
+            ("d", "job_id"),
+            ("d", "current_version_id"),
+            ("d", "original_name"),
+            ("d", "mime_type"),
+            ("d", "size_bytes"),
+            ("d", "status"),
+        ])
+        .expr_as(Expr::col(("v", "status")), "version_status")
+        .column(("v", "sha256"))
+        .from_as(("private", "filing_delivery"), "d")
+        .join_as(
+            LeftJoin,
+            ("public", "document_versions"),
+            "v",
+            Expr::col(("v", "document_id"))
+                .eq(doc("id"))
+                .and(Expr::col(("v", "id")).eq(doc("current_version_id"))),
+        )
+        .and_where(setting_uuid("luminovia.filing_version").is_null())
+        .and_where(doc("id").eq(setting_uuid("luminovia.filing_target")))
+        .take()
+}
+
+#[test]
+fn upload_state_reuses_authorized_document_and_only_its_current_revision() {
+    let sql = filing_upload_state().to_string(sea_query::PostgresQueryBuilder);
+    for pin in [
+        r#"FROM "private"."filing_delivery" AS "d""#,
+        r#""v"."document_id" = "d"."id""#,
+        r#""v"."id" = "d"."current_version_id""#,
+        "luminovia.filing_target",
+        "luminovia.filing_version",
+        "IS NULL",
+    ] {
+        assert!(sql.contains(pin), "{sql}");
+    }
+    assert!(!sql.contains("object_path"), "{sql}");
+    let delivery = filing_delivery().to_string(sea_query::PostgresQueryBuilder);
+    for view in ["filing_shared", "filing_visible"] {
+        assert!(
+            delivery.contains(&format!(r#"IN (SELECT "id" FROM "private"."{view}""#)),
+            "{delivery}"
+        );
+    }
 }
 
 #[test]

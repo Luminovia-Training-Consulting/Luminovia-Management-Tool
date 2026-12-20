@@ -32,6 +32,7 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { financeRoots } from "../../app/finance-access";
 import { matchesFinanceReport } from "../analytics/report-cache";
 import { canRetryNextPage } from "../../lib/paged-read";
+import { readFailure, retryRead } from "../../lib/database-errors";
 import { mergeCursorItems } from "../../lib/cursor-rows";
 import { requireExportSession } from "../auth/export-session";
 import { invoiceHistoryFiltersSchema } from "../developer-api/commercial-records-contract";
@@ -1334,7 +1335,7 @@ export function FinancePage({
   };
   const seriesRecords = useQuery({
     ...invoiceSeriesRecordsQuery(actor, effectiveAll),
-    retry: 1,
+    retry: retryRead,
     enabled:
       online &&
       !linkedReviewRequest &&
@@ -1491,22 +1492,35 @@ export function FinancePage({
         : undefined,
   });
   const history = remoteFilter ? filteredHistory : fullHistory;
+  // A denied history refresh must not trigger an alternate full-scope
+  // payment read or redisplay totals retained in the query cache.
+  const historyFailure = readFailure(history.error)?.key;
+  const historyDenied =
+    historyFailure === "readForbidden" || historyFailure === "readSession";
   const serverOverview = useQuery({
     ...invoiceOverviewQuery(actor, effectiveAll),
     enabled:
       mayRead &&
       !focused &&
       !localOverview &&
+      !historyDenied &&
       (remoteFilter || fullHistory.isError || !!completePages),
   });
-  const overview = localOverview
+  const overview = historyDenied
     ? {
-        data: localOverview,
-        isSuccess: true,
+        data: undefined,
+        isSuccess: false,
         isError: false,
-        refetch: fullHistory.refetch,
+        refetch: history.refetch,
       }
-    : serverOverview;
+    : localOverview
+      ? {
+          data: localOverview,
+          isSuccess: true,
+          isError: false,
+          refetch: fullHistory.refetch,
+        }
+      : serverOverview;
   const retryNext = canRetryNextPage(history);
   const historyFailed = history.isError && !retryNext;
   const waitingForSearch =

@@ -622,6 +622,42 @@ describe("explicit exact-version qualification evidence", () => {
     await screen.findByRole("alert");
     expect(screen.queryByText("Original.txt")).not.toBeInTheDocument();
   });
+  it("rejects a stalled certificate cursor or a different version at the page boundary", async () => {
+    const cursor = { at: certificate.created_at, id: certificate.version_id };
+    state.rpc.mockResolvedValueOnce({
+      data: { items: [certificate], has_more: false, next_cursor: null },
+      error: null,
+    });
+    await expect(
+      client.fetchQuery(certificatesQuery(ids.teacher, "", cursor)),
+    ).rejects.toThrow("document_cursor_did_not_advance");
+    state.rpc.mockResolvedValueOnce({
+      data: {
+        items: [certificate],
+        has_more: true,
+        next_cursor: { ...cursor, id: ids.doc },
+      },
+      error: null,
+    });
+    await expect(
+      client.fetchQuery(certificatesQuery(ids.teacher, "", null)),
+    ).rejects.toThrow("invalid_qualification_page");
+  });
+  it("rejects a history continuation without an event", async () => {
+    state.rpc.mockResolvedValueOnce({
+      data: {
+        items: [],
+        has_more: true,
+        next_cursor: { at: certificate.created_at, id: ids.binding },
+      },
+      error: null,
+    });
+    await expect(
+      client.fetchQuery(
+        qualificationHistoryQuery(ids.teacher, ids.teacher, ids.topic, null),
+      ),
+    ).rejects.toThrow("invalid_qualification_page");
+  });
   it("the certificate picker uses actual next cursors and literal bounded searches", async () => {
     const original = state.rpc.getMockImplementation()!,
       cursor = { at: "2030-01-01T00:00:00Z", id: ids.version };
@@ -629,7 +665,7 @@ describe("explicit exact-version qualification evidence", () => {
       name === "own_qualification_certificates"
         ? {
             data: {
-              items: [certificate],
+              items: args.p_before_id ? [] : [certificate],
               has_more: !args.p_before_id,
               next_cursor: args.p_before_id ? null : cursor,
             },

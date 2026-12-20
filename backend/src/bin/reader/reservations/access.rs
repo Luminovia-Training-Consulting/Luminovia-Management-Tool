@@ -169,6 +169,30 @@ pub(super) fn reservation_room_access() -> SelectStatement {
         .take()
 }
 
+// Both scope and document checks consult room access twice. Share only the
+// bounded set of authorized request, replacement and replay rooms inside
+// each statement. Never reuse a permission result across statements.
+fn permitted_rooms() -> WithClause {
+    WithClause::new()
+        .cte(
+            CommonTableExpression::new()
+                .table_name("permitted_rooms")
+                .materialized(true)
+                .query(
+                    Query::select()
+                        .column("id")
+                        .from(("private", "reservation_room_access"))
+                        .take(),
+                )
+                .to_owned(),
+        )
+        .to_owned()
+}
+
+fn permitted_room(id: Expr) -> Expr {
+    id.in_subquery(Query::select().column("id").from("permitted_rooms").take())
+}
+
 pub(super) fn reservation_document_access() -> SelectStatement {
     let row = |table, alias| {
         found(
@@ -239,7 +263,7 @@ pub(super) fn reservation_document_access() -> SelectStatement {
         .and(d("owner_id").ne(a("id")))
         .and(certificate_admin(d("owner_id")))
         .and(active_lecturer(d("owner_id")));
-    let room = || visible(d("room_id"), "reservation_room_access", "id");
+    let room = || permitted_room(d("room_id"));
     let own = || d("owner_id").equals(("a", "id"));
     let message = d("message_only").not().or(d("scope")
         .eq("room")
@@ -425,6 +449,7 @@ pub(super) fn reservation_document_access() -> SelectStatement {
             .not(),
         )
         .and_where(allowed)
+        .with_cte(permitted_rooms())
         .take()
 }
 
@@ -456,7 +481,7 @@ pub(super) fn reservation_contract_target() -> SelectStatement {
 
 pub(super) fn reservation_scope() -> SelectStatement {
     let self_owned = || a("owner_id").equals(("a", "id"));
-    let room = || visible(a("room_id"), "reservation_room_access", "id");
+    let room = || permitted_room(a("room_id"));
     let invoice = scope("personal")
         .and(self_owned().or(a("finance")))
         .and(active_lecturer(a("owner_id")));
@@ -596,6 +621,7 @@ pub(super) fn reservation_scope() -> SelectStatement {
         .and_where(a("client_id").is_not_null())
         .and_where(a("owner_id").is_not_null())
         .and_where(generic.or(specialised))
+        .with_cte(permitted_rooms())
         .take()
 }
 
@@ -646,6 +672,20 @@ pub(super) fn reservation_course_message_replacement() -> SelectStatement {
                 .or(d("uploaded_by").equals(("a", "id"))),
         )
         .take()
+}
+
+#[test]
+fn each_reservation_gate_plans_the_scoped_room_set_only_once() {
+    for query in [reservation_scope(), reservation_document_access()] {
+        let sql = query.to_string(sea_query::PostgresQueryBuilder);
+        assert_eq!(
+            sql.matches(r#""private"."reservation_room_access""#)
+                .count(),
+            1
+        );
+        assert_eq!(sql.matches(r#"FROM "permitted_rooms""#).count(), 2);
+        assert!(sql.contains("MATERIALIZED"));
+    }
 }
 
 #[test]

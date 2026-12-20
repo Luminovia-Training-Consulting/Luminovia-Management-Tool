@@ -1946,17 +1946,20 @@ it.each(["denied", "confirmed"] as const)(
 it.each(["subject", "job"] as const)(
   "rechecks a captured %s target after a same-clock successful scoped-list response",
   async (scope) => {
-    const record = { ...item(), ...roomFields };
+    const jobId = "47000000-0000-4000-8000-000000000098";
+    const record = {
+      ...item(),
+      ...(scope === "job"
+        ? { scope: "job_before", job_id: jobId }
+        : roomFields),
+    };
     state.reads.mockReturnValue({ data: [record], error: null });
     state.exact.mockReturnValue(response(record));
     const { client } = mount(
       scope === "subject" ? (
         <SubjectDocuments ownerId={actor} />
       ) : (
-        <JobDocuments
-          jobId="47000000-0000-4000-8000-000000000098"
-          canManage={false}
-        />
+        <JobDocuments jobId={jobId} canManage={false} />
       ),
     );
     await screen.findByText(record.original_name);

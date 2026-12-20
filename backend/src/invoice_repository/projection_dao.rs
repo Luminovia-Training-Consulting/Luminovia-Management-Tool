@@ -440,6 +440,9 @@ projections! {
     filing_delivery => "filing_delivery" [Text("id"), Text("owner_id"), Col("scope"), Col("kind"),
         Text("room_id"), Text("job_id"), Text("current_version_id"), Col("original_name"), Col("mime_type"),
         Col("size_bytes"), Col("status"), Col("object_path"), Col("sha256")];
+    filing_upload_state => "filing_upload_state" [Text("id"), Text("owner_id"), Col("scope"), Col("kind"),
+        Text("room_id"), Text("job_id"), Text("current_version_id"), Col("original_name"), Col("mime_type"),
+        Col("size_bytes"), Col("status"), Col("version_status"), Col("sha256")];
     filing_labels => "filing_labels" [Col("version")] lock Update;
     filing_outlines => "filing_outlines" [Text("version_id"), Col("revision")] lock Update;
     filing_resources => "filing_resources" [Text("id")] lock Update;

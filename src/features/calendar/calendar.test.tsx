@@ -813,6 +813,10 @@ it.each([null, "e7000000-0000-4000-8000-000000000001"])(
         ],
       },
     ];
+    let resolveMetadata!: () => void;
+    const metadata = new Promise<void>((resolve) => {
+      resolveMetadata = resolve;
+    });
     state.rpc.mockImplementation((name) => {
       const response = Promise.resolve({
         data:
@@ -830,7 +834,12 @@ it.each([null, "e7000000-0000-4000-8000-000000000001"])(
               ],
         error: null,
       });
-      return Object.assign(response, { abortSignal: () => response });
+      return Object.assign(response, {
+        abortSignal: () =>
+          name === "assignment_calendar_metadata"
+            ? metadata.then(() => response)
+            : response,
+      });
     });
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -843,6 +852,13 @@ it.each([null, "e7000000-0000-4000-8000-000000000001"])(
         </MemoryRouter>
       </QueryClientProvider>,
     );
+    await waitFor(() =>
+      expect(state.rpc).toHaveBeenCalledWith("assignment_calendar_metadata", {
+        p_job_ids: [jobID],
+      }),
+    );
+    expect(document.querySelector('a[href="/jobs/' + jobID + '"]')).toBeNull();
+    resolveMetadata();
     const assignment = await screen.findByRole("link", {
       name: "Own old teaching block",
     });

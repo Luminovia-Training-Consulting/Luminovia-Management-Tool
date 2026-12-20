@@ -416,17 +416,20 @@ export function JobDetail() {
       </>
     );
   const companyDispatchOnly = job.dispatch_only === true;
+  // Only current permissions on a full job can open staff pricing. A
+  // company dispatch projection deliberately omits commercial details.
+  const manageJob =
+    !companyDispatchOnly &&
+    permissions.isSuccess &&
+    permissions.data.includes("jobs.manage");
   const isMarketplaceOffer =
-    job.status === "published" &&
-    !ownClaim &&
-    !permissions.data?.includes("jobs.manage");
+    job.status === "published" && !ownClaim && !manageJob;
   const canManageStaffJob =
     canReadFullJob &&
     __PORTAL_INTERNAL_EDITION__ &&
     roles.isSuccess &&
     hasCourseJsonTransferRole(roles.data) &&
-    permissions.isSuccess &&
-    permissions.data.includes("jobs.manage");
+    manageJob;
   const canEditStaffJob = ordinaryJob && canManageStaffJob;
   const canCorrectAssignment =
     canEditStaffJob &&
@@ -902,7 +905,7 @@ export function JobDetail() {
           )}
         </div>
         <div className="section-stack job-detail-sections">
-          {ordinaryJob && permissions.data?.includes("jobs.manage") && (
+          {ordinaryJob && manageJob && (
             <>
               <div
                 ref={setPriceSection}
@@ -931,7 +934,7 @@ export function JobDetail() {
               {ordinaryJob && !companyDispatchOnly && (
                 <JobBuildingBlockReference
                   jobId={job.id}
-                  canManage={permissions.data?.includes("jobs.manage") ?? false}
+                  canManage={manageJob}
                 />
               )}
               {!companyDispatchOnly &&
@@ -967,11 +970,7 @@ export function JobDetail() {
               job={job}
               dispatchOnly={companyDispatchOnly}
               editButtonTarget={editButtonTarget}
-              pricingTargetRef={
-                permissions.data?.includes("jobs.manage")
-                  ? setPricingTarget
-                  : undefined
-              }
+              pricingTargetRef={manageJob ? setPricingTarget : undefined}
               correctionAction={correctionAction}
             />
           )}
@@ -993,15 +992,10 @@ export function JobDetail() {
                 jobId={job.id}
                 archived={job.status === "archived"}
                 deferred={isMarketplaceOffer}
-                managementHint={
-                  permissions.data?.includes("jobs.manage") ?? false
-                }
+                managementHint={manageJob}
               />
               {ordinaryJob && (
-                <JobDocuments
-                  jobId={job.id}
-                  canManage={permissions.data?.includes("jobs.manage") ?? false}
-                />
+                <JobDocuments jobId={job.id} canManage={manageJob} />
               )}
               <CourseExchange kind="job" resourceId={job.id} />
               {ownClaim && canOpenChanges && (
