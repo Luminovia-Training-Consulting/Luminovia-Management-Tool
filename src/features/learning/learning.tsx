@@ -1361,7 +1361,15 @@ function useCourseSectionScroll(
       return;
     const frame = window.requestAnimationFrame(() => {
       const target = document.getElementById(targetId);
-      target?.focus({ preventScroll: true });
+      const activeEl = document.activeElement;
+      const keepFocus =
+        activeEl instanceof HTMLElement &&
+        Boolean(
+          activeEl.closest(
+            ".topbar details[open], dialog[open], [role='dialog']",
+          ),
+        );
+      if (!keepFocus) target?.focus({ preventScroll: true });
       target?.scrollIntoView?.({ block: "start" });
 
       // The desktop menu is its own scroll surface. Bring its selected item

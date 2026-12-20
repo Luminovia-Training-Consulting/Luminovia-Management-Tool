@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useLayoutEffect, useMemo } from "react";
+import { useLocation } from "react-router-dom";
 import { setI18nBrandName } from "../../lib/i18n";
 import { installationBrand } from "../../lib/installation-brand";
 import { useOnline } from "../../lib/online";
@@ -14,10 +15,13 @@ import { setRuntimeBrand } from "./runtime-brand";
 
 export function AcademyBrandProvider({ children }: { children: ReactNode }) {
   const online = useOnline();
-  const logo = useAcademyLogoPng();
+  const { pathname } = useLocation();
+  const onPublicHelp = pathname === "/help" || pathname.startsWith("/help/");
+  const fetchBrand = Boolean(installationBrand.installationId) || !onPublicHelp;
+  const logo = useAcademyLogoPng(fetchBrand);
   const branding = useQuery({
     ...useAcademyBrandingQuery(),
-    enabled: online && isConfigured,
+    enabled: fetchBrand && online && isConfigured,
   });
   const brandData =
     branding.data &&

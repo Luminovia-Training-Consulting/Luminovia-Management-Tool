@@ -42,13 +42,16 @@ export function useAcademyLogoQuery() {
 }
 
 /** The public branding surfaces share the same checked installation logo. */
-export function useAcademyLogoPng() {
+export function useAcademyLogoPng(enabled = true) {
   const online = useOnline();
   const query = useQuery({
     ...useAcademyLogoQuery(),
-    enabled: online && isConfigured,
+    enabled: enabled && online && isConfigured,
   });
-  return online && !query.isError && typeof query.data?.png_base64 === "string"
+  return enabled &&
+    online &&
+    !query.isError &&
+    typeof query.data?.png_base64 === "string"
     ? query.data.png_base64
     : null;
 }

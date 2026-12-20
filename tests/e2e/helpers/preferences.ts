@@ -20,8 +20,15 @@ export async function selectPortalPreference(
     await setting.selectOption(value);
     return;
   }
-  await trigger.click();
-  await menu.getByRole("combobox", { name }).selectOption(value);
-  await trigger.press("Escape");
+  const combo = menu.getByRole("combobox", { name });
+  await expect(async () => {
+    if (!(await menu.evaluate((el) => (el as HTMLDetailsElement).open))) {
+      await trigger.click({ timeout: 2500 });
+    }
+    await combo.selectOption(value, { timeout: 2500 });
+  }).toPass({ timeout: 15_000 });
+  if (await menu.evaluate((el) => (el as HTMLDetailsElement).open)) {
+    await trigger.press("Escape");
+  }
   await expect(menu).toHaveJSProperty("open", false);
 }

@@ -92,7 +92,8 @@
   },
   "overrides": {
     "minimatch": "11.0.10",
-    "glob": "14.0.6"
+    "glob": "14.0.6",
+    "playwright-core": "1.65.1"
   },
   "allowScripts": {
     "@scarf/scarf": false

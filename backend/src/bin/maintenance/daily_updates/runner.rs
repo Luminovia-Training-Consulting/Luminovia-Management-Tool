@@ -1609,6 +1609,10 @@ services:
             package_group("vitest"),
             package_group("@vitest/coverage-v8")
         );
+        assert_eq!(
+            package_group("@playwright/test"),
+            package_group("playwright-core")
+        );
     }
 
     #[tokio::test]

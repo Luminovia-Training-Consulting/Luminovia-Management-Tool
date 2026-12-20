@@ -330,25 +330,15 @@ async fn api_calendar_subscriptions() {
         }
 
         let wrong_method = http.post(&endpoint).send().await?;
-        // The owned native fixture validates its exact candidate identity before
-        // reaching this test. Its router exempts only GET from JWT verification.
-        // CLI verify_jwt=false reaches the capability handler for every method;
-        // that handler refuses POST before any token lookup. Assert each precise
-        // runtime contract instead of accepting an arbitrary denial status.
-        let native_router = std::env::var_os("PORTAL_CANDIDATE_OWNER").is_some();
-        assert_eq!(
-            wrong_method.status().as_u16(),
-            if native_router { 401 } else { 405 }
+        // Both local and candidate stacks route /functions/v1/calendar-feed to the
+        // native Rust capability handler, which refuses POST before any token lookup.
+        assert_eq!(wrong_method.status().as_u16(), 405);
+        let wm_headers = wrong_method.headers().clone();
+        assert_eq!(header_str(&wm_headers, "allow"), Some("GET"));
+        assert!(
+            header_str(&wm_headers, "cache-control").is_some_and(|cc| cc.contains("no-store"))
         );
-        if !native_router {
-            let wm_headers = wrong_method.headers().clone();
-            assert_eq!(header_str(&wm_headers, "allow"), Some("GET"));
-            assert!(
-                header_str(&wm_headers, "cache-control")
-                    .is_some_and(|cc| cc.contains("no-store"))
-            );
-            assert_eq!(wrong_method.text().await?, "method_not_allowed");
-        }
+        assert_eq!(wrong_method.text().await?, "method_not_allowed");
 
         let session = owner
             .client

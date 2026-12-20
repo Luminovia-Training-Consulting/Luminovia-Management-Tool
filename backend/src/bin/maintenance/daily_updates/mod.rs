@@ -356,6 +356,9 @@ pub(crate) fn package_group(name: &str) -> &str {
     if matches!(name, "tailwindcss" | "@tailwindcss/vite") {
         return "tailwind";
     }
+    if matches!(name, "@playwright/test" | "playwright" | "playwright-core") {
+        return "playwright";
+    }
     if matches!(
         name,
         "eslint"

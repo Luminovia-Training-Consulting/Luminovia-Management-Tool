@@ -267,20 +267,29 @@ test("administrator combines own roles and delegates company, lecturer and parti
     expect(await rolesOf(admin.id)).toEqual(["admin", "client", "lecturer", "management", "participant"]);
     expect(await membersOf(admin.id)).toEqual([company.id]);
 
-    // Self-role updates can remount the account list, so search for the actor again before the next edit.
-    await search.fill(admin.email);
-    await own.click();
+    // Self-role updates can remount the account list after roles/permissions refetch;
+    // bound each attempt so a mid-click remount retries the search cleanly.
+    await expect(async () => {
+        await search.fill(admin.email, {timeout: 2500});
+        await expect(page.locator(".account-list > li")).toHaveCount(1, {timeout: 2500});
+        await own.click({timeout: 2500});
+        await expect(ownEditor.getByLabel("Administration", {exact: true})).toBeVisible({timeout: 2500});
+    }).toPass({timeout: 20_000});
     await ownEditor.getByLabel("Administration", {exact: true}).uncheck();
     await saveRoles("Meine Rollen", admin.name);
     expect(await rolesOf(admin.id)).toEqual(["client", "lecturer", "management", "participant"]);
     await expect(own).toHaveCount(0);
 
-    await search.fill(participant.email);
     const participantCard = page.locator(".account-list > li").filter({
         has: page.getByText(participant.email, {exact: true}),
     });
-    await participantCard.getByRole("button", {name: "Rollen bearbeiten", exact: true}).click();
     const otherEditor = page.getByRole("dialog", {name: "Rollen bearbeiten", exact: true});
+    await expect(async () => {
+        await search.fill(participant.email, {timeout: 2500});
+        await expect(participantCard).toHaveCount(1, {timeout: 2500});
+        await participantCard.getByRole("button", {name: "Rollen bearbeiten", exact: true}).click({timeout: 2500});
+        await expect(otherEditor.getByLabel("Kursteilnehmer:in", {exact: true})).toBeVisible({timeout: 2500});
+    }).toPass({timeout: 20_000});
     await expect(otherEditor.getByLabel("Administration", {exact: true})).toHaveCount(0);
     await expect(otherEditor.getByLabel("Plattformmanagement", {exact: true})).toHaveCount(0);
     await expect(otherEditor.getByLabel("Kursteilnehmer:in", {exact: true})).toBeChecked();

@@ -1608,7 +1608,16 @@ test("consented participant enrolment and reviewed XLSX attendance use the nativ
     // Switch back to the mounted session register without a full document reload.
     await page.goto(`/courses/${f.run}/workspace#course-register`);
     await expect(attendance.getByText("Keine eingeschriebenen Teilnehmenden.", {exact: true})).toHaveCount(0);
-    await attendance.getByLabel("Kurstermin", {exact: true}).selectOption(f.session);
+    await Promise.all([
+        page.waitForResponse((response) =>
+            response.url().includes("/rest/v1/rpc/course_session_register") &&
+            response.request().postData()?.includes(f.session) === true &&
+            response.ok(),
+        ),
+        attendance.getByLabel("Kurstermin", {exact: true}).selectOption(f.session),
+    ]);
+    await expect(page).toHaveURL(new RegExp(`[?&]attendanceSession=${f.session}(?:&|#|$)`));
+    await expect(attendance.getByRole("list", {name: "Statusübersicht für diesen Termin"})).toBeVisible();
     await attendance.getByText("Anwesenheit importieren, exportieren oder belegen", {exact: true}).click();
     await attendance.getByText("Anwesenheit aus CSV oder XLSX übernehmen",{exact:true}).click();
     const csvTemplate = attendance.getByRole("link", {name: "CSV-Vorlage laden", exact: true});
