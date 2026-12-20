@@ -3,7 +3,14 @@
  * Controlled UI data do not establish native business-contact access.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
@@ -11,10 +18,25 @@ import { internalLmsAvailabilityKey } from "../learning/platform-lms-access";
 import { ClientsPage } from "./clients";
 
 vi.mock("../auth/auth-context", () => ({
-  useAuth: () => ({ session: { user: { id: "actor" } } }),
+  useAuth: () => ({
+    session: { user: { id: "actor" }, access_token: "initial" },
+  }),
+}));
+const saveBlob = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/blob-download", async (original) => ({
+  ...(await original<typeof import("../../lib/blob-download")>()),
+  saveBlob,
 }));
 const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ from, rpc }) }));
+const getSession = vi.hoisted(() =>
+  vi.fn(async () => ({
+    data: { session: { user: { id: "actor" }, access_token: "initial" } },
+    error: null,
+  })),
+);
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({ from, rpc, auth: { getSession } }),
+}));
 const { readPlanningRecord } = vi.hoisted(() => ({
   readPlanningRecord: vi.fn(),
 }));
@@ -334,6 +356,128 @@ function renderPlanningCompany(role: string, lmsAvailable: boolean) {
 }
 
 describe("company planning actions", () => {
+  it("blocks private downloads after a session change and exports the selected contact batch", async () => {
+    const client = renderPlanningCompany("management", true);
+    const company = planningCompanies[0];
+    const contacts = Array.from({ length: 201 }, (_, i) => ({
+      id: String(i),
+      organisation_id: company.id,
+      name: "Name " + i,
+      position: "",
+      email: "",
+      phone: "",
+      notes: "",
+      archived_at: null,
+    }));
+    client.setQueryData(
+      ["operations", "contacts", "actor", company.id],
+      contacts,
+    );
+    const user = userEvent.setup();
+    const button = screen.getByText("Weitere Aktionen");
+    await user.click(button);
+    const menu = within(button.closest("details")!);
+    for (const name of [
+      "Firma als JSON exportieren",
+      "Aktive Kontakte als JSON exportieren",
+    ]) {
+      const action = await menu.findByRole(
+        "button",
+        { name },
+        { timeout: 5000 },
+      );
+      getSession.mockResolvedValueOnce({
+        data: {
+          session: { user: { id: "actor" }, access_token: "replacement" },
+        },
+        error: null,
+      });
+      await user.click(action);
+      expect(await menu.findByText("JSON_ACCOUNT_CHANGED")).toBeVisible();
+      expect(saveBlob).not.toHaveBeenCalled();
+    }
+    await user.selectOptions(
+      menu.getByRole("combobox", { name: "Kontakte pro JSON-Datei" }),
+      "1",
+    );
+    await user.click(
+      menu.getByRole("button", {
+        name: "Aktive Kontakte als JSON exportieren",
+      }),
+    );
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
+    expect(saveBlob).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Blob),
+      "company-contacts-2.json",
+    );
+    expect(JSON.parse(await saveBlob.mock.calls[0][0].text())).toEqual([
+      expect.objectContaining({ name: "Name 200" }),
+    ]);
+    client.clear();
+  });
+  it("exports only import columns for the selected company and its active contacts", async () => {
+    const client = renderPlanningCompany("management", true);
+    const company = planningCompanies[0];
+    const contact = {
+      name: "Test",
+      position: "A",
+      email: "",
+      phone: "+001",
+      notes: "Line 1\nLine 2",
+    };
+    client.setQueryData(
+      ["operations", "notes", "actor", company.id],
+      "Internal",
+    );
+    client.setQueryData(
+      ["operations", "contacts", "actor", company.id],
+      [
+        {
+          ...contact,
+          id: "one",
+          organisation_id: company.id,
+          archived_at: null,
+        },
+        {
+          ...contact,
+          id: "two",
+          organisation_id: company.id,
+          archived_at: "2025-01-01",
+        },
+        {
+          ...contact,
+          id: "three",
+          organisation_id: "other",
+          archived_at: null,
+        },
+      ],
+    );
+    await userEvent.click(screen.getByText("Weitere Aktionen"));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Firma als JSON exportieren" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Aktive Kontakte als JSON exportieren",
+      }),
+    );
+    expect(getSession).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(await saveBlob.mock.calls[0][0].text())).toEqual([
+      {
+        name: company.name,
+        city: "",
+        industry: "",
+        tags: "",
+        country: "",
+        time_zone: "Europe/Berlin",
+        private_notes: "Internal",
+      },
+    ]);
+    expect(JSON.parse(await saveBlob.mock.calls[1][0].text())).toEqual([
+      contact,
+    ]);
+    client.clear();
+  });
   it.each(["admin", "management"])(
     "opens both scoped JSON tools for %s and restores focus on Escape",
     async (role) => {
@@ -367,7 +511,7 @@ describe("company planning actions", () => {
         ).toBeVisible();
         await waitFor(() =>
           expect(readPlanningRecord).toHaveBeenLastCalledWith(
-            { user: { id: "actor" } },
+            { user: { id: "actor" }, access_token: "initial" },
             kind,
             planningCompanies[0].id,
           ),

@@ -143,8 +143,8 @@ const labels = {
     "For edits, use the revision from a current export. References can point at records created earlier in the plan.",
   ],
   fileSize: [
-    "Die JSON-Datei darf höchstens 256 KiB groß sein.",
-    "The JSON file can be up to 256 KiB.",
+    "Die JSON-Datei darf nicht leer und höchstens 512 KiB groß sein.",
+    "The JSON file must be nonempty and at most 512 KiB.",
   ],
   enteredTarget: ["Vorhandenen Datensatz wählen", "Choose an existing record"],
   reasons: ["Gründe", "Reasons"],

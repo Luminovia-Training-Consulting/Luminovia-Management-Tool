@@ -28,6 +28,7 @@ export function textExamGradeTemplateRows(
   revision: number,
   questionCount: number,
   candidates: TextExamGradeCandidate[],
+  includeScores = false,
 ) {
   return candidates.map(({ learner_id, name, draft }) => [
     course,
@@ -35,7 +36,9 @@ export function textExamGradeTemplateRows(
     learner_id,
     name,
     draft.revision,
-    ...Array.from({ length: questionCount }, () => ""),
+    ...Array.from({ length: questionCount }, (_, i) =>
+      includeScores ? (draft.points?.[i] ?? "") : "",
+    ),
   ]);
 }
 

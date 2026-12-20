@@ -25,6 +25,7 @@ export function assignmentGradeRows(
   assignment: string,
   width: number,
   candidates: AssignmentImportCandidate[],
+  includeScores = false,
 ) {
   return candidates.map(({ attempt, version }) => [
     course,
@@ -33,7 +34,9 @@ export function assignmentGradeRows(
     attempt.team_title ?? attempt.display_name,
     version,
     attempt.review?.version ?? 0,
-    ...Array.from({ length: width }, () => ""),
+    ...Array.from({ length: width }, (_, i) =>
+      includeScores ? (attempt.review?.scores[i] ?? "") : "",
+    ),
   ]);
 }
 

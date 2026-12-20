@@ -12,7 +12,13 @@ import { Button } from "../../components/ui/button";
 import { Field, Notice } from "../../components/common";
 import type { ImportedAppointment } from "./import-ical";
 import { previewCalendarImport } from "./import-ical-preview";
-import { calendarImportReceipt } from "./schema";
+import { saveBlob } from "../../lib/blob-download";
+import { TransferDiagnostic } from "../../components/transfer-diagnostic";
+import {
+  calendarImportJson,
+  calendarJsonLimit,
+  calendarImportReceipt,
+} from "./schema";
 import "./import-i18n";
 import "./import.css";
 
@@ -62,7 +68,9 @@ export function CalendarImport({
   const { t, i18n } = useTranslation("calendarImport");
   const online = useOnline();
   const cache = useQueryClient();
-  const [source, setSource] = useState("");
+  const [source, setSource] = useState<{ text: string; json: boolean } | null>(
+    null,
+  );
   const [from, setFrom] = useState(() =>
     DateTime.now().setZone(zone).toISODate()!,
   );
@@ -102,29 +110,50 @@ export function CalendarImport({
     },
     onSuccess: async () => {
       setPreview(null);
-      setSource("");
+      setSource(null);
       await cache.invalidateQueries({ queryKey: ["events", actor] });
     },
   });
 
+  const download = useMutation({
+    mutationFn: async (events: ImportedAppointment[]) => {
+      const data = calendarImportJson.parse({ p_events: events });
+      const blob = new Blob([JSON.stringify(data, null, 2) + "\n"], {
+        type: "application/json",
+      });
+      if (blob.size > calendarJsonLimit) throw new Error("size");
+      saveBlob(blob, "personal-calendar-import.json");
+    },
+  });
+
   function clearReview() {
+    download.reset();
     save.reset();
     setError("");
     setPreview(null);
   }
 
-  async function review(input: File | string) {
+  async function review(input: File | string, json = false) {
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
     clearReview();
     setReading(true);
     try {
-      const text = typeof input === "string" ? input : await input.text();
+      const text =
+        typeof input === "string"
+          ? input
+          : json
+            ? new TextDecoder("utf-8", { fatal: true }).decode(
+                await input.arrayBuffer(),
+              )
+            : await input.text();
       controller.signal.throwIfAborted();
-      setSource(text);
+      setSource({ text, json });
       const appointments = await previewCalendarImport(
-        [text, zone, from, until, t("untitled")],
+        json
+          ? [text, zone, from, until, t("untitled"), true]
+          : [text, zone, from, until, t("untitled")],
         controller.signal,
       );
       controller.signal.throwIfAborted();
@@ -134,13 +163,16 @@ export function CalendarImport({
       setError(
         cause instanceof Error &&
           [
+            "invalid_json",
             "unsupported_zone",
             "invalid_window",
             "too_many",
             "empty_window",
           ].includes(cause.message)
           ? cause.message
-          : "invalid_file",
+          : json
+            ? "invalid_json"
+            : "invalid_file",
       );
     } finally {
       if (pending.current === controller) {
@@ -191,7 +223,7 @@ export function CalendarImport({
             if (!file) return;
             e.currentTarget.value = "";
             clearReview();
-            setSource("");
+            setSource(null);
             if (
               file.size > 2_000_000 ||
               !file.name.toLowerCase().endsWith(".ics")
@@ -203,16 +235,47 @@ export function CalendarImport({
           }}
         />
       </Field>
+      <Field
+        id="calendar-import-json"
+        label={t("jsonFile")}
+        hint={t("jsonHint")}
+      >
+        <input
+          id="calendar-import-json"
+          type="file"
+          accept=".json,application/json"
+          disabled={reading || save.isPending}
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            if (!file) return;
+            event.currentTarget.value = "";
+            clearReview();
+            setSource(null);
+            if (
+              file.size > calendarJsonLimit ||
+              !file.name.toLowerCase().endsWith(".json")
+            ) {
+              setError("invalid_json");
+              return;
+            }
+            void review(file, true);
+          }}
+        />
+      </Field>
       {source && !preview && (
         <Button
           variant="secondary"
           disabled={reading || save.isPending}
-          onClick={() => void review(source)}
+          onClick={() => void review(source.text, source.json)}
         >
           {t("review")}
         </Button>
       )}
-      {error && <Notice kind="error">{t(error)}</Notice>}
+      {error && (
+        <Notice kind="error">
+          {t(error)} <code>CAL_{error.toUpperCase()}</code>
+        </Notice>
+      )}
       {preview && (
         <section aria-label={t("preview")}>
           <h3>{t("count", { count: preview.length })}</h3>
@@ -228,6 +291,19 @@ export function CalendarImport({
             ))}
           </ul>
           <Button
+            variant="secondary"
+            disabled={download.isPending || save.isPending}
+            onClick={() => download.mutate(preview)}
+          >
+            {t("jsonDownload")}
+          </Button>
+          {download.isError && (
+            <Notice kind="error">
+              {t("jsonFailed")}
+              <TransferDiagnostic error={download.error} stage="export" />
+            </Notice>
+          )}
+          <Button
             disabled={!online || save.isPending}
             onClick={() => save.mutate()}
           >
@@ -235,7 +311,12 @@ export function CalendarImport({
           </Button>
         </section>
       )}
-      {save.isError && <Notice kind="error">{t("failed")}</Notice>}
+      {save.isError && (
+        <Notice kind="error">
+          {t("failed")}
+          <TransferDiagnostic error={save.error} stage="import" />
+        </Notice>
+      )}
       {save.isSuccess && <Notice>{t("saved", save.data)}</Notice>}
     </>
   );
@@ -254,8 +335,8 @@ export function CalendarImport({
       <TableImport
         label={
           de
-            ? "Private Termine aus CSV oder XLSX importieren"
-            : "Import private appointments from CSV or XLSX"
+            ? "Private Termine aus CSV, XLSX oder Tabellen-JSON importieren"
+            : "Import private appointments from CSV, XLSX or table JSON"
         }
         filename="personal-calendar"
         columns={["title", "starts_at", "ends_at", "time_zone", "description"]}

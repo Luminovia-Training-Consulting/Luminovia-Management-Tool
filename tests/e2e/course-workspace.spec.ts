@@ -1619,7 +1619,7 @@ test("consented participant enrolment and reviewed XLSX attendance use the nativ
     await expect(page).toHaveURL(new RegExp(`[?&]attendanceSession=${f.session}(?:&|#|$)`));
     await expect(attendance.getByRole("list", {name: "Statusübersicht für diesen Termin"})).toBeVisible();
     await attendance.getByText("Anwesenheit importieren, exportieren oder belegen", {exact: true}).click();
-    await attendance.getByText("Anwesenheit aus CSV oder XLSX übernehmen",{exact:true}).click();
+    await attendance.getByText("Anwesenheit aus CSV, XLSX oder JSON übernehmen",{exact:true}).click();
     const csvTemplate = attendance.getByRole("link", {name: "CSV-Vorlage laden", exact: true});
     const workbookTemplate = attendance.getByRole("button", {name: "XLSX-Vorlage laden", exact: true});
     await expect(csvTemplate).toBeVisible();
@@ -1637,7 +1637,7 @@ test("consented participant enrolment and reviewed XLSX attendance use the nativ
     await expect(offsetHelp).toBeVisible();
     await formatRules.press("Enter");
     await expect(offsetHelp).toBeHidden();
-    await attendance.getByLabel("CSV- oder XLSX-Datei prüfen",{exact:true}).setInputFiles({
+    await attendance.getByLabel("CSV-, XLSX- oder JSON-Datei prüfen",{exact:true}).setInputFiles({
         name:"attendance.xlsx",
         mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         buffer:await attendanceWorkbook(f.learner.id),

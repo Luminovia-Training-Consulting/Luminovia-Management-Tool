@@ -4,7 +4,10 @@ import { createHash } from "node:crypto";
 import type { Session } from "@supabase/supabase-js";
 import { beforeEach, expect, it, vi } from "vitest";
 import { importCourseJsonPackage } from "./course-json-api";
-import { courseJsonExample } from "./course-json-package";
+import {
+  courseJsonExample,
+  readCourseJsonPackage,
+} from "./course-json-package";
 
 const fixture = vi.hoisted(() => ({
   auth: { refreshSession: vi.fn() },
@@ -100,6 +103,100 @@ it.each([401, 403])(
     );
   },
 );
+
+it("stages a staff PDF privately and preserves nine sessions and gross pricing in a marketplace batch draft", async () => {
+  const course = courseJsonExample("course");
+  const pdf = Buffer.from("%PDF-1.4\n% Fictional course outline\n%%EOF");
+  const sha256 = createHash("sha256").update(pdf).digest("hex");
+  const sessions = Array.from({ length: 9 }, (_, index) => ({
+    starts_at: `2031-02-${10 + index}T09:00:00+01:00`,
+    ends_at: `2031-02-${10 + index}T12:00:00+01:00`,
+  }));
+  const offer = {
+    linked_course: true,
+    title: course.course.title,
+    description: course.course.description,
+    topics: [],
+    audience: "marketplace",
+    terms: "Fiktiver Kurs",
+    requires_contract: true,
+    publication: "draft",
+    pricing: {
+      basis: "gross",
+      amount: 1200,
+      total_amount: 1200,
+      currency: "EUR",
+      rate_unit: "fixed_total",
+      platform_share_fixed_total: 200,
+    },
+  };
+  const input = {
+    ...course,
+    run: {
+      ...course.run,
+      sessions,
+      delivery: {
+        defaults: { mode: "online" },
+        overrides_enabled: false,
+        overrides: [],
+      },
+    },
+    offer,
+    materials: [
+      {
+        name: "outline.pdf",
+        mime_type: "application/pdf",
+        sha256,
+        size_bytes: pdf.length,
+        audience: "staff",
+        category: "material",
+        content_base64: pdf.toString("base64"),
+      },
+    ],
+  };
+  const packageData = await readCourseJsonPackage(
+    new File([JSON.stringify(input)], "course.json"),
+  );
+  fixture.upload.mockResolvedValueOnce({
+    status: "clean",
+    current_version_id: firstVersion,
+  });
+  await importCourseJsonPackage({
+    session,
+    packageData,
+    requestId,
+    organisationId: actor,
+    publish: false,
+    assign: false,
+    createCopy: false,
+  });
+  expect(fixture.upload).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "outline.pdf", type: "application/pdf" }),
+    expect.objectContaining({
+      scope: "personal",
+      kind: "material",
+      expectedActor: actor,
+    }),
+  );
+  expect(fixture.rpc).toHaveBeenCalledWith("import_course_json_batch_item", {
+    p_request_id: requestId,
+    p_organisation_id: actor,
+    p_create_copy: false,
+    p_publish: false,
+    p_payload: expect.objectContaining({
+      run: expect.objectContaining({ sessions }),
+      offer,
+      materials: [
+        {
+          version_id: firstVersion,
+          sha256,
+          audience: "staff",
+          category: "material",
+        },
+      ],
+    }),
+  });
+});
 
 it.each(["staff", "job_before"] as const)(
   "reuses two different deterministic IDs for identical %s uploads",

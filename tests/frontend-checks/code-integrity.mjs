@@ -585,6 +585,65 @@ export function scanFrontendRpcReferences(root) {
     return references;
 }
 
+// Compare the compiler's finite call shapes with the checked-in migration catalogue.
+// Native-only requests and dynamic dispatch still need the isolated API tests.
+export function checkRpcCalls(references, catalogue, routes, extensions) {
+    const errors = [];
+    let checked = 0;
+    for (const {file, line, name, argumentShapes} of references) {
+        const location = file + ":" + line + " " + name;
+        if (!Object.hasOwn(catalogue, name)) {
+            if (!routes.has(name)) errors.push(location + " has no catalogue entry or native route");
+            continue;
+        }
+        for (const shape of argumentShapes) {
+            if (!shape) continue;
+            checked++;
+            const matches = catalogue[name].overloads.some(({request}) =>
+                request.required.every((key) => shape.required.includes(key)) &&
+                shape.possible.every((key) => Object.hasOwn(request.properties, key) ||
+                    (routes.has(name) && extensions.get(name) === key)),
+            );
+            if (!matches) errors.push(location + " incompatible RPC fields (" + shape.possible.join(", ") + ")");
+        }
+    }
+    return {references: references.length, checked, errors};
+}
+
+function auditRpcCalls(root) {
+    const repository = join(root, "backend/src/invoice_repository");
+    const routes = new Set();
+    for (const file of filesUnder(repository)) {
+        if (!file.endsWith(".rs") || file === join(repository, "staff_api.rs")) continue;
+        const source = readFileSync(file, "utf8");
+        for (const [, body] of source.matchAll(/api_routes!\s*\{([^}]*)\}/g)) {
+            for (const [, name] of body.matchAll(/,\s*"([a-z0-9_]+)"\s*,/g)) routes.add(name);
+        }
+        if (file === join(repository, "routes.rs")) {
+            for (const [, name] of source.matchAll(/"\/rest\/v1\/rpc\/([a-z0-9_]+)"/g)) routes.add(name);
+        }
+    }
+    // Rust accepts these extra fields before the SQL call. A removed decoder
+    // must not leave a permanent exception for stale frontend code.
+    const extensions = new Map();
+    const discussion = readFileSync(join(repository, "comments/discussion.rs"), "utf8");
+    for (const [name, type, field] of [
+        ["resource_comments", "Page", "p_summary"],
+        ["add_resource_comment", "Add", "p_rating"],
+        ["edit_resource_comment", "Edit", "p_rating"],
+    ]) {
+        const body = discussion.split("struct " + type + " {")[1]?.split("}")[0];
+        if (body?.includes(field + ":")) extensions.set(name, field);
+    }
+    const finance = readFileSync(join(root, "backend/src/bin/finance/mod.rs"), "utf8");
+    if (finance.includes("p_projection: Projection") && finance.includes("Projection::Inputs"))
+        extensions.set("dashboard_financial_summary", "p_projection");
+    const catalogue = JSON.parse(readFileSync(join(root, "data/native-rpc.generated.json"), "utf8"));
+    const result = checkRpcCalls(scanFrontendRpcReferences(root), catalogue, routes, extensions);
+    if (!result.checked) result.errors.push("No statically typed frontend requests checked");
+    return result;
+}
+
 // Importing this module runs no audit; direct CLI execution prints diagnostics
 // and reports broken static connections through the exit status.
 if (
@@ -593,6 +652,7 @@ if (
 ) {
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
     const report = auditFrontend(root);
+    if (process.argv.includes("--rpc")) report.rpcContracts = auditRpcCalls(root);
     if (process.argv.includes("--exports")) {
         const declarations = scanRuntimeDeclarations(root);
         report.runtimeExports = declarations.filter((entry) => entry.exported);
@@ -601,6 +661,7 @@ if (
     }
     console.log(JSON.stringify(report, null, 2));
     if (
+        report.rpcContracts?.errors.length ||
         report.unreachable.length ||
         report.unresolved.length ||
         report.invalidLinks.length ||

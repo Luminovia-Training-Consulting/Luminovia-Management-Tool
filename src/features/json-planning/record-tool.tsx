@@ -1,4 +1,6 @@
 /** View and change a versioned record from its owning portal screen. */
+import { useTransferDownload } from "../../components/use-transfer-download";
+import { TransferDiagnostic } from "../../components/transfer-diagnostic";
 import type { Session } from "@supabase/supabase-js";
 import { useId, useRef, useState } from "react";
 import {
@@ -109,22 +111,20 @@ function planningError(error: unknown) {
 
 /** Parse small, human-editable control files without loading settings from another target. */
 /** Show field paths in validation errors without copying the input values. */
-export function PlanningError({ error }: { error: unknown }) {
+export function PlanningError({
+  error,
+  stage,
+}: {
+  error: unknown;
+  stage: "read" | "preview" | "apply" | "export";
+}) {
   const { t } = useTranslation("jsonPlanning");
   if (!error) return null;
   const code = planningError(error);
   return (
     <Notice kind="error">
       {t(code)}
-      {error instanceof ZodError && (
-        <ul>
-          {error.issues.slice(0, 5).map((issue, index) => (
-            <li key={index}>
-              <code>{issue.path.join(".") || "$"}</code>
-            </li>
-          ))}
-        </ul>
-      )}
+      <TransferDiagnostic error={error} stage={stage} />
     </Notice>
   );
 }
@@ -156,6 +156,7 @@ function RecordDialog({
   const [text, setText] = useState("");
   // Only the latest editor action may replace a draft after an async read.
   const draftVersion = useRef(0);
+  const delivery = useTransferDownload();
   const [localError, setLocalError] = useState<unknown>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const request = useRef<{ payload: string; id: string } | undefined>(
@@ -249,7 +250,9 @@ function RecordDialog({
       >
         <div className="json-planning">
           {snapshot.isLoading && <p role="status">{t("loading")}</p>}
+          {delivery.notice}
           <PlanningError
+            stage={localError ? "preview" : mutation.error ? "apply" : "read"}
             error={localError ?? mutation.error ?? snapshot.error}
           />
           {showForm &&
@@ -351,9 +354,11 @@ function RecordDialog({
                   disabled={!current || pending}
                   onClick={() =>
                     current &&
-                    downloadPlanningJson(
-                      current,
-                      `luminovia-${kind}-${current.target.id}.json`,
+                    delivery.run(() =>
+                      downloadPlanningJson(
+                        current,
+                        `luminovia-${kind}-${current.target.id}.json`,
+                      ),
                     )
                   }
                 >
@@ -363,9 +368,11 @@ function RecordDialog({
                   type="button"
                   variant="secondary"
                   onClick={() =>
-                    downloadPlanningJson(
-                      planningExample(kind),
-                      `luminovia-${kind}-beispiel.json`,
+                    delivery.run(() =>
+                      downloadPlanningJson(
+                        planningExample(kind),
+                        `luminovia-${kind}-beispiel.json`,
+                      ),
                     )
                   }
                 >
@@ -374,14 +381,20 @@ function RecordDialog({
                 <Button
                   type="button"
                   variant="secondary"
-                  onClick={() => downloadPlanningSchema(kind)}
+                  onClick={() =>
+                    delivery.run(() => downloadPlanningSchema(kind))
+                  }
                 >
                   {t("schema")}
                 </Button>
                 <Button
                   type="button"
                   variant="ghost"
-                  onClick={() => downloadPlanningGuide(kind, i18n.language)}
+                  onClick={() =>
+                    delivery.run(() =>
+                      downloadPlanningGuide(kind, i18n.language),
+                    )
+                  }
                 >
                   {t("guide")}
                 </Button>

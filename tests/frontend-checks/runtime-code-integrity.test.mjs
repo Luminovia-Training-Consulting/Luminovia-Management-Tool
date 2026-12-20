@@ -8,9 +8,29 @@ import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import test, {before, describe} from "node:test";
-import {auditFrontend, scanFrontendRpcReferences, scanRuntimeDeclarations, scanRuntimeExports,} from "./code-integrity.mjs";
+import {auditFrontend, checkRpcCalls, scanFrontendRpcReferences, scanRuntimeDeclarations, scanRuntimeExports,} from "./code-integrity.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+test("RPC checks require one compatible overload and limit native extensions to their own route", () => {
+    const catalogue = {list: {overloads: ["id", "cursor"].map((key) => ({
+        request: {required: [key], properties: {[key]: {}}},
+    }))}};
+    const call = (name, ...keys) => ({
+        file: "src/example.ts", line: 42, name,
+        argumentShapes: [{required: keys, possible: keys}],
+    });
+    const routes = new Set(["list", "native"]);
+    const extensions = new Map([["list", "summary"]]);
+    const result = checkRpcCalls([
+        call("list", "cursor"), call("list", "id", "summary"), call("native"),
+        call("list", "id", "cursor"), call("list", "summary"), call("list", "id", "typo"), call("absent"),
+    ], catalogue, routes, extensions);
+    assert.equal(result.checked, 5);
+    assert.equal(result.errors.length, 4);
+    assert.match(result.errors[3], /src\/example.ts:42 absent/);
+    assert.equal(checkRpcCalls([call("list", "id", "summary")], catalogue, new Set(), extensions).errors.length, 1);
+});
 // Canonical QA already runs the equivalent full-source CLI. Standalone
 // runtime checks still execute this proof alongside the focused counterexamples.
 test("delivered frontend source passes the static connection audit", async (t) => {

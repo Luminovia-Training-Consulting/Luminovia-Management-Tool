@@ -47,14 +47,28 @@ export function TextExamGradeImport({
       mode="points"
       filePrefix={`text-exam-grades-${course}-part${1 + offset / 25}`}
       headers={textExamGradeHeaders(maxima.length)}
-      templateRows={() =>
-        textExamGradeTemplateRows(course, version, maxima.length, roster)
+      templateRows={(_start, _end, includeScores) =>
+        textExamGradeTemplateRows(
+          course,
+          version,
+          maxima.length,
+          roster,
+          includeScores,
+        )
       }
       read={async (file) =>
         (
           await readTextExamGradeImport(file, course, version, maxima, roster)
         ).map(({ candidate, request }) => ({
           id: candidate.learner_id,
+          exportRow: [
+            course,
+            version,
+            candidate.learner_id,
+            candidate.name,
+            request.expected_revision,
+            ...request.points,
+          ],
           name: candidate.name,
           before:
             candidate.draft.points === null

@@ -11,6 +11,7 @@ import { useOnline } from "../../lib/online";
 import { changeCourseScormPackage, courseScormKey } from "./scorm-course-api";
 import { scormRuntimeAddress } from "./scorm-runtime-address";
 import type { ScormPackageReview as Review } from "./scorm-package";
+import { ImportJsonButton } from "./import-json-button";
 
 export function ScormPackageReview({
   actor,
@@ -94,7 +95,14 @@ export function ScormPackageReview({
       if (!controller.signal.aborted) setReport(review);
     } catch (cause) {
       if (!controller.signal.aborted)
-        setError(cause instanceof Error ? cause.message : "invalid_archive");
+        setError(
+          cause instanceof Error &&
+            /^(file_size|archive_limits|unsafe_paths|invalid_manifest|unsupported_manifest|missing_resources|unsupported_playback)$/.test(
+              cause.message,
+            )
+            ? cause.message
+            : "invalid_archive",
+        );
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
@@ -154,6 +162,8 @@ export function ScormPackageReview({
           {t("scormError_" + error, {
             defaultValue: t("scormError_invalid_archive"),
           })}
+          {" · "}
+          <code>SCORM_{error.toUpperCase()}</code>
         </Notice>
       )}
       {report && (
@@ -169,6 +179,28 @@ export function ScormPackageReview({
             <code className="[overflow-wrap:anywhere]">{report.sha256}</code>
           </p>
           <h3 className="[overflow-wrap:anywhere]">{report.organisation}</h3>
+          <ImportJsonButton
+            filename="scorm-review"
+            disabled={busy || !online}
+            preview
+            blob={() =>
+              new Blob(
+                [
+                  JSON.stringify(
+                    { format: "luminovia.scorm.review", version: 1, ...report },
+                    null,
+                    2,
+                  ),
+                ],
+                { type: "application/json" },
+              )
+            }
+          />
+          <small>
+            {i18n.language.startsWith("de")
+              ? "Prüfbericht ohne Paketdateien. Zum Import wird die ZIP-Datei benötigt."
+              : "Review only. Import requires the original ZIP file."}
+          </small>
           <ol className="list-decimal pl-6">
             {report.launches.map(({ id, path, title }) => (
               <li key={id} className="[overflow-wrap:anywhere]">

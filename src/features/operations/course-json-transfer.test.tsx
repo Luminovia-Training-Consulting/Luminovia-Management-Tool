@@ -12,6 +12,8 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
+import { CourseJsonValidationError } from "./course-json-package";
+import { courseJsonFailure } from "./course-json-context";
 import {
   CourseJsonExportTool,
   CourseJsonImportTool,
@@ -119,6 +121,75 @@ beforeEach(async () => {
   marketplaceLecturers.mockResolvedValue([selectedLecturer, detailLecturer]);
 });
 afterEach(cleanup);
+
+it("reports the rejected field without echoing private validation data", async () => {
+  read.mockRejectedValueOnce(
+    new CourseJsonValidationError([
+      {
+        path: "materials.2.sha256",
+        code: "digest",
+        message: "private-file.pdf",
+      },
+    ]),
+  );
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[company]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectJson();
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("materials.2.sha256");
+  expect(alert).toHaveTextContent("attachment checksum");
+  expect(alert).not.toHaveTextContent("private-file.pdf");
+});
+
+it.each(["e91bde04-48b2-48bd-b578-56fa6fc973cf", "731"])(
+  "shows only safe attachment context, error code and import identifiers for %s",
+  async (trace) => {
+    read.mockResolvedValueOnce({ ...packageData, offer: null });
+    api.importCourseJsonPackage.mockImplementationOnce(async () =>
+      courseJsonFailure(
+        Object.freeze({
+          code: "42501",
+          message: "Bearer private-value",
+          details: "hidden-contact",
+          ...(trace === "731"
+            ? { hint: "request_id=731" }
+            : { correlation_id: trace }),
+        }),
+        { status: 403, material: 2 },
+      ),
+    );
+    mount(
+      <CourseJsonImportTool
+        session={session}
+        organisations={[company]}
+        canManageOffers
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+    selectJson();
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /I reviewed the contents/ }),
+    );
+    const submit = screen.getByRole("button", { name: "Import as draft" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("42501");
+    expect(alert).toHaveTextContent("HTTP 403");
+    expect(alert).toHaveTextContent("Attachment 2");
+    expect(alert).toHaveTextContent("Server ID " + trace);
+    expect(alert).toHaveTextContent(
+      api.importCourseJsonPackage.mock.calls[0][0].requestId,
+    );
+    expect(alert).not.toHaveTextContent(/private-value|hidden-contact|sign in/);
+  },
+);
 
 it("previews a run explicitly overriding the required exam on its template", async () => {
   read.mockResolvedValue({
@@ -1538,6 +1609,8 @@ it("returns a concurrent existing match to review without retrying a confirmed r
   const review = await screen.findByRole("button", {
     name: "Review current match",
   });
+  expect(screen.getByText("PT409")).toBeVisible();
+  expect(screen.getByText(/Item 1 · Import ID/)).toBeVisible();
   await waitFor(() => expect(review).toBeEnabled());
   expect(
     screen.queryByRole("button", { name: /Retry unfinished imports/ }),

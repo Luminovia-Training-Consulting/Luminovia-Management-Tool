@@ -1,4 +1,5 @@
 /** Exchange course JSON through current, session-bound database and private file gateways. */
+import { courseJsonFailure } from "./course-json-context";
 import { documentIndex } from "../files/document-index";
 import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -50,10 +51,10 @@ export async function exportCourseJsonPackage(input: ExportInput) {
       p_include_assignee: input.includeAssignee ?? false,
     })
     .setHeader("Authorization", `Bearer ${session.access_token}`);
-  const { data, error } = await (signal
+  const { data, error, status } = await (signal
     ? request.abortSignal(signal)
     : request);
-  if (error) throw error;
+  if (error) courseJsonFailure(error, { status });
   const { materials: manifest = [], ...json } =
     courseJsonExportResponseSchema.parse(data);
   if (
@@ -63,25 +64,29 @@ export async function exportCourseJsonPackage(input: ExportInput) {
     throw new Error("course_json_material_limit");
   const materials: unknown[] = [];
   for (const { id, version_id, ...file } of manifest) {
-    signal?.throwIfAborted();
-    const blob = isCourseJsonJobFile(file.audience)
-      ? await downloadDocument(id, version_id, signal, initial)
-      : await readPortalDocument(
-          { kind: "resource", id },
-          signal,
-          actor,
-          initial,
-        );
-    if (blob.size !== file.size_bytes)
-      throw new Error("course_json_material_changed");
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    if ((await courseJsonSha256(bytes)) !== file.sha256)
-      throw new Error("course_json_material_changed");
-    materials.push({
-      ...file,
-      mime_type: blob.type.split(";", 1)[0].trim(),
-      content_base64: encodeCourseJsonBytes(bytes),
-    });
+    try {
+      signal?.throwIfAborted();
+      const blob = isCourseJsonJobFile(file.audience)
+        ? await downloadDocument(id, version_id, signal, initial)
+        : await readPortalDocument(
+            { kind: "resource", id },
+            signal,
+            actor,
+            initial,
+          );
+      if (blob.size !== file.size_bytes)
+        throw new Error("course_json_material_changed");
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if ((await courseJsonSha256(bytes)) !== file.sha256)
+        throw new Error("course_json_material_changed");
+      materials.push({
+        ...file,
+        mime_type: blob.type.split(";", 1)[0].trim(),
+        content_base64: encodeCourseJsonBytes(bytes),
+      });
+    } catch (error) {
+      courseJsonFailure(error, { material: materials.length + 1 });
+    }
   }
   await checkedMutationSession(actor, initial);
   signal?.throwIfAborted();
@@ -202,9 +207,12 @@ async function sendImport(
     if (current.session.access_token === token)
       throw new Error("account_changed");
     result = await send(current.client, current.session.access_token);
-    if (result.status === 401) throw new Error("account_changed");
+    if (result.status === 401)
+      courseJsonFailure(result.error ?? new Error("account_changed"), {
+        status: 401,
+      });
   }
-  if (result.error) throw result.error;
+  if (result.error) courseJsonFailure(result.error, { status: result.status });
   await checkedMutationSession(actor, initial);
   signal?.throwIfAborted();
   return result.data;
@@ -249,10 +257,12 @@ export async function importCourseJsonPackage({
   const actor = initial.user.id;
   await checkedMutationSession(actor, initial);
   // Check all declared bytes before preparing any private uploads.
-  for (const file of embedded) {
+  for (const [index, file] of embedded.entries()) {
     signal?.throwIfAborted();
     if ((await courseJsonSha256(decodeCourseJsonBytes(file))) !== file.sha256)
-      throw new Error("course_json_material_changed");
+      courseJsonFailure(new Error("course_json_material_changed"), {
+        material: index + 1,
+      });
   }
   if (publish && !json.offer) throw new Error("course_json_offer_required");
   if (assign && (!publish || !json.offer?.assignee))
@@ -273,7 +283,7 @@ export async function importCourseJsonPackage({
         clientId,
         initial,
         signal,
-      ),
+      ).catch((error) => courseJsonFailure(error, { material: index + 1 })),
       sha256: item.sha256,
       audience: item.audience,
       category: item.category,

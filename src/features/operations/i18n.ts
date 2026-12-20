@@ -22,8 +22,8 @@ const pairs: Record<string, [string, string]> = {
     "Company for course planning",
   ],
   companyCourseSpreadsheetDescription: [
-    "Prüfe eine CSV- oder XLSX-Datei und importiere die neuen Einträge in {{company}}.",
-    "Review a CSV or XLSX file and import the new records into {{company}}.",
+    "Prüfe eine CSV-, XLSX- oder JSON-Datei und importiere die neuen Einträge in {{company}}.",
+    "Review a CSV, XLSX or JSON file and import the new records into {{company}}.",
   ],
   courseDraftSpreadsheetImport: [
     "Kursentwürfe mit einem Termin importieren",

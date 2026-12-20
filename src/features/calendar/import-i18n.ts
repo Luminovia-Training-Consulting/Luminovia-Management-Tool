@@ -9,6 +9,26 @@ const pairs = {
   from: ["Termine ab", "Appointments from"],
   until: ["Termine bis (einschließlich)", "Appointments through (inclusive)"],
   file: ["Kalenderdatei (.ics, bis 2 MB)", "Calendar file (.ics, up to 2 MB)"],
+  jsonFile: [
+    "Kalendervorschau laden (.json, bis 8 MB)",
+    "Load calendar preview (.json, up to 8 MB)",
+  ],
+  jsonHint: [
+    "Die JSON-Vorschau enthält private Beschreibungen und Termin-IDs. Beim erneuten Import werden bereits gespeicherte IDs übersprungen.",
+    "The JSON preview includes private descriptions and appointment IDs. Reimport skips IDs already saved.",
+  ],
+  jsonDownload: [
+    "Kalendervorschau als JSON exportieren",
+    "Export calendar preview as JSON",
+  ],
+  jsonFailed: [
+    "Prüfe die Termine und verkleinere bei mehr als 8 MB den Zeitraum.",
+    "Check the appointments and shorten the date range if the file exceeds 8 MB.",
+  ],
+  invalid_json: [
+    "Wähle eine exportierte Kalendervorschau in UTF-8 bis 8 MB. Prüfe p_events, eindeutige IDs, Zeitzonen und Zeitangaben für bis zu 500 Termine.",
+    "Select a UTF-8 calendar preview export up to 8 MB. Check p_events, unique IDs, zones and timestamps for up to 500 appointments.",
+  ],
   untitled: ["Importierter Termin", "Imported appointment"],
   review: ["Vorschau aktualisieren", "Update preview"],
   preview: ["Importvorschau", "Import preview"],

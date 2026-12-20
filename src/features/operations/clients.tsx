@@ -25,6 +25,8 @@ import {
 import "./i18n";
 import "./styles.css";
 import "./clients.css";
+import { checkedMutationSession } from "../auth/mutation-session";
+import { maxAttendanceImportRows } from "../learning/attendance-schema";
 import { useAuth } from "../auth/auth-context";
 import { hasCourseJsonTransferRole } from "../auth/internal-capabilities";
 import { commissionAccessQuery } from "../commercial/commission-api";
@@ -35,6 +37,9 @@ import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { validZone } from "../../lib/dates";
 import { db } from "../../lib/supabase";
 import { requireOnline, useOnline } from "../../lib/online";
+import { saveBlob } from "../../lib/blob-download";
+import { tableJsonBlob } from "../../components/table-json";
+import { TransferDiagnostic } from "../../components/transfer-diagnostic";
 import { TableImport } from "../../components/table-import";
 import { importTableRow } from "../../components/table-import-api";
 import { Button } from "../../components/ui/button";
@@ -317,16 +322,149 @@ const RecordPlanningTool = lazy(() =>
   })),
 );
 
+const companyColumns = [
+  "name",
+  "country",
+  "time_zone",
+  "industry",
+  "city",
+  "tags",
+  "private_notes",
+] as const;
+const contactColumns = ["name", "position", "email", "phone", "notes"] as const;
+
+function DirectoryExports({
+  session,
+  organisation,
+  notes,
+  contacts,
+}: {
+  session: Session;
+  organisation: Organisation;
+  notes: string | undefined;
+  contacts: Contact[] | undefined;
+}) {
+  const { i18n } = useTranslation("operations");
+  const de = i18n.language.startsWith("de");
+  const active = contacts?.filter(
+    (row) => row.organisation_id === organisation.id && !row.archived_at,
+  );
+  const [selectedPart, setSelectedPart] = useState(0);
+  const count = active?.length ?? 0;
+  const parts = Math.ceil(count / maxAttendanceImportRows);
+  const part = selectedPart < parts ? selectedPart : 0;
+  const start = part * maxAttendanceImportRows;
+  const download = useMutation({
+    mutationFn: async (kind: "company" | "contacts") => {
+      await checkedMutationSession(session.user.id, session);
+      if (kind === "company" && notes !== undefined) {
+        if (organisation.tags.some((tag) => tag.includes(",")))
+          throw Object.assign(new Error(), { code: "JSON_TAG_SEPARATOR" });
+        const row = orgSchema.parse({
+          ...organisation,
+          country: organisation.country ?? "",
+          tags: organisation.tags.join(", "),
+          private_notes: notes,
+          archived: false,
+        });
+        saveBlob(
+          tableJsonBlob(companyColumns, [
+            companyColumns.map((key) => row[key]),
+          ]),
+          "company.json",
+        );
+      } else if (kind === "contacts" && active?.length) {
+        const rows = active
+          .slice(start, start + maxAttendanceImportRows)
+          .map((contact) => {
+            const row = contactSchema.parse({ ...contact, archived: false });
+            return contactColumns.map((key) => row[key]);
+          });
+        saveBlob(
+          tableJsonBlob(contactColumns, rows),
+          parts > 1
+            ? `company-contacts-${part + 1}.json`
+            : "company-contacts.json",
+        );
+      }
+    },
+  });
+  return (
+    <>
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={notes === undefined || download.isPending}
+        onClick={() => download.mutate("company")}
+      >
+        {de ? "Firma als JSON exportieren" : "Export company as JSON"}
+      </Button>
+      {parts > 1 && (
+        <label>
+          {de ? "Kontakte pro JSON-Datei" : "Contacts per JSON file"}
+          <select
+            value={part}
+            disabled={download.isPending}
+            onChange={(event) => setSelectedPart(Number(event.target.value))}
+          >
+            {Array.from({ length: parts }, (_, index) => (
+              <option key={index} value={index}>
+                {index * maxAttendanceImportRows + 1}–
+                {Math.min(count, (index + 1) * maxAttendanceImportRows)}{" "}
+                {de ? "von" : "of"} {count}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!!active?.length && (
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={download.isPending}
+          onClick={() => download.mutate("contacts")}
+        >
+          {de
+            ? "Aktive Kontakte als JSON exportieren"
+            : "Export active contacts as JSON"}
+        </Button>
+      )}
+      <small>
+        {de
+          ? "Enthält interne Notizen. Der Tabellenimport legt neue Datensätze an."
+          : "Includes internal notes. Table import creates new records."}
+      </small>
+      {download.isError && (
+        <Notice kind="error">
+          {download.error.message === "account_changed"
+            ? de
+              ? "Die Sitzung hat sich geändert. Öffne das Unternehmen erneut."
+              : "Your session changed. Reopen the company."
+            : de
+              ? "Prüfe Feldlängen, Kommas in einzelnen Tags und die Dateigrenze von 1 MiB."
+              : "Check field lengths, commas within individual tags and the 1 MiB file limit."}
+          <TransferDiagnostic error={download.error} stage="export" />
+        </Notice>
+      )}
+    </>
+  );
+}
+
 function CompanyPlanningActions({
   session,
-  companyId,
+  organisation,
+  notes,
+  contacts,
   canPlanLms,
 }: {
   session: Session;
-  companyId: string;
+  organisation: Organisation;
+  notes: string | undefined;
+  contacts: Contact[] | undefined;
   canPlanLms: boolean;
 }) {
   const { t } = useTranslation("operations");
+  const companyId = organisation.id;
   const panelId = useId();
   const [open, setOpen] = useState(false);
   return (
@@ -341,6 +479,15 @@ function CompanyPlanningActions({
       <div id={panelId} className="operations-actions company-planning-options">
         {open && (
           <Suspense fallback={<Loading />}>
+            {!organisation.archived_at && (
+              <DirectoryExports
+                key={companyId}
+                session={session}
+                organisation={organisation}
+                notes={notes}
+                contacts={contacts}
+              />
+            )}
             <RecordPlanningTool
               session={session}
               kind="company"
@@ -491,15 +638,7 @@ function ClientWorkspace({
               inDialog
               label={de ? "Firmen importieren" : "Import companies"}
               filename="companies"
-              columns={[
-                "name",
-                "country",
-                "time_zone",
-                "industry",
-                "city",
-                "tags",
-                "private_notes",
-              ]}
+              columns={[...companyColumns]}
               example={[
                 "Beispielakademie",
                 "DE",
@@ -628,7 +767,9 @@ function ClientWorkspace({
                   {online && canTransferJson && session && (
                     <CompanyPlanningActions
                       session={session}
-                      companyId={organisation.id}
+                      organisation={organisation}
+                      contacts={contacts.isSuccess ? contacts.data : undefined}
+                      notes={notes.isSuccess ? notes.data : undefined}
                       canPlanLms={
                         lmsAvailability === true && !organisation.archived_at
                       }
@@ -741,7 +882,7 @@ function ClientWorkspace({
                           : "Import contacts for this company"
                       }
                       filename="company-contacts"
-                      columns={["name", "position", "email", "phone", "notes"]}
+                      columns={[...contactColumns]}
                       example={[
                         "Alex Example",
                         "Training",

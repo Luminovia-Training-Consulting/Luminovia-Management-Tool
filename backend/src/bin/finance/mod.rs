@@ -685,7 +685,9 @@ fn import_failure(
     let mut response = (
         status,
         axum::Json(
-            serde_json::json!({"code":code,"message":message,"details":details,"hint":null}),
+            // PostgREST clients retain hint but may drop custom fields and headers.
+            serde_json::json!({"code":code,"message":message,"details":details,
+                "hint":format!("request_id={}", id.0)}),
         ),
     )
         .into_response();

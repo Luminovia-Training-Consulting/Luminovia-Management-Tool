@@ -1,4 +1,5 @@
 /** Review and run an actor-bound collection of independently idempotent course JSON imports. */
+import { CourseJsonDiagnostic } from "./course-json-diagnostic";
 import {
   useEffect,
   useId,
@@ -43,7 +44,6 @@ import {
   type CourseJsonImportResult,
 } from "./course-json-import-review";
 import {
-  CourseJsonValidationError,
   companyCourseJsonRejection,
   courseJsonOfferTotal,
   courseJsonRequiresCompany,
@@ -245,10 +245,14 @@ export function CourseJsonBatchReview({
   const [matchLookup, setMatchLookup] = useState<{
     fingerprint: string;
     matches: ExistingMatches | null;
+    error?: unknown;
   }>();
   const [matchRetry, setMatchRetry] = useState(0);
-  const [readError, setReadError] = useState<{ archive?: string | null }>();
-  const [runError, setRunError] = useState(false);
+  const [readError, setReadError] = useState<{
+    archive?: string | null;
+    error: unknown;
+  }>();
+  const [runError, setRunError] = useState<{ error: unknown }>();
   const [running, setRunning] = useState(false);
   const activeRun = useRef<AbortController | null>(null);
 
@@ -263,8 +267,8 @@ export function CourseJsonBatchReview({
         if (!reader.signal.aborted)
           setReadError(
             error instanceof CourseJsonArchiveError
-              ? { archive: error.filename }
-              : {},
+              ? { archive: error.filename, error }
+              : { error },
           );
       } finally {
         if (!reader.signal.aborted) onBusyChange(false);
@@ -555,9 +559,13 @@ export function CourseJsonBatchReview({
         );
         if (!request.signal.aborted)
           setMatchLookup({ fingerprint: matchFingerprint, matches });
-      } catch {
+      } catch (error) {
         if (!request.signal.aborted)
-          setMatchLookup({ fingerprint: matchFingerprint, matches: null });
+          setMatchLookup({
+            fingerprint: matchFingerprint,
+            matches: null,
+            error,
+          });
       }
     }
     void matchSelection();
@@ -714,7 +722,7 @@ export function CourseJsonBatchReview({
     activeRun.current = operation;
     const succeeded: CourseJsonImportResult[] = [];
     setRunning(true);
-    setRunError(false);
+    setRunError(undefined);
     onBusyChange(true);
     try {
       const attempts =
@@ -771,8 +779,8 @@ export function CourseJsonBatchReview({
           },
         },
       );
-    } catch {
-      if (!operation.signal.aborted) setRunError(true);
+    } catch (error) {
+      if (!operation.signal.aborted) setRunError({ error });
     } finally {
       if (!operation.signal.aborted) {
         invalidateCourseJsonImports(client, session.user.id, succeeded);
@@ -905,7 +913,8 @@ export function CourseJsonBatchReview({
             })
           : readError.archive
             ? t("archiveInvalid", { filename: readError.archive })
-            : t("archiveEmpty")}
+            : t("archiveEmpty")}{" "}
+        <CourseJsonDiagnostic error={readError.error} stage="read" />
       </Notice>
     );
   if (!entries)
@@ -997,7 +1006,8 @@ export function CourseJsonBatchReview({
         )}
         {observedMatches === null && (
           <Notice kind="error">
-            {t("batchExistingCheckFailed")}
+            {t("batchExistingCheckFailed")}{" "}
+            <CourseJsonDiagnostic error={matchLookup?.error} stage="preview" />
             <Button
               type="button"
               variant="secondary"
@@ -1158,7 +1168,12 @@ export function CourseJsonBatchReview({
             </label>
           </div>
         )}
-        {runError && <Notice kind="error">{t("importError")}</Notice>}
+        {runError && (
+          <Notice kind="error">
+            {t(getCourseJsonRejection(runError.error) ?? "importError")}{" "}
+            <CourseJsonDiagnostic error={runError.error} stage="import" />
+          </Notice>
+        )}
         {!online && <p>{t("offline")}</p>}
         <div className="page-actions">
           {publishCount > 0 && mayPublish && (
@@ -1224,7 +1239,7 @@ export function CourseJsonBatchReview({
         {running && <p role="status">{t("importing")}</p>}
       </header>
       <ol className="course-json-batch-list" aria-label={t("batchFiles")}>
-        {reviewed.map(({ entry, review, sourceAssignee }) => {
+        {reviewed.map(({ entry, review, sourceAssignee }, rowIndex) => {
           const { key, name } = entry;
           const attempt = plan[key];
           const outcome = outcomes[key];
@@ -1283,19 +1298,11 @@ export function CourseJsonBatchReview({
               {entry.status === "invalid" && (
                 <div>
                   <p>{t("invalidFile")}</p>
-                  {entry.error instanceof CourseJsonValidationError &&
-                    entry.error.issues.length > 0 && (
-                      <ul className="course-json-list">
-                        {entry.error.issues
-                          .slice(0, 3)
-                          .map(({ path, message, pricingIssue }, index) => (
-                            <li key={index}>
-                              <code>{path}</code>{" "}
-                              {pricingIssue ? t(pricingIssue) : message}
-                            </li>
-                          ))}
-                      </ul>
-                    )}
+                  <CourseJsonDiagnostic
+                    error={entry.error}
+                    stage="read"
+                    item={rowIndex + 1}
+                  />
                 </div>
               )}
               {entry.status === "ready" && review && (
@@ -1572,18 +1579,15 @@ export function CourseJsonBatchReview({
                     </div>
                   )}
                   {outcome?.status === "failed" && (
-                    <p className="course-json-batch-error">
+                    <div className="course-json-batch-error">
                       {t(rejection ?? "importError")}
-                      {!rejection &&
-                        typeof outcome.error === "object" &&
-                        outcome.error !== null &&
-                        "code" in outcome.error &&
-                        typeof outcome.error.code === "string" &&
-                        /^(?:[A-Z0-9]{5}|PGRST\d{3})$/.test(
-                          outcome.error.code,
-                        ) &&
-                        ` ${t("batchSupportCode", { code: outcome.error.code })}`}
-                    </p>
+                      <CourseJsonDiagnostic
+                        error={outcome.error}
+                        stage="import"
+                        item={rowIndex + 1}
+                        requestId={attempt?.requestId}
+                      />
+                    </div>
                   )}
                   {(rejection === "internalPriceConflict" ||
                     rejection === "batchExistingConflict" ||

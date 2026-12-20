@@ -1,4 +1,6 @@
 /** Manage versioned cross-feature plans with a database rehearsal and explicit apply. */
+import { useTransferDownload } from "../../components/use-transfer-download";
+import { TransferDiagnostic } from "../../components/transfer-diagnostic";
 import { useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -50,10 +52,6 @@ const deletionOperation = z.object({
   id: z.uuid(),
 });
 
-function download(value: unknown, name: string) {
-  saveJson(value, name);
-}
-
 function operationLabel(kind: string, language: string) {
   return (
     platformResources.find((resource) => resource.kind === kind)?.label[
@@ -75,7 +73,13 @@ function isLmsResource(kind: string) {
 }
 
 /** Do not echo native exception messages or authored/private input in the editor. */
-function PlanError({ error }: { error: unknown }) {
+function PlanError({
+  error,
+  stage,
+}: {
+  error: unknown;
+  stage: "read" | "preview" | "apply" | "export";
+}) {
   const { t } = useTranslation("platformJson");
   if (!error) return null;
   let label = "failed";
@@ -100,15 +104,7 @@ function PlanError({ error }: { error: unknown }) {
   return (
     <Notice kind="error">
       {t(label)} {detail && <code>{detail}</code>}
-      {error instanceof ZodError && (
-        <ul>
-          {error.issues.slice(0, 5).map((issue, index) => (
-            <li key={index}>
-              <code>{issue.path.join(".") || "$"}</code>
-            </li>
-          ))}
-        </ul>
-      )}
+      <TransferDiagnostic error={error} stage={stage} />
     </Notice>
   );
 }
@@ -125,12 +121,16 @@ function ResultList({
   busy: boolean;
 }) {
   const { t, i18n } = useTranslation("platformJson");
+  const delivery = useTransferDownload();
+  const download = (value: unknown, name: string) =>
+    delivery.run(() => saveJson(value, name));
   const editable = editableResultPlan(result);
   return (
     <section
       className="panel platform-json-results"
       aria-labelledby="platform-json-result"
     >
+      {delivery.notice}
       <h2 id="platform-json-result">{t("outputs")}</h2>
       <div className="page-actions">
         <Button
@@ -290,6 +290,9 @@ function PlanWorkspace({
         : linkedPlanExample,
     ),
   );
+  const delivery = useTransferDownload();
+  const download = (value: unknown, name: string) =>
+    delivery.run(() => saveJson(value, name));
   const [error, setError] = useState<unknown>();
   const [confirmation, setConfirmation] = useState("");
   const [reviewedPlan, setPreview] = useState<{
@@ -384,7 +387,9 @@ function PlanWorkspace({
     },
   });
   const busy = execute.isPending || resume.isPending;
+  const fileVersion = useRef(0);
   function changeSource(text: string) {
+    fileVersion.current++;
     setSource(text);
     setError(undefined);
     setPreview(undefined);
@@ -395,6 +400,7 @@ function PlanWorkspace({
     resume.reset();
   }
   function previewPlan() {
+    fileVersion.current++;
     setError(undefined);
     setPreview(undefined);
     setReceipt(undefined);
@@ -677,11 +683,20 @@ function PlanWorkspace({
                 const file = event.target.files?.[0];
                 event.target.value = "";
                 if (!file) return;
+                changeSource(source);
+                const version = fileVersion.current;
                 if (!file.size || file.size > maximumPlanBytes) {
                   setError(new Error("size"));
                   return;
                 }
-                void file.text().then(changeSource, setError);
+                void file.text().then(
+                  (text) => {
+                    if (fileVersion.current === version) changeSource(text);
+                  },
+                  (cause) => {
+                    if (fileVersion.current === version) setError(cause);
+                  },
+                );
               }}
             />
           </Field>
@@ -693,7 +708,13 @@ function PlanWorkspace({
               onChange={(event) => changeSource(event.target.value)}
             />
           </Field>
-          <PlanError error={error ?? execute.error} />
+          {delivery.notice}
+          <PlanError
+            error={error ?? execute.error}
+            stage={
+              error ? "preview" : execute.variables?.apply ? "apply" : "preview"
+            }
+          />
           {receipt && <Notice>{t("applied")}</Notice>}
           {!receipt && preview && (
             <Notice>{t(writable ? "previewed" : "readOnly")}</Notice>
@@ -762,9 +783,11 @@ function PlanWorkspace({
               variant="ghost"
               disabled={!source.trim()}
               onClick={() => {
-                saveBlob(
-                  new Blob([source], { type: "application/json" }),
-                  "luminovia-plattform-plan.json",
+                delivery.run(() =>
+                  saveBlob(
+                    new Blob([source], { type: "application/json" }),
+                    "luminovia-plattform-plan.json",
+                  ),
                 );
               }}
             >

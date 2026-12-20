@@ -6,6 +6,27 @@ use tokio::net::TcpListener;
 
 const KEY: &str = "sb_publishable_fictional";
 
+#[tokio::test]
+async fn import_denial_links_the_visible_step_to_the_server_log() {
+    let response = import_failure(
+        luminovia_backend::invoice_repository::ImportFailure::Denied("course_json_material"),
+        RequestId(731),
+    );
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let event = response
+        .extensions()
+        .get::<crate::api_log::ImportResult>()
+        .unwrap();
+    assert_eq!(event.step, Some("course_json_material"));
+    let bytes = axum::body::to_bytes(response.into_body(), 2048)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["hint"], "request_id=731");
+    assert_eq!(body["details"], "course_json_material");
+    assert_eq!(body["code"], "42501");
+}
+
 // Bind both sides to ephemeral loopback ports. Dropping each test runtime
 // tears down its listeners, without configuring or calling a real account.
 async fn serve(app: Router) -> String {

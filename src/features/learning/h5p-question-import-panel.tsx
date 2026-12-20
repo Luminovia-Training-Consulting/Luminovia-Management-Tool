@@ -1,4 +1,6 @@
 /** Review and atomically import normalized H5P questions through course-scoped bank authority. */
+import { ImportJsonButton } from "./import-json-button";
+import { TransferDiagnostic } from "../../components/transfer-diagnostic";
 import { useId } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -67,6 +69,7 @@ export function H5pQuestionImportPanel({
           disabled={parse.isPending || save.isPending}
           onChange={(event) => {
             const file = event.target.files?.[0];
+            event.target.value = "";
             save.reset();
             parse.reset();
             if (file) parse.mutate(file);
@@ -83,7 +86,30 @@ export function H5pQuestionImportPanel({
                 ? "h5pImportUnknownLicence"
                 : "h5pImportInvalidArchive",
           )}
+          <TransferDiagnostic
+            error={{
+              code:
+                reason === "question"
+                  ? "H5P01"
+                  : reason === "license"
+                    ? "H5P02"
+                    : "H5P03",
+            }}
+            stage="preview"
+          />
         </Notice>
+      )}
+      {preview && (
+        <ImportJsonButton
+          preview
+          disabled={save.isPending}
+          filename={"h5p-questions-" + courseId}
+          blob={() =>
+            new Blob([JSON.stringify(preview, null, 2) + "\n"], {
+              type: "application/json",
+            })
+          }
+        />
       )}
       {preview && items && !save.data && (
         <>
@@ -122,7 +148,12 @@ export function H5pQuestionImportPanel({
           </Button>
         </>
       )}
-      {save.isError && <Notice kind="error">{t("saveError")}</Notice>}
+      {save.isError && (
+        <Notice kind="error">
+          {t("saveError")}
+          <TransferDiagnostic error={save.error} stage="apply" />
+        </Notice>
+      )}
       {save.data && (
         <>
           <Notice>

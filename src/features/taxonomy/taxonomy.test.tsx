@@ -10,6 +10,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { TaxonomyPage } from "./taxonomy";
 import type { TaxonomyTopic } from "./api";
+import { TaxonomyExport } from "./table-export";
+import { checkedMutationSession } from "../auth/mutation-session";
+import { saveBlob } from "../../lib/blob-download";
+
+vi.mock("../auth/mutation-session", () => ({
+  checkedMutationSession: vi.fn(),
+}));
+vi.mock("../../lib/blob-download", async (original) => ({
+  ...(await original<typeof import("../../lib/blob-download")>()),
+  saveBlob: vi.fn(),
+}));
 
 const { rpc, auth } = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -63,6 +74,8 @@ function mount() {
 beforeEach(async () => {
   await i18n.changeLanguage("de");
   manage = false;
+  vi.mocked(saveBlob).mockClear();
+  vi.mocked(checkedMutationSession).mockReset();
   rows = [original];
   parentRows = [original];
   topics.mockReset();
@@ -125,6 +138,69 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("connected taxonomy screen", () => {
+  it("exports active saved entries in separate import-compatible pages without related records", async () => {
+    const user = userEvent.setup();
+    const active = Array.from({ length: 201 }, (_, i) => ({
+      ...original,
+      id: String(i),
+      label_de: "Thema " + i,
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TaxonomyExport
+          topics={[{ ...original, archived_at: "2026-01-01" }, ...active]}
+        />
+      </QueryClientProvider>,
+    );
+    await user.click(
+      screen.getByRole("button", { name: /JSON exportieren \(1–200\)/ }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: /JSON exportieren \(201–201\)/ }),
+    );
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(2));
+    expect(checkedMutationSession).toHaveBeenCalledWith(
+      "taxonomy-actor",
+      auth.session,
+    );
+    const [[first, firstName], [last, lastName]] =
+      vi.mocked(saveBlob).mock.calls;
+    expect(firstName).toBe("taxonomy-1-200.json");
+    expect(lastName).toBe("taxonomy-201-201.json");
+    const read = async (blob: Blob) =>
+      JSON.parse(
+        await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.readAsText(blob);
+        }),
+      );
+    expect(await read(first)).toHaveLength(200);
+    expect(await read(last)).toEqual([
+      {
+        label_de: "Thema 200",
+        label_en: original.label_en,
+        kind: "topic",
+        aliases: "Alternative",
+        description_de: original.description_de,
+        description_en: original.description_en,
+      },
+    ]);
+  });
+  it("cancels the download after a session change", async () => {
+    manage = true;
+    vi.mocked(checkedMutationSession).mockRejectedValueOnce(
+      new Error("account_changed"),
+    );
+    mount();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Aktive Treffer als JSON/ }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "JSON_ACCOUNT_CHANGED",
+    );
+    expect(saveBlob).not.toHaveBeenCalled();
+  });
   it("provides a shared read-only catalogue with authorized course deep links", async () => {
     mount();
     expect(
@@ -136,6 +212,9 @@ describe("connected taxonomy screen", () => {
     expect(
       screen.queryByRole("button", { name: "Eintrag erstellen" }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Aktive Treffer als JSON/ }),
+    ).toBeNull();
     expect(
       rpc.mock.calls.filter(([name]) => name === "taxonomy_catalogue"),
     ).toHaveLength(1);

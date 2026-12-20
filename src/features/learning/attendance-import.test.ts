@@ -2,6 +2,8 @@
 /** Covers local CSV parsing and the validation used for both spreadsheet inputs. */
 import { describe, expect, it } from "vitest";
 import {
+  attendanceJson,
+  readAttendanceJson,
   attendanceCsvHeader,
   attendanceCsvTemplate,
   parseAttendanceCsv,
@@ -103,4 +105,41 @@ describe("attendance import preview", () => {
       parseAttendanceCsv(attendanceCsvHeader + "\n" + rows, roster),
     ).toThrow("invalid_attendance_import");
   });
+});
+
+it("exports register values and pins JSON previews to their exact session and version", async () => {
+  const register = {
+    session_id: "s1",
+    starts_at: "2026-11-20T08:00:00Z",
+    ends_at: "2026-11-20T09:00:00Z",
+    rows: roster,
+  };
+  const mark = {
+    user_id: "b",
+    status: "absent" as const,
+    arrival_at: null,
+    departure_at: null,
+    note: "first\nsecond",
+    reason: "corrected",
+    expected_version: 2,
+  };
+  const source = new File(
+    [attendanceJson("run", register, [mark])],
+    "attendance.json",
+  );
+  await expect(readAttendanceJson(source, "run", register)).resolves.toEqual([
+    mark,
+  ]);
+  for (const changed of [
+    { session_id: "s2" },
+    { rows: roster.map((row) => ({ ...row, version: 3 })) },
+  ]) {
+    await expect(
+      readAttendanceJson(source, "run", { ...register, ...changed }),
+    ).rejects.toMatchObject({ row: 1 });
+  }
+  const current = new File([attendanceJson("run", register)], "current.json");
+  await expect(readAttendanceJson(current, "run", register)).resolves.toEqual(
+    [],
+  );
 });

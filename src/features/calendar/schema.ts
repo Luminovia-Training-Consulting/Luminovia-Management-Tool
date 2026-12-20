@@ -16,6 +16,39 @@ export const calendarExportSchema = z
   )
   .max(500);
 
+/** Preserve the import UID across ICS and JSON so retries remain idempotent. */
+const importText = z.string().refine((value) => !value.includes("\0"));
+export const calendarImportJson = z
+  .strictObject({
+    p_events: z
+      .array(
+        z
+          .strictObject({
+            uid: z.string().min(1).max(1024).pipe(importText),
+            title: z
+              .string()
+              .max(200)
+              .refine((value) => Boolean(value.trim()))
+              .pipe(importText),
+            description: z.string().max(10000).pipe(importText),
+            starts_at: instant,
+            ends_at: instant,
+            time_zone: z.string().max(100).refine(validZone),
+          })
+          .refine(
+            (item) => Date.parse(item.starts_at) < Date.parse(item.ends_at),
+          ),
+      )
+      .min(1)
+      .max(500),
+  })
+  .refine(
+    ({ p_events }) =>
+      new Set(p_events.map((item) => item.uid)).size === p_events.length,
+  );
+
+export const calendarJsonLimit = 8_000_000;
+
 export const calendarImportReceipt = z.object({
   created: z.number().int().nonnegative(),
   skipped: z.number().int().nonnegative(),

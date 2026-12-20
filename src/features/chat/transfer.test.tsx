@@ -1,5 +1,5 @@
 /** Verify the room transfer controls and their explicit preview/apply boundary. */
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Session } from "@supabase/supabase-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -171,6 +171,13 @@ it("uses the same reviewed draft and request ID on a retry and only posts after 
     name: "Nachricht jetzt senden",
   });
   expect(screen.getByText("Fiktiver Entwurf")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Entwürfe als JSON" }));
+  await waitFor(() =>
+    expect(save).toHaveBeenLastCalledWith(
+      expect.any(Blob),
+      "luminovia-chat-drafts.json",
+    ),
+  );
   expect(rpc).toHaveBeenCalledTimes(1);
   const [operation, preview] = rpc.mock.calls[0];
   expect(operation).toBe("import_chat_message_drafts");

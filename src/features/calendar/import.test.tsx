@@ -28,6 +28,11 @@ class TestCalendarWorker {
   terminate = terminate;
 }
 
+const saveBlob = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/blob-download", async (original) => ({
+  ...(await original<typeof import("../../lib/blob-download")>()),
+  saveBlob,
+}));
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
 afterEach(() => {
@@ -37,6 +42,7 @@ afterEach(() => {
 beforeEach(async () => {
   await i18n.changeLanguage("de");
   rpc.mockReset();
+  saveBlob.mockReset();
   terminate.mockClear();
   vi.stubGlobal("Worker", TestCalendarWorker);
   processFile.mockReset().mockImplementation(async (input) => {
@@ -75,6 +81,53 @@ async function setup(source = content) {
   );
   return { user, client };
 }
+
+it("round-trips an ICS preview as private JSON without changing the import UID", async () => {
+  const { user } = await setup();
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Kalendervorschau als JSON exportieren",
+    }),
+  );
+  expect(saveBlob).toHaveBeenCalledWith(
+    expect.any(Blob),
+    "personal-calendar-import.json",
+  );
+  const blob: Blob = saveBlob.mock.calls[0][0];
+  const data = JSON.parse(await blob.text());
+  expect(data.p_events[0].uid).toBe(
+    "fictional-review\n2040-01-01T09:00:00.000Z",
+  );
+  await user.upload(
+    screen.getByLabelText("Kalendervorschau laden (.json, bis 8 MB)"),
+    new File([blob], "copy.json", { type: "application/json" }),
+  );
+  expect(rpc).not.toHaveBeenCalled();
+  rpc.mockResolvedValue({ data: { created: 0, skipped: 1 }, error: null });
+  await user.click(
+    await screen.findByRole("button", { name: "Termine importieren" }),
+  );
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("import_my_calendar", data);
+});
+
+it("clears stale appointments and never echoes private JSON on failure", async () => {
+  const { user } = await setup();
+  await screen.findByText("Fiktiver Testtermin");
+  await user.upload(
+    screen.getByLabelText("Kalendervorschau laden (.json, bis 8 MB)"),
+    new File(['{"p_events":[{"title":"private input"}]}'], "bad.json", {
+      type: "application/json",
+    }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "CAL_INVALID_JSON",
+  );
+  expect(screen.queryByText(/private input/)).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Termine importieren" }),
+  ).toBeNull();
+  expect(rpc).not.toHaveBeenCalled();
+});
 
 it("requires a reviewed file and explicit save, then invalidates the own calendar only after confirmation", async () => {
   rpc.mockResolvedValue({ data: { created: 1, skipped: 0 }, error: null });

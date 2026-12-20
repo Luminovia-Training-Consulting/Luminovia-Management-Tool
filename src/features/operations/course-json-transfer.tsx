@@ -1,4 +1,5 @@
 /** Reviewed transfer of portable course data, separate from ordinary course editing. */
+import { CourseJsonDiagnostic } from "./course-json-diagnostic";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
@@ -15,6 +16,7 @@ import {
   courseJsonExistingMatchHref,
   courseJsonMatchCandidates,
   getCourseJsonRejection,
+  courseJsonExportReason,
   getCourseJsonTimingIssue,
   invalidateCourseJsonImports,
 } from "./course-json-import-review";
@@ -28,7 +30,6 @@ import {
   type CourseJsonLecturerAccount,
 } from "./course-json-lecturer-picker";
 import {
-  CourseJsonValidationError,
   companyCourseJsonRejection,
   courseJsonExampleKinds,
   courseJsonOfferTotal,
@@ -136,6 +137,7 @@ function CourseJsonImportDialog({
   const [existing, setExisting] = useState<{
     fingerprint: string;
     matches: CourseJsonExistingMatch[] | null;
+    error?: unknown;
   }>();
   const [matchRetry, setMatchRetry] = useState(0);
   const [jobChoice, setJobChoice] = useState<{
@@ -328,9 +330,9 @@ function CourseJsonImportDialog({
             fingerprint,
             matches: candidates.flatMap(({ key }) => result[key] ?? []),
           });
-      } catch {
+      } catch (error) {
         if (!request.signal.aborted)
-          setExisting({ fingerprint, matches: null });
+          setExisting({ fingerprint, matches: null, error });
       }
     }
     void checkExisting();
@@ -647,19 +649,7 @@ function CourseJsonImportDialog({
             {readFile.error && (
               <Notice kind="error">
                 {t("invalidFile")}
-                {readFile.error instanceof CourseJsonValidationError &&
-                  readFile.error.issues.length > 0 && (
-                    <ul>
-                      {readFile.error.issues
-                        .slice(0, 5)
-                        .map(({ path, message, pricingIssue }, index) => (
-                          <li key={index}>
-                            <code>{path}</code>{" "}
-                            {pricingIssue ? t(pricingIssue) : message}
-                          </li>
-                        ))}
-                    </ul>
-                  )}
+                <CourseJsonDiagnostic error={readFile.error} stage="read" />
               </Notice>
             )}
             {source && (
@@ -728,6 +718,10 @@ function CourseJsonImportDialog({
                 {matches === null && (
                   <Notice kind="error">
                     {t("batchExistingCheckFailed")}
+                    <CourseJsonDiagnostic
+                      error={existing?.error}
+                      stage="preview"
+                    />
                     <Button
                       type="button"
                       variant="secondary"
@@ -893,6 +887,11 @@ function CourseJsonImportDialog({
                 {applyPackage.isError && (
                   <Notice kind="error">
                     {t(knownRejection ?? "importError")}
+                    <CourseJsonDiagnostic
+                      error={applyPackage.error}
+                      stage="import"
+                      requestId={attempt?.requestId}
+                    />
                   </Notice>
                 )}
                 {!online && <p role="status">{t("offline")}</p>}
@@ -1350,7 +1349,8 @@ function CourseJsonExportDialog({
           {download.isSuccess && <Notice>{t("exported")}</Notice>}
           {download.isError && (
             <Notice kind="error">
-              {t(getCourseJsonRejection(download.error) ?? "exportError")}
+              {t(courseJsonExportReason(download.error))}
+              <CourseJsonDiagnostic error={download.error} stage="export" />
             </Notice>
           )}
           <div className="page-actions">

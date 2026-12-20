@@ -1,6 +1,6 @@
 # Scope only reduces verified Draft UI/docs work. Ready PRs, backend/auth/delivery
 # changes and all main/manual runs retain complete acceptance; uncertain is full.
-# Development publication separately requires a merged PR and exact-main gates.
+# Publication checks the current main SHA and both successful push workflows.
 name: Portal checks
 on:
   push:
@@ -72,7 +72,7 @@ jobs:
           - name: Formatting
             command: npm run format:check && npx prettier --check .github
           - name: Code quality
-            command: node tests/frontend-checks/code-integrity.mjs --exports
+            command: node tests/frontend-checks/code-integrity.mjs --exports --rpc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

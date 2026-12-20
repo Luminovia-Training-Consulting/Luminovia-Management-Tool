@@ -42,13 +42,19 @@ export function ExamGradeImportPanel({
       mode="percentage"
       filePrefix={`exam-grades-${run}`}
       headers={examGradeImportHeaders}
-      templateRows={(start, end) =>
-        examGradeTemplateRows(run, version, roster.slice(start, end))
+      templateRows={(start, end, includeScores) =>
+        examGradeTemplateRows(
+          run,
+          version,
+          roster.slice(start, end),
+          includeScores,
+        )
       }
       read={async (file) =>
         (await readExamGradeImport(file, run, version, roster)).map(
           ({ participant_id, name, expected_score, score }) => ({
             id: participant_id,
+            exportRow: [run, version, participant_id, name, score],
             name,
             before: expected_score === null ? null : scoreLabel(expected_score),
             after: scoreLabel(score),

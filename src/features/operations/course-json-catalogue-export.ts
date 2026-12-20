@@ -1,4 +1,5 @@
 /** Role-isolated filtering and fresh-authorized export of configurable course JSON archives. */
+import { courseJsonFailure } from "./course-json-context";
 import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
 import { nativeRead } from "../../lib/native-read";
@@ -737,28 +738,32 @@ export async function exportCourseCatalogueJson(
     }
     const materials: unknown[] = [];
     for (const { id, version_id, ...file } of manifest) {
-      signal?.throwIfAborted();
-      const blob = isCourseJsonJobFile(file.audience)
-        ? await downloadDocument(id, version_id, signal, initial)
-        : await readPortalDocument(
-            { kind: "resource", id },
-            signal,
-            actor,
-            initial,
-          );
-      if (blob.size !== file.size_bytes) {
-        throw new Error("course_json_material_changed");
+      try {
+        signal?.throwIfAborted();
+        const blob = isCourseJsonJobFile(file.audience)
+          ? await downloadDocument(id, version_id, signal, initial)
+          : await readPortalDocument(
+              { kind: "resource", id },
+              signal,
+              actor,
+              initial,
+            );
+        if (blob.size !== file.size_bytes) {
+          throw new Error("course_json_material_changed");
+        }
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if ((await courseJsonSha256(bytes)) !== file.sha256) {
+          throw new Error("course_json_material_changed");
+        }
+        remainingMaterialBytes -= file.size_bytes;
+        materials.push({
+          ...file,
+          mime_type: blob.type.split(";", 1)[0].trim(),
+          content_base64: encodeCourseJsonBytes(bytes),
+        });
+      } catch (error) {
+        courseJsonFailure(error, { material: materials.length + 1 });
       }
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      if ((await courseJsonSha256(bytes)) !== file.sha256) {
-        throw new Error("course_json_material_changed");
-      }
-      remainingMaterialBytes -= file.size_bytes;
-      materials.push({
-        ...file,
-        mime_type: blob.type.split(";", 1)[0].trim(),
-        content_base64: encodeCourseJsonBytes(bytes),
-      });
     }
     return courseJsonPackageSchema.parse({ ...json, materials });
   }

@@ -278,3 +278,26 @@ describe("reviewed ICS import", () => {
     ).toThrow("invalid_window");
   });
 });
+
+it("filters preview JSON by the local window and rejects duplicate UIDs and extra fields", () => {
+  const events = parse(
+    file(
+      "UID:first\r\nDTSTART:20260328T230000Z\r\nDTEND:20260328T233000Z",
+      "UID:last\r\nDTSTART:20260329T220000Z\r\nDTEND:20260329T230000Z",
+    ),
+  );
+  const reload = (p_events: unknown[]) =>
+    parseCalendarImport(
+      JSON.stringify({ p_events }),
+      "Europe/Berlin",
+      "2026-03-29",
+      "2026-03-29",
+      "Termin",
+      true,
+    );
+  expect(reload(events)).toEqual([events[0]]);
+  expect(() => reload([...events, ...events])).toThrow("invalid_json");
+  expect(() => reload([{ ...events[0], actor: "other" }])).toThrow(
+    "invalid_json",
+  );
+});

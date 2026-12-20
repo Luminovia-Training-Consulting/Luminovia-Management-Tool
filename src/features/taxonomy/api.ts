@@ -8,6 +8,15 @@ import { directoryParents } from "../../lib/session-directory";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 
+export const taxonomyColumns = [
+  "label_de",
+  "label_en",
+  "kind",
+  "aliases",
+  "description_de",
+  "description_en",
+] as const;
+
 /** Versioned catalogue entry with hierarchy, aliases and archive state. */
 export interface TaxonomyTopic {
   id: string;

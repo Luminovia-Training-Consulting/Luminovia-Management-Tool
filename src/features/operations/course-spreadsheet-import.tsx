@@ -38,6 +38,18 @@ export function CourseSpreadsheetImport({
         description={description}
         filename="course-templates"
         columns={["title", "description", "syllabus", "prerequisites"]}
+        currentRows={templates
+          .filter(
+            (template) =>
+              !template.archived_at &&
+              (!company || template.owner_organisation_id === company.id),
+          )
+          .map(({ title, description, syllabus, prerequisites }) => [
+            title,
+            description,
+            syllabus,
+            prerequisites,
+          ])}
         example={[
           "Excel Grundlagen",
           "Einführung in Tabellen",

@@ -1,5 +1,22 @@
 # Latest workspace controls
 
+## JSON transfers
+
+Start with the template in the destination dialog. Each area validates its own format. Selecting a file prepares a review. Check the destination and the list of changes before confirming a write.
+
+| Area | Download and reuse |
+| --- | --- |
+| Table imports | Under **Importvorlagen / Import templates**, choose JSON. Use a UTF-8 array with 1 to 200 objects and at most 1 MiB. Keep every template column and use strings even for numbers. The review can export pending rows, including local corrections. |
+| Companies, contacts, topics and course templates | The exports use the table columns. Company records may contain internal notes. Import creates new records. Only import fields are portable, so retain the original records and relationships. |
+| Courses | The versioned course package is separate from the table template for single-session drafts. For a rejected item, check the operation, error code, material number and request reference when shown. |
+| Calendar | Download the calendar preview to preserve event identifiers when importing again. This file may contain private descriptions. Calendar planning snapshots and editable commands serve different purposes. |
+| Chat | Download reviewed drafts to reuse text. History and archive files are separate from drafts. Importing history does not send new messages. |
+| Attendance and grading | Choose current values or the reviewed preview. Review the selected course, session, participants and changes again before applying the file. |
+| Enrolments | The saved roster is a report. A new enrolment requires the Luminovia ID in the import template. |
+| Training blocks, SCORM and H5P | Keep the original package. A manifest, inspection report or extracted question list does not contain all original assets. |
+
+If a write is unconfirmed, retry it in the same review to keep its original request key. Do not start a second import to resolve an uncertain response. The table export excludes both confirmed and uncertain rows. Correct JSON syntax at the reported location when available. Schema errors identify affected fields. When requesting support, share the operation, code and request reference without attaching confidential source data or access tokens.
+
 ## Lecturer access and course planning
 
 In the lecturer directory, administrators, owners and management with both account management and contract read access can see the status of visible active lecturers. An invitation record shows dispatch. Mail confirmation after dispatch is evidence of confirmation, never proof that someone clicked a particular link. Account setup also requires completion of any pending password setup. The booking indicator checks today's CV and contract requirements including exemptions. The portal still checks the dates and conditions of each specific assignment. Check disabled accounts separately in account administration.

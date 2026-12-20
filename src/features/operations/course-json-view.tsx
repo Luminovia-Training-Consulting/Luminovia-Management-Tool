@@ -14,6 +14,8 @@ import { useAuth } from "../auth/auth-context";
 import { checkedMutationSession } from "../auth/mutation-session";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import "./course-json-transfer-i18n";
+import { courseJsonExportReason } from "./course-json-import-review";
+import { CourseJsonDiagnostic } from "./course-json-diagnostic";
 
 declare const __PORTAL_INTERNAL_EDITION__: boolean;
 
@@ -249,7 +251,8 @@ function CourseJsonViewDownload({
       </Button>
       {download.isError && (
         <Notice kind="error">
-          {t("exportError")}
+          {t(courseJsonExportReason(download.error))}
+          <CourseJsonDiagnostic error={download.error} stage="export" />
           {companyId && (
             <>
               {" "}

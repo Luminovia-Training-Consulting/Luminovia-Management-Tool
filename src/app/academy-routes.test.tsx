@@ -664,7 +664,9 @@ it("opens the branded register deep link and reloads the exact server-confirmed 
     screen.getByText("Import, export or attach attendance evidence"),
   );
   expect(screen.getByLabelText("Choose validated PDF evidence")).toBeVisible();
-  expect(screen.getByText("Import attendance from CSV or XLSX")).toBeVisible();
+  expect(
+    screen.getByText("Import attendance from CSV, XLSX or JSON"),
+  ).toBeVisible();
 });
 
 it("previews the exact branded session's CSV and imports it only on confirmation", async () => {
@@ -674,7 +676,9 @@ it("previews the exact branded session's CSV and imports it only on confirmation
   await user.click(
     await screen.findByText("Import, export or attach attendance evidence"),
   );
-  await user.click(screen.getByText("Import attendance from CSV or XLSX"));
+  await user.click(
+    screen.getByText("Import attendance from CSV, XLSX or JSON"),
+  );
   const bytes = new TextEncoder().encode(
     `user_id,name,status,arrival_at,departure_at,note,reason\n${learnerId},File name,present,,,Fictional import note,\n`,
   );
@@ -682,7 +686,10 @@ it("previews the exact branded session's CSV and imports it only on confirmation
   Object.defineProperty(file, "arrayBuffer", {
     value: async () => bytes.buffer,
   });
-  await user.upload(screen.getByLabelText("Review CSV or XLSX file"), file);
+  await user.upload(
+    screen.getByLabelText("Review CSV, XLSX or JSON file"),
+    file,
+  );
   const confirm = await screen.findByRole("button", {
     name: "Confirm and save 1 change",
   });
@@ -778,9 +785,10 @@ it("opens the course hub without activating the full edition and reuses scoped a
   await userEvent.click(
     within(navigation).getByRole("link", { name: "Enrolments" }),
   );
-  const participantImportPicker =
-    await screen.findByLabelText("CSV or XLSX file");
-  expect(participantImportPicker).toHaveAttribute("accept", ".csv,.xlsx");
+  const participantImportPicker = await screen.findByLabelText(
+    "CSV, XLSX or JSON file",
+  );
+  expect(participantImportPicker).toHaveAttribute("accept", ".csv,.xlsx,.json");
   expect([...document.querySelectorAll('input[type="file"]')]).toEqual([
     materialPicker,
     participantImportPicker,

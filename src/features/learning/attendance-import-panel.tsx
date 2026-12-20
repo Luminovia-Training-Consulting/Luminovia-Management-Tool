@@ -1,4 +1,7 @@
 /** Shows and commits the same register preview for CSV and XLSX worksheet inputs. */
+import { ImportJsonButton } from "./import-json-button";
+import { TableJsonError } from "../../components/table-json";
+import { TransferDiagnostic } from "../../components/transfer-diagnostic";
 import { useId, useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -12,6 +15,9 @@ import type { AttendanceImportRow } from "./attendance-schema";
 import {
   AttendanceImportError,
   attendanceCsvTemplate,
+  maxAttendanceImportRows,
+  attendanceJson,
+  readAttendanceJson,
   readAttendanceCsv,
 } from "./attendance-import";
 
@@ -40,15 +46,26 @@ export function AttendanceImportPanel({
   const id = useId();
   const online = useOnline();
   const [preview, setPreview] = useState<AttendanceImportRequest["p_rows"]>();
-  const [invalidRow, setInvalidRow] = useState<number>();
+  const [failure, setFailure] = useState<{ row: number; error: unknown }>();
   const [reading, setReading] = useState(false);
   const [writing, setWriting] = useState(false);
   const [templateFailed, setTemplateFailed] = useState(false);
+  const [page, setPage] = useState(0);
+  const pages = Math.ceil(rows.length / maxAttendanceImportRows);
+  const currentPage = Math.min(page, Math.max(pages - 1, 0));
+  const pageRows = useMemo(
+    () =>
+      rows.slice(
+        currentPage * maxAttendanceImportRows,
+        (currentPage + 1) * maxAttendanceImportRows,
+      ),
+    [rows, currentPage],
+  );
   const templateHref = useMemo(
     () =>
       "data:text/csv;charset=utf-8," +
-      encodeURIComponent(attendanceCsvTemplate(rows)),
-    [rows],
+      encodeURIComponent(attendanceCsvTemplate(pageRows)),
+    [pageRows],
   );
   // The register can refresh while a workbook is being parsed or reviewed.
   // Never apply an old preview to a revised or removed participant.
@@ -65,7 +82,7 @@ export function AttendanceImportPanel({
     setTemplateFailed(false);
     try {
       const { attendanceXlsxTemplate } = await import("./attendance-xlsx");
-      saveBlob(await attendanceXlsxTemplate(rows), "attendance.xlsx");
+      saveBlob(await attendanceXlsxTemplate(pageRows), "attendance.xlsx");
     } catch {
       setTemplateFailed(true);
     } finally {
@@ -88,19 +105,28 @@ export function AttendanceImportPanel({
   /** Defer the archive reader until someone selects XLSX. */
   async function prepare(file: File | undefined) {
     setPreview(undefined);
-    setInvalidRow(undefined);
+    setFailure(undefined);
     save.reset();
     if (!file) return;
     setReading(true);
     try {
-      if (file.name.toLowerCase().endsWith(".xlsx")) {
+      if (file.name.toLowerCase().endsWith(".json")) {
+        setPreview(await readAttendanceJson(file, run, register));
+      } else if (file.name.toLowerCase().endsWith(".xlsx")) {
         const workbook = await import("./attendance-xlsx");
         setPreview(await workbook.readAttendanceXlsx(file, rows, register));
       } else {
         setPreview(await readAttendanceCsv(file, rows, register));
       }
     } catch (error) {
-      setInvalidRow(error instanceof AttendanceImportError ? error.row : 1);
+      setFailure({
+        row:
+          error instanceof AttendanceImportError ||
+          error instanceof TableJsonError
+            ? error.row
+            : 1,
+        error,
+      });
     } finally {
       setReading(false);
     }
@@ -110,6 +136,23 @@ export function AttendanceImportPanel({
     <details className="attendance-import">
       <summary>{t("attendanceImport")}</summary>
       <p>{t("attendanceImportHelp")}</p>
+      {pages > 1 && (
+        <Field id={id + "-page"} label={t("attendanceExportRange")}>
+          <select
+            id={id + "-page"}
+            value={currentPage}
+            disabled={reading || writing || save.isPending}
+            onChange={(event) => setPage(Number(event.currentTarget.value))}
+          >
+            {Array.from({ length: pages }, (_, index) => (
+              <option key={index} value={index}>
+                {1 + index * maxAttendanceImportRows}–
+                {Math.min(rows.length, (index + 1) * maxAttendanceImportRows)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       <div className="learning-action-row">
         <Button asChild variant="secondary">
           <a download="attendance.csv" href={templateHref}>
@@ -124,6 +167,13 @@ export function AttendanceImportPanel({
         >
           {t("attendanceXlsxTemplate")}
         </Button>
+        <ImportJsonButton
+          disabled={reading || writing || save.isPending || !rows.length}
+          filename={
+            "attendance-" + register.session_id + "-" + (currentPage + 1)
+          }
+          blob={() => attendanceJson(run, { ...register, rows: pageRows })}
+        />
       </div>
       {templateFailed && (
         <Notice kind="error">{t("attendanceXlsxTemplateFailed")}</Notice>
@@ -132,7 +182,7 @@ export function AttendanceImportPanel({
         <input
           id={id}
           type="file"
-          accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          accept=".csv,.xlsx,.json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           disabled={!online || reading || save.isPending}
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
@@ -149,15 +199,22 @@ export function AttendanceImportPanel({
           <li>{t("attendanceImportFormatTime")}</li>
         </ul>
       </details>
-      {invalidRow && (
+      {failure && (
         <Notice kind="error">
-          {t("attendanceImportInvalid", { row: invalidRow })}
+          {t("attendanceImportInvalid", { row: failure.row })}
+          {failure.error instanceof TableJsonError && failure.error.column && (
+            <code>{failure.error.column}</code>
+          )}
+          <TransferDiagnostic error={failure.error} stage="preview" />
         </Notice>
       )}
       {stale && !save.isPending && (
         <Notice kind="error">{t("attendanceImportChanged")}</Notice>
       )}
-      {preview && roster && !stale && (
+      {preview?.length === 0 && (
+        <p role="status">{t("attendanceJsonUnchanged")}</p>
+      )}
+      {preview && preview.length > 0 && roster && !stale && (
         <>
           <p>
             {t("attendanceImportSession", {
@@ -181,6 +238,12 @@ export function AttendanceImportPanel({
               </li>
             ))}
           </ul>
+          <ImportJsonButton
+            preview
+            disabled={save.isPending || save.isError}
+            filename={"attendance-" + register.session_id + "-preview"}
+            blob={() => attendanceJson(run, register, preview)}
+          />
           <Button
             type="button"
             disabled={!online || save.isPending || save.isError}
@@ -206,6 +269,7 @@ export function AttendanceImportPanel({
               ? "attendanceImportChanged"
               : "attendanceImportFailed",
           )}
+          <TransferDiagnostic error={save.error} stage="apply" />
         </Notice>
       )}
     </details>

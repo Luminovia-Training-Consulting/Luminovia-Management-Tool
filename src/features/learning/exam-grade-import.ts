@@ -1,4 +1,5 @@
 /** Prepare template-shaped timed-exam scores against a single authorised exam snapshot. */
+import { readTableJson } from "../../components/table-json";
 import { AttendanceImportError, readSpreadsheetCsv } from "./attendance-import";
 import type { ExamGradeImportRow, TimedExam } from "./timed-exam-schema";
 
@@ -20,13 +21,14 @@ export function examGradeTemplateRows(
   run: string,
   version: number,
   rows: ExamGradeCandidate[],
+  includeScores = false,
 ) {
-  return rows.map(({ participant_id, name }) => [
+  return rows.map(({ participant_id, name, score }) => [
     run,
     version,
     participant_id,
     name,
-    "",
+    includeScores ? (score ?? "") : "",
   ]);
 }
 
@@ -74,6 +76,8 @@ export async function readGradeSpreadsheet(
   file: File,
   headers: readonly string[],
 ) {
+  if (file.name.toLowerCase().endsWith(".json"))
+    return readTableJson(file, headers);
   return file.name.toLowerCase().endsWith(".xlsx")
     ? (await import("./attendance-xlsx")).readSpreadsheetXlsx(file, headers)
     : readSpreadsheetCsv(file, headers);

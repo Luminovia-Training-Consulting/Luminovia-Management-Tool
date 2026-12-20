@@ -51,6 +51,12 @@ const de = {
   empty: "Keine passenden Katalogeinträge.",
   readOnly:
     "Der Katalog ist für dich lesbar. Änderungen erfordern die aktuelle Katalogberechtigung.",
+  exportActive: "Aktive Treffer als JSON exportieren",
+  exportHint:
+    "Nur aktive Treffer dieser Liste. Der Tabellenimport legt neue Einträge ohne übergeordnete Themen und Kursverknüpfungen an.",
+  exportSession: "Prüfe das aktive Konto und melde dich erneut an.",
+  exportError:
+    "Prüfe die Feldlängen und einzelne Aliasnamen auf Kommas. Grenze bei mehr als 1 MiB die Suche ein.",
   limit:
     "Bis zu 500 Einträge. Verfeinere die Suche bei umfangreichen Katalogen.",
   reload: "Aktuellen Stand laden",
@@ -103,6 +109,12 @@ const en: Record<keyof typeof de, string> = {
   empty: "No matching catalogue entries.",
   readOnly:
     "You can read the catalogue. Editing requires the current catalogue permission.",
+  exportActive: "Export active results as JSON",
+  exportHint:
+    "Only active results in this list. Table import creates new entries without parent topics or course links.",
+  exportSession: "Check the active account and sign in again.",
+  exportError:
+    "Check field lengths and commas within individual aliases. Refine the search if the file exceeds 1 MiB.",
   limit: "Up to 500 entries. Refine the search for larger catalogues.",
   reload: "Reload current version",
   currentParent: "Child of {{name}}",

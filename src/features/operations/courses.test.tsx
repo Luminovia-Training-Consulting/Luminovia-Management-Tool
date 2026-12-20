@@ -728,11 +728,13 @@ it("hides course tools when the account has no available actions", async () => {
 });
 
 it.each([
+  { role: "admin", permissions: ["courses.manage", "jobs.manage"] },
   { role: "management", permissions: ["courses.manage"] },
   { role: "client", permissions: [] },
 ])(
   "opens a $role import bookmark before the course directories and restores planning on close",
   async ({ role, permissions }) => {
+    if (role === "admin") state.internalLms = false;
     let finishTemplates!: (result: { data: Template[]; error: null }) => void;
     const templateDirectory = new Promise<{ data: Template[]; error: null }>(
       (resolve) => {
@@ -4607,9 +4609,12 @@ function uploadCourseSpreadsheet(
         reader.readAsArrayBuffer(file);
       }),
   });
-  fireEvent.change(within(dialog).getByLabelText("CSV- oder XLSX-Datei"), {
-    target: { files: [file] },
-  });
+  fireEvent.change(
+    within(dialog).getByLabelText("CSV-, XLSX- oder JSON-Datei"),
+    {
+      target: { files: [file] },
+    },
+  );
 }
 
 it("imports a company CSV draft after selecting its company and correcting a template outside that scope", async () => {

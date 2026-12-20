@@ -441,12 +441,18 @@ function parseBytes(bytes: ArrayBuffer) {
 
 export async function readTrainingBlockPackage(file: File): Promise<{
   payload: TrainingBlockPackage;
+  manifest: Blob;
   files: Map<string, File>;
 }> {
   if (file.name.toLowerCase().endsWith(".json")) {
     if (file.size < 2 || file.size > jsonLimit)
       throw new TrainingBlockPackageError("invalid_package");
-    return { payload: parseBytes(await file.arrayBuffer()), files: new Map() };
+    const bytes = await file.arrayBuffer();
+    return {
+      payload: parseBytes(bytes),
+      manifest: new Blob([bytes], { type: "application/json" }),
+      files: new Map(),
+    };
   }
   if (
     !file.name.toLowerCase().endsWith(".zip") ||
@@ -478,7 +484,8 @@ export async function readTrainingBlockPackage(file: File): Promise<{
     }
     if (jsonEntries.length !== 1)
       throw new TrainingBlockPackageError("invalid_archive");
-    const payload = parseBytes(await extractEntry(jsonEntries[0], jsonLimit));
+    const manifestBytes = await extractEntry(jsonEntries[0], jsonLimit);
+    const payload = parseBytes(manifestBytes);
     const files = new Map<string, File>();
     const expected = documentIndex(payload);
     if (entries.size !== expected.size)
@@ -496,7 +503,11 @@ export async function readTrainingBlockPackage(file: File): Promise<{
       extracted += bytes.byteLength;
       files.set(ref.sha256, await verifyFile(new File([bytes], ref.name), ref));
     }
-    return { payload, files };
+    return {
+      payload,
+      files,
+      manifest: new Blob([manifestBytes], { type: "application/json" }),
+    };
   } catch (error) {
     if (error instanceof TrainingBlockPackageError) throw error;
     throw new TrainingBlockPackageError("invalid_archive");

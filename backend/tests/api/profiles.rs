@@ -218,6 +218,7 @@ async fn api_profiles() {
             .ok_or_else(|| QaError::new("directory entry must be object"))?;
         assert!(!first_person.contains_key("phone"));
         assert!(!first_person.contains_key("email"));
+        assert!(!first_person.contains_key("readiness"));
 
         assert_eq!(
             outsider
@@ -661,6 +662,7 @@ async fn api_profiles() {
             .ok_or_else(|| QaError::new("company people_directory must return array"))?;
         assert_eq!(company_dir_arr.len(), 1);
         assert_eq!(company_dir_arr[0]["id"], teacher.id);
+        assert!(company_dir_arr[0].get("readiness").is_none());
 
         checked(
             admin

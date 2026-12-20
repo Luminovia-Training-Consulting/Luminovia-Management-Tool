@@ -1,5 +1,6 @@
 /** The central plan editor rehearses changes and hands permanent deletions to the native worker. */
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -80,6 +81,34 @@ beforeEach(async () => {
   await i18n.changeLanguage("de");
 });
 afterEach(cleanup);
+
+it("preserves newer edits over a late file read and diagnoses syntax without exposing values", async () => {
+  open();
+  const editor = await screen.findByRole("textbox", { name: "Plan" });
+  let finish!: (value: string) => void;
+  const pending = new Promise<string>((resolve) => {
+    finish = resolve;
+  });
+  const file = new File(["{}"], "old.json");
+  Object.defineProperty(file, "text", { value: () => pending });
+  fireEvent.change(screen.getByLabelText("JSON-Datei auswählen"), {
+    target: { files: [file] },
+  });
+  fireEvent.change(editor, {
+    target: { value: '{"privateValue": "privateFixture",}' },
+  });
+  await act(async () => {
+    finish("{}");
+    await pending;
+  });
+  expect(editor).toHaveValue('{"privateValue": "privateFixture",}');
+  fireEvent.click(screen.getByRole("button", { name: "Plan prüfen" }));
+  expect(await screen.findByText("JSON_SYNTAX")).toBeVisible();
+  expect(
+    screen.getByText("JSON_SYNTAX").closest("small"),
+  ).not.toHaveTextContent("privateFixture");
+  expect(services.execute).not.toHaveBeenCalled();
+});
 
 it("keeps shared plans available while hiding and locally rejecting disabled LMS resource types", async () => {
   services.lmsAvailable = false;

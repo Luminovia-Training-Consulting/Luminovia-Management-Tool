@@ -2,6 +2,70 @@
 import i18n from "../../lib/i18n";
 
 const labels = {
+  diagnosticSyntax: [
+    "Ungültiges JSON. Prüfe Anführungszeichen, Kommas und Klammern.",
+    "Invalid JSON. Check quotes, commas and brackets.",
+  ],
+  diagnosticUnknown: [
+    "Nicht vorgesehenes Feld. Vergleiche die Struktur mit dem Schema.",
+    "Unexpected field. Compare the structure with the schema.",
+  ],
+  diagnosticSize: [
+    "Die JSON-Datei darf nicht leer oder größer als 34 MiB sein.",
+    "The JSON file must be nonempty and no larger than 34 MiB.",
+  ],
+  diagnosticFileSize: [
+    "Die Größe des Anhangs stimmt nicht mit size_bytes überein.",
+    "The attachment size does not match size_bytes.",
+  ],
+  diagnosticDigest: [
+    "Die Prüfsumme des Anhangs stimmt nicht mit den Dateidaten überein.",
+    "The attachment checksum does not match the file contents.",
+  ],
+  diagnosticType: [
+    "Wert fehlt oder hat den falschen Datentyp.",
+    "Missing value or wrong data type.",
+  ],
+  diagnosticSmall: [
+    "Wert oder Anzahl liegt unter dem Minimum.",
+    "Value or count is below the minimum.",
+  ],
+  diagnosticLarge: [
+    "Wert oder Anzahl überschreitet das Limit.",
+    "Value or count exceeds the limit.",
+  ],
+  diagnosticFormat: [
+    "Ungültiges Format oder unzulässiger Wert.",
+    "Invalid format or unsupported value.",
+  ],
+  diagnosticItem: ["Eintrag {{index}}", "Item {{index}}"],
+  diagnosticMaterial: ["Anhang {{index}}", "Attachment {{index}}"],
+  diagnosticImport: ["Import-ID {{id}}", "Import ID {{id}}"],
+  diagnosticTrace: ["Server-ID {{id}}", "Server ID {{id}}"],
+  diagnosticStaging: [
+    "Der Anhang konnte vor dem Speichern nicht bereitgestellt werden. Prüfe Dateiformat und Freigabe.",
+    "The attachment could not be prepared before saving. Check the file format and clearance.",
+  ],
+  exportSession: [
+    "Die Sitzung konnte nicht bestätigt werden. Prüfe das aktive Konto und melde dich bei Bedarf erneut an.",
+    "Your session could not be verified. Check the active account and sign in again if needed.",
+  ],
+  exportAccess: [
+    "Der Server hat den Export verweigert. Prüfe die Leserechte für die ausgewählten Kursdaten und Anhänge.",
+    "The server denied the export. Check read access to the selected course data and attachments.",
+  ],
+  exportUnavailable: [
+    "Die Exportfunktion fehlt auf dem Server. Prüfe den Stand der Datenbankmigrationen.",
+    "The export function is missing on the server. Check the database migrations.",
+  ],
+  exportAttachmentChanged: [
+    "Ein Anhang hat sich geändert. Lade die Kursdaten neu und wiederhole den Export.",
+    "An attachment changed. Reload the course data and repeat the export.",
+  ],
+  exportSource: [
+    "Die Exportquelle ist nicht mehr eindeutig. Öffne den gewünschten Kurs oder Auftrag erneut.",
+    "The export source cannot be identified. Reopen the course or assignment.",
+  ],
   courseData: ["Kursdaten (JSON)", "Course data (JSON)"],
   orderData: ["Auftragsdaten (JSON)", "Assignment data (JSON)"],
   readinessSettingsJson: [
@@ -324,8 +388,8 @@ const labels = {
     "The server denied material sharing. Check that the LMS is enabled and the uploaded file is cleared for your account.",
   ],
   batchImportAccess: [
-    "Der Server hat den Zugriff verweigert (42501 oder PT403). Prüfe das Zielunternehmen und die Importrechte. Falls beides stimmt, lass den Servereintrag zum Importzeitpunkt prüfen.",
-    "The server denied access (42501 or PT403). Check the destination company and import permissions. If both are correct, have the server log checked for the time of the import.",
+    "Der Server hat den Zugriff verweigert. Prüfe das Zielunternehmen und die Importrechte. Falls beides stimmt, lass den Servereintrag zum Importzeitpunkt prüfen.",
+    "The server denied access. Check the destination company and import permissions. If both are correct, have the server log checked for the time of the import.",
   ],
   batchImportUnavailable: [
     "Die Importfunktion ist auf dem Server nicht verfügbar. Prüfe, ob die Datenbankmigration zum CMS-Release eingespielt wurde.",

@@ -126,7 +126,9 @@ it("does not write a file after the account changes before download", async () =
     })
     .mockRejectedValueOnce(new Error("account_changed"));
   showExport();
-  await screen.findByRole("alert");
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Your session could not be verified");
+  expect(alert).toHaveTextContent("JSON_ACCOUNT_CHANGED");
   expect(app.download).not.toHaveBeenCalled();
 });
 
@@ -268,7 +270,11 @@ it("refuses a company package before reading the course when current membership 
   });
   const response = Promise.resolve({
     data: null,
-    error: { code: "42501", message: "forbidden" },
+    error: {
+      code: "42501",
+      message: "Bearer forbidden",
+      request_id: "private-user",
+    },
   });
   app.nativeRpc.mockReturnValue(
     Object.assign(response, {
@@ -280,7 +286,10 @@ it("refuses a company package before reading the course when current membership 
   fireEvent.click(
     screen.getByRole("button", { name: "Export course for import" }),
   );
-  await screen.findByRole("alert");
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("The server denied the export");
+  expect(alert).toHaveTextContent("42501");
+  expect(alert).not.toHaveTextContent(/import|sign in|Bearer|private-user/);
   expect(from).not.toHaveBeenCalled();
   expect(app.download).not.toHaveBeenCalled();
   expect(

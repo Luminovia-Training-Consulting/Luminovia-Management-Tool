@@ -285,6 +285,9 @@ it("reviews the XLSX without uploading it, then submits only current versioned r
   });
   expect(screen.getByText(/Current Roster Name/)).toBeVisible();
   expect(screen.getByText("attendanceImportSession")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "importPreviewJson" }),
+  ).toBeEnabled();
   expect(screen.getByText("sample-learner")).toBeVisible();
   expect(screen.queryByText(/Untrusted file name/)).toBeNull();
   expect(rpc).not.toHaveBeenCalled();

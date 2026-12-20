@@ -1,4 +1,5 @@
 /** Room-scoped JSON download and explicit review of new message drafts. */
+import { TransferDiagnostic } from "../../components/transfer-diagnostic";
 import type { Session } from "@supabase/supabase-js";
 import { Download, FileJson } from "lucide-react";
 import {
@@ -108,7 +109,7 @@ function ChatTransferDialog({
   canImport = false,
   onImport,
 }: ChatTransferProps & { session: Session }) {
-  const { t } = useTranslation("chat");
+  const { t, i18n } = useTranslation("chat");
   const title = t(canImport ? "transferTitleWithImport" : "transferTitle");
   const online = useOnline();
   const fileId = useId();
@@ -132,18 +133,25 @@ function ChatTransferDialog({
   useLayoutEffect(() => () => inFlight.current?.abort(), [roomId]);
 
   /** A closed/transferred room cannot complete a browser download from an old request. */
-  async function run(action: (signal: AbortSignal) => Promise<void>) {
+  const [detail, setDetail] =
+    useState<Parameters<typeof TransferDiagnostic>[0]>();
+  async function run(
+    action: (signal: AbortSignal) => Promise<void>,
+    stage: "import" | "export" | "read" | "apply" = "read",
+  ) {
     if (inFlight.current) return;
     const controller = new AbortController();
     inFlight.current = controller;
     setBusy(true);
     setError(null);
+    setDetail(undefined);
     setResult(null);
     try {
       requireOnline();
       await action(controller.signal);
     } catch (failure) {
       if (!controller.signal.aborted) {
+        setDetail({ error: failure, stage });
         if (failure instanceof Error && failure.message === "account_changed") {
           setDraft(null);
           setReviewed(false);
@@ -201,13 +209,15 @@ function ChatTransferDialog({
     setDraft(null);
     if (!file) return;
     if (file.size > maximumDraftBytes) {
+      setDetail({ error: new Error("size"), stage: "preview" });
       setError("transferInvalidDrafts");
       return;
     }
     let drafts;
     try {
       drafts = chatDraftDocument.parse(JSON.parse(await file.text()));
-    } catch {
+    } catch (failure) {
+      if (!signal.aborted) setDetail({ error: failure, stage: "preview" });
       if (!signal.aborted) setError("transferInvalidDrafts");
       return;
     }
@@ -285,7 +295,7 @@ function ChatTransferDialog({
             type="button"
             variant="secondary"
             disabled={!online || busy}
-            onClick={() => void run(download)}
+            onClick={() => void run(download, "export")}
           >
             <Download size={17} aria-hidden="true" /> {t("transferDownload")}
           </Button>
@@ -305,7 +315,7 @@ function ChatTransferDialog({
               variant="secondary"
               disabled={!online || busy}
               onClick={() =>
-                void run((signal) => download(signal, continuation))
+                void run((signal) => download(signal, continuation), "export")
               }
             >
               <Download size={17} aria-hidden="true" />{" "}
@@ -361,12 +371,36 @@ function ChatTransferDialog({
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = "";
-                  void run((signal) => selectFile(file, signal));
+                  void run((signal) => selectFile(file, signal), "import");
                 }}
               />
             </Field>
             {draft && (
               <>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busy || !online}
+                  onClick={() =>
+                    void run(async (signal) => {
+                      await checkedMutationSession(
+                        draft.session.user.id,
+                        draft.session,
+                      );
+                      signal.throwIfAborted();
+                      saveChatJson(
+                        draft.document,
+                        "luminovia-chat-drafts.json",
+                        true,
+                      );
+                    }, "export")
+                  }
+                >
+                  <Download size={16} aria-hidden="true" />
+                  {i18n.language.startsWith("de")
+                    ? "Entwürfe als JSON"
+                    : "Export drafts as JSON"}
+                </Button>
                 <ol className="chat-transfer-drafts">
                   {draft.document.messages.map(({ body }, index) => (
                     <li key={index}>{body}</li>
@@ -376,7 +410,10 @@ function ChatTransferDialog({
                   type="button"
                   disabled={!online || busy}
                   onClick={() =>
-                    void run((signal) => sendDrafts(draft, reviewed, signal))
+                    void run(
+                      (signal) => sendDrafts(draft, reviewed, signal),
+                      "apply",
+                    )
                   }
                 >
                   {t(reviewed ? "transferSendNow" : "transferReview", {
@@ -398,7 +435,12 @@ function ChatTransferDialog({
             {t("transferOffline")}
           </p>
         )}
-        {error && <Notice kind="error">{t(error)}</Notice>}
+        {error && (
+          <Notice kind="error">
+            {t(error)}
+            {detail && <TransferDiagnostic {...detail} />}
+          </Notice>
+        )}
       </Dialog>
     </>
   );

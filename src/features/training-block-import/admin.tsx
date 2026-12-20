@@ -3,8 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
+import { TransferDiagnostic } from "../../components/transfer-diagnostic";
 import { Button } from "../../components/ui/button";
-import { saveBlob } from "../../lib/blob-download";
+import { saveBlob, saveJson } from "../../lib/blob-download";
 import { dateTimeRange } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
 import { saveDownload, uploadDocument } from "../files/api";
@@ -38,6 +39,33 @@ function uploadKey(digest: string) {
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-5${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
 }
 
+function packageFailure(error: unknown, de: boolean) {
+  const code =
+    error && typeof error === "object" && "code" in error ? error.code : null;
+  switch (code) {
+    case "duplicate_block":
+      return de
+        ? "Vergib für jeden Block einen eindeutigen source_key. (TB-DUPLICATE)"
+        : "Use a unique source_key for every block. (TB-DUPLICATE)";
+    case "invalid_sessions":
+      return de
+        ? "Prüfe Reihenfolge, Überschneidungen, Zeitzone Europe/Berlin und Minutensummen der Termine für 2027. (TB-SESSIONS)"
+        : "Check the order, overlaps, Europe/Berlin offsets and minute totals of the 2027 sessions. (TB-SESSIONS)";
+    case "invalid_document":
+      return de
+        ? "Prüfe PDF-Dateinamen, Größe und SHA-256 im Ordner Building Blocks. (TB-PDF)"
+        : "Check PDF names, sizes and SHA-256 values in Building Blocks. (TB-PDF)";
+    case "invalid_archive":
+      return de
+        ? "Nutze ein unverschlüsseltes ZIP bis 32 MiB mit genau einer JSON-Datei im Hauptordner. (TB-ZIP)"
+        : "Use an unencrypted ZIP up to 32 MiB with one JSON file at the top level. (TB-ZIP)";
+    default:
+      return de
+        ? "Prüfe UTF-8, Vorlagenversion 2, Block- und Terminsummen sowie die JSON-Größe bis 4 MiB. (TB-JSON)"
+        : "Check UTF-8, template version 2, block and session totals and the 4 MiB JSON limit. (TB-JSON)";
+  }
+}
+
 export function TrainingBlockImportPanel({ actor }: { actor: string }) {
   const { t, i18n } = useTranslation();
   const de = i18n.language.startsWith("de");
@@ -64,7 +92,7 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
       if (!source) throw new Error("package_required");
       const verified = await verifyTrainingBlockFiles(source.payload, items);
       return {
-        payload: source.payload,
+        ...source,
         files: new Map([...source.files, ...verified]),
       };
     },
@@ -200,6 +228,24 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
     onSettled: async () =>
       client.invalidateQueries({ queryKey: ["training-blocks"] }),
   });
+  const exportJson = useMutation({
+    mutationFn: async (kind: "manifest" | "report" | "template") => {
+      if (kind === "template") {
+        saveJson(templateJson, "luminovia-unterrichtsbloecke-v2-vorlage.json");
+      } else if (kind === "manifest" && source) {
+        saveBlob(source.manifest, "luminovia-unterrichtsbloecke-v2.json");
+      } else if (kind === "report" && organisation && imports.isSuccess) {
+        saveJson(
+          {
+            format: "training-block-import-report-v1",
+            organisation_id: organisation,
+            assignments: imports.data,
+          },
+          "luminovia-unterrichtsbloecke-bericht.json",
+        );
+      }
+    },
+  });
   const download = useMutation({
     mutationFn: ({
       id,
@@ -263,14 +309,7 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
           <Button
             type="button"
             variant="secondary"
-            onClick={() =>
-              saveBlob(
-                new Blob([JSON.stringify(templateJson, null, 2) + "\n"], {
-                  type: "application/json",
-                }),
-                "luminovia-unterrichtsbloecke-v2-vorlage.json",
-              )
-            }
+            onClick={() => exportJson.mutate("template")}
           >
             {text("JSON-Vorlage herunterladen", "Download JSON template")}
           </Button>
@@ -282,6 +321,15 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
           </p>
         </div>
         {companies.isPending && <Loading />}
+        {exportJson.isError && (
+          <Notice kind="error">
+            {text(
+              "JSON-Download fehlgeschlagen. Prüfe die Download-Einstellungen des Browsers.",
+              "JSON download failed. Check your browser download settings.",
+            )}{" "}
+            (TB-EXPORT)
+          </Notice>
+        )}
         {companies.isError && (
           <ErrorState retry={() => void companies.refetch()} />
         )}
@@ -328,20 +376,34 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
               setSource(null);
               supplement.reset();
               resetReview();
+              read.reset();
               if (file) read.mutate(file);
             }}
           />
         </Field>
         {read.isError && (
-          <Notice kind="error">
-            {text(
-              "Paketformat, Termine oder Dateinachweise sind ungültig.",
-              "The package format, sessions or document evidence are invalid.",
-            )}
-          </Notice>
+          <Notice kind="error">{packageFailure(read.error, de)}</Notice>
         )}
         {source && (
           <>
+            <div>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => exportJson.mutate("manifest")}
+              >
+                {text(
+                  "Geprüfte Quelldatei als JSON exportieren",
+                  "Export validated source JSON",
+                )}
+              </Button>
+              <p className="muted">
+                {text(
+                  "Enthält die ursprüngliche Planung und interne Beträge. Für den erneuten Import die PDFs separat aufbewahren.",
+                  "Includes the original plan and internal amounts. Keep the PDFs separately for reimport.",
+                )}
+              </p>
+            </div>
             <Field
               id={`${inputId}-pdf`}
               label={text(
@@ -395,6 +457,7 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
               "Der Server hat die Vorschau abgelehnt. Prüfe Unternehmen und Paket.",
               "The server rejected the preview. Check the company and package.",
             )}
+            <TransferDiagnostic error={review.error} stage="preview" />
           </Notice>
         )}
         {preview && source && (
@@ -489,6 +552,7 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
               "Import fehlgeschlagen. Prüfe eine neue Vorschau, bevor du es erneut versuchst.",
               "The import failed. Review a new preview before trying again.",
             )}
+            <TransferDiagnostic error={commit.error} stage="import" />
           </Notice>
         )}
         {commit.isSuccess && (
@@ -542,6 +606,26 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
       {organisation && (
         <section className="panel section-stack">
           <h2>{text("Importierte Aufträge", "Imported assignments")}</h2>
+          {imports.isSuccess && imports.data.length > 0 && (
+            <div>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => exportJson.mutate("report")}
+              >
+                {text(
+                  "Auftragsbericht als JSON exportieren",
+                  "Export assignment report as JSON",
+                )}
+              </Button>
+              <p className="muted">
+                {text(
+                  "Gespeicherte Aufträge dieses Unternehmens. Für einen erneuten Import brauchst du die ursprüngliche Quelldatei.",
+                  "Saved assignments for this company. Reimport requires the original source file.",
+                )}
+              </p>
+            </div>
+          )}
           {imports.isPending && <Loading />}
           {imports.isError && (
             <ErrorState retry={() => void imports.refetch()} />

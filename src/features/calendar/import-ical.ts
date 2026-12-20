@@ -1,4 +1,5 @@
 /** Parse local ICS snapshots; recurring events are materialised only in the reviewed date window. */
+import { calendarImportJson, calendarJsonLimit } from "./schema";
 import ICAL from "ical.js";
 import { DateTime } from "luxon";
 import { firstLocalInstant, validZone } from "../../lib/dates";
@@ -23,8 +24,12 @@ export function parseCalendarImport(
   from: string,
   until: string,
   untitled: string,
+  json = false,
 ): ImportedAppointment[] {
-  if (!validZone(zone) || source.length > 2_000_000)
+  if (
+    !validZone(zone) ||
+    source.length > (json ? calendarJsonLimit : 2_000_000)
+  )
     throw new Error("invalid_file");
   const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
   if (!dateOnly.test(from) || !dateOnly.test(until))
@@ -47,6 +52,22 @@ export function parseCalendarImport(
   const windowEnd = startOfLocalDay(afterLastDay);
   const inWindow = (start: DateTime) =>
     start >= windowStart && start < windowEnd;
+  if (json) {
+    let parsed;
+    try {
+      parsed = calendarImportJson.safeParse(JSON.parse(source));
+    } catch {
+      throw new Error("invalid_json");
+    }
+    if (!parsed.success) throw new Error("invalid_json");
+    const events = parsed.data.p_events.filter((item) =>
+      inWindow(DateTime.fromISO(item.starts_at, { setZone: true })),
+    );
+    if (!events.length) throw new Error("empty_window");
+    return events.sort(
+      (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at),
+    );
+  }
   const calendar = new ICAL.Component(ICAL.parse(source));
   if (calendar.name !== "vcalendar") throw new Error("invalid_file");
   const components = calendar.getAllSubcomponents("vevent");

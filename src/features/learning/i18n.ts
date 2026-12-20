@@ -1336,8 +1336,25 @@ const pairs: Record<string, [string, string]> = {
     "This time is skipped or repeated during a clock change. Choose an unambiguous time in the course’s time zone.",
   ],
   attendanceImport: [
-    "Anwesenheit aus CSV oder XLSX übernehmen",
-    "Import attendance from CSV or XLSX",
+    "Anwesenheit aus CSV, XLSX oder JSON übernehmen",
+    "Import attendance from CSV, XLSX or JSON",
+  ],
+  attendanceExportRange: [
+    "Teilnehmende für den Download",
+    "Participants to download",
+  ],
+  attendanceJsonUnchanged: [
+    "Keine geänderten Anwesenheiten.",
+    "No attendance changes.",
+  ],
+  importCurrentJson: [
+    "Aktuelle Werte als JSON",
+    "Export current values as JSON",
+  ],
+  importPreviewJson: ["Vorschau als JSON", "Export preview as JSON"],
+  importJsonFailed: [
+    "JSON-Download fehlgeschlagen. Prüfe Dateigröße und Download-Einstellungen.",
+    "JSON download failed. Check the file size and browser download settings.",
   ],
   attendanceImportHelp: [
     "Vorlage laden, ausfüllen und Datei auswählen. Prüfe die Vorschau vor dem Speichern.",
@@ -1366,8 +1383,8 @@ const pairs: Record<string, [string, string]> = {
     "Could not create the XLSX template.",
   ],
   attendanceImportFile: [
-    "CSV- oder XLSX-Datei prüfen",
-    "Review CSV or XLSX file",
+    "CSV-, XLSX- oder JSON-Datei prüfen",
+    "Review CSV, XLSX or JSON file",
   ],
   attendanceImportInvalid: [
     "Prüfe Zeile {{row}} und das Dateiformat. Die gesamte Datei muss gültig sein.",

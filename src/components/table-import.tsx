@@ -10,12 +10,15 @@ import { useAuth } from "../features/auth/auth-context";
 import { matchesNativeSession } from "../features/auth/session-cache-boundary";
 import {
   AttendanceImportError,
+  maxAttendanceImportRows,
   readSpreadsheetCsv,
 } from "../features/learning/attendance-import";
 import { Field, Notice } from "./common";
 import { Button } from "./ui/button";
 import { Dialog } from "./ui/dialog";
 import { SessionScroll } from "./session-scroll";
+import { readTableJson, tableJsonBlob, TableJsonError } from "./table-json";
+import { TransferDiagnostic } from "./transfer-diagnostic";
 import "./table-import.css";
 
 function rejectionCode(cause: unknown) {
@@ -70,6 +73,7 @@ export function TableImport<T>({
   inDialog = false,
   columns,
   example,
+  currentRows,
   parse,
   save,
   saveBatch,
@@ -81,6 +85,7 @@ export function TableImport<T>({
   inDialog?: boolean;
   columns: readonly string[];
   example: readonly string[];
+  currentRows?: readonly (readonly string[])[];
   parse: (values: Record<string, string>) => T;
   refresh: () => Promise<unknown>;
 } & (
@@ -116,6 +121,8 @@ export function TableImport<T>({
   >([]);
   const [status, setStatus] = useState("");
   const [error, setError] = useState(false);
+  const [diagnostic, setDiagnostic] =
+    useState<Parameters<typeof TransferDiagnostic>[0]>();
   const [completed, setCompleted] = useState(0);
   const [failed, setFailed] = useState<{
     number: number;
@@ -172,11 +179,14 @@ export function TableImport<T>({
   const [operation, setOperation] = useState<
     "import" | "workbook" | "preview" | null
   >(null);
+  const [offset, setOffset] = useState(0);
+  const start = currentRows && offset < currentRows.length ? offset : 0;
   const busy = operation !== null;
   const [open, setOpen] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
   async function prepare(file: File) {
+    setDiagnostic(undefined);
     reviewSession.current = session;
     setOperation("preview");
     setRows([]);
@@ -190,11 +200,13 @@ export function TableImport<T>({
     setError(false);
     let row = 1;
     try {
-      const records = file.name.toLowerCase().endsWith(".xlsx")
-        ? await (
-            await import("../features/learning/attendance-xlsx")
-          ).readSpreadsheetXlsx(file, columns)
-        : await readSpreadsheetCsv(file, columns);
+      const records = file.name.toLowerCase().endsWith(".json")
+        ? await readTableJson(file, columns)
+        : file.name.toLowerCase().endsWith(".xlsx")
+          ? await (
+              await import("../features/learning/attendance-xlsx")
+            ).readSpreadsheetXlsx(file, columns)
+          : await readSpreadsheetCsv(file, columns);
       if (!active.current) return;
       if (!records.length) throw new AttendanceImportError(2);
       setRows(
@@ -211,11 +223,33 @@ export function TableImport<T>({
     } catch (cause) {
       if (!active.current) return;
       if (cause instanceof AttendanceImportError) row = cause.row;
+      if (cause instanceof TableJsonError) row = cause.row;
+      setDiagnostic({ error: cause, stage: "preview" });
       setError(true);
+      if (cause instanceof SyntaxError) {
+        setStatus(
+          de
+            ? "Die JSON-Datei ist nicht lesbar."
+            : "Could not parse the JSON file.",
+        );
+        return;
+      }
+      if (cause instanceof TableJsonError && cause.code === "JSON_SIZE") {
+        setStatus(
+          de
+            ? "Die JSON-Datei darf höchstens 1 MiB groß sein."
+            : "The JSON file must be at most 1 MiB.",
+        );
+        return;
+      }
+      const field =
+        cause instanceof TableJsonError && cause.column
+          ? " · " + cause.column
+          : "";
       setStatus(
         de
-          ? `Bitte Format und Zeile ${row} prüfen.`
-          : `Check the file format and row ${row}.`,
+          ? `Bitte Format und Zeile ${row} prüfen.${field}`
+          : `Check the file format and row ${row}.${field}`,
       );
     } finally {
       if (active.current) setOperation(null);
@@ -223,6 +257,7 @@ export function TableImport<T>({
   }
 
   function retireReview() {
+    setDiagnostic({ error: new Error("account_changed"), stage: "read" });
     reviewSession.current = null;
     setRows([]);
     setCompleted(0);
@@ -257,6 +292,67 @@ export function TableImport<T>({
     return null;
   }
 
+  // Never create a new import identity for confirmed or uncertain writes.
+  const exportRows =
+    batchFailure === "unconfirmed" || batchReceipt || verificationPending
+      ? []
+      : failed
+        ? portableRows
+        : rows.slice(completed);
+  async function downloadJson(source: "template" | "pending" | "current") {
+    const initial = reviewSession.current;
+    setOperation("workbook");
+    setDiagnostic(undefined);
+    try {
+      if (
+        source === "pending" &&
+        (!exportRows.length || !(await checkReview(initial)))
+      )
+        return;
+      if (
+        source === "current" &&
+        (await readImportSession(session)).state !== "current"
+      )
+        throw new Error("account_changed");
+      const blob = tableJsonBlob(
+        columns,
+        source === "template"
+          ? [example]
+          : source === "current"
+            ? (currentRows?.slice(start, start + maxAttendanceImportRows) ?? [])
+            : exportRows.map((row) => row.cells),
+      );
+      if (active.current)
+        saveBlob(
+          blob,
+          filename +
+            "-" +
+            source +
+            (source === "current" ? "-" + (start + 1) : "") +
+            ".json",
+        );
+    } catch (cause) {
+      if (!active.current) return;
+      setDiagnostic({ error: cause, stage: "export" });
+      setError(true);
+      if (cause instanceof Error && cause.message === "account_changed") {
+        setStatus(
+          de
+            ? "Sitzung nicht bestätigt. Öffne die Ansicht erneut."
+            : "Session not verified. Reopen this view.",
+        );
+        return;
+      }
+      setStatus(
+        de
+          ? "JSON-Export fehlgeschlagen. Prüfe leere Zeilen, das Limit von 1 MiB und die Download-Einstellungen."
+          : "JSON export failed. Check empty rows, the 1 MiB limit and download settings.",
+      );
+    } finally {
+      if (active.current) setOperation(null);
+    }
+  }
+
   /** A literal workbook preserves text such as international telephone numbers. */
   async function downloadWorkbook(pendingRows = false) {
     const initial = reviewSession.current;
@@ -275,8 +371,9 @@ export function TableImport<T>({
       if (pendingRows && !(await checkReview(initial))) return;
       if (active.current)
         saveBlob(blob, `${filename}${pendingRows ? "-pending" : ""}.xlsx`);
-    } catch {
+    } catch (cause) {
       if (!active.current) return;
+      setDiagnostic({ error: cause, stage: "export" });
       setError(true);
       setStatus(
         de
@@ -293,6 +390,7 @@ export function TableImport<T>({
     if (firstInvalid || !online || busy) return;
     const initial = reviewSession.current;
     setOperation("import");
+    setDiagnostic(undefined);
     setStatus("");
     setError(false);
     setVerificationPending(false);
@@ -342,6 +440,7 @@ export function TableImport<T>({
       const rejected = definitivelyRejected(cause);
       // Record the uncertain write before checking Auth. A transient Auth
       // failure must not make this row exportable or change its retry key.
+      setDiagnostic({ error: cause, stage: "apply" });
       if (saveBatch) setBatchFailure(rejected ? "rejected" : "unconfirmed");
       else setFailed({ number: rows[confirmed].number, editable: rejected });
       if (!(await checkReview(initial))) return;
@@ -385,31 +484,86 @@ export function TableImport<T>({
           ? "Ersetze die Beispielzeile durch deine Daten und prüfe die Vorschau. Der Import legt neue Einträge an und stoppt bei einem Speicherfehler."
           : "Replace the example row with your data and review the preview. Import creates new records and stops if a save fails."}
       </p>
-      <div className="page-actions">
-        <Button
-          variant="secondary"
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            downloadCsv(`${filename}.csv`, [[...columns], [...example]])
-          }
-        >
-          {de ? "CSV-Vorlage laden" : "Download CSV template"}
-        </Button>
-        <Button
-          variant="secondary"
-          type="button"
-          disabled={busy}
-          onClick={() => void downloadWorkbook()}
-        >
-          {de ? "XLSX-Vorlage laden" : "Download XLSX template"}
-        </Button>
-      </div>
-      <Field id={id} label={de ? "CSV- oder XLSX-Datei" : "CSV or XLSX file"}>
+      <details>
+        <summary>{de ? "Importvorlagen" : "Import templates"}</summary>
+        <div className="page-actions">
+          <Button
+            variant="secondary"
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              downloadCsv(`${filename}.csv`, [[...columns], [...example]])
+            }
+          >
+            {de ? "CSV-Vorlage laden" : "Download CSV template"}
+          </Button>
+          <Button
+            variant="secondary"
+            type="button"
+            disabled={busy}
+            onClick={() => void downloadWorkbook()}
+          >
+            {de ? "XLSX-Vorlage laden" : "Download XLSX template"}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => void downloadJson("template")}
+          >
+            {de ? "JSON-Vorlage laden" : "Download JSON template"}
+          </Button>
+        </div>
+      </details>
+      {!!currentRows?.length && (
+        <div className="page-actions">
+          {currentRows.length > maxAttendanceImportRows && (
+            <select
+              aria-label={de ? "Zeilen für den Export" : "Rows to export"}
+              value={start}
+              onChange={(event) => setOffset(Number(event.target.value))}
+            >
+              {Array.from(
+                {
+                  length: Math.ceil(
+                    currentRows.length / maxAttendanceImportRows,
+                  ),
+                },
+                (_, page) => {
+                  const from = page * maxAttendanceImportRows;
+                  return (
+                    <option key={from} value={from}>
+                      {from + 1}–
+                      {Math.min(
+                        from + maxAttendanceImportRows,
+                        currentRows.length,
+                      )}
+                    </option>
+                  );
+                },
+              )}
+            </select>
+          )}
+          <Button
+            type="button"
+            disabled={busy || !online}
+            variant="secondary"
+            onClick={() => void downloadJson("current")}
+          >
+            {de
+              ? "Aktive Vorlagen als JSON"
+              : "Export active templates as JSON"}
+          </Button>
+        </div>
+      )}
+      <Field
+        id={id}
+        label={de ? "CSV-, XLSX- oder JSON-Datei" : "CSV, XLSX or JSON file"}
+      >
         <input
           id={id}
           type="file"
-          accept=".csv,.xlsx"
+          accept=".csv,.xlsx,.json"
           disabled={busy}
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
@@ -418,6 +572,7 @@ export function TableImport<T>({
           }}
         />
       </Field>
+      {error && diagnostic && <TransferDiagnostic {...diagnostic} />}
       {operation && (
         <div className="import-progress" role="status">
           {operation === "workbook"
@@ -441,6 +596,16 @@ export function TableImport<T>({
         <div className="import-review">
           <div className="import-review-header">
             <h3>{de ? "Vorschau" : "Preview"}</h3>
+            {exportRows.length > 0 && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void downloadJson("pending")}
+              >
+                {de ? "Offene Zeilen als JSON" : "Export pending rows as JSON"}
+              </Button>
+            )}
             {firstInvalid && (
               <Button
                 type="button"
@@ -600,8 +765,8 @@ export function TableImport<T>({
           description={
             description ??
             (de
-              ? "CSV- oder XLSX-Datei prüfen und importieren."
-              : "Review and import a CSV or XLSX file.")
+              ? "CSV-, XLSX- oder JSON-Datei prüfen und importieren."
+              : "Review and import a CSV, XLSX or JSON file.")
           }
           returnFocusTo={trigger}
           closeDisabled={busy}

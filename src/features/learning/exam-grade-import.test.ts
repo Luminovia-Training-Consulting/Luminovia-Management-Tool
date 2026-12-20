@@ -1,5 +1,6 @@
 /** Protect spreadsheet preview boundaries for both supported file formats. */
 import { expect, it } from "vitest";
+import { tableJsonBlob } from "../../components/table-json";
 import { csvText } from "../../lib/csv";
 import { spreadsheetXlsxTemplate } from "./attendance-xlsx";
 import {
@@ -40,6 +41,14 @@ function file(content: string | Blob, extension = "csv") {
       }),
   });
 }
+const jsonFile = (headers: string[], rows: (string | number | null)[][]) =>
+  file(
+    tableJsonBlob(
+      headers,
+      rows.map((row) => row.map((cell) => String(cell ?? ""))),
+    ),
+    "json",
+  );
 const csv = (...rows: unknown[][]) =>
   file(csvText([examGradeImportHeaders, ...rows]));
 
@@ -145,6 +154,7 @@ it("imports literal question marks against current drafts from CSV and XLSX", as
   rows[0][6] = 4;
   const formats = [
     textCsv(...rows),
+    jsonFile(textHeaders, rows),
     file(await spreadsheetXlsxTemplate(textHeaders, rows), "xlsx"),
   ];
   for (const source of formats) {
@@ -230,7 +240,7 @@ it("round-trips exact assignment revisions including twenty criteria and an earl
     "xlsx",
   );
   const csv = file(csvText([assignmentHeaders, ...rows]));
-  for (const source of [csv, xlsx]) {
+  for (const source of [csv, xlsx, jsonFile(assignmentHeaders, rows)]) {
     const actual = await readAssignmentGradeImport(
       source,
       run,
@@ -278,3 +288,21 @@ it.each([
     ).rejects.toMatchObject({ row: 2 });
   },
 );
+
+it("round-trips saved scores in JSON and accepts a zero without replacing untouched grades", async () => {
+  const rows = examGradeTemplateRows(run, 3, roster, true);
+  expect(rows[0][4]).toBe(80);
+  rows[1][4] = 0;
+  const source = jsonFile(examGradeImportHeaders, rows);
+  await expect(readExamGradeImport(source, run, 3, roster)).resolves.toEqual([
+    {
+      participant_id: other,
+      name: roster[1].name,
+      expected_score: null,
+      score: 0,
+    },
+  ]);
+  await expect(
+    readExamGradeImport(source, run, 4, roster),
+  ).rejects.toMatchObject({ row: 1 });
+});

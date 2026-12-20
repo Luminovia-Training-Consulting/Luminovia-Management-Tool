@@ -1,4 +1,5 @@
 /** Download an authorised calendar window and apply a versioned batch of commands. */
+import { useTransferDownload } from "../../components/use-transfer-download";
 import type { Session } from "@supabase/supabase-js";
 import { useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -112,6 +113,7 @@ export function CalendarPlanningTool({
     () => DateTime.now().setZone(zone).endOf("month").toISODate() ?? "",
   );
   const [text, setText] = useState("");
+  const delivery = useTransferDownload();
   const [localError, setLocalError] = useState<unknown>();
   const request = useRef<{ payload: string; id: string } | undefined>(
     undefined,
@@ -252,9 +254,11 @@ export function CalendarPlanningTool({
               type="button"
               variant="secondary"
               onClick={() =>
-                downloadPlanningJson(
-                  calendarExample(scope),
-                  `luminovia-calendar-${scope}-beispiel.json`,
+                delivery.run(() =>
+                  downloadPlanningJson(
+                    calendarExample(scope),
+                    `luminovia-calendar-${scope}-beispiel.json`,
+                  ),
                 )
               }
             >
@@ -263,14 +267,20 @@ export function CalendarPlanningTool({
             <Button
               type="button"
               variant="secondary"
-              onClick={() => downloadPlanningSchema("calendar")}
+              onClick={() =>
+                delivery.run(() => downloadPlanningSchema("calendar"))
+              }
             >
               {t("schema")}
             </Button>
             <Button
               type="button"
               variant="ghost"
-              onClick={() => downloadPlanningGuide("calendar", i18n.language)}
+              onClick={() =>
+                delivery.run(() =>
+                  downloadPlanningGuide("calendar", i18n.language),
+                )
+              }
             >
               {t("guide")}
             </Button>
@@ -311,7 +321,11 @@ export function CalendarPlanningTool({
               onChange={(event) => setText(event.target.value)}
             />
           </Field>
-          <PlanningError error={localError ?? apply.error ?? download.error} />
+          {delivery.notice}
+          <PlanningError
+            stage={localError ? "preview" : apply.error ? "apply" : "export"}
+            error={localError ?? apply.error ?? download.error}
+          />
           {apply.isSuccess && (
             <Notice>
               {t("savedCalendar", { count: apply.data.results.length })}

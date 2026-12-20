@@ -79,7 +79,7 @@ test("course draft import corrects a rejected row and does not duplicate the fir
   await expect(planning).toHaveAttribute("aria-expanded", "true");
   await tools.getByRole("button", { name: importName }).click();
   await expect(importDialog).toBeVisible();
-  await importDialog.getByLabel("CSV- oder XLSX-Datei").setInputFiles({
+  await importDialog.getByLabel("CSV-, XLSX- oder JSON-Datei").setInputFiles({
     name: "fictional-course-drafts.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(content),

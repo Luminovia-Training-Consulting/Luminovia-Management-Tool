@@ -38,16 +38,58 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-function selectCsv(text: string) {
+function selectCsv(text: string, name = "test.csv") {
   const bytes = new TextEncoder().encode(text);
-  const file = new File([bytes], "test.csv");
+  const file = new File([bytes], name);
   Object.defineProperty(file, "arrayBuffer", {
     value: async () => bytes.buffer,
   });
-  fireEvent.change(screen.getByLabelText("CSV or XLSX file"), {
+  fireEvent.change(screen.getByLabelText("CSV, XLSX or JSON file"), {
     target: { files: [file] },
   });
 }
+
+it("round-trips literal table cells through JSON and rejects unknown columns before saving", async () => {
+  const save = vi.fn(async () => undefined);
+  render(
+    <TableImport
+      label="Import"
+      filename="test"
+      columns={["name", "note"]}
+      example={["Example", ""]}
+      parse={(row) => row}
+      save={save}
+      refresh={async () => undefined}
+    />,
+  );
+  fireEvent.click(screen.getByText("Import"));
+  selectCsv("name,note\n001,+490123");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Export pending rows as JSON" }),
+  );
+  await waitFor(() => expect(download).toHaveBeenCalledOnce());
+  const json = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsText(download.mock.calls[0][0]);
+  });
+  expect(JSON.parse(json)).toEqual([{ name: "001", note: "+490123" }]);
+  selectCsv('[{"name":"a","note":"","extra":"privateValue"}]', "bad.json");
+  expect(await screen.findByText("JSON_COLUMNS")).toBeVisible();
+  expect(screen.queryByText(/privateValue/)).toBeNull();
+  selectCsv(json, "data.json");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Create 1 records" }),
+  );
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith(
+      { name: "001", note: "+490123" },
+      expect.any(String),
+      session.access_token,
+    ),
+  );
+});
 
 it("previews semicolon CSV and stops on a failed row without submitting later rows", async () => {
   let loseResponse = true;

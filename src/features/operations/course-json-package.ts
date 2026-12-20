@@ -871,6 +871,7 @@ export function companyCourseJsonRejection({
 type CourseJsonValidationIssue = {
   path: string;
   message: string;
+  code?: string;
   pricingIssue?: CourseJsonPriceIssue;
 };
 
@@ -878,7 +879,10 @@ type CourseJsonValidationIssue = {
 export class CourseJsonValidationError extends Error {
   readonly issues: CourseJsonValidationIssue[];
 
-  constructor(issues: CourseJsonValidationIssue[]) {
+  constructor(
+    issues: CourseJsonValidationIssue[],
+    readonly syntax?: SyntaxError,
+  ) {
     super("invalid_course_json");
     this.issues = issues;
   }
@@ -895,7 +899,11 @@ function parseCourseJson(value: unknown): CourseJsonPackage {
           : undefined;
       return {
         path: issue.path.map(String).join(".") || "$",
-        message: issue.message,
+        code: issue.code,
+        message:
+          issue.code === "unrecognized_keys"
+            ? "Unexpected field."
+            : issue.message,
         ...(pricingIssue === "invalidPriceQuantity" ||
         pricingIssue === "invalidPriceTotal"
           ? { pricingIssue }
@@ -912,6 +920,7 @@ export function decodeCourseJsonBytes(material: CourseJsonMaterial) {
     throw new CourseJsonValidationError([
       {
         path: "materials",
+        code: "file_size",
         message: "The decoded file size differs from size_bytes.",
       },
     ]);
@@ -937,10 +946,17 @@ export async function courseJsonSha256(bytes: Uint8Array<ArrayBuffer>) {
 function decodeCourseJson(text: string): unknown {
   try {
     return JSON.parse(text);
-  } catch {
-    throw new CourseJsonValidationError([
-      { path: "$", message: "The file must contain valid JSON." },
-    ]);
+  } catch (error) {
+    throw new CourseJsonValidationError(
+      [
+        {
+          path: "$",
+          code: "syntax",
+          message: "The file must contain valid JSON.",
+        },
+      ],
+      error instanceof SyntaxError ? error : undefined,
+    );
   }
 }
 
@@ -948,7 +964,11 @@ function decodeCourseJson(text: string): unknown {
 export async function readCourseJsonPackage(file: File) {
   if (file.size === 0 || file.size > maximumCourseJsonPackageBytes)
     throw new CourseJsonValidationError([
-      { path: "$", message: "Expected a JSON file of up to 34 MiB." },
+      {
+        path: "$",
+        code: "size",
+        message: "Expected a JSON file of up to 34 MiB.",
+      },
     ]);
   const text = await file.text().catch(() => "");
   return verifyCourseJsonPackage(decodeCourseJson(text));
@@ -978,6 +998,7 @@ async function verifyCourseJsonPackage(value: unknown) {
       throw new CourseJsonValidationError([
         {
           path: `materials.${index}.sha256`,
+          code: "digest",
           message: "The SHA-256 hash does not match the embedded bytes.",
         },
       ]);

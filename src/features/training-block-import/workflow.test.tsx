@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   attach: vi.fn(),
   download: vi.fn(),
   saveBlob: vi.fn(),
+  saveJson: vi.fn(),
   from: vi.fn(),
   rpc: vi.fn(),
   imported: vi.fn(),
@@ -29,7 +30,10 @@ const mocks = vi.hoisted(() => ({
   reviewDetail: vi.fn(),
   bindInternal: vi.fn(),
 }));
-vi.mock("../../lib/blob-download", () => ({ saveBlob: mocks.saveBlob }));
+vi.mock("../../lib/blob-download", () => ({
+  saveBlob: mocks.saveBlob,
+  saveJson: mocks.saveJson,
+}));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({ from: mocks.from, rpc: mocks.rpc }),
 }));
@@ -161,12 +165,77 @@ describe("reviewed training block workflow", () => {
     await user.click(
       screen.getByRole("button", { name: "JSON-Vorlage herunterladen" }),
     );
-    expect(mocks.saveBlob).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ type: "application/json" }),
+    expect(mocks.saveJson).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ schema_version: 2 }),
       "luminovia-unterrichtsbloecke-v2-vorlage.json",
     );
     expect(mocks.preview).not.toHaveBeenCalled();
     expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the validated source separate from the server report", async () => {
+    const user = userEvent.setup();
+    const manifest = new Blob(["{}"]);
+    mocks.read.mockResolvedValue({ payload, manifest, files: new Map() });
+    const rows = [
+      {
+        ...draft,
+        job_id: "id",
+        status: "draft",
+        session_count: 1,
+        starts_at: "2027-01-12T09:00:00+01:00",
+        ends_at: "2027-01-12T11:00:00+01:00",
+      },
+    ];
+    mocks.imported.mockResolvedValue(rows);
+    show(<TrainingBlockImportPanel actor="admin" />);
+    await user.selectOptions(
+      await screen.findByLabelText("Unternehmen"),
+      "org",
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Auftragsbericht als JSON exportieren",
+      }),
+    );
+    expect(mocks.saveJson).toHaveBeenCalledWith(
+      {
+        format: "training-block-import-report-v1",
+        organisation_id: "org",
+        assignments: rows,
+      },
+      expect.any(String),
+    );
+    await user.upload(
+      screen.getByLabelText("Portalpaket (JSON oder ZIP)"),
+      new File(["{}"], "sample.json", { type: "application/json" }),
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Geprüfte Quelldatei als JSON exportieren",
+      }),
+    );
+    expect(mocks.saveBlob).toHaveBeenCalledWith(
+      manifest,
+      "luminovia-unterrichtsbloecke-v2.json",
+    );
+    expect(mocks.preview).not.toHaveBeenCalled();
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("shows a safe correction and code for duplicate blocks", async () => {
+    mocks.read.mockRejectedValue({
+      code: "duplicate_block",
+      message: "private input",
+    });
+    show(<TrainingBlockImportPanel actor="admin" />);
+    await userEvent.upload(
+      screen.getByLabelText("Portalpaket (JSON oder ZIP)"),
+      new File(["{}"], "sample.json", { type: "application/json" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("source_key");
+    expect(screen.getByRole("alert")).toHaveTextContent("TB-DUPLICATE");
+    expect(screen.queryByText(/private input/)).toBeNull();
   });
 
   it("creates drafts only after an operator confirms the reviewed preview", async () => {

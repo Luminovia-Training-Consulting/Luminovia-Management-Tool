@@ -32,6 +32,50 @@ async function a11y(page: Page) {
     ).toBe(true);
 }
 
+for (const role of ["admin", "lecturer"] as const) {
+    test(`directory readiness is protected in the API and UI for ${role}`, async ({page}) => {
+        const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
+        const teacher = await actor(`Readiness ${randomUUID().slice(0, 8)}`, "lecturer");
+        const users = [teacher.id];
+        try {
+            const viewer = await actor(`Directory viewer ${role}`, role);
+            users.push(viewer.id);
+            if (role === "admin") await adminLogin(page, viewer);
+            else await login(page, viewer.email);
+            await page.goto("/people");
+            const response = page.waitForResponse((result) =>
+                new URL(result.url()).pathname.endsWith("/rpc/people_directory") &&
+                result.request().method() === "POST" &&
+                result.request().postDataJSON()?.p_search === teacher.name,
+            );
+            await page.getByLabel("Person suchen", {exact: true}).fill(teacher.name);
+            const directory = await response;
+            expect(directory.ok()).toBe(true);
+            const rows = await directory.json();
+            expect(rows).toEqual([expect.objectContaining({id: teacher.id})]);
+            const card = page.getByRole("article").filter({hasText: teacher.name});
+            await expect(card).toBeVisible();
+            // Historical SQL replay lacks the field. Native deployments require it.
+            if (role === "admin" && (process.env.PORTAL_RUST_STORAGE_ONLY === "1" || "readiness" in rows[0])) {
+                // A password-created, verified account is not proof of an invitation.
+                expect(rows[0].readiness).toEqual({
+                    confirmed_after_invite: null,
+                    setup: true,
+                    booking: "cv",
+                });
+                await expect(card).toContainText("Nicht erfasst");
+                await expect(card).toContainText("Eingerichtet");
+                await expect(card).toContainText("Geprüfter Lebenslauf fehlt");
+            } else {
+                expect(rows[0]).not.toHaveProperty("readiness");
+                await expect(card.getByText("Kursübernahme", {exact: true})).toHaveCount(0);
+            }
+        } finally {
+            for (const id of users) await checked(service.auth.admin.deleteUser(id));
+        }
+    });
+}
+
 test("profile access opens the exact account when two lecturers share a name", async ({page}) => {
     const displayName = `Fictional shared name ${randomUUID().slice(0, 8)}`;
     const first = await actor(displayName, "lecturer");

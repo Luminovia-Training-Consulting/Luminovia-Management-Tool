@@ -1,4 +1,7 @@
 /** Shared review dialog for bounded spreadsheet grades and explicit draft replacement. */
+import { ImportJsonButton } from "./import-json-button";
+import { tableJsonBlob, TableJsonError } from "../../components/table-json";
+import { TransferDiagnostic } from "../../components/transfer-diagnostic";
 import { useId, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -12,7 +15,15 @@ import { AttendanceImportError } from "./attendance-import";
 import { maxExamGradeImportRows } from "./timed-exam-schema";
 import "./exam-grade-import-i18n";
 
+type GradeCells = (string | number | null)[];
+function gradeJson(headers: readonly string[], rows: GradeCells[]) {
+  return tableJsonBlob(
+    headers,
+    rows.map((row) => row.map((cell) => String(cell ?? ""))),
+  );
+}
 type DraftGradeChange = {
+  exportRow: GradeCells;
   id: string;
   name: string | null;
   before: string | null;
@@ -28,7 +39,11 @@ type Props<Row> = {
   mode: "percentage" | "points" | "assignment";
   filePrefix: string;
   headers: readonly string[];
-  templateRows: (start: number, end: number) => (string | number | null)[][];
+  templateRows: (
+    start: number,
+    end: number,
+    includeScores?: boolean,
+  ) => GradeCells[];
   read: (file: File) => Promise<Row[]>;
   isCurrent: (row: Row) => boolean;
   commit: (rows: Row[]) => Promise<number>;
@@ -55,7 +70,7 @@ export function GradeImportDialog<Row extends DraftGradeChange>({
   const [page, setPage] = useState(0);
   const [preview, setPreview] = useState<Preview<Row>>();
   const [replace, setReplace] = useState(false);
-  const [invalidRow, setInvalidRow] = useState<number>();
+  const [failure, setFailure] = useState<{ row: number; error: unknown }>();
   const [reading, setReading] = useState(false);
   const save = useMutation({
     mutationFn: async (reviewed: Preview<Row>) => {
@@ -92,7 +107,7 @@ export function GradeImportDialog<Row extends DraftGradeChange>({
   /** The captured version survives background refetch while reading the file. */
   async function prepare(file?: File) {
     setPreview(undefined);
-    setInvalidRow(undefined);
+    setFailure(undefined);
     setReplace(false);
     save.reset();
     if (!file) return;
@@ -103,7 +118,14 @@ export function GradeImportDialog<Row extends DraftGradeChange>({
         rows: await read(file),
       });
     } catch (error) {
-      setInvalidRow(error instanceof AttendanceImportError ? error.row : 1);
+      setFailure({
+        row:
+          error instanceof AttendanceImportError ||
+          error instanceof TableJsonError
+            ? error.row
+            : 1,
+        error,
+      });
     } finally {
       setReading(false);
     }
@@ -182,6 +204,20 @@ export function GradeImportDialog<Row extends DraftGradeChange>({
             >
               {t("xlsx")}
             </Button>
+            <ImportJsonButton
+              disabled={busy || disabled || rosterSize === 0}
+              filename={filePrefix + "-v" + version + "-" + (selectedPage + 1)}
+              blob={() =>
+                gradeJson(
+                  headers,
+                  templateRows(
+                    selectedPage * maxExamGradeImportRows,
+                    (selectedPage + 1) * maxExamGradeImportRows,
+                    true,
+                  ),
+                )
+              }
+            />
           </div>
           {template.isError && (
             <Notice kind="error">{t("templateFailed")}</Notice>
@@ -190,7 +226,7 @@ export function GradeImportDialog<Row extends DraftGradeChange>({
             <input
               id={id}
               type="file"
-              accept=".csv,.xlsx"
+              accept=".csv,.xlsx,.json"
               disabled={busy || disabled || rosterSize === 0}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
@@ -200,11 +236,14 @@ export function GradeImportDialog<Row extends DraftGradeChange>({
             />
           </Field>
           {reading && <p role="status">{t("reading")}</p>}
-          {invalidRow && (
+          {failure && (
             <Notice kind="error">
               {t(mode === "assignment" ? "assignmentInvalid" : "invalid", {
-                row: invalidRow,
+                row: failure.row,
               })}
+              {failure.error instanceof TableJsonError &&
+                failure.error.column && <code>{failure.error.column}</code>}
+              <TransferDiagnostic error={failure.error} stage="preview" />
             </Notice>
           )}
           {preview?.rows.length === 0 && <p role="status">{t("empty")}</p>}
@@ -223,6 +262,17 @@ export function GradeImportDialog<Row extends DraftGradeChange>({
                   </li>
                 ))}
               </ul>
+              <ImportJsonButton
+                preview
+                disabled={busy || disabled || Boolean(stale) || conflict}
+                filename={filePrefix + "-v" + version + "-preview"}
+                blob={() =>
+                  gradeJson(
+                    headers,
+                    preview?.rows.map((row) => row.exportRow) ?? [],
+                  )
+                }
+              />
               {replaced > 0 && (
                 <label className="checkbox-row">
                   <input
@@ -258,10 +308,17 @@ export function GradeImportDialog<Row extends DraftGradeChange>({
           {(stale || conflict) && (
             <Notice kind="error">
               {t(mode === "assignment" ? "assignmentStale" : "stale")}
+              <TransferDiagnostic
+                error={save.error ?? { code: "LMS02" }}
+                stage="apply"
+              />
             </Notice>
           )}
           {save.isError && !stale && !conflict && (
-            <Notice kind="error">{t("failed")}</Notice>
+            <Notice kind="error">
+              {t("failed")}
+              <TransferDiagnostic error={save.error} stage="apply" />
+            </Notice>
           )}
           {save.isSuccess && (
             <Notice kind="success">{t("saved", { count: save.data })}</Notice>

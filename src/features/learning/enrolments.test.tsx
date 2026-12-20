@@ -17,7 +17,18 @@ import { AttendancePanel } from "./attendance";
 import { CourseEnrolmentsPanel, CourseWithdrawal } from "./enrolments";
 import "./i18n";
 
-const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
+const { rpc, saveJson, checkSession } = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  saveJson: vi.fn(),
+  checkSession: vi.fn(),
+}));
+vi.mock("../../lib/blob-download", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/blob-download")>()),
+  saveJson,
+}));
+vi.mock("../auth/export-session", () => ({
+  requireExportSession: checkSession,
+}));
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
 
 const course = {
@@ -68,9 +79,43 @@ afterEach(cleanup);
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   rpc.mockReset();
+  saveJson.mockReset();
+  checkSession.mockReset();
 });
 
 describe("Premium course enrolment management", () => {
+  it("exports only authorised current roster fields and blocks a changed session", async () => {
+    const row = { ...participant, status: "enrolled", updated_at: "private" };
+    rpc
+      .mockImplementationOnce(() => reply([row]))
+      .mockImplementation(() => reply([{ ...row, status: "removed" }]));
+    view(<CourseEnrolmentsPanel course={course} actor="company" />);
+    const user = userEvent.setup();
+    const report = await screen.findByRole("button", {
+      name: "Export enrolment report as JSON",
+    });
+    expect(screen.getByText(/cannot be reimported/)).toBeVisible();
+    await user.click(report);
+    await waitFor(() =>
+      expect(saveJson).toHaveBeenCalledExactlyOnceWith(
+        [
+          {
+            user_id: participant.user_id,
+            display_name: participant.display_name,
+            status: "removed",
+          },
+        ],
+        "course-enrolments-report-course-a.json",
+      ),
+    );
+    expect(checkSession).toHaveBeenCalledTimes(2);
+    checkSession
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("account_changed"));
+    await user.click(report);
+    expect(await screen.findByText("JSON_ACCOUNT_CHANGED")).toBeVisible();
+    expect(saveJson).toHaveBeenCalledTimes(1);
+  });
   it("searches accepted associations and waits for a confirmed enrolment", async () => {
     let roster: Record<string, string>[] = [];
     const session = {
@@ -159,7 +204,7 @@ describe("Premium course enrolment management", () => {
       await screen.findByText("Import, export or attach attendance evidence"),
     );
     expect(
-      await screen.findByText("Import attendance from CSV or XLSX"),
+      await screen.findByText("Import attendance from CSV, XLSX or JSON"),
     ).toBeVisible();
     expect(rpc).toHaveBeenCalledWith("manage_course_enrolment", {
       p_course_run_id: course.id,

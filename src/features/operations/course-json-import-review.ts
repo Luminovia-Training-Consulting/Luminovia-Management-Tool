@@ -6,6 +6,7 @@ import type {
 import type { QueryClient } from "@tanstack/react-query";
 import { commissionKeys } from "../commercial/commission-api";
 import { isCourseJsonSessionFailure } from "./course-json-session";
+import { courseJsonContext } from "./course-json-context";
 import { refreshJobState } from "../jobs/lifecycle-api";
 import type {
   CourseJsonImportReceipt,
@@ -110,6 +111,13 @@ export function getCourseJsonTimingIssue({ run, offer }: CourseJsonPackage) {
 /** Map confirmed native refusals so an unchanged retry never presents them as an uncertain response. */
 export function getCourseJsonRejection(error: unknown) {
   if (isCourseJsonSessionFailure(error)) return "batchImportSession";
+  const forbidden =
+    courseJsonContext(error).status === 403 ||
+    (error instanceof Error && error.message === "access_denied") ||
+    (error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error.code === "42501" || error.code === "PT403"));
   if (
     error instanceof Error &&
     error.message === "course_json_duplicate_reviewed_item"
@@ -126,7 +134,7 @@ export function getCourseJsonRejection(error: unknown) {
     !("code" in error) ||
     !("message" in error)
   )
-    return undefined;
+    return forbidden ? "batchImportAccess" : undefined;
   if (
     error.code === "PT409" &&
     error.message === "internal_course_price_conflict"
@@ -168,8 +176,7 @@ export function getCourseJsonRejection(error: unknown) {
         return "batchMaterialAccess";
     }
   }
-  if (error.code === "42501" || error.code === "PT403")
-    return "batchImportAccess";
+  if (forbidden) return "batchImportAccess";
   if (error.code === "PGRST202" || error.code === "42883")
     return "batchImportUnavailable";
   if (error.code !== "22023") return undefined;
@@ -219,4 +226,28 @@ export function getCourseJsonRejection(error: unknown) {
     default:
       return undefined;
   }
+}
+
+export function courseJsonExportReason(error: unknown) {
+  const reason = getCourseJsonRejection(error);
+  if (reason === "batchImportSession") return "exportSession";
+  if (reason === "splitScheduleExport" || reason === "companyPricingExport")
+    return reason;
+  if (reason === "batchImportUnavailable") return "exportUnavailable";
+  if (
+    reason === "batchImportAccess" ||
+    reason === "batchManagementAccess" ||
+    reason === "batchCourseAccess" ||
+    reason === "batchMaterialAccess" ||
+    reason === "batchOfferAccess"
+  )
+    return "exportAccess";
+  if (error instanceof Error) {
+    if (error.message === "course_json_material_limit")
+      return "catalogueExportMaterialLimit";
+    if (error.message === "course_json_material_changed")
+      return "exportAttachmentChanged";
+    if (error.message === "course_json_export_source") return "exportSource";
+  }
+  return "exportError";
 }

@@ -26,6 +26,7 @@ import {
 import {
   saveTaxonomyTopic,
   setTaxonomyArchived,
+  taxonomyColumns,
   taxonomyFormSchema,
   taxonomyParentsQuery,
   type TaxonomyParent,
@@ -36,6 +37,7 @@ import {
 } from "./api";
 import "./i18n";
 import "./taxonomy.css";
+import { TaxonomyExport } from "./table-export";
 
 /** Recognize SQLSTATE 40001 as a version conflict requiring deliberate reload. */
 function isConflict(error: unknown) {
@@ -283,14 +285,7 @@ export function TaxonomyPage() {
               : "Import topics, tools and languages"
           }
           filename="taxonomy"
-          columns={[
-            "label_de",
-            "label_en",
-            "kind",
-            "aliases",
-            "description_de",
-            "description_en",
-          ]}
+          columns={taxonomyColumns}
           example={["Tabellenkalkulation", "Spreadsheets", "topic", "", "", ""]}
           parse={(row) => {
             const values = taxonomyFormSchema.parse({ ...row, parent_id: "" });
@@ -354,6 +349,10 @@ export function TaxonomyPage() {
       )}
       {saved && <Notice>{t("saved")}</Notice>}
       <p className="taxonomy-meta">{t("limit")}</p>
+      {canEdit &&
+        !catalogue.isFetching &&
+        !catalogue.isPlaceholderData &&
+        search === querySearch && <TaxonomyExport topics={catalogue.data} />}
       {!catalogue.data.length ? (
         <Notice>{t("empty")}</Notice>
       ) : (

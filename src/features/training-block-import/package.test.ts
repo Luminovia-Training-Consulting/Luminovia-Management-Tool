@@ -93,7 +93,8 @@ describe("training block package", () => {
         type: "application/json",
       },
     );
-    const { payload, files } = await readTrainingBlockPackage(file);
+    const { payload, files, manifest } = await readTrainingBlockPackage(file);
+    expect(await manifest.text()).toEqual(await file.text());
     expect(payload.schema_version).toBe(2);
     expect(payload.jobs).toEqual([
       expect.objectContaining({
@@ -176,6 +177,11 @@ describe("training block package", () => {
     const input = new File([await zip.close()], "fictional.zip");
     const read = await readTrainingBlockPackage(input);
     expect([...read.files.keys()]).toEqual([sha256]);
+    const exported = await readTrainingBlockPackage(
+      new File([read.manifest], "export.json"),
+    );
+    expect(exported.payload).toEqual(read.payload);
+    expect(await read.manifest.text()).toEqual(JSON.stringify(raw));
     expect(
       [...(await verifyTrainingBlockFiles(read.payload, [file]))].map(
         ([id]) => id,

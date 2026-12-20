@@ -53,8 +53,14 @@ export function AssignmentGradeImport({
       mode="assignment"
       filePrefix={`assignment-grades-${assignment.assignment_id}-part${page}`}
       headers={assignmentGradeHeaders(width)}
-      templateRows={() =>
-        assignmentGradeRows(course, assignment.assignment_id, width, roster)
+      templateRows={(_start, _end, includeScores) =>
+        assignmentGradeRows(
+          course,
+          assignment.assignment_id,
+          width,
+          roster,
+          includeScores,
+        )
       }
       read={async (file) =>
         (
@@ -67,6 +73,15 @@ export function AssignmentGradeImport({
           )
         ).map(({ attempt, row }) => ({
           id: attempt.id,
+          exportRow: [
+            course,
+            assignment.assignment_id,
+            attempt.id,
+            attempt.team_title ?? attempt.display_name,
+            row.rubric_version,
+            row.review_version,
+            ...Array.from({ length: width }, (_, i) => row.scores[i] ?? ""),
+          ],
           name: t("assignmentAttempt", {
             name: attempt.team_title ?? attempt.display_name,
             attempt: attempt.attempt_no,

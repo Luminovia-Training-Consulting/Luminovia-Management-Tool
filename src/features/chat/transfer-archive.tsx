@@ -1,4 +1,5 @@
 /** Import and browse an encrypted, private, read-only snapshot of a chat. */
+import { TransferDiagnostic } from "../../components/transfer-diagnostic";
 import type { Session } from "@supabase/supabase-js";
 import { Download } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
@@ -92,17 +93,24 @@ export default function ChatArchives({
   const sourceLabel = (source: ArchiveReceipt["source"]) =>
     t(source === "portal" ? "archiveFromPortal" : "archiveFromLegacy");
 
-  async function run(action: (signal: AbortSignal) => Promise<void>) {
+  const [detail, setDetail] =
+    useState<Parameters<typeof TransferDiagnostic>[0]>();
+  async function run(
+    action: (signal: AbortSignal) => Promise<void>,
+    stage: "import" | "export" | "read" | "apply" = "read",
+  ) {
     if (inFlight.current) return;
     const controller = new AbortController();
     inFlight.current = controller;
     setBusy(true);
     setError(null);
+    setDetail(undefined);
     setSuccess(null);
     try {
       await action(controller.signal);
     } catch (failure) {
       if (controller.signal.aborted) return;
+      setDetail({ error: failure, stage });
       if (restrictedError(failure)) {
         setStaged(null);
         setList(null);
@@ -183,7 +191,8 @@ export default function ChatArchives({
           : !archive.messages.length
       )
         throw new Error("invalid_archive_file");
-    } catch {
+    } catch (failure) {
+      if (!signal.aborted) setDetail({ error: failure, stage: "preview" });
       if (!signal.aborted) setError("archiveInvalid");
       return;
     }
@@ -251,7 +260,7 @@ export default function ChatArchives({
         type="button"
         variant="secondary"
         disabled={busy}
-        onClick={() => void run(download)}
+        onClick={() => void run(download, "export")}
       >
         <Download size={17} aria-hidden="true" /> {t("archiveDownload")}
       </Button>
@@ -275,7 +284,11 @@ export default function ChatArchives({
             {formatDate(staged.receipt.source_exported_at)}
           </p>
           <p>{t("archiveCount", { count: staged.receipt.message_count })}</p>
-          <Button type="button" disabled={busy} onClick={() => void run(save)}>
+          <Button
+            type="button"
+            disabled={busy}
+            onClick={() => void run(save, "apply")}
+          >
             {t("archiveSave")}
           </Button>
         </div>
@@ -457,7 +470,12 @@ export default function ChatArchives({
       )}
       {busy && <p role="status">{t("transferPending")}</p>}
       {success && <Notice kind="success">{t(success)}</Notice>}
-      {error && <Notice kind="error">{t(error)}</Notice>}
+      {error && (
+        <Notice kind="error">
+          {t(error)}
+          {detail && <TransferDiagnostic {...detail} />}
+        </Notice>
+      )}
     </div>
   );
 }

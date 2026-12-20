@@ -26,7 +26,8 @@ import {
   type CourseCatalogueExportRole,
   type CourseCatalogueStatusFilter,
 } from "./course-json-catalogue-export";
-import { getCourseJsonRejection } from "./course-json-import-review";
+import { courseJsonExportReason } from "./course-json-import-review";
+import { CourseJsonDiagnostic } from "./course-json-diagnostic";
 import { downloadCourseJson, sessionKey } from "./course-json-save";
 import { classifyCourseOffer } from "./course-offer-status";
 import type { CourseRun, Template } from "./data";
@@ -179,7 +180,7 @@ function exportErrorMessageKey(error: unknown) {
     if (error.message === "course_json_material_changed")
       return "catalogueExportMaterialChanged";
   }
-  return getCourseJsonRejection(error) ?? "exportError";
+  return courseJsonExportReason(error);
 }
 
 export function CourseJsonCatalogueExportTool(props: Props) {
@@ -993,6 +994,15 @@ function CourseJsonCatalogueExportDialog({
               {exportMutation.isError && (
                 <Notice kind="error">
                   {t(exportErrorMessageKey(exportMutation.error))}
+                  <CourseJsonDiagnostic
+                    error={exportMutation.error}
+                    stage="export"
+                    item={
+                      progress && progress.current < progress.total
+                        ? progress.current + 1
+                        : undefined
+                    }
+                  />
                 </Notice>
               )}
               <div className="page-actions">

@@ -3,6 +3,11 @@ import { useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "../auth/auth-context";
+import { requireExportSession } from "../auth/export-session";
+import { sessionCacheBoundary } from "../auth/session-cache-boundary";
+import { saveJson } from "../../lib/blob-download";
+import { TransferDiagnostic } from "../../components/transfer-diagnostic";
 import { TableImport } from "../../components/table-import";
 import { importTableRow } from "../../components/table-import-api";
 import { Button } from "../../components/ui/button";
@@ -42,6 +47,89 @@ const confirmation = {
   completed: "enrolmentConfirmComplete",
   removed: "enrolmentConfirmRemove",
 };
+
+/** Refresh roster authority at download time and release only the displayed report fields. */
+function EnrolmentReport({
+  actor,
+  courseId,
+  disabled,
+}: {
+  actor: string;
+  courseId: string;
+  disabled: boolean;
+}) {
+  const { i18n } = useTranslation("learning");
+  const de = i18n.language.startsWith("de");
+  const { session } = useAuth();
+  const boundary = sessionCacheBoundary(session?.access_token);
+  const [failure, setFailure] = useState<{ error: unknown }>();
+  const request = useMutation({
+    networkMode: "always",
+    retry: false,
+    gcTime: 0,
+    mutationFn: async () => {
+      await requireExportSession(actor, boundary);
+      const { data, error } = await db().rpc("course_enrolments", {
+        p_course_run_id: courseId,
+      });
+      if (error) throw error;
+      if (!Array.isArray(data)) throw new Error("invalid_course_enrolments");
+      const rows = (data as Enrolment[]).map(
+        ({ user_id, display_name, status }) => ({
+          user_id,
+          display_name,
+          status,
+        }),
+      );
+      await requireExportSession(actor, boundary);
+      return rows;
+    },
+  });
+  return (
+    <>
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={disabled || request.isPending}
+        onClick={() => {
+          setFailure(undefined);
+          request.mutate(undefined, {
+            onSuccess(rows) {
+              try {
+                saveJson(
+                  rows,
+                  "course-enrolments-report-" + courseId + ".json",
+                );
+              } catch (error) {
+                setFailure({ error });
+              } finally {
+                request.reset();
+              }
+            },
+          });
+        }}
+      >
+        {de ? "Belegungsbericht als JSON" : "Export enrolment report as JSON"}
+      </Button>
+      <p className="muted">
+        {de
+          ? "Der Bericht enthält auch entfernte Teilnehmende. Für den Import sind Luminovia-IDs erforderlich."
+          : "Includes removed participants. This report cannot be reimported because enrolment imports require Luminovia IDs."}
+      </p>
+      {(request.isError || failure) && (
+        <Notice kind="error">
+          {de
+            ? "Bericht konnte nicht exportiert werden."
+            : "Could not export the report."}
+          <TransferDiagnostic
+            error={failure?.error ?? request.error}
+            stage="export"
+          />
+        </Notice>
+      )}
+    </>
+  );
+}
 
 /** The company scope is resolved from the course on the server; no organisation is sent by this component. */
 export function CourseEnrolmentsPanel({
@@ -164,6 +252,14 @@ export function CourseEnrolmentsPanel({
           )}
           {enrolments.isSuccess && (
             <>
+              {enrolments.data.length > 0 && (
+                <EnrolmentReport
+                  key={actor + ":" + course.id}
+                  actor={actor}
+                  courseId={course.id}
+                  disabled={save.isPending}
+                />
+              )}
               {enrolments.data.length === 0 ? (
                 <p className="muted">{t("enrolmentEmpty")}</p>
               ) : (
