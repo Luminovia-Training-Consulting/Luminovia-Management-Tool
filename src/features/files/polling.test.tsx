@@ -170,11 +170,18 @@ it("shares duplicate attachment metadata and avoids repeated settled-file loads 
 });
 it("seeks older scoped files past a full REST page without truncating timestamp ties", async () => {
   const instant = "2026-03-01T10:00:00.321456+00:00";
+  const certificate = {
+    owner_id: "owner",
+    kind: "certificate",
+    scope: "personal",
+  };
   const first = Array.from({ length: 250 }, (_, index) => ({
+    ...certificate,
     id: `00000000-0000-4000-8000-${String(251 - index).padStart(12, "0")}`,
     created_at: instant,
   }));
   const older = {
+    ...certificate,
     id: "00000000-0000-4000-8000-000000000001",
     created_at: instant,
   };
