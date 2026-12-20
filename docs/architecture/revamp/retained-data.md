@@ -29,10 +29,12 @@ Each category counts affected groups, such as tables with changed permissions. T
 
 The Storage scan opens every path component relative to a pinned file descriptor and rejects links and special files. A second metadata pass detects files replaced or changed after the initial read.
 
+The verifier also reports `source_broken_document_links` and `target_broken_document_links`. Each counts live, clean documents without a clean current version belonging to that document and a matching `portal-clean` object at the version's path. Deleted documents and pending scans are excluded. A legacy snapshot without either document table is accepted for this check only when its Storage inventory is empty. A partial schema or restricted read makes the comparison incomplete.
+
 | Exit code | Meaning |
 | --- | --- |
-| 0 | All captured metadata, rows and file contents match. |
-| 1 | Metadata, tables, rows or files differ. A modified row counts as a difference on each side. |
+| 0 | All captured metadata, rows and file contents match and both broken-link counts are zero. |
+| 1 | Metadata, tables, rows or files differ, or either snapshot contains a broken current document link. A modified row counts as a difference on each side. |
 | 2 | Comparison incomplete. Causes include missing permissions, empty core datasets, a link, timeout or more than five million rows or directory entries per side. |
 
 ## Limits and follow-up checks

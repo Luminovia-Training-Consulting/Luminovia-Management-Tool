@@ -44,6 +44,7 @@ fn digest(fields: &[Option<&[u8]>]) -> Fingerprint {
 struct Snapshot {
     rows: Tables,
     metadata: [(&'static str, Tables); 6],
+    broken_document_links: i64,
 }
 
 fn differences(label: &str, left: Tables, mut right: Tables) -> usize {
@@ -128,6 +129,11 @@ async fn run() -> Result<bool> {
     let y = storage(Path::new(second))?;
     check_coverage(&left.rows, &x)?;
     check_coverage(&right.rows, &y)?;
+    let links_ok = left.broken_document_links == 0 && right.broken_document_links == 0;
+    println!(
+        "source_broken_document_links={} target_broken_document_links={}",
+        left.broken_document_links, right.broken_document_links
+    );
     let count = left.rows.len();
     let rows = left.rows.values().map(Vec::len).sum::<usize>();
     let changed = differences("table", left.rows, right.rows);
@@ -145,7 +151,7 @@ async fn run() -> Result<bool> {
         "source_tables={count} source_rows={rows} differing_tables={changed} source_files={} storage_source_only={lost} storage_target_only={new}",
         x.len()
     );
-    Ok(metadata_changes == 0 && changed == 0 && lost == 0 && new == 0)
+    Ok(links_ok && metadata_changes == 0 && changed == 0 && lost == 0 && new == 0)
 }
 
 #[tokio::main(flavor = "current_thread")]

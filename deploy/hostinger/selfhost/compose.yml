@@ -94,6 +94,8 @@ services:
       - -c
       - log_min_messages=fatal
       - -c
+      - jit=off
+      - -c
       - shared_buffers=128MB
       - -c
       - work_mem=4MB
@@ -103,7 +105,7 @@ services:
       - max_connections=60
     networks:
       - backend
-    mem_limit: 384m
+    # Allow PostgreSQL to use host memory during concurrent projection reads.
     pids_limit: 256
     logging:
       driver: json-file

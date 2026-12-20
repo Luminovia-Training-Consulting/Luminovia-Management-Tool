@@ -320,19 +320,10 @@ async fn check_maintenance_and_promotion(
         .await?
         .body
         .contains("Second fictional release")
-        || !client
-            .send("/assets/fictional-a1b2c3.js", "GET", &[], None)
-            .await?
-            .body
-            .contains("fictional public asset")
-        || client
-            .send("/assets/missing-old-chunk.js", "GET", &[], None)
-            .await?
-            .status
-            != 404
     {
         return Err("Atomic release promotion failed".to_owned());
     }
+    check_public_chunks(client, "second").await?;
     create_symlink("releases/first", &dir.join("site/current.previous"))?;
     fs::rename(dir.join("site/current.previous"), dir.join("site/current"))
         .map_err(|e| e.to_string())?;
@@ -344,7 +335,41 @@ async fn check_maintenance_and_promotion(
     {
         return Err("Atomic release rollback failed".to_owned());
     }
+    check_public_chunks(client, "first").await?;
     println!("PASS release promotion is atomic inside the mounted parent and old assets remain");
+    Ok(())
+}
+
+async fn check_public_chunks(client: &CaddyClient<'_>, release: &str) -> Result<(), String> {
+    for (path, expected) in [
+        ("/assets/fictional-a1b2c3.js", "shared asset"),
+        ("/workbox-a1b2c3.js", "shared worker"),
+        ("/assets/current-d4e5f6.js", release),
+        ("/workbox-d4e5f6.js", release),
+    ] {
+        let response = client.send(path, "GET", &[], None).await?;
+        if response.status != 200
+            || response.body != expected
+            || response.headers.get("cache-control").map(String::as_str)
+                != Some("public, max-age=31536000, immutable")
+        {
+            return Err(format!("Incorrect public chunk or cache policy: {path}"));
+        }
+    }
+    for path in [
+        "/assets/missing-old-chunk.js",
+        "/workbox-missing.js",
+        "/assets/private/probe.js",
+        "/assets/.env.local",
+    ] {
+        let response = client.send(path, "GET", &[], None).await?;
+        if response.status != 404
+            || response.body.contains("FICTIONAL_PRIVATE_FIXTURE")
+            || response.body.contains("<!doctype html>")
+        {
+            return Err(format!("Expected chunk rejection: {path}"));
+        }
+    }
     Ok(())
 }
 
@@ -497,16 +522,7 @@ async fn run_live_checks(
             return Err(format!("Uncached metadata failed: {path}"));
         }
     }
-    if client
-        .send("/assets/fictional-a1b2c3.js", "GET", &[], None)
-        .await?
-        .headers
-        .get("cache-control")
-        .map(String::as_str)
-        != Some("public, max-age=31536000, immutable")
-    {
-        return Err("Hashed asset cache-control mismatch".to_owned());
-    }
+    check_public_chunks(&client, "first").await?;
     passed += 1;
     println!(
         "PASS service worker/manifest update metadata stay uncached and hashed assets immutable"
@@ -637,11 +653,24 @@ async fn run_impl() -> Result<usize, String> {
         "site/releases/first/index.html",
         "<!doctype html><title>Fictional portal shell</title>",
     )?;
-    write_fixture_file(
-        dir,
-        "site/assets/fictional-a1b2c3.js",
-        "console.log('fictional public asset');",
-    )?;
+    write_fixture_file(dir, "site/assets/fictional-a1b2c3.js", "shared asset")?;
+    write_fixture_file(dir, "site/workbox-a1b2c3.js", "shared worker")?;
+    for release in ["first", "second"] {
+        for path in ["assets/current-d4e5f6.js", "workbox-d4e5f6.js"] {
+            write_fixture_file(dir, &format!("site/releases/{release}/{path}"), release)?;
+        }
+        for path in ["assets/private/probe.js", "assets/.env.local"] {
+            write_fixture_file(
+                dir,
+                &format!("site/releases/{release}/{path}"),
+                "FICTIONAL_PRIVATE_FIXTURE",
+            )?;
+        }
+    }
+    // The second release also contains the old names. Shared copies must win.
+    for path in ["assets/fictional-a1b2c3.js", "workbox-a1b2c3.js"] {
+        write_fixture_file(dir, &format!("site/releases/second/{path}"), "shadow")?;
+    }
     write_fixture_file(
         dir,
         "site/releases/first/sw.js",

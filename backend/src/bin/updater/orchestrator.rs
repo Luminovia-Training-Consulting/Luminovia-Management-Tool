@@ -2071,13 +2071,14 @@ impl<D: HostDriver> UpdateController<D> {
     }
 
     pub(crate) async fn preflight_space(&mut self, tree: &Path) -> OrchestratorResult<()> {
-        let storage_dir = self.config.root.join("data/storage");
+        // A missing bind source must not silently become an empty installation.
+        let storage_dir = compose::no_symlink_under(&self.config.root, "data/storage")
+            .map_err(|_| UpdateFailure::new("unsafe_storage_symlink"))?;
         let object_bytes = tokio::task::spawn_blocking(move || {
-            if storage_dir.exists() {
-                sum_plain_tree_bytes(&storage_dir, "unsafe_storage_symlink")
-            } else {
-                Ok(0)
+            if !storage_dir.is_dir() {
+                return Err(UpdateFailure::new("storage_directory_unavailable"));
             }
+            sum_plain_tree_bytes(&storage_dir, "unsafe_storage_symlink")
         })
         .await
         .map_err(|_| UpdateFailure::new("unexpected_update_failure"))??;
@@ -2543,65 +2544,59 @@ impl<D: HostDriver> UpdateController<D> {
         Ok(result)
     }
 
-    pub(crate) fn prepare_site(&self, tree: &Path, commit: &str) -> OrchestratorResult<PathBuf> {
-        let releases_dir = self.config.www_dir.join("releases");
-        let release = releases_dir.join(commit);
-        if fs::symlink_metadata(&release).is_ok() {
-            if let Ok(Some(current_target)) = self.driver.read_current_symlink(&self.config.www_dir)
-                && current_target == format!("releases/{commit}")
-            {
-                return Err(UpdateFailure::new("refusing_to_overwrite_active_release"));
-            }
-            fs::remove_dir_all(&release)
-                .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+    fn prepare_site(
+        &self,
+        tree: &Path,
+        commit: &str,
+        files: &ExpectedFiles,
+    ) -> OrchestratorResult<PathBuf> {
+        let www = &self.config.www_dir;
+        if !is_sha40(commit) {
+            return Err(UpdateFailure::new("invalid_release_identity"));
         }
-        fs::create_dir_all(&releases_dir)
-            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
-        copy_dir_tree(&tree.join("site"), &release)?;
+        let target = format!("releases/{commit}");
+        if self.driver.read_current_symlink(www)?.as_deref() == Some(&target) {
+            return Err(UpdateFailure::new("refusing_to_overwrite_active_release"));
+        }
+        let index = compose::no_symlink_under(tree, "site/index.html")
+            .map_err(|_| UpdateFailure::new("unsafe_release_path"))?;
+        let html = fs::read(index).map_err(|_| UpdateFailure::new("missing_site_index"))?;
+        packer::validate_index_assets(&html, |name| files.contains_key(name))
+            .map_err(|_| UpdateFailure::new("missing_index_asset"))?;
+        ensure_public_parent_dirs(www, &target, "unsafe_release_path")?;
+        let release = compose::no_symlink_under(www, &target)
+            .map_err(|_| UpdateFailure::new("unsafe_release_path"))?;
+        if release
+            .try_exists()
+            .map_err(|_| UpdateFailure::new("unsafe_release_path"))?
+        {
+            fs::remove_dir_all(&release).map_err(|_| UpdateFailure::new("unsafe_release_path"))?;
+        }
+        ensure_public_parent_dirs(www, &format!("{target}/index.html"), "unsafe_release_path")?;
 
-        let mut shared = Vec::new();
-        let assets_dir = release.join("assets");
-        if assets_dir.is_dir() {
-            collect_files_relative(&assets_dir, &assets_dir, &mut |rel, src| {
-                shared.push((
-                    src.to_path_buf(),
-                    self.config.www_dir.join("assets").join(rel),
-                ));
-                Ok(())
-            })?;
-        }
-        if let Ok(entries) = fs::read_dir(&release) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_file()
-                    && let Some(name) = path.file_name().and_then(|s| s.to_str()).map(str::to_owned)
-                    && is_workbox_asset_name(&name)
-                {
-                    let dst = self.config.www_dir.join(&name);
-                    shared.push((path, dst));
-                }
-            }
-        }
-        for (src, dst) in shared {
-            if let Some(parent) = dst.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
-            }
-            match fs::symlink_metadata(&dst) {
-                Ok(meta) => {
-                    if meta.file_type().is_symlink() || !meta.is_file() {
-                        return Err(UpdateFailure::new("immutable_asset_collision"));
+        // Use the verified manifest as the inventory. Directory traversal alone
+        // cannot detect an omitted chunk or a failed directory entry read.
+        for (name, entry) in files {
+            let Some(rel) = name.strip_prefix("site/") else {
+                continue;
+            };
+            let src = compose::no_symlink_under(tree, name)
+                .map_err(|_| UpdateFailure::new("unsafe_release_path"))?;
+            ensure_public_parent_dirs(&release, rel, "unsafe_release_path")?;
+            let dst = release.join(rel);
+            tarball::atomic_replace_file(&src, &dst, 0o644)?;
+            verify_public_file(&release, rel, entry, "release_file_mismatch")?;
+            if shared_asset(rel) {
+                ensure_public_parent_dirs(www, rel, "immutable_asset_collision")?;
+                let shared = www.join(rel);
+                match fs::symlink_metadata(&shared) {
+                    Ok(_) => (),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                        tarball::atomic_replace_file(&dst, &shared, 0o644)?;
                     }
-                    let (src_sha, _) = tarball::sha256_file(&src, MAX_FILE)?;
-                    let (dst_sha, _) = tarball::sha256_file(&dst, MAX_FILE)?;
-                    if src_sha != dst_sha {
-                        return Err(UpdateFailure::new("immutable_asset_collision"));
-                    }
+                    Err(_) => return Err(UpdateFailure::new("immutable_asset_collision")),
                 }
-                Err(err) if err.kind() == io::ErrorKind::NotFound => {
-                    tarball::atomic_replace_file(&src, &dst, 0o644)?;
-                }
-                Err(_) => return Err(UpdateFailure::new("immutable_asset_collision")),
+                verify_public_file(www, rel, entry, "immutable_asset_collision")?;
             }
         }
         Ok(release)
@@ -3479,13 +3474,14 @@ impl<D: HostDriver> UpdateController<D> {
             let archive_path = archive.to_path_buf();
             let archive_sha_owned = archive_sha.to_owned();
             let stage_path = stage.clone();
-            tokio::task::spawn_blocking(move || {
+            let expected_files = tokio::task::spawn_blocking(move || {
                 tarball::unpack_verified(
                     &archive_path,
                     &archive_sha_owned,
                     &expected_files,
                     &stage_path,
                 )
+                .map(|_| expected_files)
             })
             .await
             .map_err(|_| UpdateFailure::new("unexpected_update_failure"))??;
@@ -3588,7 +3584,7 @@ impl<D: HostDriver> UpdateController<D> {
                 self.preflight_space(&stage).await?;
             }
 
-            self.prepare_site(&stage, &commit)?;
+            let release = self.prepare_site(&stage, &commit, &expected_files)?;
 
             if mode == "full" {
                 gateway::fence_gateway(&self.config.www_dir, FenceReason::UpdateInProgress)
@@ -3706,6 +3702,7 @@ impl<D: HostDriver> UpdateController<D> {
                 self.activate_web(plan.recreate_web).await?;
             }
 
+            verify_site_before_promotion(&self.config.www_dir, &release, &expected_files)?;
             self.driver
                 .promote_symlink(&self.config.www_dir, &format!("releases/{commit}"))?;
             promoted = true;
@@ -4259,19 +4256,6 @@ fn release_candidate_json(cand: &ReleaseCandidate) -> Value {
     })
 }
 
-fn is_workbox_asset_name(name: &str) -> bool {
-    let Some(stem) = name
-        .strip_prefix("workbox-")
-        .and_then(|s| s.strip_suffix(".js"))
-    else {
-        return false;
-    };
-    !stem.is_empty()
-        && stem
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
 fn sum_plain_tree_bytes(dir: &Path, symlink_err: &'static str) -> OrchestratorResult<u64> {
     let meta = fs::symlink_metadata(dir).map_err(|_| UpdateFailure::new(symlink_err))?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
@@ -4298,51 +4282,44 @@ fn sum_plain_tree_bytes(dir: &Path, symlink_err: &'static str) -> OrchestratorRe
     Ok(total)
 }
 
-fn copy_dir_tree(src: &Path, dst: &Path) -> OrchestratorResult<()> {
-    fs::create_dir_all(dst).map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
+fn shared_asset(rel: &str) -> bool {
+    rel.starts_with("assets/") || packer::is_workbox_asset_name(rel)
+}
+
+fn verify_public_file(
+    root: &Path,
+    rel: &str,
+    entry: &ExpectedEntry,
+    error: &'static str,
+) -> OrchestratorResult<()> {
+    let path = compose::no_symlink_under(root, rel).map_err(|_| UpdateFailure::new(error))?;
+    let meta = fs::symlink_metadata(&path).map_err(|_| UpdateFailure::new(error))?;
+    if !meta.is_file() || meta.len() != entry.size {
+        return Err(UpdateFailure::new(error));
+    }
     #[cfg(unix)]
-    fs::set_permissions(dst, fs::Permissions::from_mode(0o755))
-        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
-    let mut entries = fs::read_dir(src)
-        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?
-        .collect::<io::Result<Vec<_>>>()
-        .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
-    entries.sort_by_key(|e| e.file_name());
-    for entry in entries {
-        let src_path = entry.path();
-        let dst_path = dst.join(entry.file_name());
-        let meta = fs::symlink_metadata(&src_path)
-            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
-        if meta.file_type().is_symlink() {
-            return Err(UpdateFailure::new("unsafe_release_path"));
-        }
-        if meta.is_dir() {
-            copy_dir_tree(&src_path, &dst_path)?;
-        } else if meta.is_file() {
-            tarball::atomic_replace_file(&src_path, &dst_path, 0o644)?;
-        }
+    if meta.nlink() != 1 || meta.mode() & 0o022 != 0 || meta.mode() & 0o004 == 0 {
+        return Err(UpdateFailure::new(error));
+    }
+    let (digest, size) =
+        tarball::sha256_file(&path, MAX_FILE).map_err(|_| UpdateFailure::new(error))?;
+    if digest != entry.sha256 || size != entry.size {
+        return Err(UpdateFailure::new(error));
     }
     Ok(())
 }
 
-fn collect_files_relative(
-    base: &Path,
-    cur: &Path,
-    cb: &mut impl FnMut(&Path, &Path) -> OrchestratorResult<()>,
+fn verify_site_before_promotion(
+    www: &Path,
+    release: &Path,
+    files: &ExpectedFiles,
 ) -> OrchestratorResult<()> {
-    let entries = fs::read_dir(cur).map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
-    for entry in entries {
-        let entry = entry.map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
-        let path = entry.path();
-        let meta = fs::symlink_metadata(&path)
-            .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
-        if meta.is_dir() {
-            collect_files_relative(base, &path, cb)?;
-        } else if meta.is_file() {
-            let rel = path
-                .strip_prefix(base)
-                .map_err(|_| UpdateFailure::new("unexpected_update_failure"))?;
-            cb(rel, &path)?;
+    for (name, entry) in files {
+        if let Some(rel) = name.strip_prefix("site/") {
+            verify_public_file(release, rel, entry, "release_file_mismatch")?;
+            if shared_asset(rel) {
+                verify_public_file(www, rel, entry, "immutable_asset_collision")?;
+            }
         }
     }
     Ok(())
@@ -5034,6 +5011,7 @@ mod tests {
         fs::create_dir_all(root.join("private")).unwrap();
         fs::create_dir_all(root.join("source")).unwrap();
         fs::create_dir_all(root.join("data/postgres")).unwrap();
+        fs::create_dir_all(root.join("data/storage")).unwrap();
         fs::create_dir_all(root.join("www/releases/bootstrap/assets")).unwrap();
         fs::write(
             root.join("private/selfhost.env"),
@@ -6203,6 +6181,85 @@ mod tests {
         let st = load_state(&cfg.state_file).unwrap();
         assert_eq!(st["lastAttemptMode"], "site_controller");
         assert_eq!(st["manualRecoveryRequired"], false);
+    }
+
+    #[tokio::test]
+    async fn missing_upload_directory_blocks_full_update_without_recreating_it() {
+        let tmp = TempDir::new().unwrap();
+        let cfg = setup_instance(tmp.path());
+        let storage = cfg.root.join("data/storage");
+        fs::remove_dir(&storage).unwrap();
+        let mut ctrl = make_fake_controller(tmp.path(), cfg);
+        let err = ctrl.preflight_space(tmp.path()).await.unwrap_err();
+        assert_eq!(err.code, "storage_directory_unavailable");
+        assert!(!storage.exists());
+    }
+
+    #[test]
+    fn manifest_detects_missing_shared_and_damaged_release_files_before_switch() {
+        let tmp = TempDir::new().unwrap();
+        let (_, manifest, files) = fixture(
+            tmp.path(),
+            Some(BTreeMap::from([
+                ("site/assets/nested/chunk.js".into(), b"nested".to_vec()),
+                ("site/workbox-123.js".into(), b"worker".to_vec()),
+            ])),
+        );
+        let expected = expected_files_from_manifest(&manifest).unwrap();
+        let cfg = setup_instance(tmp.path());
+        let ctrl = make_fake_controller(tmp.path(), cfg.clone());
+        let stage = tmp.path().join("stage");
+        for (name, data) in files {
+            if name.starts_with("site/") {
+                let path = stage.join(name);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, data).unwrap();
+            }
+        }
+        let old = cfg.www_dir.join("assets/old.js");
+        fs::create_dir_all(old.parent().unwrap()).unwrap();
+        fs::write(&old, b"old client").unwrap();
+        let release = ctrl.prepare_site(&stage, COMMIT, &expected).unwrap();
+        let check = || verify_site_before_promotion(&cfg.www_dir, &release, &expected);
+        check().unwrap();
+        assert_eq!(
+            fs::read(cfg.www_dir.join("workbox-123.js")).unwrap(),
+            b"worker"
+        );
+        fs::remove_file(cfg.www_dir.join("assets/nested/chunk.js")).unwrap();
+        assert_eq!(check().unwrap_err().code, "immutable_asset_collision");
+        ctrl.prepare_site(&stage, COMMIT, &expected).unwrap();
+        check().unwrap();
+        fs::write(release.join("assets/nested/chunk.js"), b"broken").unwrap();
+        assert_eq!(check().unwrap_err().code, "release_file_mismatch");
+        assert_eq!(fs::read(old).unwrap(), b"old client");
+        assert_eq!(
+            ctrl.driver
+                .read_current_symlink(&cfg.www_dir)
+                .unwrap()
+                .as_deref(),
+            Some("releases/bootstrap")
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn shared_asset_directory_cannot_redirect_into_private_storage() {
+        let tmp = TempDir::new().unwrap();
+        let (archive, manifest, files) = fixture(tmp.path(), None);
+        let cfg = setup_instance(tmp.path());
+        install_runtime_files(&cfg, &files);
+        let private = tmp.path().join("uploads");
+        fs::create_dir(&private).unwrap();
+        std::os::unix::fs::symlink(&private, cfg.www_dir.join("assets")).unwrap();
+        let mut ctrl = make_fake_controller(tmp.path(), cfg.clone());
+        let err = ctrl.apply(&archive, &manifest, None).await.unwrap_err();
+        assert_eq!(err.code, "immutable_asset_collision");
+        assert!(fs::read_dir(private).unwrap().next().is_none());
+        assert_eq!(
+            fs::read_link(cfg.www_dir.join("current")).unwrap(),
+            Path::new("releases/bootstrap")
+        );
     }
 
     #[tokio::test]

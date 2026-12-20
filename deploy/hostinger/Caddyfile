@@ -1132,18 +1132,15 @@
 				respond 404
 			}
 		}
-		# Public hashed assets may be cached long term; private downloads must not use this route.
-		handle /assets/* {
+		# Keep shared chunks available to older tabs. New releases can also carry
+		# their own hashed files under current. Missing chunks never use the SPA.
+		@publicChunks path /assets/* /workbox-*.js
+		handle @publicChunks {
 			route {
 				root * /srv
-				header >Cache-Control "public, max-age=31536000, immutable"
-				file_server
-			}
-		}
-		# Versioned public Workbox files use the same immutable cache policy.
-		handle /workbox-*.js {
-			route {
-				root * /srv
+				@privateChunk path_regexp privateChunk (?i)(^/workbox-[^/]*/|/([.]|private/|supabase/|deploy/))
+				respond @privateChunk 404
+				try_files {path} /current{path} =404
 				header >Cache-Control "public, max-age=31536000, immutable"
 				file_server
 			}
@@ -1166,8 +1163,6 @@
 				try_files {path} /index.html
 				@shell path /index.html /sw.js /registerSW.js /manifest.webmanifest
 				header @shell Cache-Control "no-cache, no-store, must-revalidate"
-				@hashed path /assets/*
-				header @hashed Cache-Control "public, max-age=31536000, immutable"
 				file_server
 			}
 		}

@@ -59,3 +59,11 @@ cannot be identified retrospectively.
 When changing a group in `backend/src/bin/common/edge_inputs.rs`, review
 the corresponding controller pin. Hash the sorted ASCII paths joined by LF
 without a final newline using SHA-256. Deploy controller and planner together.
+
+## File integrity during activation
+
+The updater uses the verified manifest to copy the site and verifies SHA-256 and length before switching the current release. It publishes public assets and Workbox scripts in the shared web directory for clients using earlier builds. The gateway also serves a missing shared file from the active release. Unknown chunks return HTTP 404. Keep old shared files while older clients may still request them.
+
+If activation reports `missing_index_asset`, rebuild the package with every referenced file. For `release_file_mismatch` or `immutable_asset_collision`, preserve the active release and inspect the manifest, file contents, ownership and links. Never overwrite an immutable URL with different bytes.
+
+Full updates require the existing `data/storage` directory. If `storage_directory_unavailable` occurs, verify the original mount and restore its availability before retrying. Do not initialize a replacement directory or copy private uploads into the public site. Run the retained-data comparison and the storage checksum check before accepting a migration.

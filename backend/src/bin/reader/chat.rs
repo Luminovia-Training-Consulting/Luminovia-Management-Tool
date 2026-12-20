@@ -39,6 +39,9 @@ pub(super) fn keys(out: &mut impl std::io::Write, login: &str) -> std::io::Resul
  revoke all on private.chat_backend_keys from public,anon,authenticated,service_role;
  grant usage on schema private to "{login}";
  grant select on private.chat_backend_keys to "{login}";
+ -- PostgreSQL checks function execution against the invoker of the view.
+ -- Keep vault schema usage and all direct secret reads unavailable.
+ grant execute on function vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea) to "{login}";
  commit;"#
     )
 }
@@ -77,6 +80,15 @@ fn key_queries(login: &str) -> (String, String) {
             .and_where(elevated.not())
             .and_where(Expr::exists(membership).not())
             .and_where(vault_access.not())
+            .and_where(
+                Expr::from(
+                    Func::cust("pg_catalog.has_schema_privilege")
+                        .arg(Expr::col(("r", "oid")))
+                        .arg("vault")
+                        .arg("USAGE"),
+                )
+                .not(),
+            )
             .take(),
     );
     let role: Expr = Expr::case(safe, login.to_owned()).finally("").into();
@@ -129,4 +141,15 @@ fn reviewer_room_queries_use_local_reader_views_and_keep_physical_tables() {
             assert_eq!(local, private);
         }
     }
+}
+
+#[test]
+fn chat_key_view_grants_only_its_required_vault_function() {
+    let mut out = Vec::new();
+    keys(&mut out, "isolated_chat").unwrap();
+    let sql = String::from_utf8(out).unwrap();
+    assert!(sql.contains("has_schema_privilege"));
+    assert!(sql.contains(r#"grant execute on function vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea) to "isolated_chat";"#));
+    assert!(!sql.contains("grant usage on schema vault"));
+    assert!(!sql.contains("grant select on vault."));
 }

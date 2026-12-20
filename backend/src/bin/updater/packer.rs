@@ -3351,6 +3351,97 @@ fn verify_checkout(source_root: &Path, commit: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub(super) fn is_workbox_asset_name(name: &str) -> bool {
+    let Some(stem) = name
+        .strip_prefix("workbox-")
+        .and_then(|s| s.strip_suffix(".js"))
+    else {
+        return false;
+    };
+    !stem.is_empty()
+        && stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Check the generated Vite entry against this release, before the shared
+/// asset cache can hide a missing chunk. The lookup takes archive paths.
+pub(super) fn validate_index_assets(
+    html: &[u8],
+    mut contains: impl FnMut(&str) -> bool,
+) -> Result<(), String> {
+    const INVALID: &str = "Invalid generated site/index.html.";
+    let mut rest = std::str::from_utf8(html).map_err(|_| INVALID)?;
+    while let Some((_, tail)) = rest.split_once('<') {
+        rest = tail;
+        if let Some(comment) = rest.strip_prefix("!--") {
+            rest = comment.split_once("-->").ok_or(INVALID)?.1;
+            continue;
+        }
+        if !rest.as_bytes().first().is_some_and(u8::is_ascii_alphabetic) {
+            continue;
+        }
+        let tag_end = rest
+            .find([' ', '\n', '\t', '\r', '/', '>'])
+            .ok_or(INVALID)?;
+        let tag = &rest[..tag_end];
+        rest = &rest[tag_end..];
+        loop {
+            rest = rest.trim_ascii_start();
+            if let Some(after) = rest.strip_prefix("/>").or_else(|| rest.strip_prefix('>')) {
+                rest = after;
+                break;
+            }
+            let end = rest
+                .find([' ', '\n', '\t', '\r', '=', '/', '>'])
+                .ok_or(INVALID)?;
+            if end == 0 {
+                return Err(INVALID.into());
+            }
+            let name = &rest[..end];
+            rest = rest[end..].trim_ascii_start();
+            let Some(after) = rest.strip_prefix('=') else {
+                continue; // Boolean attribute, e.g. crossorigin.
+            };
+            let value = after.trim_ascii_start();
+            let (url, after) = match value.chars().next().ok_or(INVALID)? {
+                quote @ ('"' | '\'') => value[1..].split_once(quote).ok_or(INVALID)?,
+                _ => value.split_at(value.find([' ', '\n', '\t', '\r', '>']).ok_or(INVALID)?),
+            };
+            rest = after;
+            if !name.eq_ignore_ascii_case("src") && !name.eq_ignore_ascii_case("href") {
+                continue;
+            }
+            let url = url.trim_ascii();
+            let path = url.split_once(['?', '#']).map_or(url, |(path, _)| path);
+            if !path.starts_with("/assets/") && !path.starts_with("/workbox-") {
+                continue;
+            }
+            if path.starts_with("/workbox-") && !is_workbox_asset_name(&path[1..]) {
+                return Err("Invalid Workbox reference in site/index.html.".into());
+            }
+            let member = format!("site{path}");
+            safe_path_profile(&member, true)?;
+            if !contains(&member) {
+                return Err(format!(
+                    "Missing asset referenced by site/index.html: {member}"
+                ));
+            }
+        }
+        // Inline scripts and styles can contain strings that look like tags.
+        if tag.eq_ignore_ascii_case("script") || tag.eq_ignore_ascii_case("style") {
+            let close = format!("</{tag}");
+            let end = rest
+                .as_bytes()
+                .windows(close.len())
+                .position(|bytes| bytes.eq_ignore_ascii_case(close.as_bytes()))
+                .ok_or(INVALID)?;
+            rest = &rest[end + close.len()..];
+        }
+    }
+    Ok(())
+}
+
 /// Validate build configuration, source inventory, and runtime contract before
 /// creating the release archive and SHA-256 manifest.
 fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
@@ -3817,9 +3908,14 @@ fn create_release(options: ReleaseOptions) -> Result<ReleaseResult, String> {
         });
     }
 
-    if !staged_entries.iter().any(|f| f.path == "site/index.html") || !configured_bundle {
+    let Some(index) = staged_entries
+        .iter()
+        .find(|f| f.path == "site/index.html")
+        .filter(|_| configured_bundle)
+    else {
         return Err("Frontend build is missing its CMS public configuration.".to_owned());
-    }
+    };
+    validate_index_assets(&index.data, |name| all_paths.contains(name))?;
     if options.verify_git {
         verify_checkout(&source_root, commit)?;
     }
@@ -5074,6 +5170,68 @@ mod tests {
             );
             assert_eq!(extracted[&name], bytes);
         }
+    }
+
+    #[test]
+    fn generated_index_checks_only_local_chunk_attributes_without_query_or_fragment() {
+        let html = br#"<!doctype html>
+            <!-- <link href="/assets/comment.css"> -->
+            <script crossorigin SRC = '/assets/app.js?v=3#main'></script>
+            <link rel="modulepreload"
+                  href="/assets/chunks/lib.js#part">
+            <link href=/assets/app.css?v=1 rel=stylesheet>
+            <script src="/workbox-A_b-1.js#ready"></script>
+            <img data-src="/assets/lazy.svg" src="https://example.com/assets/external.svg">
+            <script>const text = '<link href="/assets/not-a-tag.css">'</script>
+            <link href="/manifest.webmanifest">"#;
+        let mut seen = Vec::new();
+        validate_index_assets(html, |name| {
+            seen.push(name.to_owned());
+            true
+        })
+        .unwrap();
+        assert_eq!(
+            seen,
+            [
+                "site/assets/app.js",
+                "site/assets/chunks/lib.js",
+                "site/assets/app.css",
+                "site/workbox-A_b-1.js"
+            ]
+        );
+    }
+
+    #[test]
+    fn generated_index_rejects_missing_or_unsafe_chunks() {
+        for html in [
+            r#"<script src="/assets/missing.js?version=1"></script>"#,
+            r#"<link href='/assets/missing.css#style'>"#,
+            r#"<script src="/workbox-missing.js"></script>"#,
+        ] {
+            let error = validate_index_assets(html.as_bytes(), |_| false).unwrap_err();
+            assert!(error.contains("Missing asset"));
+            assert!(!error.contains(['?', '#']));
+        }
+        for html in [
+            r#"<script src="/assets/../index.html"></script>"#,
+            r#"<link href="/workbox-bad/name.js">"#,
+            r#"<link href="/assets/unterminated.css>"#,
+        ] {
+            assert!(validate_index_assets(html.as_bytes(), |_| true).is_err());
+        }
+        assert!(validate_index_assets(&[0xff], |_| true).is_err());
+    }
+
+    #[test]
+    fn an_unrelated_configured_bundle_cannot_mask_a_missing_entry_chunk() {
+        let f = Fixture::new();
+        f.put(
+            "dist/index.html",
+            r#"<script src="/assets/stale.js?v=1"></script>"#,
+        );
+        assert!(f.release().unwrap_err().contains("site/assets/stale.js"));
+        assert!(!f.root.join("out/cms-release.tar.gz").exists());
+        assert!(!f.root.join("out/cms-release.json").exists());
     }
 
     #[test]
