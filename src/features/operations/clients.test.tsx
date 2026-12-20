@@ -218,6 +218,13 @@ describe("private client directory capability boundary", () => {
       "aria-checked",
       "true",
     );
+    const contacts = screen.getByRole("button", { name: "Ansprechpersonen" });
+    await user.click(contacts);
+    expect(contacts).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Private first-company note")).not.toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Übersicht" }));
+    expect(screen.getByText("Private first-company note")).toBeVisible();
+    await user.click(contacts);
     await user.click(
       screen.getByRole("button", { name: organisations[1].name }),
     );

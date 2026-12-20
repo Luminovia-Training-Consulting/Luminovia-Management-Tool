@@ -2377,6 +2377,19 @@ input[type="file"]:disabled::file-selector-button {
   }
 }
 
+.person-account-controls {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.person-account-controls[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+.person-account-controls[open] > .page-actions {
+  margin-block-start: 0.5rem;
+}
+
 .person-evidence-actions-open {
   flex: 0 0 100%;
   min-width: 0;

@@ -389,3 +389,72 @@ pub(super) fn people_instructor_scores() -> SelectStatement {
         )
         .take()
 }
+
+/// Never expose account or agreement facts to a public profile or contact read.
+pub(super) fn people_readiness() -> SelectStatement {
+    let (exempt, cv) = crate::allocation::lecturer_requirements();
+    // An existing account may already be verified when invited. Compare
+    // against the latest sent request without returning any timestamps.
+    let confirmed_after_invite =
+        Expr::from(
+            Query::select()
+                .expr(Expr::col(("u", "email_confirmed_at")).is_not_null().and(
+                    Expr::col(("u", "email_confirmed_at")).gte(Expr::col(("i", "created_at"))),
+                ))
+                .from_as(("public", "invitation_requests"), "i")
+                .and_where(Expr::col(("i", "auth_user_id")).equals(("p", "id")))
+                .and_where(Expr::col(("i", "status")).eq("sent"))
+                .order_by(("i", "created_at"), sea_query::Order::Desc)
+                .limit(1)
+                .take(),
+        );
+    let pending = Expr::exists(
+        Query::select()
+            .expr(1)
+            .from_as(("private", "account_password_setup"), "pw")
+            .and_where(Expr::col(("pw", "user_id")).equals(("p", "id")))
+            .take(),
+    );
+    Query::select()
+        .expr_as(Expr::col(("p", "id")), "user_id")
+        .expr_as(confirmed_after_invite, "confirmed_after_invite")
+        .expr_as(
+            Expr::col(("u", "email_confirmed_at")).is_not_null(),
+            "confirmed",
+        )
+        .expr_as(pending, "pending")
+        .expr_as(exempt, "exempt")
+        .expr_as(cv, "cv")
+        .expr_as(person_role("admin", Expr::col(("p", "id"))), "admin")
+        .columns([
+            ("c", "id"),
+            ("c", "parent_contract_id"),
+            ("c", "version"),
+            ("c", "status"),
+            ("c", "effective_from"),
+            ("c", "expires_at"),
+            ("c", "revoked_at"),
+        ])
+        .from_as(("private", "people_staff"), "p")
+        .join_as(
+            JoinType::InnerJoin,
+            ("auth", "users"),
+            "u",
+            Expr::col(("u", "id")).equals(("p", "id")),
+        )
+        .join_as(
+            JoinType::LeftJoin,
+            ("public", "contracts"),
+            "c",
+            Expr::col(("c", "user_id")).equals(("p", "id")),
+        )
+        .and_where(path().eq("/rpc/people_directory"))
+        .and_where(any_role(&["admin", "owner", "management"]))
+        .and_where(grant("users.manage"))
+        .and_where(grant("contracts.read"))
+        .and_where(
+            person_role("lecturer", Expr::col(("p", "id")))
+                .or(person_role("senior_lecturer", Expr::col(("p", "id")))),
+        )
+        .take()
+}

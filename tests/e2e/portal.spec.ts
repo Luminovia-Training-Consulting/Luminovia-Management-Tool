@@ -954,6 +954,7 @@ test("admin verifies self-selected expertise and suspends/reactivates a fictiona
     expect(new Date(verified!.valid_until).toISOString()).toBe(
         "2029-12-31T23:59:00.000Z",
     );
+    await page.getByText("Konto verwalten", {exact: true}).click();
     await page
         .getByRole("button", {name: "Zugang sperren", exact: true})
         .click();
@@ -978,6 +979,11 @@ test("admin verifies self-selected expertise and suspends/reactivates a fictiona
         ends_at: "2030-03-01T10:00:00Z",
     });
     expect(forbidden.error).toBeTruthy();
+    const accountControls = page.locator("details.person-account-controls");
+    await expect(accountControls).toBeVisible();
+    if (await accountControls.getAttribute("open") === null) {
+        await accountControls.locator("summary").click();
+    }
     await page
         .getByRole("button", {name: "Zugang aktivieren", exact: true})
         .click();

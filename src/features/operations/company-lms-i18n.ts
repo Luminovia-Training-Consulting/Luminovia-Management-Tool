@@ -1,5 +1,7 @@
 import i18n from "../../lib/i18n";
 const texts = {
+  classesShort: ["Klassen", "Classes"],
+  participantsShort: ["Teilnehmende", "Participants"],
   ratings: ["Dozierendenbewertungen", "Instructor ratings"],
   classes: ["Unternehmensklassen verwalten", "Manage company classes"],
   participants: [

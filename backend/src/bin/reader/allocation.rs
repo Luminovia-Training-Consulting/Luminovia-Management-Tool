@@ -9,6 +9,7 @@ mod calendar;
 mod restrictions;
 #[path = "allocation/scope.rs"]
 mod scope;
+pub(crate) use scope::lecturer_requirements;
 #[path = "allocation/terms.rs"]
 mod terms;
 #[cfg(test)]

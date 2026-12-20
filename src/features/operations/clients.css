@@ -1,0 +1,31 @@
+.company-name-tags,
+.company-sections {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.company-name-tags h2 {
+  margin: 0;
+}
+
+.company-sections {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 0.75rem;
+}
+
+.company-sections .button {
+  min-block-size: 44px;
+  white-space: normal;
+}
+
+.company-sections .button[aria-pressed="true"] {
+  background: var(--blue-soft);
+  color: var(--ink);
+  border-color: var(--brand);
+}
+
+.company-section:not([hidden]) {
+  display: contents;
+}

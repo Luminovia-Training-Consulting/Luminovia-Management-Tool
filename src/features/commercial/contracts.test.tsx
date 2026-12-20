@@ -263,6 +263,14 @@ it("avoids a platform-wide contract history read and scopes addendum parents to 
   await screen.findByRole("heading", { name: "Delegated contract" });
   const user = userEvent.setup();
   const registration = await openRegistration(user, within(document.body));
+  await user.click(
+    await registration.findByRole("button", {
+      name: "Vorhandene PDF auswählen",
+    }),
+  );
+  expect(
+    registration.queryByLabelText("Ausgeführter Vertrag als PDF"),
+  ).toBeNull();
   const fileField = registration.getByLabelText("Hochgeladene Vertragsdatei");
   const save = registration.getByRole("button", {
     name: "Vertrag prüfen und freischalten",
@@ -271,6 +279,9 @@ it("avoids a platform-wide contract history read and scopes addendum parents to 
     name: "Format-validated contract.pdf",
   });
   await user.selectOptions(fileField, `scan-${target}`);
+  expect(registration.getByLabelText("Titel")).toHaveValue(
+    "Format-validated contract",
+  );
   expect(save).toBeEnabled();
   expect(
     fake.rpc.mock.calls.filter(([name]) => name === "contract_records"),
@@ -419,6 +430,11 @@ it("registers only the selected lecturer and offers only their parent contracts 
     within(parent).queryByRole("option", { name: /Other person's contract/ }),
   ).toBeNull();
   await user.selectOptions(parent, "delegated");
+  await user.click(
+    await registration.findByRole("button", {
+      name: "Vorhandene PDF auswählen",
+    }),
+  );
   await registration.findByRole("option", {
     name: "Format-validated contract.pdf",
   });
@@ -486,6 +502,9 @@ it("uses the scanner upload workflow with the lecturer as owner and registers th
     registration.getByLabelText("Titel"),
     "Fictional uploaded contract",
   );
+  expect(
+    registration.queryByLabelText("Hochgeladene Vertragsdatei"),
+  ).toBeNull();
   const pdf = new File(["%PDF"], "Uploaded.pdf", { type: "application/pdf" });
   await user.upload(
     registration.getByLabelText("Ausgeführter Vertrag als PDF"),
@@ -501,6 +520,9 @@ it("uses the scanner upload workflow with the lecturer as owner and registers th
     expect.any(Function),
   );
   await waitFor(() => expect(save).toBeEnabled());
+  expect(registration.getByLabelText("Titel")).toHaveValue(
+    "Fictional uploaded contract",
+  );
   await user.click(save);
   await waitFor(() =>
     expect(fake.rpc).toHaveBeenCalledWith(

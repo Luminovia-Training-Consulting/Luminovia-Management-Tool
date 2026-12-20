@@ -101,6 +101,8 @@ function RegisterContract({
     enabled: !boundUser,
   });
   const [document, setDocument] = useState("");
+  const [existing, setExisting] = useState(false);
+  const [suggestedTitle, setSuggestedTitle] = useState("");
   const [invalidDates, setInvalidDates] = useState(false);
   const [initialDate] = useState(() =>
     DateTime.now().setZone(zone).startOf("day").toFormat("yyyy-MM-dd'T'HH:mm"),
@@ -148,6 +150,20 @@ function RegisterContract({
       );
     },
   });
+  function selectPdf(version: string, name = "") {
+    review.reset();
+    setDocument(version);
+    const title = form.getValues("title");
+    const suggestion = name
+      .replace(/\.pdf$/i, "")
+      .trim()
+      .slice(0, 200);
+    if (!title.trim() || title === suggestedTitle)
+      form.setValue("title", suggestion, {
+        shouldValidate: Boolean(suggestion),
+      });
+    setSuggestedTitle(suggestion);
+  }
   const save = useMutation({
     mutationFn: async (values: z.infer<typeof schema>) => {
       requireOnline();
@@ -214,7 +230,8 @@ function RegisterContract({
             id="contract-person"
             {...form.register("user", {
               onChange: () => {
-                setDocument("");
+                selectPdf("");
+                setExisting(false);
                 form.setValue("parent", "");
               },
             })}
@@ -298,45 +315,68 @@ function RegisterContract({
           />
         </Field>
       </div>
-      {eligiblePerson && (
+      {eligiblePerson && !existing && (
         <CommercialPdfUpload
           key={person}
           kind="contract"
           ownerId={person}
+          expectedActor={actor}
           label={t("contractPdf")}
           disabled={!online || save.isPending}
           onDocument={(uploaded) =>
-            setDocument(uploaded?.current_version_id ?? "")
+            selectPdf(
+              uploaded?.current_version_id ?? "",
+              uploaded?.original_name,
+            )
           }
         />
       )}
-      <Field
-        id="contract-candidate"
-        label={t("contractCandidate")}
-        hint={t("contractCandidateHint")}
-      >
-        <select
+      {existing && (
+        <Field
           id="contract-candidate"
-          value={document}
-          onChange={(event) => {
-            review.reset();
-            setDocument(event.target.value);
-          }}
-          disabled={
-            !person ||
-            candidates.isPending ||
-            candidates.isError ||
-            save.isPending
-          }
+          label={t("contractCandidate")}
+          hint={t("contractCandidateHint")}
         >
-          <option value="">{t("selectContractCandidate")}</option>
-          {candidates.data?.map((candidate) => (
-            <option key={candidate.version_id} value={candidate.version_id}>
-              {candidate.file_name}
-            </option>
-          ))}
-        </select>
-      </Field>
+          <select
+            id="contract-candidate"
+            value={document}
+            onChange={(event) => {
+              const id = event.target.value;
+              selectPdf(
+                id,
+                candidates.data?.find((row) => row.version_id === id)
+                  ?.file_name,
+              );
+            }}
+            disabled={
+              !person ||
+              candidates.isPending ||
+              candidates.isError ||
+              save.isPending
+            }
+          >
+            <option value="">{t("selectContractCandidate")}</option>
+            {candidates.data?.map((candidate) => (
+              <option key={candidate.version_id} value={candidate.version_id}>
+                {candidate.file_name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {eligiblePerson && (existing || Boolean(candidates.data?.length)) && (
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={save.isPending || review.isPending}
+          onClick={() => {
+            selectPdf("");
+            setExisting(!existing);
+          }}
+        >
+          {t(existing ? "uploadContractInstead" : "chooseContractInstead")}
+        </Button>
+      )}
       {candidate && (
         <div className="form-actions">
           <Button

@@ -27,6 +27,7 @@ import {
   setCompanyParticipantClass,
 } from "./company-participant-roster-api";
 import "./company-lms-i18n";
+import "./clients.css";
 
 const InstructorRatings = lazy(() =>
   import("../learning/instructor-ratings").then((module) => ({
@@ -205,7 +206,13 @@ export function CompanyLmsDirectory({
           />
           {(view === "participants" ||
             (view === "classes" && canManageParticipants)) && (
-            <div className="company-lms-links">
+            <nav
+              aria-label={t("companyContext", { name: selected.name })}
+              className="company-lms-links company-sections"
+            >
+              <span className="badge" aria-current="page">
+                {t(view === "classes" ? "classesShort" : "participantsShort")}
+              </span>
               <Button asChild variant="secondary">
                 <Link
                   to={companyLmsLink(
@@ -217,7 +224,7 @@ export function CompanyLmsDirectory({
                   {t(view === "classes" ? "openParticipants" : "openClasses")}
                 </Link>
               </Button>
-            </div>
+            </nav>
           )}
           {view === "ratings" ? (
             <Suspense fallback={<Loading />}>

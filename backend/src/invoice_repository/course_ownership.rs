@@ -7,12 +7,19 @@ use sqlx::PgConnection;
 /// For a new room only, give the current active staff actor first ownership.
 /// The existing membership path assigns the lecturer only if no owner exists.
 /// The insert view independently enforces the same actor and offer.
-pub(super) async fn create_room(db: &mut PgConnection, job: &str) -> Result<String, ReadError> {
-    let (actor, active, roles): (String, bool, Vec<String>) =
+pub(super) async fn create_room(
+    db: &mut PgConnection,
+    job: &str,
+) -> Result<Option<String>, ReadError> {
+    let (actor, active, roles, lms_enabled): (String, bool, Vec<String>, bool) =
         crate::invoice_repository::projection_dao::course_room_creator_for_offer(job)
             .record_optional(&mut *db)
             .await?
             .ok_or(ReadError::Denied)?;
+    // Chat is optional. A disabled LMS must not roll back a valid assignment.
+    if !lms_enabled {
+        return Ok(None);
+    }
     let staff = active
         && roles.iter().any(|role| {
             matches!(
@@ -20,7 +27,9 @@ pub(super) async fn create_room(db: &mut PgConnection, job: &str) -> Result<Stri
                 "admin" | "owner" | "management" | "senior_lecturer" | "lecturer"
             )
         });
-    room_dao::create(db, job, staff.then_some(actor)).await
+    room_dao::create(db, job, staff.then_some(actor))
+        .await
+        .map(Some)
 }
 
 /// A manager can edit another person's share. Its original class and creator

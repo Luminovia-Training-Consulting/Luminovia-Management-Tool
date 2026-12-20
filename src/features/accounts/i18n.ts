@@ -23,6 +23,8 @@ const de = {
     "Aktueller Profilstand geladen. Deine Änderungen sind im Formular erhalten.",
   editProfile: "Profil bearbeiten",
   editAccess: "Rollen und Zugriffe bearbeiten",
+  accountControls: "Konto verwalten",
+  closeEvidence: "Nachweise schließen",
   manageEvidence: "Qualifikationen und Nachweise",
   statusHint:
     "Die Änderung wird erst nach Serverbestätigung wirksam. Aufträge und vereinbarte Honorare bleiben erhalten.",
@@ -225,6 +227,8 @@ const en: typeof de = {
     "The current profile is loaded. Your edits remain in the form.",
   editProfile: "Edit profile",
   editAccess: "Edit roles and access",
+  accountControls: "Manage account",
+  closeEvidence: "Close evidence",
   manageEvidence: "Qualifications and evidence",
   statusHint:
     "The change takes effect only after server confirmation. Assignments and agreed fees are retained.",

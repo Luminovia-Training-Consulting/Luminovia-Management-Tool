@@ -638,6 +638,10 @@ fn import_failure(
     id: RequestId,
 ) -> Response {
     use luminovia_backend::invoice_repository::{ImportFailure as F, ReadError};
+    let step = match &error {
+        F::Denied(step) => Some(*step),
+        _ => None,
+    };
     let (status, code, message, details) = match error {
         F::Invalid(message) => (StatusCode::BAD_REQUEST, "22023", message, None),
         F::Ineligible(reason) => (
@@ -678,13 +682,17 @@ fn import_failure(
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "import_unavailable", id);
         }
     };
-    (
+    let mut response = (
         status,
         axum::Json(
             serde_json::json!({"code":code,"message":message,"details":details,"hint":null}),
         ),
     )
-        .into_response()
+        .into_response();
+    response
+        .extensions_mut()
+        .insert(crate::api_log::ImportResult { code, step });
+    response
 }
 
 fn editor_failure(

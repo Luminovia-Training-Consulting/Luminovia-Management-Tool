@@ -41,6 +41,7 @@ test("profile access opens the exact account when two lecturers share a name", a
     try {
         await adminLogin(page, admin);
         await page.goto(`/people/${first.id}`);
+        await page.getByText("Konto verwalten", {exact: true}).click();
         await page.getByRole("link", {name: "Rollen und Zugriffe bearbeiten", exact: true}).click();
         const details = page.getByRole("dialog", {name: "Kontodetails", exact: true});
         await expect(details).toContainText(first.email);
@@ -329,6 +330,7 @@ test("authored staff profiles connect real course history, company reviews and a
             {requireData: true},
         );
         expect(updatedProfile.time_zone).toBe("Australia/Brisbane");
+        await manager.getByText("Konto verwalten", {exact: true}).click();
         await manager
             .getByRole("button", {name: "Zugang sperren", exact: true})
             .click();
@@ -337,6 +339,11 @@ test("authored staff profiles connect real course history, company reviews and a
             .getByRole("button", {name: "Kontostatus bestätigen", exact: true})
             .click();
         await expect(manager.getByRole("dialog")).toBeHidden();
+        const accountControls = manager.locator("details.person-account-controls");
+        await expect(accountControls).toBeVisible();
+        if (await accountControls.getAttribute("open") === null) {
+            await accountControls.locator("summary").click();
+        }
         await manager
             .getByRole("button", {name: "Zugang aktivieren", exact: true})
             .click();

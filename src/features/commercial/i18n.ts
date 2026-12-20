@@ -225,6 +225,8 @@ const pairs: Record<string, [string, string]> = {
     "Lade einen unterschriebenen Vertrag hoch oder prüfe eine vorhandene PDF. Mit der Freischaltung gilt der Vertrag für den angegebenen Zeitraum.",
     "Upload a signed agreement or review a pending PDF. Approval activates the agreement for the specified period.",
   ],
+  chooseContractInstead: ["Vorhandene PDF auswählen", "Choose existing PDF"],
+  uploadContractInstead: ["Neue PDF hochladen", "Upload new PDF"],
   contractCandidate: ["Hochgeladene Vertragsdatei", "Uploaded contract file"],
   pendingReview: [
     "Vertragsdateien zur Prüfung · {{count}}",

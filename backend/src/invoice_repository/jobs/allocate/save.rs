@@ -150,11 +150,13 @@ impl Command {
             .scalar_optional::<String>(&mut *db)
             .await?;
         let room = match room {
-            Some(room) => room,
+            Some(room) => Some(room),
             None => crate::invoice_repository::course_ownership::create_room(db, &self.key).await?,
         };
-        self.join(db, &room, false).await?;
-        wire_read_dao::room_owner(db, &self.person, &room).await?;
+        if let Some(room) = room {
+            self.join(db, &room, false).await?;
+            wire_read_dao::room_owner(db, &self.person, &room).await?;
+        }
         if self.review.is_some() {
             let details = json!({"job_id":self.key,"lecturer_id":self.person});
             crate::invoice_repository::journal_dao::allocate_audit(

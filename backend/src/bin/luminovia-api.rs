@@ -4,6 +4,7 @@
 #[cfg(feature = "finance-db")]
 #[path = "common/account_auth.rs"]
 mod account_auth;
+mod api_log;
 #[cfg(feature = "calendar-api")]
 mod calendar;
 #[cfg(feature = "finance-db")]
@@ -236,6 +237,10 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
 /// Apply correlation and the deadline to every request admitted by the router.
 /// An elapsed deadline drops the in-flight body read or handler future.
 async fn transport(mut request: Request, next: Next) -> Response {
+    let route = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .cloned();
     let id = RequestId(NEXT_ID.fetch_add(1, Ordering::Relaxed));
     request.headers_mut().remove("x-request-id");
     request.extensions_mut().insert(id);
@@ -262,6 +267,9 @@ async fn transport(mut request: Request, next: Next) -> Response {
         .headers_mut()
         .entry(header::CACHE_CONTROL)
         .or_insert(HeaderValue::from_static("no-store"));
+    if let Some(route) = route {
+        response.extensions_mut().insert(route);
+    }
     response
 }
 
@@ -369,7 +377,10 @@ async fn run() -> Result<(), &'static str> {
     let app = router(application);
     #[cfg(feature = "finance-db")]
     let app = finance::portal::configured(app, repository)?;
-    serve(listener, app, signal).await
+    let (app, drained) = api_log::attach(app)?;
+    let result = serve(listener, app, signal).await;
+    let _ = drained.recv_timeout(Duration::from_millis(500));
+    result
 }
 
 /// Report startup or drain failure through the process exit status.

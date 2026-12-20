@@ -124,13 +124,20 @@ select (case when exists(select from pg_trigger t
  then '{login}' else '' end)::regrole;
 
 create or replace view private.course_room_creator with(security_barrier=true) as
- select a.actor,a.offer,p.active,array(select r.role::text from public.user_roles r where r.user_id=a.actor) roles
+ select a.actor,a.offer,p.active,array(select r.role::text from public.user_roles r where r.user_id=a.actor) roles,
+  exists(select from private.reader_installation i
+   where i.edition='internal' and i.enabled
+   and (j.course_run_id is null or exists(
+    select from public.course_runs run
+    join private.company_premium_settings s on s.organisation_id=run.organisation_id
+    where run.id=j.course_run_id and s.enabled and s.activation))) as lms_enabled
  from private.allocation_scope a join public.profiles p on p.id=a.actor
+ join public.jobs j on j.id=a.offer
  where session_user='{login}'::name and current_user='authenticated'::name
  and a.actor=auth.uid() and current_setting('request.method',true)='POST';
 create or replace view private.course_room_insert with(security_barrier=true) as
  select id,job_id,owner_id from public.chat_rooms r where r.kind='lecturer_course'
- and exists(select from private.course_room_creator c where c.offer=r.job_id and
+ and exists(select from private.course_room_creator c where c.offer=r.job_id and c.lms_enabled and
  r.owner_id is not distinct from (case when c.active and
  c.roles && array['admin','owner','management','senior_lecturer','lecturer'] then c.actor end))
  with local check option;
@@ -138,6 +145,22 @@ revoke all on private.course_room_creator,private.course_room_insert from public
 grant select on private.course_room_creator to authenticated;
 grant select(id),insert(job_id,owner_id) on private.course_room_insert to authenticated;"#
     )
+}
+
+#[test]
+fn new_lecturer_rooms_require_platform_and_linked_course_lms() {
+    let mut output = Vec::new();
+    ownership(&mut output, "allocation_fixture").unwrap();
+    let sql = String::from_utf8(output).unwrap();
+    let (creator, insert) = sql
+        .split_once("create or replace view private.course_room_insert")
+        .unwrap();
+    assert!(creator.contains("i.edition='internal' and i.enabled"));
+    assert!(creator.contains("j.course_run_id is null or exists("));
+    assert!(creator.contains("s.organisation_id=run.organisation_id"));
+    assert!(creator.contains("run.id=j.course_run_id and s.enabled and s.activation"));
+    assert!(insert.contains("c.offer=r.job_id and c.lms_enabled and"));
+    assert!(insert.contains("with local check option"));
 }
 
 /// Reuse the existing internal document projection so every share excludes

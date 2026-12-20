@@ -27,6 +27,11 @@ export interface PersonSummary {
   languages: string[];
   labels: string[];
   topics: PublicTopic[];
+  readiness?: {
+    confirmed_after_invite: boolean | null;
+    setup: boolean;
+    booking: "setup" | "cv" | "contract" | "ready";
+  };
   rating_average: number;
   review_count: number;
 }
@@ -34,7 +39,7 @@ export interface PersonSummary {
 /** Extended authorized profile view for the selected person. */
 export interface PersonDetails extends Omit<
   PersonSummary,
-  "rating_average" | "review_count"
+  "rating_average" | "review_count" | "readiness"
 > {
   teaching_experience: string;
   teaching_minutes: number | null;
@@ -107,6 +112,7 @@ export const peopleDirectoryQuery = (
 ) =>
   queryOptions({
     queryKey: ["people-directory", actor, search, topic],
+    gcTime: 0,
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
         .rpc("people_directory", {

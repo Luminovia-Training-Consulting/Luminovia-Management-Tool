@@ -1,5 +1,15 @@
 # Latest workspace controls
 
+## Lecturer access and course planning
+
+In the lecturer directory, administrators, owners and management with both account management and contract read access can see the status of visible active lecturers. An invitation record shows dispatch. Mail confirmation after dispatch is evidence of confirmation, never proof that someone clicked a particular link. Account setup also requires completion of any pending password setup. The booking indicator checks today's CV and contract requirements including exemptions. The portal still checks the dates and conditions of each specific assignment. Check disabled accounts separately in account administration.
+
+Open **Konto verwalten / Manage account** on a person’s profile for access changes. To record a signed contract, upload a PDF or switch to an existing PDF. Check the selected file and validity period before activation. In their own profiles, lecturers can jump to contracts, expertise and evidence. Company administration offers section filters while preserving edits when switching sections.
+
+Automatic lecturer chat creation requires the internal LMS to be enabled. For assignments linked to a course, the company must also have enabled and activated LMS access. Disabling access preserves existing chats.
+
+## Sign-in and workspace navigation
+
 The sign-in page starts in English on a fresh browser. Use the language switcher to choose German. New accounts default to English, and notification mail follows the saved account language. Auth invitations and recovery emails include both languages, with English first.
 
 Open **Kurse / Courses** to plan a course, add its company and dates, and manage its teaching assignment. Management can confirm staff in a private draft and publish the offer separately if it should appear in the marketplace. The assignment shows the price and split permitted for your role. Use **Auftragsänderungen / Assignment changes** for requests, cancellations, sick notifications and handovers.

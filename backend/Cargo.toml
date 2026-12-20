@@ -101,7 +101,7 @@ serde_json = { version = "1", optional = true }
 sha1 = { version = "=0.10.7", optional = true }
 sha2 = { version = "0.10", optional = true }
 # Axum provides the Tower-backed middleware interfaces used by this binary.
-axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio"], optional = true }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"], optional = true }
 # Use the typed length-limit error to distinguish 413 from other body failures.
 # The isolated Auth bridge uses HTTP/1 over one loopback TCP stream, with
 # no proxy, DNS, redirect or TLS connector in its transport.

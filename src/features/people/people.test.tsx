@@ -5,9 +5,7 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -298,7 +296,40 @@ it("uses the active chat contact cache for a verified person", async () => {
   );
 });
 
-it("keeps staff JSON planning in a secondary action on the lecturer profile", async () => {
+it.each(["management", "lecturer"])(
+  "limits directory status to management for %s",
+  async (role) => {
+    fixture.roles.mockResolvedValue([role]);
+    const data = [
+      {
+        ...person,
+        rating_average: 0,
+        review_count: 0,
+        readiness: {
+          confirmed_after_invite: true,
+          setup: true,
+          booking: "contract",
+        },
+      },
+    ];
+    fixture.rpc.mockImplementation(() => {
+      const response = Promise.resolve({ data, error: null });
+      return Object.assign(response, { abortSignal: () => response });
+    });
+    setup().show();
+    await screen.findByRole("heading", { name: person.display_name });
+    for (const label of [
+      "Email confirmed",
+      "Set up",
+      "Valid contract missing",
+    ]) {
+      expect(Boolean(screen.queryByText(label))).toBe(role === "management");
+    }
+    expect(fixture.rpc).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("shows staff JSON planning directly on the lecturer profile", async () => {
   fixture.roles.mockResolvedValue(["management"]);
   fixture.rpc.mockImplementation(async (name: string) => ({
     data: name === "person_profile" ? person : [],
@@ -307,32 +338,21 @@ it("keeps staff JSON planning in a secondary action on the lecturer profile", as
   const { client, show } = setup("/people/target");
   client.setQueryData(["chat-contacts", "viewer"], [{ id: "target" }]);
   show();
-  const moreActions = await screen.findByText("More actions", {
-    selector: "summary",
-  });
-  const disclosure = moreActions.closest("details")!;
+  const planning = await screen.findByRole(
+    "button",
+    { name: "JSON planning" },
+    { timeout: 5000 },
+  );
+  expect(planning).toBeVisible();
+  expect(planning.closest("details")).toBeNull();
   const message = screen.getByRole("link", { name: "Send message" });
-  expect(disclosure).not.toContainElement(message);
-  expect(
-    screen.queryByRole("button", { name: "JSON planning" }),
-  ).not.toBeInTheDocument();
-
-  const user = userEvent.setup();
-  await user.click(moreActions);
-  expect(
-    await within(disclosure).findByRole(
-      "button",
-      { name: "JSON planning" },
-      { timeout: 5000 },
-    ),
-  ).toBeVisible();
   expect(message).toBeVisible();
 
   fixture.roles.mockResolvedValue(["client"]);
   await act(() =>
     client.invalidateQueries({ queryKey: ["user-roles", "viewer"] }),
   );
-  await waitFor(() => expect(disclosure).not.toBeInTheDocument());
+  await waitFor(() => expect(planning).not.toBeInTheDocument());
   expect(message).toBeVisible();
 });
 

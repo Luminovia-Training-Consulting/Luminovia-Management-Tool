@@ -6,6 +6,20 @@ import i18n, { accountIdentifierLabels } from "../../lib/i18n";
 // Static UI resources use the namespace's shared interpolation and pluralization contract.
 // Authored content is separate from these i18next interface strings.
 const de = {
+  inviteLabel: "Einladung",
+  inviteUnknown: "Nicht erfasst",
+  inviteConfirmed: "E-Mail bestätigt",
+  inviteSent: "Gesendet",
+  setupLabel: "Konto",
+  setupDone: "Eingerichtet",
+  setupPending: "Einrichtung offen",
+  bookingLabel: "Kursübernahme",
+  booking_ready: "Grundvoraussetzungen erfüllt",
+  booking_setup: "Konto noch offen",
+  booking_cv: "Geprüfter Lebenslauf fehlt",
+  booking_contract: "Gültiger Vertrag fehlt",
+  readinessHint:
+    "Die Bestätigung bezieht sich auf die E-Mail-Adresse seit der letzten Einladung. Ein Linkklick wird nicht erfasst. Termine, Kurszugang und Vertragslaufzeit werden bei jeder Buchung geprüft.",
   companyFeedbackDirectory: "Dozierende und Bewertungen",
   companyFeedbackHelp:
     "Bestätigte Qualifikationen und Unterrichtserfahrung ansehen. Einzelne anonymisierte Bewertungen stammen aus Kursen deiner Unternehmen.",
@@ -87,6 +101,20 @@ const de = {
   downloadCvError: "Lebenslauf konnte nicht heruntergeladen werden.",
 };
 const en: typeof de = {
+  inviteLabel: "Invitation",
+  inviteUnknown: "No record",
+  inviteConfirmed: "Email confirmed",
+  inviteSent: "Sent",
+  setupLabel: "Account",
+  setupDone: "Set up",
+  setupPending: "Setup pending",
+  bookingLabel: "Course claims",
+  booking_ready: "Basic requirements met",
+  booking_setup: "Account pending",
+  booking_cv: "Verified CV missing",
+  booking_contract: "Valid contract missing",
+  readinessHint:
+    "Confirmation refers to the email address since the last invitation. Link clicks are not tracked. Dates, course access and contract coverage are checked for each booking.",
   companyFeedbackDirectory: "Lecturers and reviews",
   companyFeedbackHelp:
     "See verified qualifications and teaching experience. Individual anonymized reviews come from your companies’ courses.",

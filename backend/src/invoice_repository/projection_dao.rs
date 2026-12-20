@@ -915,7 +915,7 @@ keyed! {single, &str;
     correct_claims_for_id => "correct_claims" ("id") [Text("lecturer_id")] lock Update;
     correct_receipts_for_request_id => "correct_receipts" ("request_id") [Col("request_digest"), Text("result"),
         Col("money_scope")];
-    course_room_creator_for_offer => "course_room_creator" ("offer") [Text("actor"), Col("active"), Col("roles")];
+    course_room_creator_for_offer => "course_room_creator" ("offer") [Text("actor"), Col("active"), Col("roles"), Col("lms_enabled")];
     coursework_cursor_for_id => "coursework_cursor" ("id") [Text("created_at")];
     coursework_members_for_team_id => "coursework_members" ("team_id") [Text("user_id")] order ["user_id": Asc];
     create_job_companies_for_id => "create_job_companies" ("id") [Col("id")] lock Share;
@@ -1188,6 +1188,10 @@ keyed! {batch, &[impl AsRef<str>];
     feedback_sessions_bounded_by_course_run_id => "feedback_sessions" ("course_run_id") [Text("course_run_id"), Text("ends_at")] limit ROW_BOUND;
     participant_sessions_bounded_by_course_run_id_details => "participant_sessions" ("course_run_id") [Text("course_run_id"),
         Text("starts_at"), Text("ends_at"), Text("register_status"), Text("state")] limit ROW_BOUND;
+    people_readiness_by_user_id => "people_readiness" ("user_id") [Text("user_id"), Col("confirmed_after_invite"),
+        Col("confirmed"), Col("pending"), Col("exempt"), Col("cv"), Col("admin"), Text("id"),
+        Text("parent_contract_id"), Named("version","contract_version"), Text("status"), Text("effective_from"),
+        Text("expires_at"), Null("revoked_at",true,Some("revoked"))] limit ROW_BOUND;
     people_scores_bounded_by_lecturer_id => "people_scores" ("lecturer_id") [Text("lecturer_id"), Int("rating")] limit ROW_BOUND;
     people_topics_bounded_by_user_id => "people_topics" ("user_id") [Text("user_id"), Text("id"), Col("label_de"),
         Col("label_en"), Text("kind"), Col("verified"), Text("valid_until")] order ["user_id": Asc, "id": Asc] limit ROW_BOUND;

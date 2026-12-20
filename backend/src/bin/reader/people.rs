@@ -9,6 +9,7 @@ mod queries;
 
 pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("people_staff", queries::people_staff()),
+    built_view!("people_readiness", queries::people_readiness()),
     built_view!("people_contacts", queries::people_contacts()),
     built_view!("people_topics", queries::people_topics()),
     built_view!("people_scores", queries::people_scores()),
@@ -53,6 +54,30 @@ mod tests {
         let sql = queries::people_instructor_scores().to_string(PostgresQueryBuilder);
         assert!(sql.contains("statement_timestamp"));
         assert!(sql.contains("evaluation_lecturers"));
+    }
+
+    #[test]
+    fn readiness_requires_directory_management_and_visible_teachers() {
+        let sql = queries::people_readiness().to_string(PostgresQueryBuilder);
+        for term in [
+            "people_staff",
+            "/rpc/people_directory",
+            "users.manage",
+            "contracts.read",
+            "management",
+            "senior_lecturer",
+            "account_password_setup",
+            "invitation_requests",
+            "created_at",
+            "email_confirmed_at",
+            "confirmed_after_invite",
+            "lecturer_takeover_exemptions",
+            "document_versions",
+            "contracts",
+        ] {
+            assert!(sql.contains(term), "{sql}");
+        }
+        assert!(!sql.contains("person_contact"));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 /** Contextual account actions use current capabilities and the existing server contracts. */
 import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -71,26 +72,35 @@ export function PersonManagementActions({
       </Dialog>
       {canManageTarget && <PersonExpertise id={id} />}
       <PersonContractAction actor={actor} id={id} name={name} />
-      {canManageTarget && (
-        <Button asChild variant="secondary">
-          <Link
-            to={`/admin/accounts?q=${encodeURIComponent(name)}&user=${encodeURIComponent(id)}`}
-          >
-            {t("editAccess")}
-          </Link>
-        </Button>
-      )}
-      {canManageTarget && status.isSuccess && (
-        <AccountActivationAction
-          key={id}
-          actor={actor}
-          id={id}
-          name={name}
-          active={status.data.active}
-        />
-      )}
-      {id !== actor && (
-        <PermanentDeleteAction kind="account" id={id} label={name} />
+      {canManageTarget ? (
+        <details key={id} className="person-account-controls">
+          <summary className="button button-secondary">
+            {t("accountControls")}
+            <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          <div className="page-actions">
+            <Button asChild variant="ghost">
+              <Link
+                to={`/admin/accounts?q=${encodeURIComponent(name)}&user=${encodeURIComponent(id)}`}
+              >
+                {t("editAccess")}
+              </Link>
+            </Button>
+            {status.isSuccess && (
+              <AccountActivationAction
+                actor={actor}
+                id={id}
+                name={name}
+                active={status.data.active}
+              />
+            )}
+            <PermanentDeleteAction kind="account" id={id} label={name} />
+          </div>
+        </details>
+      ) : (
+        id !== actor && (
+          <PermanentDeleteAction kind="account" id={id} label={name} />
+        )
       )}
     </>
   );

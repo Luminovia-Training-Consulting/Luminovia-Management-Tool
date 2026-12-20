@@ -115,6 +115,7 @@ it("opens scoped management and confirms blocking without optimistic success", a
   await i18n.changeLanguage("de");
   fake.rpc.mockResolvedValue({ error: new Error("denied") });
   mount();
+  await userEvent.click(await screen.findByText("Konto verwalten"));
   const block = await screen.findByRole("button", { name: "Zugang sperren" });
   expect(
     screen.getByRole("link", { name: "Rollen und Zugriffe bearbeiten" }),
@@ -144,6 +145,7 @@ it("keeps a pending confirmation tied to the action chosen before a status refre
   });
   mount();
   const user = userEvent.setup();
+  await user.click(await screen.findByText("Konto verwalten"));
   await user.click(
     await screen.findByRole("button", { name: "Zugang sperren" }),
   );
@@ -178,6 +180,7 @@ it("keeps a pending confirmation tied to the action chosen before a status refre
 it("hides cached account controls when management access is withdrawn", async () => {
   await i18n.changeLanguage("de");
   mount();
+  await userEvent.click(await screen.findByText("Konto verwalten"));
   await userEvent.click(
     await screen.findByRole("button", { name: "Zugang sperren" }),
   );
@@ -221,6 +224,12 @@ it("offers delegated evidence and expertise management from the selected person'
     screen.getByRole("button", { name: "Qualifikationen und Nachweise" }),
   );
   expect(await screen.findByText("Managed evidence for target")).toBeVisible();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Nachweise schließen" }),
+  );
+  expect(
+    screen.queryByText("Managed evidence for target"),
+  ).not.toBeInTheDocument();
 });
 
 /** Simulate the projected PostgREST RPC and assert the exact target sent to the server. */

@@ -13,7 +13,6 @@ import { Avatar } from "../profile/avatar";
 import { chatContactsQuery } from "../chat/api";
 import { saveDownload } from "../files/api";
 import { LoadMore } from "../../components/load-more";
-import { MoreActions } from "../../components/more-actions";
 import { PersonRatingButton } from "./person-rating";
 import { PersonContact } from "./person-contact";
 import { LuminoviaTeachingTime } from "./luminovia-teaching-time";
@@ -60,9 +59,11 @@ function biographyForLanguage(
 /** Defer card mounts so the avatar lookups for a full directory do not start together. */
 const PeopleDirectoryResults = memo(function PeopleDirectoryResults({
   rows,
+  showReadiness,
   searchPending,
 }: {
   rows: PersonSummary[];
+  showReadiness: boolean;
   searchPending: boolean;
 }) {
   const { t, i18n } = useTranslation("people");
@@ -74,6 +75,9 @@ const PeopleDirectoryResults = memo(function PeopleDirectoryResults({
   const shown = Math.min(rows.length, limit);
   return (
     <div className="section-stack" aria-busy={searchPending}>
+      {showReadiness && rows.some((person) => person.readiness) && (
+        <small>{t("readinessHint")}</small>
+      )}
       <div className="people-grid">
         {rows.slice(0, shown).map((person) => (
           <article key={person.id} className="panel person-card">
@@ -89,6 +93,32 @@ const PeopleDirectoryResults = memo(function PeopleDirectoryResults({
             <small className="public-user-id">
               {t("publicId")}: <code>{person.luminovia_user_id}</code>
             </small>
+            {showReadiness && person.readiness && (
+              <dl className="person-readiness">
+                <div>
+                  <dt>{t("inviteLabel")}</dt>
+                  <dd>
+                    {t(
+                      person.readiness.confirmed_after_invite == null
+                        ? "inviteUnknown"
+                        : person.readiness.confirmed_after_invite
+                          ? "inviteConfirmed"
+                          : "inviteSent",
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("setupLabel")}</dt>
+                  <dd>
+                    {t(person.readiness.setup ? "setupDone" : "setupPending")}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("bookingLabel")}</dt>
+                  <dd>{t(`booking_${person.readiness.booking}`)}</dd>
+                </div>
+              </dl>
+            )}
             <p>
               {biographyForLanguage(
                 person,
@@ -160,6 +190,12 @@ export function PeopleDirectory() {
   }
   return (
     <BookedPeopleDirectory
+      showReadiness={
+        portalInternalEdition &&
+        roles.data?.some((role) =>
+          ["owner", "admin", "management"].includes(role),
+        ) === true
+      }
       showCompanyDirectory={portalInternalEdition && company === true}
     />
   );
@@ -168,7 +204,9 @@ export function PeopleDirectory() {
 /** Read only confirmed filters and cancel earlier directory requests. */
 function BookedPeopleDirectory({
   showCompanyDirectory,
+  showReadiness,
 }: {
+  showReadiness: boolean;
   showCompanyDirectory: boolean;
 }) {
   const { t, i18n } = useTranslation("people");
@@ -233,6 +271,7 @@ function BookedPeopleDirectory({
         <PeopleDirectoryResults
           key={JSON.stringify([actor, appliedSearch, topic])}
           rows={people.data}
+          showReadiness={showReadiness}
           searchPending={searchTerm !== appliedSearch}
         />
       )}
@@ -383,11 +422,9 @@ function BookedPersonProfile({ id }: { id: string }) {
           session &&
           roles.isSuccess &&
           hasCourseJsonTransferRole(roles.data) && (
-            <MoreActions key={`planning-${id}`}>
-              <Suspense fallback={<Loading />}>
-                <RecordPlanningTool session={session} kind="lecturer" id={id} />
-              </Suspense>
-            </MoreActions>
+            <Suspense key={`planning-${id}`} fallback={null}>
+              <RecordPlanningTool session={session} kind="lecturer" id={id} />
+            </Suspense>
           )}
       </div>
 

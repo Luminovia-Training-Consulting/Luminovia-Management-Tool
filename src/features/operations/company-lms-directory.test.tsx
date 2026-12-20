@@ -283,6 +283,15 @@ it("opens only a current company and adds and removes an existing active member 
     await screen.findByText("Unternehmen: Fiktiver Betrieb"),
   ).toBeVisible();
   expect(screen.queryByRole("combobox", { name: "Unternehmen" })).toBeNull();
+  const navigation = screen.getByRole("navigation", {
+    name: "Unternehmen: Fiktiver Betrieb",
+  });
+  expect(navigation.querySelector('[aria-current="page"]')).toHaveTextContent(
+    "Klassen",
+  );
+  expect(
+    screen.getByRole("link", { name: "Zu den Teilnehmenden" }),
+  ).toHaveAttribute("href", "/lms?view=participants");
   await user.selectOptions(
     await screen.findByRole("combobox", { name: "Teilnehmende einer Klasse" }),
     room,

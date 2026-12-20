@@ -134,3 +134,26 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+.person-readiness {
+  display: grid;
+  width: 100%;
+  gap: 6px;
+  margin: 0;
+  padding-block: 10px;
+  border-block: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+.person-readiness > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.person-readiness dt {
+  color: var(--muted);
+}
+.person-readiness dd {
+  margin: 0;
+  font-weight: 600;
+}

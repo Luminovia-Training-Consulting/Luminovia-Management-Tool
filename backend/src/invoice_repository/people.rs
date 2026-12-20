@@ -194,6 +194,7 @@ async fn directory(db: &mut PgConnection, p: Directory) -> Result<Value> {
         .map(|r| r.try_get::<String, _>("id"))
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let observed_at = jiff::Timestamp::now();
+    let mut readiness = directory_readiness(db, &ids, observed_at.as_microsecond()).await?;
     let mut topics: HashMap<String, Vec<Value>> = HashMap::new();
     for row in bounded(
         crate::invoice_repository::projection_dao::people_topics_bounded_by_user_id(&ids)
@@ -223,13 +224,69 @@ async fn directory(db: &mut PgConnection, p: Directory) -> Result<Value> {
     for (row, id) in rows.into_iter().zip(ids) {
         let scores = reviews.remove(&id).unwrap_or_default();
         let subjects = topics.remove(&id).unwrap_or_default();
-        list.push(json!({"id":id,"luminovia_user_id":row.try_get::<Option<String>,_>("luminovia_user_id")?,
+        let mut item = json!({"id":id,"luminovia_user_id":row.try_get::<Option<String>,_>("luminovia_user_id")?,
  "display_name":row.try_get::<String,_>("display_name")?,"bio_de":row.try_get::<Option<String>,_>("bio_de")?,
  "bio_en":row.try_get::<Option<String>,_>("bio_en")?,"time_zone":row.try_get::<Option<String>,_>("time_zone")?,
  "country":row.try_get::<Option<String>,_>("country")?.unwrap_or_default(),
  "languages":row.try_get::<Option<Vec<String>>,_>("languages")?.unwrap_or_default(),
  "labels":row.try_get::<Option<Vec<String>>,_>("labels")?.unwrap_or_default(),
- "topics":subjects,"rating_average":scores.average().unwrap_or(0.0),"review_count":scores.count}));
+ "topics":subjects,"rating_average":scores.average().unwrap_or(0.0),"review_count":scores.count});
+        if let Some(status) = readiness.remove(&id) {
+            item["readiness"] = status;
+        }
+        list.push(item);
     }
     Ok(Value::Array(list))
+}
+
+/// Use one bounded query for the entire page. A current contract is a snapshot,
+/// not an authorisation to claim a specific future course.
+async fn directory_readiness(
+    db: &mut PgConnection,
+    ids: &[String],
+    now: i64,
+) -> Result<HashMap<String, Value>> {
+    use super::contracts::{Prerequisites, coverage};
+    use sqlx::postgres::PgRow;
+    let rows = bounded(
+        super::projection_dao::people_readiness_by_user_id(ids)
+            .row_all(db)
+            .await?,
+    )?;
+    let mut by_person: HashMap<String, Vec<PgRow>> = HashMap::new();
+    for row in rows {
+        by_person
+            .entry(row.try_get("user_id")?)
+            .or_default()
+            .push(row);
+    }
+    let mut results = HashMap::with_capacity(by_person.len());
+    for (user, versions) in by_person {
+        let row = versions.first().ok_or(INVALID)?;
+        let confirmed = row.try_get::<bool, _>("confirmed")?;
+        let setup = confirmed && !row.try_get::<bool, _>("pending")?;
+        let requirements = Prerequisites::person(row)?;
+        let booking = if !setup {
+            "setup"
+        } else if row.try_get::<bool, _>("admin")? || requirements == Prerequisites::Exempt {
+            "ready"
+        } else if requirements == Prerequisites::MissingCv {
+            "cv"
+        } else if row.try_get::<Option<&str>, _>("id")?.is_none()
+            || coverage(&versions, now, now)?.is_none()
+        {
+            "contract"
+        } else {
+            "ready"
+        };
+        results.insert(
+            user,
+            json!({
+                "confirmed_after_invite": row.try_get::<Option<bool>, _>("confirmed_after_invite")?,
+                "setup": setup,
+                "booking": booking,
+            }),
+        );
+    }
+    Ok(results)
 }

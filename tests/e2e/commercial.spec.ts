@@ -209,12 +209,11 @@ async function uploadContractInRegistration(dialog: Locator, name: string, pdf: 
         mimeType: "application/pdf",
         buffer: pdf,
     });
-    await expect(dialog.getByText(/PDF geprüft und bereit/)).toBeVisible({
+    await expect(dialog.getByText(/PDF geprüft und bereit/)).toContainText(name, {
         timeout: 45_000,
     });
-    const file = dialog.getByLabel("Hochgeladene Vertragsdatei");
-    await expect(file.locator("option", {hasText: name})).toHaveCount(1);
-    await file.selectOption({label: name});
+    await expect(dialog.getByLabel("Hochgeladene Vertragsdatei")).toHaveCount(0);
+    await expect(dialog.getByRole("button", {name: "Vertrag prüfen und freischalten", exact: true})).toBeEnabled();
 }
 
 test("lecturers save their own contract PDFs from their profile", async ({page}) => {
@@ -354,19 +353,8 @@ test("executed PDF receipt, original-currency earnings, invoice review and recor
     await expect(dialog.getByLabel("Dozent:in", {exact: true})).toHaveCount(0);
     await dialog.getByLabel("Titel", {exact: true}).fill(staffTitle);
     await dialog.getByLabel(/Gültig ab/).fill("2026-01-02T00:00");
-    await dialog.getByLabel("Ausgeführter Vertrag als PDF", {exact: true}).setInputFiles({
-        name: staffFile,
-        mimeType: "application/pdf",
-        buffer: pdf,
-    });
-    await expect(dialog.getByText(/PDF geprüft und bereit/)).toBeVisible({
-        timeout: 45_000,
-    });
-    await expect(
-        dialog
-            .getByLabel("Hochgeladene Vertragsdatei")
-            .locator("option", {hasText: staffFile}),
-    ).toHaveCount(1);
+    await uploadContractInRegistration(dialog, staffFile, pdf);
+    await expect(dialog.getByLabel("Titel", {exact: true})).toHaveValue(staffTitle);
     await dialog
         .getByRole("button", {name: "Vertrag prüfen und freischalten", exact: true})
         .click();
@@ -1288,16 +1276,10 @@ test("course-wide schedule change preserves the agreement through corrected hist
                         .minus({days: 7})
                         .toFormat("yyyy-MM-dd'T'HH:mm"),
                 );
-            await form
-                .getByLabel("Ausgeführter Vertrag als PDF", {exact: true})
-                .setInputFiles({
-                    name: fileName,
-                    mimeType: "application/pdf",
-                    buffer: pdf,
-                });
-            await expect(form.getByText(/PDF geprüft und bereit/)).toBeVisible({
-                timeout: 45_000,
-            });
+            await uploadContractInRegistration(form, fileName, pdf);
+            await form.getByRole("button", {name: "Vorhandene PDF auswählen", exact: true}).click();
+            await expect(form.getByLabel("Ausgeführter Vertrag als PDF", {exact: true})).toHaveCount(0);
+            await expect(form.getByRole("button", {name: "Vertrag prüfen und freischalten", exact: true})).toBeDisabled();
             await form
                 .getByLabel("Hochgeladene Vertragsdatei")
                 .selectOption({label: fileName});

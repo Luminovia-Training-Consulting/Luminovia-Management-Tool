@@ -76,33 +76,7 @@ pub(super) fn allocation_person() -> SelectStatement {
             .and_where(Expr::col(("u", "role")).eq("admin"))
             .take(),
     );
-    let exempt = exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from_as(("private", "lecturer_takeover_exemptions"), "x")
-            .and_where(Expr::col(("x", "lecturer_id")).equals(("p", "id")))
-            .take(),
-    );
-    let cv = exists(
-        Query::select()
-            .expr(Expr::val(1))
-            .from_as(("public", "documents"), "d")
-            .join_as(
-                JoinType::InnerJoin,
-                ("public", "document_versions"),
-                "v",
-                Expr::col(("v", "document_id"))
-                    .equals(("d", "id"))
-                    .and(Expr::col(("v", "id")).equals(("d", "current_version_id")))
-                    .and(Expr::col(("v", "status")).eq("clean")),
-            )
-            .and_where(Expr::col(("d", "owner_id")).equals(("p", "id")))
-            .and_where(Expr::col(("d", "kind")).eq("cv"))
-            .and_where(Expr::col(("d", "scope")).eq("personal"))
-            .and_where(Expr::col(("d", "deleted_at")).is_null())
-            .and_where(Expr::col(("d", "status")).eq("clean"))
-            .take(),
-    );
+    let (exempt, cv) = lecturer_requirements();
     Query::select()
         .columns([("p", "id"), ("p", "active")])
         .expr_as(senior, "senior")
@@ -152,4 +126,36 @@ pub(super) fn allocation_contracts() -> SelectStatement {
             Expr::col(("a", "teacher")).equals(("c", "user_id")),
         )
         .take()
+}
+
+/// Both views bind the lecturer to alias p.
+pub(crate) fn lecturer_requirements() -> (Expr, Expr) {
+    let exempt = exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "lecturer_takeover_exemptions"), "x")
+            .and_where(Expr::col(("x", "lecturer_id")).equals(("p", "id")))
+            .take(),
+    );
+    let cv = exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("public", "documents"), "d")
+            .join_as(
+                JoinType::InnerJoin,
+                ("public", "document_versions"),
+                "v",
+                Expr::col(("v", "document_id"))
+                    .equals(("d", "id"))
+                    .and(Expr::col(("v", "id")).equals(("d", "current_version_id")))
+                    .and(Expr::col(("v", "status")).eq("clean")),
+            )
+            .and_where(Expr::col(("d", "owner_id")).equals(("p", "id")))
+            .and_where(Expr::col(("d", "kind")).eq("cv"))
+            .and_where(Expr::col(("d", "scope")).eq("personal"))
+            .and_where(Expr::col(("d", "deleted_at")).is_null())
+            .and_where(Expr::col(("d", "status")).eq("clean"))
+            .take(),
+    );
+    (exempt, cv)
 }

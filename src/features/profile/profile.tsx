@@ -414,6 +414,19 @@ export function ProfilePage() {
         <strong>{t("luminoviaUserId")}:</strong>{" "}
         <code>{profile.data.luminovia_user_id}</code>
       </p>
+      {portalInternalEdition && hasTeachingRole(roles.data) && (
+        <nav className="profile-shortcuts" aria-label={t("profile")}>
+          <Link className="text-link" to="/profile/contracts">
+            {t("contracts")}
+          </Link>
+          <a className="text-link" href="#profile-expertise-heading">
+            {t("expertise")}
+          </a>
+          <a className="text-link" href="#profile-documents">
+            {t("files:cv")} · {t("files:certificate")}
+          </a>
+        </nav>
+      )}
       <div className="section-stack profile-sections">
         <AvatarEditor name={profile.data.display_name} />
         {portalInternalEdition &&
@@ -531,7 +544,9 @@ export function ProfilePage() {
           key={session!.user.id}
           actor={session!.user.id}
         />
-        <ProfileEvidence ownerId={session!.user.id} />
+        <div id="profile-documents" tabIndex={-1}>
+          <ProfileEvidence ownerId={session!.user.id} />
+        </div>
         <OwnQualificationEvidence
           topics={(topics.data ?? []).filter(({ id }) =>
             selectedTopicIds.has(id),

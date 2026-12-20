@@ -51,7 +51,7 @@ export function PersonExpertise({ id }: { id: string }) {
           );
         }}
       >
-        {t("manageEvidence")}
+        {t(open ? "closeEvidence" : "manageEvidence")}
       </Button>
       <div id={panelId} className="person-managed-expertise">
         {open && (

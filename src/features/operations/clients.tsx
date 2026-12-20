@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import "./i18n";
 import "./styles.css";
+import "./clients.css";
 import { useAuth } from "../auth/auth-context";
 import { hasCourseJsonTransferRole } from "../auth/internal-capabilities";
 import { commissionAccessQuery } from "../commercial/commission-api";
@@ -402,6 +403,7 @@ function ClientWorkspace({
   });
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string>();
+  const [requestedSection, setSection] = useState("all");
   const [orgEdit, setOrgEdit] = useState<Organisation | null | undefined>();
   const [contactEdit, setContactEdit] = useState<Contact | null | undefined>();
   const [orgTrigger, setOrgTrigger] = useState<HTMLButtonElement | null>(null);
@@ -416,6 +418,25 @@ function ClientWorkspace({
       .includes(search.toLowerCase()),
   );
   const organisation = visible.find((org) => org.id === selected) ?? visible[0];
+  const sections = [
+    { id: "all", label: de ? "Übersicht" : "Overview" },
+    ...(canCreateCompanyAccounts
+      ? [{ id: "accounts", label: de ? "Konten" : "Accounts" }]
+      : []),
+    { id: "contacts", label: t("contacts") },
+    ...(!organisation?.archived_at || canManageIntegrations
+      ? [
+          {
+            id: "training",
+            label: de ? "Kursverwaltung" : "Course administration",
+          },
+        ]
+      : []),
+    { id: "notes", label: t("notes") },
+  ];
+  const section = sections.some(({ id }) => id === requestedSection)
+    ? requestedSection
+    : "all";
   const contacts = useQuery(contactsQuery(actor, organisation?.id));
   const notes = useQuery(notesQuery(actor, organisation?.id));
   const editNotes = useQuery(notesQuery(actor, orgEdit?.id));
@@ -510,7 +531,10 @@ function ClientWorkspace({
               id="client-search"
               type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSection("all");
+                setSearch(e.target.value);
+              }}
             />
           </Field>
           <ul>
@@ -519,7 +543,10 @@ function ClientWorkspace({
                 <button
                   className="operations-select"
                   aria-pressed={organisation?.id === org.id}
-                  onClick={() => setSelected(org.id)}
+                  onClick={() => {
+                    setSection("all");
+                    setSelected(org.id);
+                  }}
                 >
                   <Building2 size={19} />
                   <span>
@@ -540,7 +567,18 @@ function ClientWorkspace({
             <header className="company-detail-header">
               <div className="section-heading">
                 <div className="company-identity">
-                  <h2>{organisation.name}</h2>
+                  <div className="company-name-tags">
+                    <h2>{organisation.name}</h2>{" "}
+                    {organisation.tags.length > 0 && (
+                      <div className="tags">
+                        {organisation.tags.map((tag) => (
+                          <span className="badge" key={tag}>
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   <p className="muted">
                     {[
                       organisation.industry,
@@ -564,8 +602,7 @@ function ClientWorkspace({
                   {t("editClient")}
                 </Button>
               </div>
-              {(organisation.tags.length > 0 ||
-                canManageCourses ||
+              {(canManageCourses ||
                 canManageContracts ||
                 (online && canTransferJson && session)) && (
                 <div className="company-header-actions">
@@ -577,15 +614,6 @@ function ClientWorkspace({
                       organisationName={organisation.name}
                       archived={Boolean(organisation.archived_at)}
                     />
-                  )}
-                  {organisation.tags.length > 0 && (
-                    <div className="tags">
-                      {organisation.tags.map((tag) => (
-                        <span className="badge" key={tag}>
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
                   )}
                   {canManageCourses && (
                     <Button asChild variant="secondary">
@@ -608,239 +636,281 @@ function ClientWorkspace({
                   )}
                 </div>
               )}
-            </header>
-            {__PORTAL_INTERNAL_EDITION__ &&
-              (canManageLms && !organisation.archived_at ? (
-                <CompanyLmsActivation
-                  actor={actor}
-                  organisationId={organisation.id}
-                  name={organisation.name}
-                  tools={{ participants: canManageCourses }}
-                  entitlement={
-                    premiumSetting && (
-                      <CompanyPremiumControl
-                        actor={actor}
-                        zone={organisation.time_zone}
-                        setting={premiumSetting}
-                        isAdmin={isAdmin}
-                        canManageEntitlement={canManageLms}
-                      />
-                    )
-                  }
-                />
-              ) : (
-                premiumSetting && (
-                  <CompanyPremiumControl
-                    actor={actor}
-                    zone={organisation.time_zone}
-                    setting={premiumSetting}
-                    isAdmin={isAdmin}
-                    canManageEntitlement={canManageLms}
-                    archived={Boolean(organisation.archived_at)}
-                  />
-                )
-              ))}
-            {__PORTAL_INTERNAL_EDITION__ &&
-              canManageCourses &&
-              !organisation.archived_at && (
-                <Suspense fallback={null}>
-                  <CompanyOperationalPresets
-                    actor={actor}
-                    organisation={organisation.id}
-                  />
-                </Suspense>
-              )}
-            {canCreateCompanyAccounts && (
-              <CompanyEmployees
-                key={organisation.id}
-                actor={actor}
-                company={organisation.id}
-                companyName={organisation.name}
-                archived={Boolean(organisation.archived_at)}
-              />
-            )}
-            <section className="company-detail-group company-contacts">
-              <div className="section-heading">
-                <h3>{t("contacts")}</h3>
-                <div className="operations-header-actions">
+              <div
+                role="group"
+                aria-label={de ? "Unternehmensbereiche" : "Company sections"}
+                className="company-sections"
+              >
+                {sections.map(({ id, label }) => (
                   <Button
-                    variant="secondary"
-                    onClick={(event) => {
-                      setContactTrigger(event.currentTarget);
-                      setContactEdit(null);
-                    }}
-                    disabled={!online}
+                    key={id}
+                    type="button"
+                    variant="ghost"
+                    aria-pressed={section === id}
+                    onClick={() => setSection(id)}
                   >
-                    {t("newContact")}
+                    {label}
                   </Button>
-                  <TableImport
-                    inDialog
-                    key={organisation.id}
-                    label={
-                      de
-                        ? "Kontakte dieser Firma importieren"
-                        : "Import contacts for this company"
-                    }
-                    filename="company-contacts"
-                    columns={["name", "position", "email", "phone", "notes"]}
-                    example={[
-                      "Alex Example",
-                      "Training",
-                      "alex@example.invalid",
-                      "",
-                      "",
-                    ]}
-                    parse={(row) =>
-                      contactSchema.parse({ ...row, archived: false })
-                    }
-                    save={(row, key, accessToken) =>
-                      importTableRow(
-                        accessToken,
-                        key,
-                        "contact",
-                        row,
-                        organisation.id,
-                      )
-                    }
-                    refresh={async () => {
-                      await Promise.all([
-                        refresh(),
-                        client.invalidateQueries({
-                          queryKey: [
-                            "company-class-directory",
-                            actor,
-                            organisation.id,
-                          ],
-                        }),
-                        refreshCourseContactViews(client, actor),
-                      ]);
-                    }}
-                  />
-                </div>
-              </div>
-              {!organisation.archived_at && (
-                <CompanyDispatchSettings
-                  actor={actor}
-                  organisations={[organisation]}
-                />
-              )}
-              <div className="operations-contact-list">
-                {contacts.isPending && <Loading />}
-                {contacts.isError && (
-                  <ErrorState retry={() => void contacts.refetch()} />
-                )}
-                {contacts.data?.map((contact) => (
-                  <article className="operations-contact" key={contact.id}>
-                    <div className="section-heading">
-                      <h3>{contact.name}</h3>
-                      {contact.archived_at && (
-                        <span className="badge">{t("archive")}</span>
-                      )}
-                    </div>
-                    {contact.position && (
-                      <p className="muted">{contact.position}</p>
-                    )}
-                    {(contact.email || contact.phone) && (
-                      <div className="company-contact-methods">
-                        {contact.email && (
-                          <a
-                            className="text-link"
-                            href={`mailto:${encodeURIComponent(contact.email)}`}
-                          >
-                            <Mail size={16} />
-                            {contact.email}
-                          </a>
-                        )}
-                        {contact.phone && (
-                          <a
-                            className="text-link"
-                            href={`tel:${contact.phone.replace(/[^+0-9]/g, "")}`}
-                          >
-                            <Phone size={16} />
-                            {contact.phone}
-                          </a>
-                        )}
-                      </div>
-                    )}
-                    {contact.notes && (
-                      <p className="preserve-text">{contact.notes}</p>
-                    )}
-                    <div className="operations-actions">
-                      <Button
-                        variant="ghost"
-                        onClick={(event) => {
-                          setContactTrigger(event.currentTarget);
-                          setContactEdit(contact);
-                        }}
-                        disabled={!online}
-                      >
-                        {t("edit")}
-                      </Button>
-                      <PermanentDeleteAction
-                        shortLabel
-                        kind="organisation_contact"
-                        id={contact.id}
-                        label={contact.name}
-                      />
-                    </div>
-                  </article>
                 ))}
               </div>
-            </section>
-            <div className="section-stack company-operation-sections">
-              {/* Each panel resets for a new organisation with its own sibling key. */}
-              {!organisation.archived_at && canManageVisibility && (
-                <AssignmentCustomerSettings
-                  key={`visibility:${organisation.id}`}
-                  organisationId={organisation.id}
-                />
-              )}
-              {!organisation.archived_at && (
-                <CompanyLecturerBlocks
-                  key={`lecturer-blocks:${organisation.id}`}
-                  actor={actor}
-                  organisations={[organisation]}
-                />
-              )}
-              {!organisation.archived_at && (
-                <CompanyLecturers
+            </header>
+            <div
+              className="company-section"
+              hidden={section !== "all" && section !== "training"}
+            >
+              {__PORTAL_INTERNAL_EDITION__ &&
+                (canManageLms && !organisation.archived_at ? (
+                  <CompanyLmsActivation
+                    actor={actor}
+                    organisationId={organisation.id}
+                    name={organisation.name}
+                    tools={{ participants: canManageCourses }}
+                    entitlement={
+                      premiumSetting && (
+                        <CompanyPremiumControl
+                          actor={actor}
+                          zone={organisation.time_zone}
+                          setting={premiumSetting}
+                          isAdmin={isAdmin}
+                          canManageEntitlement={canManageLms}
+                        />
+                      )
+                    }
+                  />
+                ) : (
+                  premiumSetting && (
+                    <CompanyPremiumControl
+                      actor={actor}
+                      zone={organisation.time_zone}
+                      setting={premiumSetting}
+                      isAdmin={isAdmin}
+                      canManageEntitlement={canManageLms}
+                      archived={Boolean(organisation.archived_at)}
+                    />
+                  )
+                ))}
+              {__PORTAL_INTERNAL_EDITION__ &&
+                canManageCourses &&
+                !organisation.archived_at && (
+                  <Suspense fallback={null}>
+                    <CompanyOperationalPresets
+                      actor={actor}
+                      organisation={organisation.id}
+                    />
+                  </Suspense>
+                )}
+            </div>
+            <div
+              className="company-section"
+              hidden={section !== "all" && section !== "accounts"}
+            >
+              {canCreateCompanyAccounts && (
+                <CompanyEmployees
                   key={organisation.id}
                   actor={actor}
-                  organisations={[organisation]}
-                />
-              )}
-              {canManageIntegrations && (
-                <CompanyIntegrations
-                  key={`integrations:${organisation.id}`}
-                  actor={actor}
-                  organisation={organisation.id}
+                  company={organisation.id}
+                  companyName={organisation.name}
                   archived={Boolean(organisation.archived_at)}
-                  zone={organisation.time_zone}
-                  canSubscribePremium={
-                    isAdmin && Boolean(premiumSetting?.enabled)
-                  }
-                  canSubscribeAccounting={canSubscribeAccounting}
-                  showWebhooks={canManageWebhooks}
-                />
-              )}
-              {!organisation.archived_at && (
-                <CompanyParticipantsPanel
-                  actor={actor}
-                  organisationId={organisation.id}
                 />
               )}
             </div>
-            <section className="company-detail-group">
-              <h3>{t("notes")}</h3>
-              {notes.isPending ? (
-                <Loading />
-              ) : notes.isError ? (
-                <ErrorState retry={() => void notes.refetch()} />
-              ) : (
-                <p className="preserve-text">{notes.data || "—"}</p>
-              )}
-              <small className="muted">{t("privateHint")}</small>
-            </section>
+            <div
+              className="company-section"
+              hidden={section !== "all" && section !== "contacts"}
+            >
+              <section className="company-detail-group company-contacts">
+                <div className="section-heading">
+                  <h3>{t("contacts")}</h3>
+                  <div className="operations-header-actions">
+                    <Button
+                      variant="secondary"
+                      onClick={(event) => {
+                        setContactTrigger(event.currentTarget);
+                        setContactEdit(null);
+                      }}
+                      disabled={!online}
+                    >
+                      {t("newContact")}
+                    </Button>
+                    <TableImport
+                      inDialog
+                      key={organisation.id}
+                      label={
+                        de
+                          ? "Kontakte dieser Firma importieren"
+                          : "Import contacts for this company"
+                      }
+                      filename="company-contacts"
+                      columns={["name", "position", "email", "phone", "notes"]}
+                      example={[
+                        "Alex Example",
+                        "Training",
+                        "alex@example.invalid",
+                        "",
+                        "",
+                      ]}
+                      parse={(row) =>
+                        contactSchema.parse({ ...row, archived: false })
+                      }
+                      save={(row, key, accessToken) =>
+                        importTableRow(
+                          accessToken,
+                          key,
+                          "contact",
+                          row,
+                          organisation.id,
+                        )
+                      }
+                      refresh={async () => {
+                        await Promise.all([
+                          refresh(),
+                          client.invalidateQueries({
+                            queryKey: [
+                              "company-class-directory",
+                              actor,
+                              organisation.id,
+                            ],
+                          }),
+                          refreshCourseContactViews(client, actor),
+                        ]);
+                      }}
+                    />
+                  </div>
+                </div>
+                {!organisation.archived_at && (
+                  <CompanyDispatchSettings
+                    actor={actor}
+                    organisations={[organisation]}
+                  />
+                )}
+                <div className="operations-contact-list">
+                  {contacts.isPending && <Loading />}
+                  {contacts.isError && (
+                    <ErrorState retry={() => void contacts.refetch()} />
+                  )}
+                  {contacts.data?.map((contact) => (
+                    <article className="operations-contact" key={contact.id}>
+                      <div className="section-heading">
+                        <h3>{contact.name}</h3>
+                        {contact.archived_at && (
+                          <span className="badge">{t("archive")}</span>
+                        )}
+                      </div>
+                      {contact.position && (
+                        <p className="muted">{contact.position}</p>
+                      )}
+                      {(contact.email || contact.phone) && (
+                        <div className="company-contact-methods">
+                          {contact.email && (
+                            <a
+                              className="text-link"
+                              href={`mailto:${encodeURIComponent(contact.email)}`}
+                            >
+                              <Mail size={16} />
+                              {contact.email}
+                            </a>
+                          )}
+                          {contact.phone && (
+                            <a
+                              className="text-link"
+                              href={`tel:${contact.phone.replace(/[^+0-9]/g, "")}`}
+                            >
+                              <Phone size={16} />
+                              {contact.phone}
+                            </a>
+                          )}
+                        </div>
+                      )}
+                      {contact.notes && (
+                        <p className="preserve-text">{contact.notes}</p>
+                      )}
+                      <div className="operations-actions">
+                        <Button
+                          variant="ghost"
+                          onClick={(event) => {
+                            setContactTrigger(event.currentTarget);
+                            setContactEdit(contact);
+                          }}
+                          disabled={!online}
+                        >
+                          {t("edit")}
+                        </Button>
+                        <PermanentDeleteAction
+                          shortLabel
+                          kind="organisation_contact"
+                          id={contact.id}
+                          label={contact.name}
+                        />
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            </div>
+            <div
+              className="company-section"
+              hidden={section !== "all" && section !== "training"}
+            >
+              <div className="section-stack company-operation-sections">
+                {/* Each panel resets for a new organisation with its own sibling key. */}
+                {!organisation.archived_at && canManageVisibility && (
+                  <AssignmentCustomerSettings
+                    key={`visibility:${organisation.id}`}
+                    organisationId={organisation.id}
+                  />
+                )}
+                {!organisation.archived_at && (
+                  <CompanyLecturerBlocks
+                    key={`lecturer-blocks:${organisation.id}`}
+                    actor={actor}
+                    organisations={[organisation]}
+                  />
+                )}
+                {!organisation.archived_at && (
+                  <CompanyLecturers
+                    key={organisation.id}
+                    actor={actor}
+                    organisations={[organisation]}
+                  />
+                )}
+                {canManageIntegrations && (
+                  <CompanyIntegrations
+                    key={`integrations:${organisation.id}`}
+                    actor={actor}
+                    organisation={organisation.id}
+                    archived={Boolean(organisation.archived_at)}
+                    zone={organisation.time_zone}
+                    canSubscribePremium={
+                      isAdmin && Boolean(premiumSetting?.enabled)
+                    }
+                    canSubscribeAccounting={canSubscribeAccounting}
+                    showWebhooks={canManageWebhooks}
+                  />
+                )}
+                {!organisation.archived_at && (
+                  <CompanyParticipantsPanel
+                    actor={actor}
+                    organisationId={organisation.id}
+                  />
+                )}
+              </div>
+            </div>
+            <div
+              className="company-section"
+              hidden={section !== "all" && section !== "notes"}
+            >
+              <section className="company-detail-group">
+                <h3>{t("notes")}</h3>
+                {notes.isPending ? (
+                  <Loading />
+                ) : notes.isError ? (
+                  <ErrorState retry={() => void notes.refetch()} />
+                ) : (
+                  <p className="preserve-text">{notes.data || "—"}</p>
+                )}
+                <small className="muted">{t("privateHint")}</small>
+              </section>
+            </div>
           </section>
         )}
       </div>
@@ -865,6 +935,7 @@ function ClientWorkspace({
             notes={orgEdit ? (editNotes.data ?? "") : ""}
             onDone={(id) => {
               setOrgEdit(undefined);
+              setSection("all");
               setSelected(id);
               setSaved(true);
             }}
