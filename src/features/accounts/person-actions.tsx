@@ -73,7 +73,11 @@ export function PersonManagementActions({
       {canManageTarget && <PersonExpertise id={id} />}
       <PersonContractAction actor={actor} id={id} name={name} />
       {canManageTarget ? (
-        <details key={id} className="person-account-controls">
+        <details
+          key={id}
+          className="person-account-controls"
+          open={status.data?.active === false}
+        >
           <summary className="button button-secondary">
             {t("accountControls")}
             <ChevronDown size={16} aria-hidden="true" />

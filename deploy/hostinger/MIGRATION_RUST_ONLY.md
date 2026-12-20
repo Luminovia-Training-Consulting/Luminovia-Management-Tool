@@ -613,7 +613,29 @@ set -euo pipefail
 "$READER_BIN" --xapi-key luminovia_xapi | $PSQL
 ```
 
-> Hinweis für nachfolgende automatische Updates mit `projectionPlan: native-projections-v1`: Hierfür nutzt der Controller einen einzigen atomar gerahmten Aufruf `luminovia-reader --refresh-plan` `[Verifiziert: projection-releases.md]`. Veraltete Views können später getrennt und **niemals** automatisch per `luminovia-reader --retire-aggregates` (nur mit `RESTRICT`) bereinigt werden.
+#### Folgeupdates mit geänderten Reader-Projektionen
+
+**Der aktuelle Rust-Updater installiert die Reader-Projektionen nicht selbst.** Das Release enthält das Inventar `projectionPlan: native-projections-v1` (siehe `scripts/revamp/migration-history/src/artifacts.rs`). Im Pfad für Laufzeitupdates startet `UpdateController::apply` in `backend/src/bin/updater/orchestrator.rs` nach dem Datenbankstart, gegebenenfalls ausstehenden Migrationen und dem PostgREST-Schema-Reload die schreibenden Dienste. Der Reload erzeugt keine Views. Auch ein erfolgreiches GitHub-Release bestätigt den Projektionsstand auf dem Host nicht.
+
+`luminovia-reader --refresh-plan` erzeugt pro Schritt ein eigenes SQL-Skript mit abschließendem Nullbyte. Jedes Skript hat seine eigenen Transaktionsgrenzen (siehe `backend/src/bin/reader/refresh_plan.rs`). Die Ausgabe darf nicht direkt an `psql` gehen. Für die manuelle Installation die einzelnen Aufrufe oben verwenden.
+
+1. Vor dem Update den tatsächlich installierten Controller und mögliche hostseitige Zusatzschritte prüfen. Den Ablauf mit dem bisherigen Datenbankstand auf einem isolierten Klon testen. Bei geänderten Projektionen die automatische Aktivierung bis zur koordinierten Umstellung pausieren. Einen bereits laufenden Updater kontrolliert abschließen lassen. Backup und Wiederherstellung gemäß Abschnitt 2 prüfen und die Wartungssperre gemäß Abschnitt 3 setzen.
+2. Solange der öffentliche Zugriff gesperrt ist und die Rust-Clients gestoppt sind, die Datenbankbasis gemäß Abschnitt 5.1 prüfen. Reader, API und Webpaket aus demselben geprüften Commit bereitstellen. Mit dem **Reader dieses Releases** zuerst Schritt 1 mit beiden eingerichteten Logins und danach die für die Installation vorgesehenen Schritte in der obigen Reihenfolge ausführen. Bei Fehlern gesperrt bleiben und bereits abgeschlossene Schritte berücksichtigen.
+3. Vor dem API-Start die benötigten Spalten ohne Nutzdaten prüfen. Mit der oben definierten Variable `PSQL` bricht der folgende Test bei fehlenden Views oder Spalten ab.
+
+```bash
+$PSQL <<'SQL'
+BEGIN READ ONLY;
+SELECT user_id, confirmed_after_invite FROM private.people_readiness LIMIT 0;
+SELECT actor, offer, lms_enabled FROM private.course_room_creator LIMIT 0;
+SELECT id, job_id, owner_id FROM private.course_room_insert LIMIT 0;
+COMMIT;
+SQL
+```
+
+4. Nach Abschnitt 5.4 die passenden Dienste gemäß Abschnitt 8 starten. Vor der Freigabe mit einem berechtigten Testkonto das Dozentenverzeichnis abrufen. Auf dem isolierten Klon je eine neue Kurszuweisung mit deaktiviertem und aktiviertem LMS prüfen. Bei deaktiviertem LMS muss die Zuweisung ohne neuen Dozentenchat gelingen. Bei aktiviertem Plattform- und Firmen-LMS darf für denselben Auftrag nur ein Raum entstehen. Bestehende Räume müssen erhalten bleiben.
+
+Veraltete Views separat mit `luminovia-reader --retire-aggregates` und `RESTRICT` prüfen. Die Bereinigung gehört nicht zum Projektionswechsel.
 
 ### 5.4 Maintenance-/Timer-/Push-Schemas & PostgREST-Reload
 
@@ -974,8 +996,11 @@ systemctl enable --now \
   luminovia-notices.timer \
   luminovia-push.timer \
   luminovia-complete-backup.timer \
-  luminovia-deployment-monitor.timer \
-  luminovia-update.timer
+  luminovia-deployment-monitor.timer
+
+# Erst wenn der Host Projektionswechsel gemäß Abschnitt 5.3 vor dem
+# Dienststart sicherstellt, die automatische Aktivierung separat einschalten.
+# systemctl enable --now luminovia-update.timer
 
 # OS-Updates + 03:30-UTC-Reboot-Timer einrichten (prüft --check-fresh vor Ausführung!):
 bash /opt/luminovia-portal/source/deploy/hostinger/maintenance/configure-os-daily.sh --apply
@@ -1106,7 +1131,7 @@ systemctl list-timers --all 'luminovia-*' 'apt-daily*'
 # - luminovia-complete-backup.timer   : täglich 02:00 UTC
 # - apt-daily-upgrade.timer           : täglich 03:00 UTC (prüft Backup-Freshness <= 26h!)
 # - luminovia-required-reboot.timer   : täglich 03:30 UTC (nur bei /run/reboot-required)
-# - luminovia-update.timer            : stündlich (hourly)
+# - luminovia-update.timer            : bei freigegebener Automatik stündlich (Abschnitt 5.3)
 # - luminovia-deployment-monitor.timer: alle 5 Minuten (OnUnitInactiveSec=5min)
 # - luminovia-maintenance.timer       : alle 5 Minuten UTC (*:00/5:00)
 # - luminovia-notices.timer           : alle 5 Minuten UTC (*:00/5:00 + 30s Jitter)

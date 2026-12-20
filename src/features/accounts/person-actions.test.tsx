@@ -17,6 +17,7 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { PersonManagementActions } from "./person-actions";
+import { UnavailablePerson } from "./unavailable-person";
 
 const lecturer = "d415d832-e22e-4e32-bacc-180811de988c";
 const fake = vi.hoisted(() => ({
@@ -86,14 +87,18 @@ vi.mock("../../lib/supabase", () => ({
 }));
 let client: QueryClient;
 
-function mount(id = "target") {
+function mount(id = "target", unavailable = false) {
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <PersonManagementActions id={id} name="Fictional person" />
+        {unavailable ? (
+          <UnavailablePerson id={id} retry={vi.fn()} />
+        ) : (
+          <PersonManagementActions id={id} name="Fictional person" />
+        )}
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -137,6 +142,34 @@ it("opens scoped management and confirms blocking without optimistic success", a
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
+it("exposes reactivation when management remounts for an inactive profile", async () => {
+  await i18n.changeLanguage("de");
+  fake.active = false;
+  fake.rpc.mockResolvedValueOnce({
+    data: { display_name: "Fictional person" },
+    error: null,
+  });
+  mount("target", true);
+  expect(
+    await screen.findByText(
+      /Das öffentliche Profil ist derzeit nicht verfügbar/,
+    ),
+  ).toBeVisible();
+  expect(fake.rpc).toHaveBeenCalledWith("managed_profile", {
+    p_user_id: "target",
+  });
+  const restore = await screen.findByRole("button", {
+    name: "Zugang aktivieren",
+  });
+  expect(restore.closest("details")).toHaveAttribute("open");
+  await userEvent.click(restore);
+  expect(fake.rpc).not.toHaveBeenCalledWith(
+    "set_user_active",
+    expect.anything(),
+  );
+  expect(screen.getByRole("dialog")).toBeVisible();
+});
+
 it("keeps a pending confirmation tied to the action chosen before a status refresh", async () => {
   await i18n.changeLanguage("de");
   fake.rpc.mockResolvedValue({

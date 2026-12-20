@@ -979,11 +979,9 @@ test("admin verifies self-selected expertise and suspends/reactivates a fictiona
         ends_at: "2030-03-01T10:00:00Z",
     });
     expect(forbidden.error).toBeTruthy();
-    const accountControls = page.locator("details.person-account-controls");
-    await expect(accountControls).toBeVisible();
-    if (await accountControls.getAttribute("open") === null) {
-        await accountControls.locator("summary").click();
-    }
+    await expect(
+        page.getByText(/Das öffentliche Profil ist derzeit nicht verfügbar/),
+    ).toBeVisible();
     await page
         .getByRole("button", {name: "Zugang aktivieren", exact: true})
         .click();
@@ -995,6 +993,7 @@ test("admin verifies self-selected expertise and suspends/reactivates a fictiona
         .getByRole("button", {name: "Kontostatus bestätigen", exact: true})
         .click();
     await expect(restore).not.toBeVisible();
+    await expect(page.locator(".public-user-id")).toBeVisible();
     await expect
         .poll(async () => {
             const {data} = await actor.client

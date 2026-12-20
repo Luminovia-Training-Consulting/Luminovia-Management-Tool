@@ -383,11 +383,9 @@ test("authored staff profiles connect real course history, company reviews and a
             .getByRole("button", {name: "Kontostatus bestätigen", exact: true})
             .click();
         await expect(manager.getByRole("dialog")).toBeHidden();
-        const accountControls = manager.locator("details.person-account-controls");
-        await expect(accountControls).toBeVisible();
-        if (await accountControls.getAttribute("open") === null) {
-            await accountControls.locator("summary").click();
-        }
+        await expect(
+            manager.getByText(/Das öffentliche Profil ist derzeit nicht verfügbar/),
+        ).toBeVisible();
         await manager
             .getByRole("button", {name: "Zugang aktivieren", exact: true})
             .click();
@@ -396,6 +394,7 @@ test("authored staff profiles connect real course history, company reviews and a
             .getByRole("button", {name: "Kontostatus bestätigen", exact: true})
             .click();
         await expect(manager.getByRole("dialog")).toBeHidden();
+        await expect(manager.locator(".public-user-id")).toBeVisible();
         const reactivatedProfile = await checked(
             service
                 .from("profiles")
