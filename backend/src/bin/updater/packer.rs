@@ -6,6 +6,8 @@
 //! creates a deterministic `.tar.gz` archive over `flate2::write::GzEncoder` and
 //! publishes the archive and manifest exclusively.
 
+#[path = "../common/api_key_prefix.rs"]
+mod api_key_prefix;
 use super::config::{is_lower_hex as is_hex, is_native_binary_path, release_paths, sha256_hex};
 use base64::{
     Engine as _,
@@ -2730,8 +2732,8 @@ fn assert_no_credentials(
 
     // Check sb_secret_[A-Za-z0-9_-]{16,}
     let mut search_from = 0usize;
-    while let Some(pos) = text[search_from..].find("sb_secret_") {
-        let start = search_from + pos + "sb_secret_".len();
+    while let Some(pos) = text[search_from..].find(api_key_prefix::SECRET) {
+        let start = search_from + pos + api_key_prefix::SECRET.len();
         let count = bytes[start..]
             .iter()
             .take_while(|&&b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
@@ -2884,7 +2886,7 @@ fn assert_no_credentials(
     if source.starts_with("site/") && text.contains("VITE_SUPABASE_PUBLISHABLE_KEY=") {
         return Err("Frontend output contains an environment file.".to_owned());
     }
-    if source.starts_with("site/") && public_key.starts_with("sb_secret_") {
+    if source.starts_with("site/") && public_key.starts_with(api_key_prefix::SECRET) {
         return Err("Secret key cannot be public build configuration.".to_owned());
     }
     Ok(())

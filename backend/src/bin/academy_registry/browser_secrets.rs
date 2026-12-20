@@ -1,4 +1,6 @@
 //! Scan only public delivery files. Never return the matching bytes.
+#[path = "../common/api_key_prefix.rs"]
+mod api_key_prefix;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 
 fn token(b: u8) -> bool {
@@ -35,11 +37,13 @@ fn privileged(payload: &[u8]) -> bool {
 
 pub(super) fn contains(source: &str) -> bool {
     if source.split("-----BEGIN ").skip(1).any(private_key)
-        || source.match_indices("sb_secret_").any(|(i, prefix)| {
-            source.as_bytes()[i + prefix.len()..]
-                .get(..16)
-                .is_some_and(|s| s.iter().copied().all(token))
-        })
+        || source
+            .match_indices(api_key_prefix::SECRET)
+            .any(|(i, prefix)| {
+                source.as_bytes()[i + prefix.len()..]
+                    .get(..16)
+                    .is_some_and(|s| s.iter().copied().all(token))
+            })
     {
         return true;
     }

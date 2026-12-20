@@ -1,5 +1,7 @@
 //! Diagnostic redaction, receipt validation, and bounded failure inspection.
 
+#[path = "../../../common/api_key_prefix.rs"]
+mod api_key_prefix;
 use super::{
     OWNERSHIP_LABEL,
     process::{ChildCommand, compose_ps_id, inspect_owned_container, run_child, run_compose},
@@ -77,8 +79,8 @@ fn replace_sb_keys(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut i = 0usize;
     while i < bytes.len() {
-        let matched_prefix = if bytes[i..].starts_with(b"sb_secret_") {
-            Some("sb_secret_".len())
+        let matched_prefix = if bytes[i..].starts_with(api_key_prefix::SECRET.as_bytes()) {
+            Some(api_key_prefix::SECRET.len())
         } else if bytes[i..].starts_with(b"sb_publishable_") {
             Some("sb_publishable_".len())
         } else {

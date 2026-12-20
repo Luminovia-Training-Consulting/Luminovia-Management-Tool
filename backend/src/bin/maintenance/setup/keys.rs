@@ -1,3 +1,5 @@
+#[path = "../../common/api_key_prefix.rs"]
+mod api_key_prefix;
 use base64::{
     Engine as _,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
@@ -73,7 +75,7 @@ pub(super) fn generate() -> Result<BTreeMap<String, String>, &'static str> {
         ("ANON_KEY_ASYMMETRIC", asymmetric("anon")?),
         ("SERVICE_ROLE_KEY_ASYMMETRIC", asymmetric("service_role")?),
         ("SUPABASE_PUBLISHABLE_KEY", opaque("sb_publishable_")?),
-        ("SUPABASE_SECRET_KEY", opaque("sb_secret_")?),
+        ("SUPABASE_SECRET_KEY", opaque(api_key_prefix::SECRET)?),
     ] {
         out.insert(k.into(), v);
     }

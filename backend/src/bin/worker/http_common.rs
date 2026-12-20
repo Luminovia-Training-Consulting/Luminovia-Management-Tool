@@ -1,4 +1,6 @@
 //! Shared HTTP header, CORS, bearer, UUID, and response helpers for worker adapters.
+#[path = "../common/api_key_prefix.rs"]
+mod api_key_prefix;
 use axum::{
     body::Body,
     http::{HeaderMap, HeaderValue, StatusCode, header},
@@ -45,7 +47,7 @@ pub(super) fn is_json_content_type(headers: &HeaderMap) -> bool {
 pub(super) fn valid_bearer_token(value: &str) -> bool {
     luminovia_backend::bearer::is_valid_token(value)
         && value.len() <= MAX_BEARER_TOKEN
-        && !value.starts_with("sb_secret_")
+        && !value.starts_with(api_key_prefix::SECRET)
 }
 
 pub(super) fn bearer_token(headers: &HeaderMap) -> Option<&str> {

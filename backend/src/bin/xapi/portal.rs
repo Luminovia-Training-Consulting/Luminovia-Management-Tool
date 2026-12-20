@@ -1,3 +1,5 @@
+#[path = "../common/api_key_prefix.rs"]
+mod api_key_prefix;
 use super::*;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 
@@ -66,7 +68,7 @@ impl Portal {
             .get("access_token")
             .and_then(Value::as_str)
             .filter(|s| {
-                !s.starts_with("sb_secret_")
+                !s.starts_with(api_key_prefix::SECRET)
                     && !s.is_empty()
                     && s.len() <= 16_384
                     && !s
