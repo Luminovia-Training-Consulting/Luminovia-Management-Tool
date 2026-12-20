@@ -375,6 +375,10 @@ const labels = {
     "Der Kursimport erfordert im internen Portal die Rolle Admin oder Management und das Recht zur Kursverwaltung. Für enthaltene Aufträge ist zusätzlich die Auftragsverwaltung erforderlich.",
     "Course imports require the admin or management role and course management permission in the internal portal. Importing offers also requires job management permission.",
   ],
+  batchTopicsAccess: [
+    "Zum Anlegen fehlender Themen benötigst du die Berechtigung zur Themenverwaltung. Lass die Themen vorab anlegen oder verwende vorhandene Einträge.",
+    "Creating missing topics requires permission to manage the taxonomy. Ask a manager to add the topics first or use existing entries.",
+  ],
   batchCourseAccess: [
     "Der Server hat das Anlegen der Kursvorlage oder des Termins abgelehnt. Prüfe das Zielunternehmen und die Kursrechte.",
     "The server denied creation of the course template or run. Check the target company and course permissions.",
@@ -505,8 +509,8 @@ const labels = {
     "A delivery override does not match exactly one scheduled session in the package. Check both the session and override dates.",
   ],
   unmatchedTopics: [
-    "Mindestens ein Thema lässt sich im Zielportal nicht eindeutig zuordnen. Vergleiche die Themen des Pakets mit dem aktiven Themenkatalog.",
-    "At least one topic does not match exactly one active entry in the destination portal. Compare the package topics with its active catalogue.",
+    "Mindestens ein Thema lässt sich im Zielportal nicht eindeutig zuordnen. Prüfe Typ und beide Bezeichnungen. Neue Themen erlauben topic, tool oder language und bis zu 120 Zeichen pro Bezeichnung.",
+    "At least one topic does not match exactly one active entry in the destination portal. Check the kind and both labels. New topics require topic, tool or language and up to 120 characters per label.",
   ],
   course: ["Kurs", "Course"],
   template: ["Kursvorlage", "Course template"],

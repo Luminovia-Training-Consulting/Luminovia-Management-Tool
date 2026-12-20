@@ -17,6 +17,7 @@ import { ParticipantPlacementFields } from "../operations/participant-placement-
 import { emptyParticipantPlacement } from "../operations/company-participant-schema";
 import { LecturerCompensation } from "../commercial/lecturer-compensation";
 import { ManagedExpertise } from "../admin/people";
+import { MailDeliveryRecovery } from "../admin/mail-delivery-recovery";
 import { InviteForm } from "../admin/invite";
 import { commissionAccessQuery } from "../commercial/commission-api";
 import { db } from "../../lib/supabase";
@@ -213,6 +214,7 @@ function AccountsDirectory({
   canVerify,
   canManageContracts,
   canManageCompanies,
+  canRecoverInvitations,
   canManageExemptions,
   canManageApiAccess,
 }: {
@@ -221,6 +223,7 @@ function AccountsDirectory({
   canVerify: boolean;
   canManageContracts: boolean;
   canManageCompanies: boolean;
+  canRecoverInvitations: boolean;
   canManageExemptions: boolean;
   canManageApiAccess: boolean;
 }) {
@@ -234,6 +237,7 @@ function AccountsDirectory({
   const [selectedProfile, setOpenAccount] = useState<AccountPerson | null>(
     null,
   );
+  const [showFailures, setShowFailures] = useState(false);
   const [ownApiOpen, setOwnApiOpen] = useState(false);
   const [ownApiBusy, setOwnApiBusy] = useState(false);
   const requestedUser = z
@@ -624,12 +628,29 @@ function AccountsDirectory({
               {t("apiOwnAccess")}
             </Button>
           )}
+          {canRecoverInvitations && (
+            <Button
+              variant="secondary"
+              aria-expanded={showFailures}
+              onClick={() => setShowFailures(!showFailures)}
+            >
+              {t("retryInvitations")}
+            </Button>
+          )}
           {canAssign && (
             <Button disabled={!online} onClick={() => setCreateOpen(true)}>
               {t("createTitle")}
             </Button>
           )}
         </div>
+        {canRecoverInvitations && showFailures && (
+          <MailDeliveryRecovery
+            actor={actorId}
+            readOnly={false}
+            academy={false}
+            invitationsOnly
+          />
+        )}
         <p className="account-directory-count">
           {accountPage && t("count", { count: accountPage.total })}
         </p>
@@ -967,6 +988,10 @@ export function AccountsPage() {
           canAssign={permissions.data.includes("users.roles.manage")}
           canManageExemptions={roles.data?.includes("admin") ?? false}
           canManageApiAccess={roles.isSuccess && roles.data.includes("admin")}
+          canRecoverInvitations={
+            permissions.data.includes("mail.settings.manage") &&
+            permissions.data.includes("users.roles.manage")
+          }
           canVerify={permissions.data.includes("qualifications.verify")}
           canManageContracts={permissions.data.includes("contracts.manage")}
           canManageCompanies={permissions.data.includes("organisations.manage")}

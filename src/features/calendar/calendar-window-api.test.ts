@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
+import { calendarCourseRunsQuery } from "../operations/data";
 import {
   calendarAssignmentsQuery,
   calendarAssignmentStartQuery,
@@ -49,6 +51,13 @@ describe("calendar-window-api and course-window-schema", () => {
     vi.unstubAllEnvs();
   });
 
+  it("keeps personal conflict checks separate from the shared calendar cache", () => {
+    const window = { from: "2030-01-01", to: "2030-02-01" };
+    expect(calendarAssignmentsQuery("actor", window).queryKey).not.toEqual(
+      calendarAssignmentsQuery("actor", window, false).queryKey,
+    );
+  });
+
   it("omits lecturer_id filters in PGRST202 fallback when ownOnly is false, while preserving them when ownOnly is true", async () => {
     const actor = "11111111-1111-4111-8111-111111111111";
     const jobId = "22222222-2222-4222-8222-222222222222";
@@ -78,7 +87,7 @@ describe("calendar-window-api and course-window-schema", () => {
       false,
     ).queryFn!({
       signal: new AbortController().signal,
-      queryKey: ["claims", actor, "calendar", "", ""],
+      queryKey: ["claims", actor, "calendar", "", "", "visible"],
       meta: undefined,
       client: {} as never,
     });
@@ -94,7 +103,7 @@ describe("calendar-window-api and course-window-schema", () => {
       to: "2030-02-01T00:00:00Z",
     }).queryFn!({
       signal: new AbortController().signal,
-      queryKey: ["claims", actor, "calendar", "", ""],
+      queryKey: ["claims", actor, "calendar", "", "", "own"],
       meta: undefined,
       client: {} as never,
     });
@@ -134,6 +143,27 @@ describe("calendar-window-api and course-window-schema", () => {
       ["job_claims.status", "confirmed"],
       ["job_claims.job_id", jobId],
     ]);
+  });
+
+  it("stops a repeated course cursor rather than reading the same window forever", async () => {
+    const client = new QueryClient();
+    const page = {
+      abortSignal: async () => ({
+        data: { items: [], next_after: "11111111-1111-4111-8111-111111111111" },
+        error: null,
+      }),
+    };
+    mockRpc
+      .mockReturnValueOnce(page)
+      .mockReturnValueOnce(page)
+      .mockReturnValueOnce(undefined);
+    await expect(
+      client.fetchQuery(
+        calendarCourseRunsQuery("actor", "2030-01-01", "2030-02-01"),
+      ),
+    ).rejects.toThrow("calendar_course_cursor_repeated");
+    expect(mockRpc).toHaveBeenCalledTimes(2);
+    client.clear();
   });
 
   it("parses course runs with time_zone and lecturers strictly", () => {

@@ -139,6 +139,7 @@ function isRetryable(outcome: Outcome | undefined) {
     rejection === "batchRequestLimit" ||
     rejection === "batchImportAccess" ||
     rejection === "batchManagementAccess" ||
+    rejection === "batchTopicsAccess" ||
     rejection === "batchCourseAccess" ||
     rejection === "batchOfferAccess" ||
     rejection === "batchMaterialAccess" ||

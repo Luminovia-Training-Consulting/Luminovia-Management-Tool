@@ -175,8 +175,7 @@ it("saves English as the account language and applies it only after confirmation
 
 it.each([
   ["Zeitzone", { time_zone: "Australia/Adelaide" }],
-  ["Über mich (Deutsch)", { bio_de: "Updated biography" }],
-  ["Über mich (Englisch)", { bio_en: "Updated biography" }],
+  ["Über mich", { bio_de: "Updated biography", bio_en: "Updated biography" }],
 ])(
   "updates %s without overwriting fields changed by another tab",
   async (field, patch) => {
@@ -236,9 +235,7 @@ it.each([
       const biographyInput = screen.getByRole("textbox", {
         name: field,
       });
-      expect(biographyInput).toHaveValue(
-        field.endsWith("(Deutsch)") ? profile.bio_de : profile.bio_en,
-      );
+      expect(biographyInput).toHaveValue(profile.bio_de);
       await user.clear(biographyInput);
       await user.type(biographyInput, "Updated biography");
     }

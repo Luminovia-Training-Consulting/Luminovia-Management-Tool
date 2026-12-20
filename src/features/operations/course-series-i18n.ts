@@ -2,6 +2,10 @@ import i18n from "../../lib/i18n";
 
 const messages = {
   title: ["Kursserie planen", "Plan a course series"],
+  needsTemplate: [
+    "Lege zuerst unter �Vorlagen� eine aktive Kursvorlage an.",
+    "Create an active course template under Templates first.",
+  ],
   intro: [
     "Plane mehrere unabhängige Entwürfe aus einer Vorlage. Für parallele Durchläufe wählst du denselben Starttag und unterschiedliche Klassen oder Räume.",
     "Plan several separate drafts from one template. For parallel runs, choose the same start date and different classes or rooms.",

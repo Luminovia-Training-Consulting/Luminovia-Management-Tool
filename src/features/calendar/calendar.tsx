@@ -78,7 +78,10 @@ import {
 } from "./calendar-window-api";
 import type { PersonalEvent } from "../../lib/types";
 import { dateTime, resolveScheduleWindow, validZone } from "../../lib/dates";
-import { calendarCourseHref } from "../../lib/course-calendar-link";
+import {
+  calendarCourseDetailHref,
+  calendarCourseHref,
+} from "../../lib/course-calendar-link";
 import { useRequestKey } from "../../lib/request-key";
 import { RecurrenceFields } from "../../components/recurrence-fields";
 import type { RecurrenceRule } from "../../lib/recurrence";
@@ -137,6 +140,12 @@ const schema = z.object({
   ends_at: z.string().min(1),
   time_zone: z.string().refine(validZone),
 });
+
+const initialEventColors = {
+  personal_event_color: "#C5DDF7",
+  assignment_event_color: "#C5DDF7",
+  customer_event_color: "#C5DDF7",
+};
 
 /** Save or delete an own private event using zoned instants, then invalidate the actor's event query after confirmation. */
 function EventForm({
@@ -741,8 +750,8 @@ export function CalendarPage() {
   const publicRuns = useQuery({
     ...calendarCourseRunsQuery(actor, range.from, range.to),
     enabled: global && readWindow,
-    refetchOnWindowFocus: "always",
-    refetchInterval: 15000,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
   });
   const globals = useInfiniteQuery({
     ...globalEventsQuery(actor, range.from, range.to),
@@ -891,7 +900,9 @@ export function CalendarPage() {
     () => new Map(jobs.isError ? [] : jobs.data?.map((job) => [job.id, job])),
     [jobs.data, jobs.isError],
   );
-  const colors = calendarColors.data ?? defaultCalendarColors;
+  const palette = calendarColors.data ?? defaultCalendarColors;
+  // Version zero denotes an untouched account. Keep saved palette choices exact.
+  const colors = palette.version === 0 ? initialEventColors : palette;
   const events = useMemo(
     () =>
       global
@@ -926,7 +937,7 @@ export function CalendarPage() {
                     ? colors.customer_event_color
                     : colors.assignment_event_color,
                   textColor: "#17283a",
-                  url: `/courses?run=${run.id}`,
+                  url: calendarCourseDetailHref(run.id),
                   extendedProps: {
                     kind: "course",
                     timeZone: run.time_zone,
@@ -970,7 +981,7 @@ export function CalendarPage() {
                   : colors.assignment_event_color,
                 textColor: "#17283a",
                 url: courseRunId
-                  ? `/courses/${encodeURIComponent(courseRunId)}`
+                  ? calendarCourseDetailHref(courseRunId)
                   : `/jobs/${encodeURIComponent(jobId)}`,
                 extendedProps: {
                   kind: "assignment",
@@ -1208,77 +1219,12 @@ export function CalendarPage() {
       <PageHeading
         title={global ? filterText("courseCalendar") : t("calendar")}
         description={global ? undefined : t("privateNote")}
-        action={
-          (!global || canManageGlobal) && (
-            <div className="calendar-heading-actions">
-              {!global && (
-                <Button
-                  onClick={() => openPersonalEditor({})}
-                  disabled={!online}
-                >
-                  <Plus size={18} />
-                  {t("addEvent")}
-                </Button>
-              )}
-              {canManageGlobal && (
-                <Button
-                  variant="secondary"
-                  type="button"
-                  disabled={!online}
-                  aria-expanded={planningCourse}
-                  aria-controls="calendar-course-plan"
-                  onClick={() => {
-                    setPlanningCourse(!planningCourse);
-                    clearGridSelection();
-                  }}
-                >
-                  <CalendarPlus size={18} aria-hidden="true" />
-                  {filterText("planCourse")}
-                </Button>
-              )}
-            </div>
-          )
-        }
       />
-      {canManageGlobal && (
-        <section
-          id="calendar-course-plan"
-          className="panel calendar-course-plan"
-          aria-label={filterText("planCourse")}
-          hidden={!planningCourse}
-        >
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (teachingDate && online)
-                planCalendarCourse(
-                  calendarClickRange(teachingDate, true, zone),
-                  true,
-                );
-            }}
-          >
-            <Field id="calendar-course-date" label={filterText("teachingDate")}>
-              <input
-                id="calendar-course-date"
-                type="date"
-                value={teachingDate}
-                onChange={(event) => setTeachingDate(event.currentTarget.value)}
-                required
-              />
-            </Field>
-            <Button type="submit" variant="secondary" disabled={!online}>
-              {filterText("openCourseDraft")}
-            </Button>
-          </form>
-          {scopeAllowsSelection && online && calendarView !== "listMonth" && (
-            <p className="calendar-selection-help">
-              {filterText("selectCoursePeriod")}
-            </p>
-          )}
-        </section>
-      )}
       {assignmentStart.isError && (
-        <ErrorState retry={() => void assignmentStart.refetch()} />
+        <ErrorState
+          error={assignmentStart.error}
+          retry={() => void assignmentStart.refetch()}
+        />
       )}
       {assignmentUnavailable && (
         <Notice>
@@ -1324,6 +1270,35 @@ export function CalendarPage() {
           }}
         />
         <div className="calendar-utilities">
+          {(!global || canManageGlobal) && (
+            <div className="calendar-heading-actions">
+              {!global && (
+                <Button
+                  onClick={() => openPersonalEditor({})}
+                  disabled={!online}
+                >
+                  <Plus size={18} />
+                  {t("addEvent")}
+                </Button>
+              )}
+              {canManageGlobal && (
+                <Button
+                  variant="secondary"
+                  type="button"
+                  disabled={!online}
+                  aria-expanded={planningCourse}
+                  aria-controls="calendar-course-plan"
+                  onClick={() => {
+                    setPlanningCourse(!planningCourse);
+                    clearGridSelection();
+                  }}
+                >
+                  <CalendarPlus size={18} aria-hidden="true" />
+                  {filterText("planCourse")}
+                </Button>
+              )}
+            </div>
+          )}
           <DismissiblePanel className="calendar-filter-menu">
             <summary>
               {filterText("filters")}
@@ -1509,6 +1484,48 @@ export function CalendarPage() {
           />
           <CalendarInvitationOverview actor={session!.user.id} />
         </div>
+        {canManageGlobal && (
+          <section
+            id="calendar-course-plan"
+            className="calendar-course-plan"
+            aria-label={filterText("planCourse")}
+            hidden={!planningCourse}
+          >
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (teachingDate && online)
+                  planCalendarCourse(
+                    calendarClickRange(teachingDate, true, zone),
+                    true,
+                  );
+              }}
+            >
+              <Field
+                id="calendar-course-date"
+                label={filterText("teachingDate")}
+              >
+                <input
+                  id="calendar-course-date"
+                  type="date"
+                  value={teachingDate}
+                  onChange={(event) =>
+                    setTeachingDate(event.currentTarget.value)
+                  }
+                  required
+                />
+              </Field>
+              <Button type="submit" variant="secondary" disabled={!online}>
+                {filterText("openCourseDraft")}
+              </Button>
+            </form>
+            {scopeAllowsSelection && online && calendarView !== "listMonth" && (
+              <p className="calendar-selection-help">
+                {filterText("selectCoursePeriod")}
+              </p>
+            )}
+          </section>
+        )}
         {filtersActive && filtersReady && visibleEvents.length === 0 && (
           <p className="calendar-selection-help" role="status">
             {filterText("noFilterMatches")}
@@ -1540,6 +1557,7 @@ export function CalendarPage() {
               assignments.isError ||
               (jobOptions.enabled && jobs.isError)) && (
               <ErrorState
+                error={personal.error ?? assignments.error ?? jobs.error}
                 retry={() => {
                   if (personal.isError) void personal.refetch();
                   if (assignments.isError) void assignments.refetch();
@@ -1597,12 +1615,18 @@ export function CalendarPage() {
         <div className="global-event-public-status">
           {publicRuns.isPending && <Loading />}
           {publicRuns.isError && (
-            <ErrorState retry={() => void publicRuns.refetch()} />
+            <ErrorState
+              error={publicRuns.error}
+              retry={() => void publicRuns.refetch()}
+            />
           )}
           {globals.isPending ? (
             <Loading />
           ) : globalsFailed ? (
-            <ErrorState retry={() => void globals.refetch()} />
+            <ErrorState
+              error={globals.error}
+              retry={() => void globals.refetch()}
+            />
           ) : (
             <>
               <p role="status">

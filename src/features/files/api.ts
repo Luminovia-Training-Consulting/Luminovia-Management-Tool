@@ -397,6 +397,18 @@ async function transferUpload(
             reject(new Error("upload_failed"));
             return;
           }
+          const kind = form.get("kind");
+          if (
+            form.get("scope") === "personal" &&
+            (kind === "cv" || kind === "certificate") &&
+            (result.document.kind !== kind ||
+              result.document.scope !== "personal" ||
+              result.document.owner_id !==
+                (form.get("owner_id") || session.user.id))
+          ) {
+            reject(new Error("upload_failed"));
+            return;
+          }
           // Hand the exact clean version only to the same native session that sent it.
           const { data, error } = await withTransferDeadline(
             undefined,
@@ -794,6 +806,17 @@ export const documentsQuery = (
           page = data ?? [];
         }
         if (!Array.isArray(page) || page.length > size)
+          throw new Error("invalid_document_page");
+        if (
+          owner &&
+          (kind === "cv" || kind === "certificate") &&
+          page.some(
+            (item) =>
+              item.owner_id !== owner ||
+              item.kind !== kind ||
+              item.scope !== "personal",
+          )
+        )
           throw new Error("invalid_document_page");
         const last = page.at(-1);
         if (last && (cursor || page.length >= size))

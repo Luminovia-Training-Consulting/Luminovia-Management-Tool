@@ -2,6 +2,9 @@
 import i18n from "../../lib/i18n";
 
 const de = {
+  inviteFailuresHelp:
+    "Einladungen aus den letzten 80 offenen Zustellfehlern. Nur eindeutig abgelehnte Einladungen können erneut gesendet werden.",
+  noInviteFailures: "Keine fehlgeschlagenen Einladungen in dieser Liste.",
   deliveryFailures: "Fehlgeschlagene Zustellungen",
   deliveryFailuresHelp:
     "Hier stehen die letzten 80 offenen Fehler bei Einladungen und Kursmails.",
@@ -96,6 +99,9 @@ const de = {
   noPermission: "Für die E-Mail-Verwaltung ist Administration erforderlich.",
 };
 const en: typeof de = {
+  inviteFailuresHelp:
+    "Invitations among the latest 80 unresolved deliveries. Only confirmed rejections can be retried.",
+  noInviteFailures: "No failed invitations in this list.",
   deliveryFailures: "Failed deliveries",
   deliveryFailuresHelp:
     "The latest 80 unresolved invitation and course mail failures.",

@@ -216,9 +216,19 @@ pub(in crate::invoice_repository) async fn exchange_item(
         exchange::check_candidates(db, review, copy == Some(true), &offer["assignee"]).await?;
     }
     let mut course = p["course"].clone();
-    let course_ids = topics(db, course.get("topics")).await?;
+    let course_ids = if linked || offer.get("topics").is_none() {
+        topics(db, course.get("topics"))
+            .await
+            .map_err(Failure::topics)?
+    } else {
+        // An unlinked offer with its own topics does not persist the course.
+        crate::invoice_repository::import_orders::package::topic_labels(course.get("topics"))?;
+        vec![]
+    };
     let ids = if offer.get("topics").is_some() {
-        topics(db, offer.get("topics")).await?
+        topics(db, offer.get("topics"))
+            .await
+            .map_err(Failure::topics)?
     } else {
         course_ids.clone()
     };

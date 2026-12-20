@@ -537,6 +537,7 @@ export const calendarCourseRunsQuery = (
     queryKey: ["operations", "calendar-runs", actor, from, to],
     queryFn: async ({ signal }) => {
       const runs: CalendarCourseRun[] = [];
+      const cursors = new Set<string>();
       let after: string | null = null;
       do {
         const { data, error } = await db()
@@ -549,6 +550,11 @@ export const calendarCourseRunsQuery = (
         signal.throwIfAborted();
         if (error) throw error;
         const page = calendarCourseRunsPageSchema.parse(data);
+        if (page.next_after !== null) {
+          if (cursors.has(page.next_after))
+            throw new Error("calendar_course_cursor_repeated");
+          cursors.add(page.next_after);
+        }
         runs.push(...page.items);
         after = page.next_after;
       } while (after !== null);

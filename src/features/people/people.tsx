@@ -2,6 +2,8 @@
  * Searchable people directory and permitted profiles with courses/reviews. Start DMs through the
  * existing RPC.
  */
+import { ResendSetup } from "./resend-setup";
+import { biography } from "../profile/biography";
 import { lazy, memo, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -34,6 +36,7 @@ import {
   PageHeading,
 } from "../../components/common";
 import {
+  awaitingSetup,
   type PersonSummary,
   type TaughtCourse,
   peopleDirectoryQuery,
@@ -47,22 +50,17 @@ import "./people.css";
 const directoryBatchSize = 24;
 const courseStates = ["current", "upcoming", "past"] as const;
 
-function biographyForLanguage(
-  person: Pick<PersonSummary, "bio_de" | "bio_en">,
-  german: boolean,
-) {
-  const primary = german ? person.bio_de : person.bio_en;
-  const fallback = german ? person.bio_en : person.bio_de;
-  return primary.trim() || fallback.trim();
-}
-
 /** Defer card mounts so the avatar lookups for a full directory do not start together. */
 const PeopleDirectoryResults = memo(function PeopleDirectoryResults({
   rows,
+  search,
+  topic,
   showReadiness,
   searchPending,
 }: {
   rows: PersonSummary[];
+  search: string;
+  topic: string;
   showReadiness: boolean;
   searchPending: boolean;
 }) {
@@ -119,12 +117,10 @@ const PeopleDirectoryResults = memo(function PeopleDirectoryResults({
                 </div>
               </dl>
             )}
-            <p>
-              {biographyForLanguage(
-                person,
-                i18n.language.startsWith("de"),
-              ).slice(0, 180) || t("noBio")}
-            </p>
+            {showReadiness && !searchPending && awaitingSetup(person) && (
+              <ResendSetup person={person} search={search} topic={topic} />
+            )}
+            <p>{biography(person).slice(0, 180) || t("noBio")}</p>
             <small>
               {person.country}
               {person.languages.length
@@ -271,6 +267,8 @@ function BookedPeopleDirectory({
         <PeopleDirectoryResults
           key={JSON.stringify([actor, appliedSearch, topic])}
           rows={people.data}
+          search={appliedSearch}
+          topic={topic}
           showReadiness={showReadiness}
           searchPending={searchTerm !== appliedSearch}
         />
@@ -341,7 +339,7 @@ function BookedPersonProfile({ id }: { id: string }) {
     details.cv && details.cv.id && details.cv.current_version_id
       ? details.cv
       : null;
-  const bio = biographyForLanguage(details, i18n.language.startsWith("de"));
+  const bio = biography(details);
   const handleDownloadCv = async () => {
     if (!cv || downloadingCv || !online) return;
     setDownloadingCv(true);

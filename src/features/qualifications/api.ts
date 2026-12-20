@@ -28,7 +28,10 @@ export function qualificationReviewQuery(
         })
         .abortSignal(signal);
       if (error) throw error;
-      return qualificationReviewSchema.parse(data);
+      const review = qualificationReviewSchema.parse(data);
+      if (review.user_id !== user || review.topic_id !== topic)
+        throw new Error("invalid_qualification_target");
+      return review;
     },
     retry: false,
     refetchOnWindowFocus: false,

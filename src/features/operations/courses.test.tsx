@@ -70,6 +70,7 @@ const protectedLifecycle: JobLifecycle = {
   claims: [],
 };
 const state = vi.hoisted(() => ({
+  nativeRead: vi.fn(),
   rpc: vi.fn(),
   accountRequest: vi.fn(),
   from: vi.fn(),
@@ -108,7 +109,7 @@ vi.mock("../learning/platform-lms-access", () => ({
   useInternalLmsAvailability: () => state.internalLms,
 }));
 // These fixtures exercise paginated Supabase table reads during staged rollout.
-vi.mock("../../lib/native-read", () => ({ nativeRead: async () => undefined }));
+vi.mock("../../lib/native-read", () => ({ nativeRead: state.nativeRead }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
     rpc: courseRpc,
@@ -378,6 +379,7 @@ beforeEach(async () => {
   state.metadata = {};
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => state.online);
   state.rpc.mockReset();
+  state.nativeRead.mockReset();
   state.rpc.mockImplementation((name: string) => {
     if (name === "import_table_row")
       return { setHeader: async () => ({ data: true, error: null }) };
@@ -5827,76 +5829,174 @@ it("closes a deep-linked editor after exact access is denied", async () => {
     screen.queryByRole("dialog", { name: "Bearbeiten" }),
   ).not.toBeInTheDocument();
 });
-it("loads template links only for the current deletion blocker", async () => {
-  const prior = state.accountRequest.getMockImplementation()!;
-  let resolveLinks!: (data: { data: unknown[]; error: null }) => void;
-  const peer = new Promise<{ data: unknown[]; error: null }>((resolve) => {
-    resolveLinks = resolve;
+it("loads 131 native runs in three bounded pages and opens only the selected detail", async () => {
+  vi.stubEnv("PORTAL_STORAGE_ONLY", "1");
+  const entries = Array.from({ length: 131 }, (_, i) => ({
+    ...run,
+    id: run.id.slice(0, -6) + String(i + 1).padStart(6, "0"),
+    created_at: "2030-03-30T07:00:00Z",
+  }));
+  const reads: string[] = [];
+  state.nativeRead.mockImplementation(async (route, args) => {
+    if (route !== "course_library") return [];
+    reads.push(args.run ?? args.before_id ?? args.p_lookup);
+    expect(args.metadata).toBe(true);
+    const start = entries.findIndex((entry) => entry.id === args.before_id) + 1;
+    return embeddedRuns(
+      args.run
+        ? entries.filter((entry) => entry.id === args.run)
+        : entries.slice(start, start + 50),
+      [template],
+      [],
+      Boolean(args.run),
+    );
   });
-  state.metadata.template_linked_runs = vi.fn(() => peer);
-  state.accountRequest.mockImplementation(
-    async (path: string, ...args: unknown[]) => {
-      if (path === "deletions/access")
-        return { can_admin: true, kinds: ["course_template"] };
-      if (path === "deletions/preview")
-        return {
-          plan_id: "synthetic-template-plan",
-          kind: "course_template",
-          id: templateId,
-          label: template.title,
-          counts: { "public.course_runs": 1 },
-          blockers: [
-            { code: "linked_resource", kind: "public.course_runs", count: 1 },
-          ],
-          can_confirm: false,
-          expires_at: "2099-01-01T00:00:00Z",
-        };
-      return prior(path, ...args);
-    },
-  );
-  renderCourses({
-    path: `/courses?tab=templates&template=${templateId}`,
-    runs: [run],
-    ownsDeleteDialog: true,
-  });
-  const course = within(
-    await screen.findByRole("dialog", { name: template.title }),
-  );
-  const projection = ["course_runs", "id,time_zone,course_sessions(starts_at)"];
-  expect(state.select).not.toHaveBeenCalledWith(...projection);
-  await userEvent.click(
-    course.getByText("Weitere Aktionen", { selector: "summary" }),
-  );
-  await userEvent.click(
-    await course.findByRole("button", { name: `Löschen: ${template.title}` }),
-  );
-  const deletion = within(
-    await screen.findByRole("dialog", { name: /endgültig löschen/i }),
-  );
-  expect(
-    await deletion.findByRole("heading", { name: template.title }),
-  ).toBeVisible();
-  expect(
-    deletion.queryByRole("heading", {
-      name: "Durchführungen mit dieser Vorlage",
-    }),
-  ).not.toBeInTheDocument();
-  await act(async () => resolveLinks({ data: [run], error: null }));
-  expect(
-    await deletion.findByRole("heading", {
-      name: "Durchführungen mit dieser Vorlage",
-    }),
-  ).toBeVisible();
-  expect(deletion.getByRole("link")).toHaveAttribute(
-    "href",
-    `/courses?run=${runId}&view=course`,
-  );
-  expect(state.select).toHaveBeenCalledWith(...projection);
-  await userEvent.click(deletion.getByRole("link"));
-  expect(screen.getByTestId("course-route")).toHaveTextContent(
-    `/courses?run=${runId}&view=course`,
-  );
+  renderCourses({ coldDirectories: true });
+  const card = (
+    await screen.findAllByRole("link", { name: "Kurs ansehen" })
+  )[0];
+  const selected = new URL(
+    card.getAttribute("href")!,
+    "https://example.test",
+  ).searchParams.get("run");
+  expect(reads).toEqual(["runs", entries[49].id, entries[99].id]);
+  await userEvent.click(card);
+  const detail = within(await screen.findByRole("dialog"));
+  expect(await detail.findByText(template.syllabus!)).toBeInTheDocument();
+  expect(reads).toEqual(["runs", entries[49].id, entries[99].id, selected]);
 });
+
+it("loads native run summaries without paging the template library until series planning", async () => {
+  vi.stubEnv("PORTAL_STORAGE_ONLY", "1");
+  const reads: string[] = [];
+  state.nativeRead.mockImplementation(async (route, args) => {
+    if (route !== "course_library") return [];
+    reads.push(args.p_lookup);
+    if (args.p_lookup === "templates") return [template];
+    expect(args.metadata).toBe(true);
+    return embeddedRuns(
+      [{ ...run, created_at: "2030-03-30T07:00:00Z" }],
+      [template],
+      [],
+      Boolean(args.run),
+    );
+  });
+  renderCourses({ coldDirectories: true });
+  expect(await screen.findByText(template.title)).toBeVisible();
+  expect(reads).toEqual(["runs"]);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Kursserie planen" }),
+  );
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Kursserie planen" }),
+  );
+  expect(await dialog.findByLabelText("Kursvorlage")).toBeVisible();
+  expect(reads).toEqual(["runs", "templates"]);
+});
+
+it("opens the series planner directly with the template and its company selected", async () => {
+  state.internalLms = false;
+  renderCourses({
+    path: "/courses?tab=templates",
+    templates: [{ ...template, owner_organisation_id: companyId }],
+    organisations: [organisation],
+  });
+  const plan = await screen.findByRole("button", { name: "Kursserie planen" });
+  expect(plan.closest("details")).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: `Löschen: ${template.title}` }),
+  ).toBeNull();
+  await userEvent.click(plan);
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Kursserie planen" }),
+  );
+  expect(await dialog.findByLabelText("Kursvorlage")).toHaveValue(templateId);
+  expect(dialog.getByLabelText("Unternehmen")).toHaveValue(companyId);
+});
+
+it.each(["card", "detail"])(
+  "loads template links only for the current deletion blocker from the %s",
+  async (source) => {
+    const prior = state.accountRequest.getMockImplementation()!;
+    let resolveLinks!: (data: { data: unknown[]; error: null }) => void;
+    const peer = new Promise<{ data: unknown[]; error: null }>((resolve) => {
+      resolveLinks = resolve;
+    });
+    state.metadata.template_linked_runs = vi.fn(() => peer);
+    state.accountRequest.mockImplementation(
+      async (path: string, ...args: unknown[]) => {
+        if (path === "deletions/access")
+          return { can_admin: true, kinds: ["course_template"] };
+        if (path === "deletions/preview")
+          return {
+            plan_id: "synthetic-template-plan",
+            kind: "course_template",
+            id: templateId,
+            label: template.title,
+            counts: { "public.course_runs": 1 },
+            blockers: [
+              { code: "linked_resource", kind: "public.course_runs", count: 1 },
+            ],
+            can_confirm: false,
+            expires_at: "2099-01-01T00:00:00Z",
+          };
+        return prior(path, ...args);
+      },
+    );
+    renderCourses({
+      path:
+        source === "card"
+          ? "/courses?tab=templates"
+          : `/courses?tab=templates&template=${templateId}`,
+      runs: [run],
+      ownsDeleteDialog: true,
+    });
+    const projection = [
+      "course_runs",
+      "id,time_zone,course_sessions(starts_at)",
+    ];
+    expect(state.select).not.toHaveBeenCalledWith(...projection);
+    const scope =
+      source === "card"
+        ? screen
+        : within(await screen.findByRole("dialog", { name: template.title }));
+    if (source === "detail")
+      await userEvent.click(
+        scope.getByText("Weitere Aktionen", { selector: "summary" }),
+      );
+    const remove = await scope.findByRole("button", {
+      name: `Löschen: ${template.title}`,
+    });
+    if (source === "card") expect(remove.closest("details")).toBeNull();
+    await userEvent.click(remove);
+    const deletion = within(
+      await screen.findByRole("dialog", { name: /endgültig löschen/i }),
+    );
+    expect(
+      await deletion.findByRole("heading", { name: template.title }),
+    ).toBeVisible();
+    expect(
+      deletion.queryByRole("heading", {
+        name: "Durchführungen mit dieser Vorlage",
+      }),
+    ).not.toBeInTheDocument();
+    await act(async () => resolveLinks({ data: [run], error: null }));
+    expect(
+      await deletion.findByRole("heading", {
+        name: "Durchführungen mit dieser Vorlage",
+      }),
+    ).toBeVisible();
+    expect(deletion.getByRole("link")).toHaveAttribute(
+      "href",
+      `/courses?run=${runId}&view=course`,
+    );
+    expect(state.select).toHaveBeenCalledWith(...projection);
+    await userEvent.click(deletion.getByRole("link"));
+    expect(screen.getByTestId("course-route")).toHaveTextContent(
+      `/courses?run=${runId}&view=course`,
+    );
+  },
+);
 
 it("reads only the selected company's full filter matches before bulk selection", async () => {
   const otherCompany = {

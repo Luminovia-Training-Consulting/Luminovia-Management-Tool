@@ -89,7 +89,10 @@ function CertificatePicker({
       {certificates.isPending ? (
         <Loading />
       ) : certificates.isError ? (
-        <ErrorState retry={() => void certificates.refetch()} />
+        <ErrorState
+          error={certificates.error}
+          retry={() => void certificates.refetch()}
+        />
       ) : (
         <>
           <ul className="qualification-list">
@@ -155,7 +158,9 @@ function History({
   }, [history.isError, history.error, onDenied]);
   if (history.isPending) return <Loading />;
   if (history.isError)
-    return <ErrorState retry={() => void history.refetch()} />;
+    return (
+      <ErrorState error={history.error} retry={() => void history.refetch()} />
+    );
   return (
     <section aria-label={t("history")}>
       <h4>{t("history")}</h4>
@@ -534,12 +539,22 @@ export function QualificationEvidenceReview({
 
 export function OwnQualificationEvidence({
   topics,
+  assignment,
 }: {
+  assignment?: {
+    selected: ReadonlySet<string>;
+    pending: boolean;
+    failed?: string;
+    add: (topic: string) => void;
+  };
   topics: { id: string; label_de: string; label_en: string }[];
 }) {
   const { t, i18n } = useTranslation("qualifications");
   const { session } = useAuth();
   const [topic, setTopic] = useState("");
+  const online = useOnline();
+  const available = topics.some((value) => value.id === topic);
+  const assigned = !assignment || assignment.selected.has(topic);
   const actor = session?.user.id ?? "";
   // Reuse the Shell's actor-scoped role cache and its refresh lifecycle. This
   // observer adds no polling timer or extra fetch when the Shell has the roles.
@@ -582,7 +597,23 @@ export function OwnQualificationEvidence({
       ) : (
         <p>{t("noTopics")}</p>
       )}
-      {topic && topics.some((value) => value.id === topic) && actor && (
+      {available && assignment && !assigned && (
+        <div>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!online || assignment.pending}
+            onClick={() => assignment.add(topic)}
+          >
+            {t("addToExpertise")}
+          </Button>
+          {!online && <Notice kind="error">{t("offline")}</Notice>}
+          {assignment.failed === topic && (
+            <Notice kind="error">{t("failed")}</Notice>
+          )}
+        </div>
+      )}
+      {available && assigned && actor && (
         <EvidenceTopic
           key={`${actor}-${topic}`}
           actor={actor}

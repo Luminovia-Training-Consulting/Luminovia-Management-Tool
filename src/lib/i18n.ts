@@ -519,6 +519,27 @@ const pairs: Record<string, [string, string]> = {
     "Die Anfrage konnte nicht abgeschlossen werden. Bitte erneut versuchen.",
     "The request could not be completed. Please try again.",
   ],
+  readRequestNumber: ["Anfrage-Nr. {{id}}", "Request ID {{id}}"],
+  readForbidden: [
+    "Zugriff abgelehnt ({{code}}). Prüfe dein Konto und die Freigabe. Melde den Fehler dem Support, wenn du Zugriff haben solltest.",
+    "Access denied ({{code}}). Check your account and permissions. Contact support if you should have access.",
+  ],
+  readSession: [
+    "Anmeldung nicht mehr gültig ({{code}}). Melde dich erneut an.",
+    "Your session has expired ({{code}}). Sign in again.",
+  ],
+  readBusy: [
+    "Zu viele Anfragen ({{code}}). Warte kurz, bevor du es erneut versuchst.",
+    "Too many requests ({{code}}). Wait before trying again.",
+  ],
+  readTimeout: [
+    "Zeitüberschreitung beim Laden ({{code}}). Prüfe die Verbindung und lade erneut.",
+    "Loading timed out ({{code}}). Check your connection and retry.",
+  ],
+  readService: [
+    "Dienst vorübergehend nicht erreichbar ({{code}}). Lade die Ansicht erneut. Bereits hochgeladene Dateien nicht erneut senden.",
+    "Service temporarily unavailable ({{code}}). Reload the view. Do not resubmit uploaded files.",
+  ],
   nextPageUnavailable: [
     "Weitere Ergebnisse konnten gerade nicht geladen werden.",
     "More results could not be loaded right now.",
@@ -676,8 +697,7 @@ const pairs: Record<string, [string, string]> = {
     "Expertise-Labels hinzufügen und verwalten",
     "Add and manage expertise labels",
   ],
-  bioDe: ["Über mich (Deutsch)", "About me (German)"],
-  bioEn: ["Über mich (Englisch)", "About me (English)"],
+  biography: ["Über mich", "About me"],
   phone: ["Telefon", "Phone"],
   saveProfile: ["Profil speichern", "Save profile"],
   expertiseHelp: [

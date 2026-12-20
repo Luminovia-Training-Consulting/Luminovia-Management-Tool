@@ -311,6 +311,11 @@ export function HelpCenter({
             <h2 id="help-recovery-title" ref={articleHeading} tabIndex={-1}>
               {text(labels.troubleshooting)}
             </h2>
+            <p>
+              {i18n.language.startsWith("de")
+                ? "Bei 401 erneut anmelden. Bei 42501 Konto und Freigabe prüfen. Bei 429 kurz warten. Bei 502, 503 oder 504 die Ansicht neu laden und vor einem erneuten Upload den Dateiverlauf prüfen. Notiere bei wiederholten Fehlern auch die Build-Nummer und den Fehlercode."
+                : "Sign in again for 401. Check account permissions for 42501. Wait for 429. For 502, 503 or 504 reload the view and check file history before uploading again. Include the build number and error code if the problem persists."}
+            </p>
             <div className="help-recovery-grid">
               {recoveryArticles.map((item) => (
                 <article

@@ -96,44 +96,53 @@ function RecoveryRow({
         {errorKey && errorKey !== "outcomeUncertain" ? ` · ${t(errorKey)}` : ""}
       </p>
       {row.status === "uncertain" && <p>{t("checkBeforeRetry")}</p>}
-      {canWrite && row.status === "failed" && row.retry_allowed && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            retry.mutate();
-          }}
-        >
-          {row.kind === "invitation" ? (
-            <Field id={field} label={t("correctedRecipient")}>
-              <input
-                id={field}
-                type="email"
-                autoComplete="off"
-                required
-                maxLength={254}
-                value={email}
-                disabled={retry.isPending}
-                onChange={(event) => setEmail(event.target.value)}
-              />
-            </Field>
-          ) : (
-            <p>{t("verifiedRecipientHint")}</p>
-          )}
-          <Button type="submit" variant="secondary" disabled={retry.isPending}>
-            {t(retry.isPending ? "retrying" : "retryDelivery")}
-          </Button>
-        </form>
-      )}
+      {canWrite &&
+        row.status === "failed" &&
+        row.retry_allowed &&
+        !retry.isSuccess && (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!retry.isPending && !retry.isSuccess) retry.mutate();
+            }}
+          >
+            {row.kind === "invitation" ? (
+              <Field id={field} label={t("correctedRecipient")}>
+                <input
+                  id={field}
+                  type="email"
+                  autoComplete="off"
+                  required
+                  maxLength={254}
+                  value={email}
+                  disabled={retry.isPending}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+              </Field>
+            ) : (
+              <p>{t("verifiedRecipientHint")}</p>
+            )}
+            <Button
+              type="submit"
+              variant="secondary"
+              disabled={retry.isPending}
+            >
+              {t(retry.isPending ? "retrying" : "retryDelivery")}
+            </Button>
+          </form>
+        )}
     </li>
   );
 }
 
 export function MailDeliveryRecovery({
   actor,
+  invitationsOnly = false,
   readOnly,
   academy,
 }: {
   actor: string;
+  invitationsOnly?: boolean;
   readOnly: boolean;
   academy: boolean;
 }) {
@@ -148,6 +157,8 @@ export function MailDeliveryRecovery({
     enabled: online,
     gcTime: 0,
     retry: false,
+    select: (rows: DeliveryFailure[]) =>
+      invitationsOnly ? rows.filter((row) => row.kind === "invitation") : rows,
     refetchOnMount: "always",
     refetchInterval: 30_000,
     queryFn: async ({ signal }) => {
@@ -161,11 +172,15 @@ export function MailDeliveryRecovery({
   const onResult = (result: Feedback) => {
     setFeedback(result);
     void cache.invalidateQueries({ queryKey });
+    if (result === "inviteAccepted")
+      void cache.invalidateQueries({ queryKey: ["accounts", actor] });
   };
   return (
     <section className="panel" aria-labelledby={title}>
       <h2 id={title}>{t("deliveryFailures")}</h2>
-      <p>{t("deliveryFailuresHelp")}</p>
+      <p>
+        {t(invitationsOnly ? "inviteFailuresHelp" : "deliveryFailuresHelp")}
+      </p>
       {online && failures.isSuccess && (
         <Button
           type="button"
@@ -200,7 +215,7 @@ export function MailDeliveryRecovery({
           ))}
         </ul>
       ) : (
-        <p>{t("noDeliveryFailures")}</p>
+        <p>{t(invitationsOnly ? "noInviteFailures" : "noDeliveryFailures")}</p>
       )}
     </section>
   );

@@ -36,6 +36,13 @@ export interface PersonSummary {
   review_count: number;
 }
 
+export function awaitingSetup(person: PersonSummary) {
+  return (
+    person.readiness?.setup === false &&
+    typeof person.readiness.confirmed_after_invite === "boolean"
+  );
+}
+
 /** Extended authorized profile view for the selected person. */
 export interface PersonDetails extends Omit<
   PersonSummary,

@@ -15,6 +15,7 @@ import { AlertCircle, ArrowRight, LoaderCircle } from "lucide-react";
 import { Button } from "./ui/button";
 import { Link } from "react-router-dom";
 import "./common.css";
+import { readFailure, readRequestId } from "../lib/database-errors";
 
 /** Announce the translated loading state as a polite status update. */
 export function Loading() {
@@ -28,12 +29,21 @@ export function Loading() {
 }
 
 /** Announce the error and link public recovery guidance; retry exists only when the caller supplies an action. */
-export function ErrorState({ retry }: { retry?: () => void }) {
+export function ErrorState({
+  retry,
+  error,
+}: {
+  retry?: () => void;
+  error?: unknown;
+}) {
+  const failure = readFailure(error);
+  const requestId = readRequestId(error);
   const { t } = useTranslation();
   return (
     <div className="state error recovery-state" role="alert">
       <AlertCircle aria-hidden="true" />
-      <p>{t("error")}</p>
+      <p>{failure ? t(failure.key, { code: failure.code }) : t("error")}</p>
+      {requestId && <small>{t("readRequestNumber", { id: requestId })}</small>}
       {retry && (
         <Button type="button" variant="secondary" onClick={retry}>
           {t("retry")}

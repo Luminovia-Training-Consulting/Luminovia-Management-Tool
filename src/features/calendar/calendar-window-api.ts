@@ -127,7 +127,15 @@ export const calendarAssignmentsQuery = (
 ) =>
   queryOptions({
     // Assignment and job mutations already invalidate the ["claims", actor] prefix.
-    queryKey: ["claims", actor, "calendar", window.from, window.to],
+    // Keep the shared calendar fallback out of personal claim conflict checks.
+    queryKey: [
+      "claims",
+      actor,
+      "calendar",
+      window.from,
+      window.to,
+      ownOnly ? "own" : "visible",
+    ],
     queryFn: async ({ signal }) => {
       const rows = await calendarRows(
         actor,

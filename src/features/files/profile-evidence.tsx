@@ -23,14 +23,18 @@ export function ProfileEvidence({
   return (
     <div className="profile-evidence">
       {kinds.map((kind) => (
-        <section className="panel" key={kind} aria-label={t(kind)}>
+        <section
+          className="panel"
+          key={JSON.stringify([ownerId, kind, onBehalf])}
+          aria-label={t(kind)}
+        >
           <h2>{t(kind)}</h2>
           {!readOnly && (
             <FileUpload
               context={{
                 scope: "personal",
                 kind,
-                ...(onBehalf && { ownerId }),
+                ...(onBehalf ? { ownerId } : { expectedActor: ownerId }),
               }}
             />
           )}

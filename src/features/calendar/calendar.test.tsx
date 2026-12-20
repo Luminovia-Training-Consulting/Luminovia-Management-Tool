@@ -240,6 +240,7 @@ vi.mock("@fullcalendar/react", () => ({
     events: {
       id: string;
       title: string;
+      color?: string;
       url?: string;
       extendedProps?: Record<string, unknown> & { kind?: string };
     }[];
@@ -359,6 +360,7 @@ vi.mock("@fullcalendar/react", () => ({
             <a
               key={event.id}
               href={event.url}
+              data-color={event.color}
               data-time-zone={
                 typeof event.extendedProps?.timeZone === "string"
                   ? event.extendedProps.timeZone
@@ -766,10 +768,23 @@ it("global published session links open the precise authorised course detail rat
     await screen.findByRole("button", { name: "Kurskalender öffnen" }),
   );
   const course = await screen.findByRole("link", { name: "Published course" });
-  expect(course).toHaveAttribute("href", "/courses?run=specific-course");
+  expect(course).toHaveAttribute("data-color", "#C5DDF7");
+  act(() => {
+    client.setQueryData(["calendar-color-preferences", "actor"], {
+      personal_event_color: "#DCE9F8",
+      assignment_event_color: "#DCE9F8",
+      customer_event_color: "#E1EDDA",
+      version: 1,
+    });
+  });
+  await waitFor(() => expect(course).toHaveAttribute("data-color", "#DCE9F8"));
+  expect(course).toHaveAttribute(
+    "href",
+    "/courses?run=specific-course&view=course",
+  );
   await user.click(course);
   expect(screen.getByLabelText("Calendar route")).toHaveTextContent(
-    "/courses?run=specific-course",
+    "/courses?run=specific-course&view=course",
   );
   expect(calendarCalls()).toHaveLength(1);
   expect(state.rpc).not.toHaveBeenCalledWith("my_calendar_subscriptions");
@@ -782,7 +797,9 @@ it.each([null, "e7000000-0000-4000-8000-000000000001"])(
   "opens the confirmed assignment directly for course %s",
   async (courseId) => {
     const jobID = "d7000000-0000-4000-8000-000000000001";
-    const destination = courseId ? `/courses/${courseId}` : `/jobs/${jobID}`;
+    const destination = courseId
+      ? `/courses?run=${courseId}&view=course`
+      : `/jobs/${jobID}`;
     state.claims = [
       {
         id: "claim",
@@ -2103,8 +2120,8 @@ it("opens a course draft from a selected calendar slot without saving a calendar
     name: "Kurs planen",
     expanded: false,
   });
-  expect(plan.closest(".page-heading")).toContainElement(
-    screen.getByRole("heading", { level: 1 }),
+  expect(plan.closest(".calendar-utilities")).toContainElement(
+    screen.getByRole("button", { name: "Privaten Termin hinzufügen" }),
   );
   expect(screen.queryByRole("region", { name: "Kurs planen" })).toBeNull();
   await user.click(plan);

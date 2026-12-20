@@ -9,6 +9,7 @@ import {
   queryOptions,
 } from "@tanstack/react-query";
 import { z } from "zod";
+import { readFailure } from "../../lib/database-errors";
 import { throwPagedReadError } from "../../lib/paged-read";
 import { db } from "../../lib/supabase";
 import { matchesNativeSession } from "../auth/session-cache-boundary";
@@ -32,8 +33,10 @@ export const chatKeys = {
     ["chat-messages", actor, room] as const,
 };
 async function readChatRooms() {
-  const { data, error } = await db().rpc("chat_rooms_with_manual_unread");
-  if (error) throw error;
+  const { data, error, status } = await db().rpc(
+    "chat_rooms_with_manual_unread",
+  );
+  if (error) throwPagedReadError(error, status);
   return (data ?? []) as ChatRoom[];
 }
 
@@ -69,7 +72,13 @@ export const chatRoomsQuery = (actor: string) =>
   queryOptions({
     queryKey: chatKeys.rooms(actor),
     queryFn: readChatRooms,
-    refetchInterval: 3000,
+    refetchInterval: ({ state }) => {
+      if (!state.error) return 3000;
+      const failure = readFailure(state.error);
+      if (failure?.key === "readForbidden" || failure?.key === "readSession")
+        return false;
+      return 30000;
+    },
     staleTime: roomFreshnessMs,
   });
 

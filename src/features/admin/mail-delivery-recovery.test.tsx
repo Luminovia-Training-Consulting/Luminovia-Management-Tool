@@ -29,7 +29,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
-function mount(readOnly = false, academy = false) {
+function mount(readOnly = false, academy = false, invitationsOnly = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -37,6 +37,7 @@ function mount(readOnly = false, academy = false) {
     <QueryClientProvider client={client}>
       <MailDeliveryRecovery
         actor="fixture-admin"
+        invitationsOnly={invitationsOnly}
         readOnly={readOnly}
         academy={academy}
       />
@@ -126,4 +127,18 @@ it("reads recovery status with English copy during an Academy grace period", asy
   expect(
     within(region).queryByRole("button", { name: "Retry delivery" }),
   ).toBeNull();
+});
+
+it("restricts the account view to invitations and removes a submitted retry while old rows remain cached", async () => {
+  await i18n.changeLanguage("en");
+  prepare();
+  mount(false, false, true);
+  const retry = await screen.findByRole("button", { name: "Retry delivery" });
+  expect(
+    screen.queryByText(/verified@example.invalid/),
+  ).not.toBeInTheDocument();
+  await userEvent.click(retry);
+  await screen.findByRole("status");
+  expect(screen.queryByRole("button", { name: "Retry delivery" })).toBeNull();
+  expect(fake.accountRequest).toHaveBeenCalledTimes(1);
 });

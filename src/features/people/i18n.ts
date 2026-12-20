@@ -10,6 +10,11 @@ const de = {
   inviteUnknown: "Nicht erfasst",
   inviteConfirmed: "E-Mail bestätigt",
   inviteSent: "Gesendet",
+  resendSetup: "Einrichtungslink erneut senden",
+  setupRequested:
+    "Einrichtungs-E-Mail angefordert. Bitte auch den Spamordner prüfen.",
+  setupFailed:
+    "Anfrage fehlgeschlagen. Prüfe Kontostatus und Berechtigung vor einem erneuten Versuch.",
   setupLabel: "Konto",
   setupDone: "Eingerichtet",
   setupPending: "Einrichtung offen",
@@ -105,6 +110,10 @@ const en: typeof de = {
   inviteUnknown: "No record",
   inviteConfirmed: "Email confirmed",
   inviteSent: "Sent",
+  resendSetup: "Resend setup link",
+  setupRequested: "Setup email requested. Please check the spam folder too.",
+  setupFailed:
+    "Request failed. Check account status and permissions before retrying.",
   setupLabel: "Account",
   setupDone: "Set up",
   setupPending: "Setup pending",

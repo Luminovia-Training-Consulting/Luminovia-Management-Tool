@@ -269,6 +269,9 @@ it("keeps the first page live but avoids polling every expanded page", async () 
         .map(([, args]) => args.p_cursor);
     await act(() => vi.advanceTimersByTimeAsync(20));
     expect(cursors()).toEqual([null]);
+    client.getQueryCache().onFocus();
+    await act(() => vi.advanceTimersByTimeAsync(20));
+    expect(cursors()).toEqual([null]);
     await act(() => vi.advanceTimersByTimeAsync(30000));
     expect(cursors()).toEqual([null, null]);
     fireEvent.click(

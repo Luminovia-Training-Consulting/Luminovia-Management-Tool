@@ -4,6 +4,7 @@ import { isGuestOnly, isParticipantOnly } from "../auth/guest-navigation";
  * Self-declared expertise is separate from management verification; the own
  * qualification card follows the current role gate and server permissions.
  */
+import { biography } from "./biography";
 import "./profile-layout.css";
 import { OwnQualificationEvidence } from "../qualifications/evidence";
 import { selectableTopics } from "../taxonomy/selection";
@@ -70,20 +71,19 @@ const ProfileCompanyContracts = lazy(() =>
 const schema = z.object({
   display_name: z.string().trim().min(1).max(120),
   bio_de: z.string().max(4000),
-  bio_en: z.string().max(4000),
   phone: z.string().max(50),
   time_zone: z.string().refine(validZone),
 });
 
 type ProfileFields = z.infer<typeof schema>;
+type ProfilePatch = Partial<ProfileFields & { bio_en: string }>;
 
 function editableProfile(
-  profile: Pick<Profile, keyof ProfileFields>,
+  profile: Pick<Profile, keyof ProfilePatch>,
 ): ProfileFields {
   return {
     display_name: profile.display_name,
-    bio_de: profile.bio_de ?? "",
-    bio_en: profile.bio_en ?? "",
+    bio_de: biography(profile),
     phone: profile.phone ?? "",
     time_zone: profile.time_zone,
   };
@@ -112,7 +112,7 @@ function ProfileForm({
     resetOptions: { keepDirtyValues: true },
   });
   const mutation = useMutation({
-    mutationFn: async (patch: Partial<ProfileFields>) => {
+    mutationFn: async (patch: ProfilePatch) => {
       requireOnline();
       const { data, error } = await db().rpc("save_account_profile", {
         p_payload: patch,
@@ -122,7 +122,7 @@ function ProfileForm({
       if (saved?.id !== profile.id) throw new Error("not_saved");
       // The account envelope contains private data. Cache only the same
       // editable fields as the profile query, never roles or contact email.
-      const fields: Pick<Profile, keyof ProfileFields> = {
+      const fields: Pick<Profile, keyof ProfilePatch> = {
         display_name: saved.display_name,
         bio_de: saved.bio_de,
         bio_en: saved.bio_en,
@@ -152,11 +152,13 @@ function ProfileForm({
       noValidate
       onSubmit={handleSubmit((values) => {
         if (mutation.isPending || !online) return;
-        const patch: Partial<ProfileFields> = {};
+        const patch: ProfilePatch = {};
         for (const field of schema.keyof().options) {
           if (dirtyFields[field]) patch[field] = values[field];
         }
         if (!Object.keys(patch).length) return;
+        // Keep both legacy readers in sync only after an explicit biography edit.
+        if (dirtyFields.bio_de) patch.bio_en = values.bio_de;
         setDone(false);
         mutation.mutate(patch);
       })}
@@ -198,26 +200,18 @@ function ProfileForm({
             <TimeZoneOptions current={profile.time_zone} />
           </select>
         </Field>
-        <div className="form-row profile-biographies">
-          <Field id="bio-de" label={t("bioDe")} error={Boolean(errors.bio_de)}>
-            <textarea
-              id="bio-de"
-              lang="de"
-              rows={5}
-              maxLength={4000}
-              {...register("bio_de")}
-            />
-          </Field>
-          <Field id="bio-en" label={t("bioEn")} error={Boolean(errors.bio_en)}>
-            <textarea
-              id="bio-en"
-              lang="en"
-              rows={5}
-              maxLength={4000}
-              {...register("bio_en")}
-            />
-          </Field>
-        </div>
+        <Field
+          id="biography"
+          label={t("biography")}
+          error={Boolean(errors.bio_de)}
+        >
+          <textarea
+            id="biography"
+            rows={5}
+            maxLength={4000}
+            {...register("bio_de")}
+          />
+        </Field>
       </fieldset>
       <Button disabled={!online || mutation.isPending}>
         {t(mutation.isPending ? "saving" : "saveProfile")}
@@ -548,9 +542,17 @@ export function ProfilePage() {
           <ProfileEvidence ownerId={session!.user.id} />
         </div>
         <OwnQualificationEvidence
-          topics={(topics.data ?? []).filter(({ id }) =>
-            selectedTopicIds.has(id),
-          )}
+          key={session!.user.id}
+          topics={selectableTopics(topics.data ?? [], [...selectedTopicIds])}
+          assignment={{
+            selected: selectedTopicIds,
+            pending: edit.isPending,
+            failed:
+              edit.isError && edit.variables?.add
+                ? edit.variables.topic
+                : undefined,
+            add: (topic) => edit.mutate({ topic, add: true }),
+          }}
         />
       </div>
     </>

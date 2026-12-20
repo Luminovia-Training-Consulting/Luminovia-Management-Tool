@@ -157,6 +157,33 @@ afterEach(() => {
 });
 
 describe("files/api upload edge cases", () => {
+  it.each(["cv", "certificate"])(
+    "keeps a delegated %s upload and existing list bound to the selected person",
+    async (kind) => {
+      const ownerId = "owner-1";
+      const promise = uploadDocument(sampleFile(), {
+        scope: "personal",
+        kind,
+        ownerId,
+      });
+      await vi.waitFor(() => expect(MockXHR.instances).toHaveLength(1));
+      const xhr = MockXHR.instances[0];
+      expect(xhr.form?.get("owner_id")).toBe(ownerId);
+      xhr.status = 200;
+      xhr.responseText = JSON.stringify({ document: makeDoc({ kind }) });
+      xhr.onload?.();
+      await expect(promise).rejects.toThrow("upload_failed");
+      const options = documentsQuery("actor-1", ownerId, kind);
+      supabase.rpc.mockReturnValue(rpcResponse([makeDoc({ kind })]));
+      await expect(queryClient().fetchQuery(options)).rejects.toThrow(
+        "invalid_document_page",
+      );
+      const owned = makeDoc({ kind, owner_id: ownerId });
+      supabase.rpc.mockReturnValue(rpcResponse([owned]));
+      await expect(queryClient().fetchQuery(options)).resolves.toEqual([owned]);
+    },
+  );
+
   it("sets message_only, course_chat and custom kind when requested", async () => {
     const doc = makeDoc();
     const expectedSession = makeSession();

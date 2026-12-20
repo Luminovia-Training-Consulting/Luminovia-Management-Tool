@@ -450,7 +450,7 @@ test("private routes require real authentication and login is accessible", async
     });
 });
 
-test("lecturer signs in, edits bilingual profile and persists it on reload", async ({
+test("lecturer signs in, edits a single biography and persists it on reload", async ({
                                                                                         page,
                                                                                     }, testInfo) => {
     await login(page);
@@ -463,17 +463,14 @@ test("lecturer signs in, edits bilingual profile and persists it on reload", asy
     });
     await page.goto("/profile");
     const text = `Lokale QA ${testInfo.project.name}`;
-    const english = `Local QA ${testInfo.project.name}`;
-    const form = page.locator("form.profile-form").filter({has: page.locator("#bio-de")});
-    await form.getByLabel("Über mich (Deutsch)", {exact: true}).fill(text);
-    await form.getByLabel("Über mich (Englisch)", {exact: true}).fill(english);
+    const form = page.locator("form.profile-form").filter({has: page.locator("#biography")});
+    await form.getByLabel("Über mich", {exact: true}).fill(text);
     await form
         .getByRole("button", {name: "Profil speichern", exact: true})
         .click();
     await expect(form.getByRole("status")).toContainText(/gespeichert/i);
     await page.reload();
-    await expect(form.getByLabel("Über mich (Deutsch)", {exact: true})).toHaveValue(text);
-    await expect(form.getByLabel("Über mich (Englisch)", {exact: true})).toHaveValue(english);
+    await expect(form.getByLabel("Über mich", {exact: true})).toHaveValue(text);
     await a11y(page);
 });
 
@@ -729,10 +726,10 @@ test("language changes preserve input, themes render accessibly, offline mutatio
     await page.keyboard.press("Tab");
     await expect(page.getByLabel("Anzeigename", {exact: true})).toBeFocused();
     const draft = `Ungespeicherter Sprachtest ${randomUUID().slice(0, 8)}`;
-    await page.getByLabel("Über mich (Deutsch)", {exact: true}).fill(draft);
+    await page.getByLabel("Über mich", {exact: true}).fill(draft);
     await selectPortalPreference(page, "language", "en");
     await expect(page.getByRole("button", {name: "Edit profile", exact: true})).toBeVisible();
-    await expect(page.getByLabel("About me (German)", {exact: true})).toHaveValue(draft);
+    await expect(page.getByLabel("About me", {exact: true})).toHaveValue(draft);
     await selectPortalPreference(page, "theme", "dark");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await a11y(page);

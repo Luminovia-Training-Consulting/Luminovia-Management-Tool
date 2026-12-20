@@ -220,6 +220,50 @@ async function choose() {
 }
 
 describe("explicit exact-version qualification evidence", () => {
+  it("offers a seventh topic and requests explicit selection before loading its evidence", async () => {
+    const add = vi.fn();
+    const topics = Array.from({ length: 7 }, (_, i) => ({
+      id: i === 6 ? ids.topic : String(i),
+      label_de: "Fach " + i,
+      label_en: "Subject " + i,
+    }));
+    const view = (selected: Set<string>) => (
+      <QueryClientProvider client={client}>
+        <OwnQualificationEvidence
+          topics={topics}
+          assignment={{ selected, pending: false, add }}
+        />
+      </QueryClientProvider>
+    );
+    const assigned = topics.slice(0, 6).map((t) => t.id);
+    const panel = render(view(new Set(assigned)));
+    await userEvent.selectOptions(
+      await screen.findByLabelText("Ausgewähltes Thema"),
+      ids.topic,
+    );
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Thema zu meiner Expertise hinzufügen",
+      }),
+    );
+    expect(add).toHaveBeenCalledWith(ids.topic);
+    expect(state.signals.has("qualification_review")).toBe(false);
+    panel.rerender(view(new Set([...assigned, ids.topic])));
+    expect(
+      await screen.findByRole("button", {
+        name: "Zertifikatsversion auswählen",
+      }),
+    ).toBeVisible();
+  });
+  it("rejects a review for another account", async () => {
+    record.user_id = ids.manager;
+    await expect(
+      client.fetchQuery(
+        qualificationReviewQuery(ids.teacher, ids.teacher, ids.topic),
+      ),
+    ).rejects.toThrow("invalid_qualification_target");
+  });
+
   it.each(["client", "participant", "management"])(
     "hides own qualification controls for pure %s without any evidence RPC",
     (role) => {

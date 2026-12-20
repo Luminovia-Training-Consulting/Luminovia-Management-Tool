@@ -37,6 +37,7 @@ it("preserves the more specific contract refusal and unknown network result", ()
 
 it.each([
   ["course_json_access", "batchManagementAccess"],
+  ["course_json_topics", "batchTopicsAccess"],
   ["course_json_course", "batchCourseAccess"],
   ["course_json_offer", "batchOfferAccess"],
   ["course_json_material", "batchMaterialAccess"],

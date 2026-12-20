@@ -192,6 +192,7 @@ const de = {
   clientLink: "Organisation zuordnen",
   clientUnlink: "Organisationszugriff entziehen",
   clientLinked: "Organisationszugriff wurde aktualisiert.",
+  retryInvitations: "Fehlgeschlagene Einladungen",
   invite: "Konto einladen",
   inviteHint:
     "Wähle die Rolle für das neue Konto. Die Person erhält eine Einladung per E-Mail und setzt ihr Passwort selbst.",
@@ -390,6 +391,7 @@ const en: typeof de = {
   clientLink: "Assign organisation",
   clientUnlink: "Revoke organisation access",
   clientLinked: "Organisation access updated.",
+  retryInvitations: "Failed invitations",
   invite: "Invite account",
   inviteHint:
     "Choose a role for the new account. The recipient gets an email invitation and sets their own password.",

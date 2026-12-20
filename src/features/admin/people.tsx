@@ -3,6 +3,7 @@
  * Changes require confirmed server responses and invalidate related queries;
  * private profile fields retain their resource-specific database access controls.
  */
+import { biography } from "../profile/biography";
 import { commercialPersonEligibleQuery } from "../commercial/api";
 import { qualificationKey } from "../qualifications/api";
 import { QualificationEvidenceReview } from "../qualifications/evidence";
@@ -378,7 +379,7 @@ export function ManagedExpertise({
         }}
       />
     );
-  const selected = profiles.data[0];
+  const selected = profiles.data.find((person) => person.id === accountId);
   if (!selected) return <Notice kind="error">{t("peopleNoResults")}</Notice>;
   const name = selected.display_name || t("peopleUnnamed");
   const selectedExpertise = expertise.data;
@@ -418,16 +419,10 @@ export function ManagedExpertise({
                 </>
               )}
             </dl>
-            {selected.bio_de && (
+            {biography(selected) && (
               <>
-                <h3>{t("bioDe")}</h3>
-                <p className="preserve-text">{selected.bio_de}</p>
-              </>
-            )}
-            {selected.bio_en && (
-              <>
-                <h3>{t("bioEn")}</h3>
-                <p className="preserve-text">{selected.bio_en}</p>
+                <h3>{t("biography")}</h3>
+                <p className="preserve-text">{biography(selected)}</p>
               </>
             )}
             {selected.id === actorId ? (

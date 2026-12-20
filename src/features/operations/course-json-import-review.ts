@@ -168,6 +168,8 @@ export function getCourseJsonRejection(error: unknown) {
     switch (error.details) {
       case "course_json_access":
         return "batchManagementAccess";
+      case "course_json_topics":
+        return "batchTopicsAccess";
       case "course_json_course":
         return "batchCourseAccess";
       case "course_json_offer":
@@ -237,6 +239,7 @@ export function courseJsonExportReason(error: unknown) {
   if (
     reason === "batchImportAccess" ||
     reason === "batchManagementAccess" ||
+    reason === "batchTopicsAccess" ||
     reason === "batchCourseAccess" ||
     reason === "batchMaterialAccess" ||
     reason === "batchOfferAccess"

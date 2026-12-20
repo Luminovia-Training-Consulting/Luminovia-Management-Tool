@@ -1086,7 +1086,8 @@ export function SubjectDocuments({
   const files = useQuery(options);
   const epoch = `${JSON.stringify(options.queryKey)}:${client.getQueryState(options.queryKey)?.dataUpdateCount}`;
   if (files.isPending) return <Loading />;
-  if (files.isError) return <ErrorState />;
+  if (files.isError)
+    return <ErrorState error={files.error} retry={() => void files.refetch()} />;
   return (
     <DocumentList
       files={files.data}

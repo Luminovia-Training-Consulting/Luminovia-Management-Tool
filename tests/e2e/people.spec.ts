@@ -273,13 +273,11 @@ test("authored staff profiles connect real course history, company reviews and a
     await login(page, teacher.email);
     await page.goto("/profile");
     const biography = `Authored profile <script>${randomUUID().slice(0, 8)}</script>`;
-    const englishBiography = `English profile ${randomUUID().slice(0, 8)}`;
-    await page.getByLabel("Über mich (Deutsch)", {exact: true}).fill(biography);
-    await page.getByLabel("Über mich (Englisch)", {exact: true}).fill(englishBiography);
+    await page.getByLabel("Über mich", {exact: true}).fill(biography);
     await page
         .getByRole("button", {name: "Profil speichern", exact: true})
         .click();
-    await expect(page.getByLabel("Über mich (Deutsch)", {exact: true})).toHaveValue(
+    await expect(page.getByLabel("Über mich", {exact: true})).toHaveValue(
         biography,
     );
     await expect(
@@ -299,20 +297,19 @@ test("authored staff profiles connect real course history, company reviews and a
     await expect(
         page.getByLabel("Lehrerfahrung (Jahre)", {exact: true}),
     ).toHaveValue("8");
-    await expect(page.getByLabel("Über mich (Deutsch)", {exact: true})).toHaveValue(
+    await expect(page.getByLabel("Über mich", {exact: true})).toHaveValue(
         biography,
     );
     await selectPortalPreference(page, "language", "en");
-    await expect(page.getByLabel("About me (German)", {exact: true})).toHaveValue(
+    await expect(page.getByLabel("About me", {exact: true})).toHaveValue(
         biography,
     );
     await expect(
         page.getByLabel("Teaching experience (years)", {exact: true}),
     ).toHaveValue("8");
-    await expect(page.getByLabel("About me (English)", {exact: true})).toHaveValue(englishBiography);
     await page.goto("/people");
     await page.getByLabel("Search people", {exact: true}).fill(teacher.name);
-    await expect(page.getByText(englishBiography, {exact: true})).toBeVisible();
+    await expect(page.getByText(biography, {exact: true})).toBeVisible();
     await selectPortalPreference(page, "language", "de");
     await page.getByLabel("Person suchen", {exact: true}).fill(teacher.name);
     await expect(page.getByText(biography, {exact: true})).toBeVisible();
@@ -325,7 +322,7 @@ test("authored staff profiles connect real course history, company reviews and a
     ).toBeVisible();
     await expect(page.getByText(biography, {exact: true})).toBeVisible();
     await selectPortalPreference(page, "language", "en");
-    await expect(page.getByText(englishBiography, {exact: true})).toBeVisible();
+    await expect(page.getByText(biography, {exact: true})).toBeVisible();
     await selectPortalPreference(page, "language", "de");
     await expect(
         page.getByRole("heading", {name: "Vergangene Kurse", exact: true}),

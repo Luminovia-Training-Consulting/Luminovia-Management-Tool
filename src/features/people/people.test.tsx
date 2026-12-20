@@ -15,11 +15,18 @@ import { PeopleDirectory, PersonProfile } from "./people";
 
 const fixture = vi.hoisted(() => ({
   rpc: vi.fn(),
+  directory: vi.fn(),
+  checked: vi.fn(),
+  send: vi.fn(),
   avatar: vi.fn(),
   roles: vi.fn(),
   download: vi.fn(),
 }));
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: fixture.rpc }) }));
+vi.mock("../accounts/api", () => ({ accountRequest: fixture.directory }));
+vi.mock("../auth/mutation-session", () => ({
+  checkedMutationSession: fixture.checked,
+}));
 vi.mock("../files/api", () => ({ saveDownload: fixture.download }));
 vi.mock("../../lib/queries", () => ({
   topicsQuery: {
@@ -227,7 +234,7 @@ it("mounts avatars for 24 results at a time without refetching the directory", a
 });
 
 it.each(["directory", "profile"] as const)(
-  "selects the reader language and falls back in the %s",
+  "keeps the same biography when switching languages in the %s",
   async (surface) => {
     const bilingual = {
       ...person,
@@ -236,17 +243,18 @@ it.each(["directory", "profile"] as const)(
       rating_average: 0,
       review_count: 0,
     };
-    const onlyGerman = {
+    const onlyEnglish = {
       ...bilingual,
-      id: "german-only",
-      display_name: "German only",
-      bio_en: "",
+      id: "english-only",
+      display_name: "English only",
+      bio_de: "",
+      bio_en: "Legacy biography",
     };
     fixture.rpc.mockImplementation((name: string) => {
       const response = Promise.resolve({
         data:
           name === "people_directory"
-            ? [bilingual, onlyGerman]
+            ? [bilingual, onlyEnglish]
             : name === "person_profile"
               ? bilingual
               : [],
@@ -255,15 +263,12 @@ it.each(["directory", "profile"] as const)(
       return Object.assign(response, { abortSignal: () => response });
     });
     setup(surface === "directory" ? "/people" : "/people/target").show();
-    expect(await screen.findByText("English biography")).toBeVisible();
-    expect(screen.queryAllByText("Deutscher Profiltext")).toHaveLength(
-      surface === "directory" ? 1 : 0,
-    );
+    expect(await screen.findAllByText("Deutscher Profiltext")).toHaveLength(1);
     await act(() => i18n.changeLanguage("de"));
+    if (surface === "directory")
+      expect(screen.getByText("Legacy biography")).toBeInTheDocument();
     expect(screen.queryByText("English biography")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Deutscher Profiltext")).toHaveLength(
-      surface === "directory" ? 2 : 1,
-    );
+    expect(screen.getAllByText("Deutscher Profiltext")).toHaveLength(1);
   },
 );
 
@@ -487,3 +492,77 @@ it("hides the CV download button when cv is absent or null and shows an alert on
     "Could not download CV.",
   );
 });
+
+it.each([
+  "pending",
+  "wrongTarget",
+  "noGrant",
+  "completed",
+  "otherSession",
+  "lecturer",
+])(
+  "requests a setup link only for an authorized pending lecturer after a click (%s)",
+  async (mode) => {
+    fixture.roles.mockResolvedValue([
+      mode === "lecturer" ? "lecturer" : "management",
+    ]);
+    let calls = 0;
+    fixture.rpc.mockImplementation(() => {
+      const response = Promise.resolve({
+        data: [
+          {
+            ...person,
+            rating_average: 0,
+            review_count: 0,
+            readiness: {
+              setup: mode === "completed" && calls > 0,
+              confirmed_after_invite: false,
+              booking: "setup",
+            },
+          },
+        ],
+        error: null,
+      });
+      calls++;
+      return Object.assign(response, { abortSignal: () => response });
+    });
+    fixture.directory.mockResolvedValue({
+      items: [
+        {
+          id: mode === "wrongTarget" ? "someone-else" : person.id,
+          active: true,
+          can_assign_roles: mode !== "noGrant",
+          roles: ["lecturer"],
+          email: "student@example.invalid",
+        },
+      ],
+    });
+    fixture.checked.mockImplementation(async () => {
+      if (mode === "otherSession") throw new Error("account_changed");
+      return { client: { auth: { resetPasswordForEmail: fixture.send } } };
+    });
+    fixture.send.mockResolvedValue({ error: null });
+    setup().show();
+    await screen.findByRole("heading", { name: person.display_name });
+    expect(fixture.send).not.toHaveBeenCalled();
+    expect(fixture.directory).not.toHaveBeenCalled();
+    const button = screen.queryByRole("button", { name: "Resend setup link" });
+    if (mode === "lecturer") {
+      expect(button).toBeNull();
+      return;
+    }
+    fireEvent.click(button!);
+    if (mode === "pending") {
+      await screen.findByText(/Setup email requested/);
+      expect(fixture.send).toHaveBeenCalledWith("student@example.invalid", {
+        redirectTo: window.location.origin + "/auth/callback?setup=1",
+      });
+      expect(fixture.send).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("student@example.invalid")).toBeNull();
+    } else {
+      if (mode === "completed") await screen.findByText("Set up");
+      else await screen.findByRole("alert");
+      expect(fixture.send).not.toHaveBeenCalled();
+    }
+  },
+);

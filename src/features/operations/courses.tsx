@@ -452,7 +452,8 @@ function TemplateDeletionRuns({
     retry: false,
   });
   if (runs.isPending || !runs.isFetchedAfterMount) return <Loading />;
-  if (runs.isError) return <ErrorState retry={() => void runs.refetch()} />;
+  if (runs.isError)
+    return <ErrorState error={runs.error} retry={() => void runs.refetch()} />;
   if (!runs.data.length) return null;
   return (
     <section>
@@ -773,10 +774,16 @@ export function CoursesPage() {
   const linkedRunRoute = requestedRun ?? (requestsRunEdit ? editId : null);
   const linkedRunId = courseRunIdSchema.safeParse(linkedRunRoute).data;
   const needsRuns = tab === "runs" || courseJsonExportRoute;
+  // The native directory can project card fields without scanning every
+  // template and its syllabus. Keep mixed-role company libraries independent.
+  const nativeCards = Boolean(
+    import.meta.env.PORTAL_STORAGE_ONLY && !companyViewer,
+  );
+  const embeddedCards = companyOnlyCatalogue || nativeCards;
   const unfilteredCatalogue = runsQuery(
     actor,
     hasOfferView,
-    companyOnlyCatalogue,
+    embeddedCards,
     teachingCourseList,
   );
   const catalogueOrganisation = manage && company ? company : undefined;
@@ -784,7 +791,7 @@ export function CoursesPage() {
     ? runsQuery(
         actor,
         hasOfferView,
-        companyOnlyCatalogue,
+        embeddedCards,
         teachingCourseList,
         undefined,
         catalogueOrganisation,
@@ -797,10 +804,10 @@ export function CoursesPage() {
     warmCatalogue?.status === "success" && !warmCatalogue.isInvalidated
       ? warmCatalogue.data
       : undefined;
-  // Company cards carry a summary. Read fresh exact details before opening
+  // Embedded cards carry a summary. Read fresh exact details before opening
   // an editor or presenting content from any previously visible run.
   const listedRun =
-    !companyOnlyCatalogue &&
+    !embeddedCards &&
     linkedRunRoute &&
     client.getQueryState(catalogue.queryKey)?.status === "success"
       ? client
@@ -924,23 +931,33 @@ export function CoursesPage() {
   const companyLibraryForTools =
     !needsCompanyLibrary &&
     Boolean(templateCompanyId) &&
-    (planningOpen || courseJsonExportRoute);
+    (planningOpen || seriesTemplate !== undefined || courseJsonExportRoute);
   const companyLibrary = useQuery({
     ...templatesQuery(actor, templateCompanyId),
     enabled:
       (needsCompanyLibrary || companyLibraryForTools) && catalogueReadyToLoad,
   });
-  // Pure company accounts receive RLS-filtered metadata with the visible runs.
-  // Other actors retain their independent template catalogue.
+  const needsFullLibrary =
+    tab === "templates" ||
+    params.has("template") ||
+    Boolean(creatorId || calendarPlan || requestsRunEdit) ||
+    runEdit !== undefined ||
+    templateEdit !== undefined ||
+    planningOpen ||
+    courseJsonExportRoute;
   const useRunMetadata =
     !companyOnlyCatalogue &&
+    (!nativeCards || needsFullLibrary) &&
     (!companyViewer ||
       tab === "runs" ||
       requestedRun !== null ||
       requestsRunEdit);
   const templates = useQuery({
     ...templatesQuery(actor),
-    enabled: scopeReady && useRunMetadata && catalogueReadyToLoad,
+    enabled:
+      scopeReady &&
+      (useRunMetadata || (manage && seriesTemplate !== undefined)) &&
+      catalogueReadyToLoad,
   });
   const linkedTemplate = linkedRunData?.course_templates ?? undefined;
   const failedLinkedRun =
@@ -1803,9 +1820,10 @@ export function CoursesPage() {
     needsRuns && runs,
     !optionalRunDirectories && needsOrganisationDirectory && orgs,
   ];
-  const catalogueError = catalogueQueries.some(
+  const failedCatalogueQuery = catalogueQueries.find(
     (query) => query && query.isError,
   );
+  const catalogueError = Boolean(failedCatalogueQuery);
   const cataloguePending = catalogueQueries.some(
     (query) => query && query.isPending,
   );
@@ -1838,17 +1856,19 @@ export function CoursesPage() {
       for (const query of openingCatalogueTool ? pageQueries : catalogueQueries)
         if (query && query.isError) void query.refetch();
   };
+  const failedPageQuery = pageQueries.find((query) => query && query.isError);
   // Actor authority still gates the whole page. A valid deep link owns its own
   // loading state so a slow directory cannot delay or dismiss the course dialog.
-  if (
-    roles.isError ||
-    permissions.isError ||
-    pageQueries.some((query) => query && query.isError)
-  )
+  if (roles.isError || permissions.isError || failedPageQuery)
     return (
       <>
         {savedDraftFeedback}
         <ErrorState
+          error={
+            roles.error ??
+            permissions.error ??
+            (failedPageQuery && failedPageQuery.error)
+          }
           retry={() => {
             if (roles.isError) void roles.refetch();
             if (permissions.isError) void permissions.refetch();
@@ -2104,9 +2124,25 @@ export function CoursesPage() {
       ),
     };
   };
-  const canPlanSeries =
-    canCreateTemplate &&
-    visibleTemplates.some((template) => !template.archived_at);
+  const seriesLibrary = manage ? templates : companyLibrary;
+  const seriesTemplates = visibleTemplates.filter(
+    (template) => !template.archived_at,
+  );
+  const templateDeletion = (template: Template) => (
+    <PermanentDeleteAction
+      shortLabel
+      kind="course_template"
+      id={template.id}
+      label={template.title}
+      linkedRuns={(close) => (
+        <TemplateDeletionRuns
+          actor={actor}
+          templateId={template.id}
+          close={close}
+        />
+      )}
+    />
+  );
   const spreadsheetOrganisation = canImportCompanyJson
     ? templateCompany
     : undefined;
@@ -2384,14 +2420,22 @@ export function CoursesPage() {
         !startingCompanyCourse &&
         frameworkNotice(templateCompany)}
       {waitingForLinkedRun && <Loading />}
-      {failedLinkedRun && <ErrorState retry={() => void linkedRun.refetch()} />}
+      {failedLinkedRun && (
+        <ErrorState
+          error={linkedRun.error}
+          retry={() => void linkedRun.refetch()}
+        />
+      )}
       {platformTemplateRunId && online && platformTemplateRun.isPending && (
         <Loading />
       )}
       {platformTemplateRunId &&
         platformTemplateRun.isError &&
         !isDatabasePermissionDenied(platformTemplateRun.error) && (
-          <ErrorState retry={() => void platformTemplateRun.refetch()} />
+          <ErrorState
+            error={platformTemplateRun.error}
+            retry={() => void platformTemplateRun.refetch()}
+          />
         )}
       {unavailableRunLink && (
         <Notice kind="error">
@@ -2452,6 +2496,16 @@ export function CoursesPage() {
                     <BookOpen size={16} aria-hidden="true" />
                     {t("learning:materialLibrary")}
                   </Link>
+                </Button>
+              )}
+              {tab === "runs" && canCreateTemplate && (
+                <Button
+                  variant="secondary"
+                  disabled={!online}
+                  onClick={() => setSeriesTemplate(null)}
+                >
+                  <CalendarDays size={16} aria-hidden="true" />
+                  {t("courseSeries:title")}
                 </Button>
               )}
               {!canOpenPlanning && catalogueExportTool}
@@ -2560,16 +2614,10 @@ export function CoursesPage() {
                     <Loading />
                   )}
                   {companyLibraryForTools && companyLibrary.isError && (
-                    <ErrorState retry={() => void companyLibrary.refetch()} />
-                  )}
-                  {canPlanSeries && (
-                    <Button
-                      variant="secondary"
-                      disabled={!online}
-                      onClick={() => setSeriesTemplate(null)}
-                    >
-                      {t("courseSeries:title")}
-                    </Button>
+                    <ErrorState
+                      error={companyLibrary.error}
+                      retry={() => void companyLibrary.refetch()}
+                    />
                   )}
                 </div>
                 {!openingCatalogueTool &&
@@ -2805,7 +2853,10 @@ export function CoursesPage() {
         </Notice>
       )}
       {manage && tab === "templates" && buildingBlockCodes.isError && (
-        <ErrorState retry={() => void buildingBlockCodes.refetch()} />
+        <ErrorState
+          error={buildingBlockCodes.error}
+          retry={() => void buildingBlockCodes.refetch()}
+        />
       )}
       {(!detail || savedRun !== detail.id) && feedback}
       {archiveRun.isError && (
@@ -2849,7 +2900,10 @@ export function CoursesPage() {
       )}
       {openingCatalogueTool &&
       (catalogueError || cataloguePending) ? null : catalogueError ? (
-        <ErrorState retry={retryCatalogue} />
+        <ErrorState
+          error={failedCatalogueQuery && failedCatalogueQuery.error}
+          retry={retryCatalogue}
+        />
       ) : cataloguePending ? (
         <Loading />
       ) : total === 0 ? (
@@ -3005,37 +3059,34 @@ export function CoursesPage() {
                     {t("edit")}
                   </Button>
                 )}
-                {(!template.archived_at || manage) && (
+                {!template.archived_at && canManageTemplate(template) && (
+                  <Button
+                    variant="secondary"
+                    disabled={!online || missingFramework}
+                    onClick={() => setSeriesTemplate(template)}
+                  >
+                    {t("courseSeries:title")}
+                  </Button>
+                )}
+                {canManageTemplate(template) && templateDeletion(template)}
+                {manage && (
                   <CourseActionDisclosure>
-                    {!template.archived_at && (
-                      <Button
-                        variant="secondary"
-                        disabled={!online || missingFramework}
-                        onClick={() => setSeriesTemplate(template)}
-                      >
-                        {t("courseSeries:title")}
-                      </Button>
-                    )}
-                    {manage && (
-                      <Button
-                        variant="ghost"
-                        disabled={!online}
-                        onClick={() => {
-                          duplicate.reset();
-                          setCopy({
-                            type: "template",
-                            id: template.id,
-                            title: template.title,
-                          });
-                          setCopyTitle(
-                            `${template.title} · ${t("copySuffix")}`,
-                          );
-                        }}
-                      >
-                        <Copy size={16} />
-                        {t("duplicate")}
-                      </Button>
-                    )}
+                    <Button
+                      variant="ghost"
+                      disabled={!online}
+                      onClick={() => {
+                        duplicate.reset();
+                        setCopy({
+                          type: "template",
+                          id: template.id,
+                          title: template.title,
+                        });
+                        setCopyTitle(`${template.title} · ${t("copySuffix")}`);
+                      }}
+                    >
+                      <Copy size={16} />
+                      {t("duplicate")}
+                    </Button>
                   </CourseActionDisclosure>
                 )}
               </div>
@@ -3080,35 +3131,46 @@ export function CoursesPage() {
         title={t("courseSeries:title")}
         description={t("courseSeries:intro")}
       >
-        {mayOpenSeries && seriesTemplate !== undefined && (
-          <CourseSeriesForm
-            key={templateCompanyId}
-            actor={actor}
-            organisations={planningOrganisations.filter(
-              (organisation) =>
-                !("archived_at" in organisation) || !organisation.archived_at,
-            )}
-            templates={visibleTemplates.filter(
-              (template) => !template.archived_at,
-            )}
-            defaultTemplate={seriesTemplate?.id}
-            canPrepareOffer={canPrepareOffer}
-            savedRuns={seriesResults}
-            onSaved={setSeriesResults}
-            defaultOrganisation={
-              seriesTemplate?.owner_organisation_id ??
-              (planningOrganisations.length === 1
-                ? planningOrganisations[0].id
-                : "")
-            }
-            onOpen={() => {
-              setSeriesTemplate(undefined);
-              setSeriesResults([]);
-              clearRunFilters();
-            }}
-            onBusy={setSeriesBusy}
-          />
-        )}
+        {mayOpenSeries &&
+          seriesTemplate !== undefined &&
+          (seriesLibrary.isError ? (
+            <ErrorState
+              error={seriesLibrary.error}
+              retry={() => void seriesLibrary.refetch()}
+            />
+          ) : seriesLibrary.isPending || (manage && orgs.isPending) ? (
+            <Loading />
+          ) : manage && orgs.isError ? (
+            <ErrorState error={orgs.error} retry={() => void orgs.refetch()} />
+          ) : !seriesTemplates.length ? (
+            <Notice>{t("courseSeries:needsTemplate")}</Notice>
+          ) : (
+            <CourseSeriesForm
+              key={templateCompanyId}
+              actor={actor}
+              organisations={planningOrganisations.filter(
+                (organisation) =>
+                  !("archived_at" in organisation) || !organisation.archived_at,
+              )}
+              templates={seriesTemplates}
+              defaultTemplate={seriesTemplate?.id}
+              canPrepareOffer={canPrepareOffer}
+              savedRuns={seriesResults}
+              onSaved={setSeriesResults}
+              defaultOrganisation={
+                seriesTemplate?.owner_organisation_id ??
+                (planningOrganisations.length === 1
+                  ? planningOrganisations[0].id
+                  : "")
+              }
+              onOpen={() => {
+                setSeriesTemplate(undefined);
+                setSeriesResults([]);
+                clearRunFilters();
+              }}
+              onBusy={setSeriesBusy}
+            />
+          ))}
       </Dialog>
       <Dialog
         open={startingCompanyCourse && templateEdit === undefined}
@@ -3209,7 +3271,10 @@ export function CoursesPage() {
           ) : creatorRead.isPending && online ? (
             <Loading />
           ) : creatorRead.isError && !creatorRead.data ? (
-            <ErrorState retry={() => void creatorRead.refetch()} />
+            <ErrorState
+              error={creatorRead.error}
+              retry={() => void creatorRead.refetch()}
+            />
           ) : creatorRecord?.state === "created" ? (
             <Button
               type="button"
@@ -3229,6 +3294,7 @@ export function CoursesPage() {
             <Loading />
           ) : recoveredCompanyTemplates.isError ? (
             <ErrorState
+              error={recoveredCompanyTemplates.error}
               retry={() => void recoveredCompanyTemplates.refetch()}
             />
           ) : !manage &&
@@ -3456,21 +3522,7 @@ export function CoursesPage() {
                     ) : null
                   }
                 >
-                  {(manage || companyViewer) && (
-                    <PermanentDeleteAction
-                      shortLabel
-                      kind="course_template"
-                      id={templateDetail.id}
-                      label={templateDetail.title}
-                      linkedRuns={(close) => (
-                        <TemplateDeletionRuns
-                          actor={actor}
-                          templateId={templateDetail.id}
-                          close={close}
-                        />
-                      )}
-                    />
-                  )}
+                  {templateDeletion(templateDetail)}
                 </CourseRecordMoreActions>
               </div>
             )}

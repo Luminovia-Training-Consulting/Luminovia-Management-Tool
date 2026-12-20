@@ -318,7 +318,12 @@ function LecturerFinanceAssignments({
     <section className="panel" aria-labelledby="lecturer-assignment-title">
       <h3 id="lecturer-assignment-title">{t("assignmentDetails")}</h3>
       {assignments.isPending && <Loading />}
-      {unavailable && <ErrorState retry={() => void assignments.refetch()} />}
+      {unavailable && (
+        <ErrorState
+          error={assignments.error}
+          retry={() => void assignments.refetch()}
+        />
+      )}
       {summary && summary.assignments > 0 && (
         <>
           <p className="analytics-muted">{t("assignmentBasis")}</p>
@@ -454,7 +459,10 @@ function LecturerFinanceAssignments({
         </ul>
       )}
       {retryNext && (
-        <ErrorState retry={() => void assignments.fetchNextPage()} />
+        <ErrorState
+          error={assignments.error}
+          retry={() => void assignments.fetchNextPage()}
+        />
       )}
       {!unavailable && !retryNext && assignments.hasNextPage && (
         <Button
@@ -623,7 +631,10 @@ export default function LecturerFinance({
           </Button>
         </form>
         {accounts.isError ? (
-          <ErrorState retry={() => void accounts.refetch()} />
+          <ErrorState
+            error={accounts.error}
+            retry={() => void accounts.refetch()}
+          />
         ) : null}
         {accounts.isPending ? <Loading /> : null}
         {accounts.isSuccess && !accountOptions.length ? (
@@ -682,7 +693,7 @@ export default function LecturerFinance({
       )}
       {!permissionDenied && account && report.isPending && <Loading />}
       {!permissionDenied && account && report.isError && (
-        <ErrorState retry={() => void report.refetch()} />
+        <ErrorState error={report.error} retry={() => void report.refetch()} />
       )}
       {!permissionDenied && report.isSuccess && (
         <section className="panel">

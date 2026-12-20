@@ -49,6 +49,14 @@ impl From<ReadError> for Failure {
     }
 }
 impl Failure {
+    pub(in crate::invoice_repository) fn topics(error: ReadError) -> Self {
+        match error {
+            ReadError::BadRequest => Self::Invalid("course_json_offer_topics_unresolved"),
+            ReadError::Denied => Self::Denied("course_json_topics"),
+            other => Self::Storage(other),
+        }
+    }
+
     // Expose only the step, never account data, file IDs or database messages.
     pub(in crate::invoice_repository) fn at_step(
         step: &'static str,

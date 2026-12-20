@@ -1,11 +1,10 @@
 #[path = "staffing_dao.rs"]
 mod staffing_dao;
 use super::{
-    BAD, Failure, Import, MATCH, PgConnection, Result, Value, eligibility::instant, json,
+    Failure, Import, MATCH, PgConnection, Result, Value, eligibility::instant, json,
     package::Topic, rules::Publication, targets::Target, time,
 };
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
 
 mod wire_read_dao;
 
@@ -27,41 +26,24 @@ async fn topics(
     courses: &[Topic],
     offers: Option<&[Topic]>,
 ) -> Result<(Vec<String>, Vec<String>)> {
-    if courses.is_empty() && offers.is_none_or(|ts| ts.is_empty()) {
-        return Ok((vec![], vec![]));
+    async fn resolve(db: &mut PgConnection, list: &[Topic]) -> Result<Vec<String>> {
+        use crate::invoice_repository::import_orders::package::{TopicScope, resolve_topics};
+        let labels = list
+            .iter()
+            .map(|t| (t.kind.trim(), t.label_de.trim(), t.label_en.trim()))
+            .collect();
+        let mut ids = resolve_topics(db, TopicScope::Priced, labels)
+            .await
+            .map_err(Failure::topics)?;
+        ids.sort_unstable();
+        Ok(ids)
     }
-    let kinds = courses
-        .iter()
-        .chain(offers.unwrap_or_default())
-        .map(|t| t.kind.trim())
-        .collect::<BTreeSet<_>>();
-    let rows = wire_read_dao::topics(db, kinds.into_iter().collect()).await?;
-    if rows.len() > 50000 {
-        return Err(BAD);
-    }
-    let mut ids = BTreeMap::new();
-    for (id, kind, de, en) in rows {
-        ids.entry((kind, de, en))
-            .and_modify(|v| *v = None)
-            .or_insert(Some(id));
-    }
-    const UNMATCHED: Failure = Failure::Invalid("course_json_offer_topics_unresolved");
-    let resolve = |list: &[Topic]| -> Result<Vec<String>> {
-        let mut keys = BTreeSet::new();
-        for t in list {
-            let key = (
-                t.kind.trim().to_owned(),
-                t.label_de.trim().to_owned(),
-                t.label_en.trim().to_owned(),
-            );
-            let found = ids.get(&key).and_then(Option::as_ref).ok_or(UNMATCHED)?;
-            if !keys.insert(found.clone()) {
-                return Err(UNMATCHED);
-            }
-        }
-        Ok(keys.into_iter().collect())
+    let course = resolve(db, courses).await?;
+    let offer = match offers {
+        Some(list) => resolve(db, list).await?,
+        None => course.clone(),
     };
-    Ok((resolve(courses)?, resolve(offers.unwrap_or(courses))?))
+    Ok((course, offer))
 }
 
 impl Import {

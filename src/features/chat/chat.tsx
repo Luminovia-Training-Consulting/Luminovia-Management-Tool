@@ -692,6 +692,7 @@ function ChatDirectory({ actor }: { actor: string }) {
               <Loading />
             ) : rooms.isError || (archives.isError && !archives.data) ? (
               <ErrorState
+                error={rooms.error ?? archives.error}
                 retry={() => {
                   if (rooms.isError) void rooms.refetch();
                   if (archives.isError) void archives.refetch();

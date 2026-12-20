@@ -198,9 +198,11 @@ pub(super) async fn batch_lock(db: &mut PgConnection, company: &str, p: &Value) 
         json!({"key":"item","kind":kind,"organisation_id":company,"title":title,"sessions":sessions}),
     )
 }
+#[derive(Clone, Copy)]
 pub(in crate::invoice_repository) enum TopicScope {
     Company,
     Catalogue,
+    Priced,
 }
 
 pub(in crate::invoice_repository) async fn topics(
@@ -208,6 +210,11 @@ pub(in crate::invoice_repository) async fn topics(
     items: Option<&Value>,
     scope: TopicScope,
 ) -> Result<Vec<String>> {
+    resolve_topics(db, scope, topic_labels(items)?).await
+}
+
+type Label<'a> = (&'a str, &'a str, &'a str);
+pub(in crate::invoice_repository) fn topic_labels(items: Option<&Value>) -> Result<Vec<Label<'_>>> {
     let Some(items) = items else {
         return Ok(vec![]);
     };
@@ -231,24 +238,113 @@ pub(in crate::invoice_repository) async fn topics(
             field("label_en", 200)?,
         ));
     }
+    Ok(labels)
+}
+
+fn unique_labels(scope: TopicScope, labels: &mut Vec<Label<'_>>) -> Result<()> {
+    if labels.len() > 50 {
+        return Err(BAD);
+    }
     labels.sort_unstable();
-    if labels.is_empty() {
-        return Ok(Vec::new());
-    }
-    if labels.windows(2).any(|w| w[0] == w[1]) {
-        return Err(BAD);
-    }
-    // The DAO fetches one extra row to detect ambiguous matches.
-    let found = super::dao::topics(db, scope, &labels).await?;
-    if found.len() != labels.len() {
-        return Err(BAD);
-    }
-    let mut ids = Vec::with_capacity(found.len());
-    for (ord, id) in found {
-        if ord != ids.len() as i64 + 1 || ids.contains(&id) {
+    if matches!(scope, TopicScope::Company) {
+        if labels.windows(2).any(|w| w[0] == w[1]) {
             return Err(BAD);
         }
-        ids.push(id);
+    } else {
+        labels.sort_by_cached_key(|(kind, de, en)| (*kind, de.to_lowercase(), en.to_lowercase()));
+        labels.dedup_by(|a, b| {
+            a.0 == b.0
+                && a.1.to_lowercase() == b.1.to_lowercase()
+                && a.2.to_lowercase() == b.2.to_lowercase()
+        });
+        // The editor treats kind + German label as unique, even for archived entries.
+        if labels
+            .windows(2)
+            .any(|w| w[0].0 == w[1].0 && w[0].1.to_lowercase() == w[1].1.to_lowercase())
+        {
+            return Err(BAD);
+        }
+    }
+    Ok(())
+}
+
+fn matches_by_label(
+    scope: TopicScope,
+    count: usize,
+    found: Vec<(i64, String)>,
+) -> Result<Vec<Option<String>>> {
+    let mut ids = vec![None; count];
+    for (ord, id) in found {
+        let i = usize::try_from(ord)
+            .ok()
+            .and_then(|n| n.checked_sub(1))
+            .ok_or(BAD)?;
+        if ids.iter().flatten().any(|other| other == &id)
+            || ids.get_mut(i).ok_or(BAD)?.replace(id).is_some()
+        {
+            return Err(BAD);
+        }
+    }
+    if matches!(scope, TopicScope::Company) && ids.iter().any(Option::is_none) {
+        return Err(BAD);
     }
     Ok(ids)
+}
+
+pub(in crate::invoice_repository) async fn resolve_topics(
+    db: &mut PgConnection,
+    scope: TopicScope,
+    mut labels: Vec<Label<'_>>,
+) -> Result<Vec<String>> {
+    unique_labels(scope, &mut labels)?;
+    if labels.is_empty() {
+        return Ok(vec![]);
+    }
+    let found = super::dao::topics(db, scope, &labels).await?;
+    let matches = matches_by_label(scope, labels.len(), found)?;
+    let mut ids = Vec::with_capacity(labels.len());
+    for ((kind, de, en), existing) in labels.into_iter().zip(matches) {
+        if let Some(id) = existing {
+            ids.push(id);
+            continue;
+        }
+        // Reuse the editor's authorization, locking, validation and audit in this transaction.
+        let saved = crate::invoice_repository::nested::call(
+            db, "save_taxonomy_topic",
+            json!({"p_id": null, "p_version": 0, "p_payload": {"kind":kind,"label_de":de,"label_en":en}}),
+        ).await?;
+        ids.push(saved.as_str().ok_or(INVALID)?.to_owned());
+    }
+    Ok(ids)
+}
+
+#[cfg(test)]
+mod topic_tests {
+    use super::*;
+    #[test]
+    fn management_reuses_topics_and_only_fills_gaps() {
+        for scope in [TopicScope::Catalogue, TopicScope::Priced] {
+            let mut labels = vec![
+                ("tool", "Git", "Git"),
+                ("tool", "git", "GIT"),
+                ("topic", "Rust", "Rust"),
+            ];
+            unique_labels(scope, &mut labels).unwrap();
+            assert_eq!(labels, [("tool", "Git", "Git"), ("topic", "Rust", "Rust")]);
+            let found = matches_by_label(scope, 2, vec![(2, "rust".into())]).unwrap();
+            assert_eq!(found, [None, Some("rust".into())]);
+            labels.push(("topic", "rust", "Other"));
+            assert!(unique_labels(scope, &mut labels).is_err());
+            assert!(matches_by_label(scope, 2, vec![(1, "a".into()), (1, "b".into())]).is_err());
+            assert!(matches_by_label(scope, 2, vec![(1, "a".into()), (2, "a".into())]).is_err());
+        }
+    }
+
+    #[test]
+    fn company_imports_can_only_link_existing_unique_topics() {
+        assert!(matches_by_label(TopicScope::Company, 1, vec![]).is_err());
+        assert!(matches_by_label(TopicScope::Company, 1, vec![(1, "a".into())]).is_ok());
+        let mut labels = vec![("tool", "Git", "Git"); 2];
+        assert!(unique_labels(TopicScope::Company, &mut labels).is_err());
+    }
 }
