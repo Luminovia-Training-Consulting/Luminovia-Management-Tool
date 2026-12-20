@@ -3,7 +3,6 @@
 const MAX_OUTPUT_BYTES: usize = 2_000_000;
 const MAX_ITEMS: usize = 2_000;
 const JS_TIME_CLIP_MS: i64 = 8_640_000_000_000_000;
-const UUID_CHARS: &[u8] = b"0123456789abcdef-";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CalendarError {
@@ -48,10 +47,6 @@ pub struct Event<'a> {
 pub struct Snapshot<'a> {
     pub label: &'a str,
     pub items: &'a [Event<'a>],
-}
-
-fn valid_id(id: &str) -> bool {
-    id.len() == 36 && id.bytes().all(|byte| UUID_CHARS.contains(&byte))
 }
 
 fn valid_millis(millis: i64) -> bool {
@@ -192,7 +187,7 @@ impl BoundedWriter {
 }
 
 fn valid_event(event: Event<'_>) -> Result<(), CalendarError> {
-    if !valid_id(event.id) {
+    if !crate::identifiers::is_uuid_lower(event.id) {
         return Err(CalendarError::InvalidEvent);
     }
     if !valid_millis(event.starts_ms) || !valid_millis(event.ends_ms) {
@@ -543,6 +538,19 @@ mod tests {
             ),
             Err(CalendarError::InvalidEvent)
         );
+    }
+
+    #[test]
+    fn rejects_missing_or_misplaced_uuid_separators() {
+        for id in [
+            "bb1f0c6e01c6c04f3d0adc50a374e60dcd97",
+            "bb1f0c6-e1c6c-4f3d-adc5-a374e60dcd97",
+        ] {
+            assert_eq!(
+                valid_event(Event { id, ..ITEM }),
+                Err(CalendarError::InvalidEvent)
+            );
+        }
     }
 
     #[test]

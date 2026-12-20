@@ -1,6 +1,7 @@
 /** Review portable course packages together while retaining one native transaction and receipt per file. */
 import { z } from "zod";
 import { parseInstantPoint } from "../../lib/dates";
+import { isCourseJsonSessionFailure } from "./course-json-session";
 import type { CourseJsonExistingCandidate } from "./course-json-batch-existing";
 import { consumePackageEntry } from "../learning/course-package-archive";
 import {
@@ -458,8 +459,8 @@ export async function applyCourseJsonBatch<T>(
     options?.onOutcome?.(outcome);
     if (
       outcome.status === "failed" &&
-      outcome.error instanceof Error &&
-      ["offline", "account_changed"].includes(outcome.error.message)
+      (isCourseJsonSessionFailure(outcome.error) ||
+        (outcome.error instanceof Error && outcome.error.message === "offline"))
     )
       break;
   }

@@ -1,6 +1,12 @@
 // @vitest-environment node
 /** Inspect only operator-owned temporary input and ensure the external package excludes vendor assets. */
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -249,8 +255,35 @@ it("rejects extra data, traversal, HTML text and incorrectly sized or corrupted 
   expect(load).toThrow(/^Invalid academy brand file or image assets/);
 });
 
-it("won't follow a symlink to include unexpected local files", () => {
-  symlinkSync(join(root, "logo.png"), join(root, "other.png"));
+it("won't follow a symlink to include unexpected local files", (ctx) => {
+  try {
+    symlinkSync(join(root, "logo.png"), join(root, "other.png"));
+  } catch (error) {
+    if (
+      process.platform === "win32" &&
+      (error as NodeJS.ErrnoException).code === "EPERM"
+    )
+      ctx.skip("Windows denied creation of the file symlink");
+    throw error;
+  }
+  expectRejectedLogo();
+});
+
+it.runIf(process.platform === "win32")(
+  "rejects a Windows junction in place of an image",
+  () => {
+    const target = mkdtempSync(join(root, "assets-"));
+    const link = join(root, "other.png");
+    symlinkSync(target, link, "junction");
+    try {
+      expectRejectedLogo();
+    } finally {
+      unlinkSync(link);
+    }
+  },
+);
+
+function expectRejectedLogo() {
   writeFileSync(
     config,
     JSON.stringify({
@@ -259,4 +292,4 @@ it("won't follow a symlink to include unexpected local files", () => {
     }),
   );
   expect(load).toThrow(/^Invalid academy brand file or image assets/);
-});
+}

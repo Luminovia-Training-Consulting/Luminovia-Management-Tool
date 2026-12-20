@@ -175,6 +175,41 @@ async function prepareCourseJsonMaterial(
   return uploaded.current_version_id;
 }
 
+// Only a confirmed authentication rejection can trigger one replay. Keep the
+// reviewed arguments, upload versions and request ID, even across token rotation.
+async function sendImport(
+  initial: Session,
+  signal: AbortSignal | undefined,
+  send: (
+    client: Awaited<ReturnType<typeof checkedMutationSession>>["client"],
+    token: string,
+  ) => Promise<{ data: unknown; error: unknown; status: number }>,
+) {
+  const actor = initial.user.id;
+  const checked = await checkedMutationSession(actor, initial);
+  signal?.throwIfAborted();
+  const token = checked.session.access_token;
+  let result = await send(checked.client, token);
+  if (result.status === 401) {
+    signal?.throwIfAborted();
+    let current = await checkedMutationSession(actor, initial);
+    if (current.session.access_token === token) {
+      const refreshed = await current.client.auth.refreshSession();
+      if (refreshed.error) throw new Error("account_changed");
+      current = await checkedMutationSession(actor, initial);
+    }
+    signal?.throwIfAborted();
+    if (current.session.access_token === token)
+      throw new Error("account_changed");
+    result = await send(current.client, current.session.access_token);
+    if (result.status === 401) throw new Error("account_changed");
+  }
+  if (result.error) throw result.error;
+  await checkedMutationSession(actor, initial);
+  signal?.throwIfAborted();
+  return result.data;
+}
+
 type ImportInput = {
   session: Session;
   packageData: CourseJsonPackage;
@@ -244,8 +279,6 @@ export async function importCourseJsonPackage({
       category: item.category,
     });
   }
-  const { client, session } = await checkedMutationSession(actor, initial);
-  signal?.throwIfAborted();
   const args = {
     p_request_id: requestKey,
     p_organisation_id: target,
@@ -258,28 +291,25 @@ export async function importCourseJsonPackage({
     }),
     p_publish: publish,
   };
-  const request = (
-    createCopy === undefined
-      ? client.rpc("import_course_json", args)
-      : client.rpc("import_course_json_batch_item", {
-          ...args,
-          p_create_copy: createCopy,
-        })
-  ).setHeader("Authorization", `Bearer ${session.access_token}`);
-  // The marker selects the compatible command, never the actor or permissions.
-  if (
-    args.p_publish &&
-    args.p_payload.offer?.internal_customer_price &&
-    args.p_payload.offer.assignee
-  ) {
-    request.setHeader("X-Luminovia-Exchange", "internal-eur-v1");
-  }
-  const { data, error } = await (signal
-    ? request.abortSignal(signal)
-    : request);
-  if (error) throw error;
-  await checkedMutationSession(actor, initial);
-  signal?.throwIfAborted();
+  const data = await sendImport(initial, signal, async (client, token) => {
+    const request = (
+      createCopy === undefined
+        ? client.rpc("import_course_json", args)
+        : client.rpc("import_course_json_batch_item", {
+            ...args,
+            p_create_copy: createCopy,
+          })
+    ).setHeader("Authorization", `Bearer ${token}`);
+    // The marker selects the compatible command, never the actor or permissions.
+    if (
+      args.p_publish &&
+      args.p_payload.offer?.internal_customer_price &&
+      args.p_payload.offer.assignee
+    ) {
+      request.setHeader("X-Luminovia-Exchange", "internal-eur-v1");
+    }
+    return signal ? request.abortSignal(signal) : request;
+  });
   return courseJsonImportReceiptSchema.parse(data);
 }
 
@@ -295,9 +325,6 @@ export async function importCompanyCourseJsonPackage({
   const parsed = courseJsonPackageSchema.parse(packageData);
   if (companyCourseJsonRejection(parsed))
     throw new Error("company_course_json_package");
-  const actor = initial.user.id;
-  const { client, session } = await checkedMutationSession(actor, initial);
-  signal?.throwIfAborted();
   const args = {
     p_request_id: z.uuid().parse(requestId),
     p_organisation_id: z.uuid().parse(organisationId),
@@ -306,19 +333,16 @@ export async function importCompanyCourseJsonPackage({
       materials: [],
     }),
   };
-  const request = (
-    createCopy === undefined
-      ? client.rpc("company_import_course_json", args)
-      : client.rpc("company_import_course_json_batch_item", {
-          ...args,
-          p_create_copy: createCopy,
-        })
-  ).setHeader("Authorization", `Bearer ${session.access_token}`);
-  const { data, error } = await (signal
-    ? request.abortSignal(signal)
-    : request);
-  if (error) throw error;
-  await checkedMutationSession(actor, initial);
-  signal?.throwIfAborted();
+  const data = await sendImport(initial, signal, async (client, token) => {
+    const request = (
+      createCopy === undefined
+        ? client.rpc("company_import_course_json", args)
+        : client.rpc("company_import_course_json_batch_item", {
+            ...args,
+            p_create_copy: createCopy,
+          })
+    ).setHeader("Authorization", `Bearer ${token}`);
+    return signal ? request.abortSignal(signal) : request;
+  });
   return companyCourseJsonImportReceiptSchema.parse(data);
 }

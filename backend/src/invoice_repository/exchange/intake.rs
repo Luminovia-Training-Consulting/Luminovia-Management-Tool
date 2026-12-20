@@ -31,6 +31,7 @@ pub const IMPORT_ROUTES: &[&str] = &[IMPORT, IMPORT_BATCH];
 #[derive(Debug)]
 pub enum Failure {
     Storage(ReadError),
+    Denied(&'static str),
     Invalid(&'static str),
     Ineligible(&'static str),
     Conflict(&'static str),
@@ -45,6 +46,17 @@ type Result<T> = std::result::Result<T, Failure>;
 impl From<ReadError> for Failure {
     fn from(e: ReadError) -> Self {
         Self::Storage(e)
+    }
+}
+impl Failure {
+    // Expose only the step, never account data, file IDs or database messages.
+    pub(in crate::invoice_repository) fn at_step(
+        step: &'static str,
+    ) -> impl FnOnce(ReadError) -> Self {
+        move |error| match error {
+            ReadError::Denied => Self::Denied(step),
+            other => Self::Storage(other),
+        }
     }
 }
 impl From<sqlx::Error> for Failure {

@@ -574,12 +574,16 @@ describe("batch native import requests", () => {
     expect(peak).toBe(1);
   });
 
-  it("stops after losing the initiating account and leaves remaining rows available for review", async () => {
+  it.each([
+    new Error("account_changed"),
+    { code: "PT401", message: "Unauthorized" },
+    { code: "PGRST301", message: "Expired" },
+    { code: "PGRST302", message: "Missing session" },
+  ])("stops after losing the initiating account (%o)", async (denied) => {
     const initial = await createCourseJsonBatchPlan(
       (await offers()).map(selection),
       actor,
     );
-    const denied = new Error("account_changed");
     const importer = vi.fn().mockRejectedValue(denied);
     const outcomes = await applyCourseJsonBatch(initial, importer);
     expect(outcomes).toEqual([

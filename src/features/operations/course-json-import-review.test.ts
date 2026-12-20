@@ -2,7 +2,54 @@
 /** Check that committed JSON receipts refresh only the connected workspace projections. */
 import { QueryClient } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
-import { invalidateCourseJsonImports } from "./course-json-import-review";
+import {
+  getCourseJsonRejection,
+  invalidateCourseJsonImports,
+} from "./course-json-import-review";
+
+it.each([
+  new Error("account_changed"),
+  { code: "PT401", message: "Unauthorized" },
+  { code: "PGRST301", message: "Invalid JWT" },
+  { code: "PGRST302", message: "Missing session" },
+])("identifies session failures (%o)", (error) => {
+  expect(getCourseJsonRejection(error)).toBe("batchImportSession");
+});
+
+it.each([
+  { code: "PT403", message: "Forbidden" },
+  { code: "42501", message: "Insufficient privileges" },
+])("distinguishes access failures from uncertain responses (%o)", (error) => {
+  expect(getCourseJsonRejection(error)).toBe("batchImportAccess");
+});
+
+it("preserves the more specific contract refusal and unknown network result", () => {
+  expect(
+    getCourseJsonRejection({
+      code: "PT403",
+      message: "Company framework contract required",
+    }),
+  ).toBe("batchFrameworkRequired");
+  expect(
+    getCourseJsonRejection(new TypeError("Failed to fetch")),
+  ).toBeUndefined();
+});
+
+it.each([
+  ["course_json_access", "batchManagementAccess"],
+  ["course_json_course", "batchCourseAccess"],
+  ["course_json_offer", "batchOfferAccess"],
+  ["course_json_material", "batchMaterialAccess"],
+  ["unknown", "batchImportAccess"],
+])("recognizes the denied import step %s", (details, expected) => {
+  expect(
+    getCourseJsonRejection({
+      code: "42501",
+      message: "Insufficient privileges",
+      details,
+    }),
+  ).toBe(expected);
+});
 
 const actor = "staff";
 const courseReceipt = {

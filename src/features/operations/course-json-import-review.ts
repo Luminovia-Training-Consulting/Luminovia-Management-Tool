@@ -5,6 +5,7 @@ import type {
 } from "./course-json-batch-existing";
 import type { QueryClient } from "@tanstack/react-query";
 import { commissionKeys } from "../commercial/commission-api";
+import { isCourseJsonSessionFailure } from "./course-json-session";
 import { refreshJobState } from "../jobs/lifecycle-api";
 import type {
   CourseJsonImportReceipt,
@@ -108,6 +109,7 @@ export function getCourseJsonTimingIssue({ run, offer }: CourseJsonPackage) {
 
 /** Map confirmed native refusals so an unchanged retry never presents them as an uncertain response. */
 export function getCourseJsonRejection(error: unknown) {
+  if (isCourseJsonSessionFailure(error)) return "batchImportSession";
   if (
     error instanceof Error &&
     error.message === "course_json_duplicate_reviewed_item"
@@ -154,7 +156,19 @@ export function getCourseJsonRejection(error: unknown) {
     error.message === "Company framework contract required"
   )
     return "batchFrameworkRequired";
-  if (error.code === "42501" || error.code === "PGRST301")
+  if (error.code === "42501" && "details" in error) {
+    switch (error.details) {
+      case "course_json_access":
+        return "batchManagementAccess";
+      case "course_json_course":
+        return "batchCourseAccess";
+      case "course_json_offer":
+        return "batchOfferAccess";
+      case "course_json_material":
+        return "batchMaterialAccess";
+    }
+  }
+  if (error.code === "42501" || error.code === "PT403")
     return "batchImportAccess";
   if (error.code === "PGRST202" || error.code === "42883")
     return "batchImportUnavailable";

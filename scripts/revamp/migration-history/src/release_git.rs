@@ -8,11 +8,23 @@ fn invalid() -> io::Error {
     io::Error::other("invalid release tree")
 }
 pub(crate) fn git(root: &Path, args: &[&str], paths: &[&str]) -> io::Result<Vec<u8>> {
-    let mut command = Command::new("/usr/bin/git");
+    #[cfg(not(windows))]
+    let (binary, path) = ("/usr/bin/git", "/usr/bin:/bin");
+    // Never resolve the release verifier's Git executable via the checkout or PATH.
+    #[cfg(windows)]
+    let (binary, path) = (
+        r"C:\Program Files\Git\cmd\git.exe",
+        r"C:\Program Files\Git\cmd",
+    );
+    let mut command = Command::new(binary);
     command
         .current_dir(root)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", path)
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .args([
             "--no-replace-objects",

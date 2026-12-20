@@ -3,6 +3,7 @@ import {
   closeSync,
   constants,
   fstatSync,
+  lstatSync,
   openSync,
   readFileSync,
   readSync,
@@ -50,23 +51,32 @@ const sharedAssets = [
 
 /** Open only bounded regular files. A symlink may otherwise import an unintended host file. */
 function readBounded(path: string, maxBytes: number) {
+  // Windows lacks O_NOFOLLOW. Check the directory entry and verify that
+  // the opened handle still refers to the same regular file before reading.
+  const entry =
+    constants.O_NOFOLLOW === undefined
+      ? lstatSync(path, { bigint: true })
+      : undefined;
+  if (entry && !entry.isFile()) throw new Error("invalid brand file type");
   const fd = openSync(
     path,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
   );
   try {
-    const stats = fstatSync(fd);
-    if (!stats.isFile() || stats.size < 1 || stats.size > maxBytes)
+    const stats = fstatSync(fd, { bigint: true });
+    if (entry && (entry.dev !== stats.dev || entry.ino !== stats.ino))
+      throw new Error("brand file changed while opening");
+    if (!stats.isFile() || stats.size < 1n || stats.size > maxBytes)
       throw new Error("invalid brand file size or type");
-    const bytes = Buffer.alloc(stats.size + 1);
+    const expected = Number(stats.size);
+    const bytes = Buffer.alloc(expected + 1);
     let size = 0;
     while (size < bytes.length) {
       const count = readSync(fd, bytes, size, bytes.length - size, null);
       if (!count) break;
       size += count;
     }
-    if (size !== stats.size)
-      throw new Error("brand file changed while reading");
+    if (size !== expected) throw new Error("brand file changed while reading");
     return bytes.subarray(0, size);
   } finally {
     closeSync(fd);

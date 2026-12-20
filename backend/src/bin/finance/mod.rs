@@ -653,6 +653,12 @@ fn import_failure(
             "course_json_targets_removed",
             None,
         ),
+        F::Denied(step) => (
+            StatusCode::FORBIDDEN,
+            "42501",
+            "Insufficient privileges",
+            Some(step),
+        ),
         F::Storage(ReadError::Denied) => (
             StatusCode::FORBIDDEN,
             "42501",

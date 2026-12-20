@@ -7,6 +7,8 @@ import { importCourseJsonPackage } from "./course-json-api";
 import { courseJsonExample } from "./course-json-package";
 
 const fixture = vi.hoisted(() => ({
+  auth: { refreshSession: vi.fn() },
+  current: vi.fn(),
   upload: vi.fn(),
   rpc: vi.fn(),
   indexRpc: vi.fn(),
@@ -20,7 +22,7 @@ vi.mock("../learning/api", () => ({}));
 vi.mock("../auth/mutation-session", () => ({
   checkedMutationSession: async (_actor: string, session: Session) => ({
     client: fixture,
-    session,
+    session: fixture.current() ?? session,
   }),
 }));
 
@@ -38,6 +40,8 @@ const receipt = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fixture.current.mockReset();
+  fixture.auth.refreshSession.mockReset();
   const makeRequest = <T>(data: T) => {
     const request = {
       setHeader: vi.fn(() => request),
@@ -58,6 +62,44 @@ beforeEach(() => {
   };
   fixture.from.mockReturnValue(lookup);
 });
+
+it.each([401, 403])(
+  "only replays a rejected import after a 401 (%i)",
+  async (status) => {
+    const error = { code: status === 401 ? "PGRST301" : "42501" };
+    const setHeader = vi.fn(() =>
+      Promise.resolve({ status, error, data: null }),
+    );
+    fixture.rpc.mockReturnValueOnce({ setHeader });
+    fixture.auth.refreshSession.mockImplementation(async () => {
+      fixture.current.mockReturnValue({ ...session, access_token: "rotated" });
+      return { error: null };
+    });
+    const run = importCourseJsonPackage({
+      session,
+      requestId,
+      organisationId: actor,
+      publish: false,
+      assign: false,
+      createCopy: false,
+      packageData: { ...courseJsonExample("offer"), materials: [] },
+    });
+    if (status === 403) {
+      await expect(run).rejects.toEqual(error);
+      expect(fixture.auth.refreshSession).not.toHaveBeenCalled();
+      expect(fixture.rpc).toHaveBeenCalledTimes(1);
+      return;
+    }
+    await expect(run).resolves.toEqual(receipt);
+    expect(fixture.auth.refreshSession).toHaveBeenCalledTimes(1);
+    expect(fixture.rpc).toHaveBeenCalledTimes(2);
+    expect(fixture.rpc.mock.calls[1]).toEqual(fixture.rpc.mock.calls[0]);
+    expect(fixture.rpc.mock.results[1].value.setHeader).toHaveBeenCalledWith(
+      "Authorization",
+      "Bearer rotated",
+    );
+  },
+);
 
 it.each(["staff", "job_before"] as const)(
   "reuses two different deterministic IDs for identical %s uploads",

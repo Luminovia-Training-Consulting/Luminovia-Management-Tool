@@ -42,8 +42,11 @@ struct People {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Market {
+    #[serde(default)]
     p_organisation_ids: Vec<String>,
+    #[serde(default)]
     p_search: String,
+    #[serde(default = "default_limit")]
     p_limit: usize,
 }
 #[derive(Deserialize)]
@@ -59,6 +62,20 @@ enum Query {
     Batch(Batch),
 }
 pub struct ExchangeRequest(Query);
+#[cfg(test)]
+#[test]
+fn marketplace_candidates_use_openapi_defaults_only_for_omitted_fields() {
+    let Some(ExchangeRequest(Query::Market(args))) = ExchangeRequest::parse(MARKET, b"{}") else {
+        panic!("marketplace lookup accepts an empty object");
+    };
+    assert!(args.p_organisation_ids.is_empty());
+    assert!(args.p_search.is_empty());
+    assert_eq!(args.p_limit, 30);
+    assert!(ExchangeRequest::parse(MARKET, br#"{"p_limit":null}"#).is_none());
+    assert!(ExchangeRequest::parse(MARKET, br#"{"p_organisation_ids":null}"#).is_none());
+    assert!(ExchangeRequest::parse(PEOPLE, b"{}").is_none());
+}
+
 impl ExchangeRequest {
     pub fn parse(path: &str, body: &[u8]) -> Option<Self> {
         Some(Self(match path {

@@ -74,7 +74,13 @@ fn check_checkout(root: &Path, commit: &str) -> io::Result<()> {
         return Err(invalid());
     }
     let top = git(root, &["rev-parse", "--show-toplevel"], &[])?;
-    if top.strip_suffix(b"\n") != Some(root.as_os_str().as_encoded_bytes())
+    let top = top.strip_suffix(b"\n").ok_or_else(invalid)?;
+    #[cfg(windows)]
+    let same_root =
+        Path::new(std::str::from_utf8(top).map_err(|_| invalid())?).canonicalize()? == root;
+    #[cfg(not(windows))]
+    let same_root = top == root.as_os_str().as_encoded_bytes();
+    if !same_root
         || git(root, &["rev-parse", "--verify", "HEAD^{commit}"], &[])? != format!("{commit}\n").as_bytes()
         || !git(root, &["status", "--porcelain=v1", "-z", "--untracked-files=all"], SCOPE)?.is_empty()
         // No ignore rules here: a hidden loose migration could otherwise be replayed.

@@ -312,6 +312,45 @@ it("keeps a confirmed flat fee simple and closes while the course catalogue relo
   }
 });
 
+it("preserves the draft when a reload fails with a cached snapshot", async () => {
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "Planung per JSON" }));
+  expect(await screen.findByText(id)).toBeVisible();
+  const editor = screen.getByLabelText("JSON-Datei bearbeiten");
+  fireEvent.change(editor, { target: { value: "draft" } });
+  api.readPlanningRecord.mockRejectedValueOnce(new Error("offline"));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Aktuellen Stand laden" }),
+  );
+  expect(
+    await screen.findByText(/Die Änderungen konnten nicht übernommen werden/),
+  ).toBeVisible();
+  expect(editor).toHaveValue("draft");
+});
+
+it("keeps edits made while the current record is loading", async () => {
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "Planung per JSON" }));
+  expect(await screen.findByText(id)).toBeVisible();
+  const editor = screen.getByLabelText("JSON-Datei bearbeiten");
+  const reload = screen.getByRole("button", { name: "Aktuellen Stand laden" });
+  api.readPlanningRecord.mockResolvedValueOnce({
+    kind: "job",
+    data: {
+      job_id: id,
+      version: 42,
+      assignment_id: null,
+      can_edit_compensation: false,
+      can_edit_gross: false,
+      fields: { title: "Excel" },
+    },
+  });
+  fireEvent.click(reload);
+  fireEvent.change(editor, { target: { value: "new draft" } });
+  expect(await screen.findByText("42")).toBeVisible();
+  expect(editor).toHaveValue("new draft");
+});
+
 it("refuses a JSON change targeting a different assignment", async () => {
   mount();
   fireEvent.click(screen.getByRole("button", { name: "Planung per JSON" }));

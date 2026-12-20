@@ -154,6 +154,8 @@ function RecordDialog({
   const [open, setOpen] = useState(false);
   const [lookup, setLookup] = useState("");
   const [text, setText] = useState("");
+  // Only the latest editor action may replace a draft after an async read.
+  const draftVersion = useRef(0);
   const [localError, setLocalError] = useState<unknown>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const request = useRef<{ payload: string; id: string } | undefined>(
@@ -195,6 +197,7 @@ function RecordDialog({
   const pending = mutation.isPending;
   function changeOpen(next: boolean) {
     if (pending) return;
+    draftVersion.current++;
     if (next) {
       setLookup("");
       setText("");
@@ -205,6 +208,7 @@ function RecordDialog({
     setOpen(next);
   }
   function apply(input: unknown) {
+    draftVersion.current++;
     setLocalError(undefined);
     try {
       const parsed = readRecordPackage(input);
@@ -316,7 +320,10 @@ function RecordDialog({
                 >
                   <input
                     value={lookup}
-                    onChange={(event) => setLookup(event.target.value)}
+                    onChange={(event) => {
+                      draftVersion.current++;
+                      setLookup(event.target.value);
+                    }}
                     disabled={pending}
                   />
                 </Field>
@@ -384,14 +391,20 @@ function RecordDialog({
                   type="file"
                   accept=".json,application/json"
                   disabled={pending}
-                  onChange={(event) => {
+                  onChange={async (event) => {
                     const file = event.target.files?.[0];
                     event.target.value = "";
-                    if (file)
-                      void readPlanningFile(file).then((value) => {
-                        setText(value);
-                        setLocalError(undefined);
-                      }, setLocalError);
+                    if (!file) return;
+                    const version = ++draftVersion.current;
+                    try {
+                      const value = await readPlanningFile(file);
+                      if (version !== draftVersion.current) return;
+                      setText(value);
+                      setLocalError(undefined);
+                    } catch (error) {
+                      if (version === draftVersion.current)
+                        setLocalError(error);
+                    }
                   }}
                 />
               </Field>
@@ -400,7 +413,10 @@ function RecordDialog({
                   rows={9}
                   spellCheck={false}
                   value={text}
-                  onChange={(event) => setText(event.target.value)}
+                  onChange={(event) => {
+                    draftVersion.current++;
+                    setText(event.target.value);
+                  }}
                   disabled={pending}
                 />
               </Field>
@@ -425,8 +441,11 @@ function RecordDialog({
                     !target || !online || pending || snapshot.isFetching
                   }
                   onClick={async () => {
+                    const version = ++draftVersion.current;
+                    setLocalError(undefined);
+                    mutation.reset();
                     const refreshed = await snapshot.refetch();
-                    if (refreshed.data)
+                    if (version === draftVersion.current && refreshed.isSuccess)
                       setText(printPlanningJson(recordPackage(refreshed.data)));
                   }}
                 >

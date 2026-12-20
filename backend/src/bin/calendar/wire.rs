@@ -139,7 +139,7 @@ fn snapshot(
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
         let (id, title, starts_at, ends_at, time_zone, personal) = row?;
-        if id.len() != 36 || !id.bytes().all(|byte| b"0123456789abcdef-".contains(&byte)) {
+        if !luminovia_backend::identifiers::is_uuid_lower(&id) {
             return None;
         }
         let starts_ns = nanos(&starts_at)?;
@@ -346,6 +346,8 @@ mod tests {
 
         let invalid_id = ITEM.replace("bb1f0c6e", "gb1f0c6e");
         assert!(decode(&payload("x", &[&invalid_id])).is_none());
+        let misplaced_separator = ITEM.replace("bb1f0c6e-", "bb1f0c6-e");
+        assert!(decode(&payload("x", &[&misplaced_separator])).is_none());
         let invalid_end = ITEM.replace("2026-10-25T02:30:00+01:00", "2026-10-25T02:30:00+02:00");
         assert!(decode(&payload("x", &[&invalid_end])).is_none());
         assert!(

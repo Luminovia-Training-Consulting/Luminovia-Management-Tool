@@ -138,6 +138,11 @@ function isRetryable(outcome: Outcome | undefined) {
     rejection === "batchParallelBasePending" ||
     rejection === "batchRequestLimit" ||
     rejection === "batchImportAccess" ||
+    rejection === "batchManagementAccess" ||
+    rejection === "batchCourseAccess" ||
+    rejection === "batchOfferAccess" ||
+    rejection === "batchMaterialAccess" ||
+    rejection === "batchImportSession" ||
     rejection === "batchImportUnavailable" ||
     isAssignmentRejection(outcome)
   );

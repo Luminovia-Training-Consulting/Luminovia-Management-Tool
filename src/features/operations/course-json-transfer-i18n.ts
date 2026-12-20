@@ -303,9 +303,29 @@ const labels = {
     "Offene Importe erneut versuchen ({{count}})",
     "Retry unfinished imports ({{count}})",
   ],
+  batchImportSession: [
+    "Das Portal konnte die Sitzung für den Import nicht bestätigen. Prüfe das aktive Konto und melde dich bei Bedarf erneut an.",
+    "The portal could not confirm the session for this import. Check the active account and sign in again if needed.",
+  ],
+  batchManagementAccess: [
+    "Der Kursimport erfordert im internen Portal die Rolle Admin oder Management und das Recht zur Kursverwaltung. Für enthaltene Aufträge ist zusätzlich die Auftragsverwaltung erforderlich.",
+    "Course imports require the admin or management role and course management permission in the internal portal. Importing offers also requires job management permission.",
+  ],
+  batchCourseAccess: [
+    "Der Server hat das Anlegen der Kursvorlage oder des Termins abgelehnt. Prüfe das Zielunternehmen und die Kursrechte.",
+    "The server denied creation of the course template or run. Check the target company and course permissions.",
+  ],
+  batchOfferAccess: [
+    "Der Server hat den Auftrag abgelehnt. Prüfe die Auftragsrechte und bei Bruttopreisen die Berechtigung für Bruttobeträge oder eigene Kurspreise.",
+    "The server denied the offer. Check job permissions and, for gross pricing, access to gross amounts or pricing for your own courses.",
+  ],
+  batchMaterialAccess: [
+    "Der Server hat die Materialfreigabe abgelehnt. Prüfe, ob das Lernmanagement aktiv und die hochgeladene Datei für dein Konto freigegeben ist.",
+    "The server denied material sharing. Check that the LMS is enabled and the uploaded file is cleared for your account.",
+  ],
   batchImportAccess: [
-    "Der Server hat den Import wegen fehlender Berechtigung oder einer abgelaufenen Anmeldung abgelehnt.",
-    "The server refused the import due to missing permissions or an expired session.",
+    "Der Server hat den Zugriff verweigert (42501 oder PT403). Prüfe das Zielunternehmen und die Importrechte. Falls beides stimmt, lass den Servereintrag zum Importzeitpunkt prüfen.",
+    "The server denied access (42501 or PT403). Check the destination company and import permissions. If both are correct, have the server log checked for the time of the import.",
   ],
   batchImportUnavailable: [
     "Die Importfunktion ist auf dem Server nicht verfügbar. Prüfe, ob die Datenbankmigration zum CMS-Release eingespielt wurde.",

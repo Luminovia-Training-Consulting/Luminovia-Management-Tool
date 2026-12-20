@@ -118,6 +118,7 @@ pub(super) async fn import(
         .await
         .map_err(|error| match error {
             exchange::intake::Failure::Storage(e) => e,
+            exchange::intake::Failure::Denied(_) => DENIED,
             exchange::intake::Failure::Conflict(_) | exchange::intake::Failure::Gone => STALE,
             _ => BAD,
         })?;
@@ -194,7 +195,9 @@ pub(in crate::invoice_repository) async fn exchange_item(
     crate::invoice_repository::row_dao::plan_cat_roles()
         .drain(&mut *db)
         .await?;
-    dao::importer(db, !offer.is_null()).await?.ok_or(DENIED)?;
+    dao::importer(db, !offer.is_null())
+        .await?
+        .ok_or(Failure::Denied("course_json_access"))?;
     let review = if copy.is_some() {
         Some(exchange::lock_candidates(db, dest, p).await?)
     } else {
@@ -223,13 +226,17 @@ pub(in crate::invoice_repository) async fn exchange_item(
         course.as_object_mut().ok_or(BAD)?.remove("topics");
         course["topic_ids"] = json!(course_ids);
         course["owner_organisation_id"] = json!(dest);
-        let t = editor::create_record(db, true, course).await?;
+        let t = editor::create_record(db, true, course)
+            .await
+            .map_err(Failure::at_step("course_json_course"))?;
         let r = if run.is_null() {
             None
         } else {
             run["template_id"] = json!(t);
             run["organisation_id"] = json!(dest);
-            let r = editor::create_record(db, false, run.take()).await?;
+            let r = editor::create_record(db, false, run.take())
+                .await
+                .map_err(Failure::at_step("course_json_course"))?;
             local_context!(&mut *db, "plan_run" => &r).await?;
             delivery::save(db, dest, &r, &p["run"]).await?;
             Some(r)
@@ -253,10 +260,13 @@ pub(in crate::invoice_repository) async fn exchange_item(
                 ids,
             }
             .save(db, run)
-            .await?,
+            .await
+            .map_err(Failure::at_step("course_json_offer"))?,
         )
     };
-    let count = materials::attach(db, key, run_id.as_deref(), job.as_deref(), p).await?;
+    let count = materials::attach(db, key, run_id.as_deref(), job.as_deref(), p)
+        .await
+        .map_err(Failure::at_step("course_json_material"))?;
     dao::receipt(
         db,
         dao::Receipt {
