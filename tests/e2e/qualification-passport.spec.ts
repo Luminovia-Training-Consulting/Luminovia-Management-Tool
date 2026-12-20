@@ -21,6 +21,7 @@ test("own profile explicitly downloads its passport and blocks offline export", 
             name: "Qualifikationspass als PDF herunterladen",
             exact: true,
         });
+        await expect(button).toHaveCount(1);
         await expect(button).toBeEnabled();
         const waiting = page.waitForEvent("download");
         await button.click();
@@ -32,7 +33,11 @@ test("own profile explicitly downloads its passport and blocks offline export", 
             (await readFile((await download.path())!)).subarray(0, 5).toString(),
         ).toBe("%PDF-");
         await context.setOffline(true);
+        await expect(button).toHaveCount(1);
         await expect(button).toBeDisabled();
+        await context.setOffline(false);
+        await expect(button).toBeEnabled();
+        await expect(button).toHaveCount(1);
     } finally {
         await context.setOffline(false);
         await checked(service.auth.admin.deleteUser(teacher.id));

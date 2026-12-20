@@ -535,14 +535,14 @@ export function ProfilePage() {
           <OwnTopicVisibility actor={session!.user.id} />
         </div>
         <OwnQualificationPassport
-          key={session!.user.id}
+          key={`passport:${session!.user.id}`}
           actor={session!.user.id}
         />
         <div id="profile-documents" tabIndex={-1}>
           <ProfileEvidence ownerId={session!.user.id} />
         </div>
         <OwnQualificationEvidence
-          key={session!.user.id}
+          key={`evidence:${session!.user.id}`}
           topics={selectableTopics(topics.data ?? [], [...selectedTopicIds])}
           assignment={{
             selected: selectedTopicIds,
