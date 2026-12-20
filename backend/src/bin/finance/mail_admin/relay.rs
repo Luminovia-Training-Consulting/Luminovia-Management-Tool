@@ -37,7 +37,12 @@ pub(super) struct Relay {
 impl Relay {
     #[cfg(unix)]
     pub(super) fn load() -> Result<Self, &'static str> {
-        let path = Path::new(TOKEN_FILE);
+        // A service-private read-only mount can preserve mode 0400 on hosts
+        // where systemd exposes credentials with a group-readable ACL mask.
+        let token_file = std::env::var_os("LUMINOVIA_MAIL_CONTROL_TOKEN_FILE");
+        let path = token_file
+            .as_deref()
+            .map_or(Path::new(TOKEN_FILE), Path::new);
         let before = fs::symlink_metadata(path).map_err(|_| "mail relay unavailable")?;
         if !path.is_absolute()
             || !before.file_type().is_file()
