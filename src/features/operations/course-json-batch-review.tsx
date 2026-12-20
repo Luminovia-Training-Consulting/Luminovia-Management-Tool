@@ -46,6 +46,7 @@ import {
 import {
   companyCourseJsonRejection,
   courseJsonOfferTotal,
+  courseJsonPublicationIssue,
   courseJsonRequiresCompany,
   type CourseJsonPackage,
 } from "./course-json-package";
@@ -370,10 +371,7 @@ export function CourseJsonBatchReview({
           (offer && !companyOnly && !canManageOffers
             ? "needsOfferPermission"
             : undefined);
-        const publishIssue =
-          offer &&
-          offer.audience !== "company" &&
-          (!offer.pricing || !offer.terms?.trim());
+        const publishIssue = courseJsonPublicationIssue(entry.packageData);
         return {
           entry,
           sourceAssignee: originalOffer?.assignee ?? null,
@@ -1427,7 +1425,7 @@ export function CourseJsonBatchReview({
                         </p>
                       )}
                       {mayPublish && review.publishIssue && (
-                        <p>{t("publishNeedsPrice")}</p>
+                        <p>{t(review.publishIssue)}</p>
                       )}
                       {matches.length > 0 && (
                         <div className="course-json-batch-matches">

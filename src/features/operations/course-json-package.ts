@@ -831,6 +831,40 @@ export const companyCourseJsonImportReceiptSchema =
   });
 
 export type CourseJsonPackage = z.infer<typeof courseJsonPackageSchema>;
+
+/** Portable files deliberately exclude meeting links. Drafts retain the
+ * platform and schedule until staff add the private link on the run. */
+export function courseJsonNeedsMeeting(run: CourseJsonPackage["run"]) {
+  const plan = run?.delivery;
+  if (!run || !plan) return false;
+  const mode = plan.defaults.mode ?? run.delivery_type;
+  const online = (value: string) => value === "online" || value === "hybrid";
+  if (!plan.overrides_enabled) return online(mode);
+  const changes = plan.overrides ?? [];
+  return (
+    (changes.length < run.sessions.length && online(mode)) ||
+    changes.some(({ config }) => online(config.mode ?? mode))
+  );
+}
+
+export function courseJsonPublicationIssue({ run, offer }: CourseJsonPackage) {
+  if (!offer) return undefined;
+  if (
+    offer.linked_course &&
+    !offer.internal_customer_price &&
+    courseJsonNeedsMeeting(run)
+  ) {
+    return "publishNeedsMeeting" as const;
+  }
+  if (
+    offer.audience !== "company" &&
+    (!offer.pricing || !offer.terms?.trim())
+  ) {
+    return "publishNeedsPrice" as const;
+  }
+  return undefined;
+}
+
 export type CourseJsonMaterial = z.infer<typeof packageMaterial>;
 export type CourseJsonImportReceipt = z.infer<
   typeof courseJsonImportReceiptSchema

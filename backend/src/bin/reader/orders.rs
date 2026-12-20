@@ -1,8 +1,55 @@
 //! Receipt recipient selection is private to the transaction that creates
 //! the request or confirms the assignment. Never deliver addresses to the UI.
 use super::commands::{Commands, filtered_member, member, setting, setting_uuid, uid};
-use sea_query::{Expr, ExprTrait, Func, JoinType::InnerJoin, Query, extension::postgres::PgFunc};
+use sea_query::{
+    CommonTableExpression, Expr, ExprTrait, Func, JoinType::InnerJoin, Query, UnionType,
+    WithClause, extension::postgres::PgFunc,
+};
 use std::io::{self, Write};
+
+// The three paths are alternatives. Expanding the entire claim eligibility
+// graph for each path multiplies planning work for every receipt recipient.
+// Only reuse the result inside the same statement and transaction context.
+fn eligible_company(submitted: Expr) -> Expr {
+    let confirmed = CommonTableExpression::new()
+        .table_name("confirmed")
+        .materialized(true)
+        .query(
+            Query::select()
+                .column("job_id")
+                .from(("private", "order_claims"))
+                .take(),
+        )
+        .to_owned();
+    let has_claim = |field| {
+        Expr::col(field).in_subquery(Query::select().column("job_id").from("confirmed").take())
+    };
+    let jobs = Query::select()
+        .column("course_run_id")
+        .from(("public", "jobs"))
+        .and_where(has_claim("id"))
+        .take();
+    let commission = Query::select()
+        .column("organisation_id")
+        .from(("private", "job_commission_offers"))
+        .and_where(has_claim("job_id"))
+        .take();
+    let course = Query::select()
+        .column("organisation_id")
+        .from(("public", "course_runs"))
+        .and_where(Expr::col("id").in_subquery(jobs))
+        .take();
+    Expr::col("id").in_subquery(
+        Query::select()
+            .column("organisation_id")
+            .from(("private", "client_course_requests"))
+            .and_where(submitted.or(has_claim("job_id")))
+            .union(UnionType::All, commission)
+            .union(UnionType::All, course)
+            .with_cte(WithClause::new().cte(confirmed).to_owned())
+            .take(),
+    )
+}
 
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     let event = || setting_uuid("luminovia.order_event");
@@ -49,7 +96,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 .or(member("id", "import_claims", "id"))
                 .or(member("id", "order_recorded", "id")),
         );
-    let request = filtered_member(
+    let submitted = filtered_member(
         "id",
         "request_write_submissions",
         "id",
@@ -60,8 +107,10 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
         "create_job_requests",
         "id",
         Expr::col("id").eq(event()),
-    ))
-    .or(member("job_id", "order_claims", "job_id"));
+    ));
+    let request = submitted
+        .clone()
+        .or(member("job_id", "order_claims", "job_id"));
     let course = Expr::col("id").in_subquery(
         Query::select()
             .column(("j", "course_run_id"))
@@ -159,11 +208,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 Expr::col("archived_at")
                     .is_null()
                     .and(Expr::col("id").eq(setting_uuid("luminovia.order_company")))
-                    .and(
-                        member("id", "order_request", "organisation_id")
-                            .or(member("id", "order_commission", "organisation_id"))
-                            .or(member("id", "order_course", "organisation_id")),
-                    ),
+                    .and(eligible_company(submitted)),
                 "select",
             ),
             (
@@ -211,7 +256,13 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 "records",
                 "notification_id,organisation_id,request_id,claim_id",
                 "private.customer_order_receipts",
-                customer().and(member("notification_id", "order_notices", "id")),
+                // Every notice requires an address from order_accounts. That
+                // view already proves eligibility for the one order_company.
+                // Pin the receipt to that same company without planning the
+                // entire claims graph a second time for each outbox write.
+                Expr::col("organisation_id")
+                    .eq(setting_uuid("luminovia.order_company"))
+                    .and(member("notification_id", "order_notices", "id")),
                 "select,insert",
             ),
             (
@@ -233,6 +284,42 @@ fn order_writer_retains_current_xid_and_recipient_scope() {
     assert_eq!(sql.matches("pg_current_xact_id_if_assigned()").count(), 2);
     assert!(sql.contains("email_confirmed_at"));
     assert!(sql.contains("insert(user_id,kind,resource_id) on private.order_notices"));
+    for (view, gate) in [
+        ("order_records", "luminovia.order_company"),
+        ("order_records", "order_notices"),
+        ("order_notices", "order_addresses"),
+        ("order_addresses", "order_accounts"),
+        ("order_accounts", "order_customer"),
+    ] {
+        let body = sql
+            .split_once(&format!("create or replace view private.{view} "))
+            .unwrap()
+            .1
+            .split_once(';')
+            .unwrap()
+            .0;
+        assert!(body.contains(gate), "{view} must enforce {gate}");
+    }
+    let customer = sql
+        .split_once("create or replace view private.order_customer ")
+        .unwrap()
+        .1
+        .split_once(';')
+        .unwrap()
+        .0;
+    assert_eq!(customer.matches(r#""private"."order_claims""#).count(), 1);
+    for boundary in [
+        "luminovia.order_company",
+        "archived_at",
+        "luminovia.order_event",
+        "request_write_submissions",
+        "create_job_requests",
+        "job_commission_offers",
+        "course_runs",
+        "MATERIALIZED",
+    ] {
+        assert!(customer.contains(boundary), "missing {boundary}");
+    }
 }
 
 #[path = "order_hooks.rs"]

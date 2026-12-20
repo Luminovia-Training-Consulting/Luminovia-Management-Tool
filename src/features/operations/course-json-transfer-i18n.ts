@@ -677,6 +677,10 @@ const labels = {
     "Auftragsbeschreibung und Bedingungen",
     "Assignment description and terms",
   ],
+  publishNeedsMeeting: [
+    "Der Besprechungslink ist privat und fehlt in der JSON-Datei. Importiere den Entwurf, ergänze im Kurs unter Durchführung den Link und veröffentliche danach den Auftrag.",
+    "The private meeting link is excluded from JSON. Import a draft, add the link in the course delivery settings, then publish the job.",
+  ],
   publishNeedsPrice: [
     "Für die Stellenbörse sind Preis und Auftragsbedingungen erforderlich.",
     "The job board requires pricing and assignment terms.",

@@ -33,6 +33,7 @@ import {
   companyCourseJsonRejection,
   courseJsonExampleKinds,
   courseJsonOfferTotal,
+  courseJsonPublicationIssue,
   courseJsonRequiresCompany,
   readCourseJsonPackage,
   type CourseJsonExampleKind,
@@ -262,9 +263,9 @@ function CourseJsonImportDialog({
     companyOnly ||
     Boolean(source && courseJsonRequiresCompany(source.packageData));
   const canImportOffer = !offer || canManageOffers || companyOnly;
-  const offerReady = Boolean(
-    offer?.audience === "company" || (offer?.pricing && offer.terms?.trim()),
-  );
+  const publicationIssue =
+    source && courseJsonPublicationIssue(source.packageData);
+  const offerReady = Boolean(offer && !publicationIssue);
   const destinationValid =
     selectedCompany === withoutCompany
       ? !companyRequired
@@ -841,9 +842,7 @@ function CourseJsonImportDialog({
                     />
                     <span>
                       {t("publish")}
-                      <small>
-                        {t(offerReady ? "publishHelp" : "publishNeedsPrice")}
-                      </small>
+                      <small>{t(publicationIssue ?? "publishHelp")}</small>
                     </span>
                   </label>
                 )}

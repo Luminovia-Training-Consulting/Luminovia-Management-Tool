@@ -209,6 +209,9 @@ pub(in crate::invoice_repository) async fn exchange_item(
     if let Some(receipt) = replay(db, &digest).await? {
         return Ok(receipt);
     }
+    if linked && publish && delivery::requires_meeting(&p["run"]) {
+        return Err(Failure::Invalid("course_json_delivery_meeting_required"));
+    }
     if let Some(dest) = dest {
         company(db, &json!(dest)).await?;
     }

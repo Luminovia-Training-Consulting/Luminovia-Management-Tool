@@ -65,9 +65,32 @@ fn time(s: &str) -> Result<i64> {
         .map_err(|_| BAD)?
         .as_microsecond())
 }
-// A portable package cannot carry meeting credentials. Marketplace publication
-// exposes a job, not the course to learners. A recorded assignment, on the
-// other hand, publishes the run itself and must be ready before it can commit.
+// Both an active linked offer and a published run require complete delivery.
+// The portable format deliberately omits access credentials. Resolve the
+// effective session modes first, so staff can save such packages as drafts.
+pub(super) fn requires_meeting(run: &Value) -> bool {
+    let delivery = &run["delivery"];
+    if !delivery.is_object() {
+        return false;
+    }
+    let online = |mode: &Value| matches!(mode.as_str(), Some("online" | "hybrid"));
+    let default = delivery["defaults"]
+        .get("mode")
+        .unwrap_or(&run["delivery_type"]);
+    let changes = delivery["overrides"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if delivery["overrides_enabled"] != true {
+        return online(default);
+    }
+    let count = run["sessions"].as_array().map_or(0, Vec::len);
+    (changes.len() < count && online(default))
+        || changes
+            .iter()
+            .any(|entry| online(entry["config"].get("mode").unwrap_or(default)))
+}
+
 fn publishes_run(offer: &Value) -> bool {
     offer["publication"] == "recorded"
 }
@@ -131,6 +154,26 @@ pub(super) async fn save(
         overrides_enabled: input.overrides_enabled,
     };
     apply(db, run, 0, plan, publishes_run(offer)).await
+}
+
+#[test]
+fn delivery_preflight_respects_disabled_and_partial_session_overrides() {
+    let mut run = json!({"delivery_type":"online","sessions":[{},{}]});
+    assert!(!requires_meeting(&run));
+    run["delivery"] = json!({"defaults":{"meeting_platform":"teams"},"overrides_enabled":true,"overrides":[{"config":{"mode":"onsite"}}]});
+    assert!(requires_meeting(&run));
+    run["delivery"]["overrides"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"config":{"mode":"onsite"}}));
+    assert!(!requires_meeting(&run));
+    run["delivery"]["overrides_enabled"] = json!(false);
+    assert!(requires_meeting(&run));
+    run["delivery"]["defaults"]["mode"] = json!("onsite");
+    run["delivery"]["overrides"][1]["config"]["mode"] = json!("hybrid");
+    assert!(!requires_meeting(&run));
+    run["delivery"]["overrides_enabled"] = json!(true);
+    assert!(requires_meeting(&run));
 }
 
 #[test]

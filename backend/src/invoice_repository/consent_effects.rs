@@ -71,7 +71,7 @@ impl Source {
                 .collect::<Vec<_>>()
                 .join(",");
             local_context!(&mut *db,"channel_origin"=>origin,"channel_category"=>category,"channel_targets"=>ids).await?;
-            let rows = dao::choices(db).await?;
+            let rows = dao::choices(db, self).await?;
             let mail = email.iter().collect::<BTreeSet<_>>();
             let devices = push.iter().collect::<BTreeSet<_>>();
             for (id, event, e, p) in rows {

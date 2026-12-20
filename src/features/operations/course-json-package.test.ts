@@ -11,6 +11,7 @@ import {
   courseJsonExampleKinds,
   courseJsonExportResponseSchema,
   courseJsonOfferTotal,
+  courseJsonPublicationIssue,
   courseJsonPackageSchema,
   courseJsonPortableSchema,
   decodeCourseJsonBytes,
@@ -19,6 +20,28 @@ import {
 } from "./course-json-package";
 
 vi.mock("../../lib/blob-download", () => ({ saveBlob: vi.fn() }));
+
+it("keeps a Teams draft importable and checks the effective modes before publishing", () => {
+  const source = structuredClone(courseJsonExample("offer"));
+  if (!source.run) throw new Error("Missing scheduled example");
+  const run = source.run;
+  run.delivery = {
+    defaults: { mode: "online", meeting_platform: "teams" },
+    overrides_enabled: false,
+  };
+  expect(courseJsonPublicationIssue(source)).toBe("publishNeedsMeeting");
+  run.delivery.overrides = run.sessions.map((session) => ({
+    ...session,
+    config: { mode: "onsite" },
+  }));
+  expect(courseJsonPublicationIssue(source)).toBe("publishNeedsMeeting");
+  run.delivery.overrides_enabled = true;
+  expect(courseJsonPublicationIssue(source)).toBeUndefined();
+  run.delivery.overrides.pop();
+  expect(courseJsonPublicationIssue(source)).toBe("publishNeedsMeeting");
+  run.delivery = null;
+  expect(courseJsonPublicationIssue(source)).toBeUndefined();
+});
 
 /** Use the same JSON serialization as the download and a real File as input. */
 function jsonFile(payload: unknown) {

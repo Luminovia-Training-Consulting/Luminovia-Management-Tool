@@ -222,6 +222,8 @@ export function getCourseJsonRejection(error: unknown) {
       return "unmatchedVenue";
     case "course_json_delivery_config_invalid":
       return "invalidDeliveryPlan";
+    case "course_json_delivery_meeting_required":
+      return "publishNeedsMeeting";
     case "course_json_delivery_session_invalid":
       return "unmatchedDeliverySession";
     case "Course topics must each match one active destination topic":

@@ -6,9 +6,29 @@ const PRIOR_RELAY_DISABLE: &str =
     "ea902866f86d3c5f5a37c1544327ff3c5a4bf866e93868586a6667cc13cd2b93";
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
-    writeln!(
-        out,
-        r#"create or replace view private.enqueue_choices with (security_barrier=true) as
+    // CASE avoids executing unrelated branches, but PostgreSQL still plans
+    // every expanded security-barrier graph. Isolate each writer at plan time.
+    for (origin, predicate) in [
+        (
+            "native",
+            "exists(select from private.native_notice_rows x where x.id=n.id)",
+        ),
+        (
+            "reminders",
+            "current_setting('request.path',true)='/rpc/refresh_my_notifications' and exists(select from private.channel_write_reminders x where x.id=n.id)",
+        ),
+        (
+            "orders",
+            "exists(select from private.order_records x where x.notification_id=n.id)",
+        ),
+        (
+            "publication",
+            "exists(select from private.offer_mail_fresh x where x.id=n.id)",
+        ),
+    ] {
+        writeln!(
+            out,
+            r#"create or replace view private.enqueue_choices_{origin} with (security_barrier=true) as
  select n.id,n.kind,
    p.delivery_channels #> array['email',current_setting('luminovia.channel_category',true)] email_choice,
    p.delivery_channels #> array['push',current_setting('luminovia.channel_category',true)] push_choice
@@ -17,13 +37,19 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
    and exists(select from private.installation_identity where singleton and edition='internal')
  where session_user='{login}'::name and current_user='authenticated' and current_setting('request.method',true)='POST'
  and n.id=any(string_to_array(nullif(current_setting('luminovia.channel_targets',true),''),',')::uuid[])
- and case current_setting('luminovia.channel_origin',true)
-  when 'native' then exists(select from private.native_notice_rows x where x.id=n.id)
-  when 'reminders' then current_setting('request.path',true)='/rpc/refresh_my_notifications'
-      and exists(select from private.channel_write_reminders x where x.id=n.id)
-  when 'orders' then exists(select from private.order_records x where x.notification_id=n.id)
-  when 'publication' then exists(select from private.offer_mail_fresh x where x.id=n.id)
-  else false end;
+ and current_setting('luminovia.channel_origin',true)='{origin}' and {predicate};
+revoke all on private.enqueue_choices_{origin} from public, anon, service_role, authenticated;
+grant select on private.enqueue_choices_{origin} to authenticated;"#
+        )?;
+    }
+    // The previous API may still be serving requests during a rolling update.
+    writeln!(
+        out,
+        r#"create or replace view private.enqueue_choices with (security_barrier=true) as
+ select * from private.enqueue_choices_native
+ union all select * from private.enqueue_choices_reminders
+ union all select * from private.enqueue_choices_orders
+ union all select * from private.enqueue_choices_publication;
  revoke all on private.enqueue_choices from public,anon,authenticated,service_role;
  grant select on private.enqueue_choices to authenticated;
  select pg_get_userbyid(relowner) as licence_table_owner from pg_class
@@ -93,6 +119,48 @@ create or replace trigger {name} {event} on {table} for each row
 comment on trigger {name} on {table} is 'Luminovia Rust consent effects v1';"#)?;
     }
     Ok(())
+}
+
+#[test]
+fn choices_only_expand_the_authorized_event_source() {
+    let mut buffer = Vec::new();
+    install(&mut buffer, "fixture_login").unwrap();
+    let sql = String::from_utf8(buffer).unwrap();
+    for (origin, table) in [
+        ("native", "native_notice_rows"),
+        ("reminders", "channel_write_reminders"),
+        ("orders", "order_records"),
+        ("publication", "offer_mail_fresh"),
+    ] {
+        let view = format!("private.enqueue_choices_{origin}");
+        let body = sql
+            .split_once(&format!("create or replace view {view} "))
+            .unwrap()
+            .1
+            .split_once(';')
+            .unwrap()
+            .0;
+        assert!(body.contains(&format!(
+            "current_setting('luminovia.channel_origin',true)='{origin}'"
+        )));
+        assert!(body.contains(&format!("from private.{table} x")));
+        for gate in [
+            "security_barrier=true",
+            "session_user='fixture_login'",
+            "current_user='authenticated'",
+            "request.method",
+            "channel_targets",
+            "channel_category",
+        ] {
+            assert!(body.contains(gate), "missing {gate}");
+        }
+        assert_eq!(body.matches(" x where x.").count(), 1);
+        assert_eq!(
+            body.contains("/rpc/refresh_my_notifications"),
+            origin == "reminders"
+        );
+        assert!(sql.contains(&format!("grant select on {view} to authenticated;")));
+    }
 }
 
 #[test]
