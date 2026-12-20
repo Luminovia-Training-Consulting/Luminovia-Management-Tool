@@ -18,6 +18,8 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
     encode({ sub: id, exp: Math.floor(Date.now() / 1000) + 3600, aal: 'aal1', role: 'authenticated' }),
     encode({ fixture: true }),
   ].join('.')
+  let releaseEvents!: () => void
+  const eventsReady = new Promise<void>((resolve) => { releaseEvents = resolve })
   await page.route('**/backend/**', async (route) => {
     const path = new URL(route.request().url()).pathname.split('/').pop()
     if (path === 'calendar_course_runs')
@@ -39,6 +41,7 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
           next_after: null,
         },
       })
+    if (path === 'global_calendar_events') await eventsReady
     if (path === 'global_calendar_events')
       return route.fulfill({ json: { items: [], has_more: false, next_cursor: null } })
     const json =
@@ -99,6 +102,9 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
     'href',
     '/courses?run=' + id + '&view=course',
   )
+  await expect(page.getByText('Weitere Termine werden geladen …')).toBeVisible()
+  releaseEvents()
+  await expect(page.getByText('Weitere Termine werden geladen …')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Wochenplanung/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Meine Termine' }).click()
   await expect(page.getByRole('button', { name: /Wochenplanung/ })).toBeVisible()

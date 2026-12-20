@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Layers, Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
-import { onMounted, onUnmounted } from 'vue'
-import ThemePicker from '~/components/atoms/ThemePicker.vue'
-import NavigationGroup, { type NavigationGroupData } from '~/components/molecules/NavigationGroup.vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import ShellNavigation from '~/components/organisms/ShellNavigation.vue'
+import type { NavigationGroupData } from '~/components/molecules/NavigationGroup.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import Button from '~/components/ui/Button.vue'
 import { cn } from '~/lib/utils'
@@ -28,12 +28,33 @@ const emit = defineEmits<{
   navigate: [to: string]
 }>()
 
+const main = ref<HTMLElement>()
+const navigation = computed(() => ({ groups: props.groups, build: props.build, theme: props.theme }))
+let followedLink = false
+
 function navigate(to: string) {
+  followedLink = !!props.mobileOpen
   if (props.mobileOpen) emit('update:mobileOpen', false)
   emit('navigate', to)
 }
 
 let desktop: MediaQueryList | undefined
+
+// The drawer trigger lives outside DialogRoot. Restore keyboard focus on
+// dismissal and move to the content when a mobile link was followed.
+watch(
+  () => props.mobileOpen,
+  async (open) => {
+    if (open) {
+      followedLink = false
+      return
+    }
+    await nextTick()
+    if (followedLink || desktop?.matches) main.value?.focus({ preventScroll: true })
+    else document.getElementById('mobile-navigation-trigger')?.focus({ preventScroll: true })
+  },
+)
+
 function closeMobileOnDesktop() {
   if (desktop?.matches && props.mobileOpen) emit('update:mobileOpen', false)
 }
@@ -47,15 +68,26 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
 
 <template>
   <div class="flex min-h-dvh bg-canvas text-foreground">
+    <Button as-child class="fixed start-3 top-3 z-50 -translate-y-24 focus-visible:translate-y-0">
+      <a href="#main-content" @click.prevent="main?.focus()">Zum Inhalt springen</a>
+    </Button>
     <aside
+      id="desktop-navigation"
       :class="
         cn(
-          'sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-hairline bg-surface lg:flex',
-          collapsed ? 'w-20' : 'w-68',
+          'sticky top-0 hidden h-dvh shrink-0 flex-col overflow-y-auto border-r border-hairline bg-surface lg:flex',
+          collapsed ? 'w-18' : 'w-64',
         )
       "
     >
-      <div :class="cn('flex min-h-20 items-center gap-3 px-5', collapsed && 'justify-center px-0')">
+      <div
+        :class="
+          cn(
+            'flex min-h-16 shrink-0 items-center gap-3 border-b border-hairline px-5',
+            collapsed && 'justify-center px-0',
+          )
+        "
+      >
         <slot name="logo">
           <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
             <Layers class="size-5" aria-hidden="true" />
@@ -65,34 +97,12 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           brand
         }}</span>
       </div>
-      <nav
-        id="desktop-navigation"
-        aria-label="Hauptnavigation"
-        :class="cn('min-h-0 flex-1 space-y-7 overflow-y-auto px-4 py-4', collapsed && 'space-y-5')"
-      >
-        <NavigationGroup
-          v-for="group in groups"
-          :key="group.label"
-          :group="group"
-          :collapsed="collapsed"
-          @navigate="navigate"
-        />
-      </nav>
-      <footer
-        :class="cn('space-y-3 border-t border-hairline p-4', collapsed && 'grid justify-items-center px-1')"
-      >
-        <ThemePicker
-          :model-value="theme"
-          :compact="collapsed"
-          @update:model-value="emit('update:theme', $event)"
-        />
-        <p
-          :title="`Build ${build}`"
-          class="max-w-full truncate text-center font-mono text-xs text-muted-foreground"
-        >
-          <span :class="collapsed && 'sr-only'">Build </span>{{ build }}
-        </p>
-      </footer>
+      <ShellNavigation
+        v-bind="navigation"
+        :collapsed="collapsed"
+        @navigate="navigate"
+        @update:theme="emit('update:theme', $event)"
+      />
     </aside>
 
     <PanelDrawer
@@ -105,24 +115,23 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       <template #icon>
         <slot name="logo"><Layers class="size-5 text-primary" aria-hidden="true" /></slot>
       </template>
-      <nav aria-label="Hauptnavigation" class="space-y-7">
-        <NavigationGroup v-for="group in groups" :key="group.label" :group="group" @navigate="navigate" />
-      </nav>
-      <template #footer>
-        <ThemePicker :model-value="theme" @update:model-value="emit('update:theme', $event)" />
-        <p class="mt-3 text-center font-mono text-xs text-muted-foreground">Build {{ build }}</p>
-      </template>
+      <ShellNavigation
+        v-bind="navigation"
+        @navigate="navigate"
+        @update:theme="emit('update:theme', $event)"
+      />
     </PanelDrawer>
 
     <div class="min-w-0 flex-1">
       <header
-        class="flex min-h-20 flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-surface px-4 py-3 sm:px-6 lg:px-8"
+        class="max-md:sticky max-md:top-0 max-md:z-30 flex min-h-16 flex-wrap items-center gap-2 border-b border-hairline bg-surface px-2 py-2 sm:px-5 lg:px-6"
       >
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          class="size-11 shrink-0 lg:hidden"
+          class="size-11 shrink-0 text-muted-foreground lg:hidden"
+          id="mobile-navigation-trigger"
           aria-label="Navigation öffnen"
           aria-haspopup="dialog"
           :aria-expanded="mobileOpen"
@@ -134,7 +143,8 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           type="button"
           variant="ghost"
           size="icon"
-          class="hidden shrink-0 lg:inline-flex"
+          class="hidden shrink-0 text-muted-foreground lg:inline-flex"
+          :title="collapsed ? 'Navigation ausklappen' : 'Navigation einklappen'"
           aria-controls="desktop-navigation"
           :aria-expanded="!collapsed"
           :aria-label="collapsed ? 'Navigation ausklappen' : 'Navigation einklappen'"
@@ -143,7 +153,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           <component :is="collapsed ? PanelLeftOpen : PanelLeftClose" class="size-5" aria-hidden="true" />
         </Button>
         <div class="min-w-0 flex-1">
-          <h1 class="text-lg font-semibold tracking-tight wrap-anywhere sm:text-xl">{{ title }}</h1>
+          <h1 class="text-base font-semibold tracking-tight wrap-anywhere sm:text-lg">{{ title }}</h1>
           <p v-if="subtitle" class="mt-0.5 text-sm text-muted-foreground">{{ subtitle }}</p>
         </div>
         <div
@@ -155,7 +165,14 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
         <slot name="user" />
       </header>
       <div class="flex items-start gap-6 p-4 sm:p-6 lg:p-8">
-        <main id="main-content" tabindex="-1" class="min-w-0 flex-1 focus:outline-none"><slot /></main>
+        <main
+          ref="main"
+          id="main-content"
+          tabindex="-1"
+          class="min-w-0 flex-1 scroll-mt-20 focus:outline-none max-md:[&_:focus-visible]:scroll-mt-20"
+        >
+          <slot />
+        </main>
         <slot name="inspector" />
       </div>
     </div>

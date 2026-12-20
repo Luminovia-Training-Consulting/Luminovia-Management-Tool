@@ -86,6 +86,11 @@ pub(super) async fn post_bounded(
         .send()
         .await
         .map_err(|_| 503u16)?;
+    // Keep the reservation timeout distinct from a generic service outage.
+    // Do not forward the upstream response body or change unrelated RPCs.
+    if operation == "reserve_document" && response.status().as_u16() == 408 {
+        return Err(408);
+    }
     if response.status().as_u16() == 409
         && matches!(
             operation,

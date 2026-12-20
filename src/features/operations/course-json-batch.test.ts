@@ -383,27 +383,32 @@ describe("batch native import requests", () => {
     ]);
   });
 
-  it("pauses the remaining batch after one exact replay during a scanner outage", async () => {
-    const attempts = await createCourseJsonBatchPlan(
-      (await offers()).map(selection),
-      actor,
-    );
-    const importer = vi.fn(async (_attempt: CourseJsonBatchAttempt) =>
-      courseJsonFailure(new Error("scanner_unavailable"), {
-        status: 503,
-        material: 1,
-        step: "upload",
-      }),
-    );
-    const outcomes = await applyCourseJsonBatch(attempts, importer);
-    expect(outcomes).toMatchObject([
-      { status: "failed", key: attempts[0].key },
-    ]);
-    expect(importer.mock.calls.map(([attempt]) => attempt.requestId)).toEqual([
-      attempts[0].requestId,
-      attempts[0].requestId,
-    ]);
-  });
+  it.each([408, 503])(
+    "pauses the remaining batch after one exact upload replay (HTTP %i)",
+    async (status) => {
+      const attempts = await createCourseJsonBatchPlan(
+        (await offers()).map(selection),
+        actor,
+      );
+      const importer = vi.fn(async (_attempt: CourseJsonBatchAttempt) =>
+        courseJsonFailure(
+          new Error(status === 408 ? "upload_failed" : "scanner_unavailable"),
+          {
+            status,
+            material: 1,
+            step: "upload",
+          },
+        ),
+      );
+      const outcomes = await applyCourseJsonBatch(attempts, importer);
+      expect(outcomes).toMatchObject([
+        { status: "failed", key: attempts[0].key },
+      ]);
+      expect(importer.mock.calls.map(([attempt]) => attempt.requestId)).toEqual(
+        [attempts[0].requestId, attempts[0].requestId],
+      );
+    },
+  );
 
   it("keeps company and staff requests separate for the same dual-role account", async () => {
     const [draft, offer] = await offers();

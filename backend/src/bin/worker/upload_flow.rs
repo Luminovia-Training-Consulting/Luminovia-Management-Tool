@@ -186,6 +186,7 @@ async fn process(
         .rpc(token, reserve["operation"].as_str().ok_or(BAD)?, &args)
         .await
         .map_err(|e| match e {
+            408 => (408, "reservation_timeout"),
             409 => CONFLICT,
             400 | 401 | 403 => (403, "upload_not_allowed"),
             _ => FAILED,

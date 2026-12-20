@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, shallowRef, computed, watch } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { localDay, windowRows, assignmentRows, courseRows, eventRows, type Appointment } from '~/lib/agenda'
@@ -16,7 +16,7 @@ const shared = ref(false)
 const message = ref<string>()
 const first = ref(localDay(new Date()))
 const selected = ref<Appointment>()
-const items = ref<Appointment[]>([])
+const items = shallowRef<Appointment[]>([])
 const status = ref<'loading' | 'unavailable' | 'denied' | 'empty'>()
 const refresh = ref(0)
 const date = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -40,18 +40,22 @@ watch(
     status.value = 'loading'
     const to = localDay(from, 7)
     const { signal } = controller
+    const sources = courses
+      ? [courseRows(client, from, to, signal), eventRows(client, from, to, signal)]
+      : [
+          windowRows(client, actor, 'personal', from, to, signal),
+          assignmentRows(client, actor, from, to, signal),
+        ]
+    // Show one source while the other is still loading. Never append an obsolete week.
     const results = await Promise.allSettled(
-      courses
-        ? [courseRows(client, from, to, signal), eventRows(client, from, to, signal)]
-        : [
-            windowRows(client, actor, 'personal', from, to, signal),
-            assignmentRows(client, actor, from, to, signal),
-          ],
+      sources.map(async (source) => {
+        const batch = await source
+        if (!signal.aborted && batch.length) {
+          items.value = items.value.concat(batch).sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+        }
+      }),
     )
     if (signal.aborted) return
-    items.value = results
-      .flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
-      .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
     const failures = results.filter((r) => r.status === 'rejected')
     if (failures.length) {
       status.value = failures.every((r) => r.reason?.code === '42501') ? 'denied' : 'unavailable'
@@ -85,7 +89,10 @@ watch(
         <Button as-child variant="outline"><NuxtLink to="/calendar">Zum Kalender</NuxtLink></Button>
       </div>
       <DateToolbar v-else v-model:shared="shared" :label="label" @move="move" />
-      <AsyncState v-if="status" :state="status" :message="message" @retry="refresh++" />
+      <p v-if="status === 'loading' && items.length" role="status" class="text-sm text-muted-foreground">
+        Weitere Termine werden geladen …
+      </p>
+      <AsyncState v-else-if="status" :state="status" :message="message" @retry="refresh++" />
       <AgendaList v-if="items.length" :items="items" @select="selected = $event" />
     </section>
     <DetailInspector

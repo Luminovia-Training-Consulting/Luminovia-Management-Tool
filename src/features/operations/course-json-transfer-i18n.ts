@@ -62,6 +62,10 @@ const labels = {
     "Die gespeicherte Version stimmt nicht mehr mit dem Anhang überein. Prüfe die Datei vor einem neuen Import.",
     "The stored version no longer matches the attachment. Check the file before starting a new import.",
   ],
+  diagnosticUploadTimeout: [
+    "Die JSON-Prüfung war erfolgreich. Der Dateidienst hat den Anhang nicht rechtzeitig bestätigt (HTTP 408). Der Kurs wurde in diesem Versuch nicht gespeichert. Versuche es mit derselben Import-ID erneut.",
+    "JSON validation passed. The file service timed out before confirming the attachment (HTTP 408). This attempt did not save the course. Retry with the same import ID.",
+  ],
   diagnosticUpload: [
     "Der Dateidienst hat den Upload nicht bestätigt. Prüfe die Verbindung und versuche es in dieser Ansicht erneut.",
     "The file service did not confirm the upload. Check the connection and retry in this view.",

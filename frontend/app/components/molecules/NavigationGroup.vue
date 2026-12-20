@@ -32,20 +32,23 @@ function navigate(event: MouseEvent, to: string) {
 </script>
 
 <template>
-  <section v-if="group.items.length" :aria-label="group.label">
-    <h2 :class="cn('mb-2 px-3 text-xs font-medium text-muted-foreground', collapsed && 'sr-only')">
+  <section :aria-label="group.label" :class="collapsed && 'not-first:border-t not-first:pt-3'">
+    <h2
+      :class="
+        cn('mb-2 px-3 text-xs font-semibold tracking-wide text-muted-foreground', collapsed && 'sr-only')
+      "
+    >
       {{ group.label }}
     </h2>
-    <ul class="space-y-1">
+    <ul class="space-y-1 lg:space-y-0.5">
       <li v-for="item in group.items" :key="item.to">
         <Button
           as-child
           variant="ghost"
           :class="
             cn(
-              'min-h-11 w-full justify-start gap-3 rounded-lg px-3 text-sm text-muted-foreground',
-              item.active &&
-                'bg-primary/10 font-semibold text-primary hover:bg-primary/15 hover:text-primary',
+              'relative min-h-11 w-full justify-start gap-3 rounded-lg px-3 text-sm text-muted-foreground lg:min-h-10 [&_svg]:size-4.5',
+              item.active && 'bg-accent font-semibold text-primary hover:text-primary',
               collapsed && 'justify-center px-0',
             )
           "
@@ -56,8 +59,13 @@ function navigate(event: MouseEvent, to: string) {
             :title="collapsed ? item.label : undefined"
             @click="navigate($event, item.to)"
           >
-            <component :is="item.icon ?? Circle" class="size-[1.125rem] shrink-0" aria-hidden="true" />
-            <span :class="collapsed ? 'sr-only' : 'truncate'">{{ item.label }}</span>
+            <span
+              v-if="item.active"
+              aria-hidden="true"
+              class="absolute start-0 h-5 w-1 rounded-full bg-primary"
+            />
+            <component :is="item.icon ?? Circle" class="shrink-0" aria-hidden="true" />
+            <span :class="collapsed ? 'sr-only' : 'min-w-0 text-start wrap-anywhere'">{{ item.label }}</span>
             <Badge v-if="item.badge !== undefined" :class="collapsed ? 'sr-only' : 'ml-auto tabular-nums'">
               {{ item.badge }}
             </Badge>

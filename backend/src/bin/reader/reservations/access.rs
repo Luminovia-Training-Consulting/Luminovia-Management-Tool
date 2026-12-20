@@ -98,24 +98,17 @@ pub(super) fn reservation_room_access() -> SelectStatement {
         .and_where(a("room_id").is_not_null())
         .union(UnionType::Distinct, second)
         .take();
-    let operational = a("operational").and(found(
-        "private",
-        "reader_task_rooms",
-        "visible",
-        c("visible", "id").equals(("r", "id")),
-    ));
-    let participant = a("participant")
-        .and(c("r", "kind").eq("participant_course"))
-        .and(found(
-            "private",
-            "reader_chat_peers",
-            "peer",
-            c("peer", "room_id")
-                .equals(("r", "id"))
-                .and(c("peer", "user_id").equals(("a", "id"))),
-        ));
-    Query::select()
-        .column(("r", "id"))
+    // Keep the request and its small set of candidate rooms outside both
+    // visibility plans. A correlated OR of the two EXISTS checks lets the
+    // planner expand alternative subplans through the full request graph.
+    let candidates = Query::select()
+        .columns([
+            ("r", "id"),
+            ("r", "kind"),
+            ("a", "operational"),
+            ("a", "participant"),
+        ])
+        .expr_as(a("id"), "actor_id")
         .from_as("targets", "t")
         .join_as(
             InnerJoin,
@@ -130,13 +123,45 @@ pub(super) fn reservation_room_access() -> SelectStatement {
             Expr::val(true),
         )
         .and_where(a("internal"))
-        .and_where(operational.or(participant))
+        .take();
+    let participant = Query::select()
+        .column(("room", "id"))
+        .from_as("candidates", "room")
+        .join_as(
+            InnerJoin,
+            ("private", "reader_chat_peers"),
+            "peer",
+            c("peer", "room_id")
+                .equals(("room", "id"))
+                .and(c("peer", "user_id").equals(("room", "actor_id"))),
+        )
+        .and_where(c("room", "participant"))
+        .and_where(c("room", "kind").eq("participant_course"))
+        .take();
+    Query::select()
+        .column(("room", "id"))
+        .from_as("candidates", "room")
+        .join_as(
+            InnerJoin,
+            ("private", "reader_task_rooms"),
+            "visible",
+            c("visible", "id").equals(("room", "id")),
+        )
+        .and_where(c("room", "operational"))
+        .union(UnionType::Distinct, participant)
         .with_cte(
             WithClause::new()
                 .cte(
                     CommonTableExpression::new()
                         .table_name("targets")
                         .query(targets)
+                        .to_owned(),
+                )
+                .cte(
+                    CommonTableExpression::new()
+                        .table_name("candidates")
+                        .materialized(true)
+                        .query(candidates)
                         .to_owned(),
                 )
                 .to_owned(),
@@ -621,6 +646,34 @@ pub(super) fn reservation_course_message_replacement() -> SelectStatement {
                 .or(d("uploaded_by").equals(("a", "id"))),
         )
         .take()
+}
+
+#[test]
+fn room_access_splits_visibility_plans_after_internal_target_selection() {
+    let sql = reservation_room_access()
+        .to_string(sea_query::PostgresQueryBuilder)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let (targets, rest) = sql.split_once(r#""candidates" AS MATERIALIZED"#).unwrap();
+    assert!(targets.contains(r#""private"."reservation_document_targets""#));
+    assert!(targets.contains(r#""a"."room_id" IS NOT NULL"#));
+    assert!(targets.contains(r#""d"."room_id" IS NOT NULL"#));
+    let (selection, branches) = rest.split_once(r#"WHERE "a"."internal""#).unwrap();
+    assert!(selection.contains(r#""r"."id" = "t"."id""#));
+    assert!(selection.contains(r#""a"."id" AS "actor_id""#));
+    let (staff, participant) = branches.split_once(" UNION ").unwrap();
+    assert!(staff.contains(r#""private"."reader_task_rooms""#));
+    assert!(staff.contains(r#""visible"."id" = "room"."id""#));
+    assert!(staff.contains(r#"WHERE "room"."operational""#));
+    assert!(participant.contains(r#""private"."reader_chat_peers""#));
+    assert!(participant.contains(r#""peer"."room_id" = "room"."id""#));
+    assert!(participant.contains(r#""peer"."user_id" = "room"."actor_id""#));
+    assert!(
+        participant
+            .contains(r#"WHERE "room"."participant" AND "room"."kind" = 'participant_course'"#)
+    );
+    assert!(!branches.contains(" UNION ALL ") && !branches.contains(" OR "));
 }
 
 #[test]

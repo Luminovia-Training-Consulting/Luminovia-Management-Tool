@@ -2113,3 +2113,16 @@ it.each([false, true])(
     expect(submitted.existingJobId).toBe(copy ? undefined : existingId);
   },
 );
+
+it("distinguishes an upload HTTP 408 from a rejected JSON file", () => {
+  const error = new Error("upload_failed");
+  expect(() =>
+    courseJsonFailure(error, { status: 408, material: 1, step: "upload" }),
+  ).toThrow();
+  const { container } = mount(
+    <CourseJsonDiagnostic error={error} stage="import" />,
+  );
+  expect(container).toHaveTextContent("JSON_UPLOAD_TIMEOUT");
+  expect(container).toHaveTextContent("JSON validation passed");
+  expect(container).toHaveTextContent("HTTP 408");
+});

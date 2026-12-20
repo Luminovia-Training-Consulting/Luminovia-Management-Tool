@@ -41,7 +41,9 @@ const localCodes = new Set([
 function diagnosticError(error: unknown) {
   if (error instanceof CourseJsonValidationError && error.syntax)
     return error.syntax;
-  const { status } = courseJsonContext(error);
+  const { status, step } = courseJsonContext(error);
+  if (step === "upload" && status === 408)
+    return { code: "JSON_UPLOAD_TIMEOUT", status };
   if (
     error instanceof Error &&
     error.message === "upload_failed" &&
@@ -66,6 +68,7 @@ function diagnosticError(error: unknown) {
 
 function attachmentHint(error: unknown) {
   const { step, status } = courseJsonContext(error);
+  if (step === "upload" && status === 408) return "diagnosticUploadTimeout";
   if (step === "lookup") return "diagnosticLookup";
   if (step !== "upload" || !(error instanceof Error))
     return "diagnosticStaging";

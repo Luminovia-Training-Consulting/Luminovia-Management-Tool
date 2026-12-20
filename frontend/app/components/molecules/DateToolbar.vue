@@ -17,15 +17,15 @@ defineEmits<{ move: [number] }>()
       /></Button>
     </div>
   </div>
-  <div role="group" aria-label="Kalenderansicht" class="flex flex-wrap gap-2">
+  <div role="group" aria-label="Kalenderansicht" class="inline-grid w-fit max-w-full grid-cols-[auto_auto] gap-1 rounded-xl border bg-secondary p-1">
     <Button
-      size="sm"
-      :variant="shared ? 'outline' : 'default'"
+      class="min-w-0 px-3 text-xs sm:text-sm"
+      :variant="shared ? 'ghost' : 'default'"
       :aria-pressed="!shared"
       @click="shared = false"
       >Meine Termine</Button
     >
-    <Button size="sm" :variant="shared ? 'default' : 'outline'" :aria-pressed="shared" @click="shared = true"
+    <Button class="min-w-0 px-3 text-xs sm:text-sm" :variant="shared ? 'default' : 'ghost'" :aria-pressed="shared" @click="shared = true"
       >Kurse &amp; Veranstaltungen</Button
     >
   </div>
