@@ -1255,7 +1255,10 @@ mod tests {
                         || (file == "deletion_index/dao.rs"
                             && matches!(function, r#""concat""# | r#""nullif""# | r#""strpos""#))
                         || (file == "import_orders/dao.rs"
-                            && matches!(function, r#""convert_to""# | r#""generate_series""#))
+                            && matches!(
+                                function,
+                                r#""convert_to""# | r#""generate_series""# | r#""btrim""#
+                            ))
                         || (file == "deletion_review/selection_dao.rs"
                             && matches!(function, r#""row""# | r#""pg_catalog.quote_literal""#))
                         || (file == "learning_files/dao.rs"
