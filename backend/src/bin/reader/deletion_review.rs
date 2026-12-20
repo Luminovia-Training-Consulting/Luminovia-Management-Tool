@@ -53,6 +53,9 @@ pub(super) fn validate(login: &str) -> std::io::Result<()> {
 }
 pub(super) fn install(out: &mut impl std::io::Write, login: &str) -> std::io::Result<()> {
     validate(login)?;
+    // Deletion review can be installed before the file worker. Use the same
+    // protected document registry even on installations without website intake.
+    crate::file_worker::write_website_attachments_ddl(out)?;
     let check = locks::role(login);
     writeln!(
         out,

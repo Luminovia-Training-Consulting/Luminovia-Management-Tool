@@ -2,6 +2,7 @@
 //! reader/writer login has no relation to this service-only scope.
 #[path = "file_worker_dao.rs"]
 mod dao;
+pub(crate) use dao::write_website_attachments_ddl;
 use std::io::{self, Write};
 
 use sea_query::Expr;

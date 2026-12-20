@@ -26,7 +26,7 @@ pub(super) fn website_attachment_queries() -> (String, String, String) {
     (registry, registered, empty)
 }
 
-pub(super) fn write_website_attachments_ddl(out: &mut impl Write) -> io::Result<()> {
+pub(crate) fn write_website_attachments_ddl(out: &mut impl Write) -> io::Result<()> {
     let (registry, registered, empty) = website_attachment_queries();
     // Conditional psql `\gset`/`\if` view DDL cannot be expressed via sea-query.
     writeln!(

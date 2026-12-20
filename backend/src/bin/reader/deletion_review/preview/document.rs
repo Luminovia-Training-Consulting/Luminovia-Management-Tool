@@ -34,7 +34,7 @@ fn no_attachments(pending_intake_only: bool) -> Expr {
     };
     absent("company_invoice_intakes", pending_intake_only)
         .and(absent("support_attachments", false))
-        .and(absent("website_enquiry_attachments", false))
+        .and(absent("file_worker_website_attachments", false))
         .and(absent("accounting_customer_invoices", false))
         .and(absent("accounting_customer_credit_notes", false))
 }

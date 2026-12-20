@@ -63,7 +63,7 @@ pub(super) fn statement() -> SelectStatement {
         .and_where(permission("jobs.manage", false));
     for relation in [
         "support_attachments",
-        "website_enquiry_attachments",
+        "file_worker_website_attachments",
         "company_invoice_intakes",
         "accounting_customer_invoices",
         "accounting_customer_credit_notes",
@@ -92,6 +92,7 @@ fn confirmed_material_still_requires_job_access_and_all_attachment_fences() {
         "users.manage",
         "jobs.manage",
         "accounting_customer_credit_notes",
+        "file_worker_website_attachments",
     ] {
         assert!(sql.contains(marker), "{sql}");
     }
