@@ -96,6 +96,9 @@ sha256sum "/var/backups/luminovia-complete/$SET_ID/manifest.json"
 Record the manifest digest through a trusted channel. On the isolated recovery machine, set `SET_ID` and `MANIFEST_SHA256` for this exact set. Verify the copy before decrypting. Keep outbound mail, webhooks, production domains and production volumes disconnected. Inspect the database, roles, storage and configuration after recovery. Record the recovery time and reconcile files against both document versions and course source digests.
 
 ```bash
+set -euo pipefail
+: "${SET_ID:?Set the exact completed backup ID}"
+: "${MANIFEST_SHA256:?Set the independently recorded manifest digest}"
 mkdir -p -m 0700 .local/hostinger/complete-backups
 rsync -av --chmod=D700,F600 "root@srv2163645.hstgr.cloud:/var/backups/luminovia-complete/$SET_ID/" \
   ".local/hostinger/complete-backups/$SET_ID/"
@@ -111,16 +114,14 @@ cargo run --locked --manifest-path scripts/revamp/migration-history/Cargo.toml -
 cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-maintenance -- \
   --restore-ops complete \
   --backup ".local/hostinger/complete-backups/$SET_ID" \
+  --manifest-sha256 "$MANIFEST_SHA256" \
   --identity .local/hostinger/complete-backup-key/recovery.agekey
-
-cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-maintenance -- \
-  --restore-ops check --backup ".local/hostinger/complete-backups/$SET_ID"
 
 cargo run --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-maintenance -- \
   --restore-ops pitr-rehearsal
 ```
 
-A provider snapshot supplements the application backup. A successful verification of ciphertext alone does not establish a working restore.
+The separate `--restore-ops check` command expects a plaintext dump layout. Use `complete` for the encrypted set. The PITR exercise uses synthetic data. A provider snapshot supplements the application backup. A successful verification of ciphertext alone does not establish a working restore.
 
 ## 3. Maintenance and traffic control
 
@@ -151,9 +152,11 @@ mv -fT /opt/luminovia-portal/www/.maintenance.enabled.tmp /opt/luminovia-portal/
 curl -sS -o /dev/null -w '%{http_code}\n' https://cms.luminovia.org/backend/rest/v1/rpc/installation_capabilities
 ```
 
+Before changing any live files, confirm the rehearsed recovery owner in section 9. Stop if neither a verified controller checkpoint procedure nor an independently tested full recovery is available.
+
 ### 3.2 Drain writers
 
-Drain pending operations and stop installed workers, sockets, cron jobs and other database clients. Check for remaining writers in PostgreSQL. Operate on the old Compose project while its service names are still available. Keep the database running. Check service status again after stopping.
+Drain pending operations and stop installed workers, sockets, cron jobs and other database clients. Check for remaining writers in PostgreSQL. The command below applies only to the old Compose project while its service names are still available. Stop on any error and verify the actual container list before proceeding. Keep the database running. Check service status again after stopping.
 
 ```bash
 cd /opt/luminovia-portal/source/deploy/hostinger/selfhost
@@ -161,7 +164,7 @@ docker compose --project-name luminovia-supabase \
   --project-directory /opt/luminovia-portal/source/deploy/hostinger/selfhost \
   --env-file /opt/luminovia-portal/private/selfhost.env \
   -f compose.yml \
-  stop auth rest realtime storage api-gw functions 2>/dev/null || true
+  stop auth rest realtime storage api-gw functions
 ```
 
 ## 4. Stage the native release
@@ -210,8 +213,6 @@ cargo +1.100.1 build --release --locked --features calendar-api,finance-db \
   --bin luminovia-push \
   --bin luminovia-webhook
 
-cargo +1.100.1 build --release --locked --features h5p-runtime --bin luminovia-h5p
-
 cargo +1.100.1 build --release --locked --features revamp-tools --bin luminovia-release-check
 
 cargo +1.100.1 build --release --locked --manifest-path ../scripts/revamp/migration-history/Cargo.toml --bin migration-history
@@ -228,7 +229,7 @@ install -d -m 0755 -o root -g root \
   /opt/luminovia-portal/source/deploy/hostinger/updates
 
 chmod 0755 /opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-{academy,api,maintenance,reader,worker,updater}
-chmod 0755 /opt/luminovia-portal/source/deploy/hostinger/finance/luminovia-{removal-auth,website-enquiry,notices,push,webhook,h5p}
+chmod 0755 /opt/luminovia-portal/source/deploy/hostinger/finance/luminovia-{removal-auth,website-enquiry,notices,push,webhook}
 chmod 0755 /opt/luminovia-portal/source/deploy/hostinger/updates/luminovia-release-check
 chown root:root /opt/luminovia-portal/source/deploy/hostinger/{rust,finance,updates}/luminovia-*
 
@@ -259,7 +260,7 @@ getent group luminovia-website-gateway >/dev/null || groupadd --system luminovia
 
 for svc in entry files identity integration launch platform mail webhook removal \
            maintenance publication alerts auth-events notices push \
-           website-enquiry invite-http deletions-http h5p; do
+           website-enquiry invite-http deletions-http; do
   getent group "luminovia-$svc" >/dev/null || groupadd --system "luminovia-$svc"
   id "luminovia-$svc" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin \
     -g "luminovia-$svc" "luminovia-$svc"
@@ -280,7 +281,6 @@ install -m 0644 "$SRC"/finance/*.service "$SRC"/finance/*.timer "$SRC"/finance/*
 install -m 0644 "$SRC"/updates/luminovia-update.{service,timer} /etc/systemd/system/
 install -m 0644 "$SRC"/backups/luminovia-complete-backup.{service,timer} /etc/systemd/system/
 install -m 0644 "$SRC"/maintenance/luminovia-deployment-monitor.{service,timer} /etc/systemd/system/
-install -m 0644 /opt/luminovia-portal/source/deploy/lms-content/h5p/luminovia-h5p.service /etc/systemd/system/
 
 for u in luminovia-finance.service \
          luminovia-worker@.service \
@@ -402,6 +402,7 @@ PSQL="docker exec -i luminovia-supabase-db-1 psql -U postgres -d postgres -X -v 
 
 set -euo pipefail
 "$READER_BIN" luminovia_reader luminovia_command | $PSQL
+"$READER_BIN" --check-cutover luminovia_reader luminovia_command | $PSQL
 
 "$READER_BIN" --chat-keys luminovia_chat | $PSQL
 "$READER_BIN" --calendar luminovia_calendar | $PSQL
@@ -423,7 +424,7 @@ set -euo pipefail
 # "$READER_BIN" --xapi-key luminovia_xapi | $PSQL
 ```
 
-Before starting the API, verify the installed columns, types, privileges and login constraints. The check emits a read-only SQL transaction. Both commands must succeed.
+After installing worker projections and before starting the API, recheck the installed columns, types, privileges and login constraints. The check emits a read-only SQL transaction. Both commands must succeed.
 
 ```bash
 set -euo pipefail
@@ -475,7 +476,7 @@ host="$RELEASE_ROOT/deploy/hostinger"
 
 ### 7.1 Configuration templates
 
-Merge settings into the existing private files. Never overwrite the entire environment from these excerpts. Substitute real digests, allowed origins, groups and deployment-specific values. Keep optional features disabled unless provisioned. Verify the H5P origin separately when enabled. The first excerpt targets `private/web.env`.
+Merge settings into the existing private files. Never overwrite the entire environment from these excerpts. Substitute real digests, allowed origins, groups and deployment-specific values. Keep optional features disabled unless provisioned. Schema 5 does not bundle the optional H5P executable or service. For installations using H5P, provision and verify the [separate runtime](../lms-content/h5p/README.md), account, service and origin before switching traffic. Keep the disabled placeholder only on installations without H5P. The first excerpt targets `private/web.env`.
 
 ```dotenv
 PORTAL_DOMAIN=cms.luminovia.org
@@ -520,6 +521,7 @@ PORTAL_MAIL_TEMPLATE_ORIGIN="https://cms.luminovia.org"
 PORTAL_WEBSITE_ENQUIRIES_ENABLED="false"
 PORTAL_WEBSITE_INTEGRATION_TOKEN=""
 
+PORTAL_RUST_MAIL_ADMIN_INGRESS="1"
 PORTAL_RUST_RUNTIME="1"
 PORTAL_RUST_STORAGE_ONLY="1"
 PORTAL_RUST_NATIVE_ONLY="1"
@@ -691,19 +693,12 @@ On the isolated clone verify admin, management, lecturer, company and learner ac
 
 Before public writes, use the matching, verified checkpoint and restore the old release, configuration and service ownership as a unit. After public writes, do not overwrite new data. Fence traffic, preserve the current state and reconcile changes before any recovery. A forward retry and checkpoint restoration are alternative procedures. Choose only the path supported by the recorded updater state.
 
-```bash
-install -d -m 0755 /opt/luminovia-portal/www
-printf 'Operator recovery required.\n' > /opt/luminovia-portal/www/maintenance.enabled
-chmod 0644 /opt/luminovia-portal/www/maintenance.enabled
-chmod 0700 /run/luminovia-postgres
+### Identify the recovery owner
 
-CHECKPOINT_DIR="/opt/luminovia-portal/private/update-backups/${UPDATE_BACKUP_DIR:?Set the verified checkpoint directory name}/rollback-state"
-/usr/local/libexec/luminovia-native-database --atomic-recovery \
-  --restore-checkpoint \
-  --checkpoint "$CHECKPOINT_DIR" \
-  --root /opt/luminovia-portal
-
-```
+1. Read the recorded update state and confirm the exact release, backup and checkpoint owner. A recent encrypted application backup does not create an updater checkpoint.
+2. For `checkpointOwner=runtime-checkpoint-v2`, only the updater holding the maintenance lock may drive the [native checkpoint protocol](maintenance/README.md). Preserve the original maintenance marker, including its timestamps and permissions. Do not rewrite it or issue a standalone `--atomic-recovery --restore-checkpoint` command. The controller must stop writers, verify the exchange and confirm private health before marking recovery complete.
+3. For a separately rehearsed legacy recovery, match the installed topology to its original procedure. The legacy atomic helper expects a stopped functions container by default. Its `--no-edge --all-edge-handlers-native` profile requires verified native handlers and no functions container. These flags cannot convert a controller-owned checkpoint.
+4. If there is no matching recovery owner or a swap was interrupted, keep traffic closed. Preserve the checkpoint, failed state and logs. Recover on an isolated machine using section 2 before deciding how to reconcile or restore the host.
 
 For a forward retry after public writes, only when the recorded updater state requires that recovery path, use the same verified release instead of restoring the checkpoint.
 

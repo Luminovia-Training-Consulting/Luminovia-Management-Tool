@@ -2,7 +2,7 @@
 
 Use this checklist for the existing KVM 1 installation at `/opt/luminovia-portal`. The [Hostinger migration guide](../deploy/hostinger/MIGRATION_RUST_ONLY.md) covers provisioning, service order and recovery. The [migration closeout record](architecture/revamp/migration-closeout.md) tracks outstanding evidence.
 
-**Hold the cutover.** The live migration history matches all 784 entries through `20261213161000` and the [pinned statement digest](../backend/src/bin/updater/migration.rs) `KVM_PREFIX_SHA256`. The legacy application is still serving traffic. The update timer is disabled. A fresh application backup within 26 hours, the Rust release binaries, the native database guard and the Reader projections are still missing.
+**Hold the cutover.** The live migration history matches all 784 entries through `20261213161000` and the [pinned statement digest](../backend/src/bin/updater/migration.rs) `KVM_PREFIX_SHA256`. The legacy application is still serving traffic. The update timer is disabled. The application backup passed ciphertext and freshness checks on 2026-12-20. Recovery remains unverified. Confirm the matching private identity off host before relying on any backup. The Rust release binaries, native database guard and Reader projections still need to be staged or installed.
 
 ## 1. Establish recovery before changing the host
 

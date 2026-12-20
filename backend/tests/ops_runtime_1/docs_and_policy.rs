@@ -289,7 +289,6 @@ fn documentation_inventory_and_api_reference_match_contracts_and_frontend() {
         "LMS-BACKLOG.md",
         "LMS-PACKAGES.md",
         "PRODUCTION-READINESS.md",
-        "SECURITY-REVIEW-2026-11-30.md",
         "design-qa.md",
         "architecture",
         "customer-handoff",

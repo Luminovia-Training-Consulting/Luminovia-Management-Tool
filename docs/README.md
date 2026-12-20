@@ -85,7 +85,7 @@ For a frontend build, set the public `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBL
 
 The frontend uses React, TypeScript, Vite, Tailwind/shadcn-style primitives, Router, TanStack Query, React Hook Form/Zod and i18next; Node.js and npm (`.node-version`) are strictly for the React/Vite frontend build, static frontend checks, and Playwright browser tests.
 
-The backend is 100% Rust (`1.100.1`) + Supabase (PostgreSQL, Auth, Storage, Realtime), with no Python 3, no Edge Functions, and no Node.js backend services. The [native gateway](../deploy/hostinger/finance/README.md#native-gateway-without-the-edge-container) and [native deployment](../deploy/hostinger/finance/README.md) run all HTTP endpoints, workers, business commands, and reporting in Rust. The [storage-only profile](architecture/revamp/native-only-preflight.md) and [Hostinger Rust-only migration guide (DE)](../deploy/hostinger/MIGRATION_RUST_ONLY.md) document the production cutover.
+The target deployment uses Rust `1.100.1` and Supabase (PostgreSQL, Auth, Storage, Realtime). Check the [migration record](architecture/revamp/migration-closeout.md) for the installed runtime and remaining work. The [native gateway](../deploy/hostinger/finance/README.md#native-gateway-without-the-edge-container) and [native deployment](../deploy/hostinger/finance/README.md) run all HTTP endpoints, workers, business commands, and reporting in Rust. The [storage-only profile](architecture/revamp/native-only-preflight.md) and [Hostinger Rust-only migration guide](../deploy/hostinger/MIGRATION_RUST_ONLY.md) document the production cutover.
 
 ### Repository layout
 
@@ -99,7 +99,7 @@ The backend is 100% Rust (`1.100.1`) + Supabase (PostgreSQL, Auth, Storage, Real
 - [Production-readiness evidence and implementation backlog](PRODUCTION-READINESS.md)
 - [User guide](GUIDE.md) and [feature catalogue](FEATURES.md)
 - [Design QA notes](design-qa.md)
-- [Hosted CMS](../deploy/hostinger/README.md), [Rust-only KVM 1 migration guide (DE)](../deploy/hostinger/MIGRATION_RUST_ONLY.md), [Migrations- & Update-Anleitung (DE)](MIGRATION.md) and [customer Academy](../deploy/academy/README.md)
+- [Hosted CMS](../deploy/hostinger/README.md), [Rust-only KVM 1 migration guide](../deploy/hostinger/MIGRATION_RUST_ONLY.md), [First cutover checklist](MIGRATION.md) and [customer Academy](../deploy/academy/README.md)
 - [API reference](API_REFERENCE.md)
 
 ## Scope, contribution and operation

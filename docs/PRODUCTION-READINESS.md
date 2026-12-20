@@ -1,5 +1,11 @@
 # Production readiness: evidence and delivery backlog
 
+## Regression checks carried forward from November 2026
+
+The local security review at `5f585f2` predates the current release. Retain the mobile checks for published lesson visibility, profile qualification uploads and Premium SCORM withdrawal. Verify delegated evidence permissions and the curriculum pin when reactivating a legacy completion. Record the candidate commit and results before sign-off.
+
+Verify tenant and resource isolation, privileged MFA recovery, rollback, off-site restoration and recovery times, external mail, device push, retention, privacy review, capacity and alerts against the intended deployment. Synthetic tests alone cannot establish these outcomes.
+
 This is the implementation backlog for current product scope. The [product specification](PRODUCT.md), [feature catalogue](FEATURES.md), [guide](GUIDE.md) and [API reference](API_REFERENCE.md) remain the sources for product contracts and current features. Maintain this ledger per reviewed work package. A source finding, a test result, a published release and an authorised installation check are separate facts.
 
 ## Baseline and findings
@@ -85,7 +91,7 @@ Each open row is a scope and acceptance gate, not an implementation claim. For a
 - The additive migration stores draft and immutable publication JSON in private RLS-enabled tables, adds a nullable FK-pinned revision to existing enrolments, and exposes two scoped RPCs. No existing course, enrolment, assessment or certificate table is duplicated.
 - The focused authoring, course workspace and OpenAPI checks passed all 44 tests; the full Vitest run passed 1,914. A disposable PostgreSQL replay passed the course-authoring integration, API-surface and Academy gateway suites. These checks cover draft isolation and conflicts, enrolment pinning, completed enrolment preservation, restoration, explicit migration, validation, revoked membership and licence boundaries.
 - The German author-to-learner scenario passed in desktop and mobile Chromium against a fresh isolated stack: copy and move a lesson, verify the narrow preview, auto-save, verify drafts are hidden, publish and read the canonical course content as an enrolled learner. The separate complete browser run stopped at the time limit after 34 desktop passes. Full browser, accessibility, CI, Academy installation and production acceptance remain pending.
-- Only the initial modules/lessons authoring vertical is implemented. The full P0 gradebook, question bank/exam builder, assignment/rubric workflow, resource library, completion rules and the P1/P2 packages remain open in [LMS-BACKLOG.md](LMS-BACKLOG.md).
+- This record covers module and lesson authoring. See the later catalogue and gradebook checks below and [LMS-BACKLOG.md](LMS-BACKLOG.md) for remaining coverage.
 
 ## Verification record for LMS-P0-02 course material catalogue
 
