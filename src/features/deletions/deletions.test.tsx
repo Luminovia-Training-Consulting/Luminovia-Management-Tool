@@ -451,6 +451,101 @@ describe("reassigning a referenced organisation contact", () => {
 });
 
 describe("permanent deletion confirmation", () => {
+  it.each(["permission_required", "authentication_required"])(
+    "keeps a safe explanation visible when a template preview fails with %s",
+    async (reason) => {
+      access = { can_admin: false, kinds: ["course_template"] };
+      const initial = state.request.getMockImplementation()!;
+      state.request.mockImplementation((...args) =>
+        args[0] === "deletions/preview"
+          ? Promise.reject(new Error(reason))
+          : initial(...args),
+      );
+      setup(
+        <PermanentDeleteAction
+          kind="course_template"
+          id="template-a"
+          label="Linux"
+        />,
+      );
+      await userEvent.click(
+        await screen.findByRole("button", { name: /löschen: Linux/ }),
+      );
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(
+        await dialog.findByText(
+          reason === "authentication_required"
+            ? /Melde dich erneut an/
+            : /Für Kursvorlagen gelten eigene Löschrechte/,
+        ),
+      ).toBeVisible();
+      expect(dialog.queryByRole("textbox")).toBeNull();
+      expect(
+        state.request.mock.calls.some(([path]) => path === "deletions/confirm"),
+      ).toBe(false);
+    },
+  );
+  it("explains linked template runs and suppresses confirmation", async () => {
+    access = { can_admin: true, kinds: ["course_template"] };
+    const initial = state.request.getMockImplementation()!;
+    state.request.mockImplementation((...args) =>
+      args[0] === "deletions/preview"
+        ? Promise.resolve({
+            ...preview,
+            kind: "course_template",
+            id: "template-a",
+            label: "Linux",
+            counts: { "public.course_templates": 1 },
+            can_confirm: false,
+            blockers: [
+              { code: "linked", kind: "public.course_runs", count: 2 },
+            ],
+          })
+        : initial(...args),
+    );
+    setup(
+      <PermanentDeleteAction
+        kind="course_template"
+        id="template-a"
+        label="Linux"
+      />,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: /löschen: Linux/ }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      await dialog.findByText(/Durchführungen verwenden diese Vorlage/),
+    ).toBeVisible();
+    expect(dialog.queryByRole("textbox")).toBeNull();
+  });
+  it("hides the reviewed scope but retains recovery when execution is denied", async () => {
+    const initial = state.request.getMockImplementation()!;
+    state.request.mockImplementation((...args) =>
+      args[0] === "deletions/confirm"
+        ? Promise.reject(new Error("permission_required"))
+        : initial(...args),
+    );
+    setup();
+    await open();
+    await acknowledge();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Jetzt unwiderruflich löschen" }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    expect(await dialog.findByText(/ob ein Vorgang offen ist/)).toBeVisible();
+    expect(dialog.queryByRole("textbox")).toBeNull();
+    expect(dialog.queryByText("Fictional workshop")).toBeNull();
+    expect(
+      state.request.mock.calls.filter(([path]) => path === "deletions/confirm"),
+    ).toHaveLength(1);
+    await userEvent.click(
+      dialog.getByText("Schließen", { selector: "button" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: /Vorgang erneut prüfen/ }),
+    ).toBeVisible();
+  });
   it("cancels the exact preview request when the review is dismissed", async () => {
     const request = state.request.getMockImplementation()!;
     let previewSignal: AbortSignal | undefined;
@@ -1012,6 +1107,10 @@ describe("permanent deletion confirmation", () => {
     expect(
       screen.queryByRole("button", { name: /Endgültig löschen:/ }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/keine Berechtigung für diesen Löschbereich/),
+    ).toBeVisible();
+    expect(screen.queryByText("Fictional workshop")).toBeNull();
   });
   it("does not carry a confirmation into another actor", async () => {
     const view = setup();

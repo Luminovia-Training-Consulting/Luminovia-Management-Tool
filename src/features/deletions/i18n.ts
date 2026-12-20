@@ -362,6 +362,10 @@ const pairs: Record<string, [string, string]> = {
     "Durchführungen mit dieser Vorlage",
     "Runs using this template",
   ],
+  templateRunsBlocked: [
+    "Die aufgeführten Durchführungen verwenden diese Vorlage und verhindern aktuell ihre Löschung. Prüfe die Verknüpfungen und lade danach die Vorschau neu.",
+    "The listed runs use this template and currently prevent its deletion. Review the links, then reload the preview.",
+  ],
   bulkCourseReview: ["Auswahl löschen", "Delete selected"],
   bulkCourseTitle: ["Ausgewählte Kurse löschen", "Delete selected courses"],
   bulkCourseReviewFailed: [
@@ -456,6 +460,22 @@ const pairs: Record<string, [string, string]> = {
   denied: [
     "Du hast aktuell keine Berechtigung für diesen Löschbereich.",
     "You currently have no permission to access this deletion area.",
+  ],
+  signInAgain: [
+    "Deine Anmeldung konnte nicht bestätigt werden. Melde dich erneut an und prüfe den Löschvorgang.",
+    "Your session could not be verified. Sign in again and check the deletion status.",
+  ],
+  templateAccess: [
+    "Für Kursvorlagen gelten eigene Löschrechte. Bei Firmenvorlagen können verknüpfte Durchführungen oder Bausteine die Löschung einschränken.",
+    "Course templates have separate deletion permissions. Linked runs or building blocks can restrict deletion of company templates.",
+  ],
+  verifyOperation: [
+    "Die Löschung wurde nicht als abgeschlossen bestätigt. Prüfe nach Klärung deiner Zugriffsrechte, ob ein Vorgang offen ist.",
+    "Deletion has not been confirmed as complete. Once access is restored, check for a pending operation.",
+  ],
+  reviewChanged: [
+    "Die Anfrage konnte nicht bestätigt werden. Die Vorschau ist möglicherweise veraltet oder der Löschumfang hat sich geändert. Lade eine neue Vorschau und prüfe die Abhängigkeiten.",
+    "The request could not be confirmed. The preview may be outdated or the deletion scope may have changed. Load a fresh preview and review the dependencies.",
   ],
   expires: [
     "Die Vorschau ist abgelaufen. Lade eine neue Vorschau und prüfe sie erneut.",

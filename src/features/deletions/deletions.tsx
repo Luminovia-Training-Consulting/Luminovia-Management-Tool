@@ -206,19 +206,34 @@ function AuthorizedDialog({
 }) {
   const access = useQuery(deletionAccessQuery(actor));
   const receipts = useQuery(deletionReceiptsQuery(actor));
-  const allowed =
-    !access.isError &&
-    !deletionDenied(receipts.error) &&
-    access.data?.kinds.includes(target.kind);
-  useEffect(() => {
-    if (
-      access.isError ||
-      deletionDenied(receipts.error) ||
-      (access.data && !allowed)
-    )
-      close();
-  }, [access.isError, access.data, receipts.error, allowed, close]);
-  if (!allowed) return null;
+  const { t } = useTranslation("deletions");
+  const [revoked, setRevoked] = useState<string>();
+  const unavailable =
+    access.isError ||
+    deletionDenied(receipts.error) ||
+    (access.data && !access.data.kinds.includes(target.kind));
+  // Drop the reviewed scope immediately. A later background refresh must
+  // never reopen it or restore a previously typed confirmation.
+  if (unavailable && !revoked) {
+    const error = access.error ?? receipts.error;
+    setRevoked(
+      error?.message === "authentication_required"
+        ? "signInAgain"
+        : access.isError && !deletionDenied(error)
+          ? "error"
+          : "denied",
+    );
+  }
+  if (revoked)
+    return (
+      <Notice kind="error">
+        {t(revoked)}
+        <Button variant="secondary" onClick={close}>
+          {t("cancel")}
+        </Button>
+      </Notice>
+    );
+  if (unavailable || !access.data) return null;
   return <DeletionDialog actor={actor} target={target} close={close} />;
 }
 
@@ -379,6 +394,10 @@ function DeletionBlockers({ plan }: { plan: DeletionPreview }) {
             </li>
           ))}
         </ul>
+        {plan.kind === "course_template" &&
+          plan.blockers.some(
+            ({ kind }) => kind.split(".").at(-1) === "course_runs",
+          ) && <p>{t("templateRunsBlocked")}</p>}
         {plan.kind === "organisation_contact" &&
           !plan.contact_reassignment &&
           plan.blockers.some(({ kind }) =>
@@ -693,7 +712,6 @@ function DeletionDialog({
     plan: attempt?.plan.plan_id ?? "",
     id: attempt?.request ?? crypto.randomUUID(),
   });
-  const [denied, setDenied] = useState(false);
   const change = useMutation({
     mutationFn: async () => {
       if (operation) return resumeDeletion(operation);
@@ -775,8 +793,11 @@ function DeletionDialog({
         );
       }
       if (deletionDenied(error)) {
-        setDenied(true);
-        close();
+        // The worker may have persisted the operation before execution was
+        // denied. Retain the request ID and look for the authoritative receipt.
+        void client.invalidateQueries({
+          queryKey: deletionReceiptsQuery(actor).queryKey,
+        });
         void client.invalidateQueries({
           queryKey: ["deletions", "access", actor],
         });
@@ -820,8 +841,6 @@ function DeletionDialog({
     },
     onError: (error) => {
       if (stillOpen.current && deletionDenied(error)) {
-        setDenied(true);
-        close();
         void client.invalidateQueries({
           queryKey: deletionAccessQuery(actor).queryKey,
         });
@@ -835,10 +854,11 @@ function DeletionDialog({
     if (result && preview.isSuccess && !preview.isFetching && !busy)
       impactHeading.current?.focus();
   }, [busy, preview.isFetching, preview.isSuccess, result]);
-  useEffect(() => {
-    if (preview.isError && deletionDenied(preview.error)) close();
-  }, [preview.isError, preview.error, close]);
-  if (denied) return null;
+  const denial = [
+    change.error,
+    reassignment.error,
+    !operation && !attempt ? preview.error : null,
+  ].find(deletionDenied);
   const refreshReview = () => {
     if (reassignment.isError) reassignment.reset();
     return reload();
@@ -854,7 +874,20 @@ function DeletionDialog({
       description={t("irreversible")}
     >
       <div className="permanent-deletion-dialog">
-        {change.isPending ? (
+        {denial ? (
+          <Notice kind="error">
+            {t(
+              denial.message === "authentication_required"
+                ? "signInAgain"
+                : "denied",
+            )}
+            {target.kind === "course_template" &&
+              denial.message === "permission_required" && (
+                <p>{t("templateAccess")}</p>
+              )}
+            {change.isError && <p>{t("verifyOperation")}</p>}
+          </Notice>
+        ) : change.isPending ? (
           <p role="status" className="deletion-pending">
             {t("confirming")}
           </p>
@@ -900,7 +933,10 @@ function DeletionDialog({
             {t("previewLoading")}
           </p>
         ) : preview.isError ? (
-          <ErrorState retry={() => void refreshReview()} />
+          <ErrorState
+            error={preview.error}
+            retry={() => void refreshReview()}
+          />
         ) : (
           <>
             <h3>{targetLabel(preview.data, t)}</h3>
@@ -1081,8 +1117,10 @@ function DeletionDialog({
             )}
           </>
         )}
-        {change.isError && !expired && (
-          <Notice kind="error">{t("error")}</Notice>
+        {change.isError && !expired && !denial && (
+          <Notice kind="error">
+            {t(rejected ? "reviewChanged" : "error")}
+          </Notice>
         )}
         <Button
           type="button"
