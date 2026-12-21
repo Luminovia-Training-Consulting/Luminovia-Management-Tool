@@ -9,7 +9,6 @@ import {
   enquiryDetailSchema,
   enquiryPageSchema,
   type Cursor,
-  type Enquiry,
   type EnquiryAction,
 } from "./schema";
 export {
@@ -108,16 +107,4 @@ export function enquiryError(error: unknown) {
       : "error";
 }
 
-/** Offer meaningful next choices; PostgreSQL independently enforces the lifecycle. */
-export function nextEnquiryStatuses(status: Enquiry["status"]) {
-  return status === "received"
-    ? (["reviewing", "closed"] as const)
-    : status === "reviewing"
-      ? (["awaiting_customer", "closed"] as const)
-      : status === "awaiting_customer" || status === "closed"
-        ? ([
-            "reviewing",
-            ...(status === "awaiting_customer" ? (["closed"] as const) : []),
-          ] as const)
-        : [];
-}
+export { nextEnquiryStatuses } from "./schema";

@@ -7,9 +7,10 @@ export default defineConfig({
   workers: 1,
   use: { ...base.use, baseURL },
   webServer: {
-    command: process.env.LV_STATIC_TEST === '1'
-      ? 'npm run build && npm run preview -- --port 39147'
-      : 'npm run dev -- --host 127.0.0.1 --port 39147',
+    command:
+      process.env.LV_STATIC_TEST === '1'
+        ? 'npm run build && npm run preview -- --port 39147'
+        : 'npm run dev -- --host 127.0.0.1 --port 39147',
     url: baseURL,
     timeout: 120000,
     env: {

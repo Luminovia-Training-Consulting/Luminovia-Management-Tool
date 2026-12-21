@@ -2,6 +2,7 @@ import type { Component } from 'vue'
 import {
   Bell,
   Search,
+  Inbox,
   BookOpen,
   CalendarDays,
   LayoutDashboard,
@@ -101,6 +102,7 @@ const portal: Group[] = [
       { to: '/admin', label: 'Verwaltungsübersicht', icon: SlidersHorizontal, any: adminAccess },
       { to: '/people', label: 'Personen', icon: Users },
       { to: '/admin/accounts', label: 'Benutzerkonten', icon: UserCog, any: ['users.manage'] },
+      { to: '/enquiries', label: 'Kundenanfragen', icon: Inbox, any: ['organisations.manage'] },
       { to: '/companies', label: 'Unternehmen', icon: Building2, any: ['organisations.manage'] },
       { to: '/job-board', label: 'Auftragsverwaltung', icon: Columns3, any: ['jobs.manage'] },
       { to: '/admin/contracts', label: 'Verträge verwalten', icon: FileSignature, any: ['contracts.manage'] },
