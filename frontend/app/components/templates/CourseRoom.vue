@@ -8,6 +8,7 @@ import CourseClassroom from '~/components/organisms/CourseClassroom.vue'
 import CourseAttendance from './CourseAttendance.vue'
 import CourseProgress from './CourseProgress.vue'
 import CourseGradebook from './CourseGradebook.vue'
+import CourseTaskWorkspace from './CourseTaskWorkspace.vue'
 import CourseCloseout from './CourseCloseout.vue'
 import CourseStudio from './CourseStudio.vue'
 import AcademyPlanning from './AcademyPlanning.vue'
@@ -282,6 +283,12 @@ async function execute(action: 'download' | 'resource_remove' | 'resource_acknow
         :key="run"
         :ctx="{ ...ctx, permissions }"
         :run="run"
+        :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
+      />
+      <CourseTaskWorkspace
+        v-if="workspace.lms && (workspace.access.learner || workspace.access.staff || (!workspace.academy && workspace.access.client))"
+        :key="workspace.id"
+        :room="workspace"
         :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
       />
       <CourseGradebook

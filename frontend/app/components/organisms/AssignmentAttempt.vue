@@ -5,7 +5,7 @@ import {courseTime} from '~/lib/course-library'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import Button from '~/components/ui/Button.vue'
-const props=defineProps<{row:Attempt;zone:string;review:boolean;disabled:boolean}>()
+const props=defineProps<{row:Attempt;zone:string;review:boolean;disabled:boolean;canDownload?:boolean}>()
 const emit=defineEmits<{change:[item:Change];download:[]}>()
 const form=ref(reviewFields(props.row))
 const states={draft:'Entwurf',revision_requested:'Überarbeitung erbeten',released:'Freigegeben'}
@@ -14,7 +14,7 @@ const states={draft:'Entwurf',revision_requested:'Überarbeitung erbeten',releas
 <article class="grid gap-2 rounded-lg border p-3">
 <h4 class="font-semibold">{{row.team_title||row.display_name}} · Versuch {{row.attempt_no}}</h4>
 <p>{{courseTime(row.submitted_at,zone)}} · {{row.file_name}}</p>
-<Button v-if="row.file_version_id" variant="outline" :disabled="disabled" @click="emit('download')">Abgabe herunterladen</Button>
+<Button v-if="row.file_version_id && canDownload" variant="outline" :disabled="disabled" @click="emit('download')">Abgabe herunterladen</Button>
 <template v-if="row.review">
 <p>{{states[row.review.state]}} · {{row.review.scores.reduce((a,b)=>a+b,0)}} / {{row.rubric.reduce((sum,c)=>sum+(c.levels.at(-1)?.points??0),0)}} Punkte</p>
 <p class="whitespace-pre-wrap">{{row.review.feedback}}</p>
