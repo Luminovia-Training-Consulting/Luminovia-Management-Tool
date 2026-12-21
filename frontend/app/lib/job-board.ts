@@ -1,0 +1,166 @@
+import { z } from 'zod'
+import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import { sessionRequest } from './order-request'
+
+export type BoardContext = {
+  client: SupabaseClient
+  session: Session
+  permissions: readonly string[]
+  signal: AbortSignal
+}
+export const columns = ['draft', 'published', 'filled', 'archived'] as const
+const offer = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  status: z.enum(columns),
+  version: z.int().nonnegative(),
+  capacity: z.int().positive(),
+  confirmed_count: z.int().nonnegative(),
+  can_transition: z.boolean(),
+})
+export type Offer = z.infer<typeof offer>
+export type Move = { offer: Offer; target: Exclude<Offer['status'], 'filled'>; key: string }
+export function moveRequest(card: Offer, target: string, previous?: Move): Move {
+  if (
+    !card.can_transition ||
+    card.status === 'filled' ||
+    card.confirmed_count !== 0 ||
+    target === card.status
+  )
+    throw new Error('board_locked')
+  const next = z.enum(['draft', 'published', 'archived']).parse(target)
+  return previous &&
+    previous.offer.id === card.id &&
+    previous.offer.version === card.version &&
+    previous.target === next
+    ? previous
+    : { offer: card, target: next, key: crypto.randomUUID() }
+}
+async function requireManager(ctx: BoardContext) {
+  const { client, session, signal, permissions } = ctx
+  const roles = z
+    .array(z.string())
+    .parse(
+      await sessionRequest(
+        client,
+        session,
+        'session_directory',
+        { p_lookup: 'roles', user: session.user.id },
+        signal,
+      ),
+    )
+  if (
+    !permissions.includes('jobs.manage') ||
+    !roles.some((role) => role === 'admin' || role === 'management')
+  )
+    throw Object.assign(new Error('board_denied'), { code: '42501' })
+}
+export async function readBoard(ctx: BoardContext) {
+  await requireManager(ctx)
+  const { client, session, signal } = ctx
+  const rows = z.array(offer).parse(await sessionRequest(client, session, 'job_board', {}, signal))
+  if (new Set(rows.map((item) => item.id)).size !== rows.length) throw new Error('board_duplicate')
+  return rows
+}
+export async function transition(ctx: BoardContext, move: Move) {
+  const board = await readBoard(ctx)
+  const current = board.find((row) => row.id === move.offer.id)
+  if (
+    !current ||
+    current.version !== move.offer.version ||
+    current.status !== move.offer.status ||
+    current.title !== move.offer.title
+  )
+    throw new Error('board_stale')
+  moveRequest(current, move.target, move)
+  const result = await sessionRequest(
+    ctx.client,
+    ctx.session,
+    'manage_job_offer',
+    {
+      p_job_id: current.id,
+      p_action: move.target,
+      p_expected_version: current.version,
+      p_request_id: z.uuid().parse(move.key),
+      p_payload: {},
+    },
+    ctx.signal,
+  )
+  if (result !== current.id) throw new Error('board_unconfirmed')
+}
+
+const withdrawal = z.object({
+  id: z.uuid(),
+  claim_id: z.uuid(),
+  job_id: z.uuid(),
+  job_title: z.string(),
+  lecturer_id: z.uuid(),
+  lecturer_name: z.string(),
+  status: z.string(),
+  reason: z.string(),
+  can_review: z.boolean(),
+  created_at: z.iso.datetime({ offset: true }),
+})
+export type WithdrawalCase = z.infer<typeof withdrawal>
+
+export async function pendingWithdrawals(ctx: BoardContext, job?: string) {
+  await requireManager(ctx)
+  const { client, session, signal } = ctx
+  const data = z
+    .object({ can_review: z.literal(true), items: z.array(withdrawal).max(200) })
+    .parse(
+      await sessionRequest(
+        client,
+        session,
+        'assignment_withdrawals',
+        job ? { p_job_id: z.uuid().parse(job) } : {},
+        signal,
+      ),
+    )
+  return {
+    items: data.items.filter(
+      (item) =>
+        item.status === 'pending' &&
+        item.can_review &&
+        item.lecturer_id !== session.user.id &&
+        (!job || item.job_id === job),
+    ),
+    limited: data.items.length === 200,
+  }
+}
+
+export async function decideWithdrawal(
+  ctx: BoardContext,
+  item: WithdrawalCase,
+  approve: boolean,
+  reason: string,
+  key: string,
+) {
+  const p_reason = z
+    .string()
+    .trim()
+    .min(5)
+    .max(1000)
+    .regex(/^[^\0]+$/)
+    .parse(reason)
+  const { items } = await pendingWithdrawals(ctx, item.job_id)
+  const current = items.find((row) => row.id === item.id)
+  if (
+    !current ||
+    current.claim_id !== item.claim_id ||
+    current.lecturer_id !== item.lecturer_id ||
+    current.reason !== item.reason
+  )
+    throw new Error('board_stale')
+  return z
+    .object({ id: z.literal(item.id), status: z.literal(approve ? 'approved' : 'rejected') })
+    .parse(
+      await sessionRequest(
+        ctx.client,
+        ctx.session,
+        'review_assignment_withdrawal',
+        { p_withdrawal_id: item.id, p_approve: approve, p_reason, p_request_id: z.uuid().parse(key) },
+        ctx.signal,
+      ),
+    )
+}

@@ -46,28 +46,99 @@ export function downloadName(original: string) {
   return name
 }
 
-type Options = {
+export function documentEndpoint(url: string) {
+  const endpoint = new URL(url)
+  if (
+    endpoint.username ||
+    endpoint.password ||
+    endpoint.search ||
+    endpoint.hash ||
+    (endpoint.protocol !== 'https:' &&
+      !(endpoint.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)))
+  )
+    throw new Error('DOCUMENT_ENDPOINT')
+  endpoint.pathname = endpoint.pathname.replace(/\/$/, '') + '/functions/v1/files'
+  return endpoint
+}
+
+type Transfer = {
   client: SupabaseClient
   session: Session
   config: { supabaseUrl: string; supabasePublishableKey: string }
+  signal: AbortSignal
+}
+type Options = Transfer & {
   documentId: string
   roomId?: string
   ownerId?: string
   expectedVersionId?: string
-  signal: AbortSignal
+}
+type EvidenceOptions = Transfer & { evidenceId: string; sha256: string; name: string }
+type ResourceOptions = Transfer & { resourceId: string; sha256: string; name: string }
+type ContractOptions = Transfer & { name: string } & (
+    | { organisationId: string; documentId: string }
+    | { userId: string; versionId: string; sha256: string }
+    | { contractId: string; versionId: string; sha256: string }
+  )
+export async function downloadCourseResource(options: ResourceOptions) {
+  return receive(options)
+}
+export async function readCourseResource(options: ResourceOptions): Promise<Blob> {
+  return (await verifiedDocument(options)).blob
+}
+export async function downloadContract(options: ContractOptions) {
+  return receive(options)
+}
+type IntakeOptions = Transfer & { documentId: string; versionId: string; name: string }
+type VersionOptions = IntakeOptions & { sha256: string }
+// Intake rows carry a pinned document and version but no digest. The files
+// gateway validates access to the exact pair, without a general index lookup.
+export async function downloadIntakePdf(options: IntakeOptions) {
+  if (!options.name.toLowerCase().endsWith('.pdf')) throw new Error('DOCUMENT_MISMATCH')
+  return receive(options)
+}
+// Ticket access authorizes only the linked pair, not the general file index.
+export async function downloadTicketAttachment(options: IntakeOptions) {
+  return receive(options)
+}
+export async function downloadVersion(options: VersionOptions) {
+  return receive(options)
 }
 
 // Download bytes via the authenticated gateway, never a URL from a message.
-export async function downloadDocument({
-  client,
-  session,
-  config,
-  documentId,
-  roomId,
-  expectedVersionId,
-  ownerId,
-  signal: caller,
-}: Options) {
+export async function downloadDocument(options: Options) {
+  return receive(options)
+}
+export async function readDocument(options: Options): Promise<Blob> {
+  return (await verifiedDocument(options)).blob
+}
+// A qualification grants only its bound version, even if a newer document exists.
+export async function downloadQualification(options: EvidenceOptions) {
+  return receive(options)
+}
+const courseDocument = z.union([
+  z.strictObject({ kind: z.enum(['exam', 'completion', 'attendance_evidence']), id: z.uuid() }),
+  z.strictObject({
+    kind: z.enum(['attendance', 'attendance_session']),
+    id: z.uuid(),
+    format: z.enum(['csv', 'pdf']),
+  }),
+  z.strictObject({ kind: z.literal('teaching_outline'), id: z.uuid(), version_id: z.uuid() }),
+])
+type CourseDocumentOptions = Transfer & { name: string; courseDocument: z.infer<typeof courseDocument> }
+export async function downloadCourseDocument(options: CourseDocumentOptions) {
+  return receive(options)
+}
+type DownloadOptions =
+  | Options
+  | EvidenceOptions
+  | ResourceOptions
+  | ContractOptions
+  | VersionOptions
+  | IntakeOptions
+  | CourseDocumentOptions
+async function verifiedDocument(options: DownloadOptions) {
+  const { client, session, config, signal: caller } = options
   const signal = AbortSignal.any([caller, AbortSignal.timeout(120_000)])
   const checkSession = async () => {
     signal.throwIfAborted()
@@ -81,24 +152,59 @@ export async function downloadDocument({
       throw new Error('DOCUMENT_SESSION_CHANGED')
   }
   await checkSession()
-  const { data, error } = await client
-    .rpc('document_index', { p_lookup: 'documents', ids: [z.uuid().parse(documentId)] })
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
-  const file = cleanDocument(data, documentId, roomId, expectedVersionId, ownerId)
-  const endpoint = new URL(config.supabaseUrl)
-  if (
-    endpoint.username ||
-    endpoint.password ||
-    endpoint.search ||
-    endpoint.hash ||
-    (endpoint.protocol !== 'https:' &&
-      !(endpoint.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)))
-  )
-    throw new Error('DOCUMENT_ENDPOINT')
-  endpoint.pathname = endpoint.pathname.replace(/\/$/, '') + '/functions/v1/files'
+  let name: string
+  let expectedSize: number | undefined
+  let body: Record<string, string>
+  if ('sha256' in options)
+    z.string()
+      .regex(/^[0-9a-f]{64}$/)
+      .parse(options.sha256)
+  if ('courseDocument' in options) {
+    name = options.name
+    body = courseDocument.parse(options.courseDocument)
+  } else if ('resourceId' in options) {
+    name = options.name
+    body = { kind: 'resource', id: z.uuid().parse(options.resourceId) }
+  } else if ('organisationId' in options) {
+    name = options.name
+    body = {
+      action: 'organisation_contract_download',
+      organisation_id: z.uuid().parse(options.organisationId),
+      id: z.uuid().parse(options.documentId),
+    }
+  } else if ('userId' in options) {
+    name = options.name
+    body = {
+      action: 'contract_review_download',
+      user_id: z.uuid().parse(options.userId),
+      version_id: z.uuid().parse(options.versionId),
+    }
+  } else if ('versionId' in options) {
+    name = options.name
+    body = {
+      action: 'download',
+      id: z.uuid().parse('contractId' in options ? options.contractId : options.documentId),
+      version_id: z.uuid().parse(options.versionId),
+    }
+  } else if ('evidenceId' in options) {
+    name = options.name
+    body = { action: 'qualification_evidence_download', evidence_id: z.uuid().parse(options.evidenceId) }
+  } else {
+    const { documentId, roomId, expectedVersionId, ownerId } = options
+    const { data, error } = await client
+      .rpc('document_index', { p_lookup: 'documents', ids: [z.uuid().parse(documentId)] })
+      .setHeader('Authorization', 'Bearer ' + session.access_token)
+      .abortSignal(signal)
+    signal.throwIfAborted()
+    if (error) throw error
+    const file = cleanDocument(data, documentId, roomId, expectedVersionId, ownerId)
+    name = file.original_name
+    expectedSize = file.size_bytes
+    body = { action: 'download', id: file.id, version_id: file.current_version_id }
+  }
+  const endpoint = documentEndpoint(config.supabaseUrl)
+  if ('resourceId' in options || 'courseDocument' in options)
+    endpoint.pathname = endpoint.pathname.replace(/\/files$/, '/course-documents')
   const response = await fetch(endpoint, {
     method: 'POST',
     cache: 'no-store',
@@ -110,7 +216,7 @@ export async function downloadDocument({
       apikey: config.supabasePublishableKey,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ action: 'download', id: file.id, version_id: file.current_version_id }),
+    body: JSON.stringify(body),
   })
   if (!response.ok || response.status !== 200 || !response.body) throw new Error('DOCUMENT_UNAVAILABLE')
   const reader = response.body.getReader()
@@ -120,20 +226,37 @@ export async function downloadDocument({
     const { done, value } = await reader.read()
     if (done) break
     size += value.byteLength
-    if (size > file.size_bytes) {
+    if (size > (expectedSize ?? 100 * 1024 * 1024)) {
       await reader.cancel()
       throw new Error('DOCUMENT_SIZE')
     }
     parts.push(value)
   }
-  if (size !== file.size_bytes) throw new Error('DOCUMENT_SIZE')
+  if (!size || (expectedSize !== undefined && size !== expectedSize)) throw new Error('DOCUMENT_SIZE')
+  const blob = new Blob(parts, { type: 'application/octet-stream' })
+  if ('sha256' in options) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))
+    if (Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('') !== options.sha256)
+      throw new Error('DOCUMENT_MISMATCH')
+  }
   await checkSession()
+  return { blob, name }
+}
+async function receive(options: DownloadOptions) {
+  const { blob, name } = await verifiedDocument(options)
+  options.signal.throwIfAborted()
+  saveBlob(blob, downloadName(name))
+}
+export function saveBlob(blob: Blob, filename: string) {
   const link = document.createElement('a')
-  link.download = downloadName(file.original_name)
-  link.href = URL.createObjectURL(new Blob(parts, { type: 'application/octet-stream' }))
+  link.download = filename
+  link.rel = 'noopener'
+  link.href = URL.createObjectURL(blob)
   try {
+    document.body.append(link)
     link.click()
   } finally {
+    link.remove()
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
   }
 }

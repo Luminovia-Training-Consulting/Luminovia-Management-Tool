@@ -1,7 +1,15 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
-import { canManageSetup, canResend, readAccounts, resendSetup, type SendResult } from './people-directory'
+import {
+  canManageSetup,
+  canResend,
+  readAccounts,
+  resendSetup,
+  sameRecipient,
+  type Person,
+  type SendResult,
+} from './people-directory'
 
 const id = z.uuid()
 const instant = z.iso.datetime({ offset: true })
@@ -34,6 +42,15 @@ const employee = z.object({
 export type Company = z.infer<typeof company>
 export type CompanyContact = z.infer<typeof contact>
 export type CompanyEmployee = z.infer<typeof employee>
+const participant = z.object({
+  user_id: id,
+  display_name: z.string(),
+  luminovia_user_id: z.string(),
+  joined_at: instant,
+  company_reference: z.string().nullable(),
+  class_name: z.string().nullable(),
+})
+export type CompanyParticipant = z.infer<typeof participant>
 export type CompanyContext = {
   client: SupabaseClient
   session: Session
@@ -136,6 +153,18 @@ export async function readCompanyContacts(ctx: CompanyContext, companyId: string
     after,
   )
 }
+export async function readCompanyParticipants(ctx: CompanyContext, company: Company) {
+  if (company.archived_at || !ctx.permissions.includes('courses.manage')) throw new Error('denied')
+  const args = { p_organisation_id: id.parse(company.id) }
+  const access = z
+    .object({ organisation_id: id, standard_enabled: z.boolean() })
+    .parse(await rpc(ctx, 'company_participant_access', args))
+  if (access.organisation_id !== company.id || !access.standard_enabled) throw new Error('denied')
+  const rows = z.array(participant).parse(await rpc(ctx, 'company_participants', args))
+  if (new Set(rows.map((row) => row.user_id)).size !== rows.length)
+    throw new Error('company_duplicate_member')
+  return rows
+}
 async function checkRoster(ctx: CompanyContext) {
   if (!rosterAccess(ctx.permissions)) throw new Error('denied')
   const access = z
@@ -158,6 +187,7 @@ export async function readCompanyEmployees(
   return employeePage(rows, existing)
 }
 
+const reviewed = new WeakMap<CompanyContext, Map<string, Person>>()
 /** Recheck the membership on both explicit actions. The shared mail flow resolves
  * the current account and its registered address again immediately before send. */
 export async function companySetup(
@@ -185,6 +215,14 @@ export async function companySetup(
   )
     return 'changed'
   if (!canResend(account, session.user.id, permissions)) return 'restricted'
-  if (action === 'check') return 'eligible'
+  const key = selected.id + ':' + member.id
+  if (action === 'check') {
+    const records = reviewed.get(ctx) ?? new Map<string, Person>()
+    records.set(key, account)
+    reviewed.set(ctx, records)
+    return 'eligible'
+  }
+  const prior = reviewed.get(ctx)?.get(key)
+  if (prior && !sameRecipient(prior, account)) return 'changed'
   return resendSetup(client, session, permissions, account, member.id, signal)
 }

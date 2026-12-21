@@ -1,4 +1,5 @@
 import type { SupabaseClient, Session } from '@supabase/supabase-js'
+import { z } from 'zod'
 
 export type PortalLink = { type: 'invite' | 'recovery' | 'pkce'; token: string } | { type: 'invalid' }
 
@@ -50,6 +51,32 @@ export async function savePortalPassword(
   password: string,
 ) {
   if (!validPassword(password)) throw new Error('invalid_password')
+  await updateAccount(client, expected, backend, key, { password })
+}
+
+export async function savePortalEmail(
+  client: SupabaseClient,
+  expected: Session,
+  backend: string,
+  key: string,
+  value: string,
+) {
+  const email = z.email().max(254).parse(value.trim())
+  if (email.toLowerCase() === expected.user.email?.toLowerCase()) throw new Error('invalid_email')
+  const user = await updateAccount(client, expected, backend, key, { email })
+  if (user.email?.toLowerCase() === email.toLowerCase()) return 'saved'
+  if (user.new_email && user.new_email.toLowerCase() !== email.toLowerCase())
+    throw new Error('email_not_confirmed')
+  return 'pending'
+}
+
+async function updateAccount(
+  client: SupabaseClient,
+  expected: Session,
+  backend: string,
+  key: string,
+  change: { password: string } | { email: string },
+) {
   await assertCurrent(client, expected)
   const response = await fetch(backend.replace(/\/+$/, '') + '/auth/v1/user', {
     method: 'PUT',
@@ -58,15 +85,18 @@ export async function savePortalPassword(
       Authorization: 'Bearer ' + expected.access_token,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ password }),
+    body: JSON.stringify(change),
     cache: 'no-store',
     credentials: 'omit',
     redirect: 'error',
     signal: AbortSignal.timeout(15_000),
   })
-  if (!response.ok || (await response.json())?.id !== expected.user.id)
-    throw new Error('password_not_confirmed')
+  if (!response.ok) throw new Error('password' in change ? 'password_not_confirmed' : 'email_not_confirmed')
+  const saved = z
+    .object({ id: z.literal(expected.user.id), email: z.string().nullish(), new_email: z.string().nullish() })
+    .parse(await response.json())
   await assertCurrent(client, expected)
+  return saved
 }
 
 export async function enrollAuthenticator(client: SupabaseClient, expected: Session) {

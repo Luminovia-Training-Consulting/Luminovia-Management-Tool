@@ -15,6 +15,7 @@ const props = withDefaults(
     subtitle?: string
     build: string | number
     brand?: string
+    brandLogo?: string
     collapsed?: boolean
     mobileOpen?: boolean
     theme?: Theme
@@ -89,7 +90,11 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
         "
       >
         <slot name="logo">
-          <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
+          <img v-if="brandLogo" :src="brandLogo" class="size-9 shrink-0 object-contain" alt="" />
+          <span
+            v-else
+            class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"
+          >
             <Layers class="size-5" aria-hidden="true" />
           </span>
         </slot>
@@ -113,7 +118,12 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       @update:open="emit('update:mobileOpen', $event)"
     >
       <template #icon>
-        <slot name="logo"><Layers class="size-5 text-primary" aria-hidden="true" /></slot>
+        <slot name="logo"
+          ><img v-if="brandLogo" :src="brandLogo" class="size-7 shrink-0 object-contain" alt="" /><Layers
+            v-else
+            class="size-5 text-primary"
+            aria-hidden="true"
+        /></slot>
       </template>
       <ShellNavigation
         v-bind="navigation"

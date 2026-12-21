@@ -88,6 +88,23 @@ it('rejects repeated runs and aborted requests', async () => {
   await expect(courseRows(client(rpc), start, end, AbortSignal.abort())).rejects.toThrow()
   expect(rpc).toHaveBeenCalledTimes(2)
 })
+
+it('projects only the supplied calendar relations and omits hidden topics and duplicate lecturer labels', async () => {
+  const rich = {
+    ...course,
+    organisations: { name: 'Beispiel GmbH' },
+    lecturers: [{ display_name: 'A' }, { display_name: 'A' }],
+    course_templates: {
+      title: 'Einführung',
+      course_template_topics: [{ topics: null }, { topics: { label_de: 'Daten', label_en: 'Data' } }],
+    },
+  }
+  const rpc = vi.fn().mockReturnValue(page({ items: [rich], next_after: null }))
+  expect(await courseRows(client(rpc), start, end, signal)).toMatchObject([
+    { title: 'Einführung', context: 'Beispiel GmbH · A', topics: ['Daten'] },
+  ])
+  expect(rpc).toHaveBeenCalledTimes(1)
+})
 it('only reads published events with the updated_at cursor, never draft or archived events', async () => {
   const event = { ...row, updated_at: row.ends_at, published: true, archived_at: null }
   const rpc = vi

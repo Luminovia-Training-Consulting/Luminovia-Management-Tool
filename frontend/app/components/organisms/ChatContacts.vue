@@ -1,0 +1,60 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { ArrowLeft, MessageSquarePlus } from 'lucide-vue-next'
+import Button from '~/components/ui/Button.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import type { ChatContact } from '~/lib/chat-portal'
+import type { ChatError } from '~/lib/chat-history'
+
+const props = defineProps<{ people: ChatContact[]; target?: string; busy: boolean; failure?: ChatError }>()
+defineEmits<{ close: []; retry: []; start: [id: string] }>()
+const search = ref('')
+const limit = ref(50)
+const filtered = computed(() =>
+  props.people.filter((person) =>
+    props.target !== undefined
+      ? person.id === props.target
+      : person.display_name.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()),
+  ),
+)
+</script>
+<template>
+  <header class="space-y-3 border-b p-3">
+    <div class="flex items-center gap-2">
+      <Button size="icon" variant="ghost" aria-label="Zurück zu den Gesprächen" @click="$emit('close')"
+        ><ArrowLeft aria-hidden="true"
+      /></Button>
+      <h2 class="font-semibold">Direktnachricht</h2>
+    </div>
+    <SearchField
+      v-if="target === undefined"
+      v-model="search"
+      label="Kontakte durchsuchen"
+      placeholder="Namen suchen"
+    />
+  </header>
+  <div class="min-h-0 flex-1 overflow-y-auto">
+    <AsyncState v-if="failure" :state="failure" @retry="$emit('retry')" />
+    <AsyncState v-else-if="busy && !people.length" state="loading" />
+    <AsyncState v-else-if="!filtered.length" state="empty" message="Kein verfügbarer Kontakt." />
+    <template v-else>
+      <ul class="divide-y">
+        <li v-for="person in filtered.slice(0, limit)" :key="person.id">
+          <Button
+            class="h-auto w-full justify-start rounded-none p-3"
+            variant="ghost"
+            :disabled="busy"
+            @click="$emit('start', person.id)"
+          >
+            <MessageSquarePlus aria-hidden="true" /><span class="sr-only">Gespräch öffnen mit </span
+            ><span class="truncate">{{ person.display_name || 'Kontakt' }}</span>
+          </Button>
+        </li>
+      </ul>
+      <Button v-if="filtered.length > limit" variant="outline" class="m-2" @click="limit += 50"
+        >Weitere Kontakte</Button
+      >
+    </template>
+  </div>
+</template>

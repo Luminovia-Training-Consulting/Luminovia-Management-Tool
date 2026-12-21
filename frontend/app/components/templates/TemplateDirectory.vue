@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { Trash2 } from 'lucide-vue-next'
+import { useRouter } from '#app'
+import CoursePlanner from './CoursePlanner.vue'
+import TemplateEditor from './TemplateEditor.vue'
+import { mayPlan } from '~/lib/course-planning'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -34,6 +38,16 @@ import {
 } from '~/lib/template-removal'
 
 const client = usePortal()
+const router = useRouter()
+const editor = ref<'new' | 'edit' | 'single' | 'series'>()
+function saved() {
+  retry.value++
+  success.value = 'Vorlage gespeichert.'
+}
+function planned(ids: string[]) {
+  editor.value = undefined
+  void router.push({ path: '/courses', query: { run: ids[0], view: 'course' } })
+}
 const { session, permissions } = usePortalAuth()
 const search = ref('')
 const rows = shallowRef<CourseTemplate[]>([])
@@ -130,6 +144,7 @@ watch(
       previewRequest?.abort()
     })
     select()
+    editor.value = undefined
     search.value = success.value = accessError.value = operationError.value = ''
     saving.value = loading.value = more.value = false
     rows.value = []
@@ -215,6 +230,12 @@ async function execute(operation?: TemplateReceipt) {
 <template>
   <div class="flex items-start gap-6">
     <section class="grid min-w-0 flex-1 gap-4" aria-label="Kursvorlagen">
+      <div v-if="mayPlan(permissions)" class="flex flex-wrap gap-2">
+        <Button :disabled="saving || reviewing" @click="editor = 'new'">Vorlage anlegen</Button>
+        <Button variant="outline" as-child
+          ><NuxtLink to="/courses/exchange">JSON-Import / Export</NuxtLink></Button
+        >
+      </div>
       <SearchField
         v-model="search"
         label="Geladene Vorlagen durchsuchen"
@@ -264,7 +285,7 @@ async function execute(operation?: TemplateReceipt) {
       </Card>
     </section>
     <DetailInspector
-      :open="!!selected"
+      :open="!!selected && !editor"
       :title="selected ? templateName(selected) : 'Vorlage'"
       @update:open="!$event && select()"
     >
@@ -273,6 +294,18 @@ async function execute(operation?: TemplateReceipt) {
         <Badge variant="outline">{{ selected.exam_required ? 'Mit Prüfung' : 'Ohne Prüfung' }}</Badge>
       </template>
       <template v-if="selected">
+        <div
+          v-if="
+            !reviewing && mayPlan(permissions) && !uncertain && !pending.some((op) => op.id === selected?.id)
+          "
+          class="flex flex-wrap gap-2"
+        >
+          <Button variant="outline" :disabled="saving" @click="editor = 'edit'">Vorlage bearbeiten</Button>
+          <template v-if="!selected.archived_at">
+            <Button :disabled="saving" @click="editor = 'single'">Durchführung planen</Button>
+            <Button variant="outline" :disabled="saving" @click="editor = 'series'">Kursserie planen</Button>
+          </template>
+        </div>
         <TemplateReview
           v-if="reviewing"
           v-model:acknowledged="acknowledged"
@@ -309,5 +342,18 @@ async function execute(operation?: TemplateReceipt) {
         </dl>
       </template>
     </DetailInspector>
+    <TemplateEditor
+      v-if="editor === 'new' || editor === 'edit'"
+      :item="editor === 'edit' ? selected : undefined"
+      @close="editor = undefined"
+      @saved="saved"
+    />
+    <CoursePlanner
+      v-else-if="editor && selected"
+      :mode="editor"
+      :template="selected"
+      @close="editor = undefined"
+      @saved="planned"
+    />
   </div>
 </template>

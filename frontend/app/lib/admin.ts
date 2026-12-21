@@ -1,0 +1,113 @@
+import { z } from 'zod'
+import { financeWorkspaceAccess } from './finance-routes'
+import { readProfile, readProfileRoles } from './profile'
+import { assertCurrent } from './portal-setup'
+import { scopedRpc, type RequestContext } from './scoped-rpc'
+
+export type AdminContext = RequestContext & {
+  roles: readonly string[]
+  zone: string
+  academy?: { installationId: string; writable: boolean }
+}
+export const areas = {
+  operations: 'Betrieb',
+  directory: 'Verzeichnis',
+  platform: 'Plattform',
+  finance: 'Finanzen',
+  files: 'Dateien',
+}
+type Area = keyof typeof areas
+export function adminLinks(roles: readonly string[], permissions: readonly string[]) {
+  const has = (p: string) => permissions.includes(p)
+  const admin = roles.includes('admin')
+  const management = admin || roles.includes('management')
+  const finance = financeWorkspaceAccess(roles, permissions).staff
+  const jobs = has('jobs.manage')
+  const courses = has('courses.manage')
+  const organisations = has('organisations.manage')
+  const links: { to: string; title: string; area: Area }[] = []
+  function add(area: Area, to: string, title: string, enabled: boolean) {
+    if (enabled) links.push({ area, to, title })
+  }
+  add('operations', '/admin/assignments', 'Aufträge', jobs)
+  add('operations', '/job-board', 'Auftragsübersicht', jobs && management)
+  add('operations', '/courses', 'Kurse', courses)
+  add('operations', '/templates', 'Kursvorlagen', courses)
+  add('operations', '/topics', 'Themen', has('taxonomy.manage'))
+  add('operations', '/enquiries', 'Anfragen', management && organisations)
+  add('operations', '/changes', 'Änderungsanträge', management)
+  add('directory', '/admin/accounts', 'Konten und Rollen', has('users.manage'))
+  add('directory', '/people', 'Personen', management)
+  add('directory', '/admin/clients', 'Unternehmen', organisations)
+  add('directory', '/admin/contracts', 'Verträge', has('contracts.manage'))
+  add('finance', '/admin/finance', 'Finanzübersicht', finance.overview)
+  add('finance', '/admin/finance/incoming', 'Rechnungseingang', finance.incoming)
+  add('finance', '/admin/finance/analytics', 'Auswertungen', finance.analytics)
+  add('files', '/admin/files', 'Dateibibliothek', jobs || courses)
+  add('platform', '/admin/audit', 'Aktivitätsprotokoll', has('audit.read') || has('audit.activity.read'))
+  add('platform', '/admin/mail', 'E-Mail und Zustellung', has('mail.settings.manage'))
+  add(
+    'platform',
+    '/admin/platform/json',
+    'JSON-Import und Export',
+    management &&
+      (jobs ||
+        courses ||
+        organisations ||
+        has('taxonomy.manage') ||
+        has('finance.gross.read') ||
+        has('announcements.manage')),
+  )
+  add('platform', '/admin/platform/lms', 'Lernplattform', admin)
+  add('platform', '/admin/platform/branding', 'Erscheinungsbild', admin)
+  add('platform', '/admin/white-label', 'White-Label-Einrichtung', admin)
+  add('platform', '/admin/platform/support', 'Support', has('support.manage'))
+  add('platform', '/admin/announcements', 'Ankündigungen', has('announcements.manage'))
+  return links
+}
+
+export function requireAdminRoute(ctx: AdminContext, route: string) {
+  // Dedicated installations authorize these reads through the scoped Rust
+  // services. Internal directory roles are unavailable in that edition.
+  if (ctx.academy) {
+    if (ctx.academy.installationId && (route === '/admin/audit' || route === '/admin/mail')) return
+    throw new Error('denied')
+  }
+  if (!adminLinks(ctx.roles, ctx.permissions).some((link) => link.to === route)) throw new Error('denied')
+}
+export async function activeAdmin(ctx: RequestContext) {
+  await assertCurrent(ctx.client, ctx.session)
+  const [roles, profile] = await Promise.all([
+    readProfileRoles(ctx.client, ctx.session, ctx.signal),
+    readProfile(ctx.client, ctx.session, ctx.signal),
+  ])
+  ctx.signal.throwIfAborted()
+  await assertCurrent(ctx.client, ctx.session)
+  return { ...ctx, roles, zone: profile.time_zone ?? 'Europe/Berlin' }
+}
+export function adminFailure(cause: unknown) {
+  const result = z
+    .object({ code: z.string().optional(), status: z.number().optional(), message: z.string().optional() })
+    .safeParse(cause).data
+  return result?.code === '42501' || result?.status === 403 || result?.message === 'denied'
+    ? ('denied' as const)
+    : ('unavailable' as const)
+}
+const settings = z.object({ enabled: z.boolean(), version: z.int().nonnegative() })
+export type LmsSetting = z.infer<typeof settings>
+export async function readLmsSetting(ctx: AdminContext) {
+  requireAdminRoute(ctx, '/admin/platform/lms')
+  return settings.parse(await scopedRpc(ctx, 'platform_lms_settings'))
+}
+export async function updateLmsSetting(ctx: AdminContext, previous: LmsSetting) {
+  requireAdminRoute(ctx, '/admin/platform/lms')
+  const saved = settings.parse(
+    await scopedRpc(ctx, 'set_platform_lms_enabled', {
+      p_enabled: !previous.enabled,
+      p_expected_version: previous.version,
+    }),
+  )
+  if (saved.enabled === previous.enabled || saved.version !== previous.version + 1) throw new Error('changed')
+  await assertCurrent(ctx.client, ctx.session)
+  return saved
+}

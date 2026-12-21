@@ -1,0 +1,54 @@
+import { useHead, useState, useRuntimeConfig } from '#imports'
+import { computed, onMounted, onUnmounted } from 'vue'
+import { usePortal } from './usePortal'
+import { readPublicBrand, type PublicBrand, type PublicLogo } from '~/lib/portal-brand'
+let request: AbortController | undefined
+let last = 0
+export function usePortalBrand() {
+  const client = usePortal()
+  const state = useState<{ appearance: PublicBrand | null; asset: PublicLogo | null }>(
+    'public-brand',
+    () => ({ appearance: null, asset: null }),
+  )
+  const configured = useRuntimeConfig().public.installationId
+  const pin = useState<string | undefined>('public-brand-installation', () => configured || undefined)
+  const installation = computed(() => configured || pin.value)
+  const name = computed(() => state.value.appearance?.name ?? 'Luminovia')
+  const logo = computed(() =>
+    state.value.asset?.png_base64 ? 'data:image/png;base64,' + state.value.asset.png_base64 : undefined,
+  )
+  async function refresh(force = false) {
+    if (!client || (!force && (request || Date.now() - last < 30000))) return
+    request?.abort()
+    const controller = new AbortController()
+    request = controller
+    try {
+      const next = await readPublicBrand(client, controller.signal, installation.value)
+      if (!controller.signal.aborted) {
+        pin.value ??= next.appearance?.installation_id ?? next.asset?.installation_id
+        state.value = next
+      }
+    } catch {
+      if (!controller.signal.aborted) state.value = { appearance: null, asset: null }
+    } finally {
+      if (request === controller) {
+        request = undefined
+        last = Date.now()
+      }
+    }
+  }
+  function resume() {
+    void refresh()
+  }
+  onMounted(() => {
+    resume()
+    window.addEventListener('focus', resume)
+  })
+  onUnmounted(() => window.removeEventListener('focus', resume))
+  useHead(() => ({
+    meta: state.value.appearance?.theme_color
+      ? [{ name: 'theme-color', content: state.value.appearance.theme_color }]
+      : [],
+  }))
+  return { name, logo, refresh, installation }
+}

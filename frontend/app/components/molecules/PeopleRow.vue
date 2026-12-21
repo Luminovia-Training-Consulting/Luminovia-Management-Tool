@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { MailPlus, LoaderCircle } from 'lucide-vue-next'
+import { ref } from 'vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import type { Person, SendResult } from '~/lib/people-directory'
+import { roleNames as roles } from '~/lib/people-management'
 
 defineProps<{
   person: Person
@@ -11,18 +13,13 @@ defineProps<{
   busy: boolean
   blocked: boolean
   status?: SendResult
+  details: boolean
+  expanded: boolean
+  activation: boolean
+  activationError?: string
 }>()
-defineEmits<{ resend: [] }>()
-const roles: Record<string, string> = {
-  admin: 'Administration',
-  owner: 'Inhaber',
-  management: 'Management',
-  lecturer: 'Dozent',
-  senior_lecturer: 'Senior-Dozent',
-  client: 'Unternehmen',
-  participant: 'Teilnehmer',
-  guest: 'Gast',
-}
+defineEmits<{ resend: []; toggle: []; activate: [] }>()
+const confirm = ref(false)
 const booking = {
   setup: 'Konto noch offen',
   cv: 'Lebenslauf fehlt',
@@ -50,6 +47,9 @@ const outcomes = {
       >
         {{ person.bio_de?.trim() || person.bio_en }}
       </p>
+      <Button v-if="details" size="sm" variant="outline" :aria-expanded="expanded" @click="$emit('toggle')">{{
+        expanded ? 'Schließen' : person.account ? 'Dokumente prüfen' : 'Profil ansehen'
+      }}</Button>
     </div>
     <div v-if="person.account || (inspect && person.readiness)" class="grid gap-3">
       <div v-if="person.account" class="flex flex-wrap items-center gap-2">
@@ -58,6 +58,7 @@ const outcomes = {
         }}</Badge>
         <Badge v-if="!person.account.active" variant="destructive">Gesperrt</Badge>
         <Badge v-else-if="allowed" variant="secondary">Einrichtung offen</Badge>
+        <Badge v-else variant="secondary">Aktiv</Badge>
       </div>
       <dl v-else-if="person.readiness" class="grid gap-3 sm:grid-cols-3">
         <div>
@@ -98,7 +99,7 @@ const outcomes = {
         {{ outcomes[status] }}
       </p>
       <Button
-        v-if="allowed && status !== 'requested' && status !== 'changed' && status !== 'denied'"
+        v-if="!confirm && allowed && status !== 'requested' && status !== 'changed' && status !== 'denied'"
         variant="outline"
         type="button"
         class="justify-self-start"
@@ -109,6 +110,36 @@ const outcomes = {
         <MailPlus v-else aria-hidden="true" />
         Einrichtungslink erneut senden
       </Button>
+      <template v-if="activation && person.account">
+        <p v-if="activationError" role="alert" class="text-sm text-danger">{{ activationError }}</p>
+        <Button
+          v-else-if="!confirm"
+          variant="outline"
+          size="sm"
+          class="justify-self-start"
+          :disabled="blocked"
+          @click="confirm = true"
+          >{{ person.account.active ? 'Konto deaktivieren' : 'Konto aktivieren' }}</Button
+        >
+        <div v-else class="flex flex-wrap gap-2 text-sm">
+          <p class="w-full wrap-anywhere">
+            {{ person.display_name }}
+            {{
+              person.account.active
+                ? 'den Zugang zum Portal sperren?'
+                : 'den Zugang zum Portal wieder erlauben?'
+            }}
+          </p>
+          <Button
+            size="sm"
+            :variant="person.account.active ? 'destructive' : 'default'"
+            :disabled="blocked"
+            @click="$emit('activate')"
+            >{{ person.account.active ? 'Deaktivieren' : 'Aktivieren' }}</Button
+          >
+          <Button size="sm" variant="outline" :disabled="blocked" @click="confirm = false">Abbrechen</Button>
+        </div>
+      </template>
     </div>
   </article>
 </template>

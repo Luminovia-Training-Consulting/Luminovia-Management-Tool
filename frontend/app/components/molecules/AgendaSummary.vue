@@ -24,6 +24,10 @@ const end = computed(() => new Date(props.item.end))
       {{ course ? 'Kurs' : item.job ? 'Auftrag' : item.published ? 'Veranstaltung' : 'Privat' }}
     </span>
     <span class="font-semibold"><span v-if="course" class="sr-only">Kurs öffnen </span>{{ item.title }}</span>
+    <span v-if="item.context" class="text-xs font-normal text-muted-foreground">{{ item.context }}</span>
+    <span v-if="item.topics?.length" class="text-xs font-normal text-muted-foreground">{{
+      item.topics.join(' · ')
+    }}</span>
   </span>
   <ArrowUpRight aria-hidden="true" class="shrink-0 text-muted-foreground" />
 </template>

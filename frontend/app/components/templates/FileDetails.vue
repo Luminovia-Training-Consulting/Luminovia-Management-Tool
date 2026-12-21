@@ -1,0 +1,228 @@
+<script setup lang="ts">
+import { useRuntimeConfig } from '#app'
+import { ref, shallowRef, onScopeDispose, computed } from 'vue'
+import { Download, Link } from 'lucide-vue-next'
+import Button from '~/components/ui/Button.vue'
+import Input from '~/components/ui/Input.vue'
+import Textarea from '~/components/ui/Textarea.vue'
+import FileTransfer from '~/components/templates/FileTransfer.vue'
+import { downloadDocument, downloadVersion, readDocument } from '~/lib/document-download'
+import { assertCurrent } from '~/lib/portal-setup'
+import type { RequestContext } from '~/lib/scoped-rpc'
+import {
+  currentFile,
+  fileLink,
+  fileSize,
+  kinds,
+  scopes,
+  statuses,
+  pinnedVersion,
+  renameFile,
+  replacement,
+  saveLabels,
+  versions,
+  type LibraryFile,
+  type FileVersion,
+} from '~/lib/files'
+
+const props = defineProps<{ ctx: RequestContext; item: LibraryFile; teaching: boolean }>()
+const emit = defineEmits<{ saved: [] }>()
+const config = useRuntimeConfig().public
+const controller = new AbortController()
+const ctx = { ...props.ctx, signal: AbortSignal.any([props.ctx.signal, controller.signal]) }
+const { item } = props
+const own = item.owner_id === ctx.session.user.id
+const mode = ref<'labels' | 'rename' | 'replace' | 'archive'>()
+const name = ref(item.original_name)
+const folder = ref(item.personal_folder ?? '')
+const tags = ref(item.personal_tags?.join('\n') ?? '')
+const history = shallowRef<FileVersion[]>()
+const more = ref(false)
+const busy = ref(false)
+const message = ref('')
+const error = ref('')
+const image = ref('')
+const text = ref<string>()
+const previewable =
+  item.size_bytes <= 8 * 1024 * 1024 &&
+  (['image/jpeg', 'image/webp', 'image/png'].includes(item.mime_type) ||
+    (item.mime_type === 'text/plain' && item.size_bytes <= 256 * 1024))
+const transferable = computed(() => item.status === 'clean' && !!item.current_version_id)
+onScopeDispose(() => {
+  controller.abort()
+  if (image.value) URL.revokeObjectURL(image.value)
+})
+async function run(action: () => Promise<void>) {
+  if (busy.value || ctx.signal.aborted) return
+  busy.value = true
+  message.value = error.value = ''
+  try {
+    await action()
+  } catch {
+    if (!ctx.signal.aborted)
+      error.value = 'Aktion nicht bestätigt. Bitte prüfe die Datei und deine Zugriffsrechte.'
+  } finally {
+    busy.value = false
+  }
+}
+function transfer(preview = false) {
+  return run(async () => {
+    if (!item.current_version_id || !transferable.value) return
+    const options = {
+      ...ctx,
+      config,
+      documentId: item.id,
+      expectedVersionId: item.current_version_id,
+      roomId: item.room_id ?? undefined,
+      ownerId: item.owner_id,
+    }
+    if (!preview) return downloadDocument(options)
+    if (!previewable) return
+    const bytes = await readDocument(options)
+    ctx.signal.throwIfAborted()
+    if (item.mime_type === 'text/plain') text.value = await bytes.text()
+    else image.value = URL.createObjectURL(bytes.slice(0, bytes.size, item.mime_type))
+  })
+}
+function copy() {
+  return run(async () => {
+    await currentFile(ctx, item)
+    await assertCurrent(ctx.client, ctx.session)
+    ctx.signal.throwIfAborted()
+    await navigator.clipboard.writeText(fileLink(new URL('/files', window.location.href).href, item.id))
+    message.value = 'Link kopiert. Nur Personen mit bestehendem Zugriff können die Datei öffnen.'
+  })
+}
+function loadVersions() {
+  return run(async () => {
+    const page = await versions(ctx, item.id, history.value?.at(-1)?.version)
+    history.value = [...(history.value ?? []), ...page]
+    more.value = page.length === 250
+  })
+}
+function downloadOld(version: FileVersion) {
+  return run(async () => {
+    const target = await pinnedVersion(ctx, item, version)
+    await downloadVersion({ ...ctx, config, ...target })
+  })
+}
+function save() {
+  return run(async () => {
+    if (mode.value === 'labels')
+      await saveLabels(
+        ctx,
+        item,
+        folder.value,
+        tags.value
+          .split('\n')
+          .map((t) => t.trim())
+          .filter(Boolean),
+      )
+    else if (mode.value === 'rename' || mode.value === 'archive')
+      await renameFile(ctx, item, name.value, mode.value === 'archive')
+    else return
+    if (!ctx.signal.aborted) emit('saved')
+  })
+}
+</script>
+<template>
+  <div class="grid min-w-0 gap-4 text-sm">
+    <div class="grid gap-1 wrap-anywhere">
+      <strong>{{ item.original_name }}</strong>
+      <span>{{ kinds[item.kind as keyof typeof kinds] ?? item.kind }} · {{ scopes[item.scope] }}</span>
+      <span>{{ statuses[item.status] ?? item.status }} · {{ fileSize(item.size_bytes) }}</span>
+      <span>{{ item.mime_type }} · {{ new Date(item.created_at).toLocaleString('de') }}</span>
+      <span v-if="item.personal_folder">{{ item.personal_folder }}</span>
+      <span v-if="item.personal_tags?.length">{{ item.personal_tags.join(' · ') }}</span>
+    </div>
+    <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
+    <p v-if="message" role="status">{{ message }}</p>
+    <template v-if="!mode">
+      <div class="flex flex-wrap gap-2">
+        <Button v-if="transferable" :disabled="busy" @click="transfer()"
+          ><Download aria-hidden="true" />Herunterladen</Button
+        >
+        <Button variant="outline" :disabled="busy" @click="copy"
+          ><Link aria-hidden="true" />Link kopieren</Button
+        >
+        <Button
+          v-if="previewable && transferable && !image && text === undefined"
+          variant="outline"
+          :disabled="busy"
+          @click="transfer(true)"
+          >Vorschau</Button
+        >
+        <Button
+          v-if="item.personal_version !== undefined"
+          variant="outline"
+          :disabled="busy"
+          @click="mode = 'labels'"
+          >Ordner und Tags</Button
+        >
+        <Button v-if="own" variant="outline" :disabled="busy" @click="mode = 'rename'">Umbenennen</Button>
+        <Button
+          v-if="replacement(ctx, item, teaching)"
+          variant="outline"
+          :disabled="busy"
+          @click="mode = 'replace'"
+          >Neue Version</Button
+        >
+        <Button v-if="own" variant="outline" :disabled="busy" @click="mode = 'archive'">Archivieren</Button>
+      </div>
+      <img v-if="image" :src="image" :alt="item.original_name" class="max-h-72 max-w-full object-contain" />
+      <pre v-if="text !== undefined" class="max-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere">{{
+        text
+      }}</pre>
+      <Button v-if="!history" variant="secondary" :disabled="busy" @click="loadVersions"
+        >Versionen anzeigen</Button
+      >
+      <section v-else class="grid min-w-0 gap-3">
+        <strong>Versionen</strong>
+        <p v-if="!history.length">Keine sichtbaren Versionen.</p>
+        <article
+          v-for="entry in history"
+          :key="entry.id"
+          class="grid min-w-0 gap-1 border-t pt-2 wrap-anywhere"
+        >
+          <span>Version {{ entry.version }} · {{ statuses[entry.status] ?? entry.status }}</span>
+          <span>{{ entry.original_name }} · {{ new Date(entry.created_at).toLocaleString('de') }}</span>
+          <small v-if="entry.sha256">SHA-256 {{ entry.sha256 }}</small>
+          <Button
+            v-if="entry.status === 'clean' && entry.sha256"
+            variant="outline"
+            size="sm"
+            :disabled="busy"
+            @click="downloadOld(entry)"
+            >Version {{ entry.version }} laden</Button
+          >
+        </article>
+        <Button v-if="more" variant="outline" :disabled="busy" @click="loadVersions"
+          >Weitere Versionen</Button
+        >
+      </section>
+    </template>
+    <template v-else>
+      <FileTransfer
+        v-if="mode === 'replace'"
+        :ctx="ctx"
+        :item="item"
+        :teaching="teaching"
+        @saved="emit('saved')"
+      />
+      <template v-else-if="mode === 'labels'">
+        <label>Mein Ordner<Input v-model="folder" maxlength="80" /></label>
+        <label>Meine Tags (einer pro Zeile)<Textarea v-model="tags" rows="4" /></label>
+      </template>
+      <label v-else-if="mode === 'rename'">Dateiname<Input v-model="name" maxlength="200" /></label>
+      <p v-else>Diese Datei für alle Zugriffsberechtigten archivieren?</p>
+      <Button
+        v-if="mode !== 'replace'"
+        :variant="mode === 'archive' ? 'destructive' : 'default'"
+        :disabled="busy"
+        @click="save"
+        >{{ mode === 'archive' ? 'Archivierung bestätigen' : 'Speichern' }}</Button
+      >
+      <Button variant="outline" :disabled="busy" @click="mode = undefined">Abbrechen</Button>
+    </template>
+  </div>
+</template>

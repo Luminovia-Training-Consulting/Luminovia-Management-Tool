@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RouterLink } from 'vue-router'
+import { money } from '~/lib/finance'
 import { Download, FileText } from 'lucide-vue-next'
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -18,19 +20,32 @@ const date = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 
 
 <template>
   <div class="space-y-2">
+    <div v-if="allocation.currency && allocation.total_amount !== undefined">
+      <p class="text-xs text-muted-foreground">Vereinbartes Gesamthonorar</p>
+      <p class="text-lg font-semibold">{{ money(allocation.total_amount, allocation.currency) }}</p>
+    </div>
     <Badge variant="success">Bestätigt</Badge>
     <p class="text-sm text-muted-foreground">
       Angenommen am {{ date.format(new Date(allocation.created_at)) }}
     </p>
+    <RouterLink
+      :to="{ path: '/finance', query: { claim: allocation.id } }"
+      class="block text-sm text-primary underline"
+      >Honorar und Abrechnung</RouterLink
+    >
   </div>
   <section class="space-y-2">
     <h3 class="font-semibold">Auftragstermine</h3>
     <p class="text-xs text-muted-foreground">Ortszeit · {{ date.resolvedOptions().timeZone }}</p>
-    <ul class="divide-y">
-      <li v-for="slot in allocation.assignment_sessions" :key="slot.id" class="py-2 text-sm">
+    <ol class="border-s ps-4">
+      <li
+        v-for="slot in allocation.assignment_sessions"
+        :key="slot.id"
+        class="list-disc py-2 text-sm marker:text-primary"
+      >
         {{ date.formatRange(new Date(slot.starts_at), new Date(slot.ends_at)) }}
       </li>
-    </ul>
+    </ol>
   </section>
   <section class="space-y-2">
     <h3 class="font-semibold">Auftragsdateien</h3>

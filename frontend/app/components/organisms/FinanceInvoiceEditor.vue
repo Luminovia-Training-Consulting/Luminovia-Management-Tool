@@ -1,0 +1,103 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { Check } from 'lucide-vue-next'
+import Button from '~/components/ui/Button.vue'
+import Input from '~/components/ui/Input.vue'
+import FilePicker from '~/components/ui/FilePicker.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
+import { money } from '~/lib/finance'
+import { dueDate, invoiceQuote, type InvoiceDraft, type InvoicePDF } from '~/lib/finance-actions'
+import type { Earning } from '~/lib/finance-details'
+const props = defineProps<{
+  choices: Earning[]
+  pdf?: InvoicePDF
+  busy: boolean
+  selected?: string
+  uploading: boolean
+}>()
+const emit = defineEmits<{ pick: [file: File]; upload: []; submit: [] }>()
+const model = defineModel<InvoiceDraft>({ required: true })
+const quote = computed(() => invoiceQuote(props.choices, model.value.claims))
+const due = computed(() => dueDate(model.value.issued, model.value.due))
+const search = ref('')
+const limit = ref(25)
+const visible = computed(() =>
+  props.choices.filter((item) => item.title.toLowerCase().includes(search.value.trim().toLowerCase())),
+)
+function toggle(id: string) {
+  const claims = model.value.claims.includes(id)
+    ? model.value.claims.filter((c) => c !== id)
+    : [...model.value.claims, id]
+  model.value = { ...model.value, claims }
+}
+</script>
+<template>
+  <form v-if="choices.length" class="space-y-5 text-sm" @submit.prevent="emit('submit')">
+    <fieldset :disabled="busy" class="min-w-0 space-y-3">
+      <legend class="font-semibold">Abrechenbare Aufträge</legend>
+      <p class="text-muted-foreground">
+        Wähle bis zu 50 Aufträge in derselben Währung. Serienabrechnungen sind ausgeschlossen.
+      </p>
+      <SearchField
+        v-if="choices.length > 10"
+        label="Abrechenbare Aufträge suchen"
+        v-model="search"
+        placeholder="Auftrag suchen"
+      />
+      <ul class="max-h-60 divide-y overflow-y-auto rounded-md border">
+        <li v-for="row in visible.slice(0, limit)" :key="row.claim_id">
+          <Button
+            class="w-full justify-start gap-2 whitespace-normal text-left"
+            variant="ghost"
+            role="checkbox"
+            :aria-checked="model.claims.includes(row.claim_id)"
+            :disabled="
+              !model.claims.includes(row.claim_id) &&
+              ((!!quote && quote.currency !== row.currency) || model.claims.length >= 50)
+            "
+            @click="toggle(row.claim_id)"
+          >
+            <span class="size-4 shrink-0 rounded border"
+              ><Check v-if="model.claims.includes(row.claim_id)" aria-hidden="true"
+            /></span>
+            <span class="min-w-0 flex-1 wrap-anywhere">{{ row.title }}</span><span class="tabular-nums">{{
+              money(row.total_amount, row.currency)
+            }}</span>
+          </Button>
+        </li>
+      </ul>
+      <Button v-if="visible.length > limit" variant="outline" @click="limit += 25">Weitere Aufträge</Button>
+      <p v-if="quote" class="font-semibold tabular-nums" aria-live="polite">
+        {{ model.claims.length }} ausgewählt · {{ money(quote.total, quote.currency) }}
+      </p>
+      <label class="grid gap-1"
+        >Rechnungsnummer<Input v-model="model.number" maxlength="80" required
+      /></label>
+      <label class="grid gap-1">Rechnungsdatum<Input type="date" v-model="model.issued" required /></label>
+      <label class="grid gap-1"
+        >Fällig am (optional)<Input type="date" v-model="model.due" :min="model.issued"
+      /></label>
+      <p v-if="due" class="text-xs text-muted-foreground">
+        Fälligkeit {{ due.split('-').reverse().join('.') }} · ohne Angabe 30 Kalendertage ab Rechnungsdatum
+      </p>
+      <p v-else role="alert">Prüfe Rechnungsdatum und Fälligkeit.</p>
+      <FilePicker
+        label="Rechnungs-PDF auswählen"
+        accept=".pdf"
+        :disabled="busy"
+        @select="emit('pick', $event)"
+      />
+      <p v-if="pdf" class="wrap-anywhere">PDF geprüft · {{ pdf.name }}</p>
+      <template v-else-if="selected"
+        ><p class="wrap-anywhere">{{ selected }}</p>
+        <Button variant="outline" :disabled="busy" @click="emit('upload')">{{
+          uploading ? 'PDF wird geprüft …' : 'PDF hochladen'
+        }}</Button></template
+      >
+    </fieldset>
+    <Button type="submit" class="w-full" :disabled="busy || !pdf || !quote || !due || !model.number.trim()"
+      >Rechnung verbindlich einreichen</Button
+    >
+  </form>
+  <p v-else>Aktuell gibt es keine abrechenbaren Aufträge für eine reguläre Rechnung.</p>
+</template>

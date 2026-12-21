@@ -1,4 +1,5 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
+import { sessionRequest } from './order-request'
+import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 
 const id = z.uuid()
@@ -41,6 +42,9 @@ const page = z.object({
   next_cursor: cursor.nullable(),
 })
 const detail = job.extend({
+  terms_version: z.int().positive().optional(),
+  amount: z.number().nonnegative().nullish(),
+  rate_unit: z.string().nullish(),
   capacity: z.int().positive(),
   open_positions: count,
   confirmed_count: count,
@@ -83,7 +87,11 @@ export function jobTime(zone: string, start: string, end?: string) {
 }
 
 export function jobError(error: unknown): JobError {
-  return error && typeof error === 'object' && 'code' in error && error.code === '42501'
+  return (error instanceof Error && error.message === 'session_changed') ||
+    (error &&
+      typeof error === 'object' &&
+      (('code' in error && ['42501', 'PT403', 'PT401'].includes(String(error.code))) ||
+        ('status' in error && [401, 403].includes(Number(error.status)))))
     ? 'denied'
     : 'unavailable'
 }
@@ -109,6 +117,7 @@ export function parseJob(data: unknown, selected: string) {
   const result = detail.parse(data)
   if (
     result.id !== selected ||
+    new Set(result.job_sessions.map((slot) => slot.id)).size !== result.job_sessions.length ||
     result.job_sessions.some(
       (slot) => slot.job_id !== selected || Date.parse(slot.ends_at) <= Date.parse(slot.starts_at),
     )
@@ -121,30 +130,71 @@ export function jobId(value: unknown) {
   return id.safeParse(value).data?.toLowerCase()
 }
 
+export const defaultJobFilters = {
+  customer: '',
+  delivery: '',
+  status: '',
+  currency: '',
+  from: '',
+  to: '',
+  sort: 'soonest',
+  available_only: false,
+}
+export type JobFilters = typeof defaultJobFilters
+export function discoveryFilters(query: string, history: boolean, filters: JobFilters) {
+  const date = z.iso.date().or(z.literal(''))
+  const fields = z
+    .object({
+      customer: z.string().trim().max(120),
+      delivery: z.enum(['', 'online', 'onsite', 'mixed', 'hybrid']),
+      status: z.enum(['', 'draft', 'published', 'filled', 'archived']),
+      currency: z.enum(['', 'EUR', 'AUD', 'USD', 'CHF']),
+      from: date,
+      to: date,
+      sort: z.enum(['soonest', 'newest', 'oldest', 'duration_asc', 'title', 'customer_asc']),
+      available_only: z.boolean(),
+    })
+    .parse(filters)
+  if (fields.to && fields.from > fields.to) throw new Error('invalid_range')
+  return {
+    ...fields,
+    q: z.string().trim().max(160).parse(query),
+    include_history: history,
+    zone: 'Europe/Berlin',
+  }
+}
+
 export async function discoverJobs(
   client: SupabaseClient,
+  session: Session,
   query: string,
   history: boolean,
   after: JobCursor | null,
   existing: readonly JobCard[],
   signal: AbortSignal,
+  filters: JobFilters = defaultJobFilters,
 ) {
-  const { data, error } = await client
-    .rpc('job_discovery', {
-      p_filters: { q: query.trim(), include_history: history, zone: 'Europe/Berlin', sort: 'soonest' },
+  const data = await sessionRequest(
+    client,
+    session,
+    'job_discovery',
+    {
+      p_filters: discoveryFilters(query, history, filters),
       p_projection: 'card',
       p_limit: 50,
       p_cursor: after,
-    })
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
+    },
+    signal,
+  )
   return parseJobs(data, existing)
 }
 
-export async function readJob(client: SupabaseClient, selected: string, signal: AbortSignal) {
-  const { data, error } = await client.rpc('job_detail', { p_job_id: id.parse(selected) }).abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
+export async function readJob(
+  client: SupabaseClient,
+  session: Session,
+  selected: string,
+  signal: AbortSignal,
+) {
+  const data = await sessionRequest(client, session, 'job_detail', { p_job_id: id.parse(selected) }, signal)
   return parseJob(data, selected)
 }

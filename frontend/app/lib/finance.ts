@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
-export const financeCurrencies = ['EUR', 'AUD', 'USD', 'CHF'] as const
+import {currencyCodes as financeCurrencies} from '../../shared/courses/currencies'
+export {financeCurrencies}
 const currency = z.enum(financeCurrencies)
 const amount = z.string().regex(/^(0|[1-9]\d*)(\.\d{1,2})?$/)
 const balances = z.object({ currency, invoiced: amount, paid: amount, outstanding: amount })
@@ -28,7 +29,13 @@ export function financeModes(roles: unknown, access: unknown, permissions: reado
 
 export function financeError(error: unknown): FinanceError {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : null
-  return code === '42501' || code === 'PT403' || code === 'PT401' ? 'denied' : 'unavailable'
+  return (error instanceof Error && error.message === 'session_changed') ||
+    (error && typeof error === 'object' && 'status' in error && [401, 403].includes(Number(error.status))) ||
+    code === '42501' ||
+    code === 'PT403' ||
+    code === 'PT401'
+    ? 'denied'
+    : 'unavailable'
 }
 
 export function financeOverview(data: unknown) {
@@ -63,6 +70,11 @@ const invoice = z.object({
   status,
   total_amount: z.number().nonnegative(),
   paid_amount: z.number().nonnegative(),
+  document_id: z.uuid().optional(),
+  document_version_id: z.uuid().optional(),
+  claim_ids: z.array(z.uuid()).optional(),
+  note: z.string().max(2000).optional(),
+  labels: z.array(z.string()).optional(),
   issued_on: date,
   due_on: date,
   created_at: instant,
@@ -140,4 +152,11 @@ export function money(value: number | string, code: (typeof financeCurrencies)[n
 export function invoiceDate(value: string) {
   if (value === 'infinity' || value === '-infinity') return 'Unbefristet'
   return value.split('-').reverse().join('.')
+}
+
+export function linkedInvoice(data: unknown, actor: string, mode: FinanceMode, invoiceId: string) {
+  const rows = z.array(invoice).max(1).parse(data)
+  if (rows.some((item) => item.id !== invoiceId || (mode === 'personal' && item.user_id !== actor)))
+    throw new Error('FINANCE_RECORD_MISMATCH')
+  return rows
 }

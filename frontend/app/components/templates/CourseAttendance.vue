@@ -1,0 +1,124 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { useRuntimeConfig } from '#app'
+import { downloadCourseDocument } from '~/lib/document-download'
+import { attachRegister, type CourseAttachment } from '~/lib/course-attachment'
+import CourseAttachmentPicker from '~/components/molecules/CourseAttachmentPicker.vue'
+import { useCourseQuery } from '~/composables/useCourseQuery'
+import { courseTime } from '~/lib/course-library'
+import { downloadable, type CourseWorkspace } from '~/lib/course-workspace'
+import { readRegister, markRegister, type AttendanceRow, type RegisterEdit } from '~/lib/course-attendance'
+import Button from '~/components/ui/Button.vue'
+import Select from '~/components/ui/Select.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
+import CourseRoster from '~/components/organisms/CourseRoster.vue'
+const props = defineProps<{ room: CourseWorkspace; zone: string | null }>()
+defineEmits<{ download: [id: string] }>()
+const id = ref('')
+const config = useRuntimeConfig().public
+const { value, status, reload, save, busy, notice, warning, transfer, transferError } = useCourseQuery(
+  () => id.value,
+  (ctx) => readRegister(ctx, props.room, id.value),
+)
+function mark(row: AttendanceRow, change: RegisterEdit) {
+  void save(
+    (ctx, data) => markRegister(ctx, props.room, id.value, data, row, change),
+    'Anwesenheit gespeichert.',
+  )
+}
+function download(format: 'pdf' | 'csv') {
+  void transfer((ctx, data) =>
+    downloadCourseDocument({
+      ...ctx,
+      config,
+      name: 'Anwesenheit-' + data.session_id + '.' + format,
+      courseDocument: {
+        kind: props.room.academy ? 'attendance' : 'attendance_session',
+        id: data.session_id,
+        format,
+      },
+    }),
+  )
+}
+function upload(entry: CourseAttachment) {
+  void transfer(async (ctx, data) => {
+    await attachRegister({ ...ctx, config }, props.room, data, entry)
+    if (!ctx.signal.aborted) reload()
+  })
+}
+function evidence(key: string) {
+  void transfer(async (ctx, data) => {
+    const item = data.evidence.find((row) => row.id === key)
+    if (!props.room.academy || !item || item.resource_id !== null) throw new Error('denied')
+    await downloadCourseDocument({
+      ...ctx,
+      config,
+      name: item.name,
+      courseDocument: { kind: 'attendance_evidence', id: item.id },
+    })
+  })
+}
+</script>
+<template>
+  <section class="grid min-w-0 gap-3 border-t pt-4">
+    <h3 class="font-semibold">Anwesenheitsliste</h3>
+    <label
+      >Termin<Select v-model="id" :disabled="busy"
+        ><option value="">Termin auswählen</option>
+        <option v-for="item in room.registerSessions" :key="item.id" :value="item.id">
+          {{ courseTime(item.starts_at, zone) }} – {{ courseTime(item.ends_at, zone) }}
+        </option></Select
+      ></label
+    >
+    <template v-if="id">
+      <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
+      <AsyncState v-if="!value" :state="status" @retry="reload" />
+      <CourseRoster v-else :data="value" :disabled="busy || !!warning || !room.writable" @save="mark" />
+      <details v-if="value?.evidence.length">
+        <summary>Nachweise</summary>
+        <div v-for="entry in value.evidence" :key="entry.id" class="grid min-w-0 gap-2 pt-2 wrap-anywhere">
+          <p>{{ entry.name }} · {{ courseTime(entry.attached_at, value.time_zone) }}</p>
+          <Button
+            v-if="room.academy && entry.resource_id === null"
+            variant="outline"
+            :disabled="busy"
+            @click="evidence(entry.id)"
+            >Nachweis herunterladen</Button
+          >
+          <Button
+            v-else-if="
+              room.resources.some(
+                (file) =>
+                  file.id === entry.resource_id && file.version_id === entry.version_id && downloadable(file),
+              ) && entry.resource_id
+            "
+            variant="outline"
+            :disabled="busy"
+            @click="$emit('download', entry.resource_id)"
+            >Nachweis herunterladen</Button
+          >
+        </div>
+      </details>
+      <template v-if="value && !warning">
+        <div class="flex flex-wrap gap-2">
+          <Button variant="outline" :disabled="busy" @click="download('pdf')">Liste als PDF</Button
+          ><Button variant="outline" :disabled="busy" @click="download('csv')">Liste als CSV</Button>
+        </div>
+        <details v-if="room.writable">
+          <summary class="cursor-pointer">Nachweis hinzufügen</summary>
+          <CourseAttachmentPicker
+            pdf
+            :disabled="busy"
+            label="Anwesenheitsnachweis hochladen"
+            @upload="upload"
+          />
+        </details>
+        <p v-if="transferError" role="alert" class="text-danger">{{ transferError }}</p>
+      </template>
+      <Button v-if="value && !warning" variant="outline" :disabled="busy" @click="reload"
+        >Liste aktualisieren</Button
+      >
+    </template>
+  </section>
+</template>

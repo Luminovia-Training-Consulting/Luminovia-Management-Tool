@@ -5,6 +5,7 @@ import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
+import AuthenticatorSetup from '~/components/molecules/AuthenticatorSetup.vue'
 
 const props = defineProps<{
   configured: boolean
@@ -115,19 +116,7 @@ function submit() {
       @submit.prevent="submit"
     >
       <template v-if="challenge">
-        <div v-if="enrollment" class="grid gap-3 text-sm">
-          <p>Scanne den QR-Code mit deiner App und gib den angezeigten Code ein.</p>
-          <img
-            v-if="enrollment.qr.startsWith('data:image/')"
-            :src="enrollment.qr"
-            alt="QR-Code zur Einrichtung"
-            class="mx-auto size-48 rounded-md bg-primary-foreground p-2"
-          />
-          <details>
-            <summary class="cursor-pointer">Schlüssel manuell eingeben</summary>
-            <code class="break-all">{{ enrollment.secret }}</code>
-          </details>
-        </div>
+        <AuthenticatorSetup v-if="enrollment" :enrollment="enrollment" />
         <div v-if="factors.length > 1" class="space-y-2">
           <label for="factor" class="text-sm font-medium">Gerät</label>
           <Select

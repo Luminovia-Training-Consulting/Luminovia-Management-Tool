@@ -1,0 +1,148 @@
+<script setup lang="ts">
+import { ref, shallowRef, watch } from 'vue'
+import { z } from 'zod'
+import { adminFailure, type AdminContext } from '~/lib/admin'
+import {
+  type Setup,
+  readCustomer,
+  customerCompanies,
+  parseCustomerDraft,
+  saveCustomer,
+} from '~/lib/admin-brand'
+import { assertCurrent } from '~/lib/portal-setup'
+import { saveBlob } from '~/lib/document-download'
+import Card from '~/components/ui/Card.vue'
+import Button from '~/components/ui/Button.vue'
+import Select from '~/components/ui/Select.vue'
+import Textarea from '~/components/ui/Textarea.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+const props = defineProps<{ ctx: AdminContext }>()
+const companies = shallowRef<Awaited<ReturnType<typeof customerCompanies>>>()
+const id = ref('')
+const current = shallowRef<Setup>()
+const draft = ref('')
+const proposal = shallowRef<ReturnType<typeof parseCustomerDraft>>()
+const failed = ref<'unavailable' | 'denied'>()
+const busy = ref(false)
+const message = ref('')
+const retry = ref(0)
+watch(
+  [id, retry],
+  async (_, __, cleanup) => {
+    const ctrl = new AbortController()
+    cleanup(() => ctrl.abort())
+    const ctx = { ...props.ctx, signal: AbortSignal.any([ctrl.signal, props.ctx.signal]) }
+    failed.value = undefined
+    current.value = proposal.value = undefined
+    draft.value = message.value = ''
+    try {
+      if (!companies.value) companies.value = await customerCompanies(ctx)
+      if (!id.value || ctx.signal.aborted) return
+      const result = await readCustomer(ctx, id.value)
+      if (ctx.signal.aborted) return
+      current.value = result
+      draft.value = result.settings ? JSON.stringify(result.settings, null, 2) : ''
+    } catch (cause) {
+      if (!ctx.signal.aborted) failed.value = adminFailure(cause)
+    }
+  },
+  { immediate: true },
+)
+async function submit() {
+  if (!current.value || busy.value) return
+  message.value = ''
+  if (!proposal.value) {
+    try {
+      proposal.value = parseCustomerDraft(draft.value)
+    } catch (cause) {
+      message.value =
+        cause instanceof z.ZodError
+          ? 'Ungültige Felder · ' +
+            cause.issues
+              .slice(0, 6)
+              .map((item) => item.path.join('.') + ' (' + item.code + ')')
+              .join(', ')
+          : 'Ungültiges JSON oder mehr als 65.536 Zeichen.'
+    }
+    return
+  }
+  busy.value = true
+  try {
+    current.value = await saveCustomer(props.ctx, id.value, current.value, proposal.value)
+    draft.value = JSON.stringify(current.value.settings, null, 2)
+    message.value = 'Entwurf gespeichert.'
+  } catch {
+    message.value = 'Nicht bestätigt. Bitte prüfe Kontaktadresse und Revision.'
+  } finally {
+    proposal.value = undefined
+    busy.value = false
+  }
+}
+async function download() {
+  const selected = id.value
+  const snapshot = current.value
+  if (busy.value || !selected || !snapshot?.settings) return
+  busy.value = true
+  try {
+    const confirmed = await readCustomer(props.ctx, selected)
+    if (!confirmed.settings || confirmed.revision !== snapshot.revision) throw new Error('changed')
+    await assertCurrent(props.ctx.client, props.ctx.session)
+    props.ctx.signal.throwIfAborted()
+    if (selected !== id.value || snapshot !== current.value) throw new Error('changed')
+    saveBlob(
+      new Blob([JSON.stringify(confirmed.settings, null, 2)], { type: 'application/json' }),
+      'Kundeneinrichtung.json',
+    )
+  } catch {
+    message.value = 'Export nicht verfügbar. Bitte lade den aktuellen Stand.'
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+<template>
+  <section class="grid min-w-0 gap-4">
+    <h2 class="text-xl font-semibold">White-Label-Einrichtung</h2>
+    <p>
+      Ein Entwurf speichert die Einrichtung beim ausgewählten Unternehmen. Er startet keine Installation und
+      versendet keine Einladung.
+    </p>
+    <label v-if="companies"
+      >Unternehmen<Select v-model="id" :disabled="busy"
+        ><option value="">Bitte auswählen</option>
+        <option v-for="company in companies" :key="company.id" :value="company.id">
+          {{ company.name }}
+        </option></Select
+      ></label
+    >
+    <AsyncState v-if="failed" :state="failed" @retry="retry++" />
+    <AsyncState v-else-if="!companies || (id && !current)" state="loading" />
+    <Card v-else-if="current" class="grid min-w-0 gap-3 p-4">
+      <strong>Einrichtungsentwurf · Revision {{ current.revision }}</strong>
+      <p>
+        Die E-Mail-Adresse der ersten Administration muss als Unternehmenskontakt hinterlegt sein. Keine
+        Passwörter oder Schlüssel eingeben.
+      </p>
+      <label v-if="!proposal"
+        >JSON-Entwurf<Textarea v-model="draft" rows="16" maxlength="65536" spellcheck="false"
+      /></label>
+      <p v-else class="wrap-anywhere">
+        {{ proposal.legal_customer_name }} · {{ proposal.target.portal_origin }} ·
+        {{ proposal.initial_administrator.email }} · {{ proposal.licence.limits.seat_count }} Plätze
+      </p>
+      <p v-if="message" role="status">{{ message }}</p>
+      <div class="flex flex-wrap gap-2">
+        <Button :disabled="!draft || busy" @click="submit">{{
+          proposal ? 'Entwurf bestätigen' : 'Entwurf prüfen'
+        }}</Button>
+        <Button v-if="proposal" variant="outline" :disabled="busy" @click="proposal = undefined"
+          >Abbrechen</Button
+        >
+        <Button v-if="current.settings" variant="outline" :disabled="busy" @click="download"
+          >Gespeichertes JSON laden</Button
+        >
+        <Button variant="outline" :disabled="busy" @click="retry++">Neu laden</Button>
+      </div>
+    </Card>
+  </section>
+</template>

@@ -1,0 +1,44 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { useCourseQuery } from '~/composables/useCourseQuery'
+import { readStudio, changeStudio, type StudioChange } from '~/lib/course-studio'
+import type { CourseWorkspace } from '~/lib/course-workspace'
+import CourseLessons from '~/components/organisms/CourseLessons.vue'
+import CourseStudioEditor from '~/components/organisms/CourseStudioEditor.vue'
+import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import Button from '~/components/ui/Button.vue'
+const props = defineProps<{ room: CourseWorkspace; disabled: boolean }>()
+defineEmits<{ download: [id: string] }>()
+const open = ref(false)
+const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
+  () => (open.value ? props.room.id : ''),
+  (ctx) => readStudio(ctx, props.room),
+)
+function change(action: StudioChange) {
+  void save((ctx, data) => changeStudio(ctx, props.room, data, action))
+}
+</script>
+<template>
+  <section id="course-curriculum" class="grid min-w-0 gap-3 border-t pt-4 wrap-anywhere">
+    <Button variant="outline" :aria-expanded="open" :disabled="busy || disabled" @click="open = !open">{{
+      open ? 'Lehrplan schließen' : 'Lehrplan öffnen'
+    }}</Button>
+    <template v-if="open">
+      <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
+      <AsyncState v-if="!value" :state="status" @retry="reload" />
+      <fieldset v-else class="grid min-w-0 gap-3" :disabled="disabled || busy || !!warning">
+        <h3 class="font-semibold">Lehrplan · Version {{ value.published_version }}</h3>
+        <CourseLessons
+          :data="value.published_content"
+          :files="room.resources"
+          :busy="busy || disabled"
+          @download="$emit('download', $event)"
+        />
+        <details v-if="value.can_edit && room.writable && room.access.staff" class="border-t pt-3">
+          <summary class="cursor-pointer font-semibold">Lehrplan bearbeiten</summary>
+          <CourseStudioEditor :room="room" :data="value" @change="change" />
+        </details></fieldset
+    ></template>
+  </section>
+</template>

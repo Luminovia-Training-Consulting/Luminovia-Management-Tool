@@ -3,10 +3,11 @@ import { AlertTriangle } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
-import type { TemplatePlan } from '~/lib/template-removal'
+import type { TemplatePlan, RunPlan } from '~/lib/template-removal'
 
 defineProps<{
-  plan?: TemplatePlan
+  plan?: TemplatePlan | RunPlan
+  run?: boolean
   linked: { id: string }[]
   busy: boolean
   failure?: string
@@ -19,13 +20,19 @@ const dependencyNames: Record<string, string> = {
   'private.wiki_revision_course_templates': 'Wiki-Verknüpfungen',
   'public.documents': 'Dokumente',
   'public.jobs': 'Aufträge',
+  'public.course_sessions': 'Kurstermine',
+  'public.support_tickets': 'Supportanfragen',
+  'public.website_enquiries': 'Webseitenanfragen',
+  'public.job_claims': 'Auftragszusagen',
+  'private.course_run_job_requests': 'Auftragsanfragen',
 }
 </script>
 
 <template>
   <section class="space-y-4 border-t border-hairline pt-4 text-sm" aria-label="Löschvorschau">
     <h3 class="flex items-center gap-2 font-semibold text-danger">
-      <AlertTriangle class="size-4" aria-hidden="true" />Vorlage endgültig löschen
+      <AlertTriangle class="size-4" aria-hidden="true" />{{ run ? 'Durchführung' : 'Vorlage' }} endgültig
+      löschen
     </h3>
     <p v-if="busy" role="status">Anfrage wird verarbeitet …</p>
     <p v-else-if="failure" role="alert">{{ failure }}</p>
@@ -55,9 +62,15 @@ const dependencyNames: Record<string, string> = {
       </div>
       <template v-else>
         <p>
-          Die Vorlage und die folgenden Zuordnungen werden unwiderruflich gelöscht. Es gibt keinen Papierkorb.
+          Die {{ run ? 'Durchführung' : 'Vorlage' }} und die folgenden Zuordnungen werden unwiderruflich
+          gelöscht. Es gibt keinen Papierkorb.
         </p>
-        <ul class="list-inside list-disc">
+        <ul v-if="plan.kind === 'course_run'" class="list-inside list-disc wrap-anywhere">
+          <li v-for="(count, name) in plan.counts" :key="name">
+            {{ dependencyNames[name] ?? name }} ({{ count }})
+          </li>
+        </ul>
+        <ul v-else class="list-inside list-disc">
           <li>Themenzuordnungen ({{ plan.counts['public.course_template_topics'] ?? 0 }})</li>
           <li>Planungsbudgets ({{ plan.counts['private.course_template_planning_budgets'] ?? 0 }})</li>
         </ul>

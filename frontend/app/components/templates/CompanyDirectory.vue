@@ -7,6 +7,9 @@ import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CompanyContacts from '~/components/molecules/CompanyContacts.vue'
 import CompanyMembers from '~/components/organisms/CompanyMembers.vue'
+import CompanyEdit from '~/components/templates/CompanyEdit.vue'
+import CompanyContracts from '~/components/templates/CompanyContracts.vue'
+import CompanyParticipants from '~/components/templates/CompanyParticipants.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -32,6 +35,28 @@ const client = usePortal()
 const { session, permissions } = usePortalAuth()
 const search = ref('')
 const selected = shallowRef<Company>()
+const create = ref(false)
+const edit = ref(false)
+const contact = shallowRef<CompanyContact | null>()
+const notice = ref('')
+function closeEdit() {
+  create.value = edit.value = false
+  contact.value = undefined
+}
+async function saved() {
+  const person = contact.value !== undefined
+  closeEdit()
+  notice.value = person ? 'Kontakt gespeichert.' : 'Unternehmen gespeichert.'
+  if (person) {
+    contacts.clear()
+    loadContacts()
+  } else {
+    selected.value = undefined
+    companies.clear()
+    search.value = ''
+    await loadCompanies()
+  }
+}
 const canView = computed(() => !!client && !!session.value && companyAccess(permissions.value))
 const canViewMembers = computed(() => canView.value && rosterAccess(permissions.value))
 const states = ref<Record<string, CompanySetup>>({})
@@ -122,6 +147,8 @@ watch(
   (_, __, cleanup) => {
     selected.value = undefined
     directory = undefined
+    closeEdit()
+    notice.value = ''
     search.value = ''
     companies.clear()
     if (!client || !session.value || !canView.value) return
@@ -136,6 +163,7 @@ watch(
 watch(
   selected,
   (row, _, cleanup) => {
+    closeEdit()
     contacts.clear()
     members.clear()
     states.value = {}
@@ -178,6 +206,9 @@ async function setup(member: CompanyEmployee) {
         placeholder="Name, Ort oder Branche"
       />
       <Card class="min-w-0 space-y-3">
+        <p v-if="notice" role="status" class="text-sm">{{ notice }}</p>
+        <Button v-if="!create" :disabled="page.loading" @click="create = true">Unternehmen anlegen</Button>
+        <CompanyEdit v-else-if="directory" :ctx="directory" @cancel="closeEdit" @saved="saved" />
         <header class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="font-semibold">Unternehmen</h2>
           <span class="text-xs text-muted-foreground" aria-live="polite"
@@ -239,7 +270,26 @@ async function setup(member: CompanyEmployee) {
           tag
         }}</Badge>
       </template>
-      <template v-if="selected">
+      <CompanyEdit
+        v-if="detail && selected && (edit || contact !== undefined)"
+        :ctx="detail"
+        :company="selected"
+        :person="contact"
+        @cancel="closeEdit"
+        @saved="saved"
+      />
+      <template v-else-if="selected">
+        <Button variant="outline" @click="edit = true">Unternehmen bearbeiten</Button>
+        <Button v-if="canViewMembers && !selected.archived_at" variant="outline" as-child
+          ><NuxtLink :to="'/admin/accounts?company=' + selected.id">Firmenkonto einladen</NuxtLink></Button
+        >
+        <CompanyContracts
+          v-if="detail && permissions.includes('contracts.manage')"
+          :key="'contract-' + selected.id"
+          :ctx="detail"
+          :company="selected"
+          management
+        />
         <p v-if="selected.industry || selected.time_zone" class="text-sm text-muted-foreground wrap-anywhere">
           {{ [selected.industry, selected.time_zone].filter(Boolean).join(' · ') }}
         </p>
@@ -253,7 +303,13 @@ async function setup(member: CompanyEmployee) {
           @setup="setup"
           @load="loadMembers"
         />
-        <CompanyContacts v-bind="contacts.props.value" @load="loadContacts" />
+        <CompanyParticipants
+          v-if="detail && !selected.archived_at && permissions.includes('courses.manage')"
+          :key="selected.id"
+          :ctx="detail"
+          :company="selected"
+        />
+        <CompanyContacts v-bind="contacts.props.value" @load="loadContacts" @edit="contact = $event" />
       </template>
     </DetailInspector>
   </div>

@@ -20,6 +20,7 @@ export default defineNuxtPlugin(() => {
   addRouteMiddleware(
     'portal-access',
     async (to) => {
+      if (to.path === '/help') return
       await started
       if (to.path === '/login') {
         if (auth.authenticated.value) return navigateTo('/', { replace: true })
@@ -35,7 +36,7 @@ export default defineNuxtPlugin(() => {
       ready &&
       !allowed &&
       router.currentRoute.value.matched.length &&
-      router.currentRoute.value.path !== '/login'
+      !['/login', '/help'].includes(router.currentRoute.value.path)
     ) {
       void router.replace('/login')
     }

@@ -1,11 +1,15 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+import { evidenceApi } from '../app/lib/profile-evidence'
+import { uploadProfileFile } from '../app/lib/profile-upload'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import {
   editableProfile,
+  hasProfileDocuments,
+  selectExpertise,
   profilePatch,
   readProfile,
   readProfileFiles,
-  readQualifications,
+  readQualificationDirectory,
   updateProfile,
   type Profile,
 } from '../app/lib/profile'
@@ -101,13 +105,14 @@ it('keeps all assigned qualifications and marks archived topics', async () => {
   }))
   const rows = topics.map((t) => ({ user_id: id, topic_id: t.id, verified: true, valid_until: null }))
   const { client, signal } = fixture(['lecturer'], rows, topics)
-  const result = await readQualifications(client, session, signal)
+  const { rows: result, options } = await readQualificationDirectory(client, session, signal)
+  expect(options).toEqual([])
   expect(result).toHaveLength(7)
   expect(result[6]).toMatchObject({ title: 'Thema 6', archived: true, verified: true })
 })
 it('does not request private lecturer qualifications for a client account', async () => {
   const { client, signal, rpc } = fixture(['client'])
-  expect(await readQualifications(client, session, signal)).toEqual([])
+  expect(await readQualificationDirectory(client, session, signal)).toEqual({ rows: [], options: [] })
   expect(rpc).toHaveBeenCalledOnce()
 })
 const cv = {
@@ -141,4 +146,145 @@ it('preserves microseconds at the document page boundary', async () => {
     'document_index',
     { p_lookup: 'page', owner: id, kind: 'cv', before_at: cv.created_at, before_id: first[249]?.id },
   ])
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('limits personal files to operational accounts', () => {
+  expect(hasProfileDocuments(['guest', 'participant'])).toBe(false)
+  expect(hasProfileDocuments(['lecturer', 'participant'])).toBe(true)
+})
+it('offers only active unselected topics and sends no verification flags', async () => {
+  const topic = { id: other, label_de: 'Aktiv', label_en: '', archived_at: null }
+  const { client, signal, rpc } = fixture(
+    ['lecturer'],
+    [],
+    [{ ...topic, id, archived_at: '2025-01-01' }, topic],
+    null,
+  )
+  expect((await readQualificationDirectory(client, session, signal)).options).toEqual([
+    { id: other, title: 'Aktiv' },
+  ])
+  await selectExpertise(client, session, other, true, signal)
+  expect(rpc.mock.calls.at(-1)).toEqual(['save_own_expertise', { p_topic_id: other, p_selected: true }])
+})
+const proof = {
+  id,
+  version_id: other,
+  document_id: id,
+  name: 'Test.pdf',
+  sha256: 'b'.repeat(64),
+  created_at: cv.created_at,
+}
+const certificate = { ...proof, version: 2 }
+const current = {
+  user_id: id,
+  topic_id: other,
+  version: 7,
+  verified: false,
+  valid_until: null,
+  evidence: null,
+}
+it('binds and withdraws a single version using the review revision and request ID', async () => {
+  const bound = { ...current, evidence: proof, version: 8 }
+  const { client, signal, rpc } = fixture(current, bound, { ...current, version: 9 })
+  const api = evidenceApi(client, session, signal)
+  const result = await api.save(await api.read(other), certificate, id)
+  expect(result).toEqual(bound)
+  expect(rpc.mock.calls[1]).toEqual([
+    'save_qualification_evidence',
+    { p_topic_id: other, p_version_id: other, p_expected_version: 7, p_request_id: id },
+  ])
+  expect((await api.save(result, null, other)).evidence).toBeNull()
+  expect(rpc.mock.calls[2]).toEqual([
+    'save_qualification_evidence',
+    { p_topic_id: other, p_version_id: null, p_expected_version: 8, p_request_id: other },
+  ])
+})
+it('rejects a foreign review, mismatched digest or stale revision', async () => {
+  const { client, signal } = fixture(
+    { ...current, user_id: other },
+    { ...current, version: 8, evidence: { ...proof, sha256: 'a'.repeat(64) } },
+    { ...current, evidence: proof },
+  )
+  const api = evidenceApi(client, session, signal)
+  await expect(api.read(other)).rejects.toThrow('profile_actor')
+  await expect(api.save(current, certificate, id)).rejects.toThrow('profile_unconfirmed')
+  await expect(api.save(current, certificate, id)).rejects.toThrow('profile_unconfirmed')
+})
+it('validates version-keyed certificate cursors with PostgreSQL precision', async () => {
+  const cursor = { at: cv.created_at, id: other }
+  const page = { items: [certificate], has_more: true, next_cursor: cursor }
+  const { client, signal, rpc } = fixture(
+    page,
+    {
+      items: [{ ...certificate, version_id: id, created_at: '2025-01-01T00:00:00.123455Z' }],
+      has_more: false,
+      next_cursor: null,
+    },
+    { ...page, next_cursor: { ...cursor, id } },
+    page,
+  )
+  const api = evidenceApi(client, session, signal)
+  expect((await api.list()).next_cursor).toEqual(cursor)
+  await api.list(cursor)
+  expect(rpc.mock.calls[1]).toEqual([
+    'own_qualification_certificates',
+    { p_before_at: cursor.at, p_before_id: other, p_limit: 20, p_search: '' },
+  ])
+  await expect(api.list()).rejects.toThrow('profile_cursor')
+  await expect(api.list(cursor)).rejects.toThrow('profile_cursor')
+})
+const config = { supabaseUrl: 'https://example.invalid/api', supabasePublishableKey: 'example' }
+it.each(['cv', 'certificate'] as const)(
+  'uploads only a personal %s and checks the response identity',
+  async (kind) => {
+    const { client, signal } = fixture()
+    const file = new File(['pdf'], 'Test.pdf', { type: 'application/pdf' })
+    const send = vi.fn<(url: URL, init: RequestInit) => Promise<Response>>(async () =>
+      Response.json({ document: { ...cv, kind } }),
+    )
+    vi.stubGlobal('fetch', send)
+    await uploadProfileFile(client, session, config, kind, file, id, signal)
+    const [url, init] = send.mock.calls[0]!
+    expect(String(url)).toBe('https://example.invalid/api/functions/v1/files')
+    expect(init.headers).toMatchObject({ Authorization: 'Bearer example' })
+    const form = init.body as FormData
+    expect([form.get('client_id'), form.get('kind'), form.get('scope'), form.has('owner_id')]).toEqual([
+      id,
+      kind,
+      'personal',
+      false,
+    ])
+  },
+)
+it.each([
+  { owner_id: other },
+  { status: 'quarantined' },
+  { current_version_id: null },
+  { kind: 'certificate' },
+  { scope: 'room' },
+])('never accepts a mismatched upload receipt %o', async (change) => {
+  const { client, signal } = fixture()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ document: { ...cv, ...change } })),
+  )
+  await expect(
+    uploadProfileFile(client, session, config, 'cv', new File(['pdf'], 'Test.pdf'), id, signal),
+  ).rejects.toThrow()
+})
+it('does not send bytes or link evidence after an account switch', async () => {
+  const { client, signal, rpc, getSession } = fixture()
+  getSession.mockResolvedValue({ data: { session: { ...session, access_token: 'changed' } }, error: null })
+  const send = vi.fn()
+  vi.stubGlobal('fetch', send)
+  await expect(
+    uploadProfileFile(client, session, config, 'cv', new File(['pdf'], 'Test.pdf'), id, signal),
+  ).rejects.toThrow('session_changed')
+  await expect(evidenceApi(client, session, signal).save(current, certificate, id)).rejects.toThrow(
+    'session_changed',
+  )
+  expect(send).not.toHaveBeenCalled()
+  expect(rpc).not.toHaveBeenCalled()
 })

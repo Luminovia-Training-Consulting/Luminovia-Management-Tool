@@ -1,0 +1,47 @@
+<script setup lang="ts">
+import { shallowRef, watch, ref } from 'vue'
+import { useRuntimeConfig, useHead } from '#imports'
+import { useInstallation } from '~/composables/useInstallation'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { usePortal } from '~/composables/usePortal'
+import type { AdminContext } from '~/lib/admin'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+const { title } = defineProps<{ title: string }>()
+useHead({ title })
+const client = usePortal()
+const { session, permissions } = usePortalAuth()
+const { capabilities } = useInstallation()
+const installationId = useRuntimeConfig().public.installationId
+const ctx = shallowRef<AdminContext>()
+const revision = ref(0)
+watch(
+  [session, permissions, () => capabilities.value?.academy, () => capabilities.value?.writable],
+  ([actor, rights, academy, writable], _, cleanup) => {
+    ctx.value = undefined
+    if (!actor || !client || !installationId || !academy || writable === undefined) return
+    const controller = new AbortController()
+    cleanup(() => controller.abort())
+    revision.value++
+    ctx.value = {
+      client,
+      session: actor,
+      signal: controller.signal,
+      permissions: rights,
+      roles: [],
+      zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      academy: { installationId, writable },
+    }
+  },
+  { immediate: true, flush: 'sync' },
+)
+</script>
+<template>
+  <section v-if="ctx" :key="revision" class="grid min-w-0 gap-4">
+    <h1 class="text-2xl font-semibold">{{ title }}</h1>
+    <p v-if="!ctx.academy?.writable">
+      Die Lizenz befindet sich in der Kulanzphase. Änderungen sind eingeschränkt.
+    </p>
+    <slot :ctx="ctx" />
+  </section>
+  <AsyncState v-else state="denied" />
+</template>

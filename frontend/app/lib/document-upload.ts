@@ -1,0 +1,113 @@
+import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import { z } from 'zod'
+import { documentEndpoint } from './document-download'
+import { assertCurrent } from './portal-setup'
+export type UploadTarget = (
+  | { scope: 'personal'; kind: 'cv' | 'certificate' | 'contract'; ownerId?: string }
+  | { scope: 'personal'; kind: 'material' | 'invoice' }
+  | { scope: 'academy-material' | 'academy-attendance'; kind: 'material'; targetId: string }
+  | { scope: 'organisation'; kind: 'organisation_contract'; organisationId: string }
+  | { scope: 'room'; roomId: string; kind: 'chat' }
+  | { scope: 'job_before' | 'job_after'; kind: 'material'; jobId: string }
+) & { replaceId?: string }
+
+export const acceptedFiles = '.pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx'
+
+export async function uploadDocument(
+  client: SupabaseClient,
+  session: Session,
+  config: { supabaseUrl: string; supabasePublishableKey: string },
+  target: UploadTarget,
+  file: File,
+  request: string,
+  caller: AbortSignal,
+) {
+  if (file.size < 1 || file.size > 100 * 1024 * 1024) throw new Error('file_size')
+  if (!acceptedFiles.split(',').some((ext) => file.name.toLowerCase().endsWith(ext)))
+    throw new Error('file_type')
+  const signal = AbortSignal.any([caller, AbortSignal.timeout(400_000)])
+  const form = new FormData()
+  form.set('file', file)
+  const endpoint = documentEndpoint(config.supabaseUrl)
+  const academy = 'targetId' in target
+  if (academy) {
+    if (target.replaceId !== undefined) throw new Error('upload_scope')
+    if (target.scope === 'academy-attendance' && !file.name.toLowerCase().endsWith('.pdf'))
+      throw new Error('file_type')
+    endpoint.searchParams.set('mode', target.scope)
+    form.set(
+      target.scope === 'academy-attendance' ? 'academy_session_id' : 'academy_course_id',
+      z.uuid().parse(target.targetId),
+    )
+  } else form.set('kind', target.kind)
+  if (
+    (target.kind === 'invoice' || target.kind === 'contract' || target.kind === 'organisation_contract') &&
+    !file.name.toLowerCase().endsWith('.pdf')
+  )
+    throw new Error('file_type')
+  if (target.scope === 'organisation')
+    form.set('contract_organisation_id', z.uuid().parse(target.organisationId))
+  else if (!academy) form.set('scope', target.scope)
+  const owner =
+    target.scope === 'personal' &&
+    target.kind !== 'invoice' &&
+    'ownerId' in target &&
+    target.ownerId !== undefined
+      ? z.uuid().parse(target.ownerId)
+      : session.user.id
+  if (owner !== session.user.id) form.set('owner_id', owner)
+  if (target.replaceId !== undefined) {
+    if (owner !== session.user.id || target.scope === 'organisation' || target.scope === 'room')
+      throw new Error('upload_scope')
+    form.set('replace_id', z.uuid().parse(target.replaceId))
+  }
+  if ('jobId' in target) form.set('job_id', z.uuid().parse(target.jobId))
+  if (target.scope === 'room') {
+    form.set('room_id', z.uuid().parse(target.roomId))
+    form.set('message_only', 'true')
+  }
+  form.set('client_id', z.uuid().parse(request))
+  await assertCurrent(client, session)
+  signal.throwIfAborted()
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    cache: 'no-store',
+    credentials: 'omit',
+    redirect: 'error',
+    signal,
+    headers: { Authorization: 'Bearer ' + session.access_token, apikey: config.supabasePublishableKey },
+    body: form,
+  })
+  if (!response.ok) throw new Error('HTTP ' + response.status)
+  const { document } = z
+    .object({
+      document: z.object({
+        id: target.replaceId ? z.literal(target.replaceId) : z.uuid(),
+        current_version_id: z.uuid(),
+        status: z.literal('clean'),
+        owner_id: z.literal(owner),
+        scope: z.literal(target.scope === 'organisation' || academy ? 'personal' : target.scope),
+        ...(academy ? { uploaded_by: z.literal(session.user.id) } : {}),
+        kind: z.literal(target.kind),
+        ...(target.scope === 'room' ? { room_id: z.literal(target.roomId) } : {}),
+        ...('jobId' in target ? { job_id: z.literal(target.jobId) } : {}),
+      }),
+    })
+    .parse(await response.json())
+  await assertCurrent(client, session)
+  signal.throwIfAborted()
+  return document
+}
+
+export function uploadFailure(error: unknown) {
+  const code = error instanceof Error ? error.message : ''
+  if (code === 'file_size' || code === 'HTTP 413') return 'Wähle eine nicht leere Datei bis 100 MiB.'
+  if (code === 'file_type' || code === 'HTTP 415') return 'Dieses Dateiformat wird nicht unterstützt.'
+  if (code === 'HTTP 403') return 'Du hast keine Berechtigung für diesen Upload.'
+  if (code === 'HTTP 408' || (error instanceof Error && error.name === 'TimeoutError'))
+    return 'Zeitüberschreitung beim Upload. Bitte prüfe die Dateiliste und versuche es erneut.'
+  return (
+    'Upload nicht bestätigt. Bitte prüfe die Dateiliste und versuche es erneut.' +
+    (/^HTTP \d{3}$/.test(code) ? ' (' + code + ')' : '')
+  )
+}

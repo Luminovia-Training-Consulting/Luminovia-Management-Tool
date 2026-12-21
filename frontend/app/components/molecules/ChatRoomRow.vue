@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BellOff, ChevronRight, MailOpen, MessageCircle, Users } from 'lucide-vue-next'
+import { BellOff, ChevronRight, Mail, MessageCircle, Pin, Users } from 'lucide-vue-next'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import { chatKinds, chatTime, type ChatRoom } from '~/lib/chat-history'
@@ -25,6 +25,7 @@ defineEmits<{ select: [id: string] }>()
     <span class="min-w-0 flex-1">
       <span class="flex items-center gap-1">
         <span class="truncate" :class="{ 'font-bold': room.unread }">{{ room.title }}</span>
+        <Pin v-if="room.pinned" class="shrink-0 text-primary" aria-label="Angepinnt" />
         <BellOff v-if="room.muted" class="shrink-0 text-muted-foreground" aria-label="Stummgeschaltet" />
       </span>
       <span v-if="room.kind !== 'general'" class="block truncate text-xs text-muted-foreground">{{
@@ -45,7 +46,7 @@ defineEmits<{ select: [id: string] }>()
       :aria-label="room.unread_count ? room.unread_count + ' ungelesen' : 'Als ungelesen markiert'"
     >
       <template v-if="room.unread_count">{{ room.unread_count }}</template>
-      <MailOpen v-else aria-hidden="true" />
+      <Mail v-else aria-hidden="true" />
     </Badge>
     <ChevronRight v-else class="shrink-0 text-muted-foreground" aria-hidden="true" />
   </Button>

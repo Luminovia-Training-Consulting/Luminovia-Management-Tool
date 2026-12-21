@@ -63,6 +63,34 @@ function fixture(initial: Session | null = null, link: PortalLink | null = null)
 }
 
 describe('portal authentication', () => {
+  it('pins optional MFA to the initiating account and publishes its upgraded session', async () => {
+    const { auth, initialize, api } = fixture(account)
+    await initialize()
+    await expect(
+      auth.verifyOptional({ ...account, access_token: 'changed' }, 'device', '123456'),
+    ).rejects.toThrow()
+    expect(api.mfa.challengeAndVerify).not.toHaveBeenCalled()
+    await auth.verifyOptional(account, 'device', '123456')
+    expect(auth.session.value?.access_token).toBe('upgraded')
+  })
+  it('coalesces overlapping background checks and keeps unchanged grants stable', async () => {
+    const { auth, initialize, rpc } = fixture(account)
+    await initialize()
+    const initial = auth.permissions.value
+    rpc.mockClear()
+    await Promise.all([auth.recheck(), auth.recheck()])
+    expect(rpc.mock.calls).toEqual([['portal_access'], ['get_my_permissions']])
+    expect(auth.permissions.value).toBe(initial)
+    rpc.mockResolvedValueOnce(ok(true)).mockResolvedValueOnce(ok(['jobs.manage', 'courses.read']))
+    await auth.recheck()
+    const changed = auth.permissions.value
+    expect(changed).not.toBe(initial)
+    rpc.mockResolvedValueOnce(ok(true)).mockResolvedValueOnce(ok(['courses.read', 'jobs.manage']))
+    await auth.recheck()
+    expect(auth.permissions.value).toBe(changed)
+    await auth.recheck()
+    expect(auth.permissions.value).toEqual(['courses.read'])
+  })
   it('only exchanges a human login and admits an actor after the native access check', async () => {
     const { initialize, auth, api, rpc, invoke } = fixture()
     await initialize()

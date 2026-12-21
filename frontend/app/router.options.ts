@@ -1,0 +1,51 @@
+import type { RouterConfig } from '@nuxt/schema'
+import type { RouteRecordRaw } from 'vue-router'
+
+// Resolve the old portal URLs before mounting a page, so the first request
+// can already target the selected item. Keep filters and anchored documents.
+export default {
+  routes: (routes) => {
+    const mappings: Record<string, string> = {
+      '/welcome': '/',
+      '/availability': '/calendar',
+      '/replacements': '/jobs',
+      '/client': '/',
+      '/chats': '/chat',
+      '/timesheets': '/finance',
+      '/accounting': '/finance/accounting',
+      '/analytics': '/finance/analytics',
+      '/analytics/learning': '/finance/analytics/learning',
+    }
+    const aliases: RouteRecordRaw[] = Object.entries(mappings).map(([path, target]) => ({
+      path,
+      redirect: (to) => ({ path: target, query: to.query, hash: to.hash }),
+    }))
+    aliases.push(
+      {
+        path: '/jobs/:id',
+        redirect: (to) => ({
+          path: '/jobs',
+          query: { ...to.query, job: to.params.id },
+          hash: to.hash,
+        }),
+      },
+      {
+        path: '/courses/:id/workspace',
+        redirect: (to) => ({
+          path: '/courses',
+          query: { ...to.query, run: to.params.id, view: 'course' },
+          hash: to.hash,
+        }),
+      },
+      {
+        path: '/admin/assignments',
+        redirect: (to) => ({
+          path: to.query.view === 'jobs' ? '/job-board' : '/orders',
+          query: to.query,
+          hash: to.hash,
+        }),
+      },
+    )
+    return [...routes, ...aliases.filter((entry) => !routes.some((route) => route.path === entry.path))]
+  },
+} satisfies RouterConfig

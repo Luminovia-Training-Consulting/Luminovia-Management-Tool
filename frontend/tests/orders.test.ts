@@ -1,3 +1,4 @@
+import { orderContext, orderWithdrawal, requestWithdrawal, validReason } from '../app/lib/order-inspector'
 import { expect, it, vi } from 'vitest'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { canReadOrders, readAllocation, readOrderFiles, readOrders, orderDownload } from '../app/lib/orders'
@@ -135,4 +136,64 @@ it('reads past the first document page with microsecond cursor and rejects repea
   const { client, signal, rpc } = fixture(first, [first[0]])
   await expect(readOrderFiles(client, session, allocation, signal)).rejects.toThrow('order_document')
   expect(rpc.mock.calls[1]?.[1]).toMatchObject({ job, before_at: starts_at, before_id: first[249]?.id })
+})
+
+it('displays only the actor-owned assignment timeline and refuses non-HTTPS dispatch links', () => {
+  const row = {
+    id: claim,
+    lecturer_id: actor,
+    status: 'confirmed',
+    events: [{ created_at: starts_at, type: 'confirmed', reason: null }],
+  }
+  const otherRow = {
+    ...row,
+    id: other,
+    lecturer_id: other,
+    events: [{ created_at: starts_at, type: 'confirmed', reason: 'unrelated' }],
+  }
+  const data = { meeting_url: 'javascript:alert(0)', claims: [otherRow, row] }
+  expect(orderContext(data, allocation)).toMatchObject({ meeting: undefined, events: [{ reason: null }] })
+  expect(() => orderContext({ claims: [otherRow] }, allocation)).toThrow('order_changed')
+  expect(() => orderContext({ claims: [row, row] }, allocation)).toThrow('order_changed')
+})
+it('keeps withdrawal decisions tied to the actor, exact claim, start and approval rules', async () => {
+  const shown = { claim_id: claim, can_withdraw: true, requires_approval: true, starts_at }
+  const snapshot = { claims: [shown], items: [] }
+  expect(validReason('', true)).toBe(false)
+  expect(validReason('', false)).toBe(true)
+  expect(validReason('abc', false)).toBe(false)
+  const { client, signal, rpc } = fixture(allocation, snapshot, { id: other, status: 'pending' })
+  const reason = 'Schedule changed'
+  const result = await requestWithdrawal({ client, session, signal }, allocation, shown, reason, other)
+  expect(result.status).toBe('pending')
+  expect(rpc).toHaveBeenLastCalledWith('request_assignment_withdrawal', {
+    p_claim_id: claim,
+    p_reason: reason,
+    p_request_id: other,
+  })
+  const changed = fixture(allocation, { ...snapshot, claims: [{ ...shown, requires_approval: false }] })
+  await expect(requestWithdrawal({ ...changed, session }, allocation, shown, reason, other)).rejects.toThrow(
+    'order_changed',
+  )
+  expect(changed.rpc).toHaveBeenCalledTimes(2)
+  expect(
+    orderWithdrawal(
+      {
+        ...snapshot,
+        items: [
+          {
+            id: other,
+            claim_id: claim,
+            job_id: job,
+            lecturer_id: actor,
+            status: 'pending',
+            created_at: starts_at,
+            reason,
+            review_reason: null,
+          },
+        ],
+      },
+      allocation,
+    ).capability,
+  ).toBeUndefined()
 })

@@ -19,6 +19,15 @@ const statuses: Record<string, string> = {
     <h4 class="text-sm font-medium wrap-anywhere">{{ order.title }}</h4>
     <div class="flex flex-wrap items-center gap-2">
       <Badge variant="secondary">{{ statuses[order.status] ?? order.status }}</Badge>
+      <Badge v-if="order.company_internal" variant="outline">Firmenintern</Badge>
+      <span v-if="order.capacity && order.job_claims" class="text-xs text-muted-foreground"
+        >{{ order.job_claims.length }} von {{ order.capacity }} besetzt</span
+      >
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <Button as-child size="sm" variant="outline"
+        ><NuxtLink :to="{ path: '/jobs', query: { job: order.id } }">Auftrag öffnen</NuxtLink></Button
+      >
       <Button
         v-if="showPrices && !order.company_internal"
         size="sm"

@@ -1,7 +1,14 @@
 import { computed, shallowRef } from 'vue'
 import { FunctionsHttpError, type Session, type SupabaseClient } from '@supabase/supabase-js'
 
-import { enrollAuthenticator, savePortalPassword, validPassword, type PortalLink } from './portal-setup'
+import {
+  enrollAuthenticator,
+  savePortalPassword,
+  validPassword,
+  type PortalLink,
+  assertCurrent,
+} from './portal-setup'
+import { synchronizePushActor } from '../../shared/settings/push-browser'
 
 const unavailable = 'Die Anmeldung ist gerade nicht verfügbar. Bitte versuche es erneut.'
 const noConfig = 'Die Verbindung zum Portal ist nicht konfiguriert.'
@@ -51,6 +58,7 @@ export function createPortalAuth(
     const version = ++revision
     if (!next || next.user.id !== resetActor) resetActor = null
     current = next
+    void synchronizePushActor(next?.user.id ?? null)
     connected.value = !!next
     if (!refresh) {
       clearAccess()
@@ -104,7 +112,12 @@ export function createPortalAuth(
       if (version !== revision) return
       if (access.error || !Array.isArray(access.data) || !access.data.every((v) => typeof v === 'string'))
         throw new Error('permissions')
-      permissions.value = [...access.data]
+      // Avoid re-running every permission-bound query when a background
+      // session check confirms the same grants in a different order.
+      const grants = new Set<string>(access.data)
+      if (grants.size !== permissions.value.length || permissions.value.some((grant) => !grants.has(grant))) {
+        permissions.value = [...grants]
+      }
       session.value = next
       error.value = ''
     } catch {
@@ -291,6 +304,20 @@ export function createPortalAuth(
 
   async function verify(factorId: string, code: string) {
     if (!client || busy.value || !current || !factors.value.some((f) => f.id === factorId) || disposed) return
+    await challenge(factorId, code)
+  }
+
+  async function verifyOptional(expected: Session, factorId: string, code: string) {
+    if (!client || !session.value || !current || busy.value || disposed) throw new Error('session')
+    await assertCurrent(client, expected)
+    if (!session.value || session.value.access_token !== expected.access_token || busy.value || disposed)
+      throw new Error('session')
+    const result = await challenge(factorId, code)
+    if (!result || session.value?.user.id !== expected.user.id) throw new Error('challenge')
+  }
+
+  async function challenge(factorId: string, code: string) {
+    if (!client) return false
     const start = revision
     busy.value = true
     error.value = ''
@@ -304,6 +331,7 @@ export function createPortalAuth(
         if (revision === start) await publish(refreshed.data.session)
       }
       await pending
+      return true
     } catch {
       if (start === revision)
         error.value = 'Der Sicherheitscode konnte nicht bestätigt werden. Bitte versuche es erneut.'
@@ -327,9 +355,16 @@ export function createPortalAuth(
     }
   }
 
+  let checking: Promise<void> | undefined
   function recheck() {
+    if (checking && checking === pending) return checking
     if (current && !busy.value && ready.value && !disposed) {
       pending = check(current, !!session.value)
+      const request = pending
+      checking = request
+      void request.finally(() => {
+        if (checking === request) checking = undefined
+      })
     }
     return pending
   }
@@ -359,6 +394,7 @@ export function createPortalAuth(
     signIn,
     signOut,
     verify,
+    verifyOptional,
     recheck,
     startEnrollment,
     setPassword,

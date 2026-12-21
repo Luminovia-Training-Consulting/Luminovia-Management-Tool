@@ -26,7 +26,10 @@ const target = {
 }
 function fixture() {
   const signal = new AbortController().signal
-  const rpc = vi.fn(() => ({ abortSignal: async () => ({ data: [person], error: null }) }))
+  const rpc = vi.fn(() => ({
+    setHeader: vi.fn(),
+    abortSignal: async () => ({ data: [person], error: null }),
+  }))
   const invoke = vi.fn(async (): Promise<{ data: unknown; error: unknown }> => ({
     data: { items: [target] },
     error: null,
@@ -123,5 +126,22 @@ it('reads additional account pages without caching email and supports company se
   expect(
     await resendSetup(client, session, ['users.roles.manage', 'users.manage'], page.rows[0]!, '', signal),
   ).toBe('requested')
+  expect(resetPasswordForEmail).toHaveBeenCalledOnce()
+})
+it('allows management setup only with a fresh server grant and an unchanged recipient', async () => {
+  const { client, invoke, signal, resetPasswordForEmail } = fixture()
+  const manager = { ...target, roles: ['management'] }
+  invoke.mockResolvedValueOnce({ data: { items: [manager], limit: 25, offset: 0, total: 1 }, error: null })
+  const { rows } = await readAccounts(client, session, '', 0, signal)
+  expect(canResend(rows[0]!, user.id, grants)).toBe(true)
+  for (const [patch, expected] of [
+    [{ can_resend_setup: false }, 'denied'],
+    [{ email: 'other@example.invalid' }, 'changed'],
+    [{ roles: ['client'] }, 'changed'],
+    [{}, 'requested'],
+  ] as const) {
+    invoke.mockResolvedValueOnce({ data: { items: [{ ...manager, ...patch }] }, error: null })
+    expect(await resendSetup(client, session, grants, rows[0]!, '', signal)).toBe(expected)
+  }
   expect(resetPasswordForEmail).toHaveBeenCalledOnce()
 })

@@ -4,6 +4,11 @@ import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileFileList from '~/components/molecules/ProfileFileList.vue'
+import ProfileUpload from '~/components/molecules/ProfileUpload.vue'
+import ProfileTopicPicker from '~/components/molecules/ProfileTopicPicker.vue'
+import ProfileEvidence from '~/components/organisms/ProfileEvidence.vue'
+import { useProfileEvidence } from '~/composables/useProfileEvidence'
+import { uploadProfileFile, uploadFailure } from '~/lib/profile-upload'
 import ProfileEditor from '~/components/organisms/ProfileEditor.vue'
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -13,8 +18,11 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadDocument } from '~/lib/document-download'
 import {
   readProfile,
+  readProfileRoles,
+  hasProfileDocuments,
   readProfileFiles,
-  readQualifications,
+  readQualificationDirectory,
+  selectExpertise,
   updateProfile,
   type Profile,
   type ProfileFields,
@@ -25,10 +33,52 @@ import {
 const client = usePortal()
 const { session } = usePortalAuth()
 const config = useRuntimeConfig().public
+const evidence = useProfileEvidence()
+const { state: proof } = evidence
+const roles = shallowRef<string[]>()
+const rolesFailed = ref(false)
+const uploading = ref('')
+type Kind = ProfileFile['kind']
+const uploadErrors = ref({ cv: '', certificate: '' })
+const uploaded = ref({ cv: '', certificate: '' })
+function clearUpload(kind: Kind) {
+  uploadErrors.value[kind] = ''
+  uploaded.value[kind] = ''
+}
+async function upload(kind: Kind, file: File, request: string) {
+  const signal = controller?.signal
+  if (
+    !client ||
+    !session.value ||
+    !signal ||
+    signal.aborted ||
+    uploading.value ||
+    !roles.value ||
+    !hasProfileDocuments(roles.value) ||
+    proof.busy
+  )
+    return
+  clearUpload(kind)
+  uploading.value = kind
+  try {
+    await uploadProfileFile(client, session.value, config, kind, file, request, signal)
+    if (signal.aborted) return
+    uploaded.value[kind] = file.name + ' wurde geprüft und hochgeladen.'
+    await loadFiles(kind)
+    if (!signal.aborted && kind === 'certificate' && proof.topic) await evidence.open(proof.topic)
+  } catch (cause) {
+    if (!signal.aborted) uploadErrors.value[kind] = uploadFailure(cause)
+  } finally {
+    if (!signal.aborted) uploading.value = ''
+  }
+}
 const profile = shallowRef<Profile>()
 const profileFailure = ref(false)
 const qualifications = shallowRef<Qualification[]>()
 const qualificationFailure = ref(false)
+const topics = shallowRef<{ id: string; title: string }[]>([])
+const editingTopics = ref(false)
+const topicError = ref('')
 const files = ref<Partial<Record<ProfileFile['kind'], ProfileFile[]>>>({})
 const failed = ref({ cv: false, certificate: false })
 const labels = { cv: 'Lebenslauf', certificate: 'Qualifikationsnachweise' }
@@ -63,15 +113,57 @@ async function loadQualifications() {
   qualificationFailure.value = false
   qualifications.value = undefined
   try {
-    const rows = await readQualifications(client, session.value, signal)
-    if (!signal.aborted) qualifications.value = rows
+    const data = await readQualificationDirectory(client, session.value, signal, roles.value)
+    if (!signal.aborted) {
+      qualifications.value = data.rows
+      topics.value = data.options
+    }
   } catch {
     if (!signal.aborted) qualificationFailure.value = true
+  }
+}
+function retryTopics() {
+  topicError.value = ''
+  evidence.reset()
+  void loadQualifications()
+}
+async function changeTopic(id: string, selected: boolean) {
+  const signal = controller?.signal
+  if (
+    !signal ||
+    signal.aborted ||
+    !client ||
+    !session.value ||
+    editingTopics.value ||
+    proof.busy ||
+    uploading.value
+  )
+    return
+  if (!(selected ? topics.value : qualifications.value)?.some((row) => row.id === id)) return
+  editingTopics.value = true
+  topicError.value = ''
+  evidence.reset()
+  try {
+    await selectExpertise(client, session.value, id, selected, signal)
+    if (!signal.aborted) await loadQualifications()
+  } catch {
+    if (!signal.aborted) topicError.value = 'Änderung nicht bestätigt. Bitte lade die Qualifikationen neu.'
+  } finally {
+    if (!signal.aborted) editingTopics.value = false
   }
 }
 
 async function load() {
   controller?.abort()
+  evidence.reset()
+  topics.value = []
+  editingTopics.value = false
+  topicError.value = ''
+  roles.value = undefined
+  rolesFailed.value = false
+  clearUpload('cv')
+  clearUpload('certificate')
+  uploading.value = ''
   controller = new AbortController()
   const { signal } = controller
   profile.value = undefined
@@ -93,8 +185,15 @@ async function load() {
     if (!signal.aborted) profileFailure.value = true
     return
   }
-  await Promise.all([loadQualifications(), loadFiles('cv')])
-  if (!signal.aborted) await loadFiles('certificate')
+  try {
+    const current = await readProfileRoles(client, session.value, signal)
+    if (signal.aborted) return
+    roles.value = current
+    if (hasProfileDocuments(current))
+      await Promise.all([loadQualifications(), loadFiles('cv'), loadFiles('certificate')])
+  } catch {
+    if (!signal.aborted) rolesFailed.value = true
+  }
 }
 watch(session, () => void load(), { immediate: true, flush: 'sync' })
 onScopeDispose(() => controller?.abort())
@@ -177,7 +276,9 @@ function verification(row: Qualification) {
         @reload="load"
       />
     </Card>
-    <div class="grid min-w-0 gap-5">
+    <AsyncState v-if="rolesFailed" state="unavailable" @retry="load" />
+    <AsyncState v-else-if="!roles" state="loading" />
+    <div v-else-if="hasProfileDocuments(roles)" class="grid min-w-0 gap-5">
       <Card class="min-w-0 space-y-3">
         <h2 class="font-semibold">Qualifikationen</h2>
         <AsyncState v-if="qualificationFailure" state="unavailable" @retry="loadQualifications" />
@@ -193,8 +294,46 @@ function verification(row: Qualification) {
           >
             <span class="wrap-anywhere">{{ row.title }} {{ row.archived ? '(archiviert)' : '' }}</span>
             <Badge variant="outline">{{ verification(row) }}</Badge>
+            <Button
+              size="sm"
+              variant="outline"
+              :disabled="proof.busy || !!uploading || editingTopics"
+              :aria-expanded="proof.topic === row.id"
+              @click="evidence.open(proof.topic === row.id ? '' : row.id)"
+            >
+              {{ proof.topic === row.id ? 'Schließen' : 'Nachweis' }}
+            </Button>
+            <ProfileEvidence
+              v-if="proof.topic === row.id"
+              class="w-full"
+              :review="proof.review"
+              :archived="row.archived"
+              :options="proof.options"
+              :more="!!proof.cursor"
+              :busy="proof.busy || !!uploading || editingTopics"
+              :notice="proof.notice"
+              :error="proof.error"
+              @save="evidence.save"
+              @load="evidence.more"
+              @retry="evidence.open(row.id)"
+              @remove="changeTopic(row.id, false)"
+            />
           </li>
         </ul>
+        <p v-if="topicError" class="text-sm text-danger" role="alert">{{ topicError }}</p>
+        <Button
+          v-if="topicError"
+          variant="outline"
+          size="sm"
+          @click="retryTopics"
+          >Neu laden</Button
+        >
+        <ProfileTopicPicker
+          v-else-if="qualifications && topics.length"
+          :topics="topics"
+          :busy="editingTopics || proof.busy || !!uploading"
+          @select="changeTopic($event, true)"
+        />
       </Card>
       <Card v-for="(label, kind) in labels" :key="kind" class="min-w-0 space-y-3">
         <header class="flex items-center justify-between gap-3">
@@ -203,12 +342,21 @@ function verification(row: Qualification) {
             size="icon"
             variant="ghost"
             :aria-label="label + ' aktualisieren'"
-            :disabled="!files[kind] || !!downloading"
+            :disabled="!files[kind] || !!downloading || !!uploading"
             @click="loadFiles(kind)"
           >
             <RefreshCw aria-hidden="true" />
           </Button>
         </header>
+        <ProfileUpload
+          :label="label"
+          :disabled="!!uploading || proof.busy || (!files[kind] && !failed[kind])"
+          :busy="uploading === kind"
+          :error="uploadErrors[kind]"
+          :notice="uploaded[kind]"
+          @edit="clearUpload(kind)"
+          @submit="(file, request) => upload(kind, file, request)"
+        />
         <ProfileFileList
           :files="files[kind]"
           :failed="failed[kind]"

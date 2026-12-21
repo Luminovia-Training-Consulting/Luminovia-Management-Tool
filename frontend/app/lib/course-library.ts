@@ -15,6 +15,8 @@ const order = z.object({
   title: z.string(),
   status: z.string(),
   company_internal: z.boolean(),
+  capacity: z.number().int().positive().optional(),
+  claim_deadline: instant.nullish(),
   job_claims: z
     .array(
       z.object({
@@ -26,6 +28,8 @@ const order = z.object({
 })
 const run = z.object({
   id,
+  template_id: id.nullish(),
+  organisation_id: id.nullish(),
   created_at: instant,
   archived_at: instant.nullable(),
   published: z.boolean(),
@@ -33,8 +37,14 @@ const run = z.object({
   venue: z.string().nullable(),
   delivery_type: z.enum(['online', 'onsite']).nullable(),
   teaching_language: z.string().nullable(),
+  creation_origin: z.string().nullish(),
+  own_lecturers_only: z.boolean().optional(),
   organisations: z.object({ name: z.string() }).nullable(),
-  course_sessions: z.array(z.object({ id, starts_at: instant, ends_at: instant })),
+  course_sessions: z.array(
+    z
+      .object({ id, starts_at: instant, ends_at: instant })
+      .refine((slot) => Date.parse(slot.starts_at) < Date.parse(slot.ends_at)),
+  ),
   jobs: z.array(order),
 })
 const listSchema = z.array(run.extend({ course_template_summary: content.nullable() })).max(coursePageSize)
@@ -43,6 +53,7 @@ const detailSchema = z.array(run.extend({ course_templates: content.nullable() }
 export type CourseSummary = z.infer<typeof listSchema>[number]
 export type CourseDetail = z.infer<typeof detailSchema>[number]
 export type CourseOrder = z.infer<typeof order>
+export type CourseSession = CourseDetail['course_sessions'][number]
 export type CourseFailure = 'denied' | 'unavailable'
 export type CourseCursor = Pick<CourseSummary, 'id' | 'created_at'>
 
@@ -85,6 +96,8 @@ export function coursePage(data: unknown, cursor?: CourseCursor) {
 export function courseDetail(data: unknown, requested: string) {
   const row = detailSchema.parse(data)[0]
   if (row && row.id !== requested) throw new Error('COURSE_DETAIL_MISMATCH')
+  if (row && new Set(row.course_sessions.map((slot) => slot.id)).size !== row.course_sessions.length)
+    throw new Error('COURSE_DUPLICATE_SESSION')
   return row
 }
 
@@ -123,10 +136,13 @@ export function indexCourse(row: CourseSummary) {
 }
 export type CourseEntry = ReturnType<typeof indexCourse>
 
-export function filterCourses(entries: CourseEntry[], term: string) {
-  if (!term.trim()) return entries
+export function filterCourses(entries: CourseEntry[], term: string, status = 'all') {
+  if (!term.trim() && status === 'all') return entries
   const words = fold(term.trim()).split(/\s+/)
-  return entries.filter((entry) => words.every((word) => entry.search.includes(word)))
+  return entries.filter((entry) => {
+    const state = entry.row.archived_at ? 'archived' : entry.row.published ? 'published' : 'draft'
+    return (status === 'all' || status === state) && words.every((word) => entry.search.includes(word))
+  })
 }
 
 const dates = new Map<string, Intl.DateTimeFormat>()

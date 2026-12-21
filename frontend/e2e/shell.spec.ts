@@ -22,6 +22,9 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
   const eventsReady = new Promise<void>((resolve) => { releaseEvents = resolve })
   await page.route('**/backend/**', async (route) => {
     const path = new URL(route.request().url()).pathname.split('/').pop()
+    if(path==='announcements')return route.fulfill({json:{items:[],as_of:new Date().toISOString(),has_more:false,next_cursor:null}})
+    if(path==='installation_capabilities')return route.fulfill({json:{edition:'internal',lms_available:true}})
+    if (path === 'academy_public_branding' || path === 'academy_public_logo') return route.fulfill({ json:null })
     if (path === 'calendar_course_runs')
       return route.fulfill({
         json: {

@@ -5,9 +5,11 @@ import { watch } from 'vue'
 import LoginForm from '~/components/organisms/LoginForm.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { usePortalBrand } from '~/composables/usePortalBrand'
 
 definePageMeta({ alias: '/auth/callback' })
-useHead({ title: 'Anmelden · Luminovia' })
+const { name, logo } = usePortalBrand()
+useHead(() => ({ title: 'Anmelden · ' + name.value }))
 const router = useRouter()
 const configured = !!usePortal()
 const {
@@ -45,10 +47,11 @@ watch(
   <main class="grid min-h-dvh place-items-center bg-background px-4 py-10 text-foreground">
     <div class="w-full max-w-md space-y-7">
       <div class="flex items-center justify-center gap-3 text-xl font-semibold tracking-tight">
-        <span class="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground">
+        <img v-if="logo" :src="logo" alt="" class="size-10 shrink-0 object-contain" />
+        <span v-else class="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground">
           <Layers aria-hidden="true" class="size-6" />
         </span>
-        Luminovia
+        <span class="wrap-anywhere">{{ name }}</span>
       </div>
       <LoginForm
         :configured="configured"
@@ -72,6 +75,9 @@ watch(
         @dismiss="dismissLink"
         @reset="requestReset"
       />
+      <NuxtLink to="/help" class="block text-center text-sm underline underline-offset-4"
+        >Hilfe zur Anmeldung</NuxtLink
+      >
     </div>
   </main>
 </template>

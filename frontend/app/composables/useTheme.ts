@@ -1,8 +1,12 @@
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
+import { useState } from '#imports'
 type Choice = 'light' | 'dark' | 'system'
+export function useThemePreference() {
+  return useState<Choice>('theme', () => 'system')
+}
 export function useTheme() {
   const key = 'luminovia.theme'
-  const preference = ref<Choice>('system')
+  const preference = useThemePreference()
   let media: MediaQueryList | undefined
   function apply() {
     document.documentElement.classList.toggle(

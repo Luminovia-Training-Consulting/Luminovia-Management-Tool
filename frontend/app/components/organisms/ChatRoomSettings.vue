@@ -1,0 +1,190 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { type RoomChange, type RoomDetails } from '~/lib/chat-management'
+import { type ChatRoom, chatTime } from '~/lib/chat-history'
+import Button from '~/components/ui/Button.vue'
+import Input from '~/components/ui/Input.vue'
+import Textarea from '~/components/ui/Textarea.vue'
+import Select from '~/components/ui/Select.vue'
+const props = defineProps<{
+  room: ChatRoom
+  actor: string
+  details: RoomDetails
+  order: string[]
+  busy: boolean
+}>()
+const emit = defineEmits<{ apply: [value: RoomChange]; jump: [value: string] }>()
+const title = ref(props.details.settings?.title ?? ''),
+  description = ref(props.details.settings?.description ?? ''),
+  target = ref('')
+const confirm = ref<{ label: string; value: RoomChange }>()
+function ask(label: string, value: RoomChange) {
+  confirm.value = { label, value }
+}
+</script>
+<template>
+  <div v-if="confirm" class="space-y-4 [overflow-wrap:anywhere]">
+    <p>{{ confirm.label }}</p>
+    <div class="flex flex-wrap gap-2">
+      <Button :disabled="busy" @click="emit('apply', confirm.value)">Bestätigen</Button
+      ><Button :disabled="busy" variant="outline" @click="confirm = undefined">Abbrechen</Button>
+    </div>
+  </div>
+  <div v-else class="grid min-w-0 gap-4 [overflow-wrap:anywhere]">
+    <h3 class="font-semibold">{{ room.title }}</h3>
+    <section v-if="details.pins.length" class="space-y-2">
+      <h4 class="font-medium">Angeheftete Nachrichten</h4>
+      <Button
+        v-for="pin in details.pins"
+        :key="pin.id"
+        variant="outline"
+        class="w-full justify-start"
+        @click="emit('jump', pin.id)"
+        ><span class="truncate"
+          >{{ pin.sender_name }} · {{ chatTime(pin.created_at) }} · {{ pin.body || 'Anhang' }}</span
+        ></Button
+      >
+    </section>
+    <div v-if="room.pinned && order.length > 1" class="flex flex-wrap gap-1">
+      <Button
+        v-for="direction in ['up', 'down'] as const"
+        :key="direction"
+        variant="outline"
+        size="sm"
+        :disabled="busy || !order[order.indexOf(room.id) + (direction === 'up' ? -1 : 1)]"
+        @click="emit('apply', { action: 'move', direction })"
+        >{{ direction === 'up' ? 'Weiter nach oben' : 'Weiter nach unten' }}</Button
+      >
+    </div>
+    <template v-if="details.settings">
+      <form
+        v-if="details.manager"
+        class="grid gap-3"
+        @submit.prevent="emit('apply', { action: 'save', title, description })"
+      >
+        <label>Name<Input v-model="title" maxlength="120" required /></label>
+        <label>Beschreibung<Textarea v-model="description" maxlength="2000" /></label>
+        <Button :disabled="busy || !title.trim()" type="submit">Gruppe speichern</Button>
+      </form>
+      <p v-else class="whitespace-pre-wrap">{{ details.settings.description }}</p>
+    </template>
+    <template v-if="room.kind === 'topic'">
+      <p>{{ details.strict ? 'Beitritt nur auf Einladung' : 'Direktes Hinzufügen möglich' }}</p>
+      <Button
+        v-if="details.owned"
+        variant="outline"
+        :disabled="busy"
+        @click="
+          ask(details.strict ? 'Direktes Hinzufügen erlauben?' : 'Beitritt auf Einladungen beschränken?', {
+            action: 'strict',
+          })
+        "
+        >{{ details.strict ? 'Direktes Hinzufügen erlauben' : 'Nur Einladungen erlauben' }}</Button
+      >
+    </template>
+    <details v-if="details.members.length" class="rounded-lg border p-3">
+      <summary class="cursor-pointer">Mitglieder ({{ details.members.length }})</summary>
+      <div v-for="member in details.members" :key="member.user_id" class="mt-3 space-y-2 border-t pt-2">
+        <p>{{ member.display_name }} {{ room.owner_id === member.user_id ? '· Gruppenleitung' : '' }}</p>
+        <div
+          v-if="
+            details.manager &&
+            room.owner_id !== member.user_id &&
+            (room.kind === 'participant_course' || actor !== member.user_id)
+          "
+          class="flex flex-wrap gap-2"
+        >
+          <Button
+            v-if="details.owned"
+            variant="outline"
+            size="sm"
+            @click="
+              ask('Gruppenleitung übertragen an ' + member.display_name + '?', {
+                action: 'transfer',
+                id: member.user_id,
+              })
+            "
+            >Leitung übertragen</Button
+          >
+          <Button
+            v-if="room.kind === 'participant_course'"
+            v-for="independent in [true, false]"
+            :key="String(independent)"
+            size="sm"
+            variant="outline"
+            @click="
+              ask(
+                member.display_name +
+                  (independent ? ' unabhängig zulassen?' : ' nur über Auftrag oder Einschreibung zulassen?'),
+                { action: 'origin', id: member.user_id, independent },
+              )
+            "
+            >{{ independent ? 'Unabhängiger Zugang' : 'Nur über Zuweisung' }}</Button
+          >
+          <Button
+            size="sm"
+            variant="outline"
+            @click="
+              ask(member.display_name + ' aus der Gruppe entfernen?', {
+                action: 'remove',
+                id: member.user_id,
+              })
+            "
+            >Entfernen</Button
+          >
+        </div>
+      </div>
+    </details>
+    <template v-if="details.available.length">
+      <label
+        >Person auswählen<Select v-model="target"
+          ><option value="">Bitte auswählen</option>
+          <option v-for="person in details.available" :key="person.id" :value="person.id">
+            {{ person.display_name }}
+          </option></Select
+        ></label
+      >
+      <div class="flex flex-wrap gap-2">
+        <Button
+          v-if="details.owned"
+          :disabled="busy || !target"
+          @click="ask('Einladung senden?', { action: 'invite', id: target })"
+          >Einladen</Button
+        >
+        <Button
+          v-if="!details.strict"
+          variant="outline"
+          :disabled="busy || !target"
+          @click="ask('Person direkt hinzufügen?', { action: 'add', id: target })"
+          >Hinzufügen</Button
+        >
+      </div>
+    </template>
+    <div
+      v-for="invite in details.invites"
+      :key="invite.id"
+      class="flex flex-wrap items-center justify-between gap-2"
+    >
+      {{ invite.invitee_name
+      }}<Button
+        size="sm"
+        variant="outline"
+        @click="
+          ask('Einladung für ' + invite.invitee_name + ' zurückziehen?', { action: 'revoke', id: invite.id })
+        "
+        >Einladung zurückziehen</Button
+      >
+    </div>
+    <Button
+      v-if="room.kind === 'topic' && !details.owned && details.members.some((m) => m.user_id === actor)"
+      variant="outline"
+      @click="ask('Gruppe verlassen?', { action: 'leave' })"
+      >Gruppe verlassen</Button
+    >
+    <Button
+      variant="destructive"
+      @click="ask('Gespräch und bisherige Nachrichten nur für dich entfernen?', { action: 'clear' })"
+      >Für mich entfernen</Button
+    >
+  </div>
+</template>

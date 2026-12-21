@@ -1,0 +1,135 @@
+<script setup lang="ts">
+import { useInstallation } from '~/composables/useInstallation'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { RouterLink } from 'vue-router'
+import FinanceLecturer from '~/components/templates/FinanceLecturer.vue'
+import { useRoute, useRouter } from '#app'
+import { z } from 'zod'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { sessionRequest } from '~/lib/order-request'
+import { financeWorkspaceAccess, financeRoute, type FinanceRequest } from '~/lib/finance-routes'
+import { financeError, type FinanceError } from '~/lib/finance'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import FinanceNavigation from '~/components/organisms/FinanceNavigation.vue'
+import FinanceAnalytics from '~/components/templates/FinanceAnalytics.vue'
+import FinanceLedger from '~/components/templates/FinanceLedger.vue'
+import FinanceIncoming from '~/components/templates/FinanceIncoming.vue'
+// Route params distinguish report changes. Aliases alone compare as the same Vue Router location.
+definePageMeta({
+  path: '/:workspace(admin|client)?/finance/:section(accounting|analytics|exports|incoming)?/:detail(learning)?',
+})
+const installation = useInstallation()
+const lms = computed(() => installation.capabilities.value?.lms === true)
+const client = usePortal(),
+  { session, authenticated, permissions } = usePortalAuth()
+const route = useRoute(),
+  router = useRouter()
+const retry = ref(0),
+  failure = ref<FinanceError>()
+const current = shallowRef<{
+  roles: string[]
+  route: NonNullable<ReturnType<typeof financeRoute>>
+  request: FinanceRequest
+}>()
+const lecturerView = computed(
+  () =>
+    route.query.view === 'lecturer' &&
+    current.value?.route.scope === 'staff' &&
+    current.value.route.section === 'analytics',
+)
+const section = computed(() => current.value?.route.section)
+watch(
+  [session, authenticated, () => JSON.stringify(permissions.value), () => route.fullPath, retry],
+  async (_, __, cleanup) => {
+    current.value = undefined
+    failure.value = undefined
+    const auth = session.value
+    if (!client || !authenticated.value || !auth) {
+      failure.value = 'denied'
+      return
+    }
+    const controller = new AbortController()
+    cleanup(() => controller.abort())
+    const request: FinanceRequest = (name, args = {}) =>
+      sessionRequest(client, auth, name, args, controller.signal)
+    try {
+      const roles = z
+        .array(z.string())
+        .parse(await request('session_directory', { p_lookup: 'roles', user: auth.user.id }))
+      if (controller.signal.aborted) return
+      const target = financeRoute(route.path.replace(/\/$/, ''), roles, permissions.value, route.query.scope)
+      if (!target) {
+        failure.value = 'denied'
+        return
+      }
+      if (target.redirect) {
+        await router.replace({ path: target.redirect, query: route.query, hash: route.hash })
+        return
+      }
+      current.value = { roles, route: target, request }
+    } catch (error) {
+      if (!controller.signal.aborted) failure.value = financeError(error)
+    }
+  },
+  { immediate: true, flush: 'sync' },
+)
+</script>
+<template>
+  <div v-if="current" class="space-y-5">
+    <FinanceNavigation
+      :learning="lms"
+      :scope="current.route.scope"
+      :roles="current.roles"
+      :permissions="permissions"
+      :section="current.route.section"
+    />
+    <p class="text-sm text-muted-foreground">
+      {{ { company: 'Firmenkonto', personal: 'Mein Konto', staff: 'Verwaltung' }[current.route.scope] }}
+    </p>
+    <div
+      v-if="
+        current.route.scope === 'staff' && section === 'analytics' && permissions.includes('finance.manage')
+      "
+      class="flex flex-wrap gap-3 text-sm"
+    >
+      <RouterLink
+        class="py-2 text-primary underline"
+        :to="lecturerView ? '/admin/finance/analytics' : '/admin/finance/analytics?view=lecturer'"
+        >{{ lecturerView ? 'Gesamtauswertung' : 'Abrechnung je Lehrkraft' }}</RouterLink
+      >
+    </div>
+    <template v-if="lecturerView">
+      <FinanceLecturer
+        v-if="permissions.includes('finance.manage')"
+        :request="current.request"
+        :gross="permissions.includes('finance.gross.read')"
+      />
+      <AsyncState v-else state="denied" />
+    </template>
+    <AsyncState
+      v-else-if="section === 'learning' && !lms"
+      :state="installation.state.value === 'ready' ? 'denied' : installation.state.value"
+      @retry="installation.refresh"
+    />
+    <FinanceAnalytics
+      :permissions="permissions"
+      v-else-if="section === 'analytics' || section === 'learning'"
+      :scope="current.route.scope"
+      :learning="section === 'learning'"
+      :allow-export="
+        section === 'learning' ||
+        financeWorkspaceAccess(current.roles, permissions)[current.route.scope].exports
+      "
+      :request="current.request"
+    />
+    <FinanceIncoming v-else-if="section === 'incoming'" :request="current.request" />
+    <FinanceLedger
+      v-else
+      :scope="current.route.scope"
+      :exports-only="section === 'exports'"
+      :request="current.request"
+    />
+  </div>
+  <AsyncState v-else :state="failure ?? 'loading'" @retry="retry++" />
+</template>

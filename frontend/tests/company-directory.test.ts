@@ -8,6 +8,7 @@ import {
   employeePage,
   readCompanies,
   readCompanyEmployees,
+  readCompanyParticipants,
   type CompanyContext,
 } from '../app/lib/company-directory'
 
@@ -122,6 +123,42 @@ describe('company directory and staff boundaries', () => {
     responses.organisation_directory = [{ organisation_id: actor }]
     expect(await companySetup(context, company, employee, 'send')).toBe('changed')
     expect(invoke).toHaveBeenCalledTimes(1)
+    expect(setup).not.toHaveBeenCalled()
+  })
+  it('only reads participants for the exact enabled company with course permission', async () => {
+    const { context, responses, rpc } = fixture()
+    await expect(readCompanyParticipants(context, company)).rejects.toThrow('denied')
+    expect(rpc).not.toHaveBeenCalled()
+    const ctx = { ...context, permissions: [...grants, 'courses.manage'] }
+    for (const access of [
+      { organisation_id: actor, standard_enabled: true },
+      { organisation_id: companyId, standard_enabled: false },
+    ]) {
+      responses.company_participant_access = access
+      await expect(readCompanyParticipants(ctx, company)).rejects.toThrow('denied')
+    }
+    expect(rpc).toHaveBeenCalledTimes(2)
+    responses.company_participant_access = { organisation_id: companyId, standard_enabled: true }
+    responses.company_participants = [
+      {
+        user_id: actor,
+        display_name: 'Test',
+        luminovia_user_id: 'LV',
+        joined_at: employee.added_at,
+        class_name: null,
+        company_reference: null,
+        email: 'private',
+      },
+    ]
+    const result = await readCompanyParticipants(ctx, company)
+    expect(result).toHaveLength(1)
+    expect(result[0]).not.toHaveProperty('email')
+  })
+  it('stops if an employee recipient changes after review', async () => {
+    const { context, account, setup } = fixture()
+    expect(await companySetup(context, company, employee, 'check')).toBe('eligible')
+    account.email = 'replacement@example.invalid'
+    expect(await companySetup(context, company, employee, 'send')).toBe('changed')
     expect(setup).not.toHaveBeenCalled()
   })
   it('checks fresh account capability and exact identity', async () => {

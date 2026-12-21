@@ -24,5 +24,21 @@ const names = { invoiced: 'In Rechnung gestellt', paid: 'Bezahlt', outstanding: 
     <p v-if="overview.totals.length" class="text-xs text-muted-foreground">
       Die Summen berücksichtigen alle Zeiträume und bleiben beim Filtern unverändert.
     </p>
+    <details v-if="overview.months.length">
+      <summary class="cursor-pointer text-sm font-medium">Monatsübersicht</summary>
+      <ul class="mt-3 divide-y">
+        <li
+          v-for="group in overview.months"
+          :key="group.month + group.currency"
+          class="grid gap-2 py-3 text-sm sm:grid-cols-4"
+        >
+          <strong>{{ group.month.split('-').reverse().join('.') }} · {{ group.currency }}</strong>
+          <div v-for="(label, field) in names" :key="field">
+            <p class="text-xs text-muted-foreground">{{ label }}</p>
+            {{ money(group[field], group.currency) }}
+          </div>
+        </li>
+      </ul>
+    </details>
   </section>
 </template>

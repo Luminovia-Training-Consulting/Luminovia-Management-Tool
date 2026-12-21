@@ -1,0 +1,217 @@
+import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import { it, expect, vi } from 'vitest'
+import { adminLinks, updateLmsSetting, readLmsSetting } from '../app/lib/admin'
+import { auditRange, auditPage, auditExport } from '../app/lib/admin-audit'
+import { mailConfig, mailPayload, transportDraft, retryDelivery, type Delivery } from '../app/lib/admin-mail'
+import { readBrand, saveBrand, parseCustomerDraft, readCustomer } from '../app/lib/admin-brand'
+import { provisionCompany } from '../app/lib/people-management'
+import { availableProtocols, saveMail, testMail } from '../app/lib/admin-mail'
+import { supportAccess, type GrantList } from '../app/lib/academy-access'
+const actor = '86027c97-4536-4518-878d-37aaf37a3c30'
+const id = '72965a78-2499-4edd-bddc-4c885caaa430'
+const at = '2026-03-29T00:00:00.123221Z'
+function fixture() {
+  const session = { user: { id: actor }, access_token: 'example' } as Session
+  const responses: Record<string, unknown> = {}
+  const rpc = vi.fn((...[key]: [string, unknown]) => ({
+    setHeader: vi.fn().mockReturnThis(),
+    abortSignal: async () => ({ data: responses[key] }),
+  }))
+  const invoke = vi.fn().mockResolvedValue({ data: { status: 'sent' } })
+  const client = {
+    auth: { getSession: vi.fn().mockResolvedValue({ data: { session } }) },
+    rpc,
+    functions: { invoke },
+  } as unknown as SupabaseClient
+  const ctx = {
+    client,
+    session,
+    signal: new AbortController().signal,
+    permissions: [
+      'users.manage',
+      'users.roles.manage',
+      'organisations.manage',
+      'mail.settings.manage',
+      'audit.activity.read',
+    ],
+    roles: ['admin'],
+    zone: 'Europe/Berlin',
+  }
+  return { ctx, responses, rpc, invoke }
+}
+const filter = {
+  zone: 'Europe/Berlin',
+  from: '2026-03-29',
+  to: '2026-03-29',
+  action: 'changed',
+  search: 'Ada',
+}
+const event = {
+  id,
+  action: 'changed',
+  actor_name: 'Ada',
+  resource_id: actor,
+  created_at: at,
+  untrusted_detail: 'private',
+}
+it('exposes independent directory, activity, and platform authority without enabling unsupported resets', () => {
+  expect(adminLinks(['guest'], [])).toEqual([])
+  expect(adminLinks(['management'], ['audit.activity.read']).map((item) => item.to)).toContain('/admin/audit')
+  expect(adminLinks(['management'], ['users.manage']).map((item) => item.to)).not.toContain(
+    '/admin/platform/lms',
+  )
+  expect(adminLinks(['admin'], []).map((item) => item.to)).not.toContain('/admin/reset')
+})
+it('uses half-open local dates, preserving the DST transition and rejecting wide or reversed windows', () => {
+  const range = auditRange(filter)
+  expect(range).toMatchObject({ p_from: '2026-03-28T23:00:00.000Z', p_to: '2026-03-29T22:00:00.000Z' })
+  for (const to of ['2026-03-28', '2026-02-31', '2026-07-01'])
+    expect(() => auditRange({ ...filter, to })).toThrow('range')
+})
+it('binds log rows and JSON to the requested filter, strips arbitrary fields and rejects rogue cursors', async () => {
+  const { ctx, responses, rpc } = fixture()
+  const request = auditRange(filter)
+  const data = { from: request.p_from, to: request.p_to, items: [event] }
+  const page = { ...data, actions: ['changed'], has_more: true, next_cursor: { id, at } }
+  responses.admin_audit_events = page
+  await expect(auditPage({ ...ctx, permissions: [] }, request)).rejects.toThrow('denied')
+  expect(rpc).not.toHaveBeenCalled()
+  expect((await auditPage(ctx, request)).items[0]).not.toHaveProperty('untrusted_detail')
+  responses.admin_audit_events = { ...page, next_cursor: { id: actor, at } }
+  await expect(auditPage(ctx, request)).rejects.toThrow('cursor')
+  responses.export_admin_audit_events = { ...data, format: 'luminovia.audit.export', version: 1 }
+  expect((await auditExport(ctx, request)).items[0]).not.toHaveProperty('untrusted_detail')
+  await expect(auditExport(ctx, { ...request, p_action: 'unexpected' })).rejects.toThrow('window')
+})
+it('binds the LMS switch to the exact reviewed version and admin role', async () => {
+  const { ctx, responses, rpc } = fixture()
+  const current = { enabled: true, version: 4 }
+  responses.platform_lms_settings = current
+  await expect(readLmsSetting({ ...ctx, roles: ['management'] })).rejects.toThrow('denied')
+  expect(await readLmsSetting(ctx)).toEqual(current)
+  responses.set_platform_lms_enabled = { enabled: false, version: 5 }
+  expect((await updateLmsSetting(ctx, current)).enabled).toBe(false)
+  expect(rpc).toHaveBeenLastCalledWith('set_platform_lms_enabled', {
+    p_enabled: false,
+    p_expected_version: 4,
+  })
+  responses.set_platform_lms_enabled = { enabled: false, version: 6 }
+  await expect(updateLmsSetting(ctx, current)).rejects.toThrow('changed')
+})
+it('reuses the company request ID and requires both the create and membership grants', async () => {
+  const { ctx, responses, rpc } = fixture()
+  responses.commission_access = { can_manage_client_memberships: false }
+  await expect(provisionCompany(ctx, 'Beispiel', id)).rejects.toThrow()
+  responses.commission_access = { can_manage_client_memberships: true }
+  responses.create_account_organisation = actor
+  expect(await provisionCompany(ctx, ' Beispiel ', id)).toBe(actor)
+  expect(rpc).toHaveBeenLastCalledWith('create_account_organisation', {
+    p_name: 'Beispiel',
+    p_request_id: id,
+  })
+})
+it('does not disclose stored credentials or silently forward them to a changed mail server', async () => {
+  const { ctx, responses } = fixture()
+  const transport = {
+    enabled: true,
+    host: 'test.example.invalid',
+    security: 'implicit_tls',
+    credentials_configured: true,
+    last_test: null,
+    password: 'discarded',
+  }
+  responses.get_mail_configuration = {
+    version: 2,
+    smtp: { ...transport, port: 465, sender_name: 'Test', sender_email: 'a@b.invalid' },
+    imap: { ...transport, port: 993 },
+  }
+  const config = await mailConfig(ctx)
+  expect(config.smtp).not.toHaveProperty('password')
+  const draft = { smtp: transportDraft(config, 'smtp'), imap: transportDraft(config, 'imap') }
+  expect(mailPayload(config, draft).p_smtp).not.toHaveProperty('password')
+  const grace = { ...ctx, permissions: [], roles: [], academy: { installationId: actor, writable: false } }
+  expect(availableProtocols(grace)).toEqual(['smtp'])
+  expect(mailPayload(config, draft, true).p_imap).toEqual({ enabled: false })
+  expect(await mailConfig(grace)).toEqual(config)
+  await expect(saveMail(grace, config, draft)).rejects.toThrow('denied')
+  await expect(testMail(grace, 'smtp')).rejects.toThrow('denied')
+  await expect(testMail({ ...grace, academy: { ...grace.academy, writable: true } }, 'imap')).rejects.toThrow(
+    'denied',
+  )
+  draft.smtp.host = 'changed.example.invalid'
+  await expect(async () => mailPayload(config, draft)).rejects.toThrow('credentials')
+})
+it('restricts dedicated support to the configured installation, authorized action and grant', async () => {
+  const { ctx, rpc, responses } = fixture()
+  const local = { ...ctx, academy: { installationId: id, writable: true } }
+  const list: GrantList = {
+    action: 'list',
+    installation_id: id,
+    can_manage: true,
+    can_issue: true,
+    can_read: false,
+    grants: [],
+  }
+  await expect(supportAccess(ctx, { p_action: 'list' })).rejects.toThrow('denied')
+  await expect(supportAccess(local, { p_action: 'read', p_payload: { id } }, list)).rejects.toThrow('denied')
+  expect(rpc).not.toHaveBeenCalled()
+  responses.academy_support_access = { ...list, installation_id: actor }
+  await expect(supportAccess(local, { p_action: 'list' })).rejects.toThrow('changed')
+  responses.academy_support_access = list
+  expect(await supportAccess(local, { p_action: 'list' })).toEqual(list)
+  const input = {
+    p_action: 'grant' as const,
+    p_payload: {
+      id,
+      recipient_email: 'test@example.invalid',
+      scope: 'course' as const,
+      purpose: 'Testdiagnose',
+      duration_minutes: 60,
+      course_id: actor,
+    },
+  }
+  await expect(supportAccess(local, input, { ...list, can_issue: false })).rejects.toThrow('denied')
+  responses.academy_support_access = { action: 'grant', installation_id: id, id: actor }
+  await expect(supportAccess(local, input, list)).rejects.toThrow('changed')
+  responses.academy_support_access = { action: 'grant', installation_id: id, id }
+  expect(await supportAccess(local, input, list)).toEqual(responses.academy_support_access)
+})
+it('blocks uncertain or stale retries, passing a stable idempotency key on confirmed invitation failure', async () => {
+  const { ctx, responses, invoke } = fixture()
+  const row: Delivery = {
+    id,
+    kind: 'invitation',
+    status: 'failed',
+    recipient: 'Ada@example.invalid',
+    failed_at: at,
+    created_at: at,
+    retry_allowed: true,
+    error_code: null,
+  }
+  await expect(retryDelivery(ctx, { ...row, status: 'uncertain' }, actor)).rejects.toThrow('denied')
+  responses.mail_delivery_failures = [{ ...row, recipient: 'different@example.invalid' }]
+  await expect(retryDelivery(ctx, row, actor)).rejects.toThrow('changed')
+  expect(invoke).not.toHaveBeenCalled()
+  responses.mail_delivery_failures = [row]
+  expect(await retryDelivery(ctx, row, actor)).toBe('sent')
+  expect(invoke).toHaveBeenCalledWith(
+    'accounts/v1/invitations/' + id + '/retry',
+    expect.objectContaining({
+      method: 'POST',
+      body: { email: 'ada@example.invalid', idempotency_key: actor },
+    }),
+  )
+})
+it('rejects mismatched branding, missing confirmation and customer settings without admin authority', async () => {
+  const { ctx, responses, rpc } = fixture()
+  const fields = { name: 'Beispiel', short_name: 'B', theme_color: '#abcdef' }
+  await expect(readCustomer({ ...ctx, roles: ['management'] }, actor)).rejects.toThrow('denied')
+  await expect(saveBrand(ctx, null, fields, '')).rejects.toThrow('confirmation')
+  expect(rpc).not.toHaveBeenCalled()
+  const item = { ...fields, version: 1, installation_id: id }
+  responses.academy_public_branding = item
+  const current = await readBrand(ctx)
+  responses.save_academy_public_branding = { ...item, version: 2, installation_id: actor }
+  await expect(saveBrand(ctx, current, fields, fields.name)).rejects.toThrow('changed')
+  expect(() => parseCustomerDraft('{"unknown":"property"}')).toThrow()
+})

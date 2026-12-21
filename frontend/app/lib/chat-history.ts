@@ -3,7 +3,16 @@ import { z } from 'zod'
 export type ChatError = 'denied' | 'unavailable'
 export function chatError(error: unknown): ChatError {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : null
-  return code === '42501' || code === 'PT403' || code === 'PT401' ? 'denied' : 'unavailable'
+  const status = error && typeof error === 'object' && 'status' in error ? error.status : null
+  return (error instanceof Error && error.message === 'session_changed') ||
+    status === 401 ||
+    status === 403 ||
+    code === '42501' ||
+    code === 'PGRST301' ||
+    code === 'PT403' ||
+    code === 'PT401'
+    ? 'denied'
+    : 'unavailable'
 }
 
 const id = z.uuid()
@@ -18,6 +27,8 @@ export const chatKinds = {
 
 const room = z.object({
   id,
+  owner_id: id.nullish(),
+  job_id: id.nullish(),
   kind: z.enum(['general', 'dm', 'topic', 'lecturer_course', 'participant_course']),
   title: z.string(),
   unread_count: z.number().int().nonnegative(),
@@ -28,7 +39,13 @@ const room = z.object({
   muted: z.boolean(),
 })
 
-export function chatRooms(data: unknown, archives: unknown) {
+export function chatRooms(data: unknown, archives: unknown, pins: unknown = []) {
+  const ranks = new Map(
+    z
+      .array(id)
+      .parse(pins)
+      .map((key, index) => [key, index]),
+  )
   const archived = new Set(z.array(id).parse(archives))
   const seen = new Set<string>()
   return z
@@ -44,11 +61,13 @@ export function chatRooms(data: unknown, archives: unknown) {
       return {
         ...item,
         title,
+        pinned: ranks.has(item.id),
         archived: archived.has(item.id),
         unread: item.manual_unread || item.unread_count > 0,
         search: (title + ' ' + chatKinds[item.kind]).toLowerCase(),
       }
     })
+    .sort((a, b) => (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size))
 }
 export type ChatRoom = ReturnType<typeof chatRooms>[number]
 
@@ -60,7 +79,12 @@ export function filterRooms(rooms: ChatRoom[], term: string, archived: boolean, 
 }
 
 export const historySize = 40
+export const chatMention = z.object({ user_id: id, display_name: z.string() })
+export type ChatMention = z.infer<typeof chatMention>
 const message = z.object({
+  content_version: z.number().int().positive().optional(),
+  mentions: z.array(chatMention).max(20).optional(),
+  can_moderate: z.boolean().optional(),
   id,
   room_id: id,
   sender_id: id,
@@ -71,7 +95,9 @@ const message = z.object({
   deleted_at: instant.nullable(),
   document_id: id.nullable(),
   reply: z.object({ id, sender_name: z.string(), body: z.string() }).nullish(),
-  reactions: z.array(z.object({ emoji: z.string(), count: z.number().int().positive() })),
+  reactions: z.array(
+    z.object({ emoji: z.string(), mine: z.boolean().optional(), count: z.number().int().positive() }),
+  ),
 })
 export type ChatMessage = z.infer<typeof message>
 type Cursor = Pick<ChatMessage, 'created_at' | 'id' | 'room_id'>
@@ -108,10 +134,20 @@ export function chatPage(data: unknown, roomId: string, before?: Cursor) {
       item.reply = null
       item.document_id = null
       item.reactions = []
+      item.mentions = []
+      item.can_moderate = false
     }
     seen.add(item.id)
     previous = item
   }
+  return page
+}
+
+// Rust returns at most eight rows, newest first, with an inclusive visible anchor.
+export function chatContext(data: unknown, roomId: string, anchor: string) {
+  if (data === null) return []
+  const page = chatPage(data, roomId)
+  if (page.length > 8 || page[0]?.id !== anchor || page[0].deleted_at) throw new Error('CHAT_INVALID_CONTEXT')
   return page
 }
 

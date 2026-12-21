@@ -1,0 +1,71 @@
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import { ArrowUp, ArrowDown } from 'lucide-vue-next'
+import type { DashboardPreferences, WidgetId } from '../../../shared/settings/personal-schema'
+import { readPreference, savePreference, reorderLayout, type SettingsContext } from '~/lib/account-settings'
+import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+const { ctx } = defineProps<{ ctx: SettingsContext }>()
+const draft = ref<DashboardPreferences>(),
+  message = ref(''),
+  busy = ref(false)
+const widgets = computed(
+  () => draft.value?.widget_order.filter((key) => key === 'teaching_day' || key === 'followups') ?? [],
+)
+function toggle(key: WidgetId, visible: boolean) {
+  if (!draft.value) return
+  const hidden = new Set(draft.value.hidden_widgets)
+  if (visible) hidden.delete(key)
+  else hidden.add(key)
+  draft.value.hidden_widgets = [...hidden]
+}
+async function request(save = false) {
+  if (busy.value) return
+  busy.value = true
+  message.value = ''
+  try {
+    draft.value =
+      save && draft.value
+        ? await savePreference(ctx, 'dashboard_preferences', draft.value)
+        : await readPreference(ctx, 'dashboard_preferences')
+    if (save) message.value = 'Übersicht gespeichert.'
+  } catch {
+    message.value = save
+      ? 'Übersicht nicht gespeichert. Lade die aktuelle Version, um Änderungen abzugleichen.'
+      : 'Übersicht konnte nicht geladen werden.'
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+<template>
+  <Card class="grid gap-3 p-5">
+    <h2 class="text-lg font-semibold">Übersicht</h2>
+    <ol v-if="draft" class="divide-y">
+      <li v-for="(key, index) in widgets" :key="key" class="flex items-center justify-between gap-2 py-1">
+        <Checkbox
+          :model-value="!draft.hidden_widgets.includes(key)"
+          :disabled="busy"
+          @update:model-value="toggle(key, $event)"
+          >{{ key === 'teaching_day' ? 'Unterrichtstag' : 'Nachverfolgung' }}</Checkbox
+        >
+        <Button
+          variant="outline"
+          size="icon"
+          :aria-label="index ? 'Nach oben' : 'Nach unten'"
+          :disabled="busy"
+          @click="draft = reorderLayout(draft)"
+          ><ArrowUp v-if="index" /><ArrowDown v-else
+        /></Button>
+      </li>
+    </ol>
+    <div class="flex flex-wrap gap-2">
+      <Button v-if="draft" :disabled="busy" @click="request(true)">Übersicht speichern</Button>
+      <Button variant="outline" :disabled="busy" @click="request()">{{
+        draft ? 'Neu laden' : 'Übersicht anpassen'
+      }}</Button>
+    </div>
+    <p v-if="message" role="status">{{ message }}</p>
+  </Card>
+</template>

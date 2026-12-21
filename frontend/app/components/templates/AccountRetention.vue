@@ -1,0 +1,63 @@
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { retention, type Policy, type SettingsContext } from '~/lib/account-settings'
+import Card from '~/components/ui/Card.vue'
+import Select from '~/components/ui/Select.vue'
+import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+const { ctx } = defineProps<{ ctx: SettingsContext }>()
+const current = ref<Policy | null>(null),
+  hours = ref(''),
+  confirmed = ref(false),
+  busy = ref(false),
+  message = ref('')
+async function request(change = false) {
+  if (busy.value || (change && (!confirmed.value || !current.value?.can_edit))) return
+  busy.value = true
+  message.value = ''
+  try {
+    current.value = await retention(
+      ctx,
+      change && current.value ? { hours: Number(hours.value), policy: current.value } : undefined,
+    )
+    hours.value = String(current.value?.default_hours)
+    if (change) message.value = 'Globale Löschfrist gespeichert.'
+  } catch {
+    message.value = 'Löschfrist nicht bestätigt. Bitte neu laden.'
+  } finally {
+    confirmed.value = false
+    busy.value = false
+  }
+}
+onMounted(() => request())
+</script>
+<template>
+  <Card v-if="current" class="grid gap-4 p-5">
+    <h2 class="text-lg font-semibold">Globale Löschfrist für Chats</h2>
+    <p>
+      Diese Vorgabe gilt für alle Chats ohne eigene Frist. Ältere Nachrichten können dauerhaft gelöscht
+      werden.
+    </p>
+    <label class="grid gap-1"
+      >Standardfrist<Select v-model="hours" :disabled="busy || !current.can_edit" @change="confirmed = false">
+        <option value="0">Keine automatische Löschung</option>
+        <option value="8">8 Stunden</option>
+        <option value="168">7 Tage</option>
+        <option value="336">14 Tage</option>
+      </Select></label
+    >
+    <template v-if="current.can_edit && Number(hours) !== current.default_hours">
+      <Checkbox v-model="confirmed" :disabled="busy"
+        >Ich bestätige die Änderung für das gesamte Portal.</Checkbox
+      >
+      <Button
+        variant="destructive"
+        class="justify-self-start"
+        :disabled="busy || !confirmed"
+        @click="request(true)"
+        >Globale Frist speichern</Button
+      >
+    </template>
+    <p v-if="message" role="status">{{ message }}</p>
+  </Card>
+</template>

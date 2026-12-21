@@ -3,7 +3,15 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 const instant = z.iso.datetime({ offset: true })
 const slot = z.object({ id: z.uuid(), starts_at: instant, ends_at: instant })
 const shapes = {
-  personal: slot.extend({ user_id: z.uuid(), title: z.string(), description: z.string() }),
+  personal: slot.extend({
+    user_id: z.uuid(),
+    title: z.string(),
+    description: z.string().nullish(),
+    meeting_url: z.string().nullish(),
+    time_zone: z.string().nullish(),
+    edit_version: z.number().int().positive().optional(),
+    recurrence_series_id: z.uuid().nullish(),
+  }),
   assignments: slot.extend({ job_claims: z.object({ job_id: z.uuid() }) }),
 }
 export interface Appointment {
@@ -15,6 +23,9 @@ export interface Appointment {
   job?: string
   run?: string
   published?: boolean
+  personal?: { owner: string; version?: number; meeting: string; series?: string }
+  context?: string
+  topics?: string[]
 }
 
 const courses = z.object({
@@ -22,7 +33,18 @@ const courses = z.object({
     .array(
       z.object({
         id: z.uuid(),
-        course_templates: z.object({ title: z.string() }).nullable(),
+        course_templates: z
+          .object({
+            title: z.string(),
+            course_template_topics: z
+              .array(
+                z.object({ topics: z.object({ label_de: z.string(), label_en: z.string() }).nullable() }),
+              )
+              .optional(),
+          })
+          .nullable(),
+        organisations: z.object({ name: z.string() }).nullish(),
+        lecturers: z.array(z.object({ display_name: z.string() })).optional(),
         course_sessions: z.array(slot),
       }),
     )
@@ -81,6 +103,15 @@ export async function courseRows(client: SupabaseClient, from: Date, to: Date, s
     for (const run of page.items) {
       if (seen.has(run.id)) throw new Error('Duplicate calendar run')
       seen.add(run.id)
+      const context = [
+        run.organisations?.name,
+        ...new Set(run.lecturers?.map((person) => person.display_name)),
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      const topics = run.course_templates?.course_template_topics?.flatMap(({ topics }) =>
+        topics ? [topics.label_de || topics.label_en] : [],
+      )
       for (const session of run.course_sessions) {
         result.push({
           id: 'course-' + session.id,
@@ -89,6 +120,8 @@ export async function courseRows(client: SupabaseClient, from: Date, to: Date, s
           end: session.ends_at,
           title: run.course_templates?.title || 'Kurstermin',
           description: '',
+          context,
+          topics,
         })
       }
     }
@@ -174,6 +207,32 @@ export async function assignmentRows(
 export function localDay(date: Date, offset = 0) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset)
 }
+export function dayKey(date: Date) {
+  return [
+    String(date.getFullYear()).padStart(4, '0'),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+export function calendarDate(input: unknown) {
+  if (typeof input !== 'string' || !z.iso.date().safeParse(input).success) return
+  const date = new Date(input + 'T00:00')
+  if (dayKey(date) === input) return date
+}
+export function runCalendar(run: string, start: string) {
+  return { path: '/calendar', query: { day: dayKey(new Date(start)), scope: 'courses', run } }
+}
+export function filterAgenda(rows: Appointment[], search: string, run?: string) {
+  const words = search.toLocaleLowerCase('de').trim().split(/\s+/).filter(Boolean)
+  if (!words.length && !run) return rows
+  return rows.filter((row) => {
+    if (run && row.run !== run) return false
+    const text = [row.title, row.description, row.context, ...(row.topics ?? [])]
+      .join(' ')
+      .toLocaleLowerCase('de')
+    return words.every((word) => text.includes(word))
+  })
+}
 export async function windowRows(
   client: SupabaseClient,
   actor: string,
@@ -211,7 +270,16 @@ export async function windowRows(
         start: item.starts_at,
         end: item.ends_at,
         ...('title' in item
-          ? { title: item.title, description: item.description }
+          ? {
+              title: item.title,
+              description: item.description ?? '',
+              personal: {
+                owner: item.user_id,
+                version: item.edit_version,
+                meeting: item.meeting_url ?? '',
+                series: item.recurrence_series_id ?? undefined,
+              },
+            }
           : { title: 'Bestätigter Auftrag', job: item.job_claims.job_id, description: '' }),
       })
     }

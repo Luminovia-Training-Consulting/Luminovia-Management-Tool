@@ -1,12 +1,17 @@
 import tailwindcss from '@tailwindcss/vite'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { applyInitialTheme } from './shared/theme'
 
 // Keep the pre-paint script same-origin under the production CSP.
 const assets = fileURLToPath(new URL('./.theme/', import.meta.url))
-mkdirSync(assets, { recursive: true })
+mkdirSync(assets + 'icons', { recursive: true })
 writeFileSync(assets + 'theme.js', '(' + applyInitialTheme.toString() + ')()')
+// Both clients must use the same push binding and generic notification text.
+// Copy only public push assets, never the other client's service-worker cache.
+for (const name of ['push-sw.js', 'icons/icon-192.png']) {
+  copyFileSync(new URL('../public/' + name, import.meta.url), assets + name)
+}
 
 export default defineNuxtConfig({
   nitro: { publicAssets: [{ dir: assets, baseURL: '/' }] },
@@ -27,7 +32,15 @@ export default defineNuxtConfig({
       },
     },
   },
-  runtimeConfig: { public: { supabaseUrl: '', supabasePublishableKey: '', buildId: 'local' } },
+  runtimeConfig: {
+    public: {
+      supabaseUrl: '',
+      supabasePublishableKey: '',
+      buildId: 'local',
+      installationId: '',
+      installationEdition: 'internal',
+    },
+  },
   app: {
     head: {
       htmlAttrs: { lang: 'de' },

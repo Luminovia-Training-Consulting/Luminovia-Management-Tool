@@ -87,6 +87,31 @@ describe('Kursbibliothek', () => {
     expect(courseTime(run.course_sessions[0]!.ends_at, 'unknown')).toContain('UTC')
   })
 
+  it('keeps the confirmed allocation and separates active runs from archived publications', () => {
+    const detail = {
+      ...run,
+      creation_origin: 'company',
+      own_lecturers_only: true,
+      course_templates: summary,
+      jobs: [
+        {
+          ...run.jobs[0],
+          capacity: 2,
+          job_claims: [{ status: 'confirmed', profiles: { display_name: 'Beispiel' } }],
+        },
+      ],
+    }
+    expect(courseDetail([detail], id)).toMatchObject(detail)
+    expect(() =>
+      courseDetail([{ ...detail, course_sessions: [...run.course_sessions, ...run.course_sessions] }], id),
+    ).toThrow('COURSE_DUPLICATE_SESSION')
+    const archived = indexCourse({ ...coursePage([row])[0]!, published: true, archived_at: row.created_at })
+    const draft = indexCourse(coursePage([row])[0]!)
+    expect(filterCourses([archived, draft], '', 'draft')).toEqual([draft])
+    expect(filterCourses([archived, draft], '', 'published')).toEqual([])
+    expect(filterCourses([archived, draft], 'sql', 'archived')).toEqual([archived])
+  })
+
   it('rejects mismatched prices and never converts restricted totals to zero', () => {
     const price = { job_id: job, claim_id: null, gross_total_amount: null, currency: 'EUR' }
     expect(orderPrices([price], job)[0]?.value).toBe('Nicht hinterlegt')

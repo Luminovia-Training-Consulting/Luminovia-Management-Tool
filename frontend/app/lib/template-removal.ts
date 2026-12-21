@@ -30,6 +30,23 @@ export type TemplateAccess = z.infer<typeof capability>
 export type TemplatePlan = z.infer<typeof plan>
 export type TemplateReceipt = z.infer<typeof receipt>
 export type TemplateAttempt = { target: string; plan_id: string; request_id: string }
+const runKind = 'course_run'
+const runPlan = plan.extend({
+  kind: z.literal(runKind),
+  counts: z.record(z.string(), count).refine((rows) => rows['public.course_runs'] === 1),
+})
+export type RunPlan = z.infer<typeof runPlan>
+export function mayDeleteRun(access: TemplateAccess) {
+  return access.can_admin && access.kinds.includes(runKind)
+}
+export function parseRunPlan(data: unknown, target: string) {
+  const parsed = runPlan.parse(data)
+  if (parsed.id !== target) throw new Error('target_mismatch')
+  return parsed
+}
+export function runAttempt(review: RunPlan, target: string, acknowledged: boolean, text: string) {
+  return deletionAttempt(parseRunPlan(review, target), target, acknowledged, text)
+}
 
 export function mayReview(access: TemplateAccess | undefined, row: CourseTemplate) {
   return (
@@ -51,7 +68,14 @@ export function templateAttempt(
   acknowledged: boolean,
   text: string,
 ): TemplateAttempt {
-  const checked = parseTemplatePlan(review, target)
+  return deletionAttempt(parseTemplatePlan(review, target), target, acknowledged, text)
+}
+function deletionAttempt(
+  checked: TemplatePlan | RunPlan,
+  target: string,
+  acknowledged: boolean,
+  text: string,
+) {
   if (!checked.can_confirm || checked.blockers.length || !acknowledged || text !== 'DELETE')
     throw new Error('confirmation_required')
   if (Date.parse(checked.expires_at) <= Date.now()) throw new Error('review_expired')
@@ -59,17 +83,28 @@ export function templateAttempt(
 }
 
 export function templateReceipt(data: unknown, target: string, operation?: string) {
+  return deletionReceipt(kind, data, target, operation)
+}
+function deletionReceipt(
+  expected: typeof kind | typeof runKind,
+  data: unknown,
+  target: string,
+  operation?: string,
+) {
   const result = receipt.parse(data)
-  if (result.kind !== kind || result.id !== target || (operation && result.operation_id !== operation))
+  if (result.kind !== expected || result.id !== target || (operation && result.operation_id !== operation))
     throw new Error('receipt_mismatch')
   return result
 }
 
 export function pendingTemplates(data: unknown) {
+  return pending(data, kind)
+}
+function pending(data: unknown, expected: typeof kind | typeof runKind) {
   return z
     .object({ items: z.array(receipt) })
     .parse(data)
-    .items.filter((item) => item.kind === kind && item.status !== 'completed')
+    .items.filter((item) => item.kind === expected && item.status !== 'completed')
 }
 
 export function templateFailure(error: unknown) {
@@ -118,17 +153,46 @@ export async function reviewTemplate(ctx: TemplateContext, row: CourseTemplate) 
 
 // Reusing the exact plan and request ID is the only safe retry after a lost response.
 export async function confirmTemplate(ctx: TemplateContext, attempt: TemplateAttempt) {
+  return confirmDeletion(ctx, attempt, kind)
+}
+async function confirmDeletion(
+  ctx: TemplateContext,
+  attempt: TemplateAttempt,
+  expected: typeof kind | typeof runKind,
+) {
   const data = await request(ctx, 'confirm', {
     plan_id: id.parse(attempt.plan_id),
     request_id: id.parse(attempt.request_id),
     confirmation: 'DELETE',
   })
-  return templateReceipt(data, attempt.target)
+  return deletionReceipt(expected, data, attempt.target)
 }
 
 export async function resumeTemplate(ctx: TemplateContext, previous: TemplateReceipt) {
-  const current = templateReceipt(previous, previous.id)
+  return resumeDeletion(ctx, previous, kind)
+}
+async function resumeDeletion(
+  ctx: TemplateContext,
+  previous: TemplateReceipt,
+  expected: typeof kind | typeof runKind,
+) {
+  const current = deletionReceipt(expected, previous, previous.id)
   if (current.status === 'completed') throw new Error('already_completed')
   const data = await request(ctx, 'operations/' + current.operation_id, {})
-  return templateReceipt(data, current.id, current.operation_id)
+  return deletionReceipt(expected, data, current.id, current.operation_id)
+}
+
+export async function runOperations(ctx: TemplateContext) {
+  if (!mayDeleteRun(await templateAccess(ctx))) return undefined
+  return pending(await request(ctx, 'operations'), runKind)
+}
+export async function reviewRun(ctx: TemplateContext, target: string) {
+  if (!mayDeleteRun(await templateAccess(ctx))) throw new Error('denied')
+  return parseRunPlan(await request(ctx, 'preview', { kind: runKind, id: id.parse(target) }), target)
+}
+export async function removeRun(ctx: TemplateContext, action: TemplateAttempt | TemplateReceipt) {
+  if (!mayDeleteRun(await templateAccess(ctx))) throw new Error('denied')
+  return 'operation_id' in action
+    ? resumeDeletion(ctx, action, runKind)
+    : confirmDeletion(ctx, action, runKind)
 }

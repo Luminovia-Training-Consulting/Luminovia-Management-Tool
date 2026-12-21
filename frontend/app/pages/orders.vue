@@ -1,19 +1,24 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { useRuntimeConfig } from '#app'
+import { useRoute, useRouter, useRuntimeConfig } from '#app'
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-vue-next'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
+import OrderActivity from '~/components/organisms/OrderActivity.vue'
+import { inspectOrder, requestWithdrawal, withdrawalLabels } from '~/lib/order-inspector'
 import OrderDetails from '~/components/organisms/OrderDetails.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { jobError, type JobError } from '~/lib/jobs'
+import { jobId, jobError, type JobError } from '~/lib/jobs'
 import { downloadDocument } from '~/lib/document-download'
 import {
   readOrders,
+  assignmentHistory,
+  eventLabels,
+  type AssignmentEvent,
   readAllocation,
   readOrderFiles,
   orderDownload,
@@ -23,13 +28,43 @@ import {
 } from '~/lib/orders'
 
 const client = usePortal()
-const { session, permissions } = usePortalAuth()
+const route = useRoute()
+const router = useRouter()
+const { authenticated, session, permissions } = usePortalAuth()
 const config = useRuntimeConfig().public
 const month = ref<Date | null>(null)
 const query = ref('')
 const rows = shallowRef<Order[]>([])
-const selected = shallowRef<Order>()
+const linked = computed(() => jobId(route.query.job))
+const selected = computed(() =>
+  !status.value && linked.value
+    ? (rows.value.find((row) => row.id === linked.value) ?? {
+        id: linked.value,
+        title: 'Bestätigter Auftrag',
+      })
+    : undefined,
+)
+function choose(id?: string) {
+  void router.replace({ query: { ...route.query, job: id } })
+}
+const historyOpen = ref(false)
+const historyPage = ref(0)
+const historyRows = shallowRef<AssignmentEvent[]>([])
+const historyMore = ref(false)
+const historyStatus = ref<JobError | 'loading'>()
+const historyRetry = ref(0)
 const allocation = shallowRef<Allocation>()
+const activity = shallowRef<Awaited<ReturnType<typeof inspectOrder>>>()
+const withdrawalError = ref(false)
+const receipt = ref('')
+let prior: { reason: string; key: string } | undefined
+watch(
+  [session, authenticated],
+  () => {
+    receipt.value = ''
+  },
+  { flush: 'sync' },
+)
 const files = shallowRef<OrderFile[]>()
 const refresh = ref(0)
 const retry = ref(0)
@@ -45,19 +80,25 @@ const filtered = computed(() =>
     row.title.toLocaleLowerCase('de').includes(query.value.trim().toLocaleLowerCase('de')),
   ),
 )
+function upcoming() {
+  choose()
+  month.value = null
+}
 function move(delta: number) {
+  choose()
   const reference = month.value ?? new Date()
   month.value = new Date(reference.getFullYear(), reference.getMonth() + delta, 1)
 }
 watch(
-  [month, session, () => permissions.value.includes('jobs.manage'), refresh],
+  [month, authenticated, session, () => permissions.value.includes('jobs.manage'), refresh],
   async (_, __, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
-    selected.value = undefined
-    rows.value = []
+    historyOpen.value = false
+    historyPage.value = 0
     status.value = 'loading'
-    if (!client || !session.value) {
+    rows.value = []
+    if (!client || !session.value || !authenticated.value) {
       status.value = 'denied'
       return
     }
@@ -80,12 +121,36 @@ watch(
 )
 
 watch(
+  [historyOpen, historyPage, historyRetry, session, status],
+  async (_, __, cleanup) => {
+    historyRows.value = []
+    historyMore.value = false
+    if (!historyOpen.value || status.value || !client || !session.value || !authenticated.value) return
+    const controller = new AbortController()
+    cleanup(() => controller.abort())
+    historyStatus.value = 'loading'
+    try {
+      const result = await assignmentHistory(client, session.value, historyPage.value, controller.signal)
+      if (controller.signal.aborted) return
+      historyRows.value = result.events
+      historyMore.value = result.more
+      historyStatus.value = undefined
+    } catch (error) {
+      if (!controller.signal.aborted) historyStatus.value = jobError(error)
+    }
+  },
+  { flush: 'sync' },
+)
+
+watch(
   [selected, retry],
   async ([order], _, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
     const { signal } = controller
     detailSignal = signal
+    activity.value = prior = undefined
+    withdrawalError.value = false
     allocation.value = undefined
     files.value = undefined
     detailError.value = undefined
@@ -97,6 +162,13 @@ watch(
       const current = await readAllocation(client, session.value, order.id, signal)
       if (signal.aborted) return
       allocation.value = current
+      void inspectOrder({ client, session: session.value, signal }, current)
+        .then((result) => {
+          if (!signal.aborted) activity.value = result
+        })
+        .catch(() => {
+          if (!signal.aborted) activity.value = { context: undefined, withdrawal: undefined }
+        })
       const list = await readOrderFiles(client, session.value, current, signal)
       if (!signal.aborted) files.value = list
     } catch (error) {
@@ -107,6 +179,43 @@ watch(
   },
   { flush: 'sync' },
 )
+
+async function withdraw(reason: string) {
+  const signal = detailSignal
+  const current = allocation.value
+  const capability = activity.value?.withdrawal?.capability
+  if (
+    !client ||
+    !authenticated.value ||
+    !session.value ||
+    !signal ||
+    signal.aborted ||
+    pending.value ||
+    !current ||
+    !capability
+  )
+    return
+  pending.value = 'withdraw'
+  withdrawalError.value = false
+  if (prior?.reason !== reason) prior = { reason, key: crypto.randomUUID() }
+  try {
+    const result = await requestWithdrawal(
+      { client, session: session.value, signal },
+      current,
+      capability,
+      reason,
+      prior.key,
+    )
+    if (signal.aborted) return
+    receipt.value = 'Rückgabe · ' + withdrawalLabels[result.status]
+    await router.replace({ query: { ...route.query, job: undefined } })
+    refresh.value++
+  } catch {
+    if (!signal.aborted) withdrawalError.value = true
+  } finally {
+    if (!signal.aborted) pending.value = ''
+  }
+}
 
 async function download(file: OrderFile) {
   const signal = detailSignal
@@ -145,6 +254,7 @@ async function download(file: OrderFile) {
   <div class="flex items-start gap-5">
     <Card class="min-w-0 flex-1 overflow-hidden p-0">
       <header class="space-y-4 border-b p-5">
+        <p v-if="receipt" role="status" class="text-sm">{{ receipt }}</p>
         <div class="flex items-center justify-between gap-3">
           <h2 class="text-lg font-semibold">Meine Aufträge</h2>
           <Button variant="ghost" size="icon" aria-label="Aufträge aktualisieren" @click="refresh++"
@@ -152,7 +262,7 @@ async function download(file: OrderFile) {
           /></Button>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <Button :variant="month ? 'outline' : 'default'" :aria-pressed="!month" @click="month = null"
+          <Button :variant="month ? 'outline' : 'default'" :aria-pressed="!month" @click="upcoming"
             >Bevorstehend</Button
           >
           <Button v-if="!month" variant="outline" @click="move(0)">Monatsansicht</Button>
@@ -181,9 +291,9 @@ async function download(file: OrderFile) {
         <li v-for="order in filtered" :key="order.id">
           <Button
             variant="ghost"
-            class="w-full justify-between rounded-none px-5 py-4 text-left"
+            class="w-full justify-between rounded-none px-5 py-4 text-left whitespace-normal"
             :aria-pressed="selected?.id === order.id"
-            @click="selected = order"
+            @click="choose(order.id)"
           >
             <span class="min-w-0 wrap-anywhere">{{ order.title }}</span><ChevronRight
               aria-hidden="true"
@@ -192,27 +302,64 @@ async function download(file: OrderFile) {
           </Button>
         </li>
       </ul>
+      <section v-if="!status" class="space-y-3 border-t p-4">
+        <Button variant="outline" :aria-expanded="historyOpen" @click="historyOpen = !historyOpen"
+          >Auftragsverlauf</Button
+        >
+        <template v-if="historyOpen">
+          <p v-if="permissions.includes('jobs.manage')" class="text-xs text-muted-foreground">
+            Der Verlauf umfasst auch Änderungen an Aufträgen, die du verwaltest.
+          </p>
+          <AsyncState v-if="historyStatus" :state="historyStatus" @retry="historyRetry++" />
+          <p v-else-if="!historyRows.length" class="text-sm text-muted-foreground">
+            Keine Änderungen vorhanden.
+          </p>
+          <ol v-else class="divide-y text-sm">
+            <li v-for="entry in historyRows" :key="entry.id" class="space-y-1 py-3">
+              <strong>{{ entry.job_claims.jobs.title }}</strong>
+              <p>
+                {{ eventLabels[entry.event_type] }} · {{ new Date(entry.created_at).toLocaleString('de-DE') }}
+              </p>
+            </li>
+          </ol>
+          <div class="flex flex-wrap gap-2">
+            <Button v-if="historyPage" variant="outline" @click="historyPage--">Neuere Ereignisse</Button>
+            <Button v-if="historyMore" variant="outline" @click="historyPage++">Ältere Ereignisse</Button>
+          </div>
+        </template>
+      </section>
     </Card>
     <DetailInspector
       :open="!!selected"
       :title="selected?.title ?? 'Auftrag'"
       @update:open="
         (open) => {
-          if (!open) selected = undefined
+          if (!open) choose()
         }
       "
     >
       <AsyncState v-if="detailError" :state="detailError" @retry="retry++" />
-      <OrderDetails
-        v-else-if="allocation"
-        :allocation="allocation"
-        :files="files"
-        :file-error="fileError"
-        :pending="pending"
-        :failed="failed"
-        @retry="retry++"
-        @download="download"
-      />
+      <template v-else-if="allocation">
+        <OrderDetails
+          :allocation="allocation"
+          :files="files"
+          :file-error="fileError"
+          :pending="pending"
+          :failed="failed"
+          @retry="retry++"
+          @download="download"
+        />
+        <OrderActivity
+          v-if="activity"
+          :context="activity.context"
+          :withdrawal="activity.withdrawal"
+          :busy="!!pending"
+          :failure="withdrawalError"
+          @withdraw="withdraw"
+          @retry="retry++"
+        />
+        <AsyncState v-else state="loading" />
+      </template>
       <AsyncState v-else state="loading" />
     </DetailInspector>
   </div>

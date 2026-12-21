@@ -35,6 +35,7 @@ import {
 import {
   editableResultPlan,
   linkedPlanExample,
+  isLmsResource,
   platformResources,
   publishAssignmentExample,
   resourcePlan,
@@ -58,18 +59,6 @@ function operationLabel(kind: string, language: string) {
       language.startsWith("de") ? 0 : 1
     ] ?? kind
   );
-}
-
-/** These resource types need current LMS access in the native plan dispatcher. */
-function isLmsResource(kind: string) {
-  return [
-    "company_lms",
-    "company_class",
-    "learning_program",
-    "course_exam_configuration",
-    "course_quiz_draft",
-    "course_curriculum_draft",
-  ].includes(kind);
 }
 
 /** Do not echo native exception messages or authored/private input in the editor. */

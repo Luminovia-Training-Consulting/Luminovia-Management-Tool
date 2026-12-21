@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { windowRows } from './agenda'
+import { sessionRequest as request } from './order-request'
 import { assertCurrent } from './portal-setup'
 
 const id = z.uuid()
@@ -14,6 +15,10 @@ const claim = z.object({
   created_at: date,
   terms_version: z.number().int(),
   terms: z.string().nullish(),
+  currency: z.enum(['EUR', 'AUD', 'USD', 'CHF']).optional(),
+  amount: z.number().nonnegative().optional(),
+  total_amount: z.number().nonnegative().optional(),
+  rate_unit: z.string().optional(),
   assignment_sessions: z.array(slot).max(10000),
 })
 const document = z.object({
@@ -40,23 +45,6 @@ export function canReadOrders(roles: readonly string[], permissions: readonly st
   )
 }
 
-async function request(
-  client: SupabaseClient,
-  session: Session,
-  name: string,
-  args: Record<string, unknown>,
-  signal: AbortSignal,
-) {
-  signal.throwIfAborted()
-  const { data, error } = await client
-    .rpc(name, args)
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
-  return data
-}
-
 export async function readOrders(
   client: SupabaseClient,
   session: Session,
@@ -81,6 +69,7 @@ export async function readOrders(
   const from = new Date(month.getFullYear(), month.getMonth(), 1)
   const to = new Date(month.getFullYear(), month.getMonth() + 1, 1)
   const slots = await windowRows(client, actor, 'assignments', from, to, signal)
+  await assertCurrent(client, session)
   const jobs = [...new Set(slots.map((row) => id.parse(row.job)))]
   // Mixed company/lecturer calendars can include company appointments. Only
   // titles confirmed for this actor identify personal assignments.
@@ -99,21 +88,21 @@ export async function readOrders(
   return jobs.flatMap((key) => (found.has(key) ? [{ id: key, title: found.get(key)! }] : []))
 }
 
-export async function readAllocation(
+export async function ownAllocation(
   client: SupabaseClient,
   session: Session,
   job: string,
   signal: AbortSignal,
 ) {
-  const row = claim.parse(
-    await request(
-      client,
-      session,
-      'my_job_allocation',
-      { p_actor: session.user.id, p_job_id: id.parse(job) },
-      signal,
-    ),
+  const data = await request(
+    client,
+    session,
+    'my_job_allocation',
+    { p_actor: session.user.id, p_job_id: id.parse(job) },
+    signal,
   )
+  if (data === null) return null
+  const row = claim.parse(data)
   const ids = new Set<string>()
   if (row.job_id !== job || row.lecturer_id !== session.user.id) throw new Error('order_mismatch')
   for (const entry of row.assignment_sessions) {
@@ -125,7 +114,18 @@ export async function readAllocation(
       throw new Error('order_session')
     ids.add(entry.id)
   }
+  row.assignment_sessions.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
   return row
+}
+export async function readAllocation(
+  client: SupabaseClient,
+  session: Session,
+  job: string,
+  signal: AbortSignal,
+) {
+  const allocation = await ownAllocation(client, session, job, signal)
+  if (!allocation) throw new Error('order_mismatch')
+  return allocation
 }
 
 export async function readOrderFiles(
@@ -168,4 +168,39 @@ export function orderDownload(allocation: Allocation, file: OrderFile, actor: st
   )
     throw new Error('order_file')
   return { documentId: file.id, ownerId: file.owner_id, expectedVersionId: file.current_version_id }
+}
+
+const event = z.object({
+  id,
+  claim_id: id,
+  event_type: z.enum(['cancelled', 'substituted_out', 'emergency_day_released']),
+  created_at: date,
+  job_claims: z.object({ job_id: id, jobs: z.object({ title: z.string() }) }),
+})
+export type AssignmentEvent = z.infer<typeof event>
+export const eventLabels = {
+  cancelled: 'Auftrag storniert',
+  substituted_out: 'Auftrag übergeben',
+  emergency_day_released: 'Krankmeldung · Tag freigegeben',
+}
+export async function assignmentHistory(
+  client: SupabaseClient,
+  session: Session,
+  page: number,
+  signal: AbortSignal,
+) {
+  const list = z
+    .array(event)
+    .max(26)
+    .parse(
+      await request(
+        client,
+        session,
+        'assignment_case_rows',
+        { p_actor: session.user.id, p_page: z.int().nonnegative().parse(page) },
+        signal,
+      ),
+    )
+  if (new Set(list.map((item) => item.id)).size !== list.length) throw new Error('duplicate_event')
+  return { events: list.slice(0, 25), more: list.length === 26 }
 }

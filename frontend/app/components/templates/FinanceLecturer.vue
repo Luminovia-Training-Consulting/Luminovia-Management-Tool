@@ -1,0 +1,180 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
+import { financeError, type FinanceError } from '~/lib/finance'
+import { financeAccounts, lecturerDetails } from '~/lib/finance-lecturer'
+import { saveLecturerFinance } from '~/lib/finance-lecturer-export'
+import type { FinanceRequest } from '~/lib/finance-routes'
+import { reportUntil } from '~/lib/finance-reports'
+import SearchField from '~/components/atoms/SearchField.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import Card from '~/components/ui/Card.vue'
+import Button from '~/components/ui/Button.vue'
+import Select from '~/components/ui/Select.vue'
+import Input from '~/components/ui/Input.vue'
+const props = defineProps<{ request: FinanceRequest; gross: boolean }>()
+const accounts = ref<Awaited<ReturnType<typeof financeAccounts>>>([])
+const selected = ref(''),
+  search = ref(''),
+  busy = ref(false),
+  failure = ref<FinanceError>()
+const year = new Date().getFullYear()
+const period = reactive({ from: year + '-01-01', through: year + '-12-31' })
+const result = shallowRef<Awaited<ReturnType<typeof lecturerDetails>>>()
+const valid = computed(() => !!selected.value && !!reportUntil(period.from, period.through))
+const labels = { upcoming: 'Anstehend', in_progress: 'Laufend', completed: 'Abgeschlossen' }
+const active = ref('')
+const selection = computed(() => JSON.stringify([period.from, period.through, selected.value]))
+const visible = computed(() => (selection.value === active.value ? result.value : undefined))
+async function find() {
+  if (busy.value) return
+  busy.value = true
+  failure.value = undefined
+  selected.value = ''
+  accounts.value = []
+  result.value = undefined
+  try {
+    accounts.value = await financeAccounts(props.request, search.value)
+  } catch (error) {
+    failure.value = financeError(error)
+  } finally {
+    busy.value = false
+  }
+}
+async function load(command: 'load' | 'more' | 'csv' | 'json' = 'load') {
+  if (
+    !valid.value ||
+    busy.value ||
+    !accounts.value.some((item) => item.id === selected.value) ||
+    (command !== 'load' && !visible.value)
+  )
+    return
+  const previous = command === 'more' ? visible.value?.assignments : undefined
+  const download = command === 'csv' || command === 'json'
+  busy.value = true
+  failure.value = undefined
+  result.value = undefined
+  try {
+    const current = await lecturerDetails(
+      props.request,
+      selected.value,
+      period,
+      props.gross,
+      download,
+      previous,
+    )
+    if (download) saveLecturerFinance(current.report, current.assignments, { ...period }, command)
+    result.value = current
+    active.value = selection.value
+  } catch (error) {
+    failure.value = financeError(error)
+    if (failure.value === 'denied') {
+      accounts.value = []
+      selected.value = ''
+    }
+  } finally {
+    busy.value = false
+  }
+}
+onMounted(find)
+</script>
+<template>
+  <section class="space-y-4">
+    <h2 class="text-xl font-semibold">Abrechnung je Lehrkraft</h2>
+    <form @submit.prevent="find" class="flex flex-wrap gap-2">
+      <SearchField
+        label="Lehrkraft suchen"
+        v-model="search"
+        placeholder="Lehrkraft suchen"
+        maxlength="100"
+        :disabled="busy"
+        class="min-w-0 flex-1 basis-52"
+      />
+      <Button type="submit" variant="outline" :disabled="busy">Suchen</Button>
+    </form>
+    <form v-if="accounts.length" @submit.prevent="load()" class="flex flex-wrap items-end gap-3 text-sm">
+      <label class="grid min-w-0 flex-1 basis-52 gap-1"
+        >Lehrkraft<Select v-model="selected" :disabled="busy"
+          ><option value="">Bitte auswählen</option>
+          <option v-for="account in accounts" :key="account.id" :value="account.id">
+            {{ account.display_name }}
+          </option></Select
+        ></label
+      >
+      <label class="grid min-w-0 flex-1 basis-36 gap-1"
+        >Von<Input type="date" v-model="period.from" :disabled="busy"
+      /></label>
+      <label class="grid min-w-0 flex-1 basis-36 gap-1"
+        >Bis einschließlich<Input type="date" v-model="period.through" :disabled="busy"
+      /></label>
+      <Button type="submit" :disabled="busy || !valid">Abrechnung laden</Button>
+    </form>
+    <p v-if="!reportUntil(period.from, period.through)" role="alert">
+      Bitte höchstens 731 Kalendertage auswählen.
+    </p>
+    <AsyncState v-if="busy || failure" :state="failure ?? 'loading'" @retry="selected ? load() : find()" />
+    <AsyncState v-else-if="!accounts.length" state="empty" />
+    <template v-else-if="visible">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="font-semibold">{{ visible.report.lecturer.display_name }}</h3>
+          <p class="text-sm text-muted-foreground">
+            {{ visible.report.time_zone }} · {{ visible.report.totals.sessions }} Termine ·
+            {{ visible.report.totals.teaching_minutes }} Minuten
+          </p>
+        </div>
+        <div class="flex gap-2">
+          <Button variant="outline" @click="load('csv')">CSV</Button
+          ><Button variant="outline" @click="load('json')">JSON</Button>
+        </div>
+      </div>
+      <Card v-for="entry in visible.report.totals.currencies" :key="entry.currency" class="space-y-1">
+        <h3 class="font-medium">Honorare · {{ entry.currency }}</h3>
+        <p>
+          Bestätigt {{ entry.confirmed_fee }} · Berechnet {{ entry.invoiced }} · Bezahlt {{ entry.paid }} ·
+          Offen {{ entry.outstanding }}
+        </p>
+        <p v-if="entry.gross !== null">
+          Auftragswert {{ entry.gross }} · Plattformanteil {{ entry.platform ?? '–' }}
+        </p>
+        <p v-if="entry.missing_gross">Fehlende Auftragswerte ({{ entry.missing_gross }})</p>
+      </Card>
+      <details>
+        <summary class="cursor-pointer py-3">Monatsübersicht</summary>
+        <ul class="grid gap-3 md:grid-cols-2">
+          <li v-for="month in visible.report.months" :key="month.month" class="rounded-md border p-3 text-sm">
+            <strong>{{ month.month.slice(0, 7) }}</strong> · {{ month.sessions }} Termine ·
+            {{ month.teaching_minutes }} Min.
+            <p v-for="entry in month.currencies" :key="entry.currency">
+              {{ entry.currency }} · Honorar {{ entry.confirmed_fee }} · Bezahlt {{ entry.paid }} · Offen
+              {{ entry.outstanding }}
+            </p>
+          </li>
+        </ul>
+      </details>
+      <p v-if="visible.assignments.summary">
+        {{ visible.assignments.summary.assignments }} Aufträge ·
+        {{ visible.assignments.summary.upcoming }} anstehend ·
+        {{ visible.assignments.summary.in_progress }} laufend ·
+        {{ visible.assignments.summary.completed }} abgeschlossen
+      </p>
+      <Card v-for="item in visible.assignments.items" :key="item.claim_id" class="space-y-1 break-words">
+        <h3 class="font-medium">{{ item.title }} · {{ labels[item.state] }}</h3>
+        <p>
+          {{ new Date(item.starts_at).toLocaleDateString('de-DE', { timeZone: visible.report.time_zone }) }} –
+          {{ new Date(item.ends_at).toLocaleDateString('de-DE', { timeZone: visible.report.time_zone }) }} ·
+          {{ item.sessions }} Termine · {{ item.teaching_minutes }} Min.
+        </p>
+        <p>
+          Honorar {{ item.confirmed_fee }} {{ item.currency }}
+          {{ item.fee_in_period ? '' : '(außerhalb des Zeitraums)' }}
+        </p>
+        <p v-if="item.gross !== null">
+          Auftragswert {{ item.gross }} {{ item.currency }} · Plattformanteil {{ item.platform ?? '–' }}
+        </p>
+      </Card>
+      <Button v-if="visible.assignments.next_cursor" variant="outline" @click="load('more')"
+        >Weitere Aufträge anzeigen</Button
+      >
+    </template>
+  </section>
+</template>

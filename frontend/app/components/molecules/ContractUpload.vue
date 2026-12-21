@@ -1,0 +1,20 @@
+<script setup lang="ts">
+import { shallowRef } from 'vue'
+import FilePicker from '~/components/ui/FilePicker.vue'
+import Button from '~/components/ui/Button.vue'
+defineProps<{ busy: boolean }>()
+defineEmits<{ upload: [file: File, request: string] }>()
+const pick = shallowRef<{ file: File; request: string }>()
+function select(file: File) {
+  pick.value = { file, request: crypto.randomUUID() }
+}
+</script>
+<template>
+  <div class="grid min-w-0 gap-2">
+    <FilePicker label="Vertrags-PDF auswählen" accept=".pdf" :disabled="busy" @select="select" />
+    <p v-if="pick" class="wrap-anywhere text-sm">{{ pick.file.name }}</p>
+    <Button v-if="pick" variant="outline" :disabled="busy" @click="$emit('upload', pick.file, pick.request)"
+      >PDF hochladen</Button
+    >
+  </div>
+</template>

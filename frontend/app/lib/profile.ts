@@ -151,16 +151,38 @@ async function collect<T>(
     if (page.length < 500) return rows
   }
 }
-export async function readQualifications(
+export async function readProfileRoles(client: SupabaseClient, session: Session, signal: AbortSignal) {
+  return z
+    .array(z.string())
+    .parse(await directory(client, session, { p_lookup: 'roles', user: session.user.id }, signal))
+}
+
+export function hasProfileDocuments(roles: readonly string[]) {
+  return roles.some((role) => role !== 'guest' && role !== 'participant')
+}
+export type ProfileTopic = z.infer<typeof topic>
+export async function readTopics(client: SupabaseClient, session: Session, signal: AbortSignal) {
+  return collect(client, session, signal, { p_lookup: 'topics', parents: false }, topic, (r) => r.id)
+}
+
+export async function readQualificationDirectory(
   client: SupabaseClient,
   session: Session,
   signal: AbortSignal,
-): Promise<Qualification[]> {
-  const actor = session.user.id
-  const roles = z
-    .array(z.string())
-    .parse(await directory(client, session, { p_lookup: 'roles', user: actor }, signal))
-  if (!roles.some((role) => ['lecturer', 'senior_lecturer', 'admin'].includes(role))) return []
+  knownRoles?: readonly string[],
+) {
+  const roles = knownRoles ?? (await readProfileRoles(client, session, signal))
+  if (!roles.some((role) => ['lecturer', 'senior_lecturer', 'admin'].includes(role)))
+    return { rows: [], options: [] }
+  return qualificationTopics(client, session, signal, session.user.id)
+}
+export async function qualificationTopics(
+  client: SupabaseClient,
+  session: Session,
+  signal: AbortSignal,
+  actor: string,
+) {
+  identity.parse(actor)
   const rows = await collect(
     client,
     session,
@@ -170,17 +192,14 @@ export async function readQualifications(
     (r) => r.topic_id,
   )
   if (rows.some((row) => row.user_id !== actor)) throw new Error('profile_actor')
-  if (!rows.length) return []
-  const topics = await collect(
-    client,
-    session,
-    signal,
-    { p_lookup: 'topics', parents: false },
-    topic,
-    (r) => r.id,
-  )
+  const topics = await readTopics(client, session, signal)
   const labels = new Map(topics.map((item) => [item.id, item]))
-  return rows
+  const selected = new Set(rows.map((row) => row.topic_id))
+  const options = topics
+    .filter((row) => !row.archived_at && !selected.has(row.id))
+    .map((row) => ({ id: row.id, title: row.label_de || row.label_en }))
+    .sort((a, b) => a.title.localeCompare(b.title, 'de'))
+  const assignments = rows
     .map((row) => {
       const item = labels.get(row.topic_id)
       return {
@@ -192,6 +211,25 @@ export async function readQualifications(
       }
     })
     .sort((a, b) => a.title.localeCompare(b.title, 'de'))
+  return { rows: assignments, options }
+}
+
+export async function selectExpertise(
+  client: SupabaseClient,
+  session: Session,
+  topicId: string,
+  selected: boolean,
+  signal: AbortSignal,
+) {
+  await assertCurrent(client, session)
+  signal.throwIfAborted()
+  const { error } = await client
+    .rpc('save_own_expertise', { p_topic_id: identity.parse(topicId), p_selected: selected })
+    .setHeader('Authorization', 'Bearer ' + session.access_token)
+    .abortSignal(signal)
+  if (error) throw error
+  await assertCurrent(client, session)
+  signal.throwIfAborted()
 }
 
 const file = z.object({
@@ -206,12 +244,23 @@ const file = z.object({
   deleted_at: z.null(),
 })
 export type ProfileFile = z.infer<typeof file>
+export type DocumentCursor = { at: string; id: string }
+export function ensureProgress(last: DocumentCursor | undefined, current: DocumentCursor) {
+  if (!last) return
+  // Millisecond rounding alone can reject a valid microsecond boundary.
+  const micros = (at: string) => Number((at.match(/\.(\d+)/)?.[1] ?? '').padEnd(6, '0').slice(3, 6))
+  const delta = Date.parse(last.at) - Date.parse(current.at) || micros(last.at) - micros(current.at)
+  if (last.id === current.id || delta < 0 || (delta === 0 && current.id >= last.id))
+    throw new Error('profile_cursor')
+}
 export async function readProfileFiles(
   client: SupabaseClient,
   session: Session,
   kind: ProfileFile['kind'],
   signal: AbortSignal,
+  owner = session.user.id,
 ) {
+  identity.parse(owner)
   const rows: ProfileFile[] = []
   const seen = new Set<string>()
   for (;;) {
@@ -220,7 +269,7 @@ export async function readProfileFiles(
     const { data, error } = await client
       .rpc('document_index', {
         p_lookup: 'page',
-        owner: session.user.id,
+        owner,
         kind,
         before_at: last?.created_at,
         before_id: last?.id,
@@ -231,8 +280,12 @@ export async function readProfileFiles(
     if (error) throw error
     const page = z.array(file).max(250).parse(data)
     for (const row of page) {
-      if (row.kind !== kind || row.owner_id !== session.user.id || seen.has(row.id))
-        throw new Error('profile_file')
+      const previous = rows.at(-1)
+      ensureProgress(previous && { at: previous.created_at, id: previous.id }, {
+        at: row.created_at,
+        id: row.id,
+      })
+      if (row.kind !== kind || row.owner_id !== owner || seen.has(row.id)) throw new Error('profile_file')
       seen.add(row.id)
       rows.push(row)
     }

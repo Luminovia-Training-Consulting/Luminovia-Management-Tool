@@ -13,13 +13,13 @@ const groups = computed(() => Object.groupBy(props.items, (x) => day.format(new 
   <div class="grid gap-5">
     <section v-for="(rows, date) in groups" :key="date" class="grid gap-2">
       <h3 class="text-sm font-semibold text-muted-foreground">{{ date }}</h3>
-      <Card class="divide-y p-0">
+      <Card class="gap-0 divide-y overflow-hidden p-0">
         <div v-for="item in rows" :key="(item.job ? 'job-' : '') + item.id" class="flex items-center">
           <Button
             v-if="item.run && !item.job"
             as-child
             variant="ghost"
-            class="h-auto w-full justify-start gap-3 px-4 py-4 text-left"
+            class="h-auto w-full min-w-0 justify-start gap-3 px-4 py-4 text-left whitespace-normal"
           >
             <NuxtLink :to="{ path: '/courses', query: { run: item.run, view: 'course' } }">
               <AgendaSummary :item="item" course />
@@ -28,7 +28,7 @@ const groups = computed(() => Object.groupBy(props.items, (x) => day.format(new 
           <Button
             v-else
             variant="ghost"
-            class="h-auto min-w-0 flex-1 justify-start gap-3 px-4 py-4 text-left"
+            class="h-auto min-w-0 flex-1 justify-start gap-3 px-4 py-4 text-left whitespace-normal"
             @click="$emit('select', item)"
           >
             <AgendaSummary :item="item" />

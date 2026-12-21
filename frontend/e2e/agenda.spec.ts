@@ -1,0 +1,179 @@
+import { test, expect } from '@playwright/test'
+import { actor, signIn } from './isolated-login'
+
+test('private appointment, course detail and calendar round trip', async ({ page }) => {
+  const id = '6f247166-721f-4109-a502-ff50c241f372'
+  const created = '6afdc9ab-8c31-47c6-8246-74ae2447e84a'
+  const slot = { id: actor, starts_at: '2030-07-08T10:00:00Z', ends_at: '2030-07-08T12:00:00Z' }
+  const course = {
+    id,
+    organisation_id: actor,
+    course_sessions: [slot],
+    published: true,
+    archived_at: null,
+    created_at: slot.starts_at,
+    time_zone: 'Europe/Berlin',
+    delivery_type: 'online',
+    venue: null,
+    teaching_language: 'de',
+    jobs: [{ id: created, status: 'published', title: 'Kursleitung', company_internal: false }],
+    organisations: { name: 'Beispiel GmbH' },
+  }
+  const content = { title: 'Planungsseminar', description: 'Kapitel 1', exam_required: false }
+  const writes: string[] = []
+  const unexpected: string[] = []
+  let details = 0
+  let lms = true
+  let materialReads = 0
+  let personal: Record<string, unknown> | undefined
+  page.on('pageerror', (error) => unexpected.push(error.message))
+  await page.route('**/backend/**', async (route) => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname.split('/').pop()
+    const reply = (json: unknown) => route.fulfill({ json })
+    switch (path) {
+      case 'personal_calendar_window':
+        return reply({
+          items: req.postDataJSON().p_kind === 'personal' && personal ? [personal] : [],
+          has_more: false,
+        })
+      case 'apply_json_calendar_commands': {
+        const { p_payload } = req.postDataJSON()
+        const action = p_payload.operations[0]
+        expect(p_payload.scope).toBe('personal')
+        writes.push(action.action)
+        if (action.action === 'create')
+          personal = { ...action.values, id: created, user_id: actor, edit_version: 1 }
+        if (action.action === 'update') {
+          expect(action).toEqual({
+            id: created,
+            expected_version: 1,
+            action: 'update',
+            values: { title: 'Geändert' },
+          })
+          personal = { ...personal, ...action.values, edit_version: 2 }
+        }
+        if (action.action === 'delete') {
+          expect(action).toEqual({ id: created, expected_version: 2, action: 'delete' })
+          personal = undefined
+        }
+        return reply({
+          scope: 'personal',
+          results: [{ action: action.action, id: created, version: personal?.edit_version ?? null }],
+        })
+      }
+      case 'calendar_course_runs':
+        return reply({
+          items: [{ ...course, course_templates: content, lecturers: [{ display_name: 'Beispielperson' }] }],
+          next_after: null,
+        })
+      case 'global_calendar_events':
+        return reply({ items: [], has_more: false, next_cursor: null })
+      case 'installation_capabilities':
+        return reply({ edition: 'internal', lms_available: lms })
+      case 'course_workspace':
+        expect(req.postDataJSON()).toEqual({
+          p_projection: materialReads === 1 ? 'browser' : 'browser_compact',
+          p_run_id: id,
+        })
+        materialReads++
+        return reply({
+          id,
+          share_options: materialReads === 2 ? [{ id: actor, version: 2, name: 'Lernhilfe.pdf' }] : [],
+          lms_enabled: false,
+          access: {
+            lms_enabled: false,
+            staff: true,
+            manager: true,
+            teacher: false,
+            learner: false,
+            client: false,
+          },
+          resources: [
+            {
+              id: created,
+              version: 1,
+              version_id: actor,
+              name: 'Lehrplan.pdf',
+              sha256: 'f'.repeat(64),
+              ownership_kind: 'staff',
+              category: 'material',
+              audience: 'staff',
+              acknowledged: false,
+              can_remove: true,
+            },
+          ],
+        })
+      case 'course_workspace_action':
+        expect(req.postDataJSON()).toEqual({
+          p_run_id: id,
+          p_action: 'resource_share',
+          p_expected_version: 0,
+          p_payload: { audience: 'participants', category: 'material', version_id: actor },
+        })
+        writes.push(path)
+        return reply({ id: created })
+      case 'course_library':
+        if (req.postDataJSON().run) {
+          details++
+          return reply([{ ...course, course_templates: content }])
+        }
+        return reply([{ ...course, course_template_summary: content }])
+      case 'access':
+        return reply({ can_admin: false, kinds: [] })
+      default:
+        unexpected.push(String(path))
+        return reply(null)
+    }
+  })
+  await signIn(page, undefined, true)
+  await page.getByRole('link', { name: 'Zum Kalender' }).click()
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  await click('Privater Termin')
+  await page.getByLabel('Titel', { exact: true }).fill('Vorbereitung')
+  await click('Speichern')
+  await page.getByRole('button', { name: /Vorbereitung/ }).click()
+  await click('Termin bearbeiten')
+  await page.getByLabel('Titel', { exact: true }).fill('Geändert')
+  await click('Speichern')
+  await page.getByRole('button', { name: /Geändert/ }).click()
+  await click('Termin bearbeiten')
+  await click('Löschen')
+  expect(writes).toEqual(['create', 'update'])
+  await click('Löschen bestätigen')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(writes).toEqual(['create', 'update', 'delete'])
+  await click('Kurse & Veranstaltungen')
+  await page.getByRole('link', { name: /Planungsseminar/ }).click()
+  await expect(page.getByText('Kapitel 1')).toBeVisible()
+  expect(details).toBe(1)
+  expect(materialReads).toBe(0)
+  await page.getByRole('tab', { name: 'Materialien' }).click()
+  await expect(page.getByText('Lehrplan.pdf')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Lehrplan.pdf herunterladen' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Als gelesen markieren' })).toHaveCount(0)
+  await click('Geprüfte Datei auswählen')
+  await page.getByRole('combobox', { name: 'Geprüfte Version' }).selectOption(actor)
+  await page.getByRole('combobox', { name: 'Sichtbar für' }).selectOption('participants')
+  await click('Version freigeben')
+  await expect(page.getByText('Datei freigegeben.')).toBeVisible()
+  await expect(page.getByText('Lehrplan.pdf')).toBeVisible()
+  expect(writes.at(-1)).toBe('course_workspace_action')
+  await page.getByRole('tab', { name: /Aufträge/ }).click()
+  await expect(page.getByRole('link', { name: 'Auftrag öffnen' })).toHaveAttribute(
+    'href',
+    '/jobs?job=' + created,
+  )
+  lms = false
+  await page.getByRole('tab', { name: 'Materialien' }).click()
+  await expect(page.getByText(/LMS ist für diese Installation deaktiviert/)).toBeVisible()
+  expect(materialReads).toBe(3)
+  await page.getByRole('tab', { name: /Termine/ }).click()
+  await page.getByRole('link', { name: /Im Kalender anzeigen/ }).click()
+  await expect(page.getByRole('button', { name: 'Kursfilter entfernen' })).toBeVisible()
+  await expect(page.getByLabel('Startdatum auswählen')).toHaveValue('2030-07-08')
+  await page.getByRole('searchbox').fill('Beispielperson')
+  await expect(page.getByRole('link', { name: /Planungsseminar/ })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect(unexpected).toEqual([])
+})
