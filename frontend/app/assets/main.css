@@ -20,6 +20,12 @@
   --destructive-foreground: #ffffff;
   --input: #a9b7cb;
   --calendar: #177abe;
+  --calendar-mint: #118267;
+  --calendar-yellow: #a77508;
+  --calendar-peach: #bd552b;
+  --calendar-lilac: #7557bc;
+  --calendar-pink: #b24280;
+  --calendar-slate: #5a6c85;
 }
 .dark {
   color-scheme: dark;
@@ -39,6 +45,12 @@
   --destructive-foreground: #401420;
   --input: #53627b;
   --calendar: #70c1ff;
+  --calendar-mint: #64d9b3;
+  --calendar-yellow: #efce71;
+  --calendar-peach: #ffa581;
+  --calendar-lilac: #bfaaef;
+  --calendar-pink: #ee9dcc;
+  --calendar-slate: #a3b2cc;
 }
 @theme inline {
   --color-canvas: var(--canvas);
@@ -57,6 +69,12 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-input: var(--input);
   --color-calendar: var(--calendar);
+  --color-calendar-mint: var(--calendar-mint);
+  --color-calendar-yellow: var(--calendar-yellow);
+  --color-calendar-peach: var(--calendar-peach);
+  --color-calendar-lilac: var(--calendar-lilac);
+  --color-calendar-pink: var(--calendar-pink);
+  --color-calendar-slate: var(--calendar-slate);
   --color-card: var(--surface);
   --color-card-foreground: var(--foreground);
   --color-popover: var(--elevated);

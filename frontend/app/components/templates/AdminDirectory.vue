@@ -6,6 +6,8 @@ import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import { adminLinks, areas, type AdminContext } from '~/lib/admin'
+import { useInstallation } from '~/composables/useInstallation'
+const { capabilities } = useInstallation()
 const props = defineProps<{ ctx: AdminContext }>()
 const route = useRoute()
 const routes = new Set(
@@ -14,7 +16,9 @@ const routes = new Set(
     .map((row) => row.path),
 )
 const sections = computed(() => {
-  const links = adminLinks(props.ctx.roles, props.ctx.permissions).filter((link) => routes.has(link.to))
+  const links = adminLinks(props.ctx.roles, props.ctx.permissions).filter(
+    (link) => routes.has(link.to) && (link.to !== '/workbench' || capabilities.value?.lms),
+  )
   return Object.entries(areas)
     .filter(([id]) => route.path === '/admin' || route.path === '/admin/' + id)
     .map(([id, title]) => ({ id, title, links: links.filter((link) => link.area === id) }))

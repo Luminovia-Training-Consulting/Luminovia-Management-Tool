@@ -34,6 +34,8 @@ export function adminLinks(roles: readonly string[], permissions: readonly strin
   add('operations', '/courses', 'Kurse', courses)
   add('operations', '/templates', 'Kursvorlagen', courses)
   add('operations', '/topics', 'Themen', has('taxonomy.manage'))
+  add('operations', '/workbench', 'Kursabschluss', courses)
+  add('platform', '/control-center', 'Leitstelle', jobs)
   add('operations', '/enquiries', 'Anfragen', management && organisations)
   add('operations', '/changes', 'Änderungsanträge', management)
   add('directory', '/admin/accounts', 'Konten und Rollen', has('users.manage'))

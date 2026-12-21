@@ -1,3 +1,4 @@
+import { classifyCourseOffer, type CourseOfferGroup } from '../../shared/courses/course-offer-status'
 import { z } from 'zod'
 
 export const coursePageSize = 50
@@ -17,6 +18,7 @@ const order = z.object({
   company_internal: z.boolean(),
   capacity: z.number().int().positive().optional(),
   claim_deadline: instant.nullish(),
+  first_session: z.array(z.object({ starts_at: instant })).optional(),
   job_claims: z
     .array(
       z.object({
@@ -136,12 +138,30 @@ export function indexCourse(row: CourseSummary) {
 }
 export type CourseEntry = ReturnType<typeof indexCourse>
 
-export function filterCourses(entries: CourseEntry[], term: string, status = 'all') {
-  if (!term.trim() && status === 'all') return entries
+export const offerFilters: Record<CourseOfferGroup, string> = {
+  openOffer: 'Offene Ausschreibung',
+  filledOffer: 'Besetzt',
+  draftOffer: 'Auftragsentwurf',
+  closedOffer: 'Geschlossen',
+  noOffer: 'Ohne Auftrag',
+  archivedRun: 'Archivierter Kurs',
+}
+export function filterCourses(
+  entries: CourseEntry[],
+  term: string,
+  status = 'all',
+  offer = 'all',
+  now = Date.now(),
+) {
+  if (!term.trim() && status === 'all' && offer === 'all') return entries
   const words = fold(term.trim()).split(/\s+/)
   return entries.filter((entry) => {
     const state = entry.row.archived_at ? 'archived' : entry.row.published ? 'published' : 'draft'
-    return (status === 'all' || status === state) && words.every((word) => entry.search.includes(word))
+    return (
+      (status === 'all' || status === state) &&
+      (offer === 'all' || classifyCourseOffer(entry.row, now) === offer) &&
+      words.every((word) => entry.search.includes(word))
+    )
   })
 }
 

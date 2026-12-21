@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { globalEventSchema, type GlobalEvent } from '../../shared/calendar/publications-schema'
 import type { SupabaseClient } from '@supabase/supabase-js'
 const instant = z.iso.datetime({ offset: true })
 const slot = z.object({ id: z.uuid(), starts_at: instant, ends_at: instant })
@@ -23,6 +24,8 @@ export interface Appointment {
   job?: string
   run?: string
   published?: boolean
+  customer?: boolean
+  event?: GlobalEvent
   personal?: { owner: string; version?: number; meeting: string; series?: string }
   context?: string
   topics?: string[]
@@ -44,6 +47,7 @@ const courses = z.object({
           })
           .nullable(),
         organisations: z.object({ name: z.string() }).nullish(),
+        organisation_id: z.uuid().nullish(),
         lecturers: z.array(z.object({ display_name: z.string() })).optional(),
         course_sessions: z.array(slot),
       }),
@@ -60,6 +64,9 @@ const events = z.object({
         updated_at: instant,
         published: z.literal(true),
         archived_at: z.null(),
+        time_zone: z.string().optional(),
+        link_url: z.string().optional(),
+        version: z.int().optional(),
       }),
     )
     .max(100),
@@ -67,7 +74,15 @@ const events = z.object({
   next_cursor: z.object({ at: instant, id: z.uuid() }).nullable(),
 })
 const metadata = z
-  .array(z.object({ id: z.uuid(), title: z.string(), course_run_id: z.uuid().nullable() }))
+  .array(
+    z.object({
+      id: z.uuid(),
+      title: z.string(),
+      course_run_id: z.uuid().nullable(),
+      organisation_id: z.uuid().nullish(),
+      organisation_name: z.string().nullish(),
+    }),
+  )
   .max(1000)
 
 async function request(
@@ -116,6 +131,7 @@ export async function courseRows(client: SupabaseClient, from: Date, to: Date, s
         result.push({
           id: 'course-' + session.id,
           run: run.id,
+          ...(run.organisation_id ? { customer: true } : {}),
           start: session.starts_at,
           end: session.ends_at,
           title: run.course_templates?.title || 'Kurstermin',
@@ -162,6 +178,7 @@ export async function eventRows(client: SupabaseClient, from: Date, to: Date, si
         start: event.starts_at,
         end: event.ends_at,
         published: true,
+        event: globalEventSchema.safeParse(event).data,
       })
     }
     if (!page.has_more) return result
@@ -201,7 +218,14 @@ export async function assignmentRows(
   }
   return rows.map((row) => {
     const job = row.job && jobs.get(row.job)
-    return job ? { ...row, title: job.title || row.title, run: job.course_run_id ?? undefined } : row
+    return job
+      ? {
+          ...row,
+          title: job.title || row.title,
+          run: job.course_run_id ?? undefined,
+          ...(job.organisation_id || job.organisation_name ? { customer: true } : {}),
+        }
+      : row
   })
 }
 export function localDay(date: Date, offset = 0) {

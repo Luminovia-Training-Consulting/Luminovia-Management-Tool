@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useJobRequest } from '~/composables/useJobRequest'
+import { useScopedAction } from '~/composables/useScopedAction'
 import {
   publication,
   publicationPeople,
@@ -19,7 +19,7 @@ import Select from '~/components/ui/Select.vue'
 const props = defineProps<{ job: string }>()
 const emit = defineEmits<{ changed: [] }>()
 const open = ref(false)
-const { busy, state, data, retry, error, run } = useJobRequest(
+const { busy, state, data, retry, error, run } = useScopedAction(
   () => (open.value ? props.job : undefined),
   (rpc) => publication(rpc, props.job),
 )

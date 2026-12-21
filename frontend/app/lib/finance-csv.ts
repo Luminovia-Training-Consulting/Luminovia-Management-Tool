@@ -1,18 +1,8 @@
 import { saveBlob } from './document-download'
 import { accountingExportSchema, type AccountingExport } from './finance-ledger-schema'
 
-/** Escape cell text, line breaks and formula prefixes to keep authored exports from becoming spreadsheet formulas. */
-export function csvCell(value: unknown) {
-  if (typeof value === 'number' && Number.isFinite(value)) return `"${value}"`
-  let text = String(value ?? '').replace(/[\r\n\t]/g, ' ')
-  if (/^\s*[=+\-@]/.test(text)) text = `'${text}`
-  return `"${text.replaceAll('"', '""')}"`
-}
-
-/** Produce UTF-8 CSV with BOM, CRLF and the same safe escaping for every row. */
-export function csvText(rows: unknown[][]) {
-  return '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n')
-}
+import { csvText } from '../../shared/finance/csv'
+export { csvCell, csvText } from '../../shared/finance/csv'
 
 /** Stable machine headers and the shared formula-safe encoder preserve exact
  * monetary strings while neutralizing authored spreadsheet expressions. */

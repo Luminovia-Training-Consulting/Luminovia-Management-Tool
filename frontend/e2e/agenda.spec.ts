@@ -21,6 +21,13 @@ test('private appointment, course detail and calendar round trip', async ({ page
   }
   const content = { title: 'Planungsseminar', description: 'Kapitel 1', exam_required: false }
   const writes: string[] = []
+  let monthReads = 0
+  let colors = {
+    version: 0,
+    personal_event_color: '#DCE9F8',
+    assignment_event_color: '#DCE9F8',
+    customer_event_color: '#DCE9F8',
+  }
   const unexpected: string[] = []
   let details = 0
   let lms = true
@@ -32,6 +39,16 @@ test('private appointment, course detail and calendar round trip', async ({ page
     const path = new URL(req.url()).pathname.split('/').pop()
     const reply = (json: unknown) => route.fulfill({ json })
     switch (path) {
+      case 'get_my_calendar_color_preferences':
+        return reply(colors)
+      case 'save_my_calendar_color_preferences':
+        expect(req.postDataJSON()).toMatchObject({ p_expected_version: 0, p_personal_event_color: '#E1EDDA' })
+        colors = { ...colors, version: 1, personal_event_color: '#E1EDDA' }
+        return reply(colors)
+      case 'create_my_personal_event_series':
+        expect(req.postDataJSON().p_occurrences).toHaveLength(4)
+        writes.push('series')
+        return reply({ series_id: id, created: 4 })
       case 'personal_calendar_window':
         return reply({
           items: req.postDataJSON().p_kind === 'personal' && personal ? [personal] : [],
@@ -63,6 +80,7 @@ test('private appointment, course detail and calendar round trip', async ({ page
         })
       }
       case 'calendar_course_runs':
+        monthReads++
         return reply({
           items: [{ ...course, course_templates: content, lecturers: [{ display_name: 'Beispielperson' }] }],
           next_after: null,
@@ -174,6 +192,29 @@ test('private appointment, course detail and calendar round trip', async ({ page
   await expect(page.getByLabel('Startdatum auswählen')).toHaveValue('2030-07-08')
   await page.getByRole('searchbox').fill('Beispielperson')
   await expect(page.getByRole('link', { name: /Planungsseminar/ })).toBeVisible()
+  await click('Monatsansicht')
+  await expect(page.getByRole('button', { name: '2030-07-08 · 1 Termin' })).toBeVisible()
+  const reads = monthReads
+  await click('2030-07-09 · 0 Termine')
+  await expect(page.getByText('Keine passenden Termine an diesem Tag.')).toBeVisible()
+  await click('2030-07-08 · 1 Termin')
+  await expect(page.getByRole('link', { name: /Planungsseminar/ })).toBeVisible()
+  expect(monthReads).toBe(reads)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await click('Kalenderoptionen')
+  await click('Kalenderfarben')
+  await page.getByRole('combobox', { name: 'Private Termine' }).selectOption({ label: 'Mint' })
+  await click('Farben speichern')
+  await expect(page.getByText('Kalenderfarben gespeichert.')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await click('Meine Termine')
+  await click('Privater Termin')
+  await page.getByLabel('Titel', { exact: true }).fill('Wöchentliches Treffen')
+  await page.getByRole('combobox', { name: 'Wiederholung' }).selectOption('weekly')
+  await click('Serie prüfen')
+  expect(writes).not.toContain('series')
+  await click('Serie speichern')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(writes).toContain('series')
   expect(unexpected).toEqual([])
 })

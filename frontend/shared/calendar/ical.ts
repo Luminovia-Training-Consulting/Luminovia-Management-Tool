@@ -51,11 +51,10 @@ function instant(value: string) {
 function formatCalendar(
   events: CalendarEntry[],
   name: string,
-  generatedAt: string, shortName: string,
+  generatedAt: string,
+  shortName: string,
 ) {
-  const prodBrand =
-    shortName.replace(/[\r\n/]+/g, " ")
-      .trim() || "Luminovia";
+  const prodBrand = shortName.replace(/[\r\n/]+/g, " ").trim() || "Luminovia";
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -89,16 +88,23 @@ function formatCalendar(
 export function calendarFile(
   input: CalendarExportEvent[],
   name: string,
-  generatedAt = new Date().toISOString(), shortName = "Luminovia",
+  generatedAt = new Date().toISOString(),
+  shortName = "Luminovia",
 ) {
-  return formatCalendar(calendarExportSchema.parse(input), name, generatedAt, shortName);
+  return formatCalendar(
+    calendarExportSchema.parse(input),
+    name,
+    generatedAt,
+    shortName,
+  );
 }
 
 /** Serialize one visible publication without embedding the related link or its description. */
 export function globalEventCalendarFile(
   event: GlobalEvent,
   name: string,
-  generatedAt = new Date().toISOString(), shortName = "Luminovia",
+  generatedAt = new Date().toISOString(),
+  shortName = "Luminovia",
 ) {
   if (!event.published || event.archived_at !== null)
     throw new Error("The event must be published");
@@ -106,6 +112,7 @@ export function globalEventCalendarFile(
   return formatCalendar(
     [{ id, title, starts_at, ends_at, time_zone, kind: "global" }],
     name,
-    generatedAt, shortName,
+    generatedAt,
+    shortName,
   );
 }

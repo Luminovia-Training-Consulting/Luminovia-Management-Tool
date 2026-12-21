@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CourseCreator from './CourseCreator.vue'
+import CourseArchive from './CourseArchive.vue'
 import { draftOptions } from '~/lib/academy-courses'
 import { ref, shallowRef } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
@@ -29,6 +30,7 @@ function page(next?: LearningCursor) {
 <template>
   <div v-if="academyOptions" class="flex flex-wrap gap-2">
     <CourseCreator :flags="installation" :initial-options="academyOptions" @created="reload" />
+    <CourseArchive @changed="reload" />
   </div>
   <form class="flex gap-2" @submit.prevent="filter = { text: search.trim(), pages: [null] }">
     <SearchField

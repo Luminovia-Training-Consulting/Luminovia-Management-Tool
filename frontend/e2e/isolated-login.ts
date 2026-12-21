@@ -5,6 +5,7 @@ export async function signIn(
   permissions = ['courses.manage'],
   customInstallation = false,
   heading = 'Übersicht',
+  customOverview = false,
 ) {
   const id = actor
   const user = {
@@ -26,6 +27,16 @@ export async function signIn(
     const path = new URL(route.request().url()).pathname.split('/').pop()
     const reply = (json: unknown) => route.fulfill({ json })
     switch (path) {
+      case 'dashboard_preferences':
+      case 'session_directory':
+        if (customOverview || new URL(page.url()).pathname !== '/') return route.fallback()
+        if (path === 'session_directory')
+          return route.request().postDataJSON().p_lookup === 'roles' ? reply([]) : route.fallback()
+        return reply({
+          widget_order: ['teaching_day', 'activity', 'contracts', 'files', 'followups'],
+          hidden_widgets: [],
+          version: 0,
+        })
       case 'announcements':
         return route.request().postDataJSON().p_limit === 3
           ? reply({ items: [], as_of: new Date().toISOString(), has_more: false, next_cursor: null })

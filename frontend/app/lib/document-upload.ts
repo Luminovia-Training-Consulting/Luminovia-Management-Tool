@@ -2,7 +2,9 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { documentEndpoint } from './document-download'
 import { assertCurrent } from './portal-setup'
+export const expenseReceiptFiles = '.pdf,.png,.jpeg,.jpg,.webp'
 export type UploadTarget = (
+  | { scope: 'expense-receipt'; kind: 'expense_receipt' }
   | { scope: 'personal'; kind: 'cv' | 'certificate' | 'contract'; ownerId?: string }
   | { scope: 'personal'; kind: 'material' | 'invoice' | 'avatar' }
   | { scope: 'academy-material' | 'academy-attendance'; kind: 'material'; targetId: string }
@@ -38,7 +40,14 @@ export async function uploadDocument(
   form.set('file', file)
   const endpoint = documentEndpoint(config.supabaseUrl)
   const academy = 'targetId' in target
-  if (academy) {
+  const receipt = target.scope === 'expense-receipt'
+  if (receipt) {
+    if (target.replaceId !== undefined) throw new Error('upload_scope')
+    if (file.size > 10 * 1024 * 1024) throw new Error('file_size')
+    if (!expenseReceiptFiles.split(',').some((ext) => file.name.toLowerCase().endsWith(ext)))
+      throw new Error('file_type')
+    endpoint.searchParams.set('mode', target.scope)
+  } else if (academy) {
     if (target.replaceId !== undefined) throw new Error('upload_scope')
     if (target.scope === 'academy-attendance' && !file.name.toLowerCase().endsWith('.pdf'))
       throw new Error('file_type')
@@ -55,7 +64,7 @@ export async function uploadDocument(
     throw new Error('file_type')
   if (target.scope === 'organisation')
     form.set('contract_organisation_id', z.uuid().parse(target.organisationId))
-  else if (!academy) form.set('scope', target.scope)
+  else if (!academy && !receipt) form.set('scope', target.scope)
   const owner =
     target.scope === 'personal' &&
     target.kind !== 'invoice' &&
@@ -94,7 +103,7 @@ export async function uploadDocument(
         current_version_id: z.uuid(),
         status: z.literal('clean'),
         owner_id: z.literal(owner),
-        scope: z.literal(target.scope === 'organisation' || academy ? 'personal' : target.scope),
+        scope: z.literal(target.scope === 'organisation' || academy || receipt ? 'personal' : target.scope),
         ...(academy ? { uploaded_by: z.literal(session.user.id) } : {}),
         kind: z.literal(target.kind),
         ...(target.scope === 'room' ? { room_id: z.literal(target.roomId) } : {}),

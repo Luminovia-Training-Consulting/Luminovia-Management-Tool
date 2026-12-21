@@ -62,9 +62,26 @@ test('enquiry-linked course draft pins the company across save, close and resume
       case 'organisation_directory':
         return reply([company])
       case 'course_creator_drafts':
+        if (req.postDataJSON().p_draft_id && req.postDataJSON().p_draft_id !== actor) return reply([])
         return reply([req.postDataJSON().p_draft_id ? draft : { ...draft, payload: null }])
       case 'course_creator_draft_action': {
         const body = req.postDataJSON()
+        if (body.p_draft_id !== actor) {
+          expect(body).toMatchObject({
+            p_action: 'save',
+            p_expected_revision: 0,
+            p_payload: {
+              run: { sessions: [{ starts_at: '2032-04-04T09:00', ends_at: '2032-04-04T17:00' }] },
+            },
+          })
+          return reply({
+            ...draft,
+            id: body.p_draft_id,
+            revision: 1,
+            from_enquiry: false,
+            payload: body.p_payload,
+          })
+        }
         writes.push(body.p_action)
         expect(body).toMatchObject({
           p_action: 'save',
@@ -93,4 +110,10 @@ test('enquiry-linked course draft pins the company across save, close and resume
   await dialog.getByRole('button', { name: 'Fortsetzen' }).click()
   await expect(dialog.getByLabel('Kurstitel')).toHaveValue('Inhouse')
   expect(writes).toEqual(['save'])
+  await page.goto('/calendar?day=2032-04-04&scope=courses')
+  await page.getByRole('link', { name: 'Kurs planen' }).click()
+  await dialog.getByLabel('Kurstitel').fill('Neuer Kurs')
+  await dialog.getByRole('button', { name: 'Weiter' }).click()
+  await expect(dialog.getByLabel('Beginn')).toHaveValue('2032-04-04T09:00')
+  await expect(dialog.getByLabel('Ende')).toHaveValue('2032-04-04T17:00')
 })

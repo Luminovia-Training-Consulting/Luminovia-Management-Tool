@@ -309,3 +309,164 @@ test('Manage private reference visibility, views and scheduled releases', async 
   await expect.poll(() => publication).toBe(1)
   expect(errors).toEqual([])
 })
+
+test('Assignment requires explicit approval of a contract exception, appeals use their own review scope', async ({
+  page,
+}) => {
+  const errors: string[] = []
+  let assigned = false,
+    reviewed = false
+  const lecturer = crypto.randomUUID(),
+    date = new Date().toISOString()
+  page.on('pageerror', (err) => errors.push(err.message))
+  await page.route('**/backend/**', async (route) => {
+    const request = route.request(),
+      name = new URL(request.url()).pathname.split('/').pop()
+    const reply = (json: unknown) => route.fulfill({ json })
+    switch (name) {
+      case 'session_directory':
+        return reply(['admin'])
+      case 'personal_calendar_window':
+        return reply({ items: [], has_more: false })
+      case 'job_discovery':
+        return reply({ items: [offer], has_more: false, next_cursor: null })
+      case 'job_detail':
+        return reply(offer)
+      case 'job_lifecycle':
+        return reply({
+          can_manage: true,
+          version: 4,
+          can_edit: false,
+          can_duplicate: false,
+          confirmed_count: assigned ? 1 : 0,
+          claims: [],
+        })
+      case 'training_block_review':
+      case 'my_job_allocation':
+        return reply(null)
+      case 'manual_assignment_candidates':
+        return reply([
+          { id: lecturer, name: 'Mia', terms_version: 6, quote: null, eligibility: 'exception_available' },
+        ])
+      case 'manual_assign_job_with_exception':
+        expect(request.postDataJSON()).toEqual({
+          p_job_id: job,
+          p_lecturer_id: lecturer,
+          p_expected_job_version: 4,
+          p_terms_version: 6,
+          p_request_id: expect.any(String),
+        })
+        assigned = true
+        return reply({ status: 'confirmed', claim_id: claim })
+      case 'assignment_removal_appeals':
+        return reply(
+          reviewed
+            ? []
+            : [
+                {
+                  job_id: job,
+                  claim_id: claim,
+                  title: 'Einspruch Kurs',
+                  display_name: 'Mia',
+                  removal_reason: null,
+                  reason: 'Fehlerhafte Stornierung',
+                  created_at: date,
+                  decision: null,
+                  decision_reason: null,
+                },
+              ],
+        )
+      case 'review_assignment_removal_appeal':
+        expect(request.postDataJSON()).toEqual({
+          p_claim_id: claim,
+          p_reason: 'Stornierung geklärt',
+          p_approve: true,
+        })
+        reviewed = true
+        return reply(null)
+    }
+    errors.push('Unexpected request ' + name)
+    return reply(null)
+  })
+  await signIn(page, ['jobs.manage'])
+  await page.goto('/jobs?job=' + job)
+  const btn = (name: string) => page.getByRole('button', { name, exact: true })
+  await page.getByText('Zuweisungen und Disposition', { exact: true }).click()
+  await btn('Lehrkraft zuweisen').click()
+  await page.getByRole('combobox', { name: /Lehrkraft/ }).selectOption(lecturer)
+  await expect(btn('Zuweisung bestätigen')).toBeDisabled()
+  await page.getByRole('checkbox', { name: /Vertragsausnahme/ }).click()
+  await btn('Zuweisung bestätigen').click()
+  await expect.poll(() => assigned).toBe(true)
+  await page.goto('/admin/assignments?view=appeals')
+  await expect(page).toHaveURL(/job-board\?view=appeals/)
+  await btn('Prüfen').click()
+  await page.getByLabel('Entscheidung begründen').fill('Stornierung geklärt')
+  await btn('Annehmen').click()
+  expect(reviewed).toBe(false)
+  await btn('Annahme bestätigen').click()
+  await expect.poll(() => reviewed).toBe(true)
+  expect(errors).toEqual([])
+})
+
+test('Direct board links bypass global pages, scope withdrawals to the exact job and verify the decision', async ({
+  page,
+}) => {
+  const errors: string[] = []
+  let read = 0,
+    reviewed = false
+  const lecturer = crypto.randomUUID()
+  const item = {
+    id: slot,
+    claim_id: claim,
+    job_id: job,
+    job_title: title,
+    lecturer_id: lecturer,
+    lecturer_name: 'Mia',
+    reason: 'Fortbildung',
+    status: 'pending',
+    can_review: true,
+    created_at: starts_at,
+  }
+  page.on('pageerror', (err) => errors.push(err.message))
+  await page.route('**/backend/**', async (route) => {
+    const request = route.request(),
+      name = new URL(request.url()).pathname.split('/').pop()
+    const reply = (json: unknown) => route.fulfill({ json })
+    switch (name) {
+      case 'session_directory':
+        return reply(['admin'])
+      case 'personal_calendar_window':
+        return reply({ items: [], has_more: false })
+      case 'job_detail':
+        expect(request.postDataJSON()).toEqual({ p_job_id: job })
+        return reply(offer)
+      case 'assignment_withdrawals':
+        read++
+        expect(request.postDataJSON()).toEqual({ p_job_id: job })
+        return reply({ items: reviewed ? [] : [item], can_review: true })
+      case 'review_assignment_withdrawal':
+        expect(request.postDataJSON()).toEqual({
+          p_withdrawal_id: slot,
+          p_approve: false,
+          p_reason: 'Vertretung fehlt',
+          p_request_id: expect.any(String),
+        })
+        reviewed = true
+        return reply({ id: slot, status: 'rejected' })
+    }
+    errors.push('Unexpected request ' + name)
+    return reply(null)
+  })
+  await signIn(page, ['jobs.manage'])
+  await page.goto('/admin/assignments?job=' + job + '&withdrawal=' + slot)
+  await expect(page).toHaveURL(/job-board\?job=/)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Fortbildung')).toBeVisible()
+  await dialog.getByRole('combobox').selectOption('reject')
+  await dialog.getByRole('textbox').fill('Vertretung fehlt')
+  await dialog.getByRole('button', { name: 'Entscheidung bestätigen' }).click()
+  await expect(page.getByText('Rückgabe abgelehnt.')).toBeVisible()
+  expect(read).toBeGreaterThanOrEqual(3)
+  expect(errors).toEqual([])
+})

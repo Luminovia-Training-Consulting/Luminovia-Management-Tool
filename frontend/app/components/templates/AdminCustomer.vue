@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch } from 'vue'
-import { z } from 'zod'
+import FilePicker from '~/components/ui/FilePicker.vue'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import {
   type Setup,
   readCustomer,
   customerCompanies,
   parseCustomerDraft,
+  readCustomerFile,
+  customerIssue,
   saveCustomer,
 } from '~/lib/admin-brand'
 import { assertCurrent } from '~/lib/portal-setup'
@@ -48,31 +50,33 @@ watch(
   },
   { immediate: true },
 )
+async function inspect(file?: File) {
+  if (!current.value || busy.value) return
+  busy.value = true
+  message.value = ''
+  try {
+    const next = file ? await readCustomerFile(file) : parseCustomerDraft(draft.value)
+    await assertCurrent(props.ctx.client, props.ctx.session)
+    props.ctx.signal.throwIfAborted()
+    if (file) draft.value = JSON.stringify(next, null, 2)
+    proposal.value = next
+  } catch (cause) {
+    message.value = customerIssue(cause)
+  } finally {
+    busy.value = false
+  }
+}
 async function submit() {
   if (!current.value || busy.value) return
   message.value = ''
-  if (!proposal.value) {
-    try {
-      proposal.value = parseCustomerDraft(draft.value)
-    } catch (cause) {
-      message.value =
-        cause instanceof z.ZodError
-          ? 'Ungültige Felder · ' +
-            cause.issues
-              .slice(0, 6)
-              .map((item) => item.path.join('.') + ' (' + item.code + ')')
-              .join(', ')
-          : 'Ungültiges JSON oder mehr als 65.536 Zeichen.'
-    }
-    return
-  }
+  if (!proposal.value) return inspect()
   busy.value = true
   try {
     current.value = await saveCustomer(props.ctx, id.value, current.value, proposal.value)
     draft.value = JSON.stringify(current.value.settings, null, 2)
     message.value = 'Entwurf gespeichert.'
-  } catch {
-    message.value = 'Nicht bestätigt. Bitte prüfe Kontaktadresse und Revision.'
+  } catch (cause) {
+    message.value = customerIssue(cause)
   } finally {
     proposal.value = undefined
     busy.value = false
@@ -93,8 +97,8 @@ async function download() {
       new Blob([JSON.stringify(confirmed.settings, null, 2)], { type: 'application/json' }),
       'Kundeneinrichtung.json',
     )
-  } catch {
-    message.value = 'Export nicht verfügbar. Bitte lade den aktuellen Stand.'
+  } catch (cause) {
+    message.value = 'EXPORT_FAILED · ' + customerIssue(cause)
   } finally {
     busy.value = false
   }
@@ -123,8 +127,20 @@ async function download() {
         Die E-Mail-Adresse der ersten Administration muss als Unternehmenskontakt hinterlegt sein. Keine
         Passwörter oder Schlüssel eingeben.
       </p>
+      <FilePicker
+        v-if="!proposal"
+        label="JSON-Entwurf auswählen und prüfen"
+        accept=".json,application/json"
+        :disabled="busy"
+        @select="inspect"
+      />
       <label v-if="!proposal"
-        >JSON-Entwurf<Textarea v-model="draft" rows="16" maxlength="65536" spellcheck="false"
+        >JSON-Entwurf<Textarea
+          v-model="draft"
+          rows="16"
+          maxlength="65536"
+          spellcheck="false"
+          :disabled="busy"
       /></label>
       <p v-else class="wrap-anywhere">
         {{ proposal.legal_customer_name }} · {{ proposal.target.portal_origin }} ·

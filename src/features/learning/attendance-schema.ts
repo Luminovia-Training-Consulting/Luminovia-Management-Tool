@@ -9,7 +9,8 @@ const note = z.string().max(1000);
 const status = z.enum(["present", "absent", "excused"]);
 
 export const attendanceStatuses = status.options;
-export const maxAttendanceImportRows = 200;
+import { maxAttendanceImportRows } from "../../../frontend/shared/operations/table-limit.ts";
+export { maxAttendanceImportRows };
 export const attendanceImportRowSchema = z.strictObject({
   user_id: uuid,
   status,

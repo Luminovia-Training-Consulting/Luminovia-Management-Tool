@@ -8,8 +8,10 @@ import CourseClassroom from '~/components/organisms/CourseClassroom.vue'
 import CourseAttendance from './CourseAttendance.vue'
 import CourseProgress from './CourseProgress.vue'
 import CourseGradebook from './CourseGradebook.vue'
+import CourseCloseout from './CourseCloseout.vue'
 import CourseStudio from './CourseStudio.vue'
 import AcademyPlanning from './AcademyPlanning.vue'
+import CourseSeriesRevision from './CourseSeriesRevision.vue'
 import { z } from 'zod'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
@@ -249,6 +251,7 @@ async function execute(action: 'download' | 'resource_remove' | 'resource_acknow
         :disabled="busy || locked"
         @reload="refresh"
       />
+      <CourseSeriesRevision v-if="workspace.academy && workspace.access.manager && workspace.writable" :run="run" :disabled="busy || locked" @changed="refresh"/>
       <CourseStudio
         v-if="(workspace.academy || workspace.lms) && (workspace.access.learner || workspace.access.staff)"
         :room="workspace"
@@ -273,6 +276,13 @@ async function execute(action: 'download' | 'resource_remove' | 'resource_acknow
         :ctx="ctx"
         :disabled="busy || locked"
         @reload="refresh"
+      />
+      <CourseCloseout
+        v-if="!workspace.academy && workspace.lms && workspace.access.manager && permissions.includes('courses.manage') && ctx"
+        :key="run"
+        :ctx="{ ...ctx, permissions }"
+        :run="run"
+        :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
       />
       <CourseGradebook
         v-if="workspace.lms && (workspace.access.staff || workspace.access.learner)"

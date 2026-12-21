@@ -1,0 +1,102 @@
+<script setup lang="ts">
+import { ref, shallowRef, watch, onScopeDispose } from 'vue'
+import { DateTime } from 'luxon'
+import Button from '~/components/ui/Button.vue'
+import Input from '~/components/ui/Input.vue'
+import FilePicker from '~/components/ui/FilePicker.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { exportCalendar, importCalendar, parseImport, type CalendarPreview } from '~/lib/agenda-tools'
+import { saveBlob } from '~/lib/document-download'
+import { courseTime } from '~/lib/course-library'
+const props = defineProps<{ day: string; zone: string }>()
+const emit = defineEmits<{ changed: [] }>()
+const client = usePortal()
+const { session } = usePortalAuth()
+const first = DateTime.fromISO(props.day, { zone: 'UTC' }).startOf('month')
+const from = ref(first.toISODate()!)
+const to = ref(first.endOf('month').toISODate()!)
+const personal = ref(false)
+const preview = shallowRef<CalendarPreview>()
+const busy = ref(false)
+const message = ref(''),
+  error = ref('')
+let controller: AbortController | undefined
+function reset() {
+  controller?.abort()
+  preview.value = undefined
+  message.value = error.value = ''
+  busy.value = false
+}
+onScopeDispose(reset)
+watch([from, to, () => session.value?.access_token], reset, { flush: 'sync' })
+async function run(action: 'export' | 'read' | 'import', file?: File) {
+  if (!client || !session.value || busy.value) return
+  controller = new AbortController()
+  const ctx = { client, session: session.value, signal: controller.signal }
+  busy.value = true
+  message.value = error.value = ''
+  try {
+    if (action === 'export') {
+      const ics = await exportCalendar(ctx, from.value, to.value, props.zone, personal.value)
+      if (!ctx.signal.aborted)
+        saveBlob(
+          new Blob([ics], { type: 'text/calendar;charset=utf-8' }),
+          'kalender-' + from.value + '_' + to.value + '.ics',
+        )
+    } else if (action === 'read' && file) {
+      preview.value = undefined
+      const rows = await parseImport(file, props.zone, from.value, to.value, ctx.signal)
+      if (!ctx.signal.aborted) preview.value = rows
+    } else if (action === 'import' && preview.value) {
+      const result = await importCalendar(ctx, preview.value)
+      if (ctx.signal.aborted) return
+      message.value = result.created + ' angelegt · ' + result.skipped + ' übersprungen'
+      preview.value = undefined
+      emit('changed')
+    }
+  } catch {
+    if (!ctx.signal.aborted)
+      error.value =
+        action === 'read'
+          ? 'Datei, Zeitraum und Format prüfen. Bis zu 500 Termine sind möglich.'
+          : action === 'export'
+            ? 'Export fehlgeschlagen. Bitte einen Zeitraum innerhalb eines Monats wählen.'
+            : 'Import nicht bestätigt. Bitte Kalender vor einem erneuten Versuch prüfen.'
+  } finally {
+    if (!ctx.signal.aborted) busy.value = false
+  }
+}
+</script>
+<template>
+  <fieldset :disabled="busy" class="grid min-w-0 gap-3 text-sm">
+    <p>Zeitzone · {{ zone }}</p>
+    <label>Von<Input v-model="from" type="date" required /></label>
+    <label>Bis einschließlich<Input v-model="to" type="date" required /></label>
+    <h3 class="border-t pt-3 font-semibold">Kalender exportieren</h3>
+    <p>Der Export umfasst bis zu 500 Termine innerhalb eines Monats.</p>
+    <label class="flex items-center gap-2"><Checkbox v-model="personal" />Private Termine einschließen</label>
+    <Button variant="outline" @click="run('export')">ICS herunterladen</Button>
+    <h3 class="border-t pt-3 font-semibold">Private Termine importieren</h3>
+    <FilePicker label="ICS oder JSON auswählen" accept=".ics,.json" @select="run('read', $event)" />
+    <p v-if="busy" role="status">Verarbeitung läuft …</p>
+    <p v-if="message" role="status">{{ message }}</p>
+    <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
+    <template v-if="preview">
+      <p>
+        Vorschau · {{ preview.p_events.length }} {{ preview.p_events.length === 1 ? 'Termin' : 'Termine' }}
+      </p>
+      <ul class="max-h-60 divide-y overflow-y-auto">
+        <li v-for="row in preview.p_events" :key="row.uid" class="grid gap-1 py-2 wrap-anywhere">
+          <strong>{{ row.title }}</strong>{{ courseTime(row.starts_at, row.time_zone) }} –
+          {{ courseTime(row.ends_at, row.time_zone) }} ·
+          {{ row.time_zone }}
+          <p>{{ row.description }}</p>
+        </li>
+      </ul>
+      <Button @click="run('import')">Geprüfte Termine importieren</Button>
+      <Button variant="outline" @click="reset">Abbrechen</Button>
+    </template>
+  </fieldset>
+</template>

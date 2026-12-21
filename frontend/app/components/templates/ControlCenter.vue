@@ -1,0 +1,167 @@
+<script setup lang="ts">
+import { computed, ref, shallowRef, onScopeDispose } from 'vue'
+import { dateTime } from '../../../shared/courses/dates'
+import { adminFailure, type AdminContext } from '~/lib/admin'
+import {
+  defaultPeriod,
+  validPeriod,
+  controlReport,
+  confirmedFinance,
+  queueGroups,
+  type ControlCenter,
+} from '~/lib/control'
+import { exportForecast } from '~/lib/finance-forecast'
+import SearchField from '~/components/atoms/SearchField.vue'
+import OperationsQueue from '~/components/molecules/OperationsQueue.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import Input from '~/components/ui/Input.vue'
+import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
+import StartPlanning from './StartPlanning.vue'
+import TrainingIndicators from './TrainingIndicators.vue'
+const props = defineProps<{ ctx: AdminContext }>()
+const has = (permission: string) => props.ctx.permissions.includes(permission)
+const draft = ref(defaultPeriod(props.ctx.zone)),
+  period = shallowRef({ ...draft.value }),
+  search = ref('')
+const report = shallowRef<ControlCenter>(),
+  finance = shallowRef<Awaited<ReturnType<typeof confirmedFinance>>>()
+const error = ref<'unavailable' | 'denied'>(),
+  financeError = ref(false),
+  training = ref(false),
+  exporting = ref(false)
+const groups = computed(() => (report.value ? queueGroups(report.value, props.ctx.permissions) : []))
+const requests = computed(() => {
+  const query = search.value.trim().toLocaleLowerCase('de')
+  const data = report.value
+  if (!data) return []
+  return data.requests
+    .filter(
+      (r) => !query || [r.title, r.organisation_name].some((v) => v.toLocaleLowerCase('de').includes(query)),
+    )
+    .map((item) => ({
+      title: item.title,
+      detail: item.organisation_name + ' · ' + dateTime(item.created_at, 'de', data.time_zone),
+      to: item.job_id ? '/jobs/' + item.job_id : has('finance.gross.read') ? '/courses' : '',
+    }))
+})
+let controller: AbortController | undefined
+onScopeDispose(() => controller?.abort())
+async function refresh() {
+  if (!validPeriod(draft.value) || exporting.value) return
+  controller?.abort()
+  controller = new AbortController()
+  const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
+  period.value = { ...draft.value }
+  search.value = ''
+  error.value = undefined
+  financeError.value = false
+  report.value = undefined
+  finance.value = undefined
+  try {
+    report.value = await controlReport(ctx, period.value)
+    if (has('finance.manage')) {
+      try {
+        finance.value = await confirmedFinance(ctx, period.value)
+      } catch {
+        if (!ctx.signal.aborted) financeError.value = true
+      }
+    }
+  } catch (e) {
+    if (!ctx.signal.aborted) error.value = adminFailure(e)
+  }
+}
+async function download() {
+  if (exporting.value || !controller) return
+  exporting.value = true
+  const signal = AbortSignal.any([controller.signal, props.ctx.signal])
+  try {
+    const latest = await confirmedFinance({ ...props.ctx, signal }, period.value)
+    signal.throwIfAborted()
+    exportForecast(latest)
+  } catch {
+    financeError.value = true
+  } finally {
+    exporting.value = false
+  }
+}
+void refresh()
+</script>
+<template>
+  <div class="space-y-5">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-xl font-semibold">Leitstand</h1>
+      <div class="flex flex-wrap gap-3 text-sm underline">
+        <NuxtLink to="/changes">Änderungsanträge</NuxtLink
+        ><NuxtLink v-if="has('audit.read') || has('audit.activity.read')" to="/admin/audit"
+          >Aktivitätsprotokoll</NuxtLink
+        >
+      </div>
+    </header>
+    <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="refresh">
+      <label>Von<Input v-model="draft.from" type="date" required /></label
+      ><label>Bis (exklusiv)<Input v-model="draft.until" type="date" required /></label
+      ><Button type="submit" :disabled="!validPeriod(draft) || exporting">Aktualisieren</Button>
+    </form>
+    <p v-if="!validPeriod(draft)" role="alert">Bitte einen Zeitraum von 1 bis 93 Tagen wählen.</p>
+    <AsyncState v-if="error" :state="error" @retry="refresh" />
+    <AsyncState v-else-if="!report" state="loading" />
+    <template v-else>
+      <p class="text-sm text-muted-foreground">
+        {{ report.from }} bis vor {{ report.until }} · {{ report.time_zone }}
+      </p>
+      <div class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+        <OperationsQueue title="Unternehmensanfragen" :items="requests"
+          ><SearchField
+            v-if="report.requests.length > 8"
+            v-model="search"
+            label="Anfragen durchsuchen"
+            placeholder="Unternehmen oder Titel"
+        /></OperationsQueue>
+        <OperationsQueue v-for="group in groups" :key="group.title" v-bind="group" />
+      </div>
+      <template v-if="has('courses.manage') || has('finance.gross.read')">
+        <Button variant="outline" :aria-expanded="training" @click="training = !training"
+          >Trainingssteuerung {{ training ? 'ausblenden' : 'anzeigen' }}</Button
+        >
+        <TrainingIndicators v-if="training" :period="period" :ctx="ctx" />
+      </template>
+      <Card v-if="has('finance.manage')" class="grid gap-3 p-4 text-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h2 class="font-semibold">Bestätigte Aufträge und Zahlungen</h2>
+          <Button
+            v-if="finance?.months.length"
+            size="sm"
+            variant="outline"
+            :disabled="exporting"
+            @click="download"
+            >CSV exportieren</Button
+          >
+        </div>
+        <AsyncState v-if="financeError" state="unavailable" @retry="refresh" />
+        <AsyncState v-else-if="!finance" state="loading" />
+        <p v-else-if="!finance.months.length">Keine Buchungen.</p>
+        <template v-else
+          ><div
+            v-for="month in finance.months"
+            :key="month.month + month.currency"
+            class="grid gap-2 border-t pt-2 md:grid-cols-2 xl:grid-cols-5"
+          >
+            <strong>{{ month.month.slice(0, 7) }} · {{ month.currency }}</strong>
+            <span>Honorare {{ month.accepted_lecturer_cost.toLocaleString('de') }}</span
+            ><span>Zahlungen {{ month.lecturer_invoice_payments.toLocaleString('de') }}</span>
+            <template v-if="finance.gross_authorized"
+              ><span
+                >Umsatz {{ month.accepted_gross_known?.toLocaleString('de') ?? 'unbekannt' }}
+                {{ month.unknown_gross_claims ? '(' + month.unknown_gross_claims + ' offen)' : '' }}</span
+              ><span
+                >Marge {{ month.accepted_margin_known?.toLocaleString('de') ?? 'unbekannt' }}</span
+              ></template
+            >
+          </div></template
+        >
+      </Card>
+      <StartPlanning v-if="has('courses.manage')" :ctx="ctx" />
+    </template>
+  </div>
+</template>

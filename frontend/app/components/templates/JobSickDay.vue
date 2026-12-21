@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { useJobRequest } from '~/composables/useJobRequest'
+import { useScopedAction } from '~/composables/useScopedAction'
 import { readAllocation, type Allocation } from '~/lib/orders'
 import { reportIllness, teachingDays } from '~/lib/job-sick-day'
 import Button from '~/components/ui/Button.vue'
@@ -10,7 +10,7 @@ const props = defineProps<{ assignment: Allocation; zone: string }>()
 const emit = defineEmits<{ released: [] }>()
 const open = ref(false),
   day = ref('')
-const { data, error, run, state, retry, busy } = useJobRequest(
+const { data, error, run, state, retry, busy } = useScopedAction(
   () => (open.value ? props.assignment.id : undefined),
   async (_, ctx) => {
     const current = await readAllocation(ctx.client, ctx.session, props.assignment.job_id, ctx.signal)

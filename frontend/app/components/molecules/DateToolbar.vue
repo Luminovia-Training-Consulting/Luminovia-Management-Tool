@@ -2,9 +2,9 @@
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-vue-next'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
-defineProps<{ label: string; day: string }>()
+defineProps<{ label: string; day: string; monthly?: boolean }>()
 const shared = defineModel<boolean>('shared', { required: true })
-defineEmits<{ move: [number]; jump: [day: string]; create: [] }>()
+defineEmits<{ move: [number]; jump: [day: string]; create: []; toggle: [] }>()
 </script>
 <template>
   <div class="flex flex-wrap items-center justify-between gap-3">
@@ -17,12 +17,23 @@ defineEmits<{ move: [number]; jump: [day: string]; create: [] }>()
         aria-label="Startdatum auswählen"
         @change="$emit('jump', ($event.target as HTMLInputElement).value)"
       />
-      <Button variant="outline" size="icon" aria-label="Vorherige Woche" @click="$emit('move', -1)"
+      <Button
+        variant="outline"
+        size="icon"
+        :aria-label="monthly ? 'Vorheriger Monat' : 'Vorherige Woche'"
+        @click="$emit('move', -1)"
         ><ChevronLeft /></Button
       ><Button variant="outline" @click="$emit('move', 0)">Heute</Button
-      ><Button variant="outline" size="icon" aria-label="Nächste Woche" @click="$emit('move', 1)"
+      ><Button
+        variant="outline"
+        size="icon"
+        :aria-label="monthly ? 'Nächster Monat' : 'Nächste Woche'"
+        @click="$emit('move', 1)"
         ><ChevronRight
       /></Button>
+      <Button variant="outline" @click="$emit('toggle')">{{
+        monthly ? 'Wochenansicht' : 'Monatsansicht'
+      }}</Button>
     </div>
   </div>
   <div class="flex flex-wrap items-center justify-between gap-3">

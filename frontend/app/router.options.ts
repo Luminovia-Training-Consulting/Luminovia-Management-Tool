@@ -40,7 +40,7 @@ export default {
       {
         path: '/admin/assignments',
         redirect: (to) => ({
-          path: to.query.view === 'jobs' || to.query.view === 'appeals' ? '/job-board' : '/orders',
+          path: to.query.view === 'jobs' || to.query.view === 'appeals' || 'job' in to.query ? '/job-board' : '/orders',
           query: to.query,
           hash: to.hash,
         }),

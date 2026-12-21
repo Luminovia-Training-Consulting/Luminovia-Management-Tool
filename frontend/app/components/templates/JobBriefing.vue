@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
 import { computed, ref, watch } from 'vue'
-import { useJobRequest } from '~/composables/useJobRequest'
+import { useScopedAction } from '~/composables/useScopedAction'
 import {
   briefingValues,
   displayedContact,
@@ -21,7 +21,7 @@ const route = useRoute()
 const open = ref(route.hash === '#job-briefing')
 const values = ref<BriefingValues>()
 const saved = ref(false)
-const { busy, retry, state, error, data, run } = useJobRequest(
+const { busy, retry, state, error, data, run } = useScopedAction(
   () => (open.value && !props.job.dispatch_only ? props.job.id : undefined),
   (rpc) => readBriefing(rpc, props.job),
 )

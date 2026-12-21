@@ -70,7 +70,7 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
       if (!ctx.signal.aborted) busy.value = false
     }
   }
-  async function transfer(operation: (ctx: TemplateContext, record: T) => Promise<unknown>) {
+  async function transfer(operation: (ctx: TemplateContext, record: T) => Promise<unknown>, failure = 'Dateiübertragung fehlgeschlagen. Bitte prüfen und erneut versuchen.') {
     const ctx = current
     if (!ctx || busy.value || warning.value || value.value === undefined) return
     busy.value = true
@@ -82,7 +82,7 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
         transferError.value =
           courseFailure(error) === 'denied'
             ? 'Keine Berechtigung.'
-            : 'Dateiübertragung fehlgeschlagen. Bitte prüfen und erneut versuchen.'
+            : failure
     } finally {
       if (!ctx.signal.aborted) busy.value = false
     }

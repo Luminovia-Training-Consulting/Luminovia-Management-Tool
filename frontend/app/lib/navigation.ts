@@ -32,6 +32,9 @@ import {
   Megaphone,
   Library,
   ScrollText,
+  Tags,
+  ListTodo,
+  Gauge,
   BookOpenCheck,
 } from 'lucide-vue-next'
 import type { Installation } from './installation'
@@ -102,6 +105,9 @@ const portal: Group[] = [
     label: 'Verwaltung',
     items: [
       { to: '/admin', label: 'Verwaltungsübersicht', icon: SlidersHorizontal, any: adminAccess },
+      { to: '/workbench', label: 'Aufgaben', icon: ListTodo, any: ['courses.manage'], learning: true },
+      { to: '/control-center', label: 'Leitstand', icon: Gauge, any: ['jobs.manage'] },
+      { to: '/topics', label: 'Expertisen', icon: Tags, any: ['taxonomy.manage'] },
       { to: '/people', label: 'Personen', icon: Users },
       { to: '/admin/accounts', label: 'Benutzerkonten', icon: UserCog, any: ['users.manage'] },
       { to: '/enquiries', label: 'Kundenanfragen', icon: Inbox, any: ['organisations.manage'] },

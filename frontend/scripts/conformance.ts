@@ -1,3 +1,4 @@
+import { parse, compileTemplate } from 'vue/compiler-sfc'
 import { readdirSync, readFileSync } from 'node:fs'
 import { relative, resolve, sep } from 'node:path'
 const root = resolve('app')
@@ -9,6 +10,19 @@ for (const file of readdirSync(root, { recursive: true })) {
   const [folder, layer] = file.split(sep)
   const component = folder === 'components'
   const fail = (reason: string) => failures.push(relative(process.cwd(), resolve(root, file)) + ' ' + reason)
+  // Type checking alone can miss invalid interpolation and event expressions.
+  const { descriptor, errors } = parse(source, { filename: file })
+  for (const error of errors) fail(error.message)
+  if (descriptor.template && !errors.length) {
+    const result = compileTemplate({
+      source: descriptor.template.content,
+      filename: file,
+      id: file,
+      isProd: true,
+      compilerOptions: { expressionPlugins: ['typescript'] },
+    })
+    for (const error of result.errors) fail(typeof error === 'string' ? error : error.message)
+  }
   if (/#[\da-f]{3,8}\b|\b(?:rgb|hsl|oklch)a?\(|<style\b|\s:?[sS]tyle=/.test(source))
     fail('Use the central theme')
   if (layer !== 'ui' && /<(?:button|textarea|input|select|dialog)\b/.test(source))

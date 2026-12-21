@@ -1,3 +1,4 @@
+import { parseInvoiceLabels } from '../../shared/finance/invoice-input'
 import type { Attempt } from './request-key'
 export { requestKey, type Attempt } from './request-key'
 import { z } from 'zod'
@@ -289,4 +290,22 @@ export async function voidPayment(
     ctx.signal,
   )
   if (result !== null) throw new Error('invoice_unconfirmed')
+}
+
+export async function saveLabels(
+  ctx: FinanceContext,
+  mode: FinanceMode,
+  record: FinanceInvoice,
+  value: string,
+) {
+  const labels = parseInvoiceLabels(value)
+  const latest = await currentInvoice(ctx, mode, record.id)
+  if (invoiceRevision(record) !== invoiceRevision(latest)) throw new Error('invoice_changed')
+  await sessionRequest(
+    ctx.client,
+    ctx.session,
+    'set_invoice_labels',
+    { p_invoice_id: record.id, p_labels: labels },
+    ctx.signal,
+  )
 }

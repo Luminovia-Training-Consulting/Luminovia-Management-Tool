@@ -7,12 +7,13 @@ export async function sessionRequest(
   name: string,
   args: Record<string, unknown>,
   signal: AbortSignal,
+  rowId?: string,
 ) {
   signal.throwIfAborted()
   await assertCurrent(client, session)
   signal.throwIfAborted()
-  const { data, error, status } = await client
-    .rpc(name, args)
+  const query = client.rpc(name, args)
+  const { data, error, status } = await (rowId ? query.eq('id', rowId) : query)
     .setHeader('Authorization', 'Bearer ' + session.access_token)
     .abortSignal(signal)
   signal.throwIfAborted()

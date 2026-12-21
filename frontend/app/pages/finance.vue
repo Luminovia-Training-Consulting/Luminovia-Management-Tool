@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FinanceExpenses from '~/components/templates/FinanceExpenses.vue'
+import FinanceReviews from '~/components/templates/FinanceReviews.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { financeWorkspaceAccess, financeRoots, financeSections } from '~/lib/finance-routes'
 import FinanceSeries from '~/components/templates/FinanceSeries.vue'
@@ -296,7 +298,8 @@ async function refresh(requested?: FinanceMode) {
       (!allowed.length && !requested && route.path === '/finance' && route.query.claim === undefined) ||
       (route.path === '/admin/finance' &&
         !allowed.includes('staff') &&
-        route.query.reviewInvoice === undefined)
+        route.query.reviewInvoice === undefined &&
+        route.query.reviewRequest === undefined)
     ) {
       const workspace = financeWorkspaceAccess(roles, permissions.value)
       const target = route.path === '/finance' && workspace.company.accounting ? 'company' : 'staff'
@@ -354,6 +357,7 @@ function switchMode(next: FinanceMode) {
       earnings: undefined,
       invoice: undefined,
       reviewInvoice: undefined,
+      reviewRequest: undefined,
     },
   })
 }
@@ -368,12 +372,14 @@ watch(
     () => route.query.earnings,
     () => route.query.invoice,
     () => route.query.reviewInvoice,
+    () => route.query.reviewRequest,
   ],
   () => {
     earningsOpen.value = route.query.claim !== undefined || route.query.earnings === 'all'
     openMode(
       route.path === '/admin/finance' ||
         route.query.reviewInvoice !== undefined ||
+        route.query.reviewRequest !== undefined ||
         route.query.series !== undefined
         ? 'staff'
         : route.query.invoice !== undefined
@@ -456,6 +462,13 @@ onScopeDispose(() => {
     <Button v-if="mode === 'personal'" variant="outline" @click="series = 'personal'"
       >Teil- und Schlussrechnungen</Button
     >
+    <FinanceExpenses v-if="mode === 'staff' || canSubmit" :key="mode" :mode="mode" />
+    <FinanceReviews
+      v-if="mode === 'staff' || canSubmit"
+      :mode="mode"
+      :linked="route.query.reviewRequest"
+      @clear="switchMode(mode)"
+    />
     <Button v-if="!earningsOpen" variant="outline" @click="loadEarnings()">Honorare anzeigen</Button>
     <FinanceEarnings
       v-else

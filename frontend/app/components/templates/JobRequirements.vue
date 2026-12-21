@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { useJobRequest } from '~/composables/useJobRequest'
+import { useScopedAction } from '~/composables/useScopedAction'
 import {
   matchingRequirements,
   saveRequirements,
@@ -16,7 +16,7 @@ const open = ref(false),
   saved = ref(false),
   languages = ref('')
 const draft = ref<JobMatchingRequirements>()
-const { state, data, busy, error, retry, run } = useJobRequest(
+const { state, data, busy, error, retry, run } = useScopedAction(
   () => (open.value ? props.job : undefined),
   async (rpc, ctx) => {
     const record = await matchingRequirements(rpc, props.job)

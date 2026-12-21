@@ -52,7 +52,7 @@ export function teachingSchedule(
             !clock.test(start) ||
             !clock.test(end) ||
             start >= end ||
-            (index > 0 && slots[index - 1].end > start),
+            (index > 0 && slots[index - 1]!.end > start),
         )
       )
         throw new Error("invalid_schedule");

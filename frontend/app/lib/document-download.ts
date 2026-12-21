@@ -89,6 +89,10 @@ export async function readCourseResource(options: ResourceOptions): Promise<Blob
 export async function downloadContract(options: ContractOptions) {
   return receive(options)
 }
+type ReceiptOptions = Transfer & { expenseId: string; versionId: string; name: string }
+export async function downloadExpenseReceipt(options: ReceiptOptions) {
+  return receive(options)
+}
 type IntakeOptions = Transfer & { documentId: string; versionId: string; name: string }
 type VersionOptions = IntakeOptions & { sha256: string }
 // Intake rows carry a pinned document and version but no digest. The files
@@ -135,6 +139,7 @@ type DownloadOptions =
   | ResourceOptions
   | ContractOptions
   | VersionOptions
+  | ReceiptOptions
   | IntakeOptions
   | CourseDocumentOptions
 async function verifiedDocument(options: DownloadOptions) {
@@ -177,6 +182,13 @@ async function verifiedDocument(options: DownloadOptions) {
     body = {
       action: 'contract_review_download',
       user_id: z.uuid().parse(options.userId),
+      version_id: z.uuid().parse(options.versionId),
+    }
+  } else if ('expenseId' in options) {
+    name = options.name
+    body = {
+      action: 'expense_receipt_download',
+      expense_id: z.uuid().parse(options.expenseId),
       version_id: z.uuid().parse(options.versionId),
     }
   } else if ('versionId' in options) {

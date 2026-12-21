@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CourseCreator from '~/components/templates/CourseCreator.vue'
+import CourseArchive from '~/components/templates/CourseArchive.vue'
 import { useRoute, useRouter } from '#app'
 import { RefreshCw } from 'lucide-vue-next'
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
@@ -29,6 +30,7 @@ import {
   courseRequest,
   courseTitle,
   filterCourses,
+  offerFilters,
   indexCourse,
   orderPrices,
   priceAccess,
@@ -120,7 +122,8 @@ function select(id: string) {
 const search = ref('')
 const entries = shallowRef<CourseEntry[]>([])
 const status = ref('all')
-const filtered = computed(() => filterCourses(entries.value, search.value, status.value))
+const offer = ref('all')
+const filtered = computed(() => filterCourses(entries.value, search.value, status.value, offer.value))
 const loading = ref(false)
 const more = ref(false)
 const failure = ref<CourseFailure>()
@@ -247,6 +250,7 @@ watch(
   () => {
     search.value = ''
     status.value = 'all'
+    offer.value = 'all'
     void load()
   },
   { immediate: true },
@@ -322,12 +326,14 @@ function saved(ids: string[]) {
           <Button @click="planning = { mode: 'single' }">Durchführung planen</Button>
           <Button variant="outline" @click="planning = { mode: 'series' }">Kursserie planen</Button>
           <CourseCreator v-if="capabilities" :flags="capabilities" @created="refreshCourse" />
+          <CourseArchive :rows="entries.map(entry=>entry.row)" @changed="refreshCourse" />
           <Button variant="outline" as-child
             ><NuxtLink to="/courses/exchange">JSON-Import / Export</NuxtLink></Button
           >
         </div>
-        <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_auto_auto]">
           <SearchField
+            class="sm:col-span-2 xl:col-span-1"
             v-model="search"
             label="Geladene Kurse durchsuchen"
             placeholder="Kurs, Firma, Ort oder Auftrag suchen"
@@ -337,6 +343,10 @@ function saved(ids: string[]) {
             <option value="published">Veröffentlicht</option>
             <option value="draft">Entwurf</option>
             <option value="archived">Archiviert</option>
+          </Select>
+          <Select v-model="offer" aria-label="Auftragsstatus">
+            <option value="all">Alle Aufträge</option>
+            <option v-for="(label, key) in offerFilters" :key="key" :value="key">{{ label }}</option>
           </Select>
         </div>
       </header>
@@ -351,7 +361,9 @@ function saved(ids: string[]) {
         v-else-if="!filtered.length"
         state="empty"
         :message="
-          search || status !== 'all' ? 'Kein Treffer in den geladenen Kursen.' : 'Keine Kurse verfügbar.'
+          search || status !== 'all' || offer !== 'all'
+            ? 'Kein Treffer in den geladenen Kursen.'
+            : 'Keine Kurse verfügbar.'
         "
       />
       <footer v-if="more && !loading && !failure" class="flex justify-center border-t p-3">

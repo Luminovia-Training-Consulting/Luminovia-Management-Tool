@@ -9,10 +9,12 @@ import Badge from '~/components/ui/Badge.vue'
 import { invoiceDate, financeStatuses, money, type FinanceInvoice } from '~/lib/finance'
 const props = defineProps<{ record: FinanceInvoice; busy: boolean; staff: boolean }>()
 const emit = defineEmits<{
+  labels: [value: string]
   download: []
   review: [status: string, note: string]
   pay: [amount: string, at: string, reference: string]
 }>()
+const labels = ref(props.record.labels?.join(', ') ?? '')
 const choice = ref('')
 const note = ref(props.record.note ?? '')
 const open = computed(
@@ -36,6 +38,17 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
         >Rechnungs-PDF herunterladen</Button
       >
     </div>
+    <details class="space-y-2 border-t pt-3">
+      <summary class="cursor-pointer font-medium">Schlagwörter bearbeiten</summary>
+      <form class="grid gap-2" @submit.prevent="emit('labels', labels)">
+        <label
+          >Bis zu 10 Schlagwörter mit Kommas trennen<Input
+            v-model="labels"
+            :disabled="busy"
+            maxlength="520" /></label
+        ><Button :disabled="busy" variant="outline" type="submit">Schlagwörter speichern</Button>
+      </form>
+    </details>
     <form
       v-if="staff && record.status !== 'paid' && !record.paid_amount"
       class="space-y-3 border-t pt-4"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { useJobRequest } from '~/composables/useJobRequest'
+import { useScopedAction } from '~/composables/useScopedAction'
 import {
   lecturerPreferences,
   updatePreferences,
@@ -14,7 +14,7 @@ import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const open = ref(false)
-const { run, state, retry, data, error, busy } = useJobRequest(
+const { run, state, retry, data, error, busy } = useScopedAction(
   () => (open.value ? 'preferences' : undefined),
   lecturerPreferences,
 )

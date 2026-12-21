@@ -161,8 +161,13 @@ export function hasProfileDocuments(roles: readonly string[]) {
   return roles.some((role) => role !== 'guest' && role !== 'participant')
 }
 export type ProfileTopic = z.infer<typeof topic>
-export async function readTopics(client: SupabaseClient, session: Session, signal: AbortSignal) {
-  return collect(client, session, signal, { p_lookup: 'topics', parents: false }, topic, (r) => r.id)
+export async function readTopics(
+  client: SupabaseClient,
+  session: Session,
+  signal: AbortSignal,
+  parents = false,
+) {
+  return collect(client, session, signal, { p_lookup: 'topics', parents }, topic, (r) => r.id)
 }
 
 export async function readQualificationDirectory(

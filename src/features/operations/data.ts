@@ -1,3 +1,4 @@
+import type { CourseOffer } from "../../../frontend/shared/courses/course-offer-status.ts";
 import { parseInstantPoint, compareInstantPoints } from "../../lib/dates";
 import { paged, companyDirectory } from "../../lib/session-directory";
 import { nativeRead } from "../../lib/native-read";
@@ -200,21 +201,7 @@ export interface CourseRun {
   course_templates?: Template | null;
   course_template_summary?: Omit<Template, "syllabus" | "prerequisites"> | null;
   organisations?: { name: string; archived_at?: string | null } | null;
-  jobs?: {
-    id: string;
-    title: string;
-    status: string;
-    company_internal?: boolean;
-    claim_deadline?: string | null;
-    first_session?: { starts_at: string }[];
-    capacity?: number;
-    own_claim?: { lecturer_id: string }[];
-    job_claims?: {
-      status: string;
-      lecturer_id?: string;
-      profiles: { display_name: string } | null;
-    }[];
-  }[];
+  jobs?: CourseOffer[];
 }
 
 /** Read organisations through the native client, propagate access/read failures and scope cached data to the actor and requested resource. */

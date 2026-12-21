@@ -7,11 +7,14 @@ import CourseOrderRow from '~/components/molecules/CourseOrderRow.vue'
 import CourseSchedule from '~/components/molecules/CourseSchedule.vue'
 import CourseOverview from '~/components/organisms/CourseOverview.vue'
 import CourseRoom from '~/components/templates/CourseRoom.vue'
+import CourseSeriesRevision from './CourseSeriesRevision.vue'
+import { usePortalAuth } from '~/composables/usePortalAuth'
 import Button from '~/components/ui/Button.vue'
 import type { CourseDetail, PriceView } from '~/lib/course-library'
 defineProps<{ course: CourseDetail; showPrices: boolean; price?: PriceView }>()
 defineEmits<{ priceRequest: [id: string]; reload: [] }>()
 const route = useRoute()
+const {permissions} = usePortalAuth()
 const router = useRouter()
 const section = computed({
   get: () =>
@@ -58,6 +61,7 @@ const section = computed({
         :zone="course.time_zone"
         :visible="course.published && !course.archived_at"
       />
+      <CourseSeriesRevision v-if="!course.archived_at && permissions.includes('courses.manage')" :run="course.id" @changed="$emit('reload')" />
     </TabsContent>
     <TabsContent value="jobs">
       <ul v-if="course.jobs.length" class="space-y-2">

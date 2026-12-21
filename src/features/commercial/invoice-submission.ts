@@ -18,9 +18,4 @@ export function resolveInvoiceDueDate(issue: string, due: string) {
 }
 
 /** Parse the invoice forms' decimal input into original-currency cents. */
-export function parseInvoiceAmountCents(input: string): number | null {
-  const amount = input.trim().replace(",", ".");
-  return /^\d{1,10}(?:\.\d{1,2})?$/.test(amount)
-    ? Math.round(Number(amount) * 100)
-    : null;
-}
+export { parseInvoiceAmountCents } from "../../../frontend/shared/finance/invoice-input.ts";

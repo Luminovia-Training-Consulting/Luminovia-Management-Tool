@@ -7,6 +7,9 @@ import PeopleRoles from '~/components/templates/PeopleRoles.vue'
 import { canEditRoles } from '~/lib/people-management'
 import { z } from 'zod'
 import { readProfileRoles } from '~/lib/profile'
+import { editProfileAllowed, apiAllowed } from '~/lib/managed-account'
+import PeopleManaged from '~/components/templates/PeopleManaged.vue'
+import PeopleApi from '~/components/templates/PeopleApi.vue'
 import {
   activationAllowed,
   changeActivation,
@@ -317,6 +320,22 @@ async function resend(person: Person) {
         />
         <div v-if="person.account && ctx" class="flex flex-wrap gap-2 px-5 pb-4">
           <Button
+            v-if="editProfileAllowed(ctx, person)"
+            variant="outline"
+            size="sm"
+            :disabled="blocked"
+            @click="editing = editing === 'profile-' + person.id ? '' : 'profile-' + person.id"
+            >{{ editing === 'profile-' + person.id ? 'Profil schließen' : 'Profil bearbeiten' }}</Button
+          >
+          <Button
+            v-if="apiAllowed(ctx, person)"
+            variant="outline"
+            size="sm"
+            :disabled="blocked"
+            @click="editing = editing === 'api-' + person.id ? '' : 'api-' + person.id"
+            >{{ editing === 'api-' + person.id ? 'API schließen' : 'API-Zugriff' }}</Button
+          >
+          <Button
             v-if="canEditRoles(ctx, person)"
             variant="outline"
             size="sm"
@@ -335,6 +354,19 @@ async function resend(person: Person) {
             ><NuxtLink :to="'/admin/contracts?user=' + person.id">Verträge</NuxtLink></Button
           >
         </div>
+        <PeopleManaged
+          v-if="ctx && editing === 'profile-' + person.id"
+          :ctx="ctx"
+          :person="person"
+          @busy="roleBusy = $event"
+          @saved="load"
+        />
+        <PeopleApi
+          v-if="ctx && editing === 'api-' + person.id"
+          :ctx="ctx"
+          :person="person"
+          @busy="roleBusy = $event"
+        />
         <PeopleRoles
           v-if="ctx && editing === person.id"
           :ctx="ctx"

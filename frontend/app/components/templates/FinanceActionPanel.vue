@@ -12,6 +12,7 @@ import {
   invoiceChoices,
   financeGuard,
   submitInvoice,
+  saveLabels,
   requestKey,
   submission,
   currentInvoice,
@@ -153,6 +154,14 @@ function pay(amount: string, at: string, reference: string) {
     return 'Zahlung für Rechnung ' + item.number + ' erfasst.'
   })
 }
+function labels(value: string) {
+  const current = record.value
+  if (!current) return
+  void perform(async (ctx) => {
+    await saveLabels(ctx, props.mode, current, value)
+    return 'Schlagwörter gespeichert.'
+  })
+}
 function download() {
   const item = record.value
   if (!item?.document_id || !item.document_version_id) return
@@ -192,6 +201,7 @@ onScopeDispose(() => controller.abort())
       :record="record"
       :staff="mode === 'staff'"
       :busy="busy"
+      @labels="labels"
       @review="review"
       @pay="pay"
       @download="download"

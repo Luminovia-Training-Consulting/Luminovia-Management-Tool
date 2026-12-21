@@ -4,7 +4,14 @@ import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import type { AppointmentDraft } from '~/lib/agenda-command'
 
-defineProps<{ busy: boolean; error?: string; editing: boolean; zone: string; confirming: boolean }>()
+defineProps<{
+  busy: boolean
+  error?: string
+  editing: boolean
+  zone: string
+  confirming: boolean
+  series?: boolean
+}>()
 const draft = defineModel<AppointmentDraft>({ required: true })
 defineEmits<{ save: []; remove: []; confirm: [value: boolean]; cancel: [] }>()
 function change(field: keyof AppointmentDraft, value: string | undefined) {
@@ -43,6 +50,7 @@ function change(field: keyof AppointmentDraft, value: string | undefined) {
         />
       </label>
       <p class="text-xs text-muted-foreground">Ortszeit · {{ zone }}</p>
+      <slot name="repeat" />
       <label class="grid gap-1.5"
         >Besprechungslink
         <Input
@@ -70,7 +78,10 @@ function change(field: keyof AppointmentDraft, value: string | undefined) {
         <Button variant="outline" :disabled="busy" @click="$emit('confirm', false)">Zurück</Button>
       </template>
       <template v-else>
-        <Button type="submit" :disabled="busy">{{ busy ? 'Speichert …' : 'Speichern' }}</Button>
+        <Button type="submit" :disabled="busy">{{
+          busy ? 'Speichert …' : series ? 'Serie prüfen' : 'Speichern'
+        }}</Button>
+        <slot name="actions" />
         <Button variant="outline" :disabled="busy" @click="$emit('cancel')">Abbrechen</Button>
         <Button
           v-if="editing"

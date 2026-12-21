@@ -3,9 +3,9 @@ import { usePortal } from './usePortal'
 import { usePortalAuth } from './usePortalAuth'
 import type { ScopedRpc, RequestContext } from '~/lib/scoped-rpc'
 import { sessionRequest } from '~/lib/order-request'
-import { jobError, type JobError } from '~/lib/jobs'
-import { retries } from '~/lib/job-management'
-export function useJobRequest<T>(
+import { accessDenied } from '~/lib/scoped-rpc'
+import { retries } from '~/lib/request-key'
+export function useScopedAction<T>(
   scope: () => string | undefined,
   load: (request: ScopedRpc, ctx: RequestContext) => Promise<T>,
 ) {
@@ -14,12 +14,19 @@ export function useJobRequest<T>(
   const busy = ref(false),
     retry = ref(0),
     error = ref(''),
-    state = ref<JobError | 'loading'>('loading')
+    state = ref<'denied' | 'unavailable' | 'loading'>('loading')
   const data = shallowRef<T>()
   let request: ScopedRpc | undefined,
     key = retries()
   watch(
-    [scope, authenticated, () => session.value?.access_token, () => JSON.stringify(permissions.value), retry],
+    [
+      scope,
+      authenticated,
+      () => session.value?.user.id,
+      () => session.value?.access_token,
+      () => JSON.stringify(permissions.value),
+      retry,
+    ],
     async ([target], _, cleanup) => {
       const actor = session.value
       busy.value = false
@@ -41,7 +48,7 @@ export function useJobRequest<T>(
         const value = await load(request, { client, session: actor, signal, permissions: permissions.value })
         if (!signal.aborted) data.value = value
       } catch (reason) {
-        if (!signal.aborted) state.value = jobError(reason)
+        if (!signal.aborted) state.value = accessDenied(reason) ? 'denied' : 'unavailable'
       }
     },
     { immediate: true, flush: 'sync' },
@@ -63,7 +70,7 @@ export function useJobRequest<T>(
       }
     } catch (reason) {
       if (request !== rpc) return
-      if (jobError(reason) === 'denied') {
+      if (accessDenied(reason)) {
         data.value = undefined
         state.value = 'denied'
         request = undefined

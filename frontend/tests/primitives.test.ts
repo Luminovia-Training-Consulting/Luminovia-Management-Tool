@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import Disclosure from '../app/components/ui/Disclosure.vue'
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import Input from '../app/components/ui/Input.vue'
@@ -33,4 +34,19 @@ it('reports explicit checked state rather than mutating the parent value', async
   expect(check.emitted('update:modelValue')).toEqual([[true]])
   expect(check.props('modelValue')).toBe(false)
   check.unmount()
+})
+
+it('keeps collapsed content unmounted and reports keyboard-accessible disclosure state', async () => {
+  const view = mount(Disclosure, {
+    props: { label: 'Monat', open: false },
+    slots: { default: 'Privater Inhalt' },
+  })
+  expect(view.text()).not.toContain('Privater Inhalt')
+  expect(view.get('button').attributes('aria-expanded')).toBe('false')
+  await view.get('button').trigger('click')
+  expect(view.emitted('update:open')).toEqual([[true]])
+  await view.setProps({ open: true })
+  expect(view.text()).toContain('Privater Inhalt')
+  expect(view.get('button').attributes('aria-expanded')).toBe('true')
+  view.unmount()
 })

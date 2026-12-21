@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
 import { RouterLink } from 'vue-router'
+import JobBoardTarget from '~/components/templates/JobBoardTarget.vue'
 import JobAppeals from '~/components/templates/JobAppeals.vue'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
@@ -27,6 +28,7 @@ import {
 import { jobStatus, jobError, type JobError } from '~/lib/jobs'
 
 const route = useRoute()
+const targeted = computed(() => 'job' in route.query || 'withdrawal' in route.query)
 const appeals = computed(() => route.query.view === 'appeals')
 const client = usePortal()
 const { session, authenticated, permissions } = usePortalAuth()
@@ -52,7 +54,7 @@ const reload = ref(0)
 let scope: BoardContext | undefined
 let previous: Move | undefined
 watch(
-  [session, authenticated, () => permissions.value.includes('jobs.manage'), reload, appeals],
+  [session, authenticated, () => permissions.value.includes('jobs.manage'), reload, appeals, targeted],
   async (_, __, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
@@ -64,7 +66,7 @@ watch(
     draft.value = drag.value = previous = undefined
     failed.value = ''
     busy.value = false
-    if (appeals.value) return
+    if (appeals.value || targeted.value) return
     if (!client || !authenticated.value || !session.value || !permissions.value.includes('jobs.manage')) {
       status.value = 'denied'
       return
@@ -163,6 +165,7 @@ watch(
 </script>
 <template>
   <JobAppeals v-if="appeals" />
+  <JobBoardTarget v-else-if="targeted" :key="route.fullPath" />
   <div v-else class="flex items-start gap-5">
     <section class="min-w-0 flex-1 space-y-4">
       <header class="flex flex-wrap items-center gap-2">

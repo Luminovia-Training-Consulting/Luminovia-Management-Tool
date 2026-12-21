@@ -32,6 +32,28 @@ const summary = { title: 'Datenbanken', description: null, exam_required: false 
 const row = { ...run, course_template_summary: summary }
 
 describe('Kursbibliothek', () => {
+  it('separates publication and staffing and respects the first slot and claim deadline locally', () => {
+    const entry = (order: unknown) =>
+      coursePage([{ ...row, published: false, jobs: [order] }]).map(indexCourse)
+    const offer = {
+      ...row.jobs[0],
+      status: 'published',
+      first_session: [{ starts_at: '2027-01-19T13:00:00Z' }],
+      claim_deadline: '2027-01-16T13:00:00Z',
+    }
+    const before = Date.parse('2027-01-15T00:00Z')
+    expect(filterCourses(entry(offer), 'Koln', 'draft', 'openOffer', before)).toHaveLength(1)
+    expect(filterCourses(entry(offer), '', 'published', 'openOffer', before)).toHaveLength(0)
+    expect(
+      filterCourses(entry(offer), '', 'all', 'closedOffer', Date.parse(offer.claim_deadline)),
+    ).toHaveLength(1)
+    expect(
+      filterCourses(entry({ ...offer, first_session: [] }), '', 'all', 'openOffer', before),
+    ).toHaveLength(0)
+    expect(
+      filterCourses(entry({ ...offer, status: 'filled' }), '', 'all', 'filledOffer', before),
+    ).toHaveLength(1)
+  })
   it('uses the exact Rust selector and keeps detail requests separate from cursors', () => {
     expect(courseRequest(actor, run)).toEqual({
       actor,

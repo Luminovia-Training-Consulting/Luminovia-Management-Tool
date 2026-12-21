@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import { readJob } from './jobs'
 import { sessionRequest } from './order-request'
 
 export type BoardContext = {
@@ -105,6 +106,20 @@ export type WithdrawalCase = z.infer<typeof withdrawal>
 
 export async function pendingWithdrawals(ctx: BoardContext, job?: string) {
   await requireManager(ctx)
+  return listWithdrawals(ctx, job)
+}
+
+export async function boardTarget(ctx: BoardContext, raw: unknown, withdrawal?: unknown) {
+  const job = z.uuid().parse(raw).toLowerCase()
+  const requested = withdrawal === undefined ? undefined : z.uuid().parse(withdrawal).toLowerCase()
+  await requireManager(ctx)
+  const detail = await readJob(ctx.client, ctx.session, job, ctx.signal)
+  if (detail.dispatch_only) throw Object.assign(new Error('board_denied'), { code: '42501' })
+  const requests = await listWithdrawals(ctx, job)
+  return { detail, requests, requested, ctx }
+}
+
+async function listWithdrawals(ctx: BoardContext, job?: string) {
   const { client, session, signal } = ctx
   const data = z
     .object({ can_review: z.literal(true), items: z.array(withdrawal).max(200) })

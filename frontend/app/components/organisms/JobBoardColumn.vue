@@ -56,7 +56,7 @@ function mutable(row: Offer) {
           <LockKeyhole v-else class="size-4 shrink-0 text-muted-foreground" aria-label="Status gesperrt" />
           <RouterLink
             class="font-medium wrap-anywhere hover:underline"
-            :to="{ path: '/jobs', query: { job: card.id } }"
+            :to="{ path: '/job-board', query: { job: card.id } }"
             >{{ card.title }}</RouterLink
           >
         </div>

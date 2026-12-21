@@ -555,7 +555,11 @@ export default defineConfig(({ mode }) => {
         provider: "v8",
         // Keep unimported application modules visible as uncovered. Browser,
         // SQL/HTTP, Edge and maintenance suites have their own acceptance gates.
-        include: ["src/**/*.{ts,tsx}", "vite-plugins/public-config.ts"],
+        include: [
+          "src/**/*.{ts,tsx}",
+          "frontend/shared/**/*.ts",
+          "vite-plugins/public-config.ts",
+        ],
         exclude: ["src/**/*.test.{ts,tsx}", "src/test/**", "src/**/*.d.ts"],
         reportsDirectory: "./coverage",
         reporter: ["text-summary", "html", "lcov", "json-summary", "json"],
@@ -568,8 +572,8 @@ export default defineConfig(({ mode }) => {
           functions: 53,
           lines: 64.5,
           "**/vite-plugins/public-config.ts": { 100: true },
-          "**/src/lib/dates.ts": { 100: true },
-          "**/src/features/operations/schedule.ts": { 100: true },
+          "**/frontend/shared/courses/dates.ts": { 100: true },
+          "**/frontend/shared/courses/schedule.ts": { 100: true },
           // These client boundaries now cover both success and rejected-response
           // paths; retain all measured branches when future features extend them.
           "**/src/features/jobs/lifecycle-api.ts": { 100: true },

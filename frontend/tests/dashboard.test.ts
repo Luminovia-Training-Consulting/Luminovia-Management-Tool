@@ -1,0 +1,128 @@
+import { describe, it, expect, vi } from 'vitest'
+import { defaultDashboardPreferences, teachingDaySchema } from '../shared/settings/personal-schema'
+import {
+  assignmentPreview,
+  changePreparation,
+  dashboardScope,
+  displayedPanels,
+  missingFees,
+  readFees,
+  readDashboard,
+  readScope,
+  readNextStep,
+} from '../app/lib/dashboard'
+const actor = '86027c97-4536-4518-878d-37aaf37a3c30'
+const job = '1dfa270d-07b9-4bdb-92d8-68d940d7272b'
+const other = '90990f89-1b9a-4410-9822-3071f801e396'
+const at = '2027-01-18T07:00:00.000Z'
+const dates = {
+  id: actor,
+  starts_at: at,
+  ends_at: '2027-01-18T17:00:00.000Z',
+  job: { id: job, title: 'VM' },
+  accepted_fee: { total_amount: 2150, currency: 'EUR' },
+}
+const data = {
+  open_count: 301,
+  assignment_count: 24,
+  next_session_count: 86,
+  matching: false,
+  suggestions: [],
+  next_assignments: [dates],
+  management: { drafts: 7, expired: 2, upcoming: 5 },
+  as_of: at,
+}
+const teaching = dashboardScope(['lecturer'], false)
+describe('dashboard projections', () => {
+  it('retrieves an exact actor scope and respects mixed roles', async () => {
+    const read = vi.fn().mockResolvedValue(['client', 'management', 'senior_lecturer'])
+    const scope = await readScope(read, actor, true)
+    expect(read).toHaveBeenCalledWith('session_directory', { p_lookup: 'roles', user: actor })
+    expect(scope).toMatchObject({ client: true, company: false, teaching: true, manage: true })
+    expect(
+      displayedPanels(scope, {
+        ...defaultDashboardPreferences,
+        widget_order: ['followups', 'activity', 'contracts', 'files', 'teaching_day'],
+      }),
+    ).toEqual(['followups', 'teaching_day'])
+    expect(
+      displayedPanels(scope, { ...defaultDashboardPreferences, hidden_widgets: ['teaching_day'] }),
+    ).toEqual(['followups'])
+    expect(displayedPanels(dashboardScope(['admin'], false), defaultDashboardPreferences)).toEqual([])
+  })
+  it('keeps projected counts and hides management or fees by scope', async () => {
+    const rpc = vi.fn().mockResolvedValue(data)
+    const teacher = await readDashboard(rpc, teaching)
+    expect(teacher).toMatchObject({
+      management: null,
+      open_count: 301,
+      assignment_count: 24,
+      next_session_count: 86,
+    })
+    expect(assignmentPreview(teacher)[0]?.fee?.total_amount).toBe(2150)
+    expect(missingFees(teacher)).toEqual([])
+    const client = await readDashboard(rpc, dashboardScope(['client'], false))
+    expect(assignmentPreview(client)[0]?.fee).toBeNull()
+    expect(client.management?.expired).toBe(2)
+    await expect(readDashboard(rpc, dashboardScope([], true))).rejects.toThrow('denied')
+    expect(rpc).toHaveBeenCalledTimes(2)
+  })
+  it('requests missing legacy fees once and never overrides explicit null', async () => {
+    const rows = [
+      { ...dates, accepted_fee: null },
+      { ...dates, id: other, accepted_fee: undefined },
+    ]
+    const result = await readDashboard(async () => ({ ...data, next_assignments: rows }), teaching)
+    const ids = missingFees(result)
+    expect(ids).toEqual([job])
+    const read = vi.fn().mockResolvedValue([{ job_id: job, currency: 'EUR', total_amount: 0 }])
+    const fees = await readFees(read, actor, ids)
+    expect(read).toHaveBeenCalledWith('my_assignment_fees', { p_actor: actor, p_job_ids: [job] })
+    expect(assignmentPreview(result, fees).map((s) => s.fee?.total_amount)).toEqual([undefined, 0])
+    await expect(readFees(read, actor, [other])).rejects.toThrow('fee_scope')
+    expect((await readFees(read, actor, [])).size).toBe(0)
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+  it('rejects unexpected receipt shapes and preparation codes', async () => {
+    await expect(readDashboard(async () => ({ ...data, open_count: -1 }), teaching)).rejects.toThrow()
+    await expect(
+      readNextStep(async () => ({ id: actor, step: { code: 'unknown', responsible: 'lecturer' } }), job),
+    ).rejects.toThrow()
+  })
+  it('commits only acknowledged versions and updates all sessions for that claim', async () => {
+    const prep = { materials_ready: false, location_ready: false, contact_ready: false, version: 2 }
+    const item = {
+      ...dates,
+      job_id: job,
+      claim_id: actor,
+      title: 'Kurs',
+      customer_name: 'Test',
+      location: '',
+      documents: [],
+      delivery_type: 'online',
+      time_zone: 'Europe/Berlin',
+      preparation: prep,
+    }
+    const day = teachingDaySchema.parse({
+      day: '2027-01-18',
+      time_zone: 'Europe/Berlin',
+      sessions: [item, { ...item, id: other }],
+    })
+    const read = vi.fn().mockResolvedValue({ ...prep, materials_ready: true, version: 3 })
+    const result = await changePreparation(read, day, day.sessions[0]!, 'materials_ready', true)
+    expect(read).toHaveBeenCalledWith('save_teaching_preparation', {
+      p_claim_id: actor,
+      p_item: 'materials_ready',
+      p_done: true,
+      p_expected_version: 2,
+    })
+    expect(result.sessions.every((s) => s.preparation.materials_ready)).toBe(true)
+    expect(day.sessions[0]?.preparation.materials_ready).toBe(false)
+    await expect(changePreparation(read, result, day.sessions[0]!, 'materials_ready', true)).rejects.toThrow(
+      'denied',
+    )
+    await expect(
+      changePreparation(async () => prep, day, day.sessions[0]!, 'contact_ready', true),
+    ).rejects.toThrow('stale_preparation')
+  })
+})

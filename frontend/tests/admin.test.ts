@@ -3,7 +3,14 @@ import { it, expect, vi } from 'vitest'
 import { adminLinks, updateLmsSetting, readLmsSetting } from '../app/lib/admin'
 import { auditRange, auditPage, auditExport } from '../app/lib/admin-audit'
 import { mailConfig, mailPayload, transportDraft, retryDelivery, type Delivery } from '../app/lib/admin-mail'
-import { readBrand, saveBrand, parseCustomerDraft, readCustomer } from '../app/lib/admin-brand'
+import {
+  readBrand,
+  saveBrand,
+  parseCustomerDraft,
+  readCustomer,
+  readCustomerFile,
+  customerIssue,
+} from '../app/lib/admin-brand'
 import { provisionCompany } from '../app/lib/people-management'
 import { availableProtocols, saveMail, testMail } from '../app/lib/admin-mail'
 import { supportAccess, type GrantList } from '../app/lib/academy-access'
@@ -12,8 +19,33 @@ import { customerVisibility } from '../app/lib/customer-visibility'
 import { publishBrand } from '../app/lib/academy-brand'
 import { contactPrivacy, topicPrivacy } from '../app/lib/profile-privacy'
 import { readAvatar, selectAvatar } from '../app/lib/profile-avatar'
+import {
+  managedProfile,
+  editProfileAllowed,
+  accountApi,
+  changeScopes,
+  issueToken,
+  revokeToken,
+} from '../app/lib/managed-account'
 const actor = '86027c97-4536-4518-878d-37aaf37a3c30'
 const id = '72965a78-2499-4edd-bddc-4c885caaa430'
+const accountRow = {
+  id,
+  luminovia_user_id: null,
+  display_name: 'Test',
+  bio_de: null,
+  bio_en: null,
+  country: 'DE',
+  account: {
+    id,
+    luminovia_user_id: null,
+    display_name: 'Test',
+    roles: ['lecturer'],
+    active: true,
+    can_change_active: true,
+    can_assign_roles: true,
+  },
+}
 const at = '2026-03-29T00:00:00.123221Z'
 function fixture() {
   const session = { user: { id: actor }, access_token: 'example' } as Session
@@ -72,6 +104,49 @@ it('uses half-open local dates, preserving the DST transition and rejecting wide
   expect(range).toMatchObject({ p_from: '2026-03-28T23:00:00.000Z', p_to: '2026-03-29T22:00:00.000Z' })
   for (const to of ['2026-03-28', '2026-02-31', '2026-07-01'])
     expect(() => auditRange({ ...filter, to })).toThrow('range')
+})
+it('binds a managed profile edit to the target, authority and loaded snapshot', async () => {
+  const { ctx, rpc, responses } = fixture()
+  const original = { display_name: 'Test', locale: 'de' as const, time_zone: 'UTC' }
+  const draft = { ...original, display_name: 'Neuer Name' }
+  const manager = { ...ctx, roles: ['management'] }
+  expect(
+    editProfileAllowed(manager, {
+      ...accountRow,
+      account: { ...accountRow.account, roles: ['lecturer', 'admin'] },
+    }),
+  ).toBe(false)
+  expect(editProfileAllowed({ ...ctx, permissions: ['users.manage'] }, accountRow)).toBe(false)
+  await expect(
+    managedProfile(manager, accountRow, { original, draft: { ...draft, time_zone: 'Not/AZone' } }),
+  ).rejects.toThrow()
+  expect(rpc).not.toHaveBeenCalled()
+  responses.save_managed_profile = draft
+  await managedProfile(manager, accountRow, { original, draft })
+  expect(rpc).toHaveBeenCalledWith('save_managed_profile', {
+    p_user_id: id,
+    p_payload: draft,
+    p_expected: original,
+  })
+})
+it('rejects unauthorized API grants and unreviewed tokens before dispatch', async () => {
+  const { ctx, rpc, responses } = fixture()
+  const snapshot = { eligible: true, scopes: ['planning.read' as const], tokens: [] }
+  await expect(accountApi({ ...ctx, roles: ['management'] }, accountRow)).rejects.toThrow('denied')
+  await expect(
+    changeScopes(ctx, accountRow, { ...snapshot, eligible: false }, ['planning.read']),
+  ).rejects.toThrow('denied')
+  await expect(issueToken(ctx, accountRow, snapshot, ['planning.write'], 'Test', 1)).rejects.toThrow('denied')
+  await expect(issueToken(ctx, accountRow, snapshot, ['planning.read'], 'Test', 91)).rejects.toThrow()
+  await expect(revokeToken(ctx, accountRow, snapshot, actor)).rejects.toThrow('denied')
+  expect(rpc).not.toHaveBeenCalled()
+  responses.set_account_api_access = { ...snapshot, scopes: [] }
+  await changeScopes(ctx, accountRow, snapshot, [])
+  expect(rpc).toHaveBeenCalledWith('set_account_api_access', {
+    p_user_id: id,
+    p_scopes: [],
+    p_expected_scopes: ['planning.read'],
+  })
 })
 it('keeps global and organisation disclosure policies separate and matches the reviewed revision', async () => {
   const { ctx, rpc, responses } = fixture()
@@ -351,4 +426,12 @@ it('rejects mismatched branding, missing confirmation and customer settings with
   responses.save_academy_public_branding = { ...item, version: 2, installation_id: actor }
   await expect(saveBrand(ctx, current, fields, fields.name)).rejects.toThrow('changed')
   expect(() => parseCustomerDraft('{"unknown":"property"}')).toThrow()
+})
+it('distinguishes malformed customer files without reflecting input into diagnostics', async () => {
+  await expect(readCustomerFile(new File([new Uint8Array([0xff])], 'kunde.json'))).rejects.toThrow('encoding')
+  await expect(readCustomerFile(new File(['{}'], 'kunde.txt'))).rejects.toThrow('extension')
+  const issue = customerIssue(new SyntaxError('sensitive input at position 6 (line 2 column 4)'))
+  expect(issue).toContain('JSON_SYNTAX · Zeile 2, Spalte 4')
+  expect(issue).not.toContain('sensitive')
+  expect(customerIssue({ code: '40001' })).toContain('REVISION_CHANGED')
 })

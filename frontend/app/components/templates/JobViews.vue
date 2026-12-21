@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { useJobRequest } from '~/composables/useJobRequest'
+import { useScopedAction } from '~/composables/useScopedAction'
 import { saveView, views, removeView, type SavedJobView } from '~/lib/job-management'
 import { discoveryFilters, type JobFilters } from '~/lib/jobs'
 import { readTopics } from '~/lib/profile'
@@ -12,11 +12,11 @@ const filters = defineModel<JobFilters>({ required: true })
 defineEmits<{ apply: [view: SavedJobView] }>()
 const open = ref(false),
   showTopics = ref(false)
-const { run, state, data, busy, error, retry } = useJobRequest(
+const { run, state, data, busy, error, retry } = useScopedAction(
   () => (open.value ? 'views' : undefined),
   (rpc) => views(rpc),
 )
-const topics = useJobRequest(
+const topics = useScopedAction(
   () => (showTopics.value ? 'topics' : undefined),
   (_, ctx) => readTopics(ctx.client, ctx.session, ctx.signal),
 )

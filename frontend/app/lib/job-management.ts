@@ -22,7 +22,8 @@ import {
   type SavedJobView,
 } from '../../shared/jobs/discovery-schema'
 import type { ScopedRpc } from './scoped-rpc'
-import { requestKey, type Attempt } from './request-key'
+import type { Retry } from './request-key'
+export { retries, type Retry } from './request-key'
 import type { JobDetail } from './jobs'
 export {
   briefingValues,
@@ -34,14 +35,6 @@ export {
   type SavedJobView,
 }
 export type Publication = z.infer<typeof planSchema>
-export function retries() {
-  let previous: Attempt | undefined
-  return (payload: unknown) => {
-    previous = requestKey(payload, previous)
-    return previous.key
-  }
-}
-export type Retry = ReturnType<typeof retries>
 const denied = (): never => {
   throw Object.assign(new Error('job_denied'), { code: '42501' })
 }

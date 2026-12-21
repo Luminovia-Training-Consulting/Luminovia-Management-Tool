@@ -24,28 +24,12 @@ import { InternalLmsRoute } from "./internal-lms-route";
 import {
   courseCloseoutFollowupSchema,
   trainingEscalationDetailSchema,
+  cursorSchema,
+  overviewSchema,
 } from "./course-closeout-schema";
 
 type Task = z.infer<typeof courseCloseoutFollowupSchema>;
 type State = Exclude<Task["state"], "cancelled">;
-
-const cursorSchema = z.object({
-  at: z.iso.datetime({ offset: true }),
-  id: z.uuid(),
-});
-const overviewSchema = z.object({
-  items: z
-    .array(
-      courseCloseoutFollowupSchema
-        .pick({ title: true, state: true, due_at: true, time_zone: true })
-        .extend({
-          id: z.uuid(),
-          course_title: z.string(),
-        }),
-    )
-    .max(30),
-  next_cursor: cursorSchema.nullable(),
-});
 
 /** Review authorised closeout tasks without loading unrelated workbench data. */
 function FollowupOverview() {

@@ -19,12 +19,38 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
     encode({ fixture: true }),
   ].join('.')
   let releaseEvents!: () => void
-  const eventsReady = new Promise<void>((resolve) => { releaseEvents = resolve })
+  const eventsReady = new Promise<void>((resolve) => {
+    releaseEvents = resolve
+  })
   await page.route('**/backend/**', async (route) => {
     const path = new URL(route.request().url()).pathname.split('/').pop()
-    if(path==='announcements')return route.fulfill({json:{items:[],as_of:new Date().toISOString(),has_more:false,next_cursor:null}})
-    if(path==='installation_capabilities')return route.fulfill({json:{edition:'internal',lms_available:true}})
-    if (path === 'academy_public_branding' || path === 'academy_public_logo') return route.fulfill({ json:null })
+    if (path === 'announcements')
+      return route.fulfill({
+        json: { items: [], as_of: new Date().toISOString(), has_more: false, next_cursor: null },
+      })
+    if (path === 'installation_capabilities')
+      return route.fulfill({ json: { edition: 'internal', lms_available: true } })
+    if (path === 'academy_public_branding' || path === 'academy_public_logo')
+      return route.fulfill({ json: null })
+    if (path === 'get_my_calendar_color_preferences')
+      return route.fulfill({
+        json: {
+          version: 0,
+          personal_event_color: '#DCE9F8',
+          assignment_event_color: '#DCE9F8',
+          customer_event_color: '#DCE9F8',
+        },
+      })
+    if (path === 'dashboard_preferences')
+      return route.fulfill({
+        json: {
+          widget_order: ['teaching_day', 'activity', 'contracts', 'files', 'followups'],
+          hidden_widgets: [],
+          version: 0,
+        },
+      })
+    if (path === 'session_directory' && route.request().postDataJSON().p_lookup === 'roles')
+      return route.fulfill({ json: [] })
     if (path === 'calendar_course_runs')
       return route.fulfill({
         json: {

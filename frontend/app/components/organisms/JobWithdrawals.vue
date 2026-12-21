@@ -5,9 +5,15 @@ import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import Button from '~/components/ui/Button.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import Select from '~/components/ui/Select.vue'
-defineProps<{ items: WithdrawalCase[]; limited: boolean; busy: boolean; failed: boolean }>()
+const props = defineProps<{
+  preferred?: string
+  items: WithdrawalCase[]
+  limited: boolean
+  busy: boolean
+  failed: boolean
+}>()
 defineEmits<{ close: []; decide: [row: WithdrawalCase, approve: boolean, reason: string] }>()
-const selected = ref('')
+const selected = ref(props.items.some((r) => r.id === props.preferred) ? props.preferred! : '')
 const reason = ref('')
 const choice = ref('')
 function toggle(id: string) {

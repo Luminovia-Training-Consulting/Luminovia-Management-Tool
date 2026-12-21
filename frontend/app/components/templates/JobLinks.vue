@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { useJobRequest } from '~/composables/useJobRequest'
+import { useScopedAction } from '~/composables/useScopedAction'
 import { relatedLinks } from '~/lib/job-staffing'
 import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ job: string; lms: boolean }>()
 const open = ref(false)
-const { state, data, retry } = useJobRequest(
+const { state, data, retry } = useScopedAction(
   () => (open.value ? props.job + props.lms : undefined),
   (rpc) => relatedLinks(rpc, props.job, props.lms),
 )

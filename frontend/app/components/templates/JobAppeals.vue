@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { useJobRequest } from '~/composables/useJobRequest'
+import { useScopedAction } from '~/composables/useScopedAction'
 import { useInstallation } from '~/composables/useInstallation'
 import { readAppeals, reviewAppeal } from '~/lib/job-appeals'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -10,7 +10,7 @@ import Card from '~/components/ui/Card.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 const { capabilities } = useInstallation()
 const pending = ref(true)
-const { state, data, error, retry, busy, run } = useJobRequest(
+const { state, data, error, retry, busy, run } = useScopedAction(
   () => (capabilities.value?.edition === 'internal' ? String(pending.value) : undefined),
   (rpc, ctx) => {
     if (!ctx.permissions.includes('jobs.manage')) throw Object.assign(new Error('denied'), { code: '42501' })
@@ -96,8 +96,7 @@ function confirm() {
           <div v-else class="flex flex-wrap gap-2">
             <Button :disabled="busy" @click="confirm">{{
               review ? 'Annahme bestätigen' : 'Ablehnung bestätigen'
-            }}</Button
-            ><Button variant="outline" :disabled="busy" @click="review = undefined">Zurück</Button>
+            }}</Button><Button variant="outline" :disabled="busy" @click="review = undefined">Zurück</Button>
           </div>
           <p v-if="error" role="alert">{{ error }}</p>
         </div></Card

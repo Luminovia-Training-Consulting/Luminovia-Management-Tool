@@ -29,7 +29,18 @@ watch(
         signal,
       })
       if (signal.aborted) return
-      if (!['/admin', '/admin/directory', '/admin/platform', '/admin/operations'].includes(route.path))
+      // The public catalogue and assigned task reads are scoped by Rust.
+      // Archived taxonomy entries and mutations have separate checks.
+      if (
+        ![
+          '/admin',
+          '/admin/directory',
+          '/admin/platform',
+          '/admin/operations',
+          '/topics',
+          '/workbench',
+        ].includes(route.path)
+      )
         requireAdminRoute(active, route.path)
       ctx.value = active
     } catch (cause) {

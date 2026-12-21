@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
 import { useRoute, useRouter } from '#app'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { z } from 'zod'
+import { calendarCourseSchedule } from '../../../shared/calendar/course-calendar-link'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import type { Installation } from '~/lib/installation'
@@ -74,6 +75,10 @@ watch(
     stage.value = 'loading'
     entries.value = []
     if (!open.value) return
+    if (route.query.creator === 'new') {
+      void router.replace({ query: { ...route.query, creator: crypto.randomUUID(), startCreator: '1' } })
+      return
+    }
     if (
       !client ||
       !session.value ||
@@ -109,6 +114,18 @@ watch(
             options.value = selection
             writer = draftWriter(request, id, row)
             const data = row?.payload ? structuredClone(row.payload) : freshSnapshot()
+            if (fresh && !row) {
+              const minute = (value: unknown) => (typeof value === 'string' ? value : null)
+              const schedule = calendarCourseSchedule(
+                minute(route.query.planFrom),
+                minute(route.query.planUntil),
+                minute(route.query.planZone),
+              )
+              if (schedule) {
+                data.run.time_zone = schedule.time_zone
+                data.run.sessions = [{ starts_at: schedule.starts_at, ends_at: schedule.ends_at }]
+              }
+            }
             confirmed.value = JSON.stringify(data)
             editor.value = data
             status.value = row ? 'Gespeicherter Entwurf' : 'Noch nicht gespeichert'
@@ -144,7 +161,16 @@ function navigate(id?: string, fresh = false) {
     return
   }
   void router
-    .replace({ query: { ...route.query, creator: id, startCreator: fresh ? '1' : undefined } })
+    .replace({
+      query: {
+        ...route.query,
+        creator: id,
+        startCreator: fresh ? '1' : undefined,
+        planFrom: undefined,
+        planUntil: undefined,
+        planZone: undefined,
+      },
+    })
     .then((failure) => {
       if (!failure) library.value = false
     })

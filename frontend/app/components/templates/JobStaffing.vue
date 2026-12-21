@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { useJobRequest } from '~/composables/useJobRequest'
+import { useScopedAction } from '~/composables/useScopedAction'
 import {
   inspectStaffing,
   candidates,
@@ -25,7 +25,7 @@ import Textarea from '~/components/ui/Textarea.vue'
 const props = defineProps<{ job: JobDetail }>()
 const emit = defineEmits<{ changed: [job: string] }>()
 const open = ref(false)
-const { run, data, state, error, retry, busy } = useJobRequest(
+const { run, data, state, error, retry, busy } = useScopedAction(
   () => (open.value ? props.job.id : undefined),
   (rpc, ctx) => inspectStaffing(rpc, props.job, ctx.session.user.id),
 )

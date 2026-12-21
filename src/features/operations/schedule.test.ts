@@ -4,7 +4,7 @@
  * arithmetic does not replace session/claim database acceptance.
  */
 import { describe, expect, it } from "vitest";
-import { teachingSchedule } from "./schedule";
+import { teachingSchedule } from "../../../frontend/shared/courses/schedule.ts";
 
 function weekdaySessions(
   firstDay: string,
