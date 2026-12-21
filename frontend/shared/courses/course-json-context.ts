@@ -35,3 +35,35 @@ export function temporaryUploadFailure(error: unknown) {
     (error.transport === "timeout" || error.transport === "network")
   );
 }
+
+/** Classify browser transport failures so a batch can retry and pause consistently. */
+export function courseJsonUploadFailure(
+  error: unknown,
+  signal?: AbortSignal,
+): never {
+  signal?.throwIfAborted();
+  const status =
+    error instanceof Error && /^HTTP [1-5]\d{2}$/.test(error.message)
+      ? Number(error.message.slice(-3))
+      : undefined;
+  const transport =
+    error !== null &&
+    typeof error === "object" &&
+    "name" in error &&
+    error.name === "TimeoutError"
+      ? "timeout"
+      : error instanceof TypeError &&
+          /fetch|network|load failed/i.test(error.message)
+        ? "network"
+        : undefined;
+  const failure = transport
+    ? Object.assign(
+        new Error("course_json_transfer_" + transport, { cause: error }),
+        { transport },
+      )
+    : error;
+  return courseJsonFailure(failure, {
+    step: "upload",
+    ...(status === undefined ? {} : { status }),
+  });
+}

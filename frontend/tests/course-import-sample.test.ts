@@ -8,6 +8,8 @@ import {
   readCourseJsonBatch,
 } from "../shared/courses/course-json-batch";
 
+import { prepareCourseJsonImport } from "../shared/courses/prepare";
+
 const sample = process.env.COURSE_IMPORT_SAMPLE;
 
 it.skipIf(!sample)(
@@ -26,6 +28,25 @@ it.skipIf(!sample)(
     }));
     expect(results.length).toBeGreaterThan(0);
     expect(results.filter((row) => row.status !== "ready")).toEqual([]);
+    for (const row of rows) {
+      if (row.status !== "ready") continue;
+      let prepared = 0;
+      const command = await prepareCourseJsonImport(
+        {
+          packageData: row.packageData,
+          organisationId: crypto.randomUUID(),
+          requestId: crypto.randomUUID(),
+          publish: false,
+          assign: false,
+        },
+        async () => {
+          prepared++;
+          return crypto.randomUUID();
+        },
+      );
+      expect(prepared).toBe(row.packageData.materials?.length ?? 0);
+      expect(command.p_payload.materials.length).toBe(prepared);
+    }
   },
   60_000,
 );

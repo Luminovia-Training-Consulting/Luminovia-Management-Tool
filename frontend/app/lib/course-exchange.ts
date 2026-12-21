@@ -6,7 +6,7 @@ import { planCompanies } from './course-planning'
 import { assertCurrent } from './portal-setup'
 import { uploadDocument } from './document-upload'
 import { prepareCourseJsonImport } from '../../shared/courses/prepare'
-import { courseJsonFailure } from '../../shared/courses/course-json-context'
+import { courseJsonFailure, courseJsonUploadFailure } from '../../shared/courses/course-json-context'
 import {
   courseJsonMatchResults,
   type CourseJsonExistingCandidate,
@@ -121,13 +121,7 @@ async function stageMaterial(ctx: ExchangeContext, item: CourseJsonMaterial, cli
     file,
     clientId,
     signal,
-  ).catch((error) => {
-    const status =
-      error instanceof Error && /^HTTP [1-5]\d\d$/.test(error.message)
-        ? Number(error.message.slice(-3))
-        : undefined
-    return courseJsonFailure(error, { step: 'upload', status })
-  })
+  ).catch((error) => courseJsonUploadFailure(error, signal))
   return doc.current_version_id
 }
 export async function importReviewed(

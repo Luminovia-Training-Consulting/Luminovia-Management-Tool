@@ -1,7 +1,7 @@
 import { exportMaterials } from "../../../frontend/shared/courses/export-materials.ts";
 import { prepareCourseJsonImport } from "../../../frontend/shared/courses/prepare.ts";
 /** Exchange course JSON through current, session-bound database and private file gateways. */
-import { courseJsonFailure } from "./course-json-context";
+import { courseJsonFailure, courseJsonUploadFailure } from "./course-json-context";
 import { documentIndex } from "../files/document-index";
 import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -134,7 +134,7 @@ async function prepareCourseJsonMaterial(
       expectedActor: actor,
       expectedSession: initial,
     },
-  ).catch((error) => courseJsonFailure(error, { step: "upload" }));
+  ).catch((error) => courseJsonUploadFailure(error, signal));
   if (uploaded.status !== "clean" || !uploaded.current_version_id)
     throw new Error("course_json_material_pending");
   return uploaded.current_version_id;
