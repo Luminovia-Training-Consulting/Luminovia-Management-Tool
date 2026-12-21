@@ -1,24 +1,14 @@
 /** Check matching destination records without transferring private course or assignment data. */
 import type { Session } from "@supabase/supabase-js";
-import { z } from "zod";
+import {
+  courseJsonMatchResults as result,
+  type CourseJsonExistingCandidate,
+} from "../../../frontend/shared/courses/course-json-batch-existing.ts";
+export type {
+  CourseJsonExistingCandidate,
+  CourseJsonExistingMatch,
+} from "../../../frontend/shared/courses/course-json-batch-existing.ts";
 import { checkedMutationSession } from "../auth/mutation-session";
-
-const candidateKind = z.enum(["course_run", "job", "course_template"]);
-const match = z.strictObject({
-  id: z.uuid(),
-  label: z.string(),
-  kind: z.union([candidateKind, z.literal("client_request")]),
-});
-const result = z.record(z.string(), z.array(match).max(8));
-
-export type CourseJsonExistingCandidate = {
-  key: string;
-  organisation_id: string | null;
-  kind: z.infer<typeof candidateKind>;
-  title: string;
-  sessions: { starts_at: string; ends_at: string }[];
-};
-export type CourseJsonExistingMatch = z.infer<typeof match>;
 
 /** Use the same actor for the initial review and its response, including after a refresh. */
 export async function previewExistingCourseJsonItems(

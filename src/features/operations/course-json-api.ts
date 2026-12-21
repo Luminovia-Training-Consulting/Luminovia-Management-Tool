@@ -1,3 +1,5 @@
+import { exportMaterials } from "../../../frontend/shared/courses/export-materials.ts";
+import { prepareCourseJsonImport } from "../../../frontend/shared/courses/prepare.ts";
 /** Exchange course JSON through current, session-bound database and private file gateways. */
 import { courseJsonFailure } from "./course-json-context";
 import { documentIndex } from "../files/document-index";
@@ -14,9 +16,7 @@ import {
   courseJsonImportPayloadSchema,
   courseJsonImportReceiptSchema,
   courseJsonPackageSchema,
-  courseJsonSha256,
   decodeCourseJsonBytes,
-  encodeCourseJsonBytes,
   isCourseJsonJobFile,
   type CourseJsonImportReceipt,
   type CourseJsonMaterial,
@@ -57,37 +57,20 @@ export async function exportCourseJsonPackage(input: ExportInput) {
   if (error) courseJsonFailure(error, { status });
   const { materials: manifest = [], ...json } =
     courseJsonExportResponseSchema.parse(data);
-  if (
-    manifest.reduce((total, file) => total + file.size_bytes, 0) >
-    24 * 1024 * 1024
-  )
-    throw new Error("course_json_material_limit");
-  const materials: unknown[] = [];
-  for (const { id, version_id, ...file } of manifest) {
-    try {
-      signal?.throwIfAborted();
-      const blob = isCourseJsonJobFile(file.audience)
-        ? await downloadDocument(id, version_id, signal, initial)
-        : await readPortalDocument(
-            { kind: "resource", id },
+  const { materials } = await exportMaterials(
+    manifest,
+    input.includeMaterials,
+    (source) =>
+      source.kind === "document"
+        ? downloadDocument(source.id, source.versionId, signal, initial)
+        : readPortalDocument(
+            { kind: "resource", id: source.id },
             signal,
             actor,
             initial,
-          );
-      if (blob.size !== file.size_bytes)
-        throw new Error("course_json_material_changed");
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      if ((await courseJsonSha256(bytes)) !== file.sha256)
-        throw new Error("course_json_material_changed");
-      materials.push({
-        ...file,
-        mime_type: blob.type.split(";", 1)[0].trim(),
-        content_base64: encodeCourseJsonBytes(bytes),
-      });
-    } catch (error) {
-      courseJsonFailure(error, { material: materials.length + 1 });
-    }
-  }
+          ),
+    signal,
+  );
   await checkedMutationSession(actor, initial);
   signal?.throwIfAborted();
   const portable = courseJsonPackageSchema.parse({ ...json, materials });
@@ -97,29 +80,6 @@ export async function exportCourseJsonPackage(input: ExportInput) {
     .trim()
     .slice(0, 100);
   downloadCourseJson(portable, `${filename || "luminovia-kurs"}.json`);
-}
-
-/** Preserve the original retry key for the first copy and use the file's position for subsequent copies. */
-async function uploadIdentity(
-  requestId: string,
-  file: CourseJsonMaterial,
-  duplicatePosition?: number,
-) {
-  const identity = [
-    duplicatePosition === undefined
-      ? "course-json-material-v1"
-      : "course-json-material-v2",
-    requestId.toLowerCase(),
-    file.audience,
-    file.name.normalize("NFC").trim(),
-    file.mime_type,
-    file.sha256,
-  ];
-  if (duplicatePosition !== undefined) identity.push(String(duplicatePosition));
-  const bytes = new TextEncoder().encode(identity.join("\0"));
-  const digest = await courseJsonSha256(bytes);
-  const variant = ((parseInt(digest[16], 16) & 3) | 8).toString(16);
-  return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-${variant}${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
 }
 
 /** A committed job attachment has changed scope. Reuse its exact version on response-loss retries. */
@@ -241,66 +201,21 @@ export async function importCourseJsonPackage({
   createCopy,
   signal,
 }: ImportInput): Promise<CourseJsonImportReceipt> {
-  const requestKey = z.uuid().parse(requestId);
-  const target = z.uuid().nullable().parse(organisationId);
-  const { materials: embedded = [], ...json } =
-    courseJsonPackageSchema.parse(packageData);
-  if (
-    existingJobId !== undefined &&
-    (createCopy ||
-      !assign ||
-      !publish ||
-      !json.offer?.internal_customer_price ||
-      !z.uuid().safeParse(existingJobId).success)
-  )
-    throw new Error("course_json_existing_match");
-  const actor = initial.user.id;
-  await checkedMutationSession(actor, initial);
-  // Check all declared bytes before preparing any private uploads.
-  for (const [index, file] of embedded.entries()) {
-    signal?.throwIfAborted();
-    if ((await courseJsonSha256(decodeCourseJsonBytes(file))) !== file.sha256)
-      courseJsonFailure(new Error("course_json_material_changed"), {
-        material: index + 1,
-      });
-  }
-  if (publish && !json.offer) throw new Error("course_json_offer_required");
-  if (assign && (!publish || !json.offer?.assignee))
-    throw new Error("course_json_assignment_requires_publication");
-  if (json.offer && !assign) delete json.offer.assignee;
-  const materials: z.input<typeof courseJsonImportPayloadSchema>["materials"] =
-    [];
-  const staged = new Set<string>();
-  for (const [index, item] of embedded.entries()) {
-    const firstIdentity = await uploadIdentity(requestKey, item);
-    const clientId = staged.has(firstIdentity)
-      ? await uploadIdentity(requestKey, item, index + 1)
-      : firstIdentity;
-    staged.add(firstIdentity);
-    materials.push({
-      version_id: await prepareCourseJsonMaterial(
-        item,
-        clientId,
-        initial,
-        signal,
-      ).catch((error) => courseJsonFailure(error, { material: index + 1 })),
-      sha256: item.sha256,
-      audience: item.audience,
-      category: item.category,
-    });
-  }
-  const args = {
-    p_request_id: requestKey,
-    p_organisation_id: target,
-    p_payload: courseJsonImportPayloadSchema.parse({
-      ...json,
-      materials,
-      ...(existingJobId
-        ? { offer: { ...json.offer, existing_job_id: existingJobId } }
-        : {}),
-    }),
-    p_publish: publish,
-  };
+  await checkedMutationSession(initial.user.id, initial);
+  const args = await prepareCourseJsonImport(
+    {
+      packageData,
+      organisationId,
+      requestId,
+      publish,
+      assign,
+      existingJobId,
+      createCopy,
+      signal,
+    },
+    (item, clientId) =>
+      prepareCourseJsonMaterial(item, clientId, initial, signal),
+  );
   const data = await sendImport(initial, signal, async (client, token) => {
     const request = (
       createCopy === undefined

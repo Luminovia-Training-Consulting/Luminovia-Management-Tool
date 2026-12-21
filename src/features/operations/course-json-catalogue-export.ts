@@ -1,5 +1,5 @@
+import { exportMaterials } from "../../../frontend/shared/courses/export-materials.ts";
 /** Role-isolated filtering and fresh-authorized export of configurable course JSON archives. */
-import { courseJsonFailure } from "./course-json-context";
 import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
 import { nativeRead } from "../../lib/native-read";
@@ -16,9 +16,7 @@ import {
   courseJsonExportResponseSchema,
   courseJsonLocationSchema,
   courseJsonPackageSchema,
-  courseJsonSha256,
-  encodeCourseJsonBytes,
-  isCourseJsonJobFile,
+  maximumTotalMaterialBytes,
   type CourseJsonPackage,
 } from "./course-json-package";
 import { downloadCourseJson } from "./course-json-save";
@@ -88,7 +86,6 @@ type ExportInput = {
   onProgress?: (progress: { current: number; total: number }) => void;
 };
 
-const maximumTotalMaterialBytes = 24 * 1024 * 1024;
 const unpublishedGroups: readonly CourseOfferGroup[] = [
   "noOffer",
   "draftOffer",
@@ -729,42 +726,22 @@ export async function exportCourseCatalogueJson(
     if (error) throw error;
     const { materials: manifest = [], ...json } =
       courseJsonExportResponseSchema.parse(data);
-    const manifestBytes = manifest.reduce(
-      (total, file) => total + file.size_bytes,
-      0,
-    );
-    if (manifestBytes > remainingMaterialBytes) {
-      throw new Error("course_json_material_limit");
-    }
-    const materials: unknown[] = [];
-    for (const { id, version_id, ...file } of manifest) {
-      try {
-        signal?.throwIfAborted();
-        const blob = isCourseJsonJobFile(file.audience)
-          ? await downloadDocument(id, version_id, signal, initial)
-          : await readPortalDocument(
-              { kind: "resource", id },
+    const { materials, size } = await exportMaterials(
+      manifest,
+      args.includeMaterials,
+      (source) =>
+        source.kind === "document"
+          ? downloadDocument(source.id, source.versionId, signal, initial)
+          : readPortalDocument(
+              { kind: "resource", id: source.id },
               signal,
               actor,
               initial,
-            );
-        if (blob.size !== file.size_bytes) {
-          throw new Error("course_json_material_changed");
-        }
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        if ((await courseJsonSha256(bytes)) !== file.sha256) {
-          throw new Error("course_json_material_changed");
-        }
-        remainingMaterialBytes -= file.size_bytes;
-        materials.push({
-          ...file,
-          mime_type: blob.type.split(";", 1)[0].trim(),
-          content_base64: encodeCourseJsonBytes(bytes),
-        });
-      } catch (error) {
-        courseJsonFailure(error, { material: materials.length + 1 });
-      }
-    }
+            ),
+      signal,
+      remainingMaterialBytes,
+    );
+    remainingMaterialBytes -= size;
     return courseJsonPackageSchema.parse({ ...json, materials });
   }
 

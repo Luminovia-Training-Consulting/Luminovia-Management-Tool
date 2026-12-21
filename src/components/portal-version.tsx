@@ -12,9 +12,9 @@ export function PortalVersion() {
 
   return (
     <small className="portal-version" title={revision ?? undefined}>
-      {number === null
-        ? [t("portalBuild"), revision].filter(Boolean).join(" ")
-        : `${t("portalVersion")} v${number}`}
+      {[t("portalBuild"), number ?? revision]
+        .filter((part) => part != null)
+        .join(" ")}
     </small>
   );
 }

@@ -330,6 +330,48 @@ it("filters active or archived chats by category and identity without replacing 
   expect(screen.getByRole("button", { name: /^Room C/ })).toBeVisible();
 });
 
+it("leaves an empty saved archive by pressing Archived again without losing Unread", async () => {
+  await i18n.changeLanguage("en");
+  state.rooms = [
+    {
+      id: "active",
+      title: "Active conversation",
+      unread_count: 2,
+      manual_unread: false,
+      kind: "dm",
+      job_id: null,
+      owner_id: null,
+      muted: false,
+      last_message_at: null,
+      personal_archived: false,
+    },
+  ];
+  const user = userEvent.setup();
+  renderPage();
+  await screen.findByText("Active conversation");
+  await user.click(screen.getByRole("button", { name: "Unread" }));
+  await user.click(screen.getByRole("button", { name: "Archived" }));
+  cleanup();
+  renderPage();
+  const archive = await screen.findByRole("button", { name: "Archived" });
+  expect(archive).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByText("Active conversation")).toBeNull();
+  await user.click(archive);
+  expect(archive).toHaveAttribute("aria-pressed", "false");
+  expect(screen.getByRole("button", { name: "Active" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("button", { name: "Unread" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(await screen.findByText("Active conversation")).toBeVisible();
+  cleanup();
+  renderPage();
+  expect(await screen.findByText("Active conversation")).toBeVisible();
+});
+
 it("combines unread filters with room categories and remembers them only for the same account", async () => {
   await i18n.changeLanguage("en");
   state.rooms = [

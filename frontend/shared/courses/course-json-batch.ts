@@ -1,0 +1,482 @@
+/** Review portable course packages together while retaining one native transaction and receipt per file. */
+import { z } from "zod";
+import { parseInstantPoint } from "./dates";
+import { isCourseJsonSessionFailure } from "./course-json-session";
+import {
+  courseJsonContext,
+  temporaryUploadFailure,
+} from "./course-json-context";
+import type { CourseJsonExistingCandidate } from "./course-json-batch-existing";
+import { consumePackageEntry } from "./course-package-archive";
+import {
+  companyCourseJsonRejection,
+  courseJsonSha256,
+  courseJsonRequiresCompany,
+  maximumCourseJsonPackageBytes,
+  readArchivedCourseJsonPackage,
+  readCourseJsonPackage,
+  type CourseJsonPackage,
+} from "./course-json-package";
+
+export const maxCourseJsonBatchFiles = 120;
+export const maxCourseJsonBatchBytes = 128 * 1024 * 1024;
+const maxArchiveEntries = 600;
+class CourseJsonBatchLimitError extends Error {}
+
+export class CourseJsonArchiveError extends Error {
+  constructor(readonly filename: string | null) {
+    super(
+      filename ? "course_json_archive_invalid" : "course_json_archive_empty",
+    );
+  }
+}
+
+/** Read only JSON entries. Bound directory work and decompressed bytes before each allocation. */
+async function* archiveJsonEntries(
+  file: File,
+  reserve: (bytes: number) => void,
+  signal?: AbortSignal,
+) {
+  const { BlobReader, ZipReader } = await import("@zip.js/zip.js");
+  const zip = new ZipReader(new BlobReader(file), { useWebWorkers: false });
+  const paths = new Set<string>();
+  let count = 0;
+  try {
+    for await (const entry of zip.getEntriesGenerator()) {
+      signal?.throwIfAborted();
+      if (++count > maxArchiveEntries)
+        throw new CourseJsonArchiveError(file.name);
+      if (entry.directory || !/\.json$/i.test(entry.filename)) continue;
+      const path = entry.filename.normalize("NFC");
+      const segments = path.split("/");
+      if (segments.includes("__MACOSX")) continue;
+      if (
+        path.includes("\\") ||
+        /^[a-z]:/i.test(path) ||
+        segments.some(
+          (segment) => !segment || segment === "." || segment === "..",
+        ) ||
+        paths.has(path.toLowerCase()) ||
+        entry.encrypted ||
+        ![0, 8].includes(entry.compressionMethod) ||
+        !Number.isSafeInteger(entry.uncompressedSize) ||
+        entry.uncompressedSize < 0 ||
+        entry.uncompressedSize > maximumCourseJsonPackageBytes
+      )
+        throw new CourseJsonArchiveError(file.name);
+      paths.add(path.toLowerCase());
+      reserve(entry.uncompressedSize);
+      const bytes = new Uint8Array(entry.uncompressedSize);
+      await consumePackageEntry(entry, bytes, signal);
+      yield { name: `${file.name} / ${path}`, bytes };
+    }
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (
+      error instanceof CourseJsonArchiveError ||
+      error instanceof CourseJsonBatchLimitError
+    )
+      throw error;
+    throw new CourseJsonArchiveError(file.name);
+  } finally {
+    await zip.close();
+  }
+}
+
+type BatchFile = { key: string; name: string };
+
+export type CourseJsonBatchReadyEntry = BatchFile & {
+  status: "ready";
+  packageData: CourseJsonPackage;
+};
+
+export type CourseJsonBatchEntry =
+  | CourseJsonBatchReadyEntry
+  | (BatchFile & { status: "invalid"; error: unknown })
+  | (BatchFile & {
+      status: "duplicate";
+      firstFilename: string;
+      packageData: CourseJsonPackage;
+    });
+
+type BatchDestination = {
+  organisationId: string | null;
+  publish: boolean;
+  assign: boolean;
+  existingJobId?: string;
+};
+
+type BatchScope = "staff" | "company";
+
+export type CourseJsonBatchSelection = BatchDestination & {
+  entry: CourseJsonBatchReadyEntry;
+  createCopy?: boolean;
+  parallelBaseKey?: string;
+};
+
+export type CourseJsonBatchAttempt = Readonly<
+  BatchFile &
+    BatchDestination & {
+      packageData: CourseJsonPackage;
+      requestId: string;
+      createCopy?: boolean;
+      parallelBaseKey?: string;
+      duplicateOf?: string;
+    }
+>;
+
+export type CourseJsonBatchOutcome<T> =
+  | (BatchFile & { status: "imported"; receipt: T })
+  | (BatchFile & { status: "failed"; error: unknown });
+
+/** Hash the validated package and normalize empty optional sections. Filenames are labels only. */
+function normalizedCourseJson({
+  organisation_name = null,
+  run = null,
+  offer = null,
+  materials = [],
+  ...course
+}: CourseJsonPackage): CourseJsonPackage {
+  return { ...course, organisation_name, run, offer, materials };
+}
+
+/** Use the custom UUID variant for the same reviewed command across selections and devices. */
+async function batchRequestId(
+  actor: string,
+  scope: BatchScope,
+  destination: BatchDestination,
+  packageHash: string,
+  createCopy: boolean,
+) {
+  const { organisationId, publish, assign } = destination;
+  const encoded = new TextEncoder().encode(
+    JSON.stringify([
+      "luminovia-course-json-batch-v1",
+      actor.toLowerCase(),
+      scope,
+      organisationId,
+      publish,
+      assign,
+      packageHash,
+      ...(destination.existingJobId
+        ? ["target", destination.existingJobId]
+        : []),
+      ...(createCopy ? [crypto.randomUUID()] : []),
+    ]),
+  );
+  const hash = await courseJsonSha256(encoded);
+  const variant = ((parseInt(hash.charAt(16), 16) & 3) | 8).toString(16);
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-${variant}${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
+
+/** Read and verify every file before exposing any selections for import. */
+export async function readCourseJsonBatch(
+  files: readonly File[],
+  signal?: AbortSignal,
+): Promise<CourseJsonBatchEntry[]> {
+  signal?.throwIfAborted();
+  if (files.length > maxCourseJsonBatchFiles)
+    throw new CourseJsonBatchLimitError("course_json_batch_file_count");
+  if (
+    files.reduce((bytes, file) => bytes + file.size, 0) >
+    maxCourseJsonBatchBytes
+  )
+    throw new CourseJsonBatchLimitError("course_json_batch_bytes");
+
+  const firstFiles = new Map<string, string>();
+  const entries: CourseJsonBatchEntry[] = [];
+  const encoder = new TextEncoder();
+  let count = 0;
+  let size = 0;
+  let hasArchive = false;
+
+  function reserve(bytes: number) {
+    if (++count > maxCourseJsonBatchFiles)
+      throw new CourseJsonBatchLimitError("course_json_batch_file_count");
+    size += bytes;
+    if (size > maxCourseJsonBatchBytes)
+      throw new CourseJsonBatchLimitError("course_json_batch_bytes");
+  }
+
+  async function review(
+    name: string,
+    read: () => Promise<CourseJsonPackage | null>,
+  ) {
+    const identity = { key: String(entries.length), name };
+    try {
+      const packageData = await read();
+      signal?.throwIfAborted();
+      if (!packageData) return;
+      const hash = await courseJsonSha256(
+        encoder.encode(JSON.stringify(normalizedCourseJson(packageData))),
+      );
+      const firstFilename = firstFiles.get(hash);
+      if (firstFilename !== undefined) {
+        entries.push({
+          ...identity,
+          status: "duplicate",
+          firstFilename,
+          packageData,
+        });
+      } else {
+        firstFiles.set(hash, name);
+        entries.push({ ...identity, status: "ready", packageData });
+      }
+    } catch (error) {
+      signal?.throwIfAborted();
+      entries.push({ ...identity, status: "invalid", error });
+    }
+  }
+
+  for (const file of files) {
+    signal?.throwIfAborted();
+    if (/\.zip$/i.test(file.name)) {
+      hasArchive = true;
+      for await (const { name, bytes } of archiveJsonEntries(
+        file,
+        reserve,
+        signal,
+      ))
+        await review(name, () => readArchivedCourseJsonPackage(bytes));
+    } else {
+      reserve(file.size);
+      await review(file.name, () => readCourseJsonPackage(file));
+    }
+  }
+  signal?.throwIfAborted();
+  if (hasArchive && !entries.length) throw new CourseJsonArchiveError(null);
+  return entries;
+}
+
+const organisation = z.uuid().nullable();
+
+function checkSelection(
+  { entry, organisationId, publish, assign }: CourseJsonBatchSelection,
+  scope: BatchScope,
+) {
+  const { offer } = entry.packageData;
+  if (
+    scope === "company" &&
+    (!organisationId ||
+      publish ||
+      assign ||
+      companyCourseJsonRejection(entry.packageData))
+  )
+    throw new Error("company_course_json_package");
+  if (
+    !organisation.safeParse(organisationId).success ||
+    (!organisationId && courseJsonRequiresCompany(entry.packageData))
+  )
+    throw new Error("course_json_batch_destination");
+  if (publish && !offer) throw new Error("course_json_offer_required");
+  if (assign && (!publish || !offer?.assignee))
+    throw new Error("course_json_assignment_requires_publication");
+}
+
+/** Connect rows that share any native matching identity, retaining preview order. */
+export function courseJsonParallelGroups(
+  rows: readonly {
+    key: string;
+    candidates: readonly CourseJsonExistingCandidate[];
+  }[],
+): string[][] {
+  const roots = new Map<string, string>();
+  const identityOwners = new Map<string, string>();
+  function root(key: string): string {
+    const parent = roots.get(key);
+    if (!parent || parent === key) return key;
+    const ancestor = root(parent);
+    roots.set(key, ancestor);
+    return ancestor;
+  }
+  for (const { key, candidates } of rows) {
+    for (const { kind, organisation_id, title, sessions } of candidates) {
+      const ranges = sessions.map(({ starts_at, ends_at }) => [
+        parseInstantPoint(starts_at),
+        parseInstantPoint(ends_at),
+      ]);
+      const identity = JSON.stringify([
+        kind,
+        organisation_id,
+        title.trim().toLowerCase(),
+        ranges.map((range) => JSON.stringify(range)).sort(),
+      ]);
+      const owner = identityOwners.get(identity);
+      if (owner === undefined) identityOwners.set(identity, key);
+      else roots.set(root(key), root(owner));
+    }
+  }
+  const groups = new Map<string, string[]>();
+  for (const { key } of rows) {
+    const group = root(key);
+    const members = groups.get(group);
+    if (members) members.push(key);
+    else groups.set(group, [key]);
+  }
+  return [...groups.values()].filter((members) => members.length > 1);
+}
+
+/** The native receipt binds a stable per-account request ID to the reviewed file and destination. */
+export async function createCourseJsonBatchPlan(
+  selections: readonly CourseJsonBatchSelection[],
+  actor: string,
+  scope: BatchScope = "staff",
+): Promise<CourseJsonBatchAttempt[]> {
+  if (!actor) throw new Error("course_json_batch_actor");
+  const selectedKeys = new Set<string>();
+  const selectedRequests = new Map<string, string>();
+  const attempts: CourseJsonBatchAttempt[] = [];
+  const encoder = new TextEncoder();
+  for (const selection of selections) {
+    checkSelection(selection, scope);
+    const {
+      entry,
+      organisationId,
+      publish,
+      assign,
+      createCopy = false,
+      parallelBaseKey: baseKey,
+    } = selection;
+    const parallelBaseKey =
+      attempts.find(({ key }) => key === baseKey)?.duplicateOf ?? baseKey;
+    if (
+      parallelBaseKey !== undefined &&
+      (!createCopy || !selectedKeys.has(parallelBaseKey))
+    )
+      throw new Error("course_json_parallel_plan_invalid");
+    if (selectedKeys.has(entry.key))
+      throw new Error("course_json_batch_duplicate_selection");
+    const packageData = structuredClone(
+      normalizedCourseJson(entry.packageData),
+    );
+    const hash = await courseJsonSha256(
+      encoder.encode(JSON.stringify(packageData)),
+    );
+    const target = selection.existingJobId;
+    if (
+      target !== undefined &&
+      (scope !== "staff" ||
+        !assign ||
+        createCopy ||
+        !packageData.offer?.internal_customer_price ||
+        !z.uuid().safeParse(target).success)
+    )
+      throw new Error("course_json_existing_match");
+    const destination = {
+      ...(target ? { existingJobId: target.toLowerCase() } : {}),
+      organisationId: organisationId?.toLowerCase() ?? null,
+      publish,
+      assign,
+    };
+    // Applying an account may make two files identical. Duplicates are requests
+    // for the same destination and action. Explicit copies get their own identity.
+    const requestId = await batchRequestId(
+      actor,
+      scope,
+      destination,
+      hash,
+      createCopy,
+    );
+    const duplicateOf = selectedRequests.get(requestId);
+    selectedKeys.add(entry.key);
+    if (duplicateOf === undefined) selectedRequests.set(requestId, entry.key);
+    attempts.push(
+      Object.freeze({
+        key: entry.key,
+        name: entry.name,
+        packageData,
+        ...destination,
+        createCopy,
+        ...(parallelBaseKey === undefined ? {} : { parallelBaseKey }),
+        ...(duplicateOf === undefined ? {} : { duplicateOf }),
+        requestId,
+      }),
+    );
+  }
+  return attempts;
+}
+
+/** Keep scans and assignment locks bounded. Possession of a plan confers no native write permission. */
+export async function applyCourseJsonBatch<T>(
+  attempts: readonly CourseJsonBatchAttempt[],
+  importer: (
+    attempt: CourseJsonBatchAttempt,
+    signal?: AbortSignal,
+  ) => Promise<T>,
+  options?: {
+    signal?: AbortSignal;
+    onOutcome?: (outcome: CourseJsonBatchOutcome<T>) => void;
+    importedKeys?: readonly string[];
+  },
+): Promise<CourseJsonBatchOutcome<T>[]> {
+  const active = attempts.filter(
+    ({ duplicateOf }) => duplicateOf === undefined,
+  );
+  if (new Set(active.map(({ requestId }) => requestId)).size !== active.length)
+    throw new Error("course_json_batch_duplicate_attempt");
+  const outcomes: CourseJsonBatchOutcome<T>[] = [];
+  const importedKeys = new Set(options?.importedKeys);
+  for (const attempt of attempts) {
+    if (options?.signal?.aborted) break;
+    const { key, name } = attempt;
+    let outcome: CourseJsonBatchOutcome<T>;
+    try {
+      if (attempt.duplicateOf !== undefined)
+        throw new Error("course_json_duplicate_reviewed_item");
+      if (
+        attempt.parallelBaseKey !== undefined &&
+        !importedKeys.has(attempt.parallelBaseKey)
+      )
+        throw new Error("course_json_parallel_base_not_imported");
+      let receipt: T;
+      try {
+        receipt = await importer(attempt, options?.signal);
+      } catch (error) {
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? error.code
+            : null;
+        const connectionLost =
+          (error instanceof TypeError &&
+            /fetch|network|load failed/i.test(error.message)) ||
+          (code === "" &&
+            Boolean(
+              error &&
+              typeof error === "object" &&
+              "message" in error &&
+              typeof error.message === "string" &&
+              /failed to fetch|networkerror|load failed/i.test(error.message),
+            ));
+        const uploadRetry = temporaryUploadFailure(error);
+        if (
+          !uploadRetry &&
+          !connectionLost &&
+          code !== "40001" &&
+          code !== "40P01"
+        )
+          throw error;
+        options?.signal?.throwIfAborted();
+        await new Promise((resolve) =>
+          setTimeout(resolve, uploadRetry ? 1000 : 350),
+        );
+        options?.signal?.throwIfAborted();
+        receipt = await importer(attempt, options?.signal);
+      }
+      importedKeys.add(key);
+      outcome = { key, name, status: "imported", receipt };
+    } catch (error) {
+      outcome = { key, name, status: "failed", error };
+    }
+    outcomes.push(outcome);
+    options?.onOutcome?.(outcome);
+    if (
+      outcome.status === "failed" &&
+      (isCourseJsonSessionFailure(outcome.error) ||
+        temporaryUploadFailure(outcome.error) ||
+        courseJsonContext(outcome.error).status === 429 ||
+        (outcome.error instanceof Error && outcome.error.message === "offline"))
+    )
+      break;
+  }
+  return outcomes;
+}

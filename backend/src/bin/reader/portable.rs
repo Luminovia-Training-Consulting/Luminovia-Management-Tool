@@ -63,7 +63,35 @@ fn clean_files() -> SelectStatement {
         .take()
 }
 
+// A portable package may carry the operator's own scanned attachment even
+// while the installation pauses the learning workspace. Never reuse this
+// exception for browsing courses or for another uploader's documents.
+fn verified_upload() -> Expr {
+    use crate::commands::uid;
+    Expr::col(("d", "owner_id"))
+        .eq(uid())
+        .and(Expr::col(("d", "uploaded_by")).eq(uid()))
+        .and(Expr::col(("v", "uploaded_by")).eq(uid()))
+        .and(Expr::col(("d", "current_version_id")).equals(("v", "id")))
+        .and(Expr::col(("d", "status")).eq("clean"))
+        .and(Expr::col(("d", "room_id")).is_null())
+        .and(Expr::col(("d", "message_only")).not())
+        .and(Expr::col(("v", "sha256")).is_not_null())
+        .and(crate::file_receipts::current())
+}
+
 fn portable_clean_files() -> SelectStatement {
+    let own_package = crate::commands::path()
+        .eq("/rpc/course_json_export")
+        .and(verified_upload())
+        .and(
+            Expr::col(("d", "scope"))
+                .eq("personal")
+                .and(Expr::col(("d", "job_id")).is_null())
+                .or(Expr::col(("d", "scope"))
+                    .is_in(["job_before", "job_after"])
+                    .and(Expr::col(("d", "job_id")).is_not_null())),
+        );
     clean_files()
         .columns([
             ("d", "id"),
@@ -73,14 +101,14 @@ fn portable_clean_files() -> SelectStatement {
         ])
         .expr_as(Expr::col(("v", "id")), "version_id")
         .columns([("v", "original_name"), ("v", "sha256"), ("v", "size_bytes")])
-        .and_where(platform_enabled())
+        .and_where(platform_enabled().or(own_package))
         .take()
 }
 
 // Only the two command views use this predicate. Ordinary JSON imports run
 // under the platform plan route, priced imports under their direct RPCs.
 // The command locks the submitted versions and verifies each exact SHA-256.
-// Keep the public export projection and all LMS reads on the existing gate.
+// The export route has a separate read-only predicate above.
 pub(super) fn import_version() -> Expr {
     use crate::commands::{path, uid};
     let own_upload = path()
@@ -89,14 +117,8 @@ pub(super) fn import_version() -> Expr {
             "/rpc/import_course_json",
             "/rpc/import_course_json_batch_item",
         ])
-        .and(Expr::col(("d", "owner_id")).eq(uid()))
-        .and(Expr::col(("d", "uploaded_by")).eq(uid()))
-        .and(Expr::col(("d", "status")).eq("clean"))
         .and(Expr::col(("d", "job_id")).is_null())
-        .and(Expr::col(("d", "room_id")).is_null())
-        .and(Expr::col(("d", "message_only")).not())
-        .and(Expr::col(("v", "sha256")).is_not_null())
-        .and(crate::file_receipts::current());
+        .and(verified_upload());
     let file = clean_files()
         .expr(1)
         .and_where(Expr::col(("v", "id")).equals(("document_versions", "id")))
@@ -373,6 +395,23 @@ fn topics() -> SelectStatement {
         .take()
 }
 fn course_files() -> SelectStatement {
+    use crate::commands::uid;
+    // When the LMS is paused only return documents of an import by this
+    // operator. A pinned document/version is read through the regular files
+    // service, which independently authorizes access and verifies its bytes.
+    let imported = Expr::col(("r", "created_by"))
+        .eq(uid())
+        .and(Expr::col(("r", "ownership_kind")).eq("staff"))
+        .and(Expr::col(("r", "category")).eq("material"))
+        .and(Expr::col(("f", "scope")).eq("personal"))
+        .and(Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from_as(("private", "course_json_import_receipts"), "receipt")
+                .and_where(Expr::col(("receipt", "actor_id")).eq(uid()))
+                .and_where(Expr::col(("receipt", "course_run_id")).equals(("r", "run_id")))
+                .take(),
+        ));
     let premium = Query::select()
         .expr(Expr::val(1))
         .from_as(("private", "company_premium_settings"), "p")
@@ -403,8 +442,11 @@ fn course_files() -> SelectStatement {
         )
         .take();
     Query::select()
+        .expr_as(
+            Expr::case(platform_enabled(), Expr::col(("r", "id"))).finally(Expr::col(("f", "id"))),
+            "id",
+        )
         .columns([
-            ("r", "id"),
             ("r", "run_id"),
             ("r", "category"),
             ("r", "audience"),
@@ -412,6 +454,10 @@ fn course_files() -> SelectStatement {
             ("f", "sha256"),
             ("f", "size_bytes"),
         ])
+        .expr_as(
+            Expr::case(platform_enabled().not(), Expr::col(("f", "version_id"))).finally(null_id()),
+            "version_id",
+        )
         .from_as(("private", "course_resources"), "r")
         .join_as(
             InnerJoin,
@@ -436,6 +482,7 @@ fn course_files() -> SelectStatement {
                 .and(Expr::col(("o", "archived_at")).is_null()),
         )
         .and_where(Expr::col(("r", "removed_at")).is_null())
+        .and_where(platform_enabled().or(imported))
         .and_where(
             Expr::col(("r", "category"))
                 .eq("material")
@@ -500,7 +547,7 @@ mod tests {
         }
     }
     #[test]
-    fn lms_off_exception_is_only_in_the_reviewed_import_commands() {
+    fn lms_off_round_trip_is_limited_to_reviewed_routes_and_owned_uploads() {
         let export = portable_clean_files().to_string(PostgresQueryBuilder);
         let import = Query::select()
             .expr(import_version())
@@ -512,6 +559,20 @@ mod tests {
         ] {
             assert!(import.contains(route), "{import}");
             assert!(!export.contains(route));
+        }
+        assert!(export.contains("/rpc/course_json_export"));
+        assert!(!import.contains("/rpc/course_json_export"));
+        let files = course_files().to_string(PostgresQueryBuilder);
+        for term in [
+            "course_json_import_receipts",
+            r#""receipt"."actor_id" = auth.uid()"#,
+            r#""receipt"."course_run_id" = "r"."run_id""#,
+            r#""r"."created_by" = auth.uid()"#,
+            r#""r"."ownership_kind" = 'staff'"#,
+            r#""f"."scope" = 'personal'"#,
+            r#""f"."version_id" ELSE"#,
+        ] {
+            assert!(files.contains(term), "{files}");
         }
         for sql in [&export, &import] {
             for term in [
@@ -525,6 +586,13 @@ mod tests {
                 r#""d"."kind" = 'material'"#,
                 r#""d"."deleted_at" IS NULL"#,
                 r#""v"."status" = 'clean'"#,
+                r#""v"."uploaded_by" = auth.uid()"#,
+                r#""d"."owner_id" = auth.uid()"#,
+                r#""d"."uploaded_by" = auth.uid()"#,
+                r#""d"."current_version_id" = "v"."id""#,
+                r#""d"."room_id" IS NULL"#,
+                r#""d"."message_only""#,
+                r#""v"."scanner_version""#,
             ] {
                 assert!(sql.contains(term), "{sql}");
             }

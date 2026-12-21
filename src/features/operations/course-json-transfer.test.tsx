@@ -66,10 +66,13 @@ vi.mock("./course-json-download", () => ({
   downloadCourseJsonSchema: vi.fn(),
 }));
 vi.mock("./course-json-api", () => api);
-vi.mock("./course-json-package", async (original) => ({
-  ...(await original<typeof import("./course-json-package")>()),
-  readCourseJsonPackage: read,
-}));
+vi.mock(
+  "../../../frontend/shared/courses/course-json-package",
+  async (original) => ({
+    ...(await original<typeof import("./course-json-package")>()),
+    readCourseJsonPackage: read,
+  }),
+);
 vi.mock("../../lib/online", () => ({
   requireOnline() {},
   useOnline: () => true,

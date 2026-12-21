@@ -626,7 +626,7 @@ function ChatDirectory({ actor }: { actor: string }) {
                 type="button"
                 variant="ghost"
                 aria-pressed={showArchived}
-                onClick={() => changeFilter({ archived: true })}
+                onClick={() => changeFilter({ archived: !showArchived })}
               >
                 {archiveText("archived")}
               </Button>

@@ -5,7 +5,8 @@ import {
   zonedInstantForScheduleEdit,
 } from "../../lib/dates";
 
-export type SessionWindow = { starts_at: string; ends_at: string };
+import type { SessionWindow } from "../../lib/dates";
+export type { SessionWindow } from "../../lib/dates";
 type SessionDraft = SessionWindow & { id?: string };
 
 type SessionCheck =

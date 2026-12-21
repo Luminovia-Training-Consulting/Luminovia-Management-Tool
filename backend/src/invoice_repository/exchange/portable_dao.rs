@@ -75,13 +75,10 @@ pub(super) async fn files(db: &mut PgConnection, id: &str, job: bool) -> Result<
             .from(("private", "portable_job_files"))
             .and_where(Expr::col("job_id").eq(uuid(id)));
     } else {
-        q.expr_as(
-            Expr::val(Option::<String>::None).cast_as("text"),
-            "version_id",
-        )
-        .columns(["audience", "category"])
-        .from(("private", "portable_course_files"))
-        .and_where(Expr::col("run_id").eq(uuid(id)));
+        q.expr(text("version_id"))
+            .columns(["audience", "category"])
+            .from(("private", "portable_course_files"))
+            .and_where(Expr::col("run_id").eq(uuid(id)));
     }
     let (s, a) = statement(&q);
     Ok(sqlx::query_with(s, a).fetch_all(db).await?)

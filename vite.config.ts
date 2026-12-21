@@ -116,6 +116,7 @@ export default defineConfig(({ mode }) => {
     // so the first API visit cannot rediscover it and invalidate dependency URLs.
     optimizeDeps: { include: ["swagger-ui-dist/swagger-ui-bundle.js"] },
     resolve: {
+      dedupe: ["zod", "luxon", "@zip.js/zip.js"],
       // Resolve the edition before tracing imports and precache assets.
       alias: Object.fromEntries(
         Object.entries(editionModules).map(([name, modules]) => [
