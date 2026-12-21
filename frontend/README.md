@@ -25,3 +25,20 @@ The central theme is app/assets/main.css. The early theme script uses the same s
 ## Release boundary
 
 The static client in .output/public requires SPA fallback, public callback routes and the same Rust services as the production client. The setup action requires the staff account reader projection and matching API. Template removal requires the scoped removal worker. Do not enable a feature based solely on a client flag. The Rust service remains responsible for authorization and state changes.
+
+
+## Local course import preview check
+
+To validate a real JSON or ZIP sample without submitting it, set
+`COURSE_IMPORT_SAMPLE` to its local path and run the focused Vitest test
+from `frontend/`.
+
+```powershell
+$env:COURSE_IMPORT_SAMPLE = "C:/path/to/course.zip"
+npm test -- tests/course-import-sample.test.ts
+Remove-Item Env:COURSE_IMPORT_SAMPLE
+```
+
+The check is skipped when the variable is absent. It reports package
+positions and readiness only. A successful preview does not verify a
+production transfer or database write.
