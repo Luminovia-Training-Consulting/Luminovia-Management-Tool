@@ -37,7 +37,7 @@ const limit = ref(25)
           <span class="font-semibold tabular-nums">{{ money(row.total_amount, row.currency) }}</span>
         </div>
         <Button variant="outline" class="me-2" @click="$emit('reconcile', row)">{{
-          staff ? 'Auftragsabrechnung' : 'Auftragsbestätigung als PDF'
+          staff ? 'Auftragsabrechnung' : 'Honorar ansehen'
         }}</Button>
         <Button v-if="staff" variant="outline" class="me-2" @click="$emit('series', row.claim_id)"
           >Teil- und Schlussrechnungen</Button

@@ -17,6 +17,7 @@ import {
   type Earning,
 } from '~/lib/finance-details'
 import FinanceEarnings from '~/components/organisms/FinanceEarnings.vue'
+import FinanceSettlementDetails from '~/components/templates/FinanceSettlementDetails.vue'
 import { RefreshCw, SlidersHorizontal } from 'lucide-vue-next'
 import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -74,6 +75,8 @@ let history: AbortController | undefined
 let checkedAt = 0
 
 const earnings = shallowRef<Earning[]>([])
+const selectedEarning = shallowRef<Earning>()
+watch([scope, mode], () => { selectedEarning.value = undefined })
 const earningsOpen = ref(false)
 const earningsError = ref<FinanceError>()
 const earningsLoading = ref(false)
@@ -479,7 +482,15 @@ onScopeDispose(() => {
       :linked="route.query.claim !== undefined"
       @retry="loadEarnings()"
       @series="series = $event"
+      @reconcile="selectedEarning = $event"
       @clear="router.replace({ query: { ...route.query, claim: undefined, mode, earnings: 'all' } })"
+    />
+    <FinanceSettlementDetails
+      v-if="selectedEarning"
+      :key="mode + selectedEarning.claim_id"
+      :item="selectedEarning"
+      :mode="mode"
+      @close="selectedEarning = undefined"
     />
     <Card class="overflow-hidden p-0">
       <div v-if="linked !== undefined" class="flex flex-wrap items-center justify-between gap-2 border-b p-4">

@@ -93,3 +93,41 @@ it('bounds the time range and checks linked reconciliation identities', async ()
   await expect(reconciliation(rpc, 'invalid')).rejects.toThrow()
   expect(rpc).toHaveBeenCalledTimes(1)
 })
+
+it("loads the requested assignment reconciliation and rejects a different claim", async () => {
+  const claim = crypto.randomUUID();
+  const row = {
+    claim_id: claim,
+    currency: "EUR",
+    claim_status: "accepted",
+    agreed_lecturer: "1200.00",
+    adjustment_lecturer: "0.00",
+    agreed_customer: "1800.00",
+    contract_margin: "600.00",
+    approved_timesheet_minutes: 120,
+    recorded_teaching_minutes: null,
+    delivered_minutes: 120,
+    lecturer_invoices: [],
+    lecturer_invoiced: null,
+    lecturer_paid: null,
+    lecturer_outstanding: null,
+    cancellation_compensation: null,
+    customer_invoice_number: null,
+    customer_invoice_grouped: null,
+    customer_invoiced: null,
+    customer_net_invoiced: null,
+    customer_received: null,
+    customer_retained: null,
+    customer_outstanding: null,
+    expenses: [],
+  };
+  const rpc = vi.fn().mockResolvedValue(row);
+  await expect(reconciliation(rpc, claim)).resolves.toMatchObject({
+    claim_id: claim,
+    agreed_lecturer: "1200.00",
+  });
+  expect(rpc).toHaveBeenCalledWith("assignment_finance_reconciliation", {
+    p_claim_id: claim,
+  });
+  await expect(reconciliation(rpc, crypto.randomUUID())).rejects.toThrow();
+});
