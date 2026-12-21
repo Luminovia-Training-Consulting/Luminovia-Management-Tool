@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { ref } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { readStudio, changeStudio, type StudioChange } from '~/lib/course-studio'
@@ -35,10 +36,13 @@ function change(action: StudioChange) {
           :busy="busy || disabled"
           @download="$emit('download', $event)"
         />
-        <details v-if="value.can_edit && room.writable && room.access.staff" class="border-t pt-3">
-          <summary class="cursor-pointer font-semibold">Lehrplan bearbeiten</summary>
+        <Disclosure
+          v-if="value.can_edit && room.writable && room.access.staff"
+          trigger-class="font-semibold"
+          label="Lehrplan bearbeiten"
+        >
           <CourseStudioEditor :room="room" :data="value" @change="change" />
-        </details></fieldset
+        </Disclosure></fieldset
     ></template>
   </section>
 </template>

@@ -11,6 +11,7 @@ import {
   type LecturerPreferences,
 } from '~/lib/job-matching'
 import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const open = ref(false)
@@ -46,13 +47,12 @@ function submit() {
     },
   )
 }
-function toggle(e: Event) {
-  open.value = (e.currentTarget as HTMLDetailsElement).open
+function toggle(value: boolean) {
+  open.value = value
 }
 </script>
 <template>
-  <details class="space-y-3 rounded-xl border bg-card p-4" @toggle="toggle">
-    <summary class="cursor-pointer font-medium">Unterrichtspräferenzen</summary>
+  <Disclosure :open="open" label="Unterrichtspräferenzen" content-class="space-y-3" @toggle="toggle">
     <AsyncState v-if="!draft" :state="state" @retry="retry++" />
     <form v-else @submit.prevent="submit">
       <fieldset :disabled="busy" class="grid min-w-0 gap-4">
@@ -97,5 +97,5 @@ function toggle(e: Event) {
         <p v-if="saved" role="status">Präferenzen gespeichert.</p>
       </fieldset>
     </form>
-  </details>
+  </Disclosure>
 </template>

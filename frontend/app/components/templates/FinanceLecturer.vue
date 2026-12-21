@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
 import { financeError, type FinanceError } from '~/lib/finance'
 import { financeAccounts, lecturerDetails } from '~/lib/finance-lecturer'
@@ -138,8 +139,7 @@ onMounted(find)
         </p>
         <p v-if="entry.missing_gross">Fehlende Auftragswerte ({{ entry.missing_gross }})</p>
       </Card>
-      <details>
-        <summary class="cursor-pointer py-3">Monatsübersicht</summary>
+      <Disclosure label="Monatsübersicht">
         <ul class="grid gap-3 md:grid-cols-2">
           <li v-for="month in visible.report.months" :key="month.month" class="rounded-md border p-3 text-sm">
             <strong>{{ month.month.slice(0, 7) }}</strong> · {{ month.sessions }} Termine ·
@@ -150,7 +150,7 @@ onMounted(find)
             </p>
           </li>
         </ul>
-      </details>
+      </Disclosure>
       <p v-if="visible.assignments.summary">
         {{ visible.assignments.summary.assignments }} Aufträge ·
         {{ visible.assignments.summary.upcoming }} anstehend ·

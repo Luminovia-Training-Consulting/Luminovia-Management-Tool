@@ -4,6 +4,7 @@ import { useScopedAction } from '~/composables/useScopedAction'
 import { readAllocation, type Allocation } from '~/lib/orders'
 import { reportIllness, teachingDays } from '~/lib/job-sick-day'
 import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Select from '~/components/ui/Select.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ assignment: Allocation; zone: string }>()
@@ -21,8 +22,8 @@ const { data, error, run, state, retry, busy } = useScopedAction(
 watch(data, () => {
   day.value = ''
 })
-function toggle(e: Event) {
-  open.value = (e.currentTarget as HTMLDetailsElement).open
+function toggle(value: boolean) {
+  open.value = value
 }
 function confirm() {
   void run(
@@ -32,8 +33,13 @@ function confirm() {
 }
 </script>
 <template>
-  <details class="space-y-3 rounded-lg border p-3 text-sm" @toggle="toggle">
-    <summary class="cursor-pointer font-medium">Für einen Unterrichtstag krankmelden</summary>
+  <Disclosure
+    :open="open"
+    label="Für einen Unterrichtstag krankmelden"
+    class="rounded-lg text-sm"
+    content-class="space-y-3"
+    @toggle="toggle"
+  >
     <AsyncState v-if="!data" :state="state" @retry="retry++" />
     <p v-else-if="!data.days.length">Keine bevorstehenden Unterrichtstage.</p>
     <template v-else>
@@ -54,5 +60,5 @@ function confirm() {
         {{ error }} Bei einer laufenden Abrechnung bitte die Kursverwaltung kontaktieren.
       </p>
     </template>
-  </details>
+  </Disclosure>
 </template>

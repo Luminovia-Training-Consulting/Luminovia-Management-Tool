@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { ref } from 'vue'
 import {
   type AttendanceRegister,
@@ -89,12 +90,11 @@ function save(row: AttendanceRow) {
         </div>
       </form>
     </div>
-    <details v-if="data.history.length">
-      <summary>Korrekturen</summary>
+    <Disclosure v-if="data.history.length" label="Korrekturen">
       <p v-for="entry in data.history" :key="entry.id" class="wrap-anywhere">
         {{ courseTime(entry.created_at, data.time_zone) }} ·
         {{ data.rows.find((row) => row.user_id === entry.user_id)?.name }} · {{ entry.reason }}
       </p>
-    </details>
+    </Disclosure>
   </fieldset>
 </template>

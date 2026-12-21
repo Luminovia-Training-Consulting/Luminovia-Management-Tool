@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref } from 'vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -69,14 +70,13 @@ function change() {
     <p class="text-muted-foreground" role="status">Schritt {{ step + 1 }} von 3 · {{ steps[step] }}</p>
     <fieldset class="grid min-w-0 gap-3" :disabled="locked">
       <template v-if="step === 0">
-        <details v-if="academy">
-          <summary class="cursor-pointer">Organisation oder Vorlage suchen</summary>
+        <Disclosure v-if="academy" label="Organisation oder Vorlage suchen">
           <div class="mt-2 grid gap-2">
             <label>Organisation suchen<Input v-model="org" maxlength="120" /></label
             ><label>Vorlage suchen<Input v-model="title" maxlength="120" /></label
             ><Button variant="outline" @click="emit('search', org, title)">Auswahl laden</Button>
           </div>
-        </details>
+        </Disclosure>
         <Button
           v-if="options.companyCursor || options.templateCursor"
           variant="outline"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed } from 'vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
@@ -39,8 +40,7 @@ function amount(key: keyof typeof bounds, raw: unknown) {
 }
 </script>
 <template>
-  <details class="w-full rounded-lg border bg-card px-4 py-3 text-sm">
-    <summary class="cursor-pointer font-medium">Filter und Sortierung</summary>
+  <Disclosure class="w-full text-sm" trigger-class="font-medium" label="Filter und Sortierung">
     <div class="mt-4 grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <label class="grid min-w-0 gap-1"
         >Auftraggeber<Input v-model="customer" maxlength="120" type="search" placeholder="Name"
@@ -121,5 +121,5 @@ function amount(key: keyof typeof bounds, raw: unknown) {
       <Button variant="ghost" @click="$emit('reset')">Zurücksetzen</Button>
       <Button type="submit" :disabled="invalid">Filter anwenden</Button>
     </div>
-  </details>
+  </Disclosure>
 </template>

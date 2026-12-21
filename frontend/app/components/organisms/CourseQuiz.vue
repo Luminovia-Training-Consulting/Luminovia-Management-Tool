@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref } from 'vue'
 import { initialDraft, type Quiz, type QuizAction } from '~/lib/course-quiz'
 import Button from '~/components/ui/Button.vue'
@@ -43,8 +44,7 @@ function respond(kind: 'save' | 'submit') {
           <ol class="list-decimal ps-5 text-muted-foreground">
             <li v-for="(answer, index) in question.options" :key="index">{{ answer }}</li>
           </ol>
-          <details v-if="question.h5p_attribution">
-            <summary>Quellen und Lizenzen</summary>
+          <Disclosure v-if="question.h5p_attribution" label="Quellen und Lizenzen">
             <template
               v-for="(source, index) in [question.h5p_attribution, question.h5p_attribution.subcontent]"
               :key="index"
@@ -70,7 +70,7 @@ function respond(kind: 'save' | 'submit') {
               </div>
             </template>
             <p>Aus H5P ins Kursformat übertragen.</p>
-          </details>
+          </Disclosure>
         </div>
         <template v-if="review"
           ><p>Diese Abgabe zählt als Versuch. Die Antworten lassen sich danach nicht mehr ändern.</p>

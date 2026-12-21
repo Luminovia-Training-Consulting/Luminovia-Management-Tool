@@ -158,13 +158,17 @@ struct NeutralRow<'a> {
 
 pub fn repo_root() -> PathBuf {
     if let Ok(cwd) = std::env::current_dir()
-        && cwd.join("data/course-building-blocks.json").is_file()
+        && cwd
+            .join("backend/data/course-building-blocks.json")
+            .is_file()
     {
         return cwd;
     }
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     if let Some(parent) = manifest_dir.parent()
-        && parent.join("data/course-building-blocks.json").is_file()
+        && parent
+            .join("backend/data/course-building-blocks.json")
+            .is_file()
     {
         return parent.to_path_buf();
     }
@@ -172,7 +176,7 @@ pub fn repo_root() -> PathBuf {
 }
 
 fn load_identities(root: &Path) -> Result<CatalogueIdentities, String> {
-    let raw = fs::read_to_string(root.join("data/course-catalogue-identities.json"))
+    let raw = fs::read_to_string(root.join("backend/data/course-catalogue-identities.json"))
         .map_err(|e| format!("Failed to read course-catalogue-identities.json: {e}"))?;
     let parsed: CatalogueIdentities = serde_json::from_str(&raw)
         .map_err(|e| format!("Failed to parse course-catalogue-identities.json: {e}"))?;
@@ -823,7 +827,7 @@ pub async fn run_course_catalogue(args: &[String]) -> ExitCode {
 
 fn run_impl(args: &[String]) -> Result<(), String> {
     let root = repo_root();
-    let cat_path = root.join("data/course-building-blocks.json");
+    let cat_path = root.join("backend/data/course-building-blocks.json");
     if let Some(pos) = args.iter().position(|a| a == "--source-dir") {
         let folder = args
             .get(pos + 1)

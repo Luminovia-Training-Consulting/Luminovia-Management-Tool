@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -43,10 +44,9 @@ const display = (instant: string) => date.format(new Date(instant))
       {{ display(contract.effective_from) }}
       {{ contract.expires_at ? 'bis ' + display(contract.expires_at) : '· unbefristet' }}
     </p>
-    <details v-if="contract.sha256">
-      <summary class="cursor-pointer">SHA-256</summary>
+    <Disclosure v-if="contract.sha256" label="SHA-256">
       <code class="wrap-anywhere">{{ contract.sha256 }}</code>
-    </details>
+    </Disclosure>
     <p v-if="contract.acknowledged_at">Empfang bestätigt am {{ display(contract.acknowledged_at) }}</p>
     <div class="flex flex-wrap gap-2">
       <Button

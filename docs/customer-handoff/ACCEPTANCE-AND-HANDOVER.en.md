@@ -24,4 +24,4 @@
 
 Record the outcome of each check as passed, conditional, open or failed, with the date and responsible role. For every deviation, agree on the impact, remedy, deadline and retest. The decision is [accepted / accepted subject to written conditions / pending]. The order governs the contractual effects and any permitted handling of conditions.
 
-The persons signing off on acceptance confirm the version tested and the recorded findings [customer representative, provider representative, date, signatures]. The private [fulfilment procedure](../../deploy/academy/FULFILMENT.md) also documents confirmed receipt of the signed files. Include its reference [receipt] in the order file.
+The persons signing off on acceptance confirm the version tested and the recorded findings [customer representative, provider representative, date, signatures]. The private [fulfilment procedure](../../deploy/academy/README.md#private-handover-and-fulfilment-confirmation) also documents confirmed receipt of the signed files. Include its reference [receipt] in the order file.

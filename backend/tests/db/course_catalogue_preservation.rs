@@ -11,7 +11,7 @@ use crate::qa::QaError;
 use crate::qa::db::{TestDatabase, TestDatabaseOptions, q, with_test_database};
 use crate::qa::util::{migration_names, random_uuid, read_migration_text};
 
-const CATALOGUE_JSON: &str = include_str!("../../../data/course-building-blocks.json");
+const CATALOGUE_JSON: &str = include_str!("../../data/course-building-blocks.json");
 
 /// Pure-Rust port of `originalCatalogue()` from `scripts/course-catalogue.mjs`.
 fn original_catalogue() -> Result<Value, QaError> {

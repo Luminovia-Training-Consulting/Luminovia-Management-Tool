@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref, reactive, watch } from 'vue'
 import { DateTime } from 'luxon'
 import { useScopedAction } from '~/composables/useScopedAction'
@@ -122,13 +123,12 @@ function close() {
           <h3 class="font-medium">{{ labels[row.kind] }} · {{ invoiceDate(row.effective_on) }}</h3>
           <p>{{ row.reverses_id ? 'Storniert' : 'Erfasst' }} · {{ money(row.amount, row.currency) }}</p>
           <p>{{ row.reference }}</p>
-          <details>
-            <summary class="cursor-pointer text-muted-foreground">Buchungsdetails</summary>
+          <Disclosure trigger-class="text-muted-foreground" label="Buchungsdetails">
             <p>Vorgang {{ row.subject_id }}</p>
             <p>Buchung {{ row.id }}</p>
             <p v-if="row.reverses_id">Storno zu {{ row.reverses_id }}</p>
             <p>{{ new Date(row.recorded_at).toLocaleString('de-DE') }}</p>
-          </details>
+          </Disclosure>
         </article>
         <Button v-if="limit < report.items.length" variant="outline" @click="limit += 20"
           >Mehr anzeigen</Button

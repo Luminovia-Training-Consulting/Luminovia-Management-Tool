@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { useRoute, useRouter } from '#app'
 import { ref, shallowRef, onScopeDispose } from 'vue'
 import { adminFailure } from '~/lib/admin'
@@ -50,8 +51,11 @@ function apply() {
 }
 </script>
 <template>
-  <details v-if="ctx.staff && ctx.context.report.length">
-    <summary class="cursor-pointer font-medium">Auswertung nach Kategorie</summary>
+  <Disclosure
+    v-if="ctx.staff && ctx.context.report.length"
+    trigger-class="font-medium"
+    label="Auswertung nach Kategorie"
+  >
     <ul class="grid gap-1 py-2 text-sm">
       <li v-for="row in ctx.context.report" :key="row.category">
         {{ categories[row.category] }} · {{ row.outstanding }} von {{ row.total }} offen
@@ -60,7 +64,7 @@ function apply() {
         >
       </li>
     </ul>
-  </details>
+  </Disclosure>
   <form class="grid min-w-0 gap-2 sm:grid-cols-3" @submit.prevent="apply">
     <SearchField v-model="draft.search" label="Tickets suchen" maxlength="200" placeholder="Tickets suchen" />
     <Select v-model="draft.status" aria-label="Status"

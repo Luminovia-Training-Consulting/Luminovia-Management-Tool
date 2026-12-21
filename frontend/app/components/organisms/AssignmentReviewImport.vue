@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref, shallowRef, watch } from 'vue'
 import {
   eligibleImportAttempts,
@@ -81,8 +82,7 @@ defineExpose({
 </script>
 
 <template>
-  <details class="rounded-lg border p-3">
-    <summary class="cursor-pointer font-semibold">Bewertungen importieren (CSV/JSON)</summary>
+  <Disclosure trigger-class="font-semibold" label="Bewertungen importieren (CSV/JSON)">
     <div class="mt-3 grid min-w-0 gap-3">
       <p class="text-xs text-muted-foreground">
         Importiert maximal 25 Bewertungsentwürfe für diese Seite ({{ eligibleCount }} geeignet).
@@ -108,5 +108,5 @@ defineExpose({
         >
       </template>
     </div>
-  </details>
+  </Disclosure>
 </template>

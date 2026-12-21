@@ -1,4 +1,5 @@
 <script setup lang="ts" generic="T extends object">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { shallowRef, ref } from 'vue'
 import { downloadTable, tableError, type TableFormat, type TableRow } from '~/lib/table-transfer'
 import type { RequestContext } from '~/lib/scoped-rpc'
@@ -67,8 +68,8 @@ function download(format: TableFormat, pending = false) {
 }
 </script>
 <template>
-  <details class="rounded-lg border p-4 text-sm">
-    <summary class="cursor-pointer font-medium">{{ label }}</summary>
+  <Disclosure class="text-sm" trigger-class="font-medium">
+    <template #summary>{{ label }}</template>
     <div class="mt-4 grid min-w-0 gap-3">
       <slot :busy="busy" :run="run" />
       <div class="flex flex-wrap gap-2">
@@ -94,15 +95,14 @@ function download(format: TableFormat, pending = false) {
         <ol class="max-h-52 list-inside list-decimal overflow-auto">
           <li v-for="(row, index) in preview" :key="row.key" class="wrap-anywhere">
             {{ row.columns[0] }} {{ index < confirmed ? '✓' : '' }}
-            <details>
-              <summary class="cursor-pointer">Details prüfen</summary>
+            <Disclosure label="Details prüfen">
               <dl>
                 <template v-for="(column, i) in headers" :key="column"
                   ><dt class="font-medium">{{ column }}</dt>
                   <dd class="whitespace-pre-wrap">{{ row.columns[i] || '–' }}</dd></template
                 >
               </dl>
-            </details>
+            </Disclosure>
           </li>
         </ol>
         <div class="flex flex-wrap gap-2">
@@ -122,5 +122,5 @@ function download(format: TableFormat, pending = false) {
       >
       <p v-if="notice" role="status">{{ notice }}</p>
     </div>
-  </details>
+  </Disclosure>
 </template>

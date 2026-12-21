@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { ref } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { lessonDetail, signLesson } from '~/lib/course-log'
@@ -75,8 +76,7 @@ function sign() {
         >
       </fieldset>
     </form>
-    <details v-if="value.history.length">
-      <summary>Versionsverlauf</summary>
+    <Disclosure v-if="value.history.length" label="Versionsverlauf">
       <article v-for="entry in value.history" :key="entry.revision" class="mt-3 border-t pt-3">
         <p>
           {{ entry.revision }} · {{ entry.lecturer_name }} ·
@@ -85,6 +85,6 @@ function sign() {
         <h3 class="font-semibold">{{ entry.topic }}</h3>
         <p class="whitespace-pre-wrap">{{ entry.description }}</p>
       </article>
-    </details>
+    </Disclosure>
   </Card>
 </template>

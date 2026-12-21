@@ -13,6 +13,7 @@ import {
 import type { JobDetail } from '~/lib/jobs'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -35,8 +36,8 @@ watch(
   },
   { flush: 'sync' },
 )
-function toggle(e: Event) {
-  open.value = (e.currentTarget as HTMLDetailsElement).open
+function toggle(value: boolean) {
+  open.value = value
 }
 function submit() {
   const draft = values.value
@@ -52,13 +53,14 @@ function submit() {
 }
 </script>
 <template>
-  <details
+  <Disclosure
     id="job-briefing"
-    class="space-y-3 rounded-lg border p-3 text-sm [overflow-wrap:anywhere]"
     :open="open"
+    label="Hinweise und Kontakt"
+    class="rounded-lg text-sm [overflow-wrap:anywhere]"
+    content-class="space-y-3"
     @toggle="toggle"
   >
-    <summary class="cursor-pointer font-medium">Hinweise und Kontakt</summary>
     <AsyncState v-if="!data" :state="state" @retry="retry++" />
     <template v-else>
       <p v-if="saved" role="status">Hinweise gespeichert.</p>
@@ -115,5 +117,5 @@ function submit() {
       </form>
       <p v-if="error" role="alert">{{ error }}</p>
     </template>
-  </details>
+  </Disclosure>
 </template>

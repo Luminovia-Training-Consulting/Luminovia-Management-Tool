@@ -1,16 +1,5 @@
 <script setup lang="ts">
-import { X } from 'lucide-vue-next'
-import {
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogOverlay,
-  DialogPortal,
-  DialogRoot,
-  DialogTitle,
-} from 'reka-ui'
-import Button from '~/components/ui/Button.vue'
-import { cn } from '~/lib/utils'
+import Sheet from '~/components/ui/Sheet.vue'
 
 withDefaults(
   defineProps<{
@@ -25,41 +14,15 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 </script>
 
 <template>
-  <DialogRoot :open="open" @update:open="emit('update:open', $event)">
-    <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-50 bg-foreground/30 backdrop-blur-xs" />
-      <DialogContent
-        :class="
-          cn(
-            'fixed inset-y-0 z-50 flex h-dvh w-[min(26rem,100%)] flex-col border-hairline bg-elevated text-foreground shadow-xl',
-            'pt-[max(1.25rem,env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] focus:outline-none',
-            side === 'left' ? 'left-0 w-[min(21rem,93%)] border-r' : 'right-0 border-l',
-          )
-        "
-      >
-        <header class="flex shrink-0 items-start justify-between gap-4 border-b border-hairline px-5 pb-4">
-          <div class="min-w-0 pt-1.5">
-            <DialogTitle class="flex items-center gap-2 text-base font-semibold wrap-anywhere">
-              <slot name="icon" />
-              {{ title }}
-            </DialogTitle>
-            <DialogDescription :class="description ? 'mt-1 text-sm text-muted-foreground' : 'sr-only'">
-              {{ description || title }}
-            </DialogDescription>
-          </div>
-          <DialogClose as-child>
-            <Button type="button" size="icon" variant="ghost" aria-label="Schließen" class="size-11 shrink-0">
-              <X class="size-5" aria-hidden="true" />
-            </Button>
-          </DialogClose>
-        </header>
-        <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
-          <slot />
-        </div>
-        <footer v-if="$slots.footer" class="shrink-0 border-t border-hairline p-5">
-          <slot name="footer" />
-        </footer>
-      </DialogContent>
-    </DialogPortal>
-  </DialogRoot>
+  <Sheet
+    :open="open"
+    :title="title"
+    :description="description"
+    :side="side"
+    @update:open="emit('update:open', $event)"
+  >
+    <template v-if="$slots.icon" #icon><slot name="icon" /></template>
+    <slot />
+    <template v-if="$slots.footer" #footer><slot name="footer" /></template>
+  </Sheet>
 </template>

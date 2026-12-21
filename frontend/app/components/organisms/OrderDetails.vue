@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { RouterLink } from 'vue-router'
 import { money } from '~/lib/finance'
 import { Download, FileText } from 'lucide-vue-next'
@@ -85,10 +86,8 @@ const date = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 
       </li>
     </ul>
   </section>
-  <details v-if="allocation.terms">
-    <summary class="cursor-pointer text-sm font-medium">
-      Bedingungen · Version {{ allocation.terms_version }}
-    </summary>
+  <Disclosure v-if="allocation.terms" trigger-class="text-sm font-medium">
+    <template #summary>Bedingungen · Version {{ allocation.terms_version }}</template>
     <p class="mt-2 text-sm whitespace-pre-wrap wrap-anywhere">{{ allocation.terms }}</p>
-  </details>
+  </Disclosure>
 </template>

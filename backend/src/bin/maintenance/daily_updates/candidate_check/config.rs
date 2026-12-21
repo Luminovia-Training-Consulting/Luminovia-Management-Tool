@@ -222,12 +222,20 @@ pub(crate) fn stage_candidate_source(
     }
     let inventory = maintenance_inventory(source_root, Some(&mig_dir), proof_env)?;
 
+    let new_data_dst = scratch.join("backend/data");
+    if new_data_dst.exists() {
+        fs::remove_dir_all(&new_data_dst).map_err(|e| e.to_string())?;
+    }
     let data_dst = scratch.join("data");
     if data_dst.exists() {
         fs::remove_dir_all(&data_dst).map_err(|e| e.to_string())?;
     }
+    let new_data_src = source_root.join("backend/data");
     let data_src = source_root.join("data");
-    if data_src.exists() {
+    if new_data_src.exists() {
+        fs::create_dir_all(scratch.join("backend")).map_err(|e| e.to_string())?;
+        copy_source_filtered(&new_data_src, &new_data_dst, None)?;
+    } else if data_src.exists() {
         copy_source_filtered(&data_src, &data_dst, None)?;
     }
     let hostinger_dst = scratch.join("deploy/hostinger");

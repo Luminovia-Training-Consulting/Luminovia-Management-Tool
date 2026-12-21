@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { states, outcomes, readEvidence, recordEvidence, type DeliveryAction } from '~/lib/session-delivery'
 import { courseTime } from '~/lib/course-library'
@@ -41,8 +42,7 @@ function change(action: DeliveryAction) {
       <p>{{ value.item.submission.correction_reason }}</p>
     </section>
     <LessonEvidenceEditor :item="value.item" :disabled="busy || !!warning" @change="change" />
-    <details v-if="value.history.events.length || value.history.submissions.length">
-      <summary>Verlauf</summary>
+    <Disclosure v-if="value.history.events.length || value.history.submissions.length" label="Verlauf">
       <p v-for="event in value.history.events" :key="event.id" class="mt-2">
         {{ courseTime(event.created_at, value.item.time_zone) }} · {{ states[event.action] }} {{ event.note }}
       </p>
@@ -54,6 +54,6 @@ function change(action: DeliveryAction) {
         <p>{{ row.notes }}</p>
         <p>{{ row.correction_reason }}</p>
       </article>
-    </details>
+    </Disclosure>
   </Card>
 </template>

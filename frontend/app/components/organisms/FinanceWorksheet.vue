@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref, watch } from 'vue'
 import {
   maximumSettlementUnits,
@@ -45,8 +46,8 @@ const kinds = ['teaching', 'assessment', 'nonTeaching'] as const
 const unitLabel = (i: number) => t('unit').replace('{{count}}', String(i + 1))
 </script>
 <template>
-  <details class="space-y-3 rounded-lg border p-3 text-sm">
-    <summary class="cursor-pointer font-semibold">{{ t('title') }}</summary>
+  <Disclosure class="text-sm" trigger-class="font-semibold" content-class="space-y-3">
+    <template #summary>{{ t('title') }}</template>
     <fieldset class="space-y-3" :disabled="disabled">
       <p>{{ t('scope') }}</p>
       <label class="block">{{ t('zone') }}<Input v-model="zone" placeholder="Europe/Berlin" /></label>
@@ -129,8 +130,8 @@ const unitLabel = (i: number) => t('unit').replace('{{count}}', String(i + 1))
         }}</Button>
         <Button v-else variant="outline" @click="attachment = undefined">{{ t('detach') }}</Button>
       </template>
-      <details class="space-y-2">
-        <summary class="cursor-pointer font-semibold">{{ t('paymentDates') }}</summary>
+      <Disclosure trigger-class="font-semibold" content-class="space-y-2">
+        <template #summary>{{ t('paymentDates') }}</template>
         <p>{{ t('paymentDatesScope') }}</p>
         <label v-for="(_, key) in dates" :key="key" class="block"
           >{{ t(key) }}<Input v-model="dates[key]" type="date"
@@ -139,7 +140,7 @@ const unitLabel = (i: number) => t('unit').replace('{{count}}', String(i + 1))
         <template v-for="key in deadlineKeys" :key="key"
           ><p v-if="due[key]">{{ t(`deadline_${key}`) }} {{ invoiceDate(due[key]!) }}</p></template
         >
-      </details>
+      </Disclosure>
     </fieldset>
-  </details>
+  </Disclosure>
 </template>

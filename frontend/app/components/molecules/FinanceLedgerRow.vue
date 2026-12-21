@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { invoiceDate, money } from '~/lib/finance'
@@ -50,14 +51,17 @@ const emit = defineEmits<{
       @click="emit('inspect', row)"
       >Abrechnung ansehen</Button
     >
-    <details v-if="row.assignments.length || row.payments.length">
-      <summary class="cursor-pointer py-2 text-sm">Aufträge und Zahlungen</summary>
+    <Disclosure
+      v-if="row.assignments.length || row.payments.length"
+      trigger-class="text-sm"
+      label="Aufträge und Zahlungen"
+    >
       <p v-for="(job, index) in row.assignments" :key="index">{{ job.title }} · {{ job.customer_name }}</p>
       <p v-for="payment in row.payments" :key="payment.id">
         {{ payment.reference }} ·
         {{ payment.voided_at ? 'Storniert' : payment.reverses_id ? 'Rückzahlung' : 'Zahlung' }} ·
         {{ money(payment.amount, payment.currency) }}
       </p>
-    </details>
+    </Disclosure>
   </Card>
 </template>

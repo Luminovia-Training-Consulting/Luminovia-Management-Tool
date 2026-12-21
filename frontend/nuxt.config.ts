@@ -5,7 +5,6 @@ import { applyInitialTheme } from './shared/theme'
 
 // Keep the pre-paint script same-origin under the production CSP.
 const assets = fileURLToPath(new URL('./.theme/', import.meta.url))
-const sharedPublicAssets = fileURLToPath(new URL('../public/', import.meta.url))
 mkdirSync(assets, { recursive: true })
 writeFileSync(assets + 'theme.js', '(' + applyInitialTheme.toString() + ')()')
 
@@ -46,10 +45,8 @@ const academyTracePlugin = deliveryTrace
 export default defineNuxtConfig({
   ...(customBuildDir ? { buildDir: customBuildDir } : {}),
   nitro: {
-    publicAssets: [
-      { dir: assets, baseURL: '/' },
-      { dir: sharedPublicAssets, baseURL: '/' },
-    ],
+    minify: true,
+    publicAssets: [{ dir: assets, baseURL: '/' }],
   },
   compatibilityDate: '2026-01-01',
   ssr: false,
@@ -79,6 +76,9 @@ export default defineNuxtConfig({
         }
       : {}),
     build: {
+      target: 'es2022',
+      reportCompressedSize: false,
+      cssMinify: 'lightningcss',
       rolldownOptions: {
         checks: { pluginTimings: false },
         output: {

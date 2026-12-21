@@ -4,6 +4,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import JobStaffingCandidateForm from '~/components/organisms/JobStaffingCandidateForm.vue'
 import JobStaffingOverview from '~/components/organisms/JobStaffingOverview.vue'
 import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { meetingHref } from '~/lib/agenda-command'
@@ -66,8 +67,8 @@ watch(data, reset)
 watch(chosen, () => {
   exception.value = false
 })
-function toggle(e: Event) {
-  open.value = (e.currentTarget as HTMLDetailsElement).open
+function toggle(value: boolean) {
+  open.value = value
 }
 function lookup() {
   const value = search.value.trim()
@@ -135,10 +136,13 @@ const operations = {
 </script>
 
 <template>
-  <details class="space-y-3 rounded-lg border p-3 text-sm [overflow-wrap:anywhere]" @toggle="toggle">
-    <summary class="cursor-pointer font-medium">
-      {{ job.dispatch_only ? 'Disposition' : 'Zuweisungen und Disposition' }}
-    </summary>
+  <Disclosure
+    :open="open"
+    :label="job.dispatch_only ? 'Disposition' : 'Zuweisungen und Disposition'"
+    class="rounded-lg text-sm [overflow-wrap:anywhere]"
+    content-class="space-y-3"
+    @toggle="toggle"
+  >
     <AsyncState v-if="!data || !result || !rights" :state="state" @retry="retry++" />
     <template v-else>
       <p v-if="refusal" role="alert">{{ refusal }}</p>
@@ -192,5 +196,5 @@ const operations = {
       />
       <p v-if="error" role="alert">{{ error }}</p>
     </template>
-  </details>
+  </Disclosure>
 </template>

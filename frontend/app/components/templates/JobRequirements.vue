@@ -9,6 +9,7 @@ import {
 } from '~/lib/job-matching'
 import { readTopics } from '~/lib/profile'
 import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ job: string }>()
@@ -47,13 +48,18 @@ function submit() {
     },
   )
 }
-function toggle(e: Event) {
-  open.value = (e.currentTarget as HTMLDetailsElement).open
+function toggle(value: boolean) {
+  open.value = value
 }
 </script>
 <template>
-  <details class="space-y-3 rounded-lg border p-3 text-sm" @toggle="toggle">
-    <summary class="cursor-pointer font-medium">Qualifikationen und Sprachen</summary>
+  <Disclosure
+    :open="open"
+    label="Qualifikationen und Sprachen"
+    class="rounded-lg text-sm"
+    content-class="space-y-3"
+    @toggle="toggle"
+  >
     <AsyncState v-if="!data || !draft" :state="state" @retry="retry++" />
     <form v-else @submit.prevent="submit">
       <fieldset class="grid min-w-0 gap-3" :disabled="busy || !data.record.can_edit">
@@ -95,5 +101,5 @@ function toggle(e: Event) {
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-if="saved" role="status">Anforderungen gespeichert.</p>
     </form>
-  </details>
+  </Disclosure>
 </template>

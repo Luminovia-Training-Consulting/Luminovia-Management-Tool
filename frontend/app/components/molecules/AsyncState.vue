@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { LoaderCircle, ShieldAlert, Inbox, CloudOff } from 'lucide-vue-next'
 import Button from '~/components/ui/Button.vue'
+import EmptyState from '~/components/ui/EmptyState.vue'
 const states = {
   loading: ['Wird geladen', LoaderCircle],
   empty: ['Keine Einträge', Inbox],
@@ -11,7 +12,13 @@ defineProps<{ state: keyof typeof states; message?: string }>()
 defineEmits<{ retry: [] }>()
 </script>
 <template>
-  <div role="status" class="flex flex-col items-center gap-3 p-6 text-center text-muted-foreground">
+  <EmptyState
+    v-if="state === 'empty'"
+    :icon="states.empty[1]"
+    :message="message || states.empty[0]"
+    class="border-0 bg-transparent"
+  />
+  <div v-else role="status" class="flex flex-col items-center gap-3 p-6 text-center text-muted-foreground">
     <component
       :is="states[state][1]"
       :class="{ 'motion-safe:animate-spin': state === 'loading' }"

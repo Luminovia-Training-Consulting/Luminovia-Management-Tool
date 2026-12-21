@@ -1796,7 +1796,7 @@ struct PgField {
 }
 
 /// Ordered JSON representation preserving JS property insertion order for byte-exact
-/// comparison against `data/native-rpc.generated.json`.
+/// comparison against `backend/data/native-rpc.generated.json`.
 #[derive(Debug, Clone)]
 enum OrderedJson {
     Null,
@@ -2556,7 +2556,7 @@ async fn assert_native_rpc_catalogue(
 ) -> Result<BTreeMap<String, Value>, QaError> {
     let entries = build_native_rpc_catalogue(db, references, reader_routes).await?;
     let serialized = serialize_catalogue(&entries);
-    let catalogue_path = root.join("data/native-rpc.generated.json");
+    let catalogue_path = root.join("backend/data/native-rpc.generated.json");
     let published = fs::read_to_string(&catalogue_path)?.replace("\r\n", "\n");
     if published != serialized {
         let regenerate = "Regenerate with luminovia-ops --native-rpc-catalogue.";

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { ref, watch } from 'vue'
 import { forumCategorySchema, type ForumAction, type ForumCategory } from '~/lib/forum'
 import Button from '~/components/ui/Button.vue'
@@ -14,8 +15,7 @@ watch(id, (key) => {
 })
 </script>
 <template>
-  <details class="rounded-lg border p-4">
-    <summary class="cursor-pointer font-medium">Kategorien verwalten</summary>
+  <Disclosure trigger-class="font-medium" label="Kategorien verwalten">
     <form
       class="mt-4 grid gap-3"
       @submit.prevent="$emit('action', { action: 'category', value, id: id || null })"
@@ -42,5 +42,5 @@ watch(id, (key) => {
         >
       </div>
     </form>
-  </details>
+  </Disclosure>
 </template>

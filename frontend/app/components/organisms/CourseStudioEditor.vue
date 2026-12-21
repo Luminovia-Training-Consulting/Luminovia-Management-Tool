@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref } from 'vue'
 import {
   actions,
@@ -161,8 +162,10 @@ function addLesson() {
             >Veröffentlichung planen</Button
           ></template
         >
-        <details v-if="allowed('restore') && data.versions.length">
-          <summary>Frühere Veröffentlichung wiederherstellen</summary>
+        <Disclosure
+          v-if="allowed('restore') && data.versions.length"
+          label="Frühere Veröffentlichung wiederherstellen"
+        >
           <Select v-model="selected" aria-label="Frühere Version"
             ><option value="">Bitte wählen</option>
             <option v-for="version in data.versions" :key="version.version" :value="String(version.version)">
@@ -174,7 +177,7 @@ function addLesson() {
             @click="pending = { kind: 'restore', source: Number(selected) }"
             >Als Entwurf wiederherstellen</Button
           >
-        </details>
+        </Disclosure>
       </template>
     </template>
   </div>

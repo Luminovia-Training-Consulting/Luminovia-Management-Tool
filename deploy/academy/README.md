@@ -33,7 +33,7 @@ luminovia-ops --academy-customer-draft approve "$private_registry" "$private_dra
 
 Compare the preview and original private draft before setting `exact_approval` to the complete `APPROVE …` text returned by the preview. Any change to the approved details requires a fresh review. Keep `approved-drafts.json` private. It records names, contact addresses and approval times. An exact retry returns the original installation ID and receipt.
 
-Use the [signed runtime handoff](RUNTIME-HANDOFF.md) to pass the approved installation and target to the customer operator. The operator confirms the local path and generates the private configuration on their own machine. Use the approved exact release, limits and customer agreement in the separate licence issuer and staging steps. White Label setup records the LMS package independently of hosting. Choose Standard LMS or Premium LMS in the setup or supply `licence.lms_package` in the private draft. An omitted field keeps the legacy Premium default. Runtime creation, licence issuance and publication each require their own operator action.
+Use the [signed runtime handoff](#signed-runtime-handoff) to pass the approved installation and target to the customer operator. The operator confirms the local path and generates the private configuration on their own machine. Use the approved exact release, limits and customer agreement in the separate licence issuer and staging steps. White Label setup records the LMS package independently of hosting. Choose Standard LMS or Premium LMS in the setup or supply `licence.lms_package` in the private draft. An omitted field keeps the legacy Premium default. Runtime creation, licence issuance and publication each require their own operator action.
 
 ## Issue or renew a customer licence
 
@@ -398,7 +398,7 @@ The dedicated gateway forwards the course and local administration functions, ap
 
 Verify the private first administrator, dedicated edition, licence limits, normal account sign-in, author/publish/enrol and learner journeys, protected objects, file validation, Realtime, current email routes and the encrypted backup/recovery target. When the customer's DNS and firewall are authorised and verified, the `ingress` profile starts Caddy on the generated address. Review certificate issuance and the browser edition, hostname and protected API against that particular environment. A fresh-install receipt is separate from approval of any data migration, upgrade, commercial handover or public deployment.
 
-Use the [customer target acceptance procedure](TARGET-ACCEPTANCE.md) to collect the exact public release, provider delivery, signed receiver, operational health, retained-data restore and upgrade evidence.
+Use the [customer target acceptance procedure](#customer-target-acceptance) to collect the exact public release, provider delivery, signed receiver, operational health, retained-data restore and upgrade evidence.
 
 ## Read the installed release and licence state
 
@@ -459,7 +459,7 @@ sudo "$verified_absolute_operator_path" --recovery restore \
 
 Restoration verifies the archive against the independently recorded SHA-256 and authenticates its encrypted bytes before publishing the new runtime. It refuses existing runtimes, Compose services, networks and volumes. The receipt records the exact database and Storage image references. Start the restored backend using the original reviewed source and these exact images, first in isolation. Verify the migration ledger, an existing user's password, course permissions and a protected file's bytes. Verify file validation, SMTP, licences and ingress on the particular target before serving traffic. A change to PostgreSQL, the public domain or the database release uses a separate upgrade procedure after this exact recovery.
 
-For a portable handover, the [Academy data export](OFFBOARDING.md) provides course records, participant data and the verified bytes of approved learning files in an independently encrypted format. It works during licence grace and after expiry. Use the recovery workflow above for restoring the exact application, configuration and Auth data on a separate host.
+For a portable handover, the [Academy data export](#dedicated-academy-data-export) provides course records, participant data and the verified bytes of approved learning files in an independently encrypted format. It works during licence grace and after expiry. Use the recovery workflow above for restoring the exact application, configuration and Auth data on a separate host.
 
 ## Monitor a dedicated installation
 
@@ -517,7 +517,7 @@ From the new checkout, run `academy-upgrade` and prepare the new licence using t
 
 ## Signed course webhooks
 
-For a provisioned Rust webhook worker, follow the [native relay guide](../hostinger/finance/webhook-delivery.md). Use `luminovia-webhook --check-destination '<organisation-id>/course-sync'` with only the destination map for a TLS preflight and inspect the worker systemd unit environment for configuration validation. Use one delivery worker per queue.
+For a provisioned Rust webhook worker, follow the [native relay guide](../hostinger/README.md#native-services-timers-and-workers). Use `luminovia-webhook --check-destination '<organisation-id>/course-sync'` with only the destination map for a TLS preflight and inspect the worker systemd unit environment for configuration validation. Use one delivery worker per queue.
 
 Open **Academy administration → Signed course webhooks** as a local administrator and select the organisation. Register a receiver alias such as `course-sync`. Copy the one-time signing key to the receiver's secret store. Subscriptions expire after 180 days. To rotate the key, revoke the subscription, then register it again and update the receiver. The delivery list shows attempts and outcomes without printing secrets. The organisation always comes from the current course and subscription.
 
@@ -552,3 +552,93 @@ The installation operator approves and verifies the support person's mailbox bef
 A current local administrator goes to **Administration → Temporary support access**, selects either installation diagnostics or one course UUID from its workspace URL, and enters the verified support email, purpose and duration. The supported duration is 15 minutes to 24 hours. Share the installation's `/support/access` link with the support person. They sign in with the dedicated account and explicitly open the permitted diagnostics. The installation scope shows the edition, verified release and licence state. The course scope shows the selected course ID, publication state and session count. This surface omits course materials, enrolments, learner identities, grades, chat, documents, credentials and secrets.
 
 Use **Revoke** to immediately deny subsequent reads, or let the recorded end time lapse. The access history lists grant, expiry and revocation with their recorded timestamps and the latest 100 successful reads with actor IDs. Expiry is derived from the recorded end time and does not require a worker. An inactive account, a changed recipient identity, loss of the required active licence or a newly assigned business role ends diagnostic access. Suspend the dedicated account in the private Auth administration when the engagement ends. For API clients, see `POST /rest/v1/rpc/academy_support_access` in the edition's OpenAPI.
+
+## Signed runtime handoff
+
+Set `PORTAL_ACADEMY_OPERATOR_BIN` to the absolute path of the matching trusted `luminovia-academy` binary (mandatory with `PORTAL_RUST_STORAGE_ONLY=1`). Export an Ed25519-signed handoff from an approved draft:
+
+```sh
+luminovia-ops --academy-customer-draft export-runtime-handoff \
+  "$private_registry" "$approved_request_id" "$private_signing_key"
+```
+
+Deliver `runtime-handoff-<installation-uuid>.signed` privately (`0600`) and supply the trusted issuer public key independently. On the destination machine, initialize the local runtime directory (creates empty `data/`, `browser/`, `backups/`, and `runtime-handoff.json` with freshly generated local credentials):
+
+```sh
+cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- \
+  --academy-runtime-config from-handoff \
+  "$confirmed_runtime_root" "$private_handoff" "$trusted_vendor_public_key" \
+  "$local_ipv4"
+```
+
+## Private handover and fulfilment confirmation
+
+Check handover readiness and record recipient acknowledgement after both signed exports match an active licence:
+
+```sh
+luminovia-ops --academy-customer-draft fulfilment-status \
+  "$private_registry" "$draft_request_id" "$trusted_handoff_public_key" "$trusted_licence_public_key"
+luminovia-ops --academy-customer-draft preview-fulfilment \
+  "$private_registry" "$private_handover_request" "$trusted_handoff_public_key" "$trusted_licence_public_key"
+luminovia-ops --academy-customer-draft confirm-fulfilment \
+  "$private_registry" "$private_handover_request" "$trusted_handoff_public_key" "$trusted_licence_public_key" "$exact_confirmation"
+```
+
+The mode-`0600` request JSON contains `version: 1`, `draft_request_id`, `licence_action_id`, `agreement_reference`, and `handover_reference`. Pass the exact `CONFIRM …` value from preview.
+
+## Customer target acceptance
+
+1. **Local handover rehearsal (both editions, Docker + Chromium + `age`):**
+
+   ```sh
+   cargo run --quiet --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-ops -- \
+     --academy-course-material-rehearsal --auth-mail --swagger
+   PORTAL_DB_CONTAINER=<owned-local-test-db> cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db academy_migrations
+   PORTAL_DB_CONTAINER=<owned-local-test-db> cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db academy_course_index academy_course_webhooks
+   cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-academy academy_operator::recovery::tests
+   ```
+
+2. **Host preflight:** run the staging plan with `--check-host` and retain the non-secret report before opening ingress.
+3. **Public domain and exact release check (independent machine with system trust store):**
+
+   ```sh
+   luminovia-ops --academy-check-public \
+     "$private_handoff" "$trusted_vendor_public_key" "$target_json" \
+     "$public_env" "$package_directory" "$release_signature" "$signed_licence" \
+     "$licence_public_key" "$release_public_key"
+   ```
+
+   Retain `api/browser-sbom.cdx.json` and `api/dependency-licenses.txt` from the signed archive alongside pinned runtime image evidence.
+4. **Operational health check on the host** (append `--native-profile "$verified_profile_path"` for schema 5; add `PGPASSFILE` if needed):
+
+   ```sh
+   sudo env PORTAL_ACADEMY_OPERATOR_BIN="$verified_absolute_operator_path" \
+     PORTAL_RUST_STORAGE_ONLY="${PORTAL_RUST_STORAGE_ONLY:-0}" \
+     PGHOST="$runtime_root/data/operator-socket" PGDATABASE=postgres PGUSER=postgres PGPORT=5432 \
+     luminovia-ops --academy-health \
+     "$runtime_root" "$signed_licence" "$licence_public_key" \
+     "$installation_id" "$edition" "$release_commit" \
+     --backup-receipt "$backup_receipt" --max-backup-age-hours 24 \
+     --verify-backup --expect-ingress
+   ```
+
+5. Complete signed-in browser checks, OpenAPI / `/api/workflows.json` parity, Auth/notification SMTP delivery, webhook destination verification, and an isolated encrypted restore + retained-data upgrade rehearsal before signing off.
+
+## Dedicated Academy data export
+
+For portable offboarding (works during active, grace, and expired licences), have the recipient generate a classic X25519 Age key (`age-keygen -pq=false -o offboarding.agekey` when `-pq=false` is supported). Install the release-matched `/usr/local/libexec/luminovia/luminovia-academy` and static Storage helper built with `scripts/build-academy-storage-export.sh "$build_dir/luminovia-storage-export"` (verify SHA-256, root-owned mode `0755` under `/usr/local/libexec/luminovia/`).
+
+During maintenance (with pending deletions finished), validate `compose.export.yml`, stop services, start only `db` and `storage` with the export overlay, run `--offboard`, then stop and remove only the temporary `storage` container:
+
+```sh
+academy_compose -f deploy/academy/compose.export.yml config --quiet
+academy_compose --profile ingress --profile mail-capture --profile notification-mail stop --timeout 90
+academy_compose up -d --no-deps --wait db
+academy_compose -f deploy/academy/compose.export.yml up -d --no-deps --force-recreate --wait storage
+sudo /usr/local/libexec/luminovia/luminovia-academy --offboard \
+  "$runtime_root" "$installation_id" "$release_commit" --recipient "$customer_age_recipient"
+academy_compose -f deploy/academy/compose.export.yml stop --timeout 90 storage
+academy_compose -f deploy/academy/compose.export.yml rm -f storage
+```
+
+Resume normal operation without `compose.export.yml` (`academy_compose up -d --wait`). Verify the archive via `sha256sum`, `umask 077 && age -d -i "$private_age_identity" "$encrypted_export" > academy-export.zip`, and `unzip -t academy-export.zip`. The `luminovia-academy-export/1` archive includes structured course/participant JSONL files plus verified approved file bytes while excluding credentials, internal notes, chats, private messages, and unattached/quarantined files.

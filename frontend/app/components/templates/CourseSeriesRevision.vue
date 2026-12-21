@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { ref, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import {
@@ -89,10 +90,10 @@ function format(slot: { starts_at: string; ends_at: string }) {
         <legend class="px-1 font-medium">
           Durchlauf {{ i + 1 }} {{ edit.id === run ? '· geöffnet' : '' }}
         </legend>
-        <details>
-          <summary class="cursor-pointer">Bisherige Termine ({{ value.runs[i]?.sessions.length }})</summary>
+        <Disclosure>
+          <template #summary>Bisherige Termine ({{ value.runs[i]?.sessions.length }})</template>
           <p v-for="slot in value.runs[i]?.sessions" :key="slot.starts_at">{{ format(slot) }}</p>
-        </details>
+        </Disclosure>
         <Checkbox
           v-if="value.runs[i]?.editable"
           v-model="edit.selected"

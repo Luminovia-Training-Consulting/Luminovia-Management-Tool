@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref, shallowRef, onScopeDispose } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import type { AdminContext } from '~/lib/admin'
@@ -174,8 +175,7 @@ void load()
           </form>
         </div>
       </template>
-      <details v-if="report.capacity">
-        <summary class="cursor-pointer">Freie Kapazität und Abwesenheiten</summary>
+      <Disclosure v-if="report.capacity" label="Freie Kapazität und Abwesenheiten">
         <p v-for="item in report.capacity.weeks" :key="item.week">
           {{ item.week }} · {{ item.people }} Personen · {{ item.free_minutes }} Min.
         </p>
@@ -183,9 +183,8 @@ void load()
           {{ row.name }} · {{ dateTime(row.starts_at, 'de', report.time_zone) }} –
           {{ dateTime(row.ends_at, 'de', report.time_zone) }}
         </p>
-      </details>
-      <details v-if="report.receivables">
-        <summary class="cursor-pointer">Forderungen</summary>
+      </Disclosure>
+      <Disclosure v-if="report.receivables" label="Forderungen">
         <p v-for="row in report.receivables.currencies" :key="row.currency">
           {{ row.currency }} · {{ row.invoiced }} berechnet · {{ row.received }} bezahlt ·
           {{ row.outstanding }} offen
@@ -194,7 +193,7 @@ void load()
           {{ row.number }} · {{ row.organisation }} · fällig {{ row.due_on }} · {{ row.outstanding_total }}
           {{ row.currency }}
         </p>
-      </details></template
+      </Disclosure></template
     ></Card
   >
 </template>

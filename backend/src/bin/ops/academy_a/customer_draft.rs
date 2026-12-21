@@ -32,7 +32,7 @@ fn execute_command(args: &[String]) -> Result<Value, AcademyError> {
     let usage = || {
         AcademyError::new(
             "academy_customer_draft_usage",
-            "Usage: luminovia-ops --academy-customer-draft COMMAND PRIVATE_REGISTRY INPUT [OPTIONS]. Commands: preview, approve, preview-licence, issue-licence, licence-history, export-licence, export-runtime-handoff, fulfilment-status, preview-fulfilment, confirm-fulfilment. See deploy/academy/FULFILMENT.md for private handover commands.",
+            "Usage: luminovia-ops --academy-customer-draft COMMAND PRIVATE_REGISTRY INPUT [OPTIONS]. Commands: preview, approve, preview-licence, issue-licence, licence-history, export-licence, export-runtime-handoff, fulfilment-status, preview-fulfilment, confirm-fulfilment. See deploy/academy/README.md for private handover commands.",
         )
     };
     if args.len() < 3 || args.iter().any(String::is_empty) {

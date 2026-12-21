@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { ref } from 'vue'
 import { courseTime } from '~/lib/course-library'
 import { mayShare, type ClassroomChange, type CourseWorkspace } from '~/lib/course-workspace'
@@ -156,15 +157,13 @@ const statuses: Record<string, string> = {
     <p v-if="room.completion" class="text-success">
       Kurs abgeschlossen · {{ courseTime(room.completion.created_at, zone) }}
     </p>
-    <details v-if="room.notebook" class="border-t pt-3">
-      <summary class="cursor-pointer font-semibold">Mein Notizbuch</summary>
+    <Disclosure v-if="room.notebook" trigger-class="font-semibold" label="Mein Notizbuch">
       <form class="mt-3 grid gap-2" @submit.prevent="$emit('change', { kind: 'notebook', body })">
         <label>Persönliche Kursnotizen<Textarea v-model="body" maxlength="12000" rows="6" /></label
         ><Button type="submit" :disabled="room.notebook.body === body">Notizen speichern</Button>
       </form>
-    </details>
-    <details v-if="room.feedback !== undefined" class="border-t pt-3">
-      <summary class="cursor-pointer font-semibold">Kursfeedback</summary>
+    </Disclosure>
+    <Disclosure v-if="room.feedback !== undefined" trigger-class="font-semibold" label="Kursfeedback">
       <form
         class="mt-3 grid gap-2"
         @submit.prevent="$emit('change', { kind: 'feedback', rating: Number(rating), comment })"
@@ -178,9 +177,9 @@ const statuses: Record<string, string> = {
         <label>Kommentar<Textarea v-model="comment" maxlength="2000" /></label>
         <Button type="submit" :disabled="!rating">Feedback speichern</Button>
       </form>
-    </details>
-    <details v-if="room.summary" class="border-t pt-3">
-      <summary class="cursor-pointer font-semibold">Rückmeldungen ({{ room.summary.count }})</summary>
+    </Disclosure>
+    <Disclosure v-if="room.summary" trigger-class="font-semibold">
+      <template #summary>Rückmeldungen ({{ room.summary.count }})</template>
       <p v-if="room.summary.average !== null">Durchschnitt {{ room.summary.average }} von 5</p>
       <p
         v-for="(text, index) in room.summary.comments"
@@ -189,7 +188,7 @@ const statuses: Record<string, string> = {
       >
         {{ text }}
       </p>
-    </details>
+    </Disclosure>
     <p
       v-if="
         !room.registerSessions.length &&

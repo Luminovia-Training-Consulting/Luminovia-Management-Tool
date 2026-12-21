@@ -15,9 +15,11 @@ for (const file of readdirSync(root, { recursive: true })) {
   const fail = (reason: string) => failures.push(relative(process.cwd(), fullPath) + ' ' + reason)
   if (directTableQuery.test(source)) fail('Do not call .from() directly in frontend/app')
   if (legacySrcImport.test(source)) fail('Do not import from legacy src/')
-  if (!file.endsWith('.vue')) continue
   const [folder, layer] = file.split(sep)
   const component = folder === 'components'
+  if (!(component && layer === 'ui') && /from\s+['"]reka-ui['"]/.test(source))
+    fail('Import reka-ui only inside components/ui')
+  if (!file.endsWith('.vue')) continue
   // Type checking alone can miss invalid interpolation and event expressions.
   const { descriptor, errors } = parse(source, { filename: file })
   for (const error of errors) fail(error.message)
@@ -33,8 +35,10 @@ for (const file of readdirSync(root, { recursive: true })) {
   }
   if (/#[\da-f]{3,8}\b|\b(?:rgb|hsl|oklch)a?\(|<style\b|\s:?[sS]tyle=/.test(source))
     fail('Use the central theme')
-  if (layer !== 'ui' && /<(?:button|textarea|input|select|dialog)\b/.test(source))
+  if (layer !== 'ui' && /<(?:button|textarea|input|select|dialog|table|hr|details)\b/.test(source))
     fail('Use a shared primitive')
+  if (folder === 'pages' && source.replace(/\n$/, '').split('\n').length > 25)
+    fail('Keep Nuxt pages thin (<= 25 lines)')
   if (!component) continue
   if (!layers.includes(layer)) fail('Unknown component layer')
   if (layer !== 'templates' && /\b(?:usePortal\w*|useFetch|useRoute|useRouter|fetch)\(/.test(source))
@@ -44,4 +48,4 @@ for (const file of readdirSync(root, { recursive: true })) {
   }
 }
 if (failures.length) throw Error(failures.join('\n'))
-console.log('Vue component boundaries, primitives and tokens checked')
+console.log('Vue component boundaries, primitives, thin pages and tokens checked')

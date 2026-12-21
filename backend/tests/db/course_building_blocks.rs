@@ -19,8 +19,8 @@ use crate::qa::db::{
 use crate::qa::takeover::{takeover_company_fixture, takeover_lecturer_fixtures};
 use crate::qa::util::{QaError, random_uuid, read_migration_text, sha256_hex};
 
-const CATALOGUE_JSON: &str = include_str!("../../../data/course-building-blocks.json");
-const IDENTITIES_JSON: &str = include_str!("../../../data/course-catalogue-identities.json");
+const CATALOGUE_JSON: &str = include_str!("../../data/course-building-blocks.json");
+const IDENTITIES_JSON: &str = include_str!("../../data/course-catalogue-identities.json");
 
 fn load_catalogue_data() -> Result<(Value, Value), QaError> {
     let catalogue: Value = serde_json::from_str(CATALOGUE_JSON)?;

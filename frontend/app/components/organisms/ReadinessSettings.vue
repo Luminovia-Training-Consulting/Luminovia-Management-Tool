@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { ref } from 'vue'
 import { changedTime, localTime } from '~/lib/course-clock'
 import { meetingHref } from '~/lib/agenda-command'
@@ -72,8 +73,7 @@ function assign() {
 }
 </script>
 <template>
-  <details class="border-t pt-3">
-    <summary class="cursor-pointer font-semibold">Voraussetzungen bearbeiten</summary>
+  <Disclosure trigger-class="font-semibold" label="Voraussetzungen bearbeiten">
     <form class="mt-3 grid min-w-0 gap-3" @submit.prevent="settings">
       <div class="grid sm:grid-cols-2">
         <Checkbox v-for="(label, key) in labels" :key="key" v-model="flags[key]"
@@ -89,9 +89,8 @@ function assign() {
       /></label>
       <Button type="submit">Voraussetzungen speichern</Button>
     </form>
-  </details>
-  <details v-if="course.responsible_people.length" class="border-t pt-3">
-    <summary class="cursor-pointer font-semibold">Aufgabe zuweisen</summary>
+  </Disclosure>
+  <Disclosure v-if="course.responsible_people.length" trigger-class="font-semibold" label="Aufgabe zuweisen">
     <form class="mt-3 grid min-w-0 gap-3" @submit.prevent="assign">
       <label>Aufgabe<Input required v-model="title" maxlength="500" /></label>
       <label
@@ -106,6 +105,6 @@ function assign() {
       <Checkbox v-model="required">Erforderlich</Checkbox
       ><Button type="submit" :disabled="!title.trim()">Aufgabe zuweisen</Button>
     </form>
-  </details>
+  </Disclosure>
   <p v-if="invalid" role="alert" class="text-danger">{{ invalid }}</p>
 </template>

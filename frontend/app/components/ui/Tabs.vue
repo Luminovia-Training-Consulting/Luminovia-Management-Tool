@@ -14,8 +14,10 @@ const props = withDefaults(
     items: readonly TabItem[]
     defaultValue?: string
     label?: string
+    activationMode?: 'automatic' | 'manual'
     class?: HTMLAttributes['class']
     listClass?: HTMLAttributes['class']
+    triggerClass?: HTMLAttributes['class']
     contentClass?: HTMLAttributes['class']
   }>(),
   {},
@@ -27,6 +29,7 @@ const model = defineModel<string>()
   <TabsRoot
     v-model="model"
     :default-value="props.defaultValue ?? props.items[0]?.value"
+    :activation-mode="props.activationMode"
     :class="cn('grid min-w-0 gap-3', props.class)"
   >
     <TabsList
@@ -43,7 +46,12 @@ const model = defineModel<string>()
         :key="item.value"
         :value="item.value"
         :disabled="item.disabled"
-        class="inline-flex min-h-9 cursor-pointer items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-surface data-[state=active]:text-foreground data-[state=active]:shadow-xs disabled:pointer-events-none disabled:opacity-50"
+        :class="
+          cn(
+            'inline-flex min-h-9 cursor-pointer items-center justify-center rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-surface data-[state=active]:text-foreground data-[state=active]:shadow-xs disabled:pointer-events-none disabled:opacity-50',
+            props.triggerClass,
+          )
+        "
       >
         {{ item.label }}
       </TabsTrigger>

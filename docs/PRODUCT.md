@@ -1,6 +1,6 @@
 # Product
 
-The [LMS package matrix](LMS-PACKAGES.md) records the Standard and Premium
+The [LMS package matrix](GUIDE.md#lms-packages) records the Standard and Premium
 boundaries, and the licence rules that apply to both Academy editions.
 Basic participant administration and programme progress are Standard.
 Published course content remains versioned and formal assessment receipts
@@ -15,7 +15,7 @@ Consolidated reference. Source and tests remain authoritative for current behavi
 
 # Luminovia Portal — product specification
 
-This document records current product requirements and distinguishes application behaviour from acceptance evidence. See the [roadmap](FEATURES.md) and [readiness ledger](PRODUCTION-READINESS.md) for active scope and evidence.
+This document records current product requirements and distinguishes application behaviour from acceptance evidence. See the [roadmap](FEATURES.md) for active scope and evidence.
 
 The 16 November [smart operations extension](PRODUCT.md#section-smart-operations-spec) covers the Control Center, personalized dashboard/Teaching Day, transactional Hostinger email and optional mobile Push, urgent teaching cover, timesheets, client/participant self-service, favourites, saved filters, calendar feeds, preparation, feedback and offline schedule.
 
@@ -47,7 +47,7 @@ separate review. [Workflow contract](GUIDE.md#section-assignment-withdrawals).
 
 Current roles are `admin`, `management`, `senior_lecturer`, `lecturer`, `client`, `participant` and `guest`. Management may assign permitted subordinate roles. Administration may also assign Management and may change an administrator peer's rank where the action allows it. Self-service, activation, deletion and last-administrator protections are action-specific. One account may hold several roles. Company and teaching access still require the applicable organisation or teaching assignment. Company-facing and lecturer-facing financial views use their own permissions and resource scopes. Guest grants no business capabilities. An installation can require native TOTP for administrators. Senior lecturer status alone confers no access to other lecturers' contracts or rates. Private direct messages and personal calendar entries retain their membership and ownership boundaries. Deactivation revokes access even while an existing token is valid.
 
-Uploads receive supported-format, content-signature, size, exact-byte integrity and private-storage checks. Installations can additionally require a private malware scan before release. User-facing validation labels distinguish format validation from a scan completed for the exact file version. See [document scanning](FILE-MALWARE-SCANNING.md) for configuration and verification.
+Uploads receive supported-format, content-signature, size, exact-byte integrity and private-storage checks. Installations can additionally require a private malware scan before release. User-facing validation labels distinguish format validation from a scan completed for the exact file version. See [document scanning](GUIDE.md#file-malware-scanning) for configuration and verification.
 
 The current individual lecturer setting defaults to 50 percent of a new commissioned offer or, when explicitly selected, EUR 200 per local teaching day. Authorised administration can save a different private percentage or daily rate through a versioned API. The earlier role-priced policy and accepted offer snapshots remain historical records; changing a current setting does not rewrite an accepted agreement. Actual business values must not be committed to this public repository or browser
 bundles. Do not infer missing historical client fees. See [pricing](API_REFERENCE.md#recent-settings-and-action-contracts).
@@ -78,11 +78,11 @@ a hosted preview website.
 
 ### LMS implementation directive
 
-The LMS target extends the existing course runs, programmes, enrolments, assessment records, uploaded resources, attendance, certificates and analytics through the complete author → publish → enrol → learn → assess → grade → feedback → verify → complete → report lifecycle. Configurable grading, immutable historical evidence, scoped permissions, accessibility and integration standards are requirements, not claims that the current source already implements them. The first partially implemented P0 vertical is module/lesson authoring with secure editor JSON, versioned publication, pinned enrolment versions and explicit migration. Remaining LMS scope and current capabilities are tracked in the [feature catalogue](FEATURES.md) and [production-readiness record](PRODUCTION-READINESS.md) (the historical `LMS-BACKLOG.md` has been retired); do not treat this authoring slice as full LMS acceptance.
+The LMS target extends the existing course runs, programmes, enrolments, assessment records, uploaded resources, attendance, certificates and analytics through the complete author → publish → enrol → learn → assess → grade → feedback → verify → complete → report lifecycle. Configurable grading, immutable historical evidence, scoped permissions, accessibility and integration standards are requirements, not claims that the current source already implements them. The first partially implemented P0 vertical is module/lesson authoring with secure editor JSON, versioned publication, pinned enrolment versions and explicit migration. Remaining LMS scope and current capabilities are tracked in the [feature catalogue](FEATURES.md) and [Hostinger operations](../deploy/hostinger/README.md) (the historical `LMS-BACKLOG.md` and `PRODUCTION-READINESS.md` ledgers have been retired); do not treat this authoring slice as full LMS acceptance.
 
 ### Training operations implementation checklist
 
-The Training Management System directive builds on the internal course, offer, enrolment and financial authorities. The LMS curriculum and assessment scope is summarised in [FEATURES.md](FEATURES.md) and [PRODUCTION-READINESS.md](PRODUCTION-READINESS.md). Rows below map the operational directive to existing code, outstanding implementation and required verification. “Partial” means the requested workflow is broader than the available implementation.
+The Training Management System directive builds on the internal course, offer, enrolment and financial authorities. The LMS curriculum and assessment scope is summarised in [FEATURES.md](FEATURES.md) and [Hostinger operations](../deploy/hostinger/README.md#daily-verified-maintenance-checkpoints-and-os-updates). Rows below map the operational directive to existing code, outstanding implementation and required verification. “Partial” means the requested workflow is broader than the available implementation.
 
 | Directive | Existing implementation and affected area | Next dependencies and acceptance | Status |
 | --- | --- | --- | --- |
@@ -98,7 +98,7 @@ The Training Management System directive builds on the internal course, offer, e
 | J · 17.1–17.2 Control Center | The Control Center reports assigned and open teaching hours, the share of required hours with confirmed staffing, unstaffed and partly staffed courses, imminent readiness exceptions, shared weekly availability and customer balances by currency. Company and course topic filters narrow the matching activity. Cover orders fill the original position. Authorised users can acknowledge an issue and open the relevant course or settlement. They can also delegate a current issue as a shared workbench task with a deadline and see its progress in the queue. | Finish detailed tracked cost and margin reconciliation. Verify finance, operational and Academy roles separately. | Partial |
 | K · 18–20 UX and accessibility | The course and Academy draft editors use one row per teaching session, with editable start and end times. Existing workspaces group related actions into menus. | Carry this pattern through creator, detail, authored session metadata and responsive commercial tables. Verify DE/EN, keyboard and screen reader workflows, light/dark, desktop/mobile and reported 60-second/three-minute targets with representative users. | Partial |
 | L · 21–24 Server and API | Existing scoped RPCs and versioned projections are authoritative. The scheduling UI changes submit the same validated course payload. | Add additive DB/API formats as each package needs them. Maintain grants, enquiry and customer isolation, webhook and export compatibility, runtime validation and migrations. | Partial |
-| M/N · 25–28 Reliability and acceptance | Existing check, browser, backup, restore and release infrastructure is tracked in [production readiness](PRODUCTION-READINESS.md). | Run the directive’s 18 acceptance scenarios as capabilities land. Capacity, external deployments, whole-portal accessibility and integration acceptance require their own evidence. | Partial |
+| M/N · 25–28 Reliability and acceptance | Existing check, browser, backup, restore and release infrastructure is tracked in [Hostinger operations](../deploy/hostinger/README.md#monitoring-uptime-and-capacity-measurements). | Run the directive’s 18 acceptance scenarios as capabilities land. Capacity, external deployments, whole-portal accessibility and integration acceptance require their own evidence. | Partial |
 
 <a id="section-product-spec-critical-user-journeys"></a>
 

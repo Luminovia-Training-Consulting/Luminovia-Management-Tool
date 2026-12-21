@@ -254,7 +254,7 @@ fn platform_json_example_and_delete_confirmation_rules_hold() {
 #[test]
 fn course_catalogue_covers_24_sources_22_codes_and_clean_provenance() {
     let root = repo_root();
-    let raw = fs::read_to_string(root.join("data/course-building-blocks.json")).unwrap();
+    let raw = fs::read_to_string(root.join("backend/data/course-building-blocks.json")).unwrap();
     assert!(!raw.contains("/home/"));
     let cat: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(cat["source_count"], 24);

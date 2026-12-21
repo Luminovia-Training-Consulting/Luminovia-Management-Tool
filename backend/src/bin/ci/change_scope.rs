@@ -225,7 +225,8 @@ pub fn classify_change_paths(paths: &[&str]) -> ScopeDecision {
             || path.starts_with("frontend/app/pages/")
             || path.starts_with("frontend/app/assets/"))
             && has_source_extension(path))
-            || (path.starts_with("public/") && has_extension_ci(path, STATIC_ASSET_EXTENSIONS))
+            || ((path.starts_with("frontend/public/") || path.starts_with("public/"))
+                && has_extension_ci(path, STATIC_ASSET_EXTENSIONS))
         {
             standard = true;
             continue;

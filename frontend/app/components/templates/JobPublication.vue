@@ -14,6 +14,7 @@ import {
 import { dateTime } from '../../../shared/courses/dates'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 const props = defineProps<{ job: string }>()
@@ -62,8 +63,8 @@ function prepare() {
     invalid.value = true
   }
 }
-function toggle(e: Event) {
-  open.value = (e.currentTarget as HTMLDetailsElement).open
+function toggle(value: boolean) {
+  open.value = value
 }
 function submit() {
   const command = review.value
@@ -78,12 +79,13 @@ function submit() {
 }
 </script>
 <template>
-  <details
-    class="space-y-3 rounded-lg border p-3 text-sm [overflow-wrap:anywhere]"
+  <Disclosure
     :open="open"
+    label="Veröffentlichung und Einladungen"
+    class="rounded-lg text-sm [overflow-wrap:anywhere]"
+    content-class="space-y-3"
     @toggle="toggle"
   >
-    <summary class="cursor-pointer font-medium">Veröffentlichung und Einladungen</summary>
     <AsyncState v-if="!data" :state="state" @retry="retry++" />
     <template v-else>
       <p>{{ data.state ? publicationLabels[data.state] : 'Kein Zeitplan' }} · {{ data.time_zone }}</p>
@@ -188,5 +190,5 @@ function submit() {
       </template>
       <p v-if="error" role="alert">{{ error }}</p>
     </template>
-  </details>
+  </Disclosure>
 </template>

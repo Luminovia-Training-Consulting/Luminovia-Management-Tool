@@ -2,7 +2,7 @@ use super::*;
 use std::collections::HashSet;
 
 fn load_catalogue(root: &Path) -> CourseCatalogue {
-    let raw = fs::read_to_string(root.join("data/course-building-blocks.json")).unwrap();
+    let raw = fs::read_to_string(root.join("backend/data/course-building-blocks.json")).unwrap();
     serde_json::from_str(&raw).unwrap()
 }
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref } from 'vue'
 import { lessonText, type Curriculum } from '~/lib/course-studio'
 import type { CourseResource } from '~/lib/course-workspace'
@@ -24,10 +25,8 @@ const checked = ref<Record<string, boolean>>({})
     >
     <h4 v-else class="font-semibold">{{ active.title }}</h4>
     <p class="whitespace-pre-wrap">{{ active.description }}</p>
-    <details v-for="lesson in lessons" :key="lesson.id" class="min-w-0 border-t pt-3">
-      <summary class="cursor-pointer font-medium">
-        {{ lesson.title }} · {{ lesson.duration_minutes }} Min.
-      </summary>
+    <Disclosure v-for="lesson in lessons" :key="lesson.id" class="min-w-0" trigger-class="font-medium">
+      <template #summary>{{ lesson.title }} · {{ lesson.duration_minutes }} Min.</template>
       <div class="mt-3 grid gap-2">
         <p class="whitespace-pre-wrap text-muted-foreground">{{ lesson.objectives }}</p>
         <p class="whitespace-pre-wrap">{{ lessonText(lesson.body) }}</p>
@@ -41,10 +40,9 @@ const checked = ref<Record<string, boolean>>({})
             block.text
           }}</Checkbox>
           <p v-else>{{ block.text }}</p>
-          <details v-if="block.kind === 'practice' && block.answer">
-            <summary>Lösung anzeigen</summary>
+          <Disclosure v-if="block.kind === 'practice' && block.answer" label="Lösung anzeigen">
             {{ block.answer }}
-          </details>
+          </Disclosure>
         </div>
         <Button
           v-for="file in files.filter((item) => lesson.material_ids?.includes(item.id) && downloadable(item))"
@@ -55,6 +53,6 @@ const checked = ref<Record<string, boolean>>({})
           >{{ file.name }}</Button
         >
       </div>
-    </details>
+    </Disclosure>
   </template>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { localMinute } from '~/lib/agenda-command'
 import { computed, ref } from 'vue'
 import Button from '~/components/ui/Button.vue'
@@ -38,8 +39,7 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
         >Rechnungs-PDF herunterladen</Button
       >
     </div>
-    <details class="space-y-2 border-t pt-3">
-      <summary class="cursor-pointer font-medium">Schlagwörter bearbeiten</summary>
+    <Disclosure trigger-class="font-medium" content-class="space-y-2" label="Schlagwörter bearbeiten">
       <form class="grid gap-2" @submit.prevent="emit('labels', labels)">
         <label
           >Bis zu 10 Schlagwörter mit Kommas trennen<Input
@@ -48,7 +48,7 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
             maxlength="520" /></label
         ><Button :disabled="busy" variant="outline" type="submit">Schlagwörter speichern</Button>
       </form>
-    </details>
+    </Disclosure>
     <form
       v-if="staff && record.status !== 'paid' && !record.paid_amount"
       class="space-y-3 border-t pt-4"

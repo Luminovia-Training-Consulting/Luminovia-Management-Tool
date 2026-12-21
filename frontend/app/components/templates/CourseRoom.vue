@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { useRoute, useRuntimeConfig } from '#app'
 import { computed, ref, shallowRef, watch } from 'vue'
 import type { Installation } from '~/lib/installation'
@@ -140,11 +141,15 @@ async function download(id: string) {
     <h2 v-if="standalone && workspace?.title" class="wrap-anywhere text-xl font-semibold">
       {{ workspace.title }}
     </h2>
-    <details v-if="standalone && (workspace?.description || workspace?.syllabus)" class="wrap-anywhere">
-      <summary class="cursor-pointer font-semibold">Kursinhalte</summary>
+    <Disclosure
+      v-if="standalone && (workspace?.description || workspace?.syllabus)"
+      class="wrap-anywhere"
+      trigger-class="font-semibold"
+      label="Kursinhalte"
+    >
       <p class="whitespace-pre-wrap">{{ workspace.description }}</p>
       <p class="whitespace-pre-wrap">{{ workspace.syllabus }}</p>
-    </details>
+    </Disclosure>
     <p v-if="notice" role="status" class="text-success">{{ notice }}</p>
     <AsyncState v-if="workspace === undefined" :state="state" @retry="retry++" />
     <p v-else-if="workspace === null" role="status" class="text-muted-foreground">

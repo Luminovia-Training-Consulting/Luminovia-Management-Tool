@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { actions, type Action, type SupportTicket } from '~/lib/support'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
@@ -38,13 +39,12 @@ const emit = defineEmits<{
       >{{ item.internal ? 'Intern · ' : '' }}{{ item.name }}</Button
     >
   </div>
-  <details v-if="events.length">
-    <summary class="cursor-pointer">Änderungshistorie</summary>
+  <Disclosure v-if="events.length" label="Änderungshistorie">
     <ul class="grid gap-2 py-2 text-sm">
       <li v-for="event in events" :key="event.id" class="wrap-anywhere">
         {{ new Date(event.created_at).toLocaleString('de') }} · {{ event.actor_name }} ·
         {{ actions[event.action as Action] ?? event.action }} {{ event.new_status }} {{ event.reason }}
       </li>
     </ul>
-  </details>
+  </Disclosure>
 </template>

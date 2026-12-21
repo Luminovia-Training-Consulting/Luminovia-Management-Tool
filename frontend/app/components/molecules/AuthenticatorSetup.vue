@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 defineProps<{ enrollment: { qr: string; secret: string } }>()
 </script>
 <template>
@@ -10,9 +11,8 @@ defineProps<{ enrollment: { qr: string; secret: string } }>()
       alt="QR-Code zur Einrichtung"
       class="mx-auto size-48 rounded-md bg-primary-foreground p-2"
     />
-    <details>
-      <summary class="cursor-pointer">Schlüssel manuell eingeben</summary>
+    <Disclosure label="Schlüssel manuell eingeben">
       <code class="break-all">{{ enrollment.secret }}</code>
-    </details>
+    </Disclosure>
   </div>
 </template>

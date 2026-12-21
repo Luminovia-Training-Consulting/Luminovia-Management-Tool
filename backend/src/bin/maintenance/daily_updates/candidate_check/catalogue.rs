@@ -297,7 +297,17 @@ pub(super) async fn restore_catalogue_if_present(
     environment: &BTreeMap<String, String>,
     secrets: &[String],
 ) -> Result<(), String> {
-    let data_dir = if scratch.join("data/course-building-blocks.json").is_file() {
+    let data_dir = if scratch
+        .join("backend/data/course-building-blocks.json")
+        .is_file()
+    {
+        scratch.join("backend/data")
+    } else if candidate_root
+        .join("backend/data/course-building-blocks.json")
+        .is_file()
+    {
+        candidate_root.join("backend/data")
+    } else if scratch.join("data/course-building-blocks.json").is_file() {
         scratch.join("data")
     } else if candidate_root
         .join("data/course-building-blocks.json")

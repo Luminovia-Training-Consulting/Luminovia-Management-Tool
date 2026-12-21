@@ -463,7 +463,14 @@ fn candidate_child_env_and_jwks_and_catalogue_restore_sql() {
     assert!(verify_jwks_payload(&json!({ "keys": [{ "kty": "EC", "d": "secret" }] })).is_err());
     assert!(verify_jwks_payload(&json!({ "keys": [] })).is_err());
 
-    let data_dir = repo_root().join("data");
+    let data_dir = {
+        let relocated = repo_root().join("backend/data");
+        if relocated.join("course-building-blocks.json").is_file() {
+            relocated
+        } else {
+            repo_root().join("data")
+        }
+    };
     if data_dir.join("course-building-blocks.json").is_file() {
         let sql = render_catalogue_restore_sql(&data_dir).unwrap();
         assert!(sql.contains(r#"INSERT INTO "public"."building_blocks""#));

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed } from 'vue'
 import { Trash2 } from 'lucide-vue-next'
 import { kinds } from '~/lib/compensation'
@@ -96,8 +97,12 @@ function updateRate(id: string, rate: string | undefined) {
           @update:model-value="update({ agreed_rate: $event })"
       /></FieldLabel>
     </div>
-    <details v-if="allowsSessionRates(value) && physical.length" class="text-sm">
-      <summary class="cursor-pointer py-2 font-medium">Einzelne Präsenztermine abweichend bepreisen</summary>
+    <Disclosure
+      v-if="allowsSessionRates(value) && physical.length"
+      class="text-sm"
+      trigger-class="font-medium"
+      label="Einzelne Präsenztermine abweichend bepreisen"
+    >
       <div class="grid gap-3 sm:grid-cols-2">
         <FieldLabel v-for="date in physical" :key="date.id" :label="shortInstant(date.starts_at)"
           ><Input
@@ -107,7 +112,7 @@ function updateRate(id: string, rate: string | undefined) {
             @update:model-value="updateRate(date.id, $event)"
         /></FieldLabel>
       </div>
-    </details>
+    </Disclosure>
     <FieldLabel
       label="Begründung"
       hint="Erforderlich bei eigenen Mengen, abweichenden Sätzen oder individueller Aufteilung."

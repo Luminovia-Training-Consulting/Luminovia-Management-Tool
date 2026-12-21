@@ -268,7 +268,7 @@ pub(super) fn resolve_scorm_root() -> PathBuf {
     if cwd.join("runner.mjs").is_file() {
         cwd
     } else {
-        cwd.join("scorm-runtime")
+        cwd.join("deploy/lms-content/scorm")
     }
 }
 

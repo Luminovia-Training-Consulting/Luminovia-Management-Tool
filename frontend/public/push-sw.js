@@ -1,4 +1,4 @@
-/* global self, indexedDB, URL, PORTAL_PUSH_TITLE */
+/* global PORTAL_PUSH_TITLE */
 // Notification data is deliberately generic. No API response/private file cache.
 const bindingDatabase = "luminovia-push-binding";
 const notificationTitle =

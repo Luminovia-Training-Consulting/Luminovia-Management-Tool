@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { ref } from 'vue'
 import { useRuntimeConfig } from '#app'
 import { downloadCourseDocument } from '~/lib/document-download'
@@ -75,8 +76,7 @@ function evidence(key: string) {
       <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
       <AsyncState v-if="!value" :state="status" @retry="reload" />
       <CourseRoster v-else :data="value" :disabled="busy || !!warning || !room.writable" @save="mark" />
-      <details v-if="value?.evidence.length">
-        <summary>Nachweise</summary>
+      <Disclosure v-if="value?.evidence.length" label="Nachweise">
         <div v-for="entry in value.evidence" :key="entry.id" class="grid min-w-0 gap-2 pt-2 wrap-anywhere">
           <p>{{ entry.name }} · {{ courseTime(entry.attached_at, value.time_zone) }}</p>
           <Button
@@ -99,21 +99,20 @@ function evidence(key: string) {
             >Nachweis herunterladen</Button
           >
         </div>
-      </details>
+      </Disclosure>
       <template v-if="value && !warning">
         <div class="flex flex-wrap gap-2">
           <Button variant="outline" :disabled="busy" @click="download('pdf')">Liste als PDF</Button
           ><Button variant="outline" :disabled="busy" @click="download('csv')">Liste als CSV</Button>
         </div>
-        <details v-if="room.writable">
-          <summary class="cursor-pointer">Nachweis hinzufügen</summary>
+        <Disclosure v-if="room.writable" label="Nachweis hinzufügen">
           <CourseAttachmentPicker
             pdf
             :disabled="busy"
             label="Anwesenheitsnachweis hochladen"
             @upload="upload"
           />
-        </details>
+        </Disclosure>
         <p v-if="transferError" role="alert" class="text-danger">{{ transferError }}</p>
       </template>
       <Button v-if="value && !warning" variant="outline" :disabled="busy" @click="reload"

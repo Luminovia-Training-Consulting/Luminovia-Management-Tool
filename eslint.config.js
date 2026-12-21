@@ -33,8 +33,8 @@ export default tseslint.config(
         languageOptions: {globals: globals.node},
     },
     {
-        files: ["frontend/public/**/*.js"],
-        languageOptions: {globals: globals.browser},
+        files: ["frontend/public/push-sw.js"],
+        languageOptions: {globals: globals.serviceworker},
     },
     {
         files: ["*.{js,ts}"],

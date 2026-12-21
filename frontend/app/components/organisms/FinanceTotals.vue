@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Card from '~/components/ui/Card.vue'
 import { money, type FinanceOverview } from '~/lib/finance'
 
@@ -24,8 +25,7 @@ const names = { invoiced: 'In Rechnung gestellt', paid: 'Bezahlt', outstanding: 
     <p v-if="overview.totals.length" class="text-xs text-muted-foreground">
       Die Summen berücksichtigen alle Zeiträume und bleiben beim Filtern unverändert.
     </p>
-    <details v-if="overview.months.length">
-      <summary class="cursor-pointer text-sm font-medium">Monatsübersicht</summary>
+    <Disclosure v-if="overview.months.length" trigger-class="text-sm font-medium" label="Monatsübersicht">
       <ul class="mt-3 divide-y">
         <li
           v-for="group in overview.months"
@@ -39,6 +39,6 @@ const names = { invoiced: 'In Rechnung gestellt', paid: 'Bezahlt', outstanding: 
           </div>
         </li>
       </ul>
-    </details>
+    </Disclosure>
   </section>
 </template>

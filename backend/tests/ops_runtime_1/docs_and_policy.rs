@@ -188,7 +188,7 @@ fn repository_documentation_links_and_heading_fragments_resolve() {
         .into_iter()
         .filter(|p| p.extension().is_some_and(|e| e == "md"))
         .collect();
-    assert!(md_files.len() >= 48, "expected maintained markdown docs");
+    assert!(md_files.len() >= 18, "expected maintained markdown docs");
 
     let mut cache: HashMap<PathBuf, String> = HashMap::new();
     let mut headings: HashMap<PathBuf, HashSet<String>> = HashMap::new();
@@ -284,9 +284,6 @@ fn documentation_inventory_and_api_reference_match_contracts_and_frontend() {
         "PRODUCT.md",
         "GUIDE.md",
         "FEATURES.md",
-        "FILE-MALWARE-SCANNING.md",
-        "LMS-PACKAGES.md",
-        "PRODUCTION-READINESS.md",
         "customer-handoff",
         "sales",
     ]

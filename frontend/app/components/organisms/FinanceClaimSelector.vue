@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
@@ -40,8 +41,7 @@ function selectable(item: AccountingClaim) {
 </script>
 
 <template>
-  <details class="space-y-2 border-b pb-2">
-    <summary class="cursor-pointer py-2">Rechnungsdaten aus JSON übernehmen</summary>
+  <Disclosure content-class="space-y-2" label="Rechnungsdaten aus JSON übernehmen">
     <p>Die Auswahl ersetzt die Eingabefelder. Aufträge und PDF bitte separat prüfen.</p>
     <FilePicker
       label="Rechnungsdaten aus JSON"
@@ -50,7 +50,7 @@ function selectable(item: AccountingClaim) {
       @select="emit('loadMetadata', $event)"
     />
     <Button variant="link" @click="emit('metadataTemplate')">JSON-Vorlage herunterladen</Button>
-  </details>
+  </Disclosure>
   <form class="flex flex-wrap gap-2" @submit.prevent="emit('search')">
     <SearchField
       v-model="search"

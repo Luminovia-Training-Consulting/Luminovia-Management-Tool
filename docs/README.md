@@ -1,13 +1,13 @@
 # Luminovia Portal
 
-<img src="../public/brand/luminovia-logo-full.webp" alt="Luminovia Training &amp; Consulting" width="240">
+<img src="../frontend/public/brand/luminovia-logo-full.webp" alt="Luminovia Training &amp; Consulting" width="240">
 
 [![CMS and LMS](https://img.shields.io/badge/CMS%20%2F%20LMS-172b4b)](#what-the-application-covers)
 [![Installable PWA](https://img.shields.io/badge/Installable-PWA-172b4b)](#install-the-app)
 [![Languages: German and English](https://img.shields.io/badge/Languages-DE%20%2F%20EN-172b4b)](#what-the-application-covers)
 [![Self-hosted](https://img.shields.io/badge/Deployment-Self--hosted-172b4b)](#documentation)
 
-A bilingual German/English management application for Luminovia Training & Consulting. The **Nuxt 4** (`frontend/`), **Tailwind CSS v4**, **shadcn-vue**, and **Atomic Design** web application runs on a **100% Rust** (`backend/`) and **Supabase** (PostgreSQL, Auth, Storage, Realtime) backend. It connects teaching offers and atomic whole-block claims with courses, calendars, private collaboration, format-validated private files, and contract/invoice tracking. Format validation is the default; operators can additionally require private malware scanning for new document uploads. [Configure document scanning](FILE-MALWARE-SCANNING.md)
+A bilingual German/English management application for Luminovia Training & Consulting. The **Nuxt 4** (`frontend/`), **Tailwind CSS v4**, **shadcn-vue**, and **Atomic Design** web application runs on a **100% Rust** (`backend/`) and **Supabase** (PostgreSQL, Auth, Storage, Realtime) backend. It connects teaching offers and atomic whole-block claims with courses, calendars, private collaboration, format-validated private files, and contract/invoice tracking. Format validation is the default; operators can additionally require private malware scanning for new document uploads. [Configure document scanning](GUIDE.md#file-malware-scanning)
 
 This repository contains the application and its local/self-hosted tooling. The public [Luminovia website](https://luminovia.org/) is a separate brand reference. Development acceptance does not establish production readiness.
 
@@ -90,16 +90,15 @@ For a frontend build, set the public `NUXT_PUBLIC_SUPABASE_URL` and `NUXT_PUBLIC
 - **Backend (`backend/`):** 100% Rust `1.100.1` workspace for `luminovia-api`, workers (`luminovia-worker`, `luminovia-notices`, `luminovia-push`, `luminovia-webhook`, `luminovia-website-enquiry`), `luminovia-maintenance`, `luminovia-updater`, `luminovia-ops`, `luminovia-reader`, `luminovia-academy`, and `db`/`api`/`qa_smoke`/`ops_runtime_1` integration suites. See the [native route registry](NATIVE_API.md) and [API reference](API_REFERENCE.md).
 - **Database (`supabase/`):** PostgreSQL, Auth, Storage, and Realtime with archived SQL history in `supabase/migration-history.gz`, verified against cryptographic manifests in `scripts/revamp/migration-history/manifests/`, plus service config (`supabase/config.toml`) and bilingual auth email templates (`supabase/templates/`).
 - **HTTP compression:** Caddy (`encode zstd gzip`) and `luminovia-api` negotiate `gzip` and `zstd` responses with `Vary: Accept-Encoding` for compressible bodies between 1 KiB and 16 MiB. Auth and secret-bearing endpoints (`/functions/v1/human-login`, `/functions/v1/human-recovery`, `/functions/v1/accounts/v1/sessions`) are exempt from compression to prevent BREACH-style side channels.
-- **Backups and atomic updates:** Production recovery relies on VPS/platform-level backups combined with updater-managed atomic checkpoints (`update_backup` and `runtime-checkpoint-v2`). Full updates fence traffic, capture a verified checkpoint, and roll back automatically via `renameat2(RENAME_EXCHANGE)` if activation fails before reopening. See [daily verified maintenance](../deploy/hostinger/maintenance/README.md) and [deployment overview](../deploy/hostinger/README.md).
+- **Backups and atomic updates:** Production recovery relies on VPS/platform-level backups combined with updater-managed atomic checkpoints (`update_backup` and `runtime-checkpoint-v2`). Full updates fence traffic, capture a verified checkpoint, and roll back automatically via `renameat2(RENAME_EXCHANGE)` if activation fails before reopening. See [daily verified maintenance](../deploy/hostinger/README.md#daily-verified-maintenance-checkpoints-and-os-updates) and [deployment overview](../deploy/hostinger/README.md).
 
 ## Documentation
 
 - [Product requirements](PRODUCT.md)
-- [Production-readiness evidence and implementation backlog](PRODUCTION-READINESS.md)
 - [User guide](GUIDE.md) and [feature catalogue](FEATURES.md)
 - [Frontend guide](../frontend/README.md)
 - [API reference](API_REFERENCE.md) and [native route registry](NATIVE_API.md)
-- [Hosted CMS](../deploy/hostinger/README.md), [self-hosted KVM 1 guide](../deploy/hostinger/selfhost/README.md), [daily verified maintenance](../deploy/hostinger/maintenance/README.md), and [customer Academy](../deploy/academy/README.md)
+- [Hosted CMS & KVM 1 operations](../deploy/hostinger/README.md) and [customer Academy](../deploy/academy/README.md)
 - [AI agent guidelines](AGENTS.md) and [contributing guide](CONTRIBUTING.md)
 
 ## Scope, contribution and operation

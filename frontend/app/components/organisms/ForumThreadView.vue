@@ -1,17 +1,27 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
 import ForumPostItem from '~/components/organisms/ForumPostItem.vue'
 import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { editable, type ForumAction, type ForumContext } from '~/lib/forum'
 
-defineProps<{
+const props = defineProps<{
   context: ForumContext
   categories: ForumContext['categories']
   compose: boolean
   busy: boolean
 }>()
+
+const editorOpen = ref(props.compose)
+watch(
+  () => props.compose,
+  (value) => {
+    editorOpen.value = value
+  },
+)
 
 const title = defineModel<string>('title', { required: true })
 const category = defineModel<string>('category', { required: true })
@@ -55,19 +65,17 @@ defineEmits<{
       </div>
     </div>
   </template>
-  <details
+  <Disclosure
     v-if="
       compose ||
       (context.selected?.metadata_version &&
         (context.moderator || (context.selected.owner_id === context.actor && editable(context.selected))))
     "
-    :open="compose"
-    class="rounded-lg border p-4"
+    v-model:open="editorOpen"
+    :label="compose ? 'Neues Thema' : 'Thema bearbeiten'"
+    class="rounded-lg"
   >
-    <summary class="cursor-pointer font-medium">
-      {{ compose ? 'Neues Thema' : 'Thema bearbeiten' }}
-    </summary>
-    <form class="mt-4 grid gap-3" @submit.prevent="$emit('topic')">
+    <form class="grid gap-3" @submit.prevent="$emit('topic')">
       <label>Titel<Input v-model="title" required maxlength="200" /></label>
       <label>
         Kategorie<Select v-model="category" required>
@@ -86,7 +94,7 @@ defineEmits<{
         compose ? 'Thema erstellen' : 'Thema speichern'
       }}</Button>
     </form>
-  </details>
+  </Disclosure>
   <ForumPostItem
     v-for="post in context.posts"
     :key="post.id"

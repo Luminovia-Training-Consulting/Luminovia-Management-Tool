@@ -5,6 +5,7 @@ import { saveView, views, removeView, type SavedJobView } from '~/lib/job-manage
 import { discoveryFilters, type JobFilters } from '~/lib/jobs'
 import { readTopics } from '~/lib/profile'
 import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ search: string; history: boolean; invalid: boolean }>()
@@ -26,11 +27,11 @@ watch(data, () => {
   name.value = ''
   confirmation.value = undefined
 })
-function toggle(e: Event) {
-  open.value = (e.currentTarget as HTMLDetailsElement).open
+function toggle(value: boolean) {
+  open.value = value
 }
-function toggleTopics(e: Event) {
-  showTopics.value = (e.currentTarget as HTMLDetailsElement).open
+function toggleTopics(value: boolean) {
+  showTopics.value = value
 }
 function save() {
   const change = confirmation.value
@@ -62,8 +63,13 @@ function topic(id: string) {
 </script>
 <template>
   <div class="grid min-w-0 gap-2 sm:grid-cols-2">
-    <details class="min-w-0 space-y-3 rounded-lg border p-3 text-sm" @toggle="toggleTopics">
-      <summary class="cursor-pointer font-medium">Themen ({{ filters.topic_ids.length }}/20)</summary>
+    <Disclosure
+      :open="showTopics"
+      :label="`Themen (${filters.topic_ids.length}/20)`"
+      class="rounded-lg text-sm"
+      content-class="space-y-3"
+      @toggle="toggleTopics"
+    >
       <AsyncState v-if="!topics.data.value" :state="topics.state.value" @retry="topics.retry.value++" />
       <div v-else class="flex max-h-60 flex-wrap gap-2 overflow-auto">
         <Button
@@ -79,9 +85,14 @@ function topic(id: string) {
         >
       </div>
       <p class="text-muted-foreground">Anschließend oben auf „Suchen“ klicken.</p>
-    </details>
-    <details class="min-w-0 space-y-3 rounded-lg border p-3 text-sm" @toggle="toggle">
-      <summary class="cursor-pointer font-medium">Gespeicherte Ansichten</summary>
+    </Disclosure>
+    <Disclosure
+      :open="open"
+      label="Gespeicherte Ansichten"
+      class="rounded-lg text-sm"
+      content-class="space-y-3"
+      @toggle="toggle"
+    >
       <AsyncState v-if="!data" :state="state" @retry="retry++" />
       <template v-else-if="confirmation">
         <p class="wrap-anywhere">
@@ -132,6 +143,6 @@ function topic(id: string) {
         </div>
       </template>
       <p v-if="error" role="alert">{{ error }}</p>
-    </details>
+    </Disclosure>
   </div>
 </template>

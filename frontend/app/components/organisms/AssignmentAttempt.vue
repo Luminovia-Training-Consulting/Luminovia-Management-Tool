@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { ref, watch } from 'vue'
 import { reviewFields, type Attempt, type Change } from '~/lib/course-assignments'
 import { courseTime } from '~/lib/course-library'
@@ -60,8 +61,7 @@ watch(
       </p>
     </template>
     <p v-else class="text-muted-foreground">Noch nicht bewertet</p>
-    <details v-if="review">
-      <summary class="cursor-pointer py-2 font-medium">Abgabe bewerten</summary>
+    <Disclosure v-if="review" trigger-class="font-medium" label="Abgabe bewerten">
       <form
         class="mt-2 grid min-w-0 gap-2"
         @submit.prevent="emit('change', { action: 'review', attempt: row.id, fields: form })"
@@ -106,6 +106,6 @@ watch(
           </Button>
         </fieldset>
       </form>
-    </details>
+    </Disclosure>
   </article>
 </template>

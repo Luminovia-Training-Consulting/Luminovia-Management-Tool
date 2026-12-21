@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { ref } from 'vue'
 import { type RoomChange, type RoomDetails } from '~/lib/chat-management'
 import { type ChatRoom, chatTime } from '~/lib/chat-history'
@@ -82,8 +83,8 @@ function ask(label: string, value: RoomChange) {
         >{{ details.strict ? 'Direktes Hinzufügen erlauben' : 'Nur Einladungen erlauben' }}</Button
       >
     </template>
-    <details v-if="details.members.length" class="rounded-lg border p-3">
-      <summary class="cursor-pointer">Mitglieder ({{ details.members.length }})</summary>
+    <Disclosure v-if="details.members.length">
+      <template #summary>Mitglieder ({{ details.members.length }})</template>
       <div v-for="member in details.members" :key="member.user_id" class="mt-3 space-y-2 border-t pt-2">
         <p>{{ member.display_name }} {{ room.owner_id === member.user_id ? '· Gruppenleitung' : '' }}</p>
         <div
@@ -134,7 +135,7 @@ function ask(label: string, value: RoomChange) {
           >
         </div>
       </div>
-    </details>
+    </Disclosure>
     <template v-if="details.available.length">
       <label
         >Person auswählen<Select v-model="target"

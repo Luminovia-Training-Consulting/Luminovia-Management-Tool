@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref, watch } from 'vue'
 import type { CourseAssignmentTeam } from '../../../shared/courses/course-assignment-schema'
 import type { Task, Change } from '~/lib/course-assignments'
@@ -62,10 +63,8 @@ function handleExtend(user: string, date: string) {
 }
 </script>
 <template>
-  <details class="rounded-lg border p-3">
-    <summary class="cursor-pointer font-semibold">
-      {{ staff ? 'Gruppen und individuelle Fristen' : 'Individuelle Fristen' }}
-    </summary>
+  <Disclosure trigger-class="font-semibold">
+    <template #summary>{{ staff ? 'Gruppen und individuelle Fristen' : 'Individuelle Fristen' }}</template>
     <div class="mt-3 grid gap-4">
       <template v-if="staff">
         <AssignmentGroupCard
@@ -118,7 +117,7 @@ function handleExtend(user: string, date: string) {
 
       <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
     </div>
-  </details>
+  </Disclosure>
 
   <AssignmentGroupRemoveDialog
     :group="confirmRemove"

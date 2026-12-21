@@ -235,8 +235,15 @@ fn build_academy_browser_package(output: &Path) -> Result<BrowserManifest, Acade
     fs::create_dir_all(&source)
         .map_err(|e| AcademyError::new("academy_browser_build", e.to_string()))?;
     extract_git_archive(&release_root, &source_revision, &source)?;
-    let (brand, assets) =
-        load_academy_brand(brand_file.as_deref().map(Path::new), &source.join("public"))?;
+    let public_root = {
+        let relocated = source.join("frontend/public");
+        if relocated.is_dir() {
+            relocated
+        } else {
+            source.join("public")
+        }
+    };
+    let (brand, assets) = load_academy_brand(brand_file.as_deref().map(Path::new), &public_root)?;
     if brand.edition == "internal" {
         return Err(AcademyError::new(
             "academy_brand_internal",

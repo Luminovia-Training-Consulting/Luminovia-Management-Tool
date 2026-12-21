@@ -395,7 +395,7 @@ fn web_push_rust_worker_and_service_worker_contracts_hold() {
     assert!(net_src.contains("\"web.push.apple.com\""));
     assert!(test_src.contains("Content-Encoding: aes128gcm"));
 
-    let sw = fs::read_to_string(root.join("public/push-sw.js")).unwrap();
+    let sw = fs::read_to_string(root.join("frontend/public/push-sw.js")).unwrap();
     assert!(sw.contains("/notifications"));
     assert!(sw.contains("/icons/icon-192.png"));
     assert!(sw.contains("PORTAL_PUSH_TITLE"));

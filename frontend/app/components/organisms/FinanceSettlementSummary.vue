@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Button from '~/components/ui/Button.vue'
 import { invoiceDate, money } from '~/lib/finance'
 import type { CustomerCreditNote, CustomerSettlement, SettlementInvoice } from '~/lib/finance-ledger-schema'
@@ -69,8 +70,7 @@ const totals = {
       >
       <Button variant="outline" :disabled="busy" @click="emit('openRegister')">Gutschrift erfassen</Button>
     </div>
-    <details class="border-t pt-3">
-      <summary class="cursor-pointer">Buchungsverlauf</summary>
+    <Disclosure label="Buchungsverlauf">
       <ul class="space-y-2 py-2">
         <li v-for="item in data.payments ?? invoice?.payments" :key="item.id">
           Zahlung {{ item.reverses_id || item.voided_at ? '(Storno)' : '' }} · {{ item.reference }} ·
@@ -85,6 +85,6 @@ const totals = {
           {{ money(item.amount, data.currency) }}
         </li>
       </ul>
-    </details>
+    </Disclosure>
   </template>
 </template>

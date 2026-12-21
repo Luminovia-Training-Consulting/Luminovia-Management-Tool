@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed } from 'vue'
 import { Plus } from 'lucide-vue-next'
 import { blankLine, type Offer, type TrainingComponent, type TrainingPlan } from '~/lib/training-price'
@@ -38,8 +39,12 @@ function unit(minutes: string | undefined) {
         :model-value="String(plan.configuration.unit_minutes || '')"
         @update:model-value="unit"
     /></FieldLabel>
-    <details v-if="offer.sessions.length" class="text-sm">
-      <summary class="cursor-pointer py-2 font-medium">Unbezahlte Pausen in Minuten</summary>
+    <Disclosure
+      v-if="offer.sessions.length"
+      class="text-sm"
+      trigger-class="font-medium"
+      label="Unbezahlte Pausen in Minuten"
+    >
       <div class="grid gap-3 sm:grid-cols-2">
         <FieldLabel v-for="s in offer.sessions" :key="s.id" :label="shortInstant(s.starts_at)">
           <Input
@@ -51,7 +56,7 @@ function unit(minutes: string | undefined) {
           />
         </FieldLabel>
       </div>
-    </details>
+    </Disclosure>
     <PriceComponent
       v-for="(row, i) in plan.configuration.components"
       :key="i"

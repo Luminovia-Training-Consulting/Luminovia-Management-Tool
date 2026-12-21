@@ -77,7 +77,7 @@ All fourteen required contexts and their producer Apps remain mandatory. The add
 
 Keep unfinished work as Draft and disable queued native auto-merge while held. `merge:hold` remains a coordination marker until the proposed default-branch metadata guard is delivered; a label alone does not currently pause GitHub's native merge queue. The prepared controller rejects it. Exact-source CI, permitted merge and actual trusted-main execution still need separate evidence; repository auto-merge availability does not establish controller delivery.
 
-Daily dependency maintenance uses its own signed PR with `type:dependencies`, `area:devops` and `risk:high`, independent review and all fourteen current checks. The maintenance App has no review, check or history bypass. See the [maintenance guide](../deploy/hostinger/maintenance/README.md).
+Daily dependency maintenance uses its own signed PR with `type:dependencies`, `area:devops` and `risk:high`, independent review and all fourteen current checks. The maintenance App has no review, check or history bypass. See the [maintenance guide](../deploy/hostinger/README.md#daily-verified-maintenance-checkpoints-and-os-updates).
 
 A merge does not publish a hosted PR deployment record. An exact-current-main push can publish a **development CMS** release automatically after its application and security checks pass. The explicitly authorised manual `Portal checks` dispatch with `publish_release=true` and exact `expected_commit` remains available. Hosting/DNS, production, risky migrations and real-message delivery retain separate authorization. See [release operation](../deploy/hostinger/README.md).
 

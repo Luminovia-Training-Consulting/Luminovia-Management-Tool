@@ -21,9 +21,9 @@ onUnmounted(() => query?.removeEventListener('change', resize))
 </script>
 
 <template>
-  <aside v-if="open && wide" :aria-label="title" class="sticky top-5 w-80 max-w-full shrink-0 self-start">
+  <aside v-if="open && wide" :aria-label="title" class="sticky top-20 w-80 max-w-full shrink-0 self-start">
     <Card
-      class="flex max-h-[calc(100dvh-2.5rem)] flex-col overflow-hidden rounded-xl border border-hairline bg-surface p-0 shadow-none"
+      class="flex max-h-[calc(100dvh-6.25rem)] flex-col overflow-hidden rounded-xl border border-hairline bg-surface p-0 shadow-none"
     >
       <header class="flex items-start justify-between gap-3 border-b border-hairline p-5">
         <div class="min-w-0">
@@ -42,7 +42,9 @@ onUnmounted(() => query?.removeEventListener('change', resize))
         </Button>
       </header>
       <div class="min-h-0 space-y-5 overflow-y-auto p-5">
-        <div v-if="$slots.metadata" class="flex flex-wrap gap-2"><slot name="metadata" /></div>
+        <div v-if="$slots.metadata" class="flex flex-wrap gap-2 border-b border-hairline pb-4">
+          <slot name="metadata" />
+        </div>
         <slot />
       </div>
       <footer v-if="$slots.footer" class="border-t border-hairline p-5"><slot name="footer" /></footer>
@@ -55,7 +57,9 @@ onUnmounted(() => query?.removeEventListener('change', resize))
     :description="description"
     @update:open="emit('update:open', $event)"
   >
-    <div v-if="$slots.metadata" class="mb-5 flex flex-wrap gap-2"><slot name="metadata" /></div>
+    <div v-if="$slots.metadata" class="mb-5 flex flex-wrap gap-2 border-b border-hairline pb-4">
+      <slot name="metadata" />
+    </div>
     <slot />
     <template v-if="$slots.footer" #footer><slot name="footer" /></template>
   </PanelDrawer>

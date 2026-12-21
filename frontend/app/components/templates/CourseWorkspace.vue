@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { TabsRoot, TabsList, TabsTrigger, TabsContent } from 'reka-ui'
 import { computed } from 'vue'
 import { useRoute, useRouter } from '#app'
 import CourseDelivery from '~/components/templates/CourseDelivery.vue'
@@ -12,9 +11,15 @@ import CourseLtiTools from '~/components/templates/CourseLtiTools.vue'
 import CourseSeriesRevision from './CourseSeriesRevision.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import Button from '~/components/ui/Button.vue'
+import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 import type { CourseDetail, PriceView } from '~/lib/course-library'
 
-defineProps<{ course: CourseDetail; manageOrders: boolean; showPrices: boolean; price?: PriceView }>()
+const props = defineProps<{
+  course: CourseDetail
+  manageOrders: boolean
+  showPrices: boolean
+  price?: PriceView
+}>()
 defineEmits<{ priceRequest: [id: string]; reload: [] }>()
 const route = useRoute()
 const { permissions } = usePortalAuth()
@@ -45,38 +50,39 @@ const section = computed({
     void router.replace({ query: { ...route.query, section: value === 'overview' ? undefined : value } })
   },
 })
+
+const tabs = computed<TabItem[]>(() => [
+  { value: 'overview', label: 'Übersicht' },
+  { value: 'dates', label: 'Termine (' + props.course.course_sessions.length + ')' },
+  { value: 'jobs', label: 'Aufträge (' + props.course.jobs.length + ')' },
+  { value: 'materials', label: 'Materialien' },
+  { value: 'delivery', label: 'Ort & Zugang' },
+  { value: 'teaching', label: 'Unterricht' },
+  { value: 'assignments', label: 'Aufgaben' },
+  { value: 'submissions', label: 'Abgaben' },
+  { value: 'lti', label: 'Externe Tools' },
+])
 </script>
 <template>
-  <TabsRoot v-model="section" activation-mode="manual" class="min-w-0 space-y-4 text-sm">
-    <TabsList aria-label="Kursbereich" class="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 sm:grid-cols-4">
-      <TabsTrigger
-        v-for="(label, key) in {
-          overview: 'Übersicht',
-          dates: 'Termine (' + course.course_sessions.length + ')',
-          jobs: 'Aufträge (' + course.jobs.length + ')',
-          materials: 'Materialien',
-          delivery: 'Ort & Zugang',
-          teaching: 'Unterricht',
-          assignments: 'Aufgaben',
-          submissions: 'Abgaben',
-          lti: 'Externe Tools',
-        }"
-        :key="key"
-        :value="key"
-        class="min-h-11 cursor-pointer rounded-md px-1 text-xs font-medium text-muted-foreground hover:text-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-        >{{ label }}</TabsTrigger
-      >
-    </TabsList>
-    <TabsContent value="overview"
-      ><CourseOverview :course="course" />
+  <Tabs
+    v-model="section"
+    :items="tabs"
+    label="Kursbereich"
+    activation-mode="manual"
+    class="min-w-0 gap-4 text-sm"
+    list-class="grid grid-cols-2 gap-1 rounded-lg border-0 bg-muted p-1 sm:grid-cols-4"
+    trigger-class="min-h-11 px-1 text-xs data-[state=active]:bg-card data-[state=active]:shadow-sm"
+  >
+    <template #overview>
+      <CourseOverview :course="course" />
       <Button v-if="!course.archived_at" variant="outline" class="mt-3" as-child
         ><NuxtLink :to="'/readiness/' + course.id">Kursvorbereitung öffnen</NuxtLink></Button
       >
-    </TabsContent>
-    <TabsContent value="delivery">
+    </template>
+    <template #delivery>
       <CourseDelivery v-if="section === 'delivery'" :course="course" @reload="$emit('reload')" />
-    </TabsContent>
-    <TabsContent value="dates">
+    </template>
+    <template #dates>
       <CourseSchedule
         :run="course.id"
         :sessions="course.course_sessions"
@@ -88,8 +94,8 @@ const section = computed({
         :run="course.id"
         @changed="$emit('reload')"
       />
-    </TabsContent>
-    <TabsContent value="jobs">
+    </template>
+    <template #jobs>
       <ul v-if="course.jobs.length" class="space-y-2">
         <CourseOrderRow
           v-for="job in course.jobs"
@@ -110,8 +116,8 @@ const section = computed({
         </CourseOrderRow>
       </ul>
       <p v-else class="text-muted-foreground">Keine sichtbaren Aufträge für diese Durchführung.</p>
-    </TabsContent>
-    <TabsContent v-for="area in roomSections" :key="area" :value="area">
+    </template>
+    <template v-for="area in roomSections" :key="area" #[area]>
       <p v-if="course.archived_at" class="text-muted-foreground">
         Für archivierte Kurse ist dieser Bereich geschlossen.
       </p>
@@ -123,9 +129,9 @@ const section = computed({
         :run="course.id"
         :company="!!course.organisation_id"
       />
-    </TabsContent>
-    <TabsContent value="lti">
+    </template>
+    <template #lti>
       <CourseLtiTools v-if="section === 'lti'" :run="course.id" :read-only="Boolean(course.archived_at)" />
-    </TabsContent>
-  </TabsRoot>
+    </template>
+  </Tabs>
 </template>

@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { relatedLinks } from '~/lib/job-staffing'
 import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ job: string; lms: boolean }>()
 const open = ref(false)
@@ -11,13 +12,18 @@ const { state, data, retry } = useScopedAction(
   () => (open.value ? props.job + props.lms : undefined),
   (rpc) => relatedLinks(rpc, props.job, props.lms),
 )
-function toggle(e: Event) {
-  open.value = (e.currentTarget as HTMLDetailsElement).open
+function toggle(value: boolean) {
+  open.value = value
 }
 </script>
 <template>
-  <details class="space-y-2 rounded-lg border p-3 text-sm" @toggle="toggle">
-    <summary class="cursor-pointer font-medium">Kurs und Chats</summary>
+  <Disclosure
+    :open="open"
+    label="Kurs und Chats"
+    class="rounded-lg text-sm"
+    content-class="space-y-2"
+    @toggle="toggle"
+  >
     <AsyncState v-if="!data" :state="state" @retry="retry++" />
     <nav v-else class="grid gap-1" aria-label="Zum Auftrag">
       <Button v-if="data.course" variant="outline" as-child
@@ -30,5 +36,5 @@ function toggle(e: Event) {
       >
       <p v-if="!data.course && !data.rooms.length">Keine Verknüpfungen verfügbar.</p>
     </nav>
-  </details>
+  </Disclosure>
 </template>

@@ -1,4 +1,4 @@
-//! Native RPC contract catalogue generator (`data/native-rpc.generated.json`).
+//! Native RPC contract catalogue generator (`backend/data/native-rpc.generated.json`).
 //! Ported from `scripts/native-rpc-catalogue.mjs`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -817,8 +817,11 @@ pub async fn generate_native_rpc_catalogue(root: &Path) -> Result<usize, String>
     })
     .await?;
     let serialized = serialize_catalogue(&entries)?;
-    fs::write(root.join("data/native-rpc.generated.json"), serialized)
-        .map_err(|e| e.to_string())?;
+    fs::write(
+        root.join("backend/data/native-rpc.generated.json"),
+        serialized,
+    )
+    .map_err(|e| e.to_string())?;
     Ok(entries.len())
 }
 

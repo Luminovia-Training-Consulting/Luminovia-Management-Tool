@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref } from 'vue'
 import { courseGradePolicySchema, type GradeBook, type GradeChange } from '~/lib/course-gradebook'
 import Select from '~/components/ui/Select.vue'
@@ -31,8 +32,7 @@ const policy = computed(
 )
 </script>
 <template>
-  <details class="grid min-w-0 gap-3">
-    <summary class="cursor-pointer">Bewertungsschlüssel ändern</summary>
+  <Disclosure class="min-w-0" content-class="grid gap-3" label="Bewertungsschlüssel ändern">
     <fieldset class="mt-2 grid min-w-0 gap-3" :disabled="preview">
       <label
         >Bewertung<Select v-model="scheme"
@@ -62,5 +62,5 @@ const policy = computed(
       <Button @click="$emit('change', { kind: 'policy', policy })">Schlüssel veröffentlichen</Button
       ><Button variant="outline" @click="preview = false">Zurück</Button>
     </div>
-  </details>
+  </Disclosure>
 </template>

@@ -143,8 +143,11 @@ pub async fn run_swagger_http_check(cwd: &Path, edition: &str) -> Result<Value, 
         "maskable-512.png",
         "apple-touch-icon.png",
     ] {
-        fs::copy(root.join("public/icons").join(icon), directory.join(icon))
-            .map_err(|_| CliError::new("copy icon failed"))?;
+        fs::copy(
+            root.join("frontend/public/icons").join(icon),
+            directory.join(icon),
+        )
+        .map_err(|_| CliError::new("copy icon failed"))?;
     }
     let brand_name = "Fictional Academy";
     let brand_file = directory.join("brand.json");
