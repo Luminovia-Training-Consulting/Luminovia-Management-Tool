@@ -3,7 +3,13 @@
  * fetch the internal customer directory; writes retain reviewed versions and retry IDs.
  */
 import { queryOptions } from "@tanstack/react-query";
-import { briefingValuesSchema, briefingWebUrl, responseSchema, type BriefingValues, type JobBriefingData } from "../../../frontend/shared/jobs/briefing.ts";
+import {
+  briefingValuesSchema,
+  briefingWebUrl,
+  responseSchema,
+  type BriefingValues,
+  type JobBriefingData,
+} from "../../../frontend/shared/jobs/briefing.ts";
 export * from "../../../frontend/shared/jobs/briefing.ts";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";

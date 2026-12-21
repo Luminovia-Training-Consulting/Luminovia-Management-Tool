@@ -1,5 +1,10 @@
 /** Parsing and online RPC access for teaching preferences and job requirements. */
-import { preferences,requirements,type LecturerPreferences,type JobMatchingRequirements } from "../../../frontend/shared/jobs/matching.ts";
+import {
+  preferences,
+  requirements,
+  type LecturerPreferences,
+  type JobMatchingRequirements,
+} from "../../../frontend/shared/jobs/matching.ts";
 export * from "../../../frontend/shared/jobs/matching.ts";
 import { requireOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";

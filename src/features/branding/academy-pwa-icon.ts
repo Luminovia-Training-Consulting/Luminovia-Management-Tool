@@ -6,7 +6,10 @@ import { db } from "../../lib/supabase";
 import { academyLogoVersion } from "./academy-logo-schema";
 import { academyPwaIcon } from "./academy-pwa-icon-schema";
 
-export { prepareAcademyPwaImages, type AcademyPwaImages } from "../../../frontend/shared/branding/pwa-images.ts";
+export {
+  prepareAcademyPwaImages,
+  type AcademyPwaImages,
+} from "../../../frontend/shared/branding/pwa-images.ts";
 function verifyIcon(value: unknown) {
   const result = academyPwaIcon.parse(value);
   if (result.installation_id !== installationBrand.installationId)

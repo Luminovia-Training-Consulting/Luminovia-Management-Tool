@@ -13,7 +13,15 @@ import { refreshJobState } from "./lifecycle-api";
 import "../operations/course-plan.css";
 import "./job-publication-i18n";
 
-import { audienceSchema,personSchema,planSchema,type Audience,type Person,type Schedule,type Action } from "../../../frontend/shared/jobs/publication.ts";
+import {
+  audienceSchema,
+  personSchema,
+  planSchema,
+  type Audience,
+  type Person,
+  type Schedule,
+  type Action,
+} from "../../../frontend/shared/jobs/publication.ts";
 
 export function JobPublicationWindow({
   actor,

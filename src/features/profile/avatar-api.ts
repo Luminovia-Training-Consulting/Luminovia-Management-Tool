@@ -79,4 +79,7 @@ export async function readAvatar(
   return blob;
 }
 
-export { sourceImageSize, prepareAvatar } from "../../../frontend/shared/branding/avatar-image.ts";
+export {
+  sourceImageSize,
+  prepareAvatar,
+} from "../../../frontend/shared/branding/avatar-image.ts";
