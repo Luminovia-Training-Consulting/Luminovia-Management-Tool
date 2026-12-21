@@ -1,6 +1,7 @@
 // @vitest-environment node
 /** Check the downloadable examples against the real file reader and transfer schema. */
 import { readFile } from "node:fs/promises";
+import Ajv2020 from "ajv/dist/2020";
 import { describe, expect, it, vi } from "vitest";
 import { saveBlob } from "../../lib/blob-download";
 import { downloadCompanyCourseJsonExample } from "./course-json-download";
@@ -77,6 +78,34 @@ function unitPricedPackage(
 }
 
 describe("portable course JSON", () => {
+  it("accepts the downloadable examples with a draft 2020-12 validator", async () => {
+    // The portal also checks formats and cross-field business rules at import time.
+    const validator = new Ajv2020({
+      strict: false,
+      validateFormats: false,
+      allErrors: true,
+    });
+    const schema = await readFile(
+      new URL(
+        "../../../scripts/examples/course-json/luminovia-kurs-v1.schema.json",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const validate = validator.compile(JSON.parse(schema));
+    for (const kind of courseJsonExampleKinds) {
+      expect(
+        validate(courseJsonExample(kind)),
+        JSON.stringify(validate.errors),
+      ).toBe(true);
+    }
+    const invalid = {
+      ...courseJsonExample(courseJsonExampleKinds[0]),
+      version: 2,
+    };
+    expect(validate(invalid)).toBe(false);
+  });
+
   it("keeps the documented example and schema in sync with the app downloads", async () => {
     const docs = new URL(
       "../../../scripts/examples/course-json/",
