@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import PeopleRolesFields from '~/components/organisms/PeopleRolesFields.vue'
 import Button from '~/components/ui/Button.vue'
-import Input from '~/components/ui/Input.vue'
-import Select from '~/components/ui/Select.vue'
 import type { PeopleContext } from '~/lib/people-details'
 import type { Person } from '~/lib/people-directory'
 import {
@@ -17,10 +16,11 @@ import {
   roleNames,
   type AccountCompany,
 } from '~/lib/people-management'
+
 const props = defineProps<{ ctx: PeopleContext; person?: Person; company?: string }>()
 const emit = defineEmits<{ saved: []; busy: [value: boolean] }>()
 const own = computed(() => props.ctx.session.user.id === props.person?.id)
-const selected = ref<string[]>([...(props.person?.account?.roles ?? [])])
+const selected = shallowRef<string[]>([...(props.person?.account?.roles ?? [])])
 const fields = ref({
   name: '',
   email: '',
@@ -38,7 +38,7 @@ const creating = computed(
     fields.value.organisation === 'new' &&
     props.ctx.permissions.includes('organisations.manage'),
 )
-const linked = ref<string[]>([])
+const linked = shallowRef<string[]>([])
 const failed = ref(false)
 const retry = ref(0)
 const needsCompany = computed(() =>
@@ -46,8 +46,8 @@ const needsCompany = computed(() =>
     ? selected.value.includes('client') && !props.person.account?.roles.includes('client')
     : fields.value.role === 'client',
 )
-const manageLinks = computed(
-  () => props.person?.account?.active && props.person.account.roles.includes('client'),
+const manageLinks = computed(() =>
+  Boolean(props.person?.account?.active && props.person.account.roles.includes('client')),
 )
 const companyFailed = ref(false)
 const review = ref(false)
@@ -81,6 +81,7 @@ const status = {
   idempotency_conflict: 'Anfragedaten geändert. Bitte öffne das Formular neu.',
   failed: 'Der Versand ist fehlgeschlagen.',
 }
+
 watch(
   retry,
   async () => {
@@ -116,12 +117,13 @@ watch(
   },
   { immediate: true },
 )
+
 function toggle(role: string) {
   selected.value = selected.value.includes(role)
     ? selected.value.filter((item) => item !== role)
     : [...selected.value, role]
 }
-const link = ref<{ id: string; remove: boolean }>()
+const link = shallowRef<{ id: string; remove: boolean }>()
 function confirmLink(id: string, remove: boolean) {
   link.value = { id, remove }
   review.value = true
@@ -182,6 +184,7 @@ function cancel() {
   link.value = undefined
 }
 </script>
+
 <template>
   <form class="grid min-w-0 gap-3 bg-muted/40 p-4 text-sm" @submit.prevent="save">
     <strong>{{ person ? 'Rollen bearbeiten' : 'Konto einladen' }}</strong>
@@ -219,80 +222,25 @@ function cancel() {
           <Button variant="outline" :disabled="pending" @click="cancel">Abbrechen</Button>
         </div>
       </template>
-      <template v-else>
-        <div v-if="person" class="flex flex-wrap gap-2">
-          <Button
-            v-for="role in available"
-            :key="role"
-            :variant="selected.includes(role) ? 'default' : 'outline'"
-            :aria-pressed="selected.includes(role)"
-            @click="toggle(role)"
-            >{{ roleNames[role] }}</Button
-          >
-          <p v-for="role in selected.filter((key) => !available?.includes(key))" :key="role">
-            {{ roleNames[role] }} (fest)
-          </p>
-        </div>
-        <div v-else class="grid min-w-0 gap-3 md:grid-cols-3">
-          <label>E-Mail-Adresse<Input v-model="fields.email" type="email" required maxlength="254" /></label>
-          <label>Anzeigename<Input v-model="fields.name" maxlength="120" /></label>
-          <label
-            >Rolle<Select v-model="fields.role" required
-              ><option value="">Bitte auswählen</option>
-              <option v-for="role in available" :key="role" :value="role">
-                {{ roleNames[role] }}
-              </option></Select
-            ></label
-          >
-        </div>
-        <template v-if="needsCompany || manageLinks">
-          <AsyncState v-if="companyFailed" state="unavailable" @retry="retry++" />
-          <AsyncState v-else-if="!companies" state="loading" />
-          <template v-else>
-            <div
-              v-for="item in companies.filter((item) => linked.includes(item.id))"
-              :key="item.id"
-              class="flex flex-wrap items-center gap-2"
-            >
-              <span>{{ item.name }}</span><Button
-                variant="outline"
-                size="sm"
-                @click="confirmLink(item.id, true)"
-                >Zuordnung aufheben</Button
-              >
-            </div>
-            <label class="min-w-0"
-              >Unternehmen<Select v-model="fields.organisation" class="min-w-0" :required="needsCompany"
-                ><option value="">Bitte auswählen</option>
-                <option v-if="!person && ctx.permissions.includes('organisations.manage')" value="new">
-                  Neues Unternehmen anlegen
-                </option>
-                <option
-                  v-for="item in companies.filter((item) => !linked.includes(item.id))"
-                  :key="item.id"
-                  :value="item.id"
-                >
-                  {{ item.name }}
-                </option></Select
-              ></label
-            >
-            <label v-if="creating"
-              >Name des Unternehmens<Input v-model="newName" required maxlength="200"
-            /></label>
-            <Button
-              v-if="manageLinks"
-              class="justify-self-start"
-              variant="outline"
-              :disabled="!fields.organisation"
-              @click="confirmLink(fields.organisation, false)"
-              >Unternehmen zuordnen</Button
-            >
-          </template>
-        </template>
-        <Button type="submit" class="justify-self-start" :disabled="disabled">{{
-          person ? 'Rollen prüfen' : 'Einladung prüfen'
-        }}</Button>
-      </template>
+      <PeopleRolesFields
+        v-else
+        v-model:fields="fields"
+        v-model:new-name="newName"
+        :person="person"
+        :available="available"
+        :selected="selected"
+        :needs-company="needsCompany"
+        :manage-links="manageLinks"
+        :creating="creating"
+        :can-manage-orgs="ctx.permissions.includes('organisations.manage')"
+        :company-failed="companyFailed"
+        :companies="companies"
+        :linked="linked"
+        :disabled="disabled"
+        @toggle="toggle"
+        @retry="retry++"
+        @confirm-link="confirmLink"
+      />
       <p v-if="error" class="text-danger" role="alert">{{ error }}</p>
     </template>
   </form>

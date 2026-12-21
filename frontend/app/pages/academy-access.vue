@@ -3,6 +3,7 @@ import AcademyOperations from '~/components/templates/AcademyOperations.vue'
 import AcademyAccess from '~/components/templates/AcademyAccess.vue'
 import { shallowRef, watch } from 'vue'
 import { useHead, useRuntimeConfig } from '#imports'
+import PageTitle from '~/components/atoms/PageTitle.vue'
 import Button from '~/components/ui/Button.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -44,7 +45,7 @@ watch(
       <Button variant="outline" :disabled="busy" @click="signOut">Abmelden</Button>
     </div>
     <template v-if="restricted">
-      <h1 class="text-2xl font-semibold">Befristeter Supportzugriff</h1>
+      <PageTitle title="Befristeter Supportzugriff" :level="1" />
       <AcademyAccess :key="restricted.session.user.id" :ctx="restricted" />
     </template>
     <AcademyOperations v-else-if="session && academy" v-slot="{ ctx }" title="Befristeter Supportzugriff"

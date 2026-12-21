@@ -289,6 +289,223 @@ fn import_deadline_is_exact_and_inside_the_proxy_window() {
     );
 }
 
+#[cfg(feature = "finance-db")]
+const GZIP_MIN_BYTES: u64 = 1024;
+#[cfg(feature = "finance-db")]
+const MAX_GZIP_BODY: usize = 16 * 1024 * 1024;
+
+/// Parse an RFC 9110 quality value (`0`, `1`, `0.xxx`, `1.000`).
+#[cfg(feature = "finance-db")]
+fn parse_qvalue(input: &str) -> Option<f32> {
+    if input == "0" || input == "1" {
+        return input.parse().ok();
+    }
+    if let Some(frac) = input.strip_prefix("0.")
+        && frac.len() <= 3
+        && frac.bytes().all(|b| b.is_ascii_digit())
+    {
+        return input.parse().ok();
+    } else if let Some(frac) = input.strip_prefix("1.")
+        && frac.len() <= 3
+        && frac.bytes().all(|b| b == b'0')
+    {
+        return Some(1.0);
+    }
+    None
+}
+
+/// Parse an RFC 9110 `Accept-Encoding` header set for `gzip` support.
+/// Explicit `gzip`/`x-gzip` entries take precedence over `*`; a zero quality
+/// value (`q=0`) rejects compression even when `*` is present.
+#[cfg(feature = "finance-db")]
+fn accepts_gzip<'a>(values: impl IntoIterator<Item = &'a HeaderValue>) -> bool {
+    let mut explicit: Option<f32> = None;
+    let mut wildcard: Option<f32> = None;
+
+    for raw_value in values {
+        let Ok(header_str) = raw_value.to_str() else {
+            continue;
+        };
+        for item in header_str.split(',') {
+            let trimmed = item.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let mut parts = trimmed.split(';');
+            let token = parts.next().unwrap_or("").trim().to_ascii_lowercase();
+            if token.is_empty() {
+                continue;
+            }
+            let mut q = 1.0_f32;
+            let mut seen_q = false;
+            let mut valid = true;
+            for param in parts {
+                let param = param.trim();
+                if param.is_empty() {
+                    continue;
+                }
+                let Some((key, val)) = param.split_once('=') else {
+                    valid = false;
+                    break;
+                };
+                if key.trim().eq_ignore_ascii_case("q") {
+                    if seen_q {
+                        valid = false;
+                        break;
+                    }
+                    seen_q = true;
+                    match parse_qvalue(val.trim()) {
+                        Some(parsed) => q = parsed,
+                        None => {
+                            valid = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            if !valid {
+                continue;
+            }
+            if matches!(token.as_str(), "gzip" | "x-gzip") {
+                explicit = Some(match explicit {
+                    Some(prev) if prev == 0.0 || q == 0.0 => 0.0,
+                    Some(prev) => prev.max(q),
+                    None => q,
+                });
+            } else if token == "*" {
+                wildcard = Some(match wildcard {
+                    Some(prev) if prev == 0.0 || q == 0.0 => 0.0,
+                    Some(prev) => prev.max(q),
+                    None => q,
+                });
+            }
+        }
+    }
+
+    match explicit {
+        Some(q) => q > 0.0,
+        None => wildcard.is_some_and(|q| q > 0.0),
+    }
+}
+
+#[cfg(feature = "finance-db")]
+fn is_breach_sensitive_path(path: &str) -> bool {
+    const PREFIXES: &[&str] = &[
+        "/functions/v1/human-login",
+        "/functions/v1/human-recovery",
+        "/functions/v1/accounts/v1/sessions",
+    ];
+    PREFIXES.iter().any(|prefix| {
+        path == *prefix
+            || path
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
+#[cfg(feature = "finance-db")]
+fn is_compressible_content_type(headers: &axum::http::HeaderMap) -> bool {
+    let Some(value) = headers.get(header::CONTENT_TYPE) else {
+        return false;
+    };
+    let Ok(raw) = value.to_str() else {
+        return false;
+    };
+    let media_type = raw
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    media_type == "application/json"
+        || media_type == "image/svg+xml"
+        || media_type.starts_with("text/")
+}
+
+#[cfg(feature = "finance-db")]
+fn append_vary_accept_encoding(headers: &mut axum::http::HeaderMap) {
+    let mut existing = Vec::new();
+    for value in headers.get_all(header::VARY) {
+        let Ok(raw) = value.to_str() else {
+            return;
+        };
+        for token in raw.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+            if token.eq_ignore_ascii_case("accept-encoding") || token == "*" {
+                return;
+            }
+            existing.push(token.to_owned());
+        }
+    }
+    existing.push("Accept-Encoding".to_owned());
+    if let Ok(value) = HeaderValue::from_str(&existing.join(", ")) {
+        headers.insert(header::VARY, value);
+    }
+}
+
+#[cfg(feature = "finance-db")]
+async fn maybe_gzip_response(
+    response: Response,
+    method: &axum::http::Method,
+    path: &str,
+    client_accepts_gzip: bool,
+) -> Response {
+    let status = response.status();
+    if status.is_informational()
+        || matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED)
+        || response.headers().contains_key(header::CONTENT_ENCODING)
+        || is_breach_sensitive_path(path)
+        || !is_compressible_content_type(response.headers())
+    {
+        return response;
+    }
+
+    let (mut parts, body) = response.into_parts();
+    append_vary_accept_encoding(&mut parts.headers);
+
+    if !client_accepts_gzip
+        || *method == axum::http::Method::HEAD
+        || !body
+            .size_hint()
+            .upper()
+            .is_some_and(|n| n >= GZIP_MIN_BYTES && n <= MAX_GZIP_BODY as u64)
+    {
+        return Response::from_parts(parts, body);
+    }
+
+    let raw = match to_bytes(body, MAX_GZIP_BODY).await {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return Response::builder()
+                .status(StatusCode::INTERNAL_SERVER_ERROR)
+                .body(Body::empty())
+                .unwrap_or_else(|_| Response::new(Body::empty()));
+        }
+    };
+    if (raw.len() as u64) < GZIP_MIN_BYTES {
+        return Response::from_parts(parts, Body::from(raw));
+    }
+
+    use std::io::Write as _;
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    if encoder.write_all(&raw).is_err() {
+        return Response::from_parts(parts, Body::from(raw));
+    }
+    let Ok(compressed) = encoder.finish() else {
+        return Response::from_parts(parts, Body::from(raw));
+    };
+    if compressed.len() >= raw.len() {
+        return Response::from_parts(parts, Body::from(raw));
+    }
+
+    parts
+        .headers
+        .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    parts
+        .headers
+        .insert(header::CONTENT_LENGTH, HeaderValue::from(compressed.len()));
+    Response::from_parts(parts, Body::from(compressed))
+}
+
 /// Apply correlation and the deadline to every request admitted by the router.
 /// An elapsed deadline drops the in-flight body read or handler future.
 async fn transport(mut request: Request, next: Next) -> Response {
@@ -299,6 +516,13 @@ async fn transport(mut request: Request, next: Next) -> Response {
     let id = RequestId(NEXT_ID.fetch_add(1, Ordering::Relaxed));
     request.headers_mut().remove("x-request-id");
     request.extensions_mut().insert(id);
+
+    #[cfg(feature = "finance-db")]
+    let (method, path, client_accepts_gzip) = (
+        request.method().clone(),
+        request.uri().path().to_owned(),
+        accepts_gzip(request.headers().get_all(header::ACCEPT_ENCODING)),
+    );
 
     let budget = request_budget(request.uri().path(), request.method());
     let mut response = match timeout(budget, bounded_request(request, next, id)).await {
@@ -312,6 +536,10 @@ async fn transport(mut request: Request, next: Next) -> Response {
         .headers_mut()
         .entry(header::CACHE_CONTROL)
         .or_insert(HeaderValue::from_static("no-store"));
+    #[cfg(feature = "finance-db")]
+    {
+        response = maybe_gzip_response(response, &method, &path, client_accepts_gzip).await;
+    }
     if let Some(route) = route {
         response.extensions_mut().insert(route);
     }
@@ -736,5 +964,252 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 6);
         stop.send(()).unwrap();
         api.await.unwrap().unwrap();
+    }
+
+    #[cfg(feature = "finance-db")]
+    #[tokio::test]
+    async fn gzip_response_compression_respects_negotiation_size_type_and_breach_paths() {
+        use axum::routing::post;
+        use serde_json::json;
+        use std::io::Read as _;
+
+        let large_payload = json!({ "items": vec!["luminovia-entry"; 200] });
+        let large_bytes = serde_json::to_vec(&large_payload).unwrap();
+        assert!(large_bytes.len() > 1024);
+        let small_payload = json!({ "ok": true });
+        let binary_payload = vec![0x42_u8; 2048];
+
+        let large_for_get = large_payload.clone();
+        let large_for_login = large_payload.clone();
+        let large_for_recovery = large_payload.clone();
+        let large_for_sessions = large_payload.clone();
+        let app = router(
+            Router::new()
+                .route(
+                    "/api/large",
+                    get(move || {
+                        let body = large_for_get.clone();
+                        async move { Json(body) }
+                    }),
+                )
+                .route(
+                    "/api/small",
+                    get(move || {
+                        let body = small_payload.clone();
+                        async move { Json(body) }
+                    }),
+                )
+                .route(
+                    "/api/binary",
+                    get(move || {
+                        let body = binary_payload.clone();
+                        async move { ([(header::CONTENT_TYPE, "application/octet-stream")], body) }
+                    }),
+                )
+                .route(
+                    "/functions/v1/human-login",
+                    post(move || {
+                        let body = large_for_login.clone();
+                        async move { Json(body) }
+                    }),
+                )
+                .route(
+                    "/functions/v1/human-recovery-probe",
+                    get(move || {
+                        let body = large_for_recovery.clone();
+                        async move { Json(body) }
+                    }),
+                )
+                .route(
+                    "/functions/v1/accounts/v1/sessions/current",
+                    get(move || {
+                        let body = large_for_sessions.clone();
+                        async move { Json(body) }
+                    }),
+                ),
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, signal) = oneshot::channel();
+        let server = tokio::spawn(serve(listener, app, async {
+            signal.await.expect("test sends a shutdown signal");
+        }));
+
+        async fn exchange_bytes(address: SocketAddr, request: &[u8]) -> (String, Vec<u8>) {
+            timeout(Duration::from_secs(10), async {
+                let mut socket = TcpStream::connect(address).await.unwrap();
+                socket.write_all(request).await.unwrap();
+                let mut response = Vec::new();
+                socket.read_to_end(&mut response).await.unwrap();
+                let split = response
+                    .windows(4)
+                    .position(|w| w == b"\r\n\r\n")
+                    .expect("header terminator");
+                let headers = String::from_utf8(response[..split].to_vec()).unwrap();
+                let body = response[split + 4..].to_vec();
+                (headers, body)
+            })
+            .await
+            .expect("TCP exchange exceeded the test deadline")
+        }
+
+        fn optional_header<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
+            headers
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .find_map(|(key, value)| key.eq_ignore_ascii_case(name).then(|| value.trim()))
+        }
+
+        // (a) >1 KiB JSON with Accept-Encoding: gzip compresses cleanly.
+        for encoding in ["gzip", "br, gzip;q=0.8", "x-gzip"] {
+            let req = format!(
+                "GET /api/large HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: {encoding}\r\nConnection: close\r\n\r\n"
+            );
+            let (headers, body) = exchange_bytes(address, req.as_bytes()).await;
+            assert!(headers.starts_with("HTTP/1.1 200 "), "{headers}");
+            assert_eq!(
+                optional_header(&headers, "content-encoding"),
+                Some("gzip"),
+                "{encoding}"
+            );
+            assert_eq!(
+                optional_header(&headers, "vary"),
+                Some("Accept-Encoding"),
+                "{encoding}"
+            );
+            assert_eq!(
+                optional_header(&headers, "content-length"),
+                Some(body.len().to_string().as_str()),
+                "{encoding}"
+            );
+            let mut decoded = Vec::new();
+            flate2::read::GzDecoder::new(body.as_slice())
+                .read_to_end(&mut decoded)
+                .unwrap();
+            assert_eq!(decoded, large_bytes);
+            assert!(body.len() < large_bytes.len());
+        }
+
+        // (b) <1 KiB JSON and disallowed Accept-Encoding stay uncompressed.
+        let (headers, body) = exchange_bytes(
+            address,
+            b"GET /api/small HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(headers.starts_with("HTTP/1.1 200 "));
+        assert_eq!(optional_header(&headers, "content-encoding"), None);
+        assert_eq!(optional_header(&headers, "vary"), Some("Accept-Encoding"));
+        assert_eq!(body, serde_json::to_vec(&json!({ "ok": true })).unwrap());
+
+        for encoding in [
+            "identity",
+            "gzip;q=0",
+            "gzip;q=0, *;q=1",
+            "gzip;q=abc",
+            "*;q=0",
+        ] {
+            let req = format!(
+                "GET /api/large HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: {encoding}\r\nConnection: close\r\n\r\n"
+            );
+            let (headers, body) = exchange_bytes(address, req.as_bytes()).await;
+            assert!(headers.starts_with("HTTP/1.1 200 "), "{encoding}");
+            assert_eq!(
+                optional_header(&headers, "content-encoding"),
+                None,
+                "{encoding}"
+            );
+            assert_eq!(
+                optional_header(&headers, "vary"),
+                Some("Accept-Encoding"),
+                "{encoding}"
+            );
+            assert_eq!(body, large_bytes, "{encoding}");
+        }
+
+        // (c) HEAD request stays uncompressed.
+        let (headers, body) = exchange_bytes(
+            address,
+            b"HEAD /api/large HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(headers.starts_with("HTTP/1.1 200 "));
+        assert_eq!(optional_header(&headers, "content-encoding"), None);
+        assert_eq!(optional_header(&headers, "vary"), Some("Accept-Encoding"));
+        assert!(body.is_empty());
+
+        // (d) Sensitive auth/recovery endpoints stay uncompressed (BREACH mitigation).
+        let (headers, body) = exchange_bytes(
+            address,
+            b"POST /functions/v1/human-login HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(headers.starts_with("HTTP/1.1 200 "));
+        assert_eq!(optional_header(&headers, "content-encoding"), None);
+        assert_eq!(body, large_bytes);
+
+        let (headers, body) = exchange_bytes(
+            address,
+            b"POST /functions/v1/human-recovery HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(headers.starts_with("HTTP/1.1 410 "));
+        assert_eq!(optional_header(&headers, "content-encoding"), None);
+        assert_eq!(optional_header(&headers, "vary"), Some("Accept-Encoding"));
+        assert_eq!(body, br#"{"error":"email_recovery_required"}"#);
+
+        let (headers, body) = exchange_bytes(
+            address,
+            b"GET /functions/v1/accounts/v1/sessions/current HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(headers.starts_with("HTTP/1.1 200 "));
+        assert_eq!(optional_header(&headers, "content-encoding"), None);
+        assert_eq!(body, large_bytes);
+
+        // Sanity check that non-matching prefix is still compressed normally.
+        let (headers, _) = exchange_bytes(
+            address,
+            b"GET /functions/v1/human-recovery-probe HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(headers.starts_with("HTTP/1.1 200 "));
+        assert_eq!(optional_header(&headers, "content-encoding"), Some("gzip"));
+
+        // (f) Incompressible content type stays uncompressed without modifying Vary.
+        let (headers, body) = exchange_bytes(
+            address,
+            b"GET /api/binary HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(headers.starts_with("HTTP/1.1 200 "));
+        assert_eq!(optional_header(&headers, "content-encoding"), None);
+        assert_eq!(optional_header(&headers, "vary"), None);
+        assert_eq!(body.len(), 2048);
+
+        // Verify Vary deduplication and preservation, plus q-value edge cases.
+        let mut vary_headers = axum::http::HeaderMap::new();
+        vary_headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+        append_vary_accept_encoding(&mut vary_headers);
+        assert_eq!(
+            vary_headers.get(header::VARY).unwrap(),
+            "Origin, Accept-Encoding"
+        );
+        append_vary_accept_encoding(&mut vary_headers);
+        assert_eq!(
+            vary_headers.get(header::VARY).unwrap(),
+            "Origin, Accept-Encoding"
+        );
+
+        assert!(accepts_gzip(&[HeaderValue::from_static(
+            "gzip;q=0.5, *;q=0"
+        )]));
+        assert!(accepts_gzip(&[HeaderValue::from_static("*")]));
+        assert!(!accepts_gzip(&[HeaderValue::from_static(
+            "gzip;q=0, gzip;q=1"
+        )]));
+
+        stop.send(()).unwrap();
+        server.await.unwrap().unwrap();
     }
 }

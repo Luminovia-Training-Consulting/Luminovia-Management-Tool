@@ -1,33 +1,33 @@
 <script setup lang="ts">
-import { ref, computed, watch, shallowRef } from 'vue'
 import { useRouter } from '#app'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { useScopedRpc } from '~/composables/useScopedRpc'
-import { useScopedRead } from '~/composables/useScopedRead'
-import { usePortalAuth } from '~/composables/usePortalAuth'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import CasePagination from '~/components/molecules/CasePagination.vue'
+import AssignmentChangePicker from '~/components/organisms/AssignmentChangePicker.vue'
+import AssignmentWithdrawalsList from '~/components/organisms/AssignmentWithdrawalsList.vue'
+import Badge from '~/components/ui/Badge.vue'
+import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
 import { useInstallation } from '~/composables/useInstallation'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useScopedRead } from '~/composables/useScopedRead'
+import { useScopedRpc } from '~/composables/useScopedRpc'
 import {
   changeRights,
-  fetchCases,
-  fetchCandidates,
-  fetchWithdrawals,
   changeStatus,
-  releaseStatus,
   createForm,
+  fetchCandidates,
+  fetchCases,
+  fetchWithdrawals,
   saveChange,
-  type ChangeCandidate,
-  type ChangeScope,
-  type ChangeForm,
   type AssignmentChangeCaseCursor,
+  type ChangeCandidate,
+  type ChangeForm,
+  type ChangeScope,
 } from '~/lib/assignment-changes'
-import { shortInstant, commandFailure, requestKey } from '~/lib/review-command'
-import AssignmentEditor from '~/components/organisms/AssignmentEditor.vue'
-import CasePagination from '~/components/molecules/CasePagination.vue'
-import AsyncState from '~/components/molecules/AsyncState.vue'
-import Button from '~/components/ui/Button.vue'
-import Badge from '~/components/ui/Badge.vue'
-import Card from '~/components/ui/Card.vue'
-import SearchField from '~/components/atoms/SearchField.vue'
+import { commandFailure, requestKey, shortInstant } from '~/lib/review-command'
+
 const props = defineProps<{ scope: ChangeScope; history: boolean; begin: boolean; cancel: boolean }>()
 const router = useRouter()
 const { permissions } = usePortalAuth()
@@ -41,7 +41,7 @@ const busy = ref(false)
 const failure = ref<ReturnType<typeof commandFailure>>()
 const picking = ref(props.begin)
 const releases = ref(false)
-const cursors = ref<AssignmentChangeCaseCursor[]>([])
+const cursors = shallowRef<AssignmentChangeCaseCursor[]>([])
 const scopeKey = computed(() =>
   JSON.stringify([props.scope.job, props.scope.claim, props.history, props.begin, props.cancel]),
 )
@@ -50,6 +50,7 @@ const cursor = computed(() => cursors.value.at(-1))
 const rowKey = computed(() => scopeKey.value + JSON.stringify(cursor.value ?? null))
 const scoped = computed(() => !!(props.scope.job || props.scope.claim))
 let key = requestKey()
+
 watch(
   [request, scopeKey],
   () => {
@@ -62,6 +63,7 @@ watch(
   },
   { flush: 'sync' },
 )
+
 const {
   value: cases,
   state: caseState,
@@ -97,8 +99,12 @@ const visible = computed(() => {
   )
 })
 const next = computed(() => (releases.value ? withdrawals.value : cases.value)?.next_cursor)
+
 function forward() {
-  if (next.value) cursors.value.push(next.value)
+  if (next.value) cursors.value = [...cursors.value, next.value]
+}
+function backward() {
+  cursors.value = cursors.value.slice(0, -1)
 }
 function beginPicking() {
   picking.value = true
@@ -121,9 +127,9 @@ watch(options, (list) => {
   if (props.begin && list?.length === 1 && (!props.cancel || !list[0]!.shared_schedule_only)) start(list[0]!)
 })
 async function submit() {
-  const row = selected.value,
-    data = form.value,
-    rpc = request.value
+  const row = selected.value
+  const data = form.value
+  const rpc = request.value
   if (
     !row ||
     !data ||
@@ -157,6 +163,7 @@ function location(all: boolean) {
   return { path: '/changes', query }
 }
 </script>
+
 <template>
   <div class="grid min-w-0 gap-4">
     <div class="flex flex-wrap gap-2">
@@ -165,10 +172,11 @@ function location(all: boolean) {
         :key="String(view)"
         as-child
         :variant="view === props.history && !picking && !releases ? 'default' : 'outline'"
-        ><RouterLink :to="location(view)" @click="changeTab(false)">{{
-          view ? 'Verlauf' : 'Offene Änderungen'
-        }}</RouterLink></Button
       >
+        <RouterLink :to="location(view)" @click="changeTab(false)">{{
+          view ? 'Verlauf' : 'Offene Änderungen'
+        }}</RouterLink>
+      </Button>
       <Button
         v-if="!scoped"
         :variant="releases ? 'default' : 'outline'"
@@ -179,12 +187,12 @@ function location(all: boolean) {
       <Button v-if="!props.history && !picking" variant="outline" @click="beginPicking"
         >Änderung vorbereiten</Button
       >
-      <Button v-if="scoped" as-child variant="link"
-        ><RouterLink to="/changes">Alle Aufträge</RouterLink></Button
-      >
-      <Button v-if="capabilities?.lms" as-child variant="link"
-        ><RouterLink to="/delivery">Klassenbuch</RouterLink></Button
-      >
+      <Button v-if="scoped" as-child variant="link">
+        <RouterLink to="/changes">Alle Aufträge</RouterLink>
+      </Button>
+      <Button v-if="capabilities?.lms" as-child variant="link">
+        <RouterLink to="/delivery">Klassenbuch</RouterLink>
+      </Button>
     </div>
     <AsyncState
       v-if="!online"
@@ -192,71 +200,30 @@ function location(all: boolean) {
       message="Auftragsänderungen sind nur online verfügbar."
       @retry="refresh"
     />
-    <template v-else-if="picking">
-      <h2 class="text-lg font-semibold">Auftrag auswählen</h2>
-      <AsyncState v-if="!options" :state="pickerState" @retry="reloadPicker" />
-      <template v-else>
-        <SearchField
-          v-if="options.length > 1"
-          v-model="filter"
-          label="Auftrag oder Lehrkraft suchen"
-          placeholder="Auftrag oder Lehrkraft"
-        />
-        <AsyncState
-          v-if="!visible.length"
-          state="empty"
-          message="Keine passenden Aufträge für Änderungen freigegeben."
-        />
-        <Card
-          v-for="opt in visible"
-          :key="opt.claim_id"
-          class="flex items-center justify-between flex-wrap gap-3"
-        >
-          <div class="min-w-0 wrap-anywhere">
-            <h3 class="font-semibold">{{ opt.title }}</h3>
-            <p class="text-sm text-muted-foreground">{{ opt.lecturer_name }}</p>
-          </div>
-          <Button variant="outline" :disabled="busy" @click="start(opt)">Auswählen</Button>
-        </Card>
-      </template>
-      <AssignmentEditor
-        v-if="selected && form"
-        v-model="form"
-        :item="selected"
-        :stale="false"
-        :manage="manage"
-        :busy="busy"
-        :failure="failure"
-        @close="selected = undefined"
-        @save="submit"
-        @refresh="review"
-      />
-    </template>
-    <template v-else-if="releases">
-      <AsyncState v-if="!withdrawals" :state="withdrawState" @retry="refresh" />
-      <AsyncState v-else-if="!withdrawals.items.length" state="empty" message="Keine Rücktrittsanfragen." />
-      <template v-else>
-        <Card v-for="w in withdrawals.items" :key="w.id" class="flex flex-wrap justify-between gap-3">
-          <div class="min-w-0 wrap-anywhere">
-            <Badge>{{ releaseStatus[w.status] }}</Badge>
-            <h3 class="mt-2 font-semibold">{{ w.job_title }}</h3>
-            <p class="text-sm text-muted-foreground">
-              {{ w.lecturer_name }} · {{ shortInstant(w.created_at) }}
-            </p>
-          </div>
-          <Button as-child variant="outline"
-            ><RouterLink
-              :to="
-                w.can_review && manage
-                  ? { path: '/job-board', query: { job: w.job_id, withdrawal: w.id } }
-                  : { path: '/orders', query: { job: w.job_id } }
-              "
-              >Auftrag öffnen</RouterLink
-            ></Button
-          >
-        </Card>
-      </template>
-    </template>
+    <AssignmentChangePicker
+      v-else-if="picking"
+      v-model:filter="filter"
+      v-model:form="form"
+      :options="options"
+      :visible="visible"
+      :picker-state="pickerState"
+      :selected="selected"
+      :manage="manage"
+      :busy="busy"
+      :failure="failure"
+      @reload="reloadPicker"
+      @start="start"
+      @close="selected = undefined"
+      @save="submit"
+      @refresh="review"
+    />
+    <AssignmentWithdrawalsList
+      v-else-if="releases"
+      :withdrawals="withdrawals"
+      :state="withdrawState"
+      :manage="manage"
+      @retry="refresh"
+    />
     <AsyncState v-else-if="!cases" :state="caseState" @retry="reload" />
     <AsyncState
       v-else-if="!cases.items.length"
@@ -283,6 +250,6 @@ function location(all: boolean) {
         <p class="line-clamp-2 text-sm">{{ row.reason }}</p>
       </RouterLink>
     </Card>
-    <CasePagination v-if="!picking" :page="page" :more="!!next" @previous="cursors.pop()" @next="forward" />
+    <CasePagination v-if="!picking" :page="page" :more="!!next" @previous="backward" @next="forward" />
   </div>
 </template>

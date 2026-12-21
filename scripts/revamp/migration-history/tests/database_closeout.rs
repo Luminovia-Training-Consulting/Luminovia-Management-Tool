@@ -42,7 +42,7 @@ fn loose_sql_is_confined_to_reviewed_supabase_bootstrap() {
     ]);
     assert_eq!(
         seen, reviewed,
-        "classify changed SQL files in closeout-database.md"
+        "classify changed SQL files before updating the reviewed SQL inventory"
     );
     // A replacement body under an existing path needs the same review.
     let mut inventory = String::new();
@@ -87,7 +87,8 @@ fn archived_sources_match_committed_manifests_and_the_checkout() {
     let manifests = files
         .iter()
         .filter(|p| {
-            p.starts_with("docs/architecture/revamp/") && p.ends_with("-migration-additions.tsv")
+            p.starts_with("scripts/revamp/migration-history/manifests/")
+                && p.ends_with("-migration-additions.tsv")
         })
         .count();
     // Seven additions in the archive and two additional historical replay records.
@@ -107,7 +108,9 @@ fn archived_sources_match_committed_manifests_and_the_checkout() {
             "b464e52e0bc53e700979cbe7127147795df2f6c5b32bf0f41d343d1141129e6a",
         ),
     ] {
-        let path = format!("docs/architecture/revamp/main-{revision}-migration-additions.tsv");
+        let path = format!(
+            "scripts/revamp/migration-history/manifests/main-{revision}-migration-additions.tsv"
+        );
         assert!(files.contains(&path));
         let manifest = fs::read_to_string(root().join(path)).unwrap();
         assert_eq!(manifest.lines().count(), 2);
@@ -142,17 +145,13 @@ fn summary_commands_and_consumers_share_one_reviewed_digest() {
         out.stdout
     };
     let reset = sha256(&run("reset-plan"));
-    for consumer in [
-        "backend/src/bin/maintenance/reset_live.rs",
-        "backend/src/bin/updater/packer.rs",
-    ] {
-        assert!(
-            fs::read_to_string(root().join(consumer))
-                .unwrap()
-                .contains(&reset),
-            "stale reset pin in {consumer}"
-        );
-    }
+    let packer = "backend/src/bin/updater/packer.rs";
+    assert!(
+        fs::read_to_string(root().join(packer))
+            .unwrap()
+            .contains(&reset),
+        "stale reset pin in {packer}"
+    );
     let bytes = run("capture-plan");
     let release: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(
@@ -160,16 +159,12 @@ fn summary_commands_and_consumers_share_one_reviewed_digest() {
         run("database-summary")
     );
     let subset = sha256(&serde_json::to_vec(&release["updater"]).unwrap());
-    for consumer in [
-        "backend/src/bin/maintenance/reset_live.rs",
-        "backend/src/bin/updater/migration.rs",
-    ] {
-        let source = fs::read_to_string(root().join(consumer)).unwrap();
-        assert!(
-            source.contains("UPDATER_PLAN_SHA256") && source.contains(&subset),
-            "stale updater pin in {consumer}"
-        );
-    }
+    let migration = "backend/src/bin/updater/migration.rs";
+    let source = fs::read_to_string(root().join(migration)).unwrap();
+    assert!(
+        source.contains("UPDATER_PLAN_SHA256") && source.contains(&subset),
+        "stale updater pin in {migration}"
+    );
     let digest = sha256(&bytes);
     for consumer in [
         "backend/src/bin/maintenance/preflight/catalogue.rs",

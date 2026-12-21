@@ -7,17 +7,10 @@ import ChatContactsPanel from '~/components/templates/ChatContactsPanel.vue'
 import ChatThreadPane from '~/components/templates/ChatThreadPane.vue'
 import ChatTools from '~/components/templates/ChatTools.vue'
 import Card from '~/components/ui/Card.vue'
+import { useChatFilters } from '~/composables/chat/useChatFilters'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { useScopedAction } from '~/composables/useScopedAction'
-import {
-  chatError,
-  chatFacets,
-  facetIndex,
-  filterRooms,
-  type ChatError,
-  type ChatRoom,
-} from '~/lib/chat-history'
+import { chatError, type ChatError, type ChatRoom } from '~/lib/chat-history'
 import { chatDirectory } from '~/lib/chat-portal'
 
 const client = usePortal()
@@ -35,53 +28,24 @@ const anchor = computed(() => {
 })
 const rooms = shallowRef<ChatRoom[]>([])
 const selected = computed(() => rooms.value.find((room) => room.id === selectedId.value))
-const search = ref('')
-const archive = ref(false)
-const unread = ref(false)
-const limit = ref(50)
-const showFilters = ref(false)
-const category = ref('')
-const filterKey = ref('')
 const {
-  data: facets,
-  state: facetStatus,
-  retry: retryFilters,
-} = useScopedAction(
-  () =>
-    rooms.value.length && (showFilters.value || search.value.trim() || category.value)
-      ? scope.value
-      : undefined,
-  async (rpc) => chatFacets.parse(await rpc('chat_directory_filters', {})),
-)
-const index = computed(() => facetIndex(rooms.value, facets.value ?? []))
-const categories = { company: 'Unternehmen', staff: 'Team', course: 'Kurs', lecturer: 'Lehrkraft' }
-const choices = computed(() =>
-  [
-    ...new Map(
-      [...index.value.values()]
-        .flat()
-        .filter((row) => row.category === category.value)
-        .map((row) => [row.facet_key, row.label]),
-    ).entries(),
-  ].sort((a, b) => a[1].localeCompare(b[1], 'de')),
-)
-watch(category, () => (filterKey.value = ''))
-function toggleFilters() {
-  showFilters.value = !showFilters.value
-  if (!showFilters.value) category.value = ''
-}
-const filtered = computed(() =>
-  filterRooms(
-    rooms.value,
-    search.value,
-    archive.value,
-    unread.value,
-    index.value,
-    category.value,
-    filterKey.value,
-  ),
-)
-const visible = computed(() => filtered.value.slice(0, limit.value))
+  search,
+  archive,
+  unread,
+  limit,
+  showFilters,
+  category,
+  filterKey,
+  facets,
+  facetStatus,
+  retryFilters,
+  categories,
+  choices,
+  filtered,
+  visible,
+  toggleFilters,
+  resetFilters,
+} = useChatFilters(rooms, scope)
 const directoryLoading = ref(false)
 const directoryError = ref<ChatError>()
 const pinsAvailable = ref(false)
@@ -169,11 +133,9 @@ watch(
   scope,
   () => {
     rooms.value = []
-    showFilters.value = false
     directoryToolOpen.value = false
-    category.value = filterKey.value = ''
-    search.value = ''
-    unread.value = archive.value = pinsAvailable.value = false
+    pinsAvailable.value = false
+    resetFilters()
     if (actor.value) void refresh()
     else directory?.abort()
   },
@@ -187,7 +149,6 @@ watch(
   { flush: 'sync' },
 )
 watch([anchor], () => (directoryToolOpen.value = false))
-watch([search, archive, unread, category, filterKey], () => (limit.value = 50))
 
 function focus() {
   if (!threadBusy.value && actor.value && Date.now() - checkedAt > 30_000 && !directoryLoading.value)

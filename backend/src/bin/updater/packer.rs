@@ -892,8 +892,8 @@ fn add_runtime_inputs(
         safe_path(file)?;
         let mail = file == "deploy/hostinger/notification-mail/worker.py"
             && input == "scripts/notification-mail-worker.py";
-        let avatar =
-            file == "supabase/functions/files/avatar.ts" && input == "src/lib/canonical-png.ts";
+        let avatar = file == "supabase/functions/files/avatar.ts"
+            && input == "frontend/shared/branding/canonical-png.ts";
         let template = input
             .strip_prefix("supabase/templates/")
             .is_some_and(|rest| {
@@ -1129,7 +1129,7 @@ fn collect_edge_files(
         found.remove(AVATAR);
         entries.push((
             AVATAR.to_owned(),
-            "src/lib/canonical-png.ts".to_owned(),
+            "frontend/shared/branding/canonical-png.ts".to_owned(),
             false,
         ));
     }
@@ -1196,8 +1196,6 @@ fn collect_runtime_files(
     ];
     const OPTIONAL_FILES: &[&str] = &[
         "deploy/hostinger/selfhost/postgres-candidate-proof.json",
-        "deploy/hostinger/backups/luminovia-complete-backup.service",
-        "deploy/hostinger/backups/luminovia-complete-backup.timer",
         "deploy/hostinger/maintenance/deployment_monitor.py",
         "deploy/hostinger/maintenance/luminovia-deployment-monitor.service",
         "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer",
@@ -4370,7 +4368,7 @@ mod tests {
                 fs::read(repo_root().join("deploy/hostinger/selfhost/compose.native.yml")).unwrap(),
             );
             self.put(
-                "src/lib/canonical-png.ts",
+                "frontend/shared/branding/canonical-png.ts",
                 "export const canonicalPng = () => new Uint8Array();\n",
             );
             self.put("scripts/mail-relay.py", "# fictional mail relay fixture\n");
@@ -4803,11 +4801,11 @@ mod tests {
                 .any(|n| n.ends_with("test_deployment_monitor.py") || n.ends_with("smtp.json"))
         );
         assert!(
-            names
+            !names
                 .contains(&"deploy/hostinger/backups/luminovia-complete-backup.service".to_owned())
         );
         assert!(
-            names.contains(&"deploy/hostinger/backups/luminovia-complete-backup.timer".to_owned())
+            !names.contains(&"deploy/hostinger/backups/luminovia-complete-backup.timer".to_owned())
         );
         for file in &result.manifest.files {
             let bytes = &extracted[&file.path];

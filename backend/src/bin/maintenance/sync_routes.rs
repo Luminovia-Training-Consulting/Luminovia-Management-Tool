@@ -84,7 +84,7 @@ impl Drop for Pending<'_> {
 
 fn sync(root: &Path) -> io::Result<()> {
     let gateway = Source::read(root.join("deploy/hostinger/Caddyfile"))?;
-    let docs = Source::read(root.join("docs/architecture/revamp/native-api.md"))?;
+    let docs = Source::read(root.join("docs/NATIVE_API.md"))?;
     let envoy = root.join("deploy/hostinger/selfhost/envoy");
     let clusters = Source::read(envoy.join("cds.yaml"))?;
     let native = Source::read(envoy.join("cds.native.yaml"))?;

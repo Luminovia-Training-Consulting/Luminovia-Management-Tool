@@ -1,13 +1,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
-import Card from '~/components/ui/Card.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
-import Button from '~/components/ui/Button.vue'
-import EmptyHint from '~/components/atoms/EmptyHint.vue'
-import KeyValue from '~/components/atoms/KeyValue.vue'
 import StatusNotice from '~/components/atoms/StatusNotice.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import LtiToolForm from '~/components/organisms/LtiToolForm.vue'
+import CourseLtiLaunchList from '~/components/organisms/CourseLtiLaunchList.vue'
+import CourseLtiToolSettings from '~/components/organisms/CourseLtiToolSettings.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import {
@@ -99,13 +95,11 @@ function openNewTool() {
   editingId.value = crypto.randomUUID()
   formError.value = ''
 }
-
 function openEditTool(tool: LtiTool) {
   editing.value = tool
   editingId.value = tool.id
   formError.value = ''
 }
-
 function closeForm() {
   editing.value = undefined
   editingId.value = ''
@@ -177,100 +171,25 @@ async function withdrawLink(id: string) {
       @retry="retry++"
     />
     <template v-else-if="toolList">
-      <Card v-if="launchable.length" class="space-y-3">
-        <ul class="space-y-3">
-          <li v-for="tool in launchable" :key="tool.id" class="space-y-2">
-            <Button
-              type="button"
-              variant="outline"
-              :aria-label="`${tool.title} öffnen`"
-              :disabled="busy"
-              @click="launchTool(tool.id)"
-            >
-              {{ tool.title }}
-            </Button>
-            <ul v-if="tool.links?.length" class="space-y-1 pl-4">
-              <li v-for="link in tool.links" :key="link.id">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  :aria-label="`${link.title} öffnen`"
-                  :disabled="busy"
-                  @click="launchTool(tool.id, link.id)"
-                >
-                  {{ link.title }}
-                </Button>
-              </li>
-            </ul>
-          </li>
-        </ul>
-      </Card>
-      <EmptyHint v-else message="Für diesen Kurs sind keine Lernwerkzeuge verfügbar." />
-
-      <Disclosure v-if="canManage" v-model:open="manageOpen" label="Lernwerkzeuge verwalten">
-        <div class="space-y-4">
-          <Button type="button" variant="secondary" @click="openNewTool"> Lernwerkzeug registrieren </Button>
-          <LtiToolForm
-            v-if="editing !== undefined"
-            :key="editingId"
-            :tool="editing"
-            :busy="saving"
-            :error="formError"
-            @save="saveTool"
-            @cancel="closeForm"
-          />
-          <div v-if="toolList.tools.length" class="space-y-3">
-            <Disclosure
-              v-for="tool in toolList.tools"
-              :key="tool.id"
-              :open="Boolean(openTools[tool.id])"
-              :label="`Einstellungen für ${tool.title}`"
-              @update:open="openTools[tool.id] = $event"
-            >
-              <div class="space-y-3">
-                <dl class="space-y-2">
-                  <KeyValue label="LTI-Deployment-ID" mono>
-                    <span class="break-all">{{ tool.id }}</span>
-                  </KeyValue>
-                  <KeyValue
-                    label="Status"
-                    :value="tool.active ? 'Für diesen Kurs freigegeben' : 'Nicht freigegeben'"
-                  />
-                </dl>
-                <div class="flex flex-wrap items-center gap-2">
-                  <Button type="button" variant="secondary" @click="openEditTool(tool)">
-                    Registrierung bearbeiten
-                  </Button>
-                  <Button
-                    v-if="tool.can_select"
-                    type="button"
-                    variant="secondary"
-                    :disabled="busy"
-                    @click="launchTool(tool.id, undefined, 'select')"
-                  >
-                    Material aus Werkzeug auswählen
-                  </Button>
-                </div>
-                <ul v-if="tool.can_withdraw && tool.links?.length" class="space-y-1">
-                  <li v-for="link in tool.links" :key="link.id">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      :disabled="busy"
-                      @click="withdrawLink(link.id)"
-                    >
-                      {{ link.title }} ausblenden
-                    </Button>
-                  </li>
-                </ul>
-              </div>
-            </Disclosure>
-          </div>
-        </div>
-      </Disclosure>
-
+      <CourseLtiLaunchList :tools="launchable" :busy="busy" @launch="launchTool" />
+      <CourseLtiToolSettings
+        v-if="canManage"
+        v-model:manage-open="manageOpen"
+        :tools="toolList.tools"
+        :open-tools="openTools"
+        :editing="editing"
+        :editing-id="editingId"
+        :saving="saving"
+        :busy="busy"
+        :form-error="formError"
+        @open-new="openNewTool"
+        @open-edit="openEditTool"
+        @toggle-tool="(id, open) => (openTools[id] = open)"
+        @save="saveTool"
+        @cancel="closeForm"
+        @select="(toolId) => launchTool(toolId, undefined, 'select')"
+        @withdraw="withdrawLink"
+      />
       <StatusNotice v-if="readOnly && toolList.can_manage" tone="info">
         Für archivierte Kurse können Werkzeuge nicht geändert werden.
       </StatusNotice>

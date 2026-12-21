@@ -2,14 +2,14 @@ use super::{Result, Row};
 use crate::valid_version;
 
 pub(super) const MANIFESTS: [&str; 8] = [
-    "docs/architecture/revamp/migration-sources.tsv",
-    "docs/architecture/revamp/main-c83799ef-migration-additions.tsv",
-    "docs/architecture/revamp/main-26ee25ff-migration-additions.tsv",
-    "docs/architecture/revamp/main-d6a3422-migration-additions.tsv",
-    "docs/architecture/revamp/main-9e8c8a2-migration-additions.tsv",
-    "docs/architecture/revamp/main-a4580aa5-migration-additions.tsv",
-    "docs/architecture/revamp/main-dc95c03c-migration-additions.tsv",
-    "docs/architecture/revamp/main-d9d0bed6-migration-additions.tsv",
+    "scripts/revamp/migration-history/manifests/migration-sources.tsv",
+    "scripts/revamp/migration-history/manifests/main-c83799ef-migration-additions.tsv",
+    "scripts/revamp/migration-history/manifests/main-26ee25ff-migration-additions.tsv",
+    "scripts/revamp/migration-history/manifests/main-d6a3422-migration-additions.tsv",
+    "scripts/revamp/migration-history/manifests/main-9e8c8a2-migration-additions.tsv",
+    "scripts/revamp/migration-history/manifests/main-a4580aa5-migration-additions.tsv",
+    "scripts/revamp/migration-history/manifests/main-dc95c03c-migration-additions.tsv",
+    "scripts/revamp/migration-history/manifests/main-d9d0bed6-migration-additions.tsv",
 ];
 const HEADER: &str = "version\tpath\tgit_blob\tsha256";
 

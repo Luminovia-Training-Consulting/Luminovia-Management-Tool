@@ -7,7 +7,7 @@
 [![Languages: German and English](https://img.shields.io/badge/Languages-DE%20%2F%20EN-172b4b)](#what-the-application-covers)
 [![Self-hosted](https://img.shields.io/badge/Deployment-Self--hosted-172b4b)](#documentation)
 
-A bilingual German/English management application for Luminovia Training & Consulting. The **Nuxt 4** (`frontend/`), **Tailwind CSS v4**, **shadcn-vue**, and **Atomic Design** web application runs on a **100% Rust** (`backend/`) and **Supabase** (PostgreSQL, Auth, Storage, Realtime) backend. It connects teaching offers and atomic whole-block claims with courses, calendars, private collaboration, format-validated private files, and contract/invoice tracking. Format validation is the default. Operators can require private malware scanning for new document uploads. [Configure document scanning](FILE-MALWARE-SCANNING.md)
+A bilingual German/English management application for Luminovia Training & Consulting. The **Nuxt 4** (`frontend/`), **Tailwind CSS v4**, **shadcn-vue**, and **Atomic Design** web application runs on a **100% Rust** (`backend/`) and **Supabase** (PostgreSQL, Auth, Storage, Realtime) backend. It connects teaching offers and atomic whole-block claims with courses, calendars, private collaboration, format-validated private files, and contract/invoice tracking. Format validation is the default; operators can additionally require private malware scanning for new document uploads. [Configure document scanning](FILE-MALWARE-SCANNING.md)
 
 This repository contains the application and its local/self-hosted tooling. The public [Luminovia website](https://luminovia.org/) is a separate brand reference. Development acceptance does not establish production readiness.
 
@@ -15,7 +15,7 @@ This repository contains the application and its local/self-hosted tooling. The 
 
 The [browser configuration example](../deploy/local/.env.example) contains public settings only. Keep local overrides in the project root and out of Git.
 
-Use Linux, Rust `1.100.1`, Docker Engine and Docker Compose for the backend and local runtime, plus the Node version in [.node-version](../.node-version) and npm for the Nuxt 4 frontend and Playwright browser tests. Complete acceptance also requires util-linux `flock` and `age`/`age-keygen`. The backend is 100% Rust + Supabase (no Python 3, no Edge Functions, and no Node.js in the backend).
+Use Linux, Rust `1.100.1`, Docker Engine and Docker Compose for the backend and local runtime, plus the Node version in [.node-version](../.node-version) and npm for the Nuxt 4 frontend and Playwright browser tests. Complete acceptance also requires util-linux `flock` and `age`/`age-keygen`. The backend is 100% Rust + Supabase (no Python, no Edge Functions, and no Node.js in the backend).
 
 ```sh
 git clone https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool.git
@@ -57,14 +57,14 @@ Open **More** on mobile or expand the sidebar on desktop to see the version of t
 
 See the [feature catalogue](FEATURES.md) for the full inventory across editions.
 
-| Workflow                                                                           | Guide                                                                                                                                                                                                                                         |
-|------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Teaching offers, filters, saved views, confirmed claims, cancellation and handover | [Jobs](GUIDE.md#section-job-discovery), [lifecycle](GUIDE.md#section-job-lifecycle), [handover](GUIDE.md#section-assignment-handover)                                                                                                         |
-| Templates, customer runs, learning resources, readiness and teaching delivery      | [Courses](GUIDE.md#section-course-building-blocks), [workspace](GUIDE.md#section-course-learning-workspace), [readiness](GUIDE.md#section-course-readiness), [delivery](GUIDE.md#section-teaching-delivery)                                   |
-| Personal/global calendar, availability, ICS and read-only connections              | [Calendar](GUIDE.md#section-calendar), [availability](GUIDE.md#section-availability), [connections](GUIDE.md#section-calendar-connections)                                                                                                    |
-| Private chat, format-validated files, forum discussions and scoped search          | [Chat](GUIDE.md#section-chat), [files](GUIDE.md#section-files), [knowledge](GUIDE.md#section-user-guide-wiki-and-forum)                                                                                                                       |
-| Accounts, qualifications, private compensation, contracts and finance              | [Accounts API](API_REFERENCE.md#account-http-facade), [qualifications](GUIDE.md#section-qualifications), [pricing](GUIDE.md#section-delegated-roles-pricing), [finance](GUIDE.md#section-user-guide-earnings-invoices-and-recorded-payments)  |
-| Dashboard, inbox, preferences, announcements and operational tools                 | [Dashboard](GUIDE.md#section-personal-dashboard), [notifications](GUIDE.md#section-notifications), [support](GUIDE.md#section-support-desk), [private enquiries](GUIDE.md#section-website-enquiries), [workbench](GUIDE.md#section-workbench) |
+| Workflow | Guide |
+| --- | --- |
+| Teaching offers, filters, saved views, confirmed claims, cancellation and handover | [Jobs](GUIDE.md#section-job-discovery), [lifecycle](GUIDE.md#section-job-lifecycle), [handover](GUIDE.md#section-assignment-handover) |
+| Templates, customer runs, learning resources, readiness and teaching delivery | [Courses](GUIDE.md#section-course-building-blocks), [workspace](GUIDE.md#section-course-learning-workspace), [readiness](GUIDE.md#section-course-readiness), [delivery](GUIDE.md#section-teaching-delivery) |
+| Personal/global calendar, availability, ICS and read-only connections | [Calendar](GUIDE.md#section-calendar), [availability](GUIDE.md#section-availability), [connections](GUIDE.md#section-calendar-connections) |
+| Private chat, format-validated files, forum discussions and scoped search | [Chat](GUIDE.md#section-chat), [files](GUIDE.md#section-files), [knowledge](GUIDE.md#section-user-guide-wiki-and-forum) |
+| Accounts, qualifications, private compensation, contracts and finance | [Accounts API](API_REFERENCE.md#account-http-facade), [qualifications](GUIDE.md#section-qualifications), [pricing](GUIDE.md#section-delegated-roles-pricing), [finance](GUIDE.md#section-user-guide-earnings-invoices-and-recorded-payments) |
+| Dashboard, inbox, preferences, announcements and operational tools | [Dashboard](GUIDE.md#section-personal-dashboard), [notifications](GUIDE.md#section-notifications), [support](GUIDE.md#section-support-desk), [private enquiries](GUIDE.md#section-website-enquiries), [workbench](GUIDE.md#section-workbench) |
 
 Public `/help` provides searchable bilingual guidance. Start with the [user guide](GUIDE.md#section-user-guide) or complete [project guides](README.md#documentation).
 
@@ -82,26 +82,25 @@ The complete command uses its own fictional data, credentials, ports and cleanup
 
 The native merge controller binds all required checks, actual system/browser/native execution, current-source security and independent review before its native merge request. It never rewrites the main ref or bypasses repository rules.
 
-For a frontend build, set the public `NUXT_PUBLIC_SUPABASE_URL` / `NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or compatibility `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY`) values. Synthetic values verify compilation only.
+For a frontend build, set the public `NUXT_PUBLIC_SUPABASE_URL` and `NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` variables (compatibility `VITE_SUPABASE_*` fallbacks remain accepted only where configured). Synthetic values verify compilation only.
 
-The production frontend uses **Nuxt 4**, **Vue 3**, **TypeScript**, **Tailwind CSS v4**, **shadcn-vue** (`reka-ui`), **Atomic Design**, **Zod**, and **Luxon**. The legacy React frontend has been retired; see the [completed Nuxt cutover record](../frontend/MIGRATION.md). Node.js and npm (`.node-version`) are strictly for the Nuxt 4 frontend build, static conformance checks, Vitest unit tests, and Playwright browser tests.
+## Architecture
 
-The backend runs **100% Rust `1.100.1`** and Supabase (PostgreSQL, Auth, Storage, Realtime). Check the [migration closeout record](architecture/revamp/migration-closeout.md) and the [Schema 5 cutover runbook](MIGRATION.md) for the installed runtime and release verification steps. The [native gateway](../deploy/hostinger/finance/README.md#native-gateway-without-the-edge-container) and [native deployment](../deploy/hostinger/finance/README.md) run all HTTP endpoints, workers, business commands, and reporting in Rust. The [storage-only profile](architecture/revamp/native-only-preflight.md) and [Hostinger Rust-only migration guide](../deploy/hostinger/MIGRATION_RUST_ONLY.md) document the production cutover.
-
-### Repository layout
-
-- **Frontend (`frontend/`):** Nuxt 4 + Atomic Design + Tailwind CSS v4 + shadcn-vue web application (`app/components/ui`, `atoms`, `molecules`, `organisms`, `templates`, `app/pages`, `app/lib`, `shared/`), static conformance checks (`scripts/conformance.ts`), Vitest unit suites (`tests/`), and Playwright desktop/mobile browser journeys (`e2e/`, `e2e-academy/`, `e2e-live/`).
-- **Backend (`backend/`):** Rust `1.100.1` workspace for `luminovia-api`, workers (`luminovia-worker`, `luminovia-notices`, `luminovia-push`, `luminovia-webhook`, `luminovia-website-enquiry`), `luminovia-maintenance`, `luminovia-updater`, `luminovia-ops`, `luminovia-reader`, `luminovia-academy`, and `db`/`api`/`qa_smoke`/`ops_runtime_1` integration suites.
-- **Database (`supabase/`):** Archived SQL history in `supabase/migration-history.gz`, forward migrations (when added), service config, and bilingual auth email templates.
+- **Frontend (`frontend/`):** Nuxt 4, Vue 3, TypeScript, Tailwind CSS v4, shadcn-vue (`reka-ui`), Atomic Design, Zod, and Luxon (`app/components/ui`, `atoms`, `molecules`, `organisms`, `templates`, `app/pages`, `app/lib`, `shared/`). Static conformance checks live in `frontend/scripts/conformance.ts`, Vitest unit suites in `frontend/tests/`, and Playwright desktop/mobile browser journeys in `frontend/e2e/`, `frontend/e2e-academy/`, and `frontend/e2e-live/`. Node.js and npm (`.node-version`) are used strictly for frontend builds, conformance, unit tests, and Playwright.
+- **Backend (`backend/`):** 100% Rust `1.100.1` workspace for `luminovia-api`, workers (`luminovia-worker`, `luminovia-notices`, `luminovia-push`, `luminovia-webhook`, `luminovia-website-enquiry`), `luminovia-maintenance`, `luminovia-updater`, `luminovia-ops`, `luminovia-reader`, `luminovia-academy`, and `db`/`api`/`qa_smoke`/`ops_runtime_1` integration suites. See the [native route registry](NATIVE_API.md) and [API reference](API_REFERENCE.md).
+- **Database (`supabase/`):** PostgreSQL, Auth, Storage, and Realtime with archived SQL history in `supabase/migration-history.gz`, verified against cryptographic manifests in `scripts/revamp/migration-history/manifests/`, plus service config (`supabase/config.toml`) and bilingual auth email templates (`supabase/templates/`).
+- **HTTP compression:** Caddy (`encode zstd gzip`) and `luminovia-api` negotiate `gzip` and `zstd` responses with `Vary: Accept-Encoding` for compressible bodies between 1 KiB and 16 MiB. Auth and secret-bearing endpoints (`/functions/v1/human-login`, `/functions/v1/human-recovery`, `/functions/v1/accounts/v1/sessions`) are exempt from compression to prevent BREACH-style side channels.
+- **Backups and atomic updates:** Production recovery relies on VPS/platform-level backups combined with updater-managed atomic checkpoints (`update_backup` and `runtime-checkpoint-v2`). Full updates fence traffic, capture a verified checkpoint, and roll back automatically via `renameat2(RENAME_EXCHANGE)` if activation fails before reopening. See [daily verified maintenance](../deploy/hostinger/maintenance/README.md) and [deployment overview](../deploy/hostinger/README.md).
 
 ## Documentation
 
 - [Product requirements](PRODUCT.md)
 - [Production-readiness evidence and implementation backlog](PRODUCTION-READINESS.md)
 - [User guide](GUIDE.md) and [feature catalogue](FEATURES.md)
-- [Frontend Nuxt 4 cutover record (complete)](../frontend/MIGRATION.md) and [frontend guide](../frontend/README.md)
-- [Hosted CMS](../deploy/hostinger/README.md), [Rust-only KVM 1 migration guide](../deploy/hostinger/MIGRATION_RUST_ONLY.md), [Schema 5 cutover runbook](MIGRATION.md), and [customer Academy](../deploy/academy/README.md)
-- [API reference](API_REFERENCE.md)
+- [Frontend guide](../frontend/README.md)
+- [API reference](API_REFERENCE.md) and [native route registry](NATIVE_API.md)
+- [Hosted CMS](../deploy/hostinger/README.md), [self-hosted KVM 1 guide](../deploy/hostinger/selfhost/README.md), [daily verified maintenance](../deploy/hostinger/maintenance/README.md), and [customer Academy](../deploy/academy/README.md)
+- [AI agent guidelines](AGENTS.md) and [contributing guide](CONTRIBUTING.md)
 
 ## Scope, contribution and operation
 

@@ -54,6 +54,7 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-01-01',
   ssr: false,
   devtools: { enabled: false },
+  experimental: { entryImportMap: false },
   modules: ['shadcn-nuxt'],
   shadcn: { prefix: 'Ui', componentDir: './app/components/shadcn' },
   components: false,
@@ -79,6 +80,7 @@ export default defineNuxtConfig({
       : {}),
     build: {
       rolldownOptions: {
+        checks: { pluginTimings: false },
         output: {
           codeSplitting: {
             groups: [
@@ -86,6 +88,8 @@ export default defineNuxtConfig({
               { name: 'reka-ui', test: /node_modules[\\/]reka-ui[\\/]/ },
               { name: 'lucide-vue-next', test: /node_modules[\\/]lucide-vue-next[\\/]/ },
               { name: 'luxon', test: /node_modules[\\/]luxon[\\/]/ },
+              { name: 'zod', test: /node_modules[\\/]zod[\\/]/ },
+              { name: 'zip-js', test: /node_modules[\\/]@zip\.js[\\/]/ },
             ],
           },
         },
@@ -114,7 +118,10 @@ export default defineNuxtConfig({
         { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#131820' },
         { name: 'color-scheme', content: 'light dark' },
       ],
-      link: [{ rel: 'icon', type: 'image/png', href: '/icons/icon-192.png' }],
+      link: [
+        { rel: 'icon', type: 'image/png', href: '/icons/icon-192.png' },
+        { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' },
+      ],
       script: [{ src: '/theme.js', tagPosition: 'head', tagPriority: 'critical' }],
     },
   },

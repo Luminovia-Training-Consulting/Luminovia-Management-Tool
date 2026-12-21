@@ -1,6 +1,6 @@
 # Luminovia frontend
 
-This **Nuxt 4** application (`frontend/`) is the sole production frontend for both the internal portal and the customer-managed Academy edition, built with Vue 3, Tailwind CSS v4, shadcn-vue (`reka-ui`), and Atomic Design. See [MIGRATION.md](MIGRATION.md) for the completed cutover record.
+This **Nuxt 4** application (`frontend/`) is the sole production frontend for both the internal portal and the customer-managed Academy edition, built with Vue 3, Tailwind CSS v4, shadcn-vue (`reka-ui`), and Atomic Design.
 
 ## Development
 

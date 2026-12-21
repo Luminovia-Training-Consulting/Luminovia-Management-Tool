@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useRoute } from '#app'
 import { z } from 'zod'
+import PageTitle from '~/components/atoms/PageTitle.vue'
 import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import LessonDirectory from '~/components/templates/LessonDirectory.vue'
@@ -16,7 +17,7 @@ const run = computed(() => z.uuid().safeParse(route.query.run).data)
 <template>
   <section class="mx-auto grid max-w-5xl gap-5">
     <header class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-xl font-semibold">{{ evidence ? 'Leistungsnachweise' : 'Unterrichtseinträge' }}</h2>
+      <PageTitle :title="evidence ? 'Leistungsnachweise' : 'Unterrichtseinträge'" :level="2" />
       <nav class="flex flex-wrap gap-2" aria-label="Durchführung">
         <Button v-if="id" variant="outline" as-child
           ><NuxtLink :to="evidence ? '/delivery?view=evidence' : '/delivery'">Zur Übersicht</NuxtLink></Button

@@ -11,6 +11,7 @@ import AccountLayout from '~/components/templates/AccountLayout.vue'
 import AccountPush from '~/components/templates/AccountPush.vue'
 import AccountDelivery from '~/components/templates/AccountDelivery.vue'
 import AccountRetention from '~/components/templates/AccountRetention.vue'
+import PageTitle from '~/components/atoms/PageTitle.vue'
 definePageMeta({ alias: '/security' })
 useHead({ title: 'Kontoeinstellungen' })
 const client = usePortal()
@@ -33,7 +34,7 @@ watch(
 </script>
 <template>
   <section v-if="ctx" :key="revision" class="mx-auto grid w-full max-w-5xl min-w-0 gap-5">
-    <h1 class="text-2xl font-semibold">Einstellungen</h1>
+    <PageTitle title="Einstellungen" :level="1" />
     <p v-if="!ctx.writable" role="status">Die Einstellungen sind momentan schreibgeschützt.</p>
     <AccountPanel :ctx="ctx" />
     <AccountAuthenticator v-if="ctx.writable" :ctx="ctx" />

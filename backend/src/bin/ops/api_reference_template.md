@@ -1,6 +1,6 @@
 # Platform API reference
 
-The [native route registry](architecture/revamp/native-api.md) lists the Rust endpoints, methods and required gateway settings. The SQL signature inventory below describes the compatibility baseline. It is generated from a disposable replay of **{{COUNT}} migration files** through version **{{LATEST_VERSION}}**, containing **{{PROC_COUNT}} application public functions** and **{{REST_COUNT}} authenticated REST relations**. It excludes extension-owned functions and relations. Source fingerprint (SHA-256 of the ordered JSON version/source-hash list): `{{FINGERPRINT}}`.
+The [native route registry](NATIVE_API.md) lists the Rust endpoints, methods and required gateway settings. The SQL signature inventory below describes the compatibility baseline. It is generated from a disposable replay of **{{COUNT}} migration files** through version **{{LATEST_VERSION}}**, containing **{{PROC_COUNT}} application public functions** and **{{REST_COUNT}} authenticated REST relations**. It excludes extension-owned functions and relations. Source fingerprint (SHA-256 of the ordered JSON version/source-hash list): `{{FINGERPRINT}}`.
 
 Regenerate with `PORTAL_DB_CONTAINER=<owned-test-container> cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --generate-api-reference`. The generator creates and drops a random database; it never inspects user records. Use an owned isolated test container, following [local setup](README.md#run-locally). Replay uses SQL Auth helpers, so this inventory alone does not verify native Auth, HTTP gateway availability, business eligibility or deployment. [Validation workflow](CONTRIBUTING.md#set-up-and-check) and current QA results define that evidence.
 
@@ -12,9 +12,13 @@ The generated schemas describe named arguments, omission of database-defaulted a
 
 Send POST /functions/v1/human-login with JSON fields identifier and password. The identifier must be the existing verified email address. Use the returned access_token for subsequent API calls and protect the refresh_token. Invalid credentials return 401 and exhausted attempt budgets return 429. For password recovery, request a link using the verified email address through native Auth.
 
-Paths below are relative to the configured Supabase API URL, not necessarily the website origin. Local development normally uses `http://127.0.0.1:54321`; a selfhost gateway can expose the API beneath `/backend`. Read `VITE_SUPABASE_URL` from the approved environment rather than hard-coding a deployment hostname.
+Paths below are relative to the configured Supabase API URL, not necessarily the website origin. Local development normally uses `http://127.0.0.1:54321`; a selfhost gateway can expose the API beneath `/backend`. Read `NUXT_PUBLIC_SUPABASE_URL` from the approved environment rather than hard-coding a deployment hostname.
 
 Use Supabase Auth for invitation-only password login, recovery, sessions and password/email changes. The portal submits authenticated password changes with the initiating account's native session and validates the returned account before updating the screen. Protected operations check the current active account, database role and resource scope. Authenticated API requests carry the public `apikey` and `Authorization: Bearer <user-access-token>`. Service-role keys are server-only. Database roles, active status and current resource membership remain authoritative on every operation; neither user metadata nor a submitted user ID grants access.
+
+### Response compression
+
+Caddy (`encode zstd gzip`) and `luminovia-api` negotiate HTTP response compression via `Accept-Encoding: gzip` or `zstd` and always emit `Vary: Accept-Encoding`. Only eligible compressible responses between 1 KiB (minimum) and 16 MiB (maximum) are compressed. To mitigate BREACH-style side-channel attacks, auth and secret-bearing endpoints are exempt from compression: `/functions/v1/human-login`, `/functions/v1/human-recovery`, and `/functions/v1/accounts/v1/sessions`.
 
 ## HTTP methods for Portal workflows
 

@@ -256,7 +256,7 @@ fn reference_text() -> Result<String, &'static str> {
         "The registry contains {} distinct RPC paths. The calendar feed uses its own URL. In storage-only mode, `PORTAL_RUST_INTEGRATION_INGRESS=1` routes GET `/functions/v1/company-integration`, GET `/functions/v1/company-integration/participation` and POST `/functions/v1/company-integration/enrolments` to the integration worker. In storage-only mode, PORTAL_RUST_WEBSITE_INGRESS=1 directs /functions/v1/website-enquiries to the dedicated Rust listener, which accepts only POST. In storage-only mode, GET and HEAD requests to `/functions/v1/files` with `mode=academy-pwa-manifest` or `mode=academy-pwa-image` use the public Rust asset reader. Uploads and private downloads remain on the authenticated file gateway.\n\n",
         routes::all().len()
     ));
-    document.push_str("See the [API reference](../../API_REFERENCE.md) for request formats and the [host guide](native-only-preflight.md) for activation.\n\n");
+    document.push_str("See the [API reference](API_REFERENCE.md) for request formats and the [host guide](../deploy/hostinger/selfhost/README.md) for activation.\n\n");
     let groups = expected()?;
     let functions = storage_gateway::function_routes(&groups)?;
     document.push_str("## Function routes in storage-only mode\n\nThe table groups gateway matchers by the former Edge entry point. The recovery endpoint returns HTTP 410. Use Supabase Auth for password recovery.\n\n| Function | Gateway matchers |\n| --- | --- |\n");

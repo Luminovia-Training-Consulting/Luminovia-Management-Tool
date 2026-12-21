@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, reactive, shallowRef, onMounted, onScopeDispose, watch } from 'vue'
-import { invoiceMetadataTemplate, readInvoiceMetadata } from '../../../shared/finance/invoice-metadata'
-import { saveBlob } from '~/lib/document-download'
 import { useRuntimeConfig } from '#app'
+import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
+import { invoiceMetadataTemplate, readInvoiceMetadata } from '../../../shared/finance/invoice-metadata'
+import FinanceClaimSelector from '~/components/organisms/FinanceClaimSelector.vue'
+import Button from '~/components/ui/Button.vue'
+import FilePicker from '~/components/ui/FilePicker.vue'
+import Input from '~/components/ui/Input.vue'
+import Textarea from '~/components/ui/Textarea.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { saveBlob } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
-import { financeError, money } from '~/lib/finance'
+import { financeError } from '~/lib/finance'
 import { requestKey, type Attempt } from '~/lib/finance-actions'
 import {
   accountingAmount,
@@ -14,41 +19,39 @@ import {
   type AccountingClaim,
   type SettlementInvoice,
 } from '~/lib/finance-ledger-schema'
+import type { FinanceRequest } from '~/lib/finance-routes'
 import {
   assertCustomerManager,
   claimCandidates,
   registerCommand,
   writeCustomer,
 } from '~/lib/finance-settlement'
-import type { FinanceRequest } from '~/lib/finance-routes'
-import SearchField from '~/components/atoms/SearchField.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
-import Input from '~/components/ui/Input.vue'
-import Textarea from '~/components/ui/Textarea.vue'
-import Button from '~/components/ui/Button.vue'
+
 const props = defineProps<{ request: FinanceRequest; invoice?: SettlementInvoice }>()
 const emit = defineEmits<{ pending: [busy: boolean]; saved: []; cancel: []; denied: [] }>()
-const client = usePortal(),
-  { session } = usePortalAuth(),
-  config = useRuntimeConfig().public
+const client = usePortal()
+const { session } = usePortalAuth()
+const config = useRuntimeConfig().public
 const controller = new AbortController()
 onScopeDispose(() => controller.abort())
-const busy = ref(false),
-  errorText = ref(''),
-  search = ref(''),
-  more = ref(false),
-  confirmed = ref(false)
+
+const busy = ref(false)
+const errorText = ref('')
+const search = ref('')
+const more = ref(false)
+const confirmed = ref(false)
 const claims = shallowRef<Awaited<ReturnType<typeof claimCandidates>>['items']>([])
-const chosen = ref<AccountingClaim[]>([])
+const chosen = shallowRef<AccountingClaim[]>([])
 const sum = computed(() =>
   accountingAmount(chosen.value.reduce((n, item) => n + accountingCents(item.accepted_charge), 0n)),
 )
 const fields = reactive({ number: '', issued: '', due: '', amount: '', reason: '' })
-const version = ref(''),
-  file = shallowRef<File>()
-let uploadId = '',
-  attempt: Attempt | undefined,
-  query = ''
+const version = ref('')
+const file = shallowRef<File>()
+let uploadId = ''
+let attempt: Attempt | undefined
+let query = ''
+
 const command = computed(() => registerCommand(fields, version.value, chosen.value, props.invoice))
 watch(
   command,
@@ -57,6 +60,7 @@ watch(
   },
   { flush: 'sync' },
 )
+
 function fail(error: unknown, message: string) {
   if (financeError(error) === 'denied') emit('denied')
   else errorText.value = message
@@ -87,21 +91,21 @@ async function load(append = false) {
     pending(false)
   }
 }
-function includes(item: AccountingClaim) {
-  return chosen.value.some((x) => x.claim_id === item.claim_id)
-}
-function selectable(item: AccountingClaim) {
+function toggle(item: AccountingClaim) {
+  const exists = chosen.value.some((x) => x.claim_id === item.claim_id)
+  if (exists) {
+    chosen.value = chosen.value.filter((x) => x.claim_id !== item.claim_id)
+    return
+  }
   const first = chosen.value[0]
-  return (
+  if (
     !first ||
     (chosen.value.length < 50 &&
       first.currency === item.currency &&
       first.organisation_id === item.organisation_id)
-  )
-}
-function toggle(item: AccountingClaim) {
-  if (includes(item)) chosen.value = chosen.value.filter((x) => x.claim_id !== item.claim_id)
-  else if (selectable(item)) chosen.value.push(item)
+  ) {
+    chosen.value = [...chosen.value, item]
+  }
 }
 function metadataTemplate() {
   saveBlob(
@@ -109,12 +113,12 @@ function metadataTemplate() {
     'luminovia-invoice-metadata.json',
   )
 }
-async function loadMetadata(file: File) {
+async function loadMetadata(selectedFile: File) {
   if (busy.value || props.invoice) return
   pending(true)
   errorText.value = ''
   try {
-    const values = await readInvoiceMetadata(file)
+    const values = await readInvoiceMetadata(selectedFile)
     if (!controller.signal.aborted) {
       Object.assign(fields, values)
       confirmed.value = false
@@ -174,83 +178,45 @@ async function submit() {
 }
 onMounted(() => load())
 </script>
+
 <template>
   <div class="space-y-4 text-sm">
     <h3 class="font-semibold">{{ invoice ? 'Gutschrift erfassen' : 'Kundenrechnung erfassen' }}</h3>
-    <template v-if="!invoice">
-      <details class="space-y-2 border-b pb-2">
-        <summary class="cursor-pointer py-2">Rechnungsdaten aus JSON übernehmen</summary>
-        <p>Die Auswahl ersetzt die Eingabefelder. Aufträge und PDF bitte separat prüfen.</p>
-        <FilePicker
-          label="Rechnungsdaten aus JSON"
-          accept=".json,application/json"
-          :disabled="busy"
-          @select="loadMetadata"
-        />
-        <Button variant="link" @click="metadataTemplate">JSON-Vorlage herunterladen</Button>
-      </details>
-      <form class="flex flex-wrap gap-2" @submit.prevent="load()">
-        <SearchField
-          v-model="search"
-          class="min-w-0 flex-1 basis-44"
-          maxlength="100"
-          placeholder="Aufträge suchen"
-          label="Aufträge suchen"
-          :disabled="busy"
-        /><Button type="submit" variant="outline" :disabled="busy">Suchen</Button>
-      </form>
-      <p v-if="!busy && !claims.length">Keine offenen Aufträge gefunden.</p>
-      <div class="grid max-h-60 gap-2 overflow-auto">
-        <Button
-          v-for="item in claims"
-          :key="item.claim_id"
-          class="h-auto whitespace-normal break-words py-2"
-          :disabled="busy || (!includes(item) && !selectable(item))"
-          :variant="includes(item) ? 'secondary' : 'outline'"
-          :aria-pressed="includes(item)"
-          @click="toggle(item)"
-          >{{ includes(item) ? '✓ ' : '' }}{{ item.organisation_name }} · {{ item.title }} ·
-          {{ money(item.accepted_charge, item.currency) }}</Button
-        >
-        <Button v-if="more" variant="outline" :disabled="busy" @click="load(true)"
-          >Weitere Aufträge anzeigen</Button
-        >
-      </div>
-      <p>{{ chosen.length }} von maximal 50 Aufträgen · Eine Firma und Währung</p>
-      <div v-if="chosen[0]" class="space-y-1">
-        <p>{{ chosen[0].organisation_name }} · Vereinbart {{ money(sum, chosen[0].currency) }}</p>
-        <Button
-          v-for="item in chosen"
-          :key="item.claim_id"
-          variant="ghost"
-          class="whitespace-normal"
-          :disabled="busy"
-          @click="toggle(item)"
-          >{{ item.title }} entfernen</Button
-        >
-        <Button variant="outline" :disabled="busy" @click="fields.amount = sum">Summe übernehmen</Button>
-      </div>
-    </template>
-    <label class="grid gap-1"
-      >{{ invoice ? 'Gutschriftnummer' : 'Rechnungsnummer'
-      }}<Input v-model="fields.number" maxlength="80" :disabled="busy"
-    /></label>
-    <label class="grid gap-1"
-      >Ausstellungsdatum<Input type="date" v-model="fields.issued" :disabled="busy"
-    /></label>
-    <label v-if="!invoice" class="grid gap-1"
-      >Fälligkeit<Input type="date" v-model="fields.due" :disabled="busy"
-    /></label>
-    <label class="grid gap-1"
-      >Betrag {{ invoice?.currency ?? chosen[0]?.currency
-      }}<Input inputmode="decimal" placeholder="0,00" v-model="fields.amount" :disabled="busy"
-    /></label>
-    <label class="grid gap-1"
-      >{{ invoice ? 'Grund' : 'Grund bei abweichendem Betrag' }} (mindestens 5 Zeichen)<Textarea
-        v-model="fields.reason"
-        maxlength="1000"
-        :disabled="busy"
-    /></label>
+    <FinanceClaimSelector
+      v-if="!invoice"
+      v-model:search="search"
+      :claims="claims"
+      :chosen="chosen"
+      :sum="sum"
+      :more="more"
+      :busy="busy"
+      @load-metadata="loadMetadata"
+      @metadata-template="metadataTemplate"
+      @search="load()"
+      @load-more="load(true)"
+      @toggle="toggle"
+      @adopt-sum="fields.amount = sum"
+    />
+    <label class="grid gap-1">
+      {{ invoice ? 'Gutschriftnummer' : 'Rechnungsnummer' }}
+      <Input v-model="fields.number" maxlength="80" :disabled="busy" />
+    </label>
+    <label class="grid gap-1">
+      Ausstellungsdatum
+      <Input v-model="fields.issued" type="date" :disabled="busy" />
+    </label>
+    <label v-if="!invoice" class="grid gap-1">
+      Fälligkeit
+      <Input v-model="fields.due" type="date" :disabled="busy" />
+    </label>
+    <label class="grid gap-1">
+      Betrag {{ invoice?.currency ?? chosen[0]?.currency }}
+      <Input v-model="fields.amount" inputmode="decimal" placeholder="0,00" :disabled="busy" />
+    </label>
+    <label class="grid gap-1">
+      {{ invoice ? 'Grund' : 'Grund bei abweichendem Betrag' }} (mindestens 5 Zeichen)
+      <Textarea v-model="fields.reason" maxlength="1000" :disabled="busy" />
+    </label>
     <FilePicker label="PDF auswählen" accept=".pdf" :disabled="busy" @select="select" />
     <p v-if="file" class="break-words">{{ file.name }}</p>
     <Button v-if="!version" :disabled="busy || !file" variant="outline" @click="upload">PDF hochladen</Button>
@@ -267,7 +233,8 @@ onMounted(() => load())
     <div class="flex flex-wrap gap-2">
       <Button :disabled="busy || !confirmed || !command" @click="submit">{{
         invoice ? 'Gutschrift speichern' : 'Rechnung speichern'
-      }}</Button><Button :disabled="busy" variant="ghost" @click="emit('cancel')">Abbrechen</Button>
+      }}</Button>
+      <Button :disabled="busy" variant="ghost" @click="emit('cancel')">Abbrechen</Button>
     </div>
   </div>
 </template>

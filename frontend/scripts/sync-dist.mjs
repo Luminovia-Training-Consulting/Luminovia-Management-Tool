@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import {
   copyFileSync,
   existsSync,
@@ -7,6 +8,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -97,6 +99,78 @@ for (const required of ['index.html', 'theme.js', 'push-sw.js', 'assets']) {
 if (!statSync(join(targetDir, 'assets')).isDirectory()) {
   throw new Error('Expected dist/assets/ to be a directory')
 }
+
+function collectHtmlFiles(dir) {
+  const files = []
+  for (const entry of readdirSync(dir)) {
+    const fullPath = join(dir, entry)
+    const stat = statSync(fullPath)
+    if (stat.isDirectory()) {
+      files.push(...collectHtmlFiles(fullPath))
+    } else if (stat.isFile() && entry.endsWith('.html')) {
+      files.push(fullPath)
+    }
+  }
+  return files
+}
+
+function readAttr(attrs, name) {
+  const pattern = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i')
+  const match = attrs.match(pattern)
+  return match ? (match[1] ?? match[2] ?? match[3] ?? '') : null
+}
+
+function externalizeRuntimeConfigAndCheckCsp(rootDir) {
+  const assetsDir = join(rootDir, 'assets')
+  const htmlFiles = collectHtmlFiles(rootDir)
+  const writtenScripts = new Map()
+  let indexExternalized = 0
+
+  for (const htmlFile of htmlFiles) {
+    const rel = relative(rootDir, htmlFile)
+    const original = readFileSync(htmlFile, 'utf8')
+    let fileExternalized = 0
+    const updated = original.replace(/<script>(window\.__NUXT__=[\s\S]*?)<\/script>/g, (_full, payload) => {
+      const hash = createHash('sha256').update(payload).digest('hex').slice(0, 12)
+      const fileName = `runtime-config-${hash}.js`
+      if (!writtenScripts.has(fileName)) {
+        writeFileSync(join(assetsDir, fileName), payload, 'utf8')
+        writtenScripts.set(fileName, payload)
+      }
+      fileExternalized += 1
+      return `<script src="/assets/${fileName}"></script>`
+    })
+    if (fileExternalized > 0) {
+      writeFileSync(htmlFile, updated, 'utf8')
+      if (htmlFile === join(rootDir, 'index.html')) {
+        indexExternalized += fileExternalized
+      }
+    }
+
+    for (const match of updated.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+      const attrs = match[1] ?? ''
+      const body = (match[2] ?? '').trim()
+      const type = readAttr(attrs, 'type')?.trim().toLowerCase() ?? null
+      const src = readAttr(attrs, 'src')?.trim() ?? null
+      const isDataJson = type === 'application/json' && src === null
+      const isSameOriginExternal = src !== null && src.startsWith('/') && !src.startsWith('//') && body === ''
+      if (!isDataJson && !isSameOriginExternal) {
+        throw new Error(
+          `Strict script-src 'self' CSP check failed in dist/${rel}: disallowed <script${attrs}> tag`,
+        )
+      }
+    }
+  }
+
+  if (indexExternalized < 1) {
+    throw new Error('Expected dist/index.html to contain a Nuxt runtime config script to externalize')
+  }
+  console.log(
+    `Externalized ${writtenScripts.size} runtime config script(s) and verified strict script-src 'self' across ${htmlFiles.length} HTML file(s)`,
+  )
+}
+
+externalizeRuntimeConfigAndCheckCsp(targetDir)
 
 console.log(`Synced ${relative(repoRoot, sourceDir)} -> ${relative(repoRoot, targetDir)}`)
 

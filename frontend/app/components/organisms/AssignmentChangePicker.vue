@@ -1,0 +1,71 @@
+<script setup lang="ts">
+import SearchField from '~/components/atoms/SearchField.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import AssignmentEditor from '~/components/organisms/AssignmentEditor.vue'
+import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
+import type { ChangeCandidate, ChangeForm } from '~/lib/assignment-changes'
+import type { commandFailure } from '~/lib/review-command'
+
+const filter = defineModel<string>('filter', { required: true })
+const form = defineModel<ChangeForm | undefined>('form')
+
+defineProps<{
+  options?: ChangeCandidate[]
+  visible: ChangeCandidate[]
+  pickerState: 'loading' | 'unavailable' | 'denied' | 'empty'
+  selected?: ChangeCandidate
+  manage: boolean
+  busy: boolean
+  failure?: ReturnType<typeof commandFailure>
+}>()
+
+const emit = defineEmits<{
+  reload: []
+  start: [opt: ChangeCandidate]
+  close: []
+  save: []
+  refresh: []
+}>()
+</script>
+
+<template>
+  <h2 class="text-lg font-semibold">Auftrag auswählen</h2>
+  <AsyncState v-if="!options" :state="pickerState" @retry="emit('reload')" />
+  <template v-else>
+    <SearchField
+      v-if="options.length > 1"
+      v-model="filter"
+      label="Auftrag oder Lehrkraft suchen"
+      placeholder="Auftrag oder Lehrkraft"
+    />
+    <AsyncState
+      v-if="!visible.length"
+      state="empty"
+      message="Keine passenden Aufträge für Änderungen freigegeben."
+    />
+    <Card
+      v-for="opt in visible"
+      :key="opt.claim_id"
+      class="flex flex-wrap items-center justify-between gap-3"
+    >
+      <div class="min-w-0 wrap-anywhere">
+        <h3 class="font-semibold">{{ opt.title }}</h3>
+        <p class="text-sm text-muted-foreground">{{ opt.lecturer_name }}</p>
+      </div>
+      <Button variant="outline" :disabled="busy" @click="emit('start', opt)">Auswählen</Button>
+    </Card>
+  </template>
+  <AssignmentEditor
+    v-if="selected && form"
+    v-model="form"
+    :item="selected"
+    :stale="false"
+    :manage="manage"
+    :busy="busy"
+    :failure="failure"
+    @close="emit('close')"
+    @save="emit('save')"
+    @refresh="emit('refresh')"
+  />
+</template>

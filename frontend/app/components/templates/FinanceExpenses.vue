@@ -1,15 +1,24 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
-import { computed, reactive, ref, watch } from 'vue'
 import { DateTime } from 'luxon'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import FinanceExpenseEditor from '~/components/organisms/FinanceExpenseEditor.vue'
+import FinanceExpenseFilterBar from '~/components/organisms/FinanceExpenseFilterBar.vue'
+import FinanceExpenseList from '~/components/organisms/FinanceExpenseList.vue'
+import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
 import { useScopedAction } from '~/composables/useScopedAction'
+import { downloadExpenseReceipt, saveBlob } from '~/lib/document-download'
+import { uploadDocument } from '~/lib/document-upload'
+import type { FinanceMode } from '~/lib/finance'
+import { financeGuard } from '~/lib/finance-actions'
 import {
   expenseActions,
   expenseCsv,
   expenseEditor,
-  expenseNames,
   expenseQuery,
-  expenseStates,
   expenses,
   filters,
   saveExpense,
@@ -17,42 +26,34 @@ import {
   type ExpenseEditor,
   type ExpenseFilters,
 } from '~/lib/finance-expenses'
-import { financeCurrencies, invoiceDate, money, type FinanceMode } from '~/lib/finance'
-import { financeGuard } from '~/lib/finance-actions'
-import { downloadExpenseReceipt, saveBlob } from '~/lib/document-download'
-import { uploadDocument } from '~/lib/document-upload'
-import FinanceExpenseEditor from '~/components/organisms/FinanceExpenseEditor.vue'
-import AsyncState from '~/components/molecules/AsyncState.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
-import Card from '~/components/ui/Card.vue'
-import Button from '~/components/ui/Button.vue'
-import Select from '~/components/ui/Select.vue'
-import Input from '~/components/ui/Input.vue'
+
 const emit = defineEmits<{ editing: [value: boolean] }>()
 const props = defineProps<{ mode: FinanceMode }>()
 const config = useRuntimeConfig().public
-const visible = ref(false),
-  limit = ref(25),
-  editor = ref<ExpenseEditor>(),
-  saved = ref('')
+const visible = ref(false)
+const limit = ref(25)
+const editor = ref<ExpenseEditor>()
+const saved = ref('')
+
 const period = (unit: 'month' | 'quarter' | 'year') => {
   const now = DateTime.local()
   return { p_from: now.startOf(unit).toISODate()!, p_through: now.endOf(unit).toISODate()! }
 }
 const form = reactive<ExpenseFilters>({ ...period('year'), ...filters() })
-const applied = ref({ ...form })
+const applied = shallowRef({ ...form })
 const { run, state, error, busy, data, retry } = useScopedAction(
   () => (visible.value ? JSON.stringify([props.mode, applied.value]) : undefined),
   async (rpc, ctx) => {
-    const mode = props.mode,
-      actor = ctx.session.user.id,
-      f = applied.value
+    const mode = props.mode
+    const actor = ctx.session.user.id
+    const f = applied.value
     await financeGuard(ctx, mode, mode === 'personal')
     return { ctx, actor, mode, f, report: await expenses(rpc, mode, actor, f) }
   },
 )
+
 watch([editor, busy], () => emit('editing', !!editor.value || busy.value))
-const dimensions = ref<Expense[]>([])
+const dimensions = shallowRef<Expense[]>([])
 watch(
   data,
   (current, previous) => {
@@ -66,6 +67,7 @@ watch(
   },
   { flush: 'sync' },
 )
+
 const groups = computed(() => {
   const pairs = (id: keyof Expense, name: keyof Expense) => [
     ...new Map(
@@ -85,6 +87,7 @@ const groups = computed(() => {
       : []),
   ] as const
 })
+
 const valid = computed(() => {
   try {
     expenseQuery(props.mode, form)
@@ -93,6 +96,7 @@ const valid = computed(() => {
     return false
   }
 })
+
 function apply() {
   if (!valid.value || busy.value) return
   saved.value = ''
@@ -187,6 +191,7 @@ function close() {
   }
 }
 </script>
+
 <template>
   <section class="space-y-3">
     <Button variant="outline" :aria-expanded="visible" :disabled="busy" @click="visible = !visible"
@@ -206,83 +211,30 @@ function close() {
           >Auslagen als CSV</Button
         >
       </div>
-      <form class="space-y-2" @submit.prevent="apply">
-        <div class="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" :disabled="busy" @click="reset('month')">Monat</Button>
-          <Button variant="outline" size="sm" :disabled="busy" @click="reset('quarter')">Quartal</Button>
-          <Button variant="outline" size="sm" :disabled="busy" @click="reset()">Jahr</Button>
-        </div>
-        <fieldset class="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4" :disabled="busy">
-          <label>Von<Input v-model="form.p_from" type="date" required /></label>
-          <label>Bis<Input v-model="form.p_through" type="date" required /></label>
-          <label
-            >Status<Select v-model="form.p_state"
-              ><option value="">Alle</option>
-              <option v-for="item in expenseStates" :key="item" :value="item">
-                {{ expenseNames[item] }}
-              </option></Select
-            ></label
-          >
-          <label
-            >Währung<Select v-model="form.p_currency"
-              ><option value="">Alle</option>
-              <option v-for="item in financeCurrencies" :key="item">{{ item }}</option></Select
-            ></label
-          >
-          <label v-for="group in groups" :key="group.id"
-            >{{ group.name
-            }}<Select v-model="form[group.id]"
-              ><option value="">Alle</option>
-              <option
-                v-if="form[group.id] && !group.values.some(([id]) => id === form[group.id])"
-                :value="form[group.id]"
-              >
-                {{ form[group.id] }}
-              </option>
-              <option v-for="[id, label] in group.values" :key="id" :value="id">{{ label }}</option></Select
-            ></label
-          >
-        </fieldset>
-        <p v-if="!valid" role="alert">Bitte einen Zeitraum mit höchstens 366 Tagen wählen.</p>
-        <Button type="submit" :disabled="busy || !valid">Auslagen filtern</Button>
-      </form>
+      <FinanceExpenseFilterBar
+        :model-value="form"
+        :groups="groups"
+        :valid="valid"
+        :busy="busy"
+        @update:model-value="Object.assign(form, $event)"
+        @apply="apply"
+        @reset="reset"
+      />
       <p v-if="saved" role="status">{{ saved }}</p>
       <p v-if="error && !editor" role="alert">{{ error }}</p>
       <AsyncState v-if="!data" :state="state" @retry="retry++" />
-      <template v-else>
-        <p v-for="total in data.report.totals" :key="total.currency" class="text-sm">
-          Beantragt {{ money(total.submitted, total.currency) }} · Freigegeben
-          {{ money(total.approved, total.currency) }} · Erstattet {{ money(total.paid, total.currency) }} ·
-          Offen {{ money(total.outstanding, total.currency) }}
-        </p>
-        <p v-if="!data.report.items.length">Keine Auslagen im gewählten Zeitraum.</p>
-        <article
-          v-for="row in data.report.items.slice(0, limit)"
-          :key="row.id"
-          class="space-y-2 border-t pt-3 text-sm wrap-anywhere"
-        >
-          <h3 class="font-semibold">{{ row.title }} · {{ expenseNames[row.state] }}</h3>
-          <p>
-            {{ invoiceDate(row.spent_on) }} · {{ expenseNames[row.category] }} ·
-            {{ money(row.requested_amount, row.currency) }} {{ row.lecturer_name }} {{ row.customer_name }}
-          </p>
-          <p>{{ row.description }}</p>
-          <p v-if="row.review_note">{{ row.review_note }}</p>
-          <p v-if="row.approved_amount">
-            Freigegeben {{ money(row.approved_amount, row.currency) }} {{ row.invoice_number }}
-            {{ row.paid_on ? invoiceDate(row.paid_on) : '' }} {{ row.payment_reference }}
-          </p>
-          <div class="flex flex-wrap gap-2">
-            <Button variant="outline" :disabled="busy" @click="download(row)">Beleg laden</Button>
-            <Button v-if="expenseActions(mode, data.actor, row).length" :disabled="busy" @click="edit(row)">{{
-              mode === 'personal' ? 'Korrigieren' : 'Auslage bearbeiten'
-            }}</Button>
-          </div>
-        </article>
-        <Button v-if="limit < data.report.items.length" variant="outline" @click="limit += 25"
-          >Mehr anzeigen</Button
-        >
-      </template>
+      <FinanceExpenseList
+        v-else
+        :mode="mode"
+        :actor="data.actor"
+        :totals="data.report.totals"
+        :items="data.report.items"
+        :limit="limit"
+        :busy="busy"
+        @download="download"
+        @edit="edit"
+        @more="limit += 25"
+      />
       <PanelDrawer
         v-if="editor"
         open

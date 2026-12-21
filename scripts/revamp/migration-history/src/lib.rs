@@ -760,7 +760,7 @@ mod tests {
         let mut expected = restored;
         for revision in ["e3d94c5a", "0ce87acd"] {
             let additions = fs::read_to_string(repository.join(format!(
-                "docs/architecture/revamp/main-{revision}-migration-additions.tsv"
+                "scripts/revamp/migration-history/manifests/main-{revision}-migration-additions.tsv"
             )))?;
             let mut rows = additions.lines().skip(1);
             let row = rows.next().expect("reviewed forward migration");

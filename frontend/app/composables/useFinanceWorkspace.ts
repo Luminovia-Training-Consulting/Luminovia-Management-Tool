@@ -1,38 +1,26 @@
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
-import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { useFinanceEarnings } from '~/composables/finance/useFinanceEarnings'
+import { useFinanceHistory } from '~/composables/finance/useFinanceHistory'
+import { useFinancePayments } from '~/composables/finance/useFinancePayments'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { downloadCourseDocument } from '~/lib/document-download'
 import {
   financeError,
   financeModes,
   financeOverview,
-  invoicePage,
-  invoiceRequest,
-  linkedInvoice,
-  type FinanceCursor,
   type FinanceError,
-  type FinanceFilters,
-  type FinanceInvoice,
   type FinanceMode,
   type FinanceOverview,
 } from '~/lib/finance'
-import { voidPayment } from '~/lib/finance-actions'
-import { reconciliation } from '~/lib/finance-assignment'
-import {
-  earningRequest,
-  parseEarnings,
-  parsePayments,
-  type Earning,
-  type Payment,
-} from '~/lib/finance-details'
 import { financeRoots, financeSections, financeWorkspaceAccess } from '~/lib/finance-routes'
 import { jobId } from '~/lib/jobs'
 import { sessionRequest } from '~/lib/order-request'
 
+/** Facade coordinating finance workspace modes, route synchronization, history, earnings, and payments. */
 export function useFinanceWorkspace() {
-  const rolesForNavigation = ref<string[]>([])
+  const rolesForNavigation = shallowRef<string[]>([])
   const route = useRoute()
   const router = useRouter()
   const config = useRuntimeConfig().public
@@ -56,37 +44,47 @@ export function useFinanceWorkspace() {
   const hasClaim = computed(() => route.query.claim !== undefined)
   const reviewRequest = computed(() => route.query.reviewRequest)
 
-  const modes = ref<FinanceMode[]>([])
+  const modes = shallowRef<FinanceMode[]>([])
   const mode = ref<FinanceMode>('personal')
   const failure = ref<FinanceError>()
   const overview = shallowRef<FinanceOverview>()
-  const invoices = shallowRef<FinanceInvoice[]>([])
-  const cursor = ref<FinanceCursor | null>(null)
-  const loading = ref(false)
-  const initial: FinanceFilters = { search: '', status: '', currency: '' }
-  const fields = reactive<FinanceFilters>({ ...initial })
-  let filters: FinanceFilters = initial
-  let directory: AbortController | undefined
-  let history: AbortController | undefined
-  let checkedAt = 0
-
-  const earnings = shallowRef<Earning[]>([])
-  const earningsOpen = ref(false)
-  const earningsError = ref<FinanceError>()
-  const earningsLoading = ref(false)
-  let earningController: AbortController | undefined
-  const reconciling = shallowRef<Earning>()
-  const reconciliationReport = shallowRef<Awaited<ReturnType<typeof reconciliation>>>()
-  const reconciliationLoading = ref(false)
-  const reconciliationError = ref<FinanceError>()
-  const confirmationBusy = ref(false)
-  const confirmationError = ref('')
-  let reconciliationController: AbortController | undefined
-  let confirmationController: AbortController | undefined
   const canSubmit = ref(false)
   const series = ref<string>()
   const panel = ref<string>()
   const saved = ref('')
+  let directory: AbortController | undefined
+  let checkedAt = 0
+
+  const history = useFinanceHistory({
+    client,
+    session,
+    actor,
+    mode,
+    modes,
+    linked,
+    onBeforeLoad: () => payments.clearPayments(),
+    onFail: fail,
+  })
+  const payments = useFinancePayments({
+    client,
+    session,
+    authenticated,
+    permissions,
+    mode,
+    modes,
+    invoices: history.invoices,
+    onDenied: fail,
+    onReceipt: receipt,
+  })
+  const earnings = useFinanceEarnings({
+    client,
+    session,
+    authenticated,
+    route,
+    config,
+    mode,
+    modes,
+  })
 
   function closeSeries() {
     series.value = undefined
@@ -104,13 +102,6 @@ export function useFinanceWorkspace() {
     if (route.query.invoice === 'new')
       void router.replace({ query: { ...route.query, invoice: undefined }, hash: route.hash })
   }
-  function closeReconciliation() {
-    reconciliationController?.abort()
-    reconciling.value = undefined
-    reconciliationReport.value = undefined
-    reconciliationError.value = undefined
-    reconciliationLoading.value = false
-  }
   function receipt(message: string) {
     const wasNew = route.query.invoice === 'new'
     panel.value = undefined
@@ -126,233 +117,23 @@ export function useFinanceWorkspace() {
     { flush: 'sync' },
   )
 
-  const selectedInvoice = ref('')
-  const payments = shallowRef<Payment[]>([])
-  const paymentError = ref<FinanceError>()
-  const paymentLoading = ref(false)
-  let paymentController: AbortController | undefined
-  const reversing = ref(false)
-  const reverseError = ref(false)
-
-  function clearPayments() {
-    reversing.value = reverseError.value = false
-    paymentController?.abort()
-    selectedInvoice.value = ''
-    payments.value = []
-    paymentError.value = undefined
-    paymentLoading.value = false
-  }
   function reset() {
     panel.value = undefined
     series.value = undefined
-    closeReconciliation()
-    confirmationController?.abort()
-    confirmationBusy.value = false
-    confirmationError.value = ''
+    earnings.resetEarnings()
     canSubmit.value = false
-    clearPayments()
-    earningController?.abort()
-    earnings.value = []
+    payments.clearPayments()
     directory?.abort()
-    history?.abort()
+    history.resetHistory()
     overview.value = undefined
-    invoices.value = []
     modes.value = []
     failure.value = undefined
-    cursor.value = null
-    loading.value = false
   }
   function fail(error: unknown) {
     reset()
     failure.value = financeError(error)
   }
 
-  async function reverse(item: FinanceInvoice, payment: Payment, reason: string) {
-    const signal = paymentController?.signal
-    if (
-      !signal ||
-      signal.aborted ||
-      reversing.value ||
-      !client ||
-      !session.value ||
-      !authenticated.value ||
-      mode.value !== 'staff' ||
-      selectedInvoice.value !== item.id ||
-      !payments.value.includes(payment)
-    )
-      return
-    reversing.value = true
-    reverseError.value = false
-    try {
-      await voidPayment(
-        { client, session: session.value, permissions: permissions.value, signal },
-        item,
-        payment,
-        reason,
-      )
-      if (!signal.aborted) receipt('Zahlung storniert.')
-    } catch (error) {
-      if (!signal.aborted) {
-        if (financeError(error) === 'denied') fail(error)
-        else reverseError.value = true
-      }
-    } finally {
-      if (!signal.aborted) reversing.value = false
-    }
-  }
-  async function showPayments(invoice: FinanceInvoice, retry = false) {
-    const owner = session.value
-    if (
-      reversing.value ||
-      !owner ||
-      !client ||
-      !modes.value.includes(mode.value) ||
-      !invoices.value.includes(invoice)
-    )
-      return
-    const close = !retry && selectedInvoice.value === invoice.id
-    clearPayments()
-    if (close) return
-    selectedInvoice.value = invoice.id
-    paymentController = new AbortController()
-    const { signal } = paymentController
-    paymentLoading.value = true
-    try {
-      const data = await sessionRequest(
-        client,
-        owner,
-        'invoice_payments',
-        { p_invoice_id: invoice.id },
-        signal,
-      )
-      if (!signal.aborted) payments.value = parsePayments(data, invoice)
-    } catch (error) {
-      if (!signal.aborted) paymentError.value = financeError(error)
-    } finally {
-      if (!signal.aborted) paymentLoading.value = false
-    }
-  }
-  async function loadEarnings() {
-    const owner = session.value
-    if (!owner || !client || !modes.value.includes(mode.value)) return
-    const claim = route.query.claim
-    const current = mode.value
-    earningController?.abort()
-    earningController = new AbortController()
-    const { signal } = earningController
-    earningsOpen.value = true
-    earnings.value = []
-    earningsError.value = undefined
-    earningsLoading.value = true
-    try {
-      const data = await sessionRequest(
-        client,
-        owner,
-        'finance_earnings_snapshot',
-        earningRequest(current, claim),
-        signal,
-      )
-      if (!signal.aborted) earnings.value = parseEarnings(data, owner.user.id, current, claim)
-    } catch (error) {
-      if (!signal.aborted) earningsError.value = financeError(error)
-    } finally {
-      if (!signal.aborted) earningsLoading.value = false
-    }
-  }
-  async function openReconciliation(row: Earning) {
-    const owner = session.value
-    if (!owner || !client || !authenticated.value || !modes.value.includes(mode.value)) return
-    if (mode.value === 'staff') {
-      reconciliationController?.abort()
-      reconciliationController = new AbortController()
-      const { signal } = reconciliationController
-      reconciling.value = row
-      reconciliationReport.value = undefined
-      reconciliationError.value = undefined
-      reconciliationLoading.value = true
-      try {
-        const report = await reconciliation(
-          (method, args) => sessionRequest(client, owner, method, args, signal),
-          row.claim_id,
-        )
-        if (!signal.aborted) reconciliationReport.value = report
-      } catch (error) {
-        if (!signal.aborted) reconciliationError.value = financeError(error)
-      } finally {
-        if (!signal.aborted) reconciliationLoading.value = false
-      }
-      return
-    }
-    confirmationController?.abort()
-    confirmationController = new AbortController()
-    const { signal } = confirmationController
-    confirmationBusy.value = true
-    confirmationError.value = ''
-    try {
-      const locale =
-        typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('en') ? 'en' : 'de'
-      await downloadCourseDocument({
-        client,
-        session: owner,
-        config,
-        signal,
-        name:
-          locale === 'de' ? 'luminovia-auftragsbestaetigung.pdf' : 'luminovia-assignment-confirmation.pdf',
-        courseDocument: { kind: 'assignment_confirmation', id: row.claim_id, locale },
-      })
-    } catch {
-      if (!signal.aborted) confirmationError.value = 'Die Auftragsbestätigung ist nicht verfügbar.'
-    } finally {
-      if (!signal.aborted) confirmationBusy.value = false
-    }
-  }
-  async function loadHistory(append = false) {
-    const owner = actor.value
-    const current = mode.value
-    if (!owner || !client || !modes.value.includes(current) || (append && (!cursor.value || loading.value)))
-      return
-    history?.abort()
-    history = new AbortController()
-    const { signal } = history
-    loading.value = true
-    if (!append) {
-      clearPayments()
-      filters = { ...fields }
-      invoices.value = []
-      cursor.value = null
-    }
-    try {
-      if (!session.value) return
-      if (linked.value !== undefined) {
-        const id = jobId(linked.value)
-        if (!id) return
-        const result = await sessionRequest(
-          client,
-          session.value,
-          'invoice_record',
-          { p_all: current === 'staff', p_invoice_id: id },
-          signal,
-        )
-        if (!signal.aborted) invoices.value = linkedInvoice(result, owner, current, id)
-        return
-      }
-      const data = await sessionRequest(
-        client,
-        session.value,
-        'invoice_history',
-        invoiceRequest(current, filters, cursor.value),
-        signal,
-      )
-      if (signal.aborted) return
-      const page = invoicePage(data, owner, current, invoices.value)
-      invoices.value = [...invoices.value, ...page.items]
-      cursor.value = page.next_cursor
-    } catch (error) {
-      if (!signal.aborted) fail(error)
-    } finally {
-      if (!signal.aborted) loading.value = false
-    }
-  }
   async function refresh(requested?: FinanceMode) {
     reset()
     checkedAt = Date.now()
@@ -404,8 +185,8 @@ export function useFinanceWorkspace() {
       if (current === 'personal' && creatingInvoice.value && canSubmit.value) panel.value = 'new'
       if (current === 'staff' && route.query.series !== undefined && linked.value === undefined)
         series.value = jobId(route.query.series)
-      void loadHistory()
-      if (earningsOpen.value || route.query.claim !== undefined) void loadEarnings()
+      void history.loadHistory()
+      if (earnings.earningsOpen.value || route.query.claim !== undefined) void earnings.loadEarnings()
       const data = await sessionRequest(
         client,
         ownSession,
@@ -420,7 +201,7 @@ export function useFinanceWorkspace() {
     }
   }
   function openMode(next?: FinanceMode) {
-    Object.assign(fields, initial)
+    history.resetFields()
     void refresh(next)
   }
   function switchMode(next: FinanceMode) {
@@ -455,7 +236,7 @@ export function useFinanceWorkspace() {
       () => route.query.reviewRequest,
     ],
     () => {
-      earningsOpen.value = route.query.claim !== undefined || route.query.earnings === 'all'
+      earnings.earningsOpen.value = route.query.claim !== undefined || route.query.earnings === 'all'
       openMode(
         route.path === '/admin/finance' ||
           route.query.reviewInvoice !== undefined ||
@@ -475,11 +256,11 @@ export function useFinanceWorkspace() {
   )
   function focus() {
     if (
-      !reversing.value &&
+      !payments.reversing.value &&
       !series.value &&
       !panel.value &&
-      !reconciling.value &&
-      !confirmationBusy.value &&
+      !earnings.reconciling.value &&
+      !earnings.confirmationBusy.value &&
       actor.value &&
       Date.now() - checkedAt > 30_000
     )
@@ -487,13 +268,11 @@ export function useFinanceWorkspace() {
   }
   onMounted(() => window.addEventListener('focus', focus))
   onScopeDispose(() => {
-    clearPayments()
-    earningController?.abort()
-    reconciliationController?.abort()
-    confirmationController?.abort()
+    payments.clearPayments()
+    earnings.abortEarnings()
     window.removeEventListener('focus', focus)
     directory?.abort()
-    history?.abort()
+    history.abortHistory()
   })
 
   return {
@@ -508,40 +287,40 @@ export function useFinanceWorkspace() {
     mode,
     failure,
     overview,
-    invoices,
-    cursor,
-    loading,
-    fields,
-    earnings,
-    earningsOpen,
-    earningsError,
-    earningsLoading,
-    reconciling,
-    reconciliationReport,
-    reconciliationLoading,
-    reconciliationError,
-    confirmationBusy,
-    confirmationError,
+    invoices: history.invoices,
+    cursor: history.cursor,
+    loading: history.loading,
+    fields: history.fields,
+    earnings: earnings.earnings,
+    earningsOpen: earnings.earningsOpen,
+    earningsError: earnings.earningsError,
+    earningsLoading: earnings.earningsLoading,
+    reconciling: earnings.reconciling,
+    reconciliationReport: earnings.reconciliationReport,
+    reconciliationLoading: earnings.reconciliationLoading,
+    reconciliationError: earnings.reconciliationError,
+    confirmationBusy: earnings.confirmationBusy,
+    confirmationError: earnings.confirmationError,
     canSubmit,
     series,
     panel,
     saved,
-    selectedInvoice,
-    payments,
-    paymentError,
-    paymentLoading,
-    reversing,
-    reverseError,
+    selectedInvoice: payments.selectedInvoice,
+    payments: payments.payments,
+    paymentError: payments.paymentError,
+    paymentLoading: payments.paymentLoading,
+    reversing: payments.reversing,
+    reverseError: payments.reverseError,
     closeSeries,
     seriesSaved,
     closePanel,
-    closeReconciliation,
+    closeReconciliation: earnings.closeReconciliation,
     receipt,
-    reverse,
-    showPayments,
-    loadEarnings,
-    openReconciliation,
-    loadHistory,
+    reverse: payments.reverse,
+    showPayments: payments.showPayments,
+    loadEarnings: earnings.loadEarnings,
+    openReconciliation: earnings.openReconciliation,
+    loadHistory: history.loadHistory,
     refresh,
     switchMode,
     clearClaim,

@@ -48,7 +48,7 @@ Keep the output under an ignored private path:
 
 The output parent directory must already exist, be owned by the invoking user (root in this example), and deny
 access to group and other users (mode 0700 or stricter). The command creates
-three mode-0600 files: the private server file, `<server-env>.notification.env` for the disabled worker, and a `.public.env` containing only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The notification file has only its own service-role key and generated internal relay credential; provider mail passwords remain in Vault. Existing files are never overwritten. Credential values are never printed. Do not copy either private file into a frontend build or static
+three mode-0600 files: the private server file, `<server-env>.notification.env` for the disabled worker, and a `.public.env` containing only the public `NUXT_PUBLIC_SUPABASE_URL` and `NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` values (compatibility `VITE_SUPABASE_*` aliases remain accepted only where configured). The notification file has only its own service-role key and generated internal relay credential; provider mail passwords remain in Vault. Existing files are never overwritten. Credential values are never printed. Do not copy either private file into a frontend build or static
 document root. Existing output files are never overwritten; choose a new path
 or move the existing files deliberately before generating another environment.
 This command generates initial configuration only. For an existing install,
@@ -143,7 +143,7 @@ PORTAL_DATA_DIR is an absolute root-owned persistent-data directory outside the 
 
 The Compose dependency chain waits for PostgreSQL, Auth, PostgREST, Storage and the API gateway; Auth waits for the internal relay process. The relay connects to PostgREST only when forwarding mail or consuming a version-bound connection check. Candidate Auth mail is directed to Mailpit instead of the provider relay. Native Rust services (`luminovia-api`, `luminovia-worker`, `luminovia-website-enquiry`) serve the application API routes; the legacy Edge Functions container is retired in Schema 5. No fictional fixtures or development account files are seeded automatically.
 
-For managed production updates, follow the [native-only preflight](../../../docs/architecture/revamp/native-only-preflight.md).
+For managed production updates, follow the [daily verified maintenance runbook](../maintenance/README.md) and the [native route registry](../../../docs/NATIVE_API.md).
 The storage-only release requires the verified installed baseline `d9d0bed6`.
 Preserve its migration ledger. Do not replay historical application SQL,
 bootstrap a second operator or run local seed, reset or mutation tools on this host.
@@ -155,10 +155,9 @@ Native schema 4 releases omit the Edge runtime application code and use the Rust
 mail relay. Schema 5 also removes the Functions service, image and Deno cache
 from Compose. Its database health check expects `PORTAL_RUST_STORAGE_ONLY=1`
 in `private/selfhost.env`. Rust maintenance timers handle scheduled retention.
-Follow the [native preflight](../../../docs/architecture/revamp/native-only-preflight.md#schema-5-compose)
-before publishing. Confirm the selected profile and installed binaries on the host.
-Changing the source tree alone does not switch the active installation. Use
-the [routine inventory](../../../docs/architecture/revamp/rpc-retirement.md)
+Confirm the selected profile, `compose.native.yml` overlay, and installed binaries on the host
+before publishing. Changing the source tree alone does not switch the active installation. Use
+the [native route registry](../../../docs/NATIVE_API.md) and [API reference](../../../docs/API_REFERENCE.md)
 to distinguish remaining database dependencies from retired entry points.
 Keep service keys out of browser configuration.
 

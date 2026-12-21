@@ -171,7 +171,7 @@ inventory() {
     fi
     unit luminovia-db-proxy.service "$included" socket-target
     for name in notices push; do timer "$name" required; done
-    for name in maintenance alerts publication auth-events deployment-monitor update complete-backup recovery-replication recovery-restore; do
+    for name in maintenance alerts publication auth-events deployment-monitor update; do
         timer "$name" optional
     done
     unit clamav-daemon.service required service

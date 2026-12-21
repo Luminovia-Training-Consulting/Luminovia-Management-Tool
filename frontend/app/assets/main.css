@@ -1,5 +1,4 @@
-@import '@fontsource-variable/inter/index.css';
-@import '@fontsource-variable/jetbrains-mono/index.css';
+@import './fonts.css';
 @import 'tailwindcss' source('../');
 @custom-variant dark (&:where(.dark,.dark *));
 :root {

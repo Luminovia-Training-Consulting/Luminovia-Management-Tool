@@ -188,7 +188,7 @@ fn repository_documentation_links_and_heading_fragments_resolve() {
         .into_iter()
         .filter(|p| p.extension().is_some_and(|e| e == "md"))
         .collect();
-    assert!(md_files.len() >= 24, "expected maintained markdown docs");
+    assert!(md_files.len() >= 48, "expected maintained markdown docs");
 
     let mut cache: HashMap<PathBuf, String> = HashMap::new();
     let mut headings: HashMap<PathBuf, HashSet<String>> = HashMap::new();
@@ -280,14 +280,13 @@ fn documentation_inventory_and_api_reference_match_contracts_and_frontend() {
         "AGENTS.md",
         "CONTRIBUTING.md",
         "API_REFERENCE.md",
+        "NATIVE_API.md",
         "PRODUCT.md",
         "GUIDE.md",
-        "MIGRATION.md",
         "FEATURES.md",
         "FILE-MALWARE-SCANNING.md",
         "LMS-PACKAGES.md",
         "PRODUCTION-READINESS.md",
-        "architecture",
         "customer-handoff",
         "sales",
     ]
@@ -429,9 +428,9 @@ fn documentation_inventory_and_api_reference_match_contracts_and_frontend() {
 
     // Nuxt frontend uses zero direct `.from("...")` / `.from('...')` table queries,
     // and every literal `.rpc(...)` / `scopedRpc(..., ...)` name exists in the public
-    // SQL inventory (API_REFERENCE.md) or the native Rust registry (native-api.md).
-    let native_api = fs::read_to_string(root.join("docs/architecture/revamp/native-api.md"))
-        .expect("read native-api.md");
+    // SQL inventory (API_REFERENCE.md) or the native Rust registry (NATIVE_API.md).
+    let native_api =
+        fs::read_to_string(root.join("docs/NATIVE_API.md")).expect("read NATIVE_API.md");
     let mut allowed_rpcs: HashSet<&str> = available_rpcs.clone();
     for line in native_api.lines() {
         if let Some(after) = line.strip_prefix("| `/rest/v1/rpc/")
@@ -518,7 +517,7 @@ fn documentation_inventory_and_api_reference_match_contracts_and_frontend() {
         .collect();
     assert!(
         missing_rpcs.is_empty(),
-        "frontend RPCs missing from API_REFERENCE.md and native-api.md: {missing_rpcs:?}"
+        "frontend RPCs missing from API_REFERENCE.md and NATIVE_API.md: {missing_rpcs:?}"
     );
     assert!(rest_inventory.contains("| personal_events"));
     assert!(rest_inventory.contains("| lecturer_topics"));

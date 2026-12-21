@@ -291,7 +291,7 @@ fn verify(root: &Path) {
     );
     let clusters = read(root, "deploy/hostinger/selfhost/envoy/cds.native.yaml");
     assert!(clusters.ends_with("    name: functions\n    connect_timeout: 5s\n    type: STATIC\n    load_assignment:\n      cluster_name: functions\n      endpoints: []\n"));
-    let reference = read(root, "docs/architecture/revamp/native-api.md");
+    let reference = read(root, "docs/NATIVE_API.md");
     for (family, matchers) in routes {
         let list = matchers
             .iter()

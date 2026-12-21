@@ -303,7 +303,7 @@ When porting the files below, JSON Schema validation in `zod-schemas.generated.j
 1. **Pure TS helpers imported by `*-db-tests.mjs`** (not JSON schemas):
    - `src/features/commercial/invoice-due.ts` (`invoicesDueFirst`) — `lecturer-invoice-history-db-tests.mjs`
    - `src/features/commercial/training-preview.ts` (`previewTrainingPlan`) — `training-commercial-db-tests.mjs`
-   - `src/lib/installation-brand.ts` (`internalInstallationBrand`) — `api-surface-db-tests.mjs`, `learning-analytics-db-tests.mjs`
+   - `frontend/app/lib/portal-brand.ts` (`internalInstallationBrand`) — `api-surface-db-tests.mjs`, `learning-analytics-db-tests.mjs`
    - `src/features/developer-api/portal-http-contract.ts` (`portalHttpAliasPrefix = "/functions/v1/portal-api/v1/"`) — `academy-instructor-db-tests.mjs`
 2. **Zod `.refine()` / `.superRefine()` invariants** (`unrepresentable: "any"` in `z.toJSONSchema`):
    - `accountingInvoiceSchema` & `customerSettlementSchema` (`src/features/accounting/schema.ts`): original/paid/outstanding/refund arithmetic and `can_manage` disclosure checks.

@@ -33,7 +33,7 @@ The user list accepts one each of `q`, `limit` and `offset`. The limit is
 1–100 and the offset is 0–100000. Account creation, Academy, invitation and
 deletion flows still need the accounts Edge function. Keep it installed.
 
-The managed deployment uses the [native-only preflight](../../../docs/architecture/revamp/native-only-preflight.md).
+The managed deployment uses the [self-hosted KVM 1 configuration](../selfhost/README.md#migration-and-readiness-order).
 This section also covers an isolated loopback rehearsal. Starting the standalone
 unit leaves gateway routing unchanged. Use a compatible Linux builder and
 the repository toolchain.
@@ -701,8 +701,8 @@ old clients compatible during cutover. The Rust command locks the offer,
 retains unchanged session IDs, saves the new revision once and records
 the response for retries. Copying a commissioned job requires gross access.
 
-After adding handlers, regenerate the Caddyfile, native API reference and
-native Envoy clusters together. Run the [Rust gateway generation command](../../../docs/architecture/revamp/native-only-preflight.md#gateway-coverage)
+After adding handlers, regenerate the Caddyfile, [native route registry](../../../docs/NATIVE_API.md) and
+native Envoy clusters together using `luminovia-maintenance --sync-storage-routes`
 from the repository root.
 Reads stay in the finance matcher and mutations in the pricing matcher.
 This also covers the full offer list, recommended jobs, confirmed assignment
@@ -898,7 +898,7 @@ Uploads reserve storage in a lock-protected read-committed transaction. A dedica
 
 Provision `--entry-worker`, `--launch-worker`, `--files-worker` and `--identity-worker` only against separate logins. The files installer provisions learning and billing completion together. Identity uses no role memberships and performs participant placement itself. All other workers require exactly the service role membership with SET only. These methods are absent from public RPC dispatch.
 
-By default GoTrue creates profiles synchronously. See the [closed internal profile handoff](../../../docs/architecture/revamp/profile-handoff.md) for installations using only reserved account creation. For installations that need the identity worker to initialize a missing profile during account finalization, provision the same dedicated login with `luminovia-reader --identity-worker-profiles login` and psql with `ON_ERROR_STOP`. This opt-in covers successful internal creation, invitation and Academy completion only. The worker requires a matching new Auth identity and a reserved request, and writes the public ID, inbox defaults and delivery settings in the same transaction as role assignment. Existing profile IDs and preferences are preserved. `--identity-worker login` preserves the installed profile mode. Use the separately approved `--identity-worker-no-profiles login` to close the provisioning gate. This leaves existing data intact and keeps GoTrue signup and ID immutability checks in place.
+By default GoTrue creates profiles synchronously. For installations using only reserved account creation that need the identity worker to initialize a missing profile during account finalization, provision the same dedicated login with `luminovia-reader --identity-worker-profiles login` and psql with `ON_ERROR_STOP`. This opt-in covers successful internal creation, invitation and Academy completion only. The worker requires a matching new Auth identity and a reserved request, and writes the public ID, inbox defaults and delivery settings in the same transaction as role assignment. Existing profile IDs and preferences are preserved. `--identity-worker login` preserves the installed profile mode. Use the separately approved `--identity-worker-no-profiles login` to close the provisioning gate. This leaves existing data intact and keeps GoTrue signup and ID immutability checks in place.
 
 `luminovia-worker` (finance-db) accepts one authenticated frame per Unix connection. Run separately per `LUMINOVIA_WORKER` family with a pinned `LUMINOVIA_INSTALLATION_ID`, key file `LUMINOVIA_WORKER_KEY_FILE` containing 64 random hex characters, mode 0600, and a private runtime directory `/run/luminovia` mode 0750. Configure invoice socket and database plus `LUMINOVIA_WORKER_DB_LOGIN` and `LUMINOVIA_WORKER_DB_PASSWORD_FILE` for files, identity, integration, entry and launch. Platform requires the reader and command settings. The public server never mounts these handlers. Apply the updated reader and identity worker installers before use for seat facts. Legacy services remain selected unless opted in.
 
@@ -920,12 +920,12 @@ Set the GitHub variable PORTAL_RUST_PACKAGE=1 only for a host prepared to consum
 
 ### Managed native runtime on KVM 1
 
-Review the [projection inventory and upgrade order](../../../docs/architecture/revamp/projection-releases.md) even when the release has no new migration files.
+Review the installed projection inventory and upgrade order even when the release has no new migration files.
 
 This is an opt-in upgrade path for **already provisioned** services. First install the updated controller through a normal approved release. Keep all runtime flags off until the initial reviewed native installation, dedicated database logins, scoped view grants and systemd configuration are complete. No database or routing privileges are provisioned by packaging.
 
 * The first approved native package supplies executables under /opt/luminovia-portal/source/deploy/hostinger/rust. Verify the approved manifest and build.json, then set the directory and only the five executables to root-owned mode 0755. Keep configuration out of this directory. Use managed-runtime.conf as a systemd service drop-in for each managed Rust service. The host source tree can remain private. Keep proxy, socket, unit files and credentials operator-owned. Run the existing bootstrap and rehearse the cutover on an isolated database before enabling managed updates.
-* The separate [account removal profile](../../../docs/architecture/revamp/edge-removal.md#account-profile) uses one additional Rust executable outside the shared systemd directory. Its `removalAuth` build record and manifest entry must agree. Keep it inactive on installations without this profile. An existing five-binary controller can receive the new package with the profile disabled. Upgrade the controller before provisioning the bridge.
+* The separate account removal profile uses one additional Rust executable outside the shared systemd directory. Its `removalAuth` build record and manifest entry must agree. Keep it inactive on installations without this profile. An existing five-binary controller can receive the new package with the profile disabled. Upgrade the controller before provisioning the bridge.
 * In private/selfhost.env set PORTAL_RUST_RUNTIME=1 and PORTAL_RUST_READER_LOGIN. Add PORTAL_RUST_COMMAND_LOGIN when writing. Optional dedicated login settings have the same prefix and suffix with CHAT, CALENDAR or DELETION. For mail configuration set PORTAL_RUST_MAIL_WRITER_LOGIN to the same command login. Specify login names only. Their passwords stay in separate service credentials. These settings are independent of the public Caddy flags in private/web.env.
 * Match every enabled worker to PORTAL_RUST_<FAMILY>_WORKER=1 and a distinct PORTAL_RUST_<FAMILY>_LOGIN, except PLATFORM which uses the normal reader and command settings. Prepare the socket and key directories before enabling the native Edge overlay. Explicitly include an already approved retention timer with PORTAL_RUST_MAINTENANCE=1. The installer never approves or changes a retention schedule.
 * Before enabling PORTAL_RUST_MAIL_WORKER=1 on this host, provision the mail worker service and its isolation override. Set PORTAL_RUST_MAIL_GID to the numeric host GID of luminovia-mail. Install a separate copy of the matching mail IPC key at /etc/luminovia/mail-relay/ipc.key with owner UID 10001, mode 0600, under a root-owned 0700 directory. Keep this key outside the Edge tree. The updater adds native-mail.yml to selfhost Compose and clears the relay's legacy gateway credentials. Include that overlay for manual Compose operations too. Recreate the relay after replacing the key file or recreating the worker runtime directory so its read-only mounts use the new inodes. The loopback health check authenticates to the worker and verifies the installation scope without fetching mail credentials. Configure independently run mail and push clients with the same worker flag and a private LUMINOVIA_MAIL_WORKER_KEY_FILE each.
@@ -941,9 +941,9 @@ The managed finance-db binary always uses the direct dashboard, overview and for
 
 Native calendar windows accept explicit-offset ISO timestamps and use Rust for parsing and microsecond normalization. Device consent and company access epoch changes are checked on locked rows. Covered activity commands use typed Rust statements and scope-limited projections with exact statement digests. Deploy the corresponding writer projections first. Uncovered writes retain their existing audit hooks.
 
-The private webhook family uses a NOINHERIT login without memberships, provisioned with luminovia-reader --webhook-worker login. Configure PORTAL_RUST_WEBHOOK_WORKER=1 and PORTAL_RUST_WEBHOOK_LOGIN in the managed updater plus the corresponding worker key and database settings. Install the webhook isolation override so that the dedicated egress client has /run/luminovia-webhook/webhook.sock and LUMINOVIA_WEBHOOK_WORKER_KEY_FILE, never exposed in Edge. The client uses its own PORTAL_RUST_WEBHOOK_WORKER toggle. Preparation rechecks the live lease and account, subscription and resource facts. See native-database.md before considering the optional database socket. A separate operator retirement planner is documented in docs/architecture/revamp/rpc-retirement.md. No retirement, host provisioning or feature switch is automatic.
+The private webhook family uses a NOINHERIT login without memberships, provisioned with luminovia-reader --webhook-worker login. Configure PORTAL_RUST_WEBHOOK_WORKER=1 and PORTAL_RUST_WEBHOOK_LOGIN in the managed updater plus the corresponding worker key and database settings. Install the webhook isolation override so that the dedicated egress client has /run/luminovia-webhook/webhook.sock and LUMINOVIA_WEBHOOK_WORKER_KEY_FILE, never exposed in Edge. The client uses its own PORTAL_RUST_WEBHOOK_WORKER toggle. Preparation rechecks the live lease and account, subscription and resource facts. See native-database.md before considering the optional database socket. No retirement, host provisioning or feature switch is automatic.
 
-Course start alerts require the explicit schedule in course-start-alerts.md. The optional mail overlay uses a dedicated relay identity. See docs/architecture/revamp/native-only-preflight.md before enabling strict transport. Reinstall writer projections with each change to guarded effects. Additional removal kinds are staged only, execution stays disabled.
+Course start alerts require the explicit schedule in course-start-alerts.md. The optional mail overlay uses a dedicated relay identity. Review the [self-hosted KVM 1 configuration](../selfhost/README.md#migration-and-readiness-order) before enabling strict transport. Reinstall writer projections with each change to guarded effects. Additional removal kinds are staged only, execution stays disabled.
 
 ### Existing finance API clients
 
@@ -1005,9 +1005,8 @@ return 404.
 
 Schema 4 and 5 releases omit all Edge dispatcher and adapter sources. The
 updater removes previously installed legacy copies only when their recorded
-hashes are known and still match. Regenerate native gateway files with the
-[Rust gateway generation command](../../../docs/architecture/revamp/native-only-preflight.md#gateway-coverage)
-after changes.
+hashes are known and still match. Regenerate native gateway files and the [native route registry](../../../docs/NATIVE_API.md) with
+`luminovia-maintenance --sync-storage-routes` after changes.
 
 After every recipient runs the updated controller and has completed both
 native handoffs, the release workflow can set `PORTAL_RUST_NO_EDGE=1`

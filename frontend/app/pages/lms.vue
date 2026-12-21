@@ -5,6 +5,7 @@ import { z } from 'zod'
 import LearningDirectory from '~/components/templates/LearningDirectory.vue'
 import CourseRoom from '~/components/templates/CourseRoom.vue'
 import CourseReviews from '~/components/templates/CourseReviews.vue'
+import PageTitle from '~/components/atoms/PageTitle.vue'
 import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import { useInstallation } from '~/composables/useInstallation'
@@ -19,7 +20,7 @@ const materials = computed(() => route.query.section === 'materials')
   <CourseReviews v-else-if="route.query.view === 'reviews' && !capabilities.academy" />
   <section v-else class="mx-auto grid max-w-6xl gap-5">
     <header class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-xl font-semibold">Mein Lernbereich</h2>
+      <PageTitle title="Mein Lernbereich" :level="2" />
       <Button v-if="!capabilities.academy" as-child variant="outline"
         ><NuxtLink to="/my-reviews">Meine Bewertungen</NuxtLink></Button
       >

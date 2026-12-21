@@ -36,8 +36,6 @@ const REQUIRED_FILES: &[&str] = &[
 ];
 const OPTIONAL_FILES: &[&str] = &[
     "deploy/hostinger/selfhost/postgres-candidate-proof.json",
-    "deploy/hostinger/backups/luminovia-complete-backup.service",
-    "deploy/hostinger/backups/luminovia-complete-backup.timer",
     "deploy/hostinger/maintenance/deployment_monitor.py",
     "deploy/hostinger/maintenance/luminovia-deployment-monitor.service",
     "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer",

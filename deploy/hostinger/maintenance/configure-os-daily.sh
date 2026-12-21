@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
-# Operator installer for daily OS/reboot windows, backup freshness and shared maintenance locking. Generated units are part of the operating contract; installation is a separate server action.
+# Operator installer for daily OS/reboot windows and shared maintenance locking. Generated units are part of the operating contract; installation is a separate server action.
 # Distribution-supported stable updates; no release upgrade or new repository.
+# Full backups are handled by VPS/platform backups rather than host complete-backup units.
 set -euo pipefail
 
 if [[ ${1:-} != --apply || $(id -u) != 0 ]]; then
-  echo 'Policy: complete backup02:00UTC; official Ubuntu updates03:00UTC; required reboot03:30UTC.'
-  echo 'Apply as root with --apply after the complete backup and restore drill pass.'
+  echo 'Policy: official Ubuntu updates 03:00UTC; required reboot 03:30UTC (full backups via VPS/platform backups).'
+  echo 'Apply as root with --apply after confirming VPS/platform backups are enabled.'
   exit 0
 fi
 
-backup_program=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance
-test -x "$backup_program"
-"$backup_program" --complete-backup --check-fresh --max-age-hours 26
+# Host complete-backup freshness checks were retired; VPS/platform backups handle full backups.
 
 private_root=/opt/luminovia-portal/private/os-updates
 install -d -m 0700 "$private_root"
@@ -33,7 +32,7 @@ Unattended-Upgrade::AutoFixInterruptedDpkg "true";
 Unattended-Upgrade::MinimalSteps "true";
 Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
 Unattended-Upgrade::Remove-Unused-Dependencies "false";
-# The separate03:30 unit shares the deployment/backup lock. An asynchronous
+# The separate 03:30 unit shares the deployment maintenance lock. An asynchronous
 # reboot scheduled by unattended-upgrade could interrupt later maintenance.
 Unattended-Upgrade::Automatic-Reboot "false";
 EOF
@@ -44,9 +43,7 @@ cat > /usr/local/sbin/luminovia-apt-upgrade <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ ! -e /run/luminovia-reboot-pending ]] || exit 0
-# ExecStartPre may have waited behind another maintenance task. This read-only
-# check does not acquire locks, and now runs under the already-held global lock.
-/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --complete-backup --check-fresh --max-age-hours 26
+# Full backups are handled by VPS/platform backups; run under the shared maintenance lock.
 # Refresh now instead of relying on the independently randomised list timer.
 apt-get update -q -o APT::Update::Error-Mode=any
 exec /usr/lib/apt/apt.systemd.daily install
@@ -54,8 +51,7 @@ EOF
 chmod 0755 /usr/local/sbin/luminovia-apt-upgrade
 cat > /etc/systemd/system/apt-daily-upgrade.service.d/luminovia-coordination.conf <<'EOF'
 [Service]
-# The backup acquires global→application locks itself. Run before apt's flock.
-ExecStartPre=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --complete-backup --ensure-fresh --max-age-hours 26
+# Full backups are handled by VPS/platform backups; coordinate via the shared maintenance lock.
 ExecStart=
 ExecStart=/usr/bin/flock --wait 1800 /run/lock/luminovia-maintenance.lock /usr/local/sbin/luminovia-apt-upgrade
 Nice=10
@@ -67,7 +63,7 @@ cat > /usr/local/sbin/luminovia-required-reboot <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ -e /run/reboot-required ]] || exit 0
-/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --complete-backup --check-fresh --max-age-hours 26
+# Full backups are handled by VPS/platform backups; reboot under the shared maintenance lock.
 umask 077
 : > /run/luminovia-reboot-pending
 if ! systemctl --no-block reboot; then
@@ -90,7 +86,7 @@ ConditionPathExists=/run/reboot-required
 Type=simple
 User=root
 UMask=0077
-ExecStartPre=/opt/luminovia-portal/source/deploy/hostinger/rust/luminovia-maintenance --complete-backup --ensure-fresh --max-age-hours 26
+# Full backups are handled by VPS/platform backups; no host complete-backup ExecStartPre.
 ExecStart=/usr/bin/flock --wait 1800 /run/lock/luminovia-maintenance.lock /usr/local/sbin/luminovia-required-reboot
 TimeoutStartSec=45min
 TimeoutStopSec=20s
@@ -99,7 +95,7 @@ NoNewPrivileges=true
 EOF
 cat > /etc/systemd/system/luminovia-required-reboot.timer <<'EOF'
 [Unit]
-Description=Daily03:30UTC activation of required updates after a fresh backup
+Description=Daily 03:30UTC activation of required updates
 
 [Timer]
 OnCalendar=*-*-* 03:30:00 UTC
@@ -125,7 +121,7 @@ apt-get update -o APT::Update::Error-Mode=any > "$private_root/daily-index-valid
 unattended-upgrade --dry-run > "$private_root/daily-upgrade-dry-run.log" 2>&1
 systemctl daemon-reload
 # Installing a new persistent reboot timer must not reboot immediately during
-# setup. Start its history now; the first activation is the next03:30 window.
+# setup. Start its history now; the first activation is the next 03:30 window.
 install -d -m 0755 /var/lib/systemd/timers
 if [[ ! -e /var/lib/systemd/timers/stamp-luminovia-required-reboot.timer ]]; then
   touch /var/lib/systemd/timers/stamp-luminovia-required-reboot.timer
@@ -134,4 +130,4 @@ systemd-analyze verify /etc/systemd/system/luminovia-required-reboot.service /et
 systemctl enable --now apt-daily.timer apt-daily-upgrade.timer luminovia-required-reboot.timer > "$private_root/daily-timers.log" 2>&1
 systemctl restart apt-daily-upgrade.timer
 systemctl is-active --quiet apt-daily.timer apt-daily-upgrade.timer luminovia-required-reboot.timer
-echo 'Daily official stable Ubuntu updates configured; fresh complete backup required first, required reboots03:30UTC.'
+echo 'Daily official stable Ubuntu updates configured (VPS/platform backups replace host complete backups); required reboots 03:30UTC.'

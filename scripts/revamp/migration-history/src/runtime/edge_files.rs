@@ -90,7 +90,11 @@ pub(super) fn append(root: &Path, profile: &str, files: &mut Vec<Value>) -> io::
     if profile == "mixed" {
         // Only the handler directory is mounted on older installations.
         found.remove(AVATAR);
-        files.push(json!([AVATAR, "src/lib/canonical-png.ts", false]));
+        files.push(json!([
+            AVATAR,
+            "frontend/shared/branding/canonical-png.ts",
+            false
+        ]));
     }
     files.extend(found.into_iter().map(|name| json!([name, name, false])));
     Ok(())

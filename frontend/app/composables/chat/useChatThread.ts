@@ -1,0 +1,312 @@
+import { useRuntimeConfig } from '#app'
+import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import {
+  archiveRequest,
+  messageReceipt,
+  preferenceRequest,
+  readRequest,
+  textRequest,
+  type ChatAction,
+  type ChatAttachment,
+  type ChatRetry,
+} from '~/lib/chat-actions'
+import {
+  chatError,
+  historySize,
+  type ChatError,
+  type ChatMention,
+  type ChatMessage,
+  type ChatRoom,
+} from '~/lib/chat-history'
+import type { ChatTool } from '~/lib/chat-management'
+import { executeChat, readConversation } from '~/lib/chat-portal'
+import { watchChat } from '~/lib/chat-realtime'
+import { downloadDocument } from '~/lib/document-download'
+import { uploadDocument, uploadFailure } from '~/lib/document-upload'
+
+export interface ChatThreadOptions {
+  actor: Readonly<Ref<string>>
+  scope: Readonly<Ref<string>>
+  room: Readonly<Ref<ChatRoom>>
+  anchor: Readonly<Ref<string | undefined>>
+  pinsAvailable: Readonly<Ref<boolean>>
+  refreshVersion: Readonly<Ref<number>>
+  onContext: (id?: string) => void
+  onRefresh: () => void
+  onBusy: (active: boolean) => void
+  onDenied: (roomId: string) => void
+  onRevoke: (roomId: string) => void
+  onChanged: (room?: string, leave?: boolean) => void
+}
+
+/** Manages conversation history, realtime updates, message actions, and file transfers for a chat room. */
+export function useChatThread(opts: ChatThreadOptions) {
+  const config = useRuntimeConfig().public
+  const client = usePortal()
+  const { authenticated, session } = usePortalAuth()
+
+  const messages = shallowRef<ChatMessage[]>([])
+  const loading = ref(false)
+  const failure = ref<ChatError>()
+  const more = ref(false)
+  const connected = ref(false)
+  const tool = ref<Exclude<ChatTool, 'directory'>>()
+  const opened = ref<string>()
+  const targetMessage = computed(() => messages.value.find((m) => m.id === opened.value && !m.deleted_at))
+  const mentions = shallowRef<ChatMention[]>([])
+  const draft = ref('')
+  const replyId = ref<string>()
+  const reply = computed(() => messages.value.find((item) => item.id === replyId.value && !item.deleted_at))
+  const action = ref<ChatAction>()
+  const notice = ref('')
+  const attachment = shallowRef<ChatAttachment>()
+  const retryFile = shallowRef<File>()
+  let retry: ChatRetry | undefined
+  let uploadAttempt: { file: File; id: string } | undefined
+  let pending: AbortController | undefined
+  let history: AbortController | undefined
+
+  function options(id: string) {
+    opened.value = id
+    tool.value = 'message'
+  }
+  function applyMentions(value: ChatMention[]) {
+    mentions.value = value
+    tool.value = undefined
+  }
+  function jump(id: string) {
+    tool.value = undefined
+    opts.onContext(id)
+  }
+  function changed(room?: string, leave = false) {
+    tool.value = undefined
+    if (leave) {
+      clearHistory()
+      resetActions()
+    }
+    opts.onChanged(room, leave)
+  }
+  function clearHistory() {
+    history?.abort()
+    messages.value = []
+    more.value = false
+    loading.value = false
+    failure.value = undefined
+  }
+  function resetActions() {
+    tool.value = undefined
+    pending?.abort()
+    attachment.value = uploadAttempt = retryFile.value = undefined
+    action.value = undefined
+    replyId.value = retry = undefined
+    mentions.value = []
+    notice.value = draft.value = ''
+  }
+
+  async function act(type: ChatAction, messageId?: string, file?: File) {
+    const room = opts.room.value
+    const owner = session.value
+    if (!client || !owner || !authenticated.value || action.value || loading.value || failure.value) return
+    if (opts.anchor.value !== undefined && type !== 'download') return
+    if (type === 'pin' && !opts.pinsAvailable.value) return
+    pending = new AbortController()
+    const { signal } = pending
+    action.value = type
+    notice.value = ''
+    try {
+      if (type === 'upload') {
+        if (!file || attachment.value) return
+        retryFile.value = undefined
+        if (uploadAttempt?.file !== file) uploadAttempt = { file, id: crypto.randomUUID() }
+        notice.value = 'Datei wird hochgeladen und geprüft …'
+        const document = await uploadDocument(
+          client,
+          owner,
+          config,
+          { scope: 'room', kind: 'chat', roomId: room.id },
+          file,
+          uploadAttempt.id,
+          signal,
+        )
+        if (!signal.aborted) {
+          attachment.value = { roomId: room.id, id: document.id, name: file.name }
+          uploadAttempt = undefined
+          notice.value = ''
+        }
+        return
+      }
+      if (type === 'download') {
+        const id = messages.value.find((item) => item.id === messageId && !item.deleted_at)?.document_id
+        if (!id) throw new Error('CHAT_FILE_MISSING')
+        notice.value = 'Anhang wird geladen …'
+        await downloadDocument({ client, session: owner, config, documentId: id, roomId: room.id, signal })
+        if (!signal.aborted) notice.value = ''
+        return
+      }
+      if (type === 'send' && replyId.value && !reply.value) {
+        notice.value =
+          'Die ursprüngliche Nachricht ist nicht mehr verfügbar. Wähle eine neue Antwort oder sende erneut ohne Bezug.'
+        replyId.value = undefined
+        return
+      }
+      const send =
+        type === 'send'
+          ? textRequest(
+              room.id,
+              draft.value,
+              reply.value,
+              retry,
+              attachment.value,
+              mentions.value.map((p) => p.user_id),
+            )
+          : undefined
+      if (send) retry = send.retry
+      const request =
+        send ??
+        (type === 'archive'
+          ? archiveRequest(room)
+          : type === 'pin' || type === 'mute'
+            ? preferenceRequest(type, room)
+            : readRequest(room, messages.value.at(-1)))
+      const data = await executeChat({ client, session: owner, signal }, request)
+      if (signal.aborted) return
+      if (type === 'send') {
+        messageReceipt(data)
+        attachment.value = uploadAttempt = retryFile.value = undefined
+        mentions.value = []
+        draft.value = ''
+        replyId.value = retry = undefined
+      }
+      opts.onRefresh()
+    } catch (error) {
+      if (signal.aborted) return
+      if (
+        type === 'upload' &&
+        file &&
+        !(
+          error instanceof Error &&
+          ['file_type', 'file_size', 'HTTP 403', 'HTTP 413', 'HTTP 415', 'session_changed'].includes(
+            error.message,
+          )
+        )
+      )
+        retryFile.value = file
+      else if (type === 'upload') uploadAttempt = undefined
+      notice.value =
+        type === 'upload'
+          ? uploadFailure(error)
+          : chatError(error) === 'denied'
+            ? 'Keine Berechtigung für diese Aktion.'
+            : type === 'download'
+              ? 'Der Anhang ist nicht verfügbar oder noch nicht freigegeben.'
+              : type === 'send'
+                ? 'Versand nicht bestätigt. Bitte erneut versuchen.'
+                : 'Änderung nicht bestätigt. Aktualisiere das Gespräch.'
+    } finally {
+      if (!signal.aborted) action.value = undefined
+    }
+  }
+
+  async function loadHistory(older = false) {
+    const room = opts.room.value
+    const owner = session.value
+    if (!client || !opts.actor.value || !owner) return
+    failure.value = undefined
+    history?.abort()
+    history = new AbortController()
+    const { signal } = history
+    loading.value = true
+    const before = older ? messages.value[0] : undefined
+    try {
+      const page = await readConversation(
+        { client, session: owner, signal },
+        room.id,
+        before,
+        opts.anchor.value,
+      )
+      if (signal.aborted) return
+      const retained = older ? messages.value : []
+      const existing = new Set(retained.map((item) => item.id))
+      if (page.some((item) => existing.has(item.id))) throw new Error('CHAT_HISTORY_DUPLICATE')
+      more.value = opts.anchor.value === undefined && page.length === historySize
+      const next = [...page.reverse(), ...retained]
+      if (older || JSON.stringify(next) !== JSON.stringify(messages.value)) messages.value = next
+    } catch (error) {
+      if (signal.aborted) return
+      messages.value = []
+      failure.value = chatError(error)
+      if (failure.value === 'denied') opts.onDenied(room.id)
+    } finally {
+      if (!signal.aborted) loading.value = false
+    }
+  }
+
+  watch(
+    () => !!action.value,
+    (active) => opts.onBusy(active),
+    { immediate: true },
+  )
+  watch([opts.anchor, failure], () => (tool.value = undefined))
+  watch([opts.scope, () => opts.room.value.id], resetActions, { flush: 'sync' })
+  watch(
+    [() => opts.room.value.id, opts.anchor],
+    () => {
+      clearHistory()
+      void loadHistory()
+    },
+    { immediate: true, flush: 'sync' },
+  )
+  watch(opts.refreshVersion, () => void loadHistory())
+  watch(
+    [opts.actor, () => opts.room.value.id],
+    ([user, roomId], _, cleanup) => {
+      connected.value = false
+      if (!client || !user || !roomId) return
+      cleanup(
+        watchChat(client, user, roomId, {
+          connected: (ready) => (connected.value = ready),
+          refresh: async () => {
+            opts.onRefresh()
+          },
+          revoke: () => {
+            clearHistory()
+            resetActions()
+            opts.onRevoke(roomId)
+          },
+        }),
+      )
+    },
+    { immediate: true, flush: 'sync' },
+  )
+  onScopeDispose(() => {
+    resetActions()
+    history?.abort()
+    opts.onBusy(false)
+  })
+
+  return {
+    messages,
+    loading,
+    failure,
+    more,
+    connected,
+    tool,
+    targetMessage,
+    mentions,
+    draft,
+    replyId,
+    reply,
+    action,
+    notice,
+    attachment,
+    retryFile,
+    options,
+    applyMentions,
+    jump,
+    changed,
+    act,
+    loadHistory,
+  }
+}

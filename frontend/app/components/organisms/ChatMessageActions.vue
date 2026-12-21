@@ -1,0 +1,67 @@
+<script setup lang="ts">
+import Button from '~/components/ui/Button.vue'
+import type { ChatMessage } from '~/lib/chat-history'
+import { canEdit, quickReactions, type MessageChange } from '~/lib/chat-management'
+
+defineProps<{
+  message: ChatMessage
+  actor: string
+  mode?: 'edit' | 'hide' | 'remove'
+  pinned?: boolean
+  canPin: boolean
+  busy: boolean
+}>()
+
+const emit = defineEmits<{
+  startEdit: []
+  setMode: [mode?: 'hide' | 'remove']
+  update: [change: MessageChange]
+}>()
+</script>
+
+<template>
+  <div class="grid gap-3">
+    <p class="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 [overflow-wrap:anywhere]">
+      {{ message.body || 'Anhang' }}
+    </p>
+    <template v-if="mode === 'hide' || mode === 'remove'">
+      <p>
+        {{ mode === 'hide' ? 'Diese Nachricht für dich ausblenden?' : 'Diese Nachricht für alle löschen?' }}
+      </p>
+      <Button :disabled="busy" variant="destructive" @click="emit('update', { action: mode })"
+        >Bestätigen</Button
+      >
+      <Button :disabled="busy" variant="outline" @click="emit('setMode', undefined)">Abbrechen</Button>
+    </template>
+    <template v-else>
+      <div class="flex flex-wrap gap-1">
+        <Button
+          v-for="emoji in quickReactions"
+          :key="emoji"
+          :aria-label="'Reaktion ' + emoji"
+          size="icon"
+          variant="outline"
+          class="aria-pressed:border-primary"
+          :aria-pressed="message.reactions.some((r) => r.emoji === emoji && r.mine)"
+          :disabled="busy"
+          @click="emit('update', { action: 'react', emoji })"
+          >{{ emoji }}</Button
+        >
+      </div>
+      <Button v-if="canEdit(message, actor)" variant="outline" :disabled="busy" @click="emit('startEdit')"
+        >Bearbeiten</Button
+      >
+      <Button v-if="canPin" variant="outline" :disabled="busy" @click="emit('update', { action: 'pin' })">{{
+        pinned ? 'Anheftung lösen' : 'Für alle anheften'
+      }}</Button>
+      <Button variant="outline" :disabled="busy" @click="emit('setMode', 'hide')">Für mich ausblenden</Button>
+      <Button
+        v-if="message.can_moderate || message.sender_id === actor"
+        variant="destructive"
+        :disabled="busy"
+        @click="emit('setMode', 'remove')"
+        >Für alle löschen</Button
+      >
+    </template>
+  </div>
+</template>

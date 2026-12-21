@@ -58,7 +58,7 @@ fn row(dir: &Path, version: &str, rel_path: &str) -> String {
 
 fn commit_manifests(dir: &Path, texts: &[String]) {
     let header = "version\tpath\tgit_blob\tsha256\n";
-    let base = dir.join("docs/architecture/revamp");
+    let base = dir.join("scripts/revamp/migration-history/manifests");
     for (i, name) in MANIFEST_NAMES.iter().enumerate() {
         let body = texts.get(i).map(String::as_str).unwrap_or(header);
         fs::write(base.join(name), body).unwrap();
@@ -76,7 +76,7 @@ fn check_sources_enforces_manifests_chronology_and_archived_prefix() {
     git_ok(root, &["config", "core.autocrlf", "false"]);
     git_ok(root, &["config", "user.email", "test@example.invalid"]);
     git_ok(root, &["config", "user.name", "Fixture"]);
-    fs::create_dir_all(root.join("docs/architecture/revamp")).unwrap();
+    fs::create_dir_all(root.join("scripts/revamp/migration-history/manifests")).unwrap();
     fs::create_dir_all(root.join("supabase/migrations")).unwrap();
 
     let p1 = "supabase/migrations/20260101996099_first.sql";
@@ -199,7 +199,14 @@ fn check_sources_enforces_manifests_chronology_and_archived_prefix() {
 
     let actual: Vec<String> = MANIFEST_NAMES
         .iter()
-        .map(|n| fs::read_to_string(checkout.join("docs/architecture/revamp").join(n)).unwrap())
+        .map(|n| {
+            fs::read_to_string(
+                checkout
+                    .join("scripts/revamp/migration-history/manifests")
+                    .join(n),
+            )
+            .unwrap()
+        })
         .collect();
     fs::write(root.join("supabase/migration-history.gz"), &archive_bytes).unwrap();
     commit_manifests(root, &actual);
