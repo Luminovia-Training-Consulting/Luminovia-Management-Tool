@@ -4,6 +4,12 @@ This Nuxt 4 client is a parallel migration in the same repository. The root appl
 
 ## Development
 
+The root client and Nuxt both consume the browser-only TypeScript modules in
+`shared/`. Keep their TypeScript configuration independent of the generated
+`.nuxt/` directory. A clean release checkout builds the root client first,
+with only the root dependencies installed. Run `npx tsc -p shared` from this
+directory to check that the shared modules have no framework dependencies.
+
 Use the repository Node version. Run `npm ci` here. Configure only public values in the build environment.
 
 - `NUXT_PUBLIC_SUPABASE_URL` is the isolated portal API origin including /backend.
