@@ -10,7 +10,7 @@ import {
   messageCommand,
   roomCommand,
   roomDetails,
-  chatGroups,
+  chatCourses,chatGroups,
   changeGroup,
   topicPins,
   candidates,
@@ -56,6 +56,16 @@ const client = usePortal(),
   { session, authenticated, permissions } = usePortalAuth()
 const details = shallowRef<RoomDetails>(),
   groups = shallowRef<ChatGroups>()
+const courses=shallowRef<Awaited<ReturnType<typeof chatCourses>>>()
+function searchCourses(search:string,more=false){
+void operate(async run=>{
+if(!groups.value?.coursePeople)return
+const previous=more?courses.value:undefined
+if(!more)courses.value=undefined
+const result=await chatCourses(run,search,previous)
+if(run===rpc)courses.value=result
+})
+}
 const pins = shallowRef<TopicPins>()
 const people = shallowRef<ChatMention[]>([]),
   chosen = ref<ChatMention[]>([])
@@ -85,6 +95,7 @@ watch(
     mode.value = undefined
     error.value = ''
     busy.value = false
+    courses.value=undefined
     details.value = groups.value = pins.value = undefined
     people.value = chosen.value = []
     if (
@@ -103,7 +114,7 @@ watch(
     rpc = run
     try {
       if (props.mode === 'directory') {
-        const result = await chatGroups(run, props.actor)
+        const result = await chatGroups(run, props.actor,permissions.value.includes('courses.manage'))
         if (!ctrl.signal.aborted) groups.value = result
       } else if (room) {
         if (props.mode === 'settings') {
@@ -190,6 +201,7 @@ function manage(change: RoomChange) {
 function group(change: GroupChange) {
   void operate(async (run) => {
     if (!groups.value) return
+    if(change.action==='course'&&!courses.value?.items.some(item=>item.id===change.job))throw new Error('denied')
     const target = await changeGroup(run, groups.value, change)
     if (run === rpc) emit('done', target)
   })
@@ -216,7 +228,7 @@ const pinned = computed(() => pins.value?.some((m) => m.id === props.message?.id
         @apply="manage"
         @jump="emit('jump', $event)"
       />
-      <ChatGroupDirectory v-else-if="groups" :data="groups" :busy="busy" @apply="group" />
+      <ChatGroupDirectory v-else-if="groups" :data="groups" :busy="busy" :courses="courses" @search="searchCourses" @apply="group" />
       <div v-else-if="props.mode === 'mentions' || mode === 'edit'" class="grid gap-3">
         <label v-if="mode === 'edit'">Nachricht bearbeiten<Textarea v-model="body" maxlength="8000" /></label>
         <h3 class="font-medium">Erwähnungen · {{ chosen.length }}/20</h3>

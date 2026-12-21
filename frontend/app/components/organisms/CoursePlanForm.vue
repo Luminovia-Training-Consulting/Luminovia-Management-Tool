@@ -103,6 +103,7 @@ function changeCompany(value?: string) {
         Lege die Termine der ersten Durchführung fest. Die weiteren Durchführungen übernehmen diese
         Ortszeiten.
       </p>
+      <slot />
     </template>
     <template v-else>
       <label class="grid gap-1.5"

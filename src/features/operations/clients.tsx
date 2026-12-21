@@ -40,6 +40,10 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { saveBlob } from "../../lib/blob-download";
 import { tableJsonBlob } from "../../components/table-json";
 import { TransferDiagnostic } from "../../components/transfer-diagnostic";
+import {
+  companyColumns,
+  contactColumns,
+} from "../../../frontend/shared/operations/company-columns.ts";
 import { TableImport } from "../../components/table-import";
 import { importTableRow } from "../../components/table-import-api";
 import { Button } from "../../components/ui/button";
@@ -321,17 +325,6 @@ const RecordPlanningTool = lazy(() =>
     default: RecordPlanningTool,
   })),
 );
-
-const companyColumns = [
-  "name",
-  "country",
-  "time_zone",
-  "industry",
-  "city",
-  "tags",
-  "private_notes",
-] as const;
-const contactColumns = ["name", "position", "email", "phone", "notes"] as const;
 
 function DirectoryExports({
   session,

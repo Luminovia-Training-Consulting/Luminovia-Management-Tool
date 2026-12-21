@@ -12,13 +12,15 @@ import type { ChatTool } from '~/lib/chat-management'
 import { UsersRound } from 'lucide-vue-next'
 import ChatConversation from '~/components/organisms/ChatConversation.vue'
 import Button from '~/components/ui/Button.vue'
+import Select from '~/components/ui/Select.vue'
+import {useScopedAction} from '~/composables/useScopedAction'
 import Card from '~/components/ui/Card.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import {
   chatError,
-  filterRooms,
+  filterRooms,chatFacets,facetIndex,
   historySize,
   type ChatError,
   type ChatMessage,
@@ -65,7 +67,14 @@ const search = ref('')
 const archive = ref(false)
 const unread = ref(false)
 const limit = ref(50)
-const filtered = computed(() => filterRooms(rooms.value, search.value, archive.value, unread.value))
+const showFilters=ref(false),category=ref(''),filterKey=ref('')
+const {data:facets,state:facetStatus,retry:retryFilters}=useScopedAction(()=>rooms.value.length&&(showFilters.value||search.value.trim()||category.value)?scope.value:undefined,async rpc=>chatFacets.parse(await rpc('chat_directory_filters',{})))
+const index=computed(()=>facetIndex(rooms.value,facets.value??[]))
+const categories={company:'Unternehmen',staff:'Team',course:'Kurs',lecturer:'Lehrkraft'}
+const choices=computed(()=>[...new Map([...index.value.values()].flat().filter(row=>row.category===category.value).map(row=>[row.facet_key,row.label])).entries()].sort((a,b)=>a[1].localeCompare(b[1],'de')))
+watch(category,()=>filterKey.value='')
+function toggleFilters(){showFilters.value=!showFilters.value;if(!showFilters.value)category.value=''}
+const filtered = computed(() => filterRooms(rooms.value, search.value, archive.value, unread.value,index.value,category.value,filterKey.value))
 const visible = computed(() => filtered.value.slice(0, limit.value))
 const directoryLoading = ref(false)
 const directoryError = ref<ChatError>()
@@ -351,6 +360,7 @@ async function refresh() {
     if (signal.aborted) return
     pinsAvailable.value = result.pinsAvailable
     const previous = selected.value
+    if(facets.value)retryFilters.value++
     rooms.value = result.rooms
     if (previous && previous.id === selected.value?.id) {
       if (previous.archived !== selected.value.archived) archive.value = selected.value.archived
@@ -369,6 +379,8 @@ watch(
   scope,
   () => {
     rooms.value = []
+    showFilters.value=false
+    category.value=filterKey.value=''
     search.value = ''
     unread.value = archive.value = pinsAvailable.value = false
     clearHistory()
@@ -390,7 +402,7 @@ watch(
   },
   { flush: 'sync' },
 )
-watch([search, archive, unread], () => {
+watch([search, archive, unread,category,filterKey], () => {
   limit.value = 50
 })
 
@@ -496,7 +508,16 @@ onScopeDispose(() => {
             >
               <Archive aria-hidden="true" /> Archiv
             </Button>
+            <Button size="sm" :variant="showFilters?'default':'outline'" :aria-expanded="showFilters" @click="toggleFilters">Filter</Button>
           </div>
+          <div v-if="showFilters" class="grid gap-1">
+          <Select v-model="category" aria-label="Gespräche nach Kategorie filtern"><option value="">Alle Kategorien</option><option v-for="(label,kind) in categories" :key="kind" :value="kind">{{label}}</option></Select>
+          <Select v-if="category" v-model="filterKey" aria-label="Gespräche eingrenzen"><option value="">Alle Einträge</option><option v-for="[key,label] in choices" :key="key" :value="key">{{label}}</option></Select>
+          </div>
+          <p v-if="(showFilters||search.trim())&&rooms.length&&!facets" class="text-xs text-muted-foreground" role="status">
+          <template v-if="facetStatus==='loading'">Filter werden geladen.</template>
+          <template v-else>Zusatzfilter nicht verfügbar. <Button variant="link" @click="retryFilters++">Erneut versuchen</Button></template>
+          </p>
           <p v-if="!pinsAvailable && rooms.length" role="status" class="text-xs text-muted-foreground">
             Angepinnte Chats konnten nicht geladen werden.
           </p>

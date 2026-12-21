@@ -28,6 +28,7 @@ import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
 import Input from '~/components/ui/Input.vue'
+const emit = defineEmits<{ editing: [value: boolean] }>()
 const props = defineProps<{ mode: FinanceMode }>()
 const config = useRuntimeConfig().public
 const visible = ref(false),
@@ -50,6 +51,7 @@ const { run, state, error, busy, data, retry } = useScopedAction(
     return { ctx, actor, mode, f, report: await expenses(rpc, mode, actor, f) }
   },
 )
+watch([editor, busy], () => emit('editing', !!editor.value || busy.value))
 const dimensions = ref<Expense[]>([])
 watch(
   data,

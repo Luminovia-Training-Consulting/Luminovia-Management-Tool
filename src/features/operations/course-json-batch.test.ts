@@ -390,18 +390,17 @@ describe("batch native import requests", () => {
         (await offers()).map(selection),
         actor,
       );
-      const importer = vi.fn<
-        (attempt: CourseJsonBatchAttempt) => Promise<never>
-      >(async () =>
-        courseJsonFailure(
+      const importer = vi.fn(async (attempt: CourseJsonBatchAttempt) => {
+        expect(attempt.requestId).toBe(attempts[0].requestId);
+        return courseJsonFailure(
           new Error(status === 408 ? "upload_failed" : "scanner_unavailable"),
           {
             status,
             material: 1,
             step: "upload",
           },
-        ),
-      );
+        );
+      });
       const outcomes = await applyCourseJsonBatch(attempts, importer);
       expect(outcomes).toMatchObject([
         { status: "failed", key: attempts[0].key },

@@ -4,6 +4,12 @@ import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import CoursePlanForm from '~/components/organisms/CoursePlanForm.vue'
 import Button from '~/components/ui/Button.vue'
 import { usePortal } from '~/composables/usePortal'
+import CoursePresetPicker from './CoursePresetPicker.vue'
+import { readClasses, adoptTime, type Selection, type Adoption } from '~/lib/course-presets'
+import { useCourseQuery } from '~/composables/useCourseQuery'
+import { useInstallation } from '~/composables/useInstallation'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import Select from '~/components/ui/Select.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { courseTitle, type CourseDetail } from '~/lib/course-library'
 import { companyLimit, type Company } from '~/lib/company-directory'
@@ -40,6 +46,45 @@ watch([() => session.value?.access_token, () => permissions.value.join(',')], ()
 const draft = ref(runDraft(props.run, props.template))
 const count = ref('2')
 const weeks = ref('1')
+const preset = ref<Selection>()
+const classes = ref<string[]>([])
+const pickClasses = ref(false)
+const { capabilities } = useInstallation()
+const {
+  value: options,
+  status,
+  reload,
+} = useCourseQuery(
+  () => (pickClasses.value && capabilities.value?.lms ? draft.value.company : ''),
+  (context) => readClasses(context, draft.value.company),
+)
+watch(
+  () => draft.value.company,
+  () => {
+    preset.value = undefined
+    classes.value = []
+    pickClasses.value = false
+  },
+)
+watch(count, (value) => (classes.value = classes.value.slice(0, Number(value))))
+watch(
+  [() => draft.value.delivery, () => draft.value.venue],
+  () => {
+    if (preset.value) preset.value.apply_delivery = false
+  },
+  { flush: 'sync' },
+)
+function adopt(value: Adoption) {
+  const current = draft.value
+  if (current.company !== value.selection.organisation_id || busy.value) return
+  if (value.delivery) current.delivery = value.delivery
+  if (value.times)
+    for (const slot of current.slots) {
+      slot.start = adoptTime(slot.start, value.selection.starts_at)
+      slot.end = adoptTime(slot.end, value.selection.ends_at)
+    }
+  preset.value = value.selection
+}
 const templates = shallowRef<CourseTemplate[]>(props.template ? [props.template] : [])
 const companies = shallowRef<Company[]>([])
 const moreTemplates = ref(false)
@@ -108,7 +153,16 @@ async function submit() {
       return
     }
     const reviewed = review.value
-    const body = reviewed?.body ?? seriesPayload(draft.value, Number(count.value), Number(weeks.value))
+    if (
+      !reviewed &&
+      classes.value.some(
+        (id) => id && (!capabilities.value?.lms || !options.value?.some((row) => row.id === id)),
+      )
+    )
+      throw new Error('class')
+    const body =
+      reviewed?.body ??
+      seriesPayload(draft.value, Number(count.value), Number(weeks.value), classes.value, preset.value)
     const result = await planSeries(ctx, body, reviewed?.request ?? null)
     if (signal.aborted) return
     if (result.run_ids.length) emit('saved', result.run_ids)
@@ -152,6 +206,7 @@ function adjust() {
             class="rounded-lg border border-hairline p-3"
           >
             <h4 class="mb-1 font-medium">Durchführung {{ index + 1 }}</h4>
+            <p v-if="row.class_id">{{ options?.find((item) => item.id === row.class_id)?.name }}</p>
             <p v-for="slot in row.sessions" :key="slot.starts_at" class="text-xs tabular-nums">
               {{ format.formatRange(new Date(slot.starts_at), new Date(slot.ends_at)) }}
             </p>
@@ -180,7 +235,36 @@ function adjust() {
         :loading="!!loading"
         @more-templates="load('templates')"
         @more-companies="load('companies')"
-      />
+      >
+        <template v-if="draft.company">
+          <CoursePresetPicker
+            :key="draft.company"
+            :company="draft.company"
+            series
+            :applied="preset"
+            @apply="adopt"
+            @clear="preset = undefined"
+          />
+          <template v-if="capabilities?.lms">
+            <Button v-if="!pickClasses" variant="outline" @click="pickClasses = true"
+              >Klassen zuordnen</Button
+            >
+            <AsyncState v-else-if="!options" :state="status" @retry="reload" />
+            <p v-else-if="!options.length">Keine Klassen für diese Firma verfügbar.</p>
+            <template v-else
+              ><label v-for="i in Number(count)" :key="i"
+                >Klasse für Durchführung {{ i
+                }}<Select
+                  :model-value="classes[i - 1] ?? ''"
+                  @update:model-value="classes[i - 1] = $event ?? ''"
+                  ><option value="">Ohne Klasse</option>
+                  <option v-for="row in options" :key="row.id" :value="row.id">{{ row.name }}</option></Select
+                ></label
+              ></template
+            >
+          </template>
+        </template>
+      </CoursePlanForm>
       <div v-for="source in loadErrors" :key="source" role="alert" class="space-y-2">
         <p class="text-danger">{{ sourceNames[source] }} konnten nicht geladen werden.</p>
         <Button variant="outline" :disabled="busy || !!loading" @click="load(source)"

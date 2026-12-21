@@ -61,6 +61,23 @@ test('enquiry-linked course draft pins the company across save, close and resume
         return reply([])
       case 'organisation_directory':
         return reply([company])
+      case 'training_operational_presets':
+        expect(req.postDataJSON()).toEqual({ p_organisation_id: org })
+        return reply([
+          {
+            id: actor,
+            revision: 3,
+            name: 'Werktags',
+            archived_at: null,
+            config: {
+              time_zone: 'Europe/London',
+              starts_at: null,
+              ends_at: null,
+              contact_id: null,
+              delivery: null,
+            },
+          },
+        ])
       case 'course_creator_drafts':
         if (req.postDataJSON().p_draft_id && req.postDataJSON().p_draft_id !== actor) return reply([])
         return reply([req.postDataJSON().p_draft_id ? draft : { ...draft, payload: null }])
@@ -110,6 +127,15 @@ test('enquiry-linked course draft pins the company across save, close and resume
   await dialog.getByRole('button', { name: 'Fortsetzen' }).click()
   await expect(dialog.getByLabel('Kurstitel')).toHaveValue('Inhouse')
   expect(writes).toEqual(['save'])
+  await dialog.getByRole('button', { name: 'Weiter' }).click()
+  await dialog.getByRole('button', { name: 'Firmenvorgaben' }).click()
+  await dialog.getByRole('combobox', { name: 'Firmenvorgabe' }).selectOption(actor)
+  await expect(dialog.getByLabel('Zeitzone', { exact: true })).toHaveValue('Europe/Berlin')
+  await dialog.getByRole('checkbox', { name: /Zeitzone ändern/ }).click()
+  await dialog.getByRole('button', { name: 'Vorgaben übernehmen' }).click()
+  await expect(dialog.getByText('Übernommen · Werktags · Version 3')).toBeVisible()
+  await expect(dialog.getByLabel('Zeitzone', { exact: true })).toHaveValue('Europe/London')
+  await dialog.getByRole('button', { name: 'Verknüpfung lösen' }).click()
   await page.goto('/calendar?day=2032-04-04&scope=courses')
   await page.getByRole('link', { name: 'Kurs planen' }).click()
   await dialog.getByLabel('Kurstitel').fill('Neuer Kurs')

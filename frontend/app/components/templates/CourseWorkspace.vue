@@ -3,6 +3,7 @@ import { TabsRoot, TabsList, TabsTrigger, TabsContent } from 'reka-ui'
 import { computed } from 'vue'
 import { useRoute, useRouter } from '#app'
 import CourseDelivery from '~/components/templates/CourseDelivery.vue'
+import JobPublishDraft from '~/components/templates/JobPublishDraft.vue'
 import CourseOrderRow from '~/components/molecules/CourseOrderRow.vue'
 import CourseSchedule from '~/components/molecules/CourseSchedule.vue'
 import CourseOverview from '~/components/organisms/CourseOverview.vue'
@@ -11,10 +12,10 @@ import CourseSeriesRevision from './CourseSeriesRevision.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import Button from '~/components/ui/Button.vue'
 import type { CourseDetail, PriceView } from '~/lib/course-library'
-defineProps<{ course: CourseDetail; showPrices: boolean; price?: PriceView }>()
+defineProps<{ course: CourseDetail; manageOrders:boolean; showPrices: boolean; price?: PriceView }>()
 defineEmits<{ priceRequest: [id: string]; reload: [] }>()
 const route = useRoute()
-const {permissions} = usePortalAuth()
+const { permissions } = usePortalAuth()
 const router = useRouter()
 const section = computed({
   get: () =>
@@ -61,7 +62,11 @@ const section = computed({
         :zone="course.time_zone"
         :visible="course.published && !course.archived_at"
       />
-      <CourseSeriesRevision v-if="!course.archived_at && permissions.includes('courses.manage')" :run="course.id" @changed="$emit('reload')" />
+      <CourseSeriesRevision
+        v-if="!course.archived_at && permissions.includes('courses.manage')"
+        :run="course.id"
+        @changed="$emit('reload')"
+      />
     </TabsContent>
     <TabsContent value="jobs">
       <ul v-if="course.jobs.length" class="space-y-2">
@@ -72,7 +77,9 @@ const section = computed({
           :show-prices="showPrices"
           :price="price?.job === job.id ? price : undefined"
           @price-request="$emit('priceRequest', $event)"
-        />
+        >
+          <JobPublishDraft v-if="manageOrders&&!course.archived_at&&(job.status==='draft'||job.status==='published')" :job-id="job.id" :published="job.status==='published'" @changed="$emit('reload')"/>
+        </CourseOrderRow>
       </ul>
       <p v-else class="text-muted-foreground">Keine sichtbaren Aufträge für diese Durchführung.</p>
     </TabsContent>

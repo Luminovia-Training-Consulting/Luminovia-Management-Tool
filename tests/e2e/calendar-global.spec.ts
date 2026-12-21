@@ -2,6 +2,7 @@ import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
+import {DateTime} from "luxon";
 import {readFile} from "node:fs/promises";
 import {actor, adminLogin, api, checked, login,} from "./helpers/accounts-support";
 
@@ -229,10 +230,10 @@ test("global calendar only transfers published course sessions in the visible ra
     const [template, published, draft, archived, organisation, topic] = Array.from({length: 6}, randomUUID);
     const title = `Fictional range course ${template.slice(0, 8)}`;
     const topicLabel = `Fiktives Kalenderthema ${topic.slice(0, 8)}`;
+    // Match the calendar's Berlin day even when UTC is still on the previous date.
+    const calendarDay = DateTime.now().setZone("Europe/Berlin").startOf("day");
     const session = (course_run_id: string, offsetDays: number) => {
-        const start = new Date();
-        start.setUTCHours(11, 0, 0, 0);
-        start.setUTCDate(start.getUTCDate() + offsetDays);
+        const start = calendarDay.plus({days: offsetDays, hours: 12}).toJSDate();
         return {
             id: randomUUID(),
             course_run_id,

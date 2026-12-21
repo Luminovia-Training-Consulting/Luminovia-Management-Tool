@@ -47,6 +47,7 @@ const schema = z.object({
     .nullish(),
   completion: z.object({ id: uuid, created_at: z.iso.datetime({ offset: true }) }).nullish(),
   quiz: quizSchema.nullish(),
+  roster:z.array(z.object({user_id:uuid,name:z.string(),status:z.string()})).optional(),
   exams: z
     .object({
       required: z.boolean(),
@@ -125,6 +126,7 @@ export function parseWorkspace(data: unknown, run: string, installation?: Instal
     id: run,
     academy: installation?.academy === true,
     writable: installation?.writable !== false,
+    roster:result.lms_enabled&&(result.access.staff||result.access.client)?result.roster:undefined,
     title: result.title,
     description: result.description,
     syllabus: result.syllabus,

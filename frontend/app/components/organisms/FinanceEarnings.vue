@@ -8,7 +8,7 @@ import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 defineProps<{ rows: Earning[]; staff: boolean; linked: boolean; failure?: FinanceError; loading: boolean }>()
-defineEmits<{ retry: []; clear: []; series: [claim: string] }>()
+defineEmits<{ reconcile: [row: Earning]; retry: []; clear: []; series: [claim: string] }>()
 const limit = ref(25)
 </script>
 <template>
@@ -36,6 +36,9 @@ const limit = ref(25)
           >
           <span class="font-semibold tabular-nums">{{ money(row.total_amount, row.currency) }}</span>
         </div>
+        <Button variant="outline" class="me-2" @click="$emit('reconcile', row)">{{
+          staff ? 'Auftragsabrechnung' : 'Auftragsbestätigung als PDF'
+        }}</Button>
         <Button v-if="staff" variant="outline" class="me-2" @click="$emit('series', row.claim_id)"
           >Teil- und Schlussrechnungen</Button
         >

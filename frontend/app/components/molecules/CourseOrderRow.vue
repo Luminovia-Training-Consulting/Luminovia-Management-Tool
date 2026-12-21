@@ -63,5 +63,6 @@ const statuses: Record<string, string> = {
         </p>
       </template>
     </div>
+    <slot />
   </li>
 </template>

@@ -9,14 +9,7 @@ import { companyLimit } from './company-directory'
 
 const id = z.uuid(),
   text = z.string()
-const preset = z.object({
-  id,
-  revision: z.int().positive(),
-  apply_delivery: z.boolean(),
-  organisation_id: id,
-  starts_at: text.nullable(),
-  ends_at: text.nullable(),
-})
+import { operationalPresetSelection as preset } from '../../shared/courses/operational-preset-schema'
 export const snapshot = z.object({
   run: z.object({
     template_id: text,

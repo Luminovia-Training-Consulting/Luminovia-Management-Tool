@@ -24,7 +24,7 @@ import Textarea from '~/components/ui/Textarea.vue'
 import Select from '~/components/ui/Select.vue'
 
 const props = defineProps<{ mode: FinanceMode; linked?: unknown }>()
-const emit = defineEmits<{ clear: [] }>()
+const emit = defineEmits<{ clear: []; editing: [value: boolean] }>()
 const tabs = {
   personal: 'Meine Klärungen',
   staff: 'Offene Prüfungen',
@@ -53,6 +53,7 @@ const { data, state, retry, busy, error, run } = useScopedAction(
   () => (tab.value ? JSON.stringify([tab.value, props.linked]) : undefined),
   async (rpc, ctx) => ({ queue: await financeReviews(ctx, rpc, tab.value!, props.linked), ctx }),
 )
+watch([decision, busy], () => emit('editing', !!decision.value || busy.value))
 const queue = computed(() => data.value?.queue)
 watch(
   data,

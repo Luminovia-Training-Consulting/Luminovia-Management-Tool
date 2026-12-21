@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FinanceJournal from '~/components/templates/FinanceJournal.vue'
 import { ref, shallowRef, onMounted, onScopeDispose } from 'vue'
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
 import { usePortal } from '~/composables/usePortal'
@@ -56,6 +57,7 @@ const statuses = {
 }
 const success = ref(''),
   errorText = ref('')
+const canJournal = ref(false)
 const manager = ref(false)
 const route = useRoute(),
   router = useRouter()
@@ -95,6 +97,8 @@ async function load(append = false) {
   try {
     if (!append) {
       const rights = accountingAccessSchema.parse(await props.request('accounting_access'))
+      canJournal.value =
+        props.scope === 'staff' && (rights.can_manage_customer_invoices || rights.can_export_all_lecturers)
       manager.value = props.scope === 'staff' && rights.can_manage_customer_invoices
       sources.value = ledgerSources(props.scope, rights)
       source.value = source.value ?? sources.value[0]
@@ -222,6 +226,7 @@ onMounted(() => load())
           @click="panel = 'new'"
           >Kundenrechnung erfassen</Button
         >
+        <FinanceJournal v-if="canJournal && exportsOnly" />
         <FinanceSpending
           v-if="scope === 'company' && source === 'company'"
           :request="request"

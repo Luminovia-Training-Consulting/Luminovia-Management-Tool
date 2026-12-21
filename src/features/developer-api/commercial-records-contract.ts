@@ -113,14 +113,8 @@ export const invoiceHistoryOverviewSchema = z.strictObject({
     .max(currencyCodes.length * 12),
 });
 
-const earningsFields = z.strictObject({
-  title: z.string(),
-  lecturer_name: z.string(),
-  customer_name: z.string(),
-  starts_at: retainedInstant.nullable(),
-  currency,
-  stage: z.enum(["expected", "review", "completed", "invoiced", "paid"]),
-});
+import { earningsFields } from "../../../frontend/shared/finance/earnings-schema.ts";
+export { financeEarningsExportSchema } from "../../../frontend/shared/finance/earnings-schema.ts";
 
 /** Complete finance projection, including the claim and review context needed to act. */
 export const financeEarningsSnapshotSchema = z.array(
@@ -145,10 +139,3 @@ export const financeEarningsSnapshotSchema = z.array(
 export type FinanceEarning = z.infer<
   typeof financeEarningsSnapshotSchema.element
 >;
-
-/** Only CSV source fields are returned. Keep the original amount as decimal text. */
-export const financeEarningsExportSchema = z.array(
-  earningsFields.extend({
-    total_amount: z.string().regex(/^-?[0-9]+(\.[0-9]+)?$/),
-  }),
-);

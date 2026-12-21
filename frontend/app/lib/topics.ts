@@ -5,9 +5,10 @@ import {
   type TaxonomyFormValues,
   type TaxonomyTopic,
 } from '../../shared/operations/taxonomy'
-import { tableJsonBlob, readTableJson, TableJsonError } from '../../shared/operations/table-json'
+import { tableJsonBlob } from '../../shared/operations/table-json'
 import { maxAttendanceImportRows } from '../../shared/operations/table-limit'
-import { AttendanceImportError, readSpreadsheetCsv } from '../../shared/operations/table-csv'
+import { previewTable, transferRow } from './table-transfer'
+export { tableError as topicError } from './table-transfer'
 import { requireAdminRoute, type AdminContext } from './admin'
 import { scopedRpc } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
@@ -102,92 +103,21 @@ export async function exportTopics(ctx: AdminContext, items: TaxonomyTopic[], st
   ctx.signal.throwIfAborted()
   saveBlob(blob, 'taxonomy-' + (start + 1) + '-' + (start + part.length) + '.json')
 }
-export async function topicTemplate(
-  ctx: AdminContext,
-  format: 'csv' | 'xlsx' | 'json',
-  pending: TopicRow[] = [],
-) {
-  requireAdminRoute(ctx, '/topics')
-  const rows = pending.map((row) =>
-    taxonomyColumns.map((key) => (key === 'aliases' ? row.payload.aliases.join(', ') : row.payload[key])),
+export function topicPreview(file: File) {
+  return previewTable(file, taxonomyColumns, (fields) =>
+    taxonomyPayload({
+      label_de: fields.label_de ?? '',
+      label_en: fields.label_en ?? '',
+      kind: z.enum(['topic', 'tool', 'language']).parse(fields.kind),
+      aliases: fields.aliases ?? '',
+      description_de: fields.description_de ?? '',
+      description_en: fields.description_en ?? '',
+      parent_id: '',
+    }),
   )
-  const blob =
-    format === 'xlsx'
-      ? await (await import('../../shared/spreadsheet')).spreadsheetXlsxTemplate(taxonomyColumns, rows)
-      : format === 'json'
-        ? tableJsonBlob(taxonomyColumns, rows)
-        : new Blob([taxonomyColumns.join(',') + '\r\n'], { type: 'text/csv;charset=utf-8' })
-  await assertCurrent(ctx.client, ctx.session)
-  ctx.signal.throwIfAborted()
-  saveBlob(blob, 'taxonomy-' + (pending.length ? 'pending' : 'template') + '.' + format)
-}
-export async function topicPreview(file: File) {
-  const filename = file.name.toLowerCase()
-  const rows = filename.endsWith('.json')
-    ? await readTableJson(file, taxonomyColumns)
-    : filename.endsWith('.xlsx')
-      ? await (await import('../../shared/operations/table-xlsx')).readSpreadsheetXlsx(file, taxonomyColumns)
-      : await readSpreadsheetCsv(file, taxonomyColumns)
-  if (!rows.length) throw new AttendanceImportError(2)
-  return rows.map(({ columns, rowNumber }) => {
-    const [label_de = '', label_en = '', kind = '', aliases = '', description_de = '', description_en = ''] =
-      columns
-    try {
-      const payload = taxonomyPayload({
-        label_de,
-        label_en,
-        kind: z.enum(['topic', 'tool', 'language']).parse(kind),
-        aliases,
-        description_de,
-        description_en,
-        parent_id: '',
-      })
-      return { key: crypto.randomUUID(), payload, rowNumber }
-    } catch (e) {
-      if (!filename.endsWith('.json')) throw new AttendanceImportError(rowNumber, { cause: e })
-      throw new TableJsonError(
-        'JSON_CELL',
-        rowNumber,
-        e instanceof z.ZodError ? String(e.issues[0]?.path[0] ?? 'kind') : 'aliases',
-      )
-    }
-  })
 }
 export type TopicRow = Awaited<ReturnType<typeof topicPreview>>[number]
 export async function importTopic(ctx: AdminContext, row: TopicRow) {
   requireAdminRoute(ctx, '/topics')
-  const saved = await scopedRpc(ctx, 'import_table_row', {
-    p_kind: 'taxonomy',
-    p_scope: null,
-    p_row_key: row.key,
-    p_payload: row.payload,
-  })
-  if (saved !== true) throw new Error('IMPORT_UNCONFIRMED')
-  await assertCurrent(ctx.client, ctx.session)
-}
-export function topicError(reason: unknown) {
-  if (reason instanceof AttendanceImportError)
-    return 'TABLE_INVALID · Zeile ' + reason.row + ' · Spalten, Zellwerte und Vorlagenformat prüfen.'
-  if (reason instanceof TableJsonError)
-    return reason.code + ' · Zeile ' + reason.row + (reason.column ? ' · ' + reason.column : '')
-  if (reason instanceof SyntaxError)
-    return (
-      'JSON_SYNTAX · ' +
-      (reason.message.match(/position \d+|line \d+ column \d+/gi)?.join(' · ') || 'Ungültige JSON-Datei')
-    )
-  if (reason instanceof z.ZodError)
-    return 'Eingaben prüfen · ' + (reason.issues[0]?.path.join('.') || 'Format')
-  if (
-    reason instanceof Error &&
-    [
-      'JSON_ALIAS_SEPARATOR',
-      'invalid-parent',
-      'invalid-labels',
-      'invalid-aliases',
-      'IMPORT_UNCONFIRMED',
-    ].includes(reason.message)
-  )
-    return reason.message
-  const code = z.object({ code: z.string().regex(/^[A-Z_0-9]{3,48}$/) }).safeParse(reason).data?.code
-  return (code ?? 'TOPIC_FAILED') + ' · Berechtigung und aktuellen Stand prüfen.'
+  await transferRow(ctx, 'taxonomy', null, row)
 }

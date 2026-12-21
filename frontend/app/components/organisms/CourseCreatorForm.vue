@@ -56,6 +56,9 @@ function organisationChanged() {
   run.value.template_id = ''
   run.value.operational_preset = null
 }
+function overrideDelivery() {
+  if (run.value.operational_preset) run.value.operational_preset.apply_delivery = false
+}
 function change() {
   if (step.value < 2) step.value++
   else emit('create')
@@ -126,16 +129,19 @@ function change() {
         </template>
       </template>
       <template v-else-if="step === 1">
+        <slot />
         <label class="grid gap-1"
           >Zeitzone<Input v-model="run.time_zone" required placeholder="Europe/Berlin"
         /></label>
         <label class="grid gap-1"
-          >Format<Select v-model="run.delivery_type"
+          >Format<Select v-model="run.delivery_type" @change="overrideDelivery"
             ><option value="online">Online</option>
             <option value="onsite">Vor Ort</option></Select
           ></label
         >
-        <label class="grid gap-1">Veranstaltungsort<Input v-model="run.venue" maxlength="500" /></label>
+        <label class="grid gap-1"
+          >Veranstaltungsort<Input v-model="run.venue" maxlength="500" @input="overrideDelivery"
+        /></label>
         <label class="grid gap-1"
           >Unterrichtssprache<Select v-model="run.teaching_language"
             ><option value="">Nicht festgelegt</option>

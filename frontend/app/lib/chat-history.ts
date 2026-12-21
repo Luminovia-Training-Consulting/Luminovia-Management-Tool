@@ -71,11 +71,27 @@ export function chatRooms(data: unknown, archives: unknown, pins: unknown = []) 
 }
 export type ChatRoom = ReturnType<typeof chatRooms>[number]
 
-export function filterRooms(rooms: ChatRoom[], term: string, archived: boolean, unread: boolean) {
+export const chatFacets=z.array(z.object({room_id:id,category:z.enum(['company','staff','course','lecturer']),facet_key:z.string().min(1),label:z.string().min(1)}))
+export type ChatFacet=z.infer<typeof chatFacets>[number]
+export function facetIndex(rooms:ChatRoom[],rows:ChatFacet[]){
+const known=new Set(rooms.map(row=>row.id))
+const index=new Map<string,ChatFacet[]>()
+for(const row of rows){
+if(!known.has(row.room_id))continue
+const list=index.get(row.room_id)??[]
+list.push(row)
+index.set(row.room_id,list)
+}
+return index
+}
+export function filterRooms(rooms: ChatRoom[], term: string, archived: boolean, unread: boolean,facets?:Map<string,ChatFacet[]>,category='',key='') {
   const needle = term.trim().toLowerCase()
-  return rooms.filter(
-    (item) => item.archived === archived && (!unread || item.unread) && item.search.includes(needle),
-  )
+  return rooms.filter(item=>{
+if(item.archived!==archived||unread&&!item.unread)return false
+const fields=facets?.get(item.id)
+if(category&&!fields?.some(f=>f.category===category&&(!key||f.facet_key===key)))return false
+return item.search.includes(needle)||!!fields?.some(f=>f.label.toLowerCase().includes(needle))
+})
 }
 
 export const historySize = 40

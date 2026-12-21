@@ -326,7 +326,7 @@ function saved(ids: string[]) {
           <Button @click="planning = { mode: 'single' }">Durchführung planen</Button>
           <Button variant="outline" @click="planning = { mode: 'series' }">Kursserie planen</Button>
           <CourseCreator v-if="capabilities" :flags="capabilities" @created="refreshCourse" />
-          <CourseArchive :rows="entries.map(entry=>entry.row)" @changed="refreshCourse" />
+          <CourseArchive :rows="entries.map((entry) => entry.row)" @changed="refreshCourse" />
           <Button variant="outline" as-child
             ><NuxtLink to="/courses/exchange">JSON-Import / Export</NuxtLink></Button
           >
@@ -424,6 +424,7 @@ function saved(ids: string[]) {
         v-if="course"
         :key="course.id"
         :course="course"
+        :manage-orders="manageOrders"
         :show-prices="showPrices"
         :price="price"
         @price-request="togglePrice"

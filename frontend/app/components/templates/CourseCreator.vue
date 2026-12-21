@@ -5,6 +5,8 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { z } from 'zod'
 import { calendarCourseSchedule } from '../../../shared/calendar/course-calendar-link'
 import { usePortal } from '~/composables/usePortal'
+import CoursePresetPicker from './CoursePresetPicker.vue'
+import { adoptTime, type Adoption } from '~/lib/course-presets'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import type { Installation } from '~/lib/installation'
 import {
@@ -34,6 +36,18 @@ const key = computed(() => z.uuid().safeParse(route.query.creator).data)
 const library = ref(false)
 const open = computed(() => library.value || route.query.creator !== undefined)
 const editor = ref<CreatorSnapshot>()
+function applyPreset(value: Adoption) {
+  const run = editor.value?.run
+  if (!run || run.organisation_id !== value.selection.organisation_id || props.flags.academy) return
+  if (value.zone) run.time_zone = value.zone
+  if (value.delivery) run.delivery_type = value.delivery
+  if (value.times)
+    for (const slot of run.sessions) {
+      slot.starts_at = adoptTime(slot.starts_at, value.selection.starts_at)
+      slot.ends_at = adoptTime(slot.ends_at, value.selection.ends_at)
+    }
+  run.operational_preset = value.selection
+}
 const saved = shallowRef<Draft>()
 const entries = shallowRef<Draft[]>([])
 const options = shallowRef<CreatorOptions>()
@@ -292,7 +306,16 @@ function reload() {
       @save="write(false)"
       @create="write(true)"
       @search="search"
-    />
+    >
+      <CoursePresetPicker
+        v-if="!flags.academy && editor.run.organisation_id"
+        :key="editor.run.organisation_id"
+        :company="editor.run.organisation_id"
+        :applied="editor.run.operational_preset"
+        @apply="applyPreset"
+        @clear="editor.run.operational_preset = null"
+      />
+    </CourseCreatorForm>
     <div v-else class="grid gap-4 text-sm">
       <Button :disabled="busy" @click="start">Neuen Kurs erstellen</Button>
       <p v-if="!entries.length" class="text-muted-foreground">Keine gespeicherten Entwürfe.</p>

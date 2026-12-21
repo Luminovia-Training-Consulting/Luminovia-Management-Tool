@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
-import {currencyCodes as financeCurrencies} from '../../shared/courses/currencies'
-export {financeCurrencies}
+import { currencyCodes as financeCurrencies } from '../../shared/courses/currencies'
+export { financeCurrencies }
 const currency = z.enum(financeCurrencies)
 const amount = z.string().regex(/^(0|[1-9]\d*)(\.\d{1,2})?$/)
 const balances = z.object({ currency, invoiced: amount, paid: amount, outstanding: amount })
@@ -145,7 +145,7 @@ export function money(value: number | string, code: (typeof financeCurrencies)[n
   // Preserve the exact string totals even above the JavaScript safe integer range.
   const [whole, fraction = ''] = value.split('.')
   return fmt
-    .formatToParts(BigInt(whole!))
+    .formatToParts(whole === '-0' ? -0 : BigInt(whole!))
     .map((part) => (part.type === 'fraction' ? fraction.padEnd(2, '0') : part.value))
     .join('')
 }

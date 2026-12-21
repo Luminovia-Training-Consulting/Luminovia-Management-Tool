@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AssignmentCompensation from '~/components/templates/AssignmentCompensation.vue'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-vue-next'
@@ -349,6 +350,7 @@ async function download(file: OrderFile) {
           @retry="retry++"
           @download="download"
         />
+        <AssignmentCompensation v-if="allocation.lecturer_id === session?.user.id" :key="allocation.id" :claim="allocation.id" />
         <OrderActivity
           v-if="activity"
           :context="activity.context"

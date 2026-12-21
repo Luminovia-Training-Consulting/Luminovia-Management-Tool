@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TrainingCompensation from '~/components/templates/TrainingCompensation.vue'
+import JobCommission from '~/components/templates/JobCommission.vue'
 import { RouterLink } from 'vue-router'
 import JobRequirements from '~/components/templates/JobRequirements.vue'
 import JobStaffing from '~/components/templates/JobStaffing.vue'
@@ -331,6 +333,19 @@ function toggleHistory() {
         <AsyncState v-else-if="!detail.dispatch_only" :state="reviewError ?? 'loading'" @retry="refresh++" />
         <JobStaffing :job="detail" @changed="staffingChanged" />
         <template v-if="!detail.dispatch_only">
+          <JobCommission
+            v-if="
+              !detail.company_internal &&
+              (permissions.includes('jobs.manage') ||
+                permissions.includes('finance.gross.read') ||
+                permissions.includes('courses.manage')) &&
+              capabilities
+            "
+            :key="detail.id"
+            :job="detail"
+            :internal="capabilities.edition === 'internal'"
+            @saved="reload"
+          />
           <JobLinks :job="detail.id" :lms="capabilities?.lms === true" />
           <JobRequirements
             v-if="permissions.includes('jobs.manage') && capabilities?.edition === 'internal'"

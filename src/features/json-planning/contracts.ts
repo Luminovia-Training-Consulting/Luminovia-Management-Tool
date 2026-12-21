@@ -1,5 +1,6 @@
 /** Versioned editable planning packages shared by the browser and the API catalogue. */
 import { z } from "zod";
+import type { JsonJobSnapshot } from "../../../frontend/shared/jobs/job-edit.ts";
 import { currencyCodes } from "../../lib/currencies.ts";
 import { validScheduleIntervals, validZone } from "../../lib/dates.ts";
 import { courseTemplatePlanningBudgetSchema } from "../operations/course-building-block-schema.ts";
@@ -153,28 +154,7 @@ export const catalogueSnapshotSchema = z.strictObject({
   values,
 });
 
-export const jobEditSnapshotSchema = z.object({
-  job_id: uuid,
-  version: z.number().int().min(0),
-  assignment_id: uuid.nullable(),
-  can_edit_compensation: z.boolean(),
-  can_edit_gross: z.boolean(),
-  compensation_cap: z
-    .object({
-      amount: z.number().nonnegative(),
-      total_amount: z.number().nonnegative(),
-      currency: z.string().regex(/^[A-Z]{3}$/),
-    })
-    .nullable()
-    .optional(),
-  fields: values,
-});
-export const jobEditReceiptSchema = z.object({
-  job_id: uuid,
-  version: z.number().int().min(0),
-  assignment_id: uuid.nullable(),
-  amendment_id: uuid.nullable(),
-});
+export * from "../../../frontend/shared/jobs/job-edit.ts";
 
 const format = z.literal("luminovia.record.change");
 const version = z.literal(1);
@@ -192,7 +172,6 @@ export const recordChangePackage = z.strictObject({
 });
 
 export type JsonRecordPackage = z.infer<typeof recordChangePackage>;
-export type JsonJobSnapshot = z.infer<typeof jobEditSnapshotSchema>;
 
 /** Export only writable fields from a same-installation record snapshot. */
 export function editableJobValues(snapshot: JsonJobSnapshot) {

@@ -2,6 +2,7 @@
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRoute } from '#app'
 import PeopleFeedback from '~/components/templates/PeopleFeedback.vue'
+import LecturerCompensation from '~/components/templates/LecturerCompensation.vue'
 import PeopleEvidence from '~/components/templates/PeopleEvidence.vue'
 import PeopleRoles from '~/components/templates/PeopleRoles.vue'
 import { canEditRoles } from '~/lib/people-management'
@@ -9,6 +10,7 @@ import { z } from 'zod'
 import { readProfileRoles } from '~/lib/profile'
 import { editProfileAllowed, apiAllowed } from '~/lib/managed-account'
 import PeopleManaged from '~/components/templates/PeopleManaged.vue'
+import TakeoverExemption from '~/components/templates/TakeoverExemption.vue'
 import PeopleApi from '~/components/templates/PeopleApi.vue'
 import {
   activationAllowed,
@@ -354,6 +356,7 @@ async function resend(person: Person) {
             ><NuxtLink :to="'/admin/contracts?user=' + person.id">Verträge</NuxtLink></Button
           >
         </div>
+        <TakeoverExemption v-if="ctx && person.account?.active && ctx.roles.includes('admin') && ctx.permissions.includes('users.manage') && person.account.roles.some(role=>role==='lecturer'||role==='senior_lecturer')" :ctx="ctx" kind="lecturer" :id="person.id"/>
         <PeopleManaged
           v-if="ctx && editing === 'profile-' + person.id"
           :ctx="ctx"
@@ -374,6 +377,7 @@ async function resend(person: Person) {
           @busy="roleBusy = $event"
           @saved="load"
         />
+        <LecturerCompensation v-if="ctx && selected === person.id" :ctx="ctx" :person="person" />
         <PeopleEvidence v-if="ctx && selected === person.id" :ctx="ctx" :person="person" />
       </li>
     </ul>

@@ -13,6 +13,7 @@ import { financeError, type FinanceError } from '~/lib/finance'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceNavigation from '~/components/organisms/FinanceNavigation.vue'
 import FinanceAnalytics from '~/components/templates/FinanceAnalytics.vue'
+import FinanceAssignmentExports from '~/components/templates/FinanceAssignmentExports.vue'
 import FinanceLedger from '~/components/templates/FinanceLedger.vue'
 import FinanceIncoming from '~/components/templates/FinanceIncoming.vue'
 // Route params distinguish report changes. Aliases alone compare as the same Vue Router location.
@@ -99,6 +100,14 @@ watch(
         >{{ lecturerView ? 'Gesamtauswertung' : 'Abrechnung je Lehrkraft' }}</RouterLink
       >
     </div>
+    <FinanceAssignmentExports
+      v-if="
+        section === 'exports' &&
+        (current.route.scope === 'personal' ||
+          (current.route.scope === 'staff' && permissions.includes('finance.manage')))
+      "
+      :mode="current.route.scope"
+    />
     <template v-if="lecturerView">
       <FinanceLecturer
         v-if="permissions.includes('finance.manage')"

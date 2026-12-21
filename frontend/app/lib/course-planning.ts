@@ -1,4 +1,9 @@
 import { z } from 'zod'
+import {
+  courseSeriesResult as resultSchema,
+  courseSeriesRequest,
+} from '../../shared/courses/course-series-schema'
+import type { Selection } from './course-presets'
 import { assertCurrent } from './portal-setup'
 import { dayKey, localDay } from './agenda'
 import { instant, localMinute } from './agenda-command'
@@ -262,7 +267,14 @@ function shift(input: string, days: number) {
   if (!Number.isFinite(date.getTime()) || localMinute(date) !== input) throw new Error('invalid_time')
   return dayKey(localDay(date, days)) + input.slice(10)
 }
-export function seriesPayload(values: RunDraft, count: number, weeks: number) {
+export function seriesPayload(
+  values: RunDraft,
+  count: number,
+  weeks: number,
+  classes: string[] = [],
+  preset?: Selection,
+) {
+  if (preset && preset.organisation_id !== values.company) throw new Error('company')
   z.int().min(2).max(12).parse(count)
   z.int().min(1).max(52).parse(weeks)
   const first = sessions(values.slots)
@@ -271,6 +283,14 @@ export function seriesPayload(values: RunDraft, count: number, weeks: number) {
     const offset = index * weeks * 7
     return {
       ...delivery(values),
+      ...(classes[index] && { class_id: uuid.parse(classes[index]) }),
+      ...(preset && {
+        operational_preset: {
+          id: preset.id,
+          revision: preset.revision,
+          apply_delivery: preset.apply_delivery,
+        },
+      }),
       sessions:
         index === 0
           ? first
@@ -290,18 +310,6 @@ export function seriesPayload(values: RunDraft, count: number, weeks: number) {
   }
 }
 export type SeriesDraft = ReturnType<typeof seriesPayload>
-const resultSchema = z.strictObject({
-  run_ids: z.array(uuid).max(12),
-  conflicts: z
-    .array(
-      z.strictObject({
-        run_no: z.int().min(1).max(12),
-        session_no: z.int().min(1).max(60),
-        reason: z.enum(['session', 'class', 'room']),
-      }),
-    )
-    .max(720),
-})
 export type SeriesResult = z.infer<typeof resultSchema>
 export function seriesReceipt(data: unknown, draft: SeriesDraft, save: boolean) {
   const result = resultSchema.safeParse(data).data
@@ -315,10 +323,14 @@ export function seriesReceipt(data: unknown, draft: SeriesDraft, save: boolean) 
   return result
 }
 export async function planSeries(ctx: PlannerContext, draft: SeriesDraft, request: string | null) {
-  const data = await rpc(ctx, 'plan_course_series', {
-    ...draft,
-    p_request_id: uuid.nullable().parse(request),
-  })
+  const data = await rpc(
+    ctx,
+    'plan_course_series',
+    courseSeriesRequest.parse({
+      ...draft,
+      p_request_id: uuid.nullable().parse(request),
+    }),
+  )
   return seriesReceipt(data, draft, !!request)
 }
 export const unconfirmed = 'Keine Bestätigung erhalten. Prüfe den aktuellen Stand vor einem weiteren Versuch.'

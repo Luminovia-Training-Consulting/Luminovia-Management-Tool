@@ -8,6 +8,9 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import CompanyContacts from '~/components/molecules/CompanyContacts.vue'
 import CompanyMembers from '~/components/organisms/CompanyMembers.vue'
 import CompanyEdit from '~/components/templates/CompanyEdit.vue'
+import CoursePresetEditor from './CoursePresetEditor.vue'
+import CompanyTransfer from './CompanyTransfer.vue'
+import CompanyRoster from './CompanyRoster.vue'
 import CompanyContracts from '~/components/templates/CompanyContracts.vue'
 import CustomerVisibility from '~/components/templates/CustomerVisibility.vue'
 import CompanyParticipants from '~/components/templates/CompanyParticipants.vue'
@@ -62,6 +65,10 @@ const canView = computed(() => !!client && !!session.value && companyAccess(perm
 const canViewMembers = computed(() => canView.value && rosterAccess(permissions.value))
 const states = ref<Record<string, CompanySetup>>({})
 const busy = ref('')
+function refreshContacts() {
+  contacts.clear()
+  loadContacts()
+}
 let directory: CompanyContext | undefined
 let detail: CompanyContext | undefined
 
@@ -210,6 +217,7 @@ async function setup(member: CompanyEmployee) {
         <p v-if="notice" role="status" class="text-sm">{{ notice }}</p>
         <Button v-if="!create" :disabled="page.loading" @click="create = true">Unternehmen anlegen</Button>
         <CompanyEdit v-else-if="directory" :ctx="directory" @cancel="closeEdit" @saved="saved" />
+        <CompanyTransfer v-if="directory && !create" :ctx="directory" @changed="saved" />
         <header class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="font-semibold">Unternehmen</h2>
           <span class="text-xs text-muted-foreground" aria-live="polite"
@@ -281,6 +289,14 @@ async function setup(member: CompanyEmployee) {
       />
       <template v-else-if="selected">
         <Button variant="outline" @click="edit = true">Unternehmen bearbeiten</Button>
+        <CompanyTransfer
+          v-if="detail && !selected.archived_at"
+          :key="'transfer-' + selected.id"
+          :ctx="detail"
+          :company="selected"
+          :contacts="contacts.rows.value"
+          @changed="refreshContacts"
+        />
         <Button v-if="canViewMembers && !selected.archived_at" variant="outline" as-child
           ><NuxtLink :to="'/admin/accounts?company=' + selected.id">Firmenkonto einladen</NuxtLink></Button
         >
@@ -314,6 +330,18 @@ async function setup(member: CompanyEmployee) {
           :busy="busy"
           @setup="setup"
           @load="loadMembers"
+        />
+        <CoursePresetEditor
+          v-if="detail && !selected.archived_at && permissions.includes('courses.manage')"
+          :key="'presets-' + selected.id"
+          :company="selected.id"
+          :contacts="contacts.rows.value"
+        />
+        <CompanyRoster
+          v-if="detail && !selected.archived_at"
+          :key="'roster-' + selected.id"
+          :ctx="detail"
+          :company="selected"
         />
         <CompanyParticipants
           v-if="detail && !selected.archived_at && permissions.includes('courses.manage')"

@@ -67,11 +67,15 @@ function recordPackage(record: PlanningRecord): JsonRecordPackage {
         version: 1,
         kind: record.kind,
         target: { id: record.data.id, revision: record.data.revision },
-        changes: Object.fromEntries(
-          Object.entries(record.data.values).filter(([name]) =>
-            record.data.editable.includes(name),
+        changes: z
+          .record(z.string(), z.json())
+          .parse(
+            Object.fromEntries(
+              Object.entries(record.data.values).filter(([name]) =>
+                record.data.editable.includes(name),
+              ),
+            ),
           ),
-        ),
       };
 }
 

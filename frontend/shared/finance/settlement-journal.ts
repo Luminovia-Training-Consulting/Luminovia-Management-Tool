@@ -1,5 +1,5 @@
-import {csvCell,csvText} from "./csv.ts";
-import type {SettlementJournal} from "./settlement-journal-schema.ts";
+import { csvCell, csvText } from "./csv.ts";
+import type { SettlementJournal } from "./settlement-journal-schema.ts";
 
 type JournalItem = SettlementJournal["items"][number];
 
