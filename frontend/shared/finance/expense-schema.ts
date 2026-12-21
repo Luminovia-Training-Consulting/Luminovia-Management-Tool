@@ -1,27 +1,21 @@
 /** Canonical transport schemas for original-currency expense records. */
-import { z } from "zod";
-import { currencyCodes } from "../courses/currencies.ts";
+import { z } from 'zod'
+import { currencyCodes } from '../courses/currencies.ts'
 
-export const expenseStates = [
-  "submitted",
-  "correction",
-  "approved",
-  "rejected",
-  "reimbursed",
-] as const;
+export const expenseStates = ['submitted', 'correction', 'approved', 'rejected', 'reimbursed'] as const
 export const expenseCategories = [
-  "travel",
-  "parking",
-  "accommodation",
-  "meals",
-  "materials",
-  "other",
-] as const;
-const expenseState = z.enum(expenseStates);
-const currency = z.enum(currencyCodes);
-const money = z.string().regex(/^\d+(?:\.\d{1,2})?$/);
-const uuid = z.uuid();
-const date = z.iso.date();
+  'travel',
+  'parking',
+  'accommodation',
+  'meals',
+  'materials',
+  'other',
+] as const
+const expenseState = z.enum(expenseStates)
+const currency = z.enum(currencyCodes)
+const money = z.string().regex(/^\d+(?:\.\d{1,2})?$/)
+const uuid = z.uuid()
+const date = z.iso.date()
 const expense = z.object({
   id: uuid,
   claim_id: uuid,
@@ -49,8 +43,8 @@ const expense = z.object({
   paid_on: date.nullable(),
   payment_reference: z.string().nullable(),
   title: z.string(),
-});
-export type Expense = z.infer<typeof expense>;
+})
+export type Expense = z.infer<typeof expense>
 
 export const expenseReportSchema = z.object({
   items: z.array(expense).max(5000),
@@ -63,21 +57,17 @@ export const expenseReportSchema = z.object({
       outstanding: money,
     }),
   ),
-});
+})
 export const expenseOptionsSchema = z.array(
   z.object({
     claim_id: uuid,
     title: z.string(),
-    sessions: z.array(
-      z.object({ id: uuid, starts_at: z.iso.datetime({ offset: true }) }),
-    ),
+    sessions: z.array(z.object({ id: uuid, starts_at: z.iso.datetime({ offset: true }) })),
   }),
-);
-export const expenseInvoicesSchema = z.array(
-  z.object({ id: uuid, number: z.string() }),
-);
+)
+export const expenseInvoicesSchema = z.array(z.object({ id: uuid, number: z.string() }))
 export const expenseResultSchema = expense.pick({
   id: true,
   revision: true,
   state: true,
-});
+})

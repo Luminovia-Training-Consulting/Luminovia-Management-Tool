@@ -101,7 +101,11 @@ export function exchangeError(
   return {
     code:
       (detail.step === 'upload' && native === 'TRANSFER_FAILED' && http ? 'HTTP_' + http : native) ??
-      (transport === 'timeout' ? 'TRANSFER_TIMEOUT' : transport === 'network' ? 'TRANSFER_NETWORK' : undefined) ??
+      (transport === 'timeout'
+        ? 'TRANSFER_TIMEOUT'
+        : transport === 'network'
+          ? 'TRANSFER_NETWORK'
+          : undefined) ??
       locator?.toUpperCase() ??
       (http
         ? 'HTTP_' + http

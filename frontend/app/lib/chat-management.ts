@@ -1,4 +1,4 @@
-import {pageSchema,type PickerPage} from '../../shared/jobs/job-picker'
+import { pageSchema, type PickerPage } from '../../shared/jobs/job-picker'
 import { z } from 'zod'
 import { chatMention, type ChatMessage, type ChatMention, type ChatRoom } from './chat-history'
 import { mentionIds } from './chat-actions'
@@ -215,14 +215,28 @@ export function roomCommand(
     }
   }
 }
-export async function chatCourses(rpc:ChatRpc,search:string,previous?:PickerPage,selected?:string){
-const page=pageSchema.parse(await rpc('job_picker',{p_purpose:'participant_course',p_search:z.string().trim().max(120).parse(search),p_limit:40,p_selected_id:selected?id.parse(selected):null,p_cursor:previous?.next_cursor??null}))
-if(page.selected?.id!==selected||page.items.some(item=>!item.course_run_id)||page.selected&&!page.selected.course_run_id||page.next_cursor&&page.next_cursor.id===previous?.next_cursor?.id)return denied()
-const items=previous?[...previous.items,...page.items]:page.items
-if(new Set(items.map(item=>item.id)).size!==items.length)return denied()
-return {...page,items}
+export async function chatCourses(rpc: ChatRpc, search: string, previous?: PickerPage, selected?: string) {
+  const page = pageSchema.parse(
+    await rpc('job_picker', {
+      p_purpose: 'participant_course',
+      p_search: z.string().trim().max(120).parse(search),
+      p_limit: 40,
+      p_selected_id: selected ? id.parse(selected) : null,
+      p_cursor: previous?.next_cursor ?? null,
+    }),
+  )
+  if (
+    page.selected?.id !== selected ||
+    page.items.some((item) => !item.course_run_id) ||
+    (page.selected && !page.selected.course_run_id) ||
+    (page.next_cursor && page.next_cursor.id === previous?.next_cursor?.id)
+  )
+    return denied()
+  const items = previous ? [...previous.items, ...page.items] : page.items
+  if (new Set(items.map((item) => item.id)).size !== items.length) return denied()
+  return { ...page, items }
 }
-export async function chatGroups(request: ChatRpc, actor: string,courseAccess=false) {
+export async function chatGroups(request: ChatRpc, actor: string, courseAccess = false) {
   const [roles, inbox] = await Promise.all([
     request('session_directory', { p_lookup: 'roles', user: actor }).then((raw) =>
       z.array(z.string()).parse(raw),
@@ -230,11 +244,14 @@ export async function chatGroups(request: ChatRpc, actor: string,courseAccess=fa
     request('topic_invitation_inbox').then((raw) => incoming.parse(raw)),
   ])
   const canCreate = roles.some((role) => staff.includes(role))
-  const directory=canCreate?contacts.parse(await request('chat_contacts')).filter(m=>m.id!==actor):[]
-  const people=directory.filter(m=>m.roles.some(role=>staff.includes(role)))
+  const directory = canCreate
+    ? contacts.parse(await request('chat_contacts')).filter((m) => m.id !== actor)
+    : []
+  const people = directory.filter((m) => m.roles.some((role) => staff.includes(role)))
   return {
     inbox,
-    people,coursePeople:courseAccess&&canCreate?directory:undefined,
+    people,
+    coursePeople: courseAccess && canCreate ? directory : undefined,
     canCreate,
     lounge: roles.some((role) => ['admin', 'lecturer', 'senior_lecturer'].includes(role)),
   }
@@ -243,7 +260,7 @@ export type ChatGroups = Awaited<ReturnType<typeof chatGroups>>
 export type GroupChange =
   | { action: 'lounge' }
   | { action: 'create'; title: string; people: string[]; strict: boolean }
-  | { action: 'course';job:string;title:string;people:string[] }
+  | { action: 'course'; job: string; title: string; people: string[] }
   | { action: 'respond'; id: string; accept: boolean }
 export async function changeGroup(request: ChatRpc, groups: ChatGroups, change: GroupChange) {
   if (change.action === 'lounge') {
@@ -259,17 +276,24 @@ export async function changeGroup(request: ChatRpc, groups: ChatGroups, change: 
     if (target !== invite.room_id) return denied()
     return change.accept ? target : undefined
   }
-  const directory=change.action==='course'?groups.coursePeople:groups.people
+  const directory = change.action === 'course' ? groups.coursePeople : groups.people
   if (!groups.canCreate || !directory || change.people.some((key) => !directory.some((m) => m.id === key)))
     return denied()
   const title = z.string().trim().min(1).max(120).parse(change.title)
   const ids = z.array(id).max(60).parse(change.people)
   if (new Set(ids).size !== ids.length) return denied()
-  if(change.action==='course'){
-const result=await chatCourses(request,'',undefined,change.job)
-if(!result.selected)return denied()
-return id.parse(await request('create_chat_group',{p_kind:'participant_course',p_title:title,p_member_ids:ids,p_job_id:result.selected.id}))
-}
+  if (change.action === 'course') {
+    const result = await chatCourses(request, '', undefined, change.job)
+    if (!result.selected) return denied()
+    return id.parse(
+      await request('create_chat_group', {
+        p_kind: 'participant_course',
+        p_title: title,
+        p_member_ids: ids,
+        p_job_id: result.selected.id,
+      }),
+    )
+  }
   return id.parse(
     await (change.strict
       ? request('create_invitation_only_topic', { p_title: title, p_invitee_ids: ids })

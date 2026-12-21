@@ -21,8 +21,8 @@ const disclosureLabel = computed(() =>
   props.operation.summary ? `${props.operation.path} — ${props.operation.summary}` : props.operation.path,
 )
 
-const hasResponses = computed(
-  () => Boolean(props.operation.responses && Object.keys(props.operation.responses).length > 0),
+const hasResponses = computed(() =>
+  Boolean(props.operation.responses && Object.keys(props.operation.responses).length > 0),
 )
 
 function methodVariant(method: ApiHttpMethod) {

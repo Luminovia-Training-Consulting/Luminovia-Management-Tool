@@ -149,11 +149,11 @@ For the other implemented personal settings, read the matching getter first and 
 
 | Read / save RPC | Save request shape | Owning validation |
 | --- | --- | --- |
-| `dashboard_preferences` / `save_dashboard_preferences` | `p_payload:{widget_order:["teaching_day","activity","contracts","files","followups"],hidden_widgets:[]},p_expected_version:number`; order is a permutation of the five IDs | [dashboard schema](../src/features/dashboard/personal-api.ts) |
-| `notification_preferences` / `save_notification_preferences` | `p_payload:{chat:boolean,forum:boolean,job_updates:boolean,reminders:boolean,events?:boolean,invoices?:boolean},p_expected_version:number` | [notification schema](../src/features/notifications/api.ts) |
-| `notification_channel_preferences` / `save_notification_channel_preferences` | `p_payload:{email:{…},push:{…}},p_expected_version:number`; read the available category switches and use version zero for the first save | [channel preferences schema](../src/features/notifications/channel-preferences-schema.ts) |
-| `attention_preferences` / `save_attention_preferences` | `p_payload:{enabled:boolean,start_time:"HH:mm",end_time:"HH:mm",time_zone:"Europe/Berlin"},p_expected_version:number`; times must differ | [attention schema](../src/features/notifications/attention-api.ts) |
-| `delivery_preferences` / `save_delivery_preferences` | `p_payload:{email_enabled:boolean,quiet_start:null|"HH:mm",quiet_end:null|"HH:mm",time_zone:"Europe/Berlin"},p_expected_version:number`; quiet times are both null or both distinct valid times | [delivery schema](../src/features/notifications/delivery-api.ts) |
+| `dashboard_preferences` / `save_dashboard_preferences` | `p_payload:{widget_order:["teaching_day","activity","contracts","files","followups"],hidden_widgets:[]},p_expected_version:number`; order is a permutation of the five IDs | [dashboard schema](../frontend/shared/settings/personal-schema.ts) |
+| `notification_preferences` / `save_notification_preferences` | `p_payload:{chat:boolean,forum:boolean,job_updates:boolean,reminders:boolean,events?:boolean,invoices?:boolean},p_expected_version:number` | [notification schema](../frontend/shared/settings/schema.ts) |
+| `notification_channel_preferences` / `save_notification_channel_preferences` | `p_payload:{email:{…},push:{…}},p_expected_version:number`; read the available category switches and use version zero for the first save | [channel preferences schema](../frontend/shared/settings/channel-preferences-schema.ts) |
+| `attention_preferences` / `save_attention_preferences` | `p_payload:{enabled:boolean,start_time:"HH:mm",end_time:"HH:mm",time_zone:"Europe/Berlin"},p_expected_version:number`; times must differ | [attention schema](../frontend/shared/settings/schema.ts) |
+| `delivery_preferences` / `save_delivery_preferences` | `p_payload:{email_enabled:boolean,quiet_start:null|"HH:mm",quiet_end:null|"HH:mm",time_zone:"Europe/Berlin"},p_expected_version:number`; quiet times are both null or both distinct valid times | [delivery schema](../frontend/shared/settings/schema.ts) |
 
 The listed zone is an IANA example, not a required location. Save responses return the current settings and version. A stale version is a conflict requiring reload; supplied JSON still undergoes server-side validation. The source schemas and owning SQL define further constraints.
 

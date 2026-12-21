@@ -49,11 +49,7 @@ const emit = defineEmits<{
     <Button variant="outline" :disabled="busy" @click="emit('action', { action: 'refresh' })"
       >Erinnerungen abrufen</Button
     >
-    <Button
-      v-if="inbox.unread_count && !confirm"
-      variant="outline"
-      :disabled="busy"
-      @click="confirm = true"
+    <Button v-if="inbox.unread_count && !confirm" variant="outline" :disabled="busy" @click="confirm = true"
       >Alle als gelesen markieren</Button
     >
     <template v-if="confirm"

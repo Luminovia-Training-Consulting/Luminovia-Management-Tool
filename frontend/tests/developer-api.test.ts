@@ -278,9 +278,8 @@ describe('ApiCatalogueBrowser organism', () => {
 
 describe('AdminLecturerBlocks template', () => {
   it('renders PageHeader, loads active companies, mounts CompanyRoster with autoLoadBlocks and aborts on unmount', async () => {
-    const { default: AdminLecturerBlocks } = await import(
-      '../app/components/templates/AdminLecturerBlocks.vue'
-    )
+    const { default: AdminLecturerBlocks } =
+      await import('../app/components/templates/AdminLecturerBlocks.vue')
     const outerCtrl = new AbortController()
     const ctx: CompanyContext = {
       client: {} as SupabaseClient,

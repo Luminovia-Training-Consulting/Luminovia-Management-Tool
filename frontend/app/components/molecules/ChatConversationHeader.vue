@@ -68,12 +68,7 @@ defineEmits<{
     </Button>
   </header>
   <div v-if="anchor === undefined" class="flex flex-wrap gap-1 border-b px-3 py-1">
-    <Button
-      size="sm"
-      variant="ghost"
-      :disabled="loading || busy || hasFailure"
-      @click="$emit('act', 'read')"
-    >
+    <Button size="sm" variant="ghost" :disabled="loading || busy || hasFailure" @click="$emit('act', 'read')">
       <component :is="room.unread ? MailOpen : Mail" aria-hidden="true" />
       {{ room.unread ? 'Als gelesen markieren' : 'Als ungelesen markieren' }}
     </Button>

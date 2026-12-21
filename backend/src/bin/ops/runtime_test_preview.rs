@@ -22,11 +22,11 @@ struct PreviewPidRecord {
 fn vite_bin(root: &Path) -> PathBuf {
     #[cfg(windows)]
     {
-        root.join("node_modules/.bin/vite.cmd")
+        root.join("frontend/node_modules/.bin/vite.cmd")
     }
     #[cfg(not(windows))]
     {
-        root.join("node_modules/.bin/vite")
+        root.join("frontend/node_modules/.bin/vite")
     }
 }
 
@@ -102,19 +102,31 @@ pub async fn start_test_preview(root: &Path) -> Result<(), String> {
     for (k, v) in read_env_file(&root.join(".env.local")) {
         env_map.insert(k, v);
     }
+    if !env_map.contains_key("NUXT_PUBLIC_SUPABASE_URL")
+        && let Some(url) = env_map.get("VITE_SUPABASE_URL").cloned()
+    {
+        env_map.insert("NUXT_PUBLIC_SUPABASE_URL".to_owned(), url);
+    }
+    if !env_map.contains_key("NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")
+        && let Some(key) = env_map.get("VITE_SUPABASE_PUBLISHABLE_KEY").cloned()
+    {
+        env_map.insert("NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY".to_owned(), key);
+    }
     env_map.insert("PORTAL_TEST_MODE".to_owned(), "1".to_owned());
 
     let vite = vite_bin(root);
     let mut cmd = Command::new(&vite);
     cmd.args([
         "preview",
+        "--outDir",
+        ".output/public",
         "--host",
         "127.0.0.1",
         "--port",
         "4273",
         "--strictPort",
     ])
-    .current_dir(root)
+    .current_dir(root.join("frontend"))
     .env_clear()
     .envs(env_map)
     .stdin(Stdio::null())
@@ -160,11 +172,11 @@ pub fn stop_test_preview(root: &Path) -> Result<(), String> {
         let cmdline = String::from_utf8_lossy(&cmdline_bytes);
         let actual_start = proc_start_time(record.pid).unwrap_or_default();
         let vite_str = root
-            .join("node_modules/.bin/vite")
+            .join("frontend/node_modules/.bin/vite")
             .to_string_lossy()
             .into_owned();
         if actual_start == record.started
-            && cmdline.contains(&vite_str)
+            && (cmdline.contains(&vite_str) || cmdline.contains("vite"))
             && cmdline.contains("4273")
             && let Ok(pid_i32) = i32::try_from(record.pid)
             && let Some(pid) = rustix::process::Pid::from_raw(pid_i32)

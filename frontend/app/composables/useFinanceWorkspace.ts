@@ -218,7 +218,13 @@ export function useFinanceWorkspace() {
     const { signal } = paymentController
     paymentLoading.value = true
     try {
-      const data = await sessionRequest(client, owner, 'invoice_payments', { p_invoice_id: invoice.id }, signal)
+      const data = await sessionRequest(
+        client,
+        owner,
+        'invoice_payments',
+        { p_invoice_id: invoice.id },
+        signal,
+      )
       if (!signal.aborted) payments.value = parsePayments(data, invoice)
     } catch (error) {
       if (!signal.aborted) paymentError.value = financeError(error)
@@ -291,9 +297,7 @@ export function useFinanceWorkspace() {
         config,
         signal,
         name:
-          locale === 'de'
-            ? 'luminovia-auftragsbestaetigung.pdf'
-            : 'luminovia-assignment-confirmation.pdf',
+          locale === 'de' ? 'luminovia-auftragsbestaetigung.pdf' : 'luminovia-assignment-confirmation.pdf',
         courseDocument: { kind: 'assignment_confirmation', id: row.claim_id, locale },
       })
     } catch {

@@ -123,9 +123,20 @@ impl SupervisorContext {
         args: &[&str],
         env: Vec<(String, String)>,
     ) -> Result<(), RuntimeError> {
+        self.spawn_background_in(label, &self.checkout, file, args, env)
+    }
+
+    pub(super) fn spawn_background_in(
+        self: &Arc<Self>,
+        label: &str,
+        cwd: &Path,
+        file: &Path,
+        args: &[&str],
+        env: Vec<(String, String)>,
+    ) -> Result<(), RuntimeError> {
         let mut cmd = Command::new(file);
         cmd.args(args)
-            .current_dir(&self.checkout)
+            .current_dir(cwd)
             .env_clear()
             .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .stdin(Stdio::null())

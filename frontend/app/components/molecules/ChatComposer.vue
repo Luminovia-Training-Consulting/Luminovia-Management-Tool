@@ -45,8 +45,7 @@ const showPicker = ref(false)
       /></Button>
     </div>
     <div v-if="attachment" class="flex items-center justify-between gap-2 rounded-md bg-muted px-2 text-sm">
-      <span class="truncate">{{ attachment.name }}</span
-      ><Button
+      <span class="truncate">{{ attachment.name }}</span><Button
         variant="ghost"
         size="icon"
         aria-label="Anhang entfernen"

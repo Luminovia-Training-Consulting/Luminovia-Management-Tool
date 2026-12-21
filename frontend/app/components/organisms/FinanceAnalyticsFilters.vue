@@ -57,9 +57,7 @@ const statusLabels = {
 <template>
   <div v-if="showForm" class="flex flex-wrap gap-1">
     <Button
-      v-for="preset in scope === 'staff'
-        ? [...analyticsPresets, ...staffAnalyticsPresets]
-        : analyticsPresets"
+      v-for="preset in scope === 'staff' ? [...analyticsPresets, ...staffAnalyticsPresets] : analyticsPresets"
       :key="preset"
       size="sm"
       variant="ghost"

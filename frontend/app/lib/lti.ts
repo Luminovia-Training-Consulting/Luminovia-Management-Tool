@@ -131,11 +131,11 @@ export function ltiSessionMatches(expected: LtiAuthSession, current: LtiAuthSess
   const currentBoundary = ltiSessionBoundary(current?.access_token)
   return Boolean(
     expected &&
-      current &&
-      expectedBoundary &&
-      currentBoundary &&
-      expected.user.id === current.user.id &&
-      expectedBoundary === currentBoundary,
+    current &&
+    expectedBoundary &&
+    currentBoundary &&
+    expected.user.id === current.user.id &&
+    expectedBoundary === currentBoundary,
   )
 }
 

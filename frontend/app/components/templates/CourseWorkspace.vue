@@ -100,7 +100,9 @@ const section = computed({
           @price-request="$emit('priceRequest', $event)"
         >
           <JobPublishDraft
-            v-if="manageOrders && !course.archived_at && (job.status === 'draft' || job.status === 'published')"
+            v-if="
+              manageOrders && !course.archived_at && (job.status === 'draft' || job.status === 'published')
+            "
             :job-id="job.id"
             :published="job.status === 'published'"
             @changed="$emit('reload')"
@@ -123,11 +125,7 @@ const section = computed({
       />
     </TabsContent>
     <TabsContent value="lti">
-      <CourseLtiTools
-        v-if="section === 'lti'"
-        :run="course.id"
-        :read-only="Boolean(course.archived_at)"
-      />
+      <CourseLtiTools v-if="section === 'lti'" :run="course.id" :read-only="Boolean(course.archived_at)" />
     </TabsContent>
   </TabsRoot>
 </template>

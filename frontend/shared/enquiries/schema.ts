@@ -1,22 +1,16 @@
 /** Wire projections decoded by the portal and documented by OpenAPI. */
-import { z } from "zod";
+import { z } from 'zod'
 
-const instant = z.iso.datetime({ offset: true });
+const instant = z.iso.datetime({ offset: true })
 
-export const enquiryStatuses = [
-  "received",
-  "reviewing",
-  "awaiting_customer",
-  "converted",
-  "closed",
-] as const;
-const choice = z.object({ id: z.uuid(), label: z.string() });
+export const enquiryStatuses = ['received', 'reviewing', 'awaiting_customer', 'converted', 'closed'] as const
+const choice = z.object({ id: z.uuid(), label: z.string() })
 export const enquiryContextSchema = z.object({
   organisations: z.array(choice),
   templates: z.array(choice),
   staff: z.array(choice),
   can_convert: z.boolean(),
-});
+})
 const listItem = z.object({
   id: z.uuid(),
   company_name: z.string(),
@@ -26,12 +20,12 @@ const listItem = z.object({
   received_at: instant,
   updated_at: instant,
   responsible_name: z.string().nullable(),
-});
+})
 export const enquiryPageSchema = z.object({
   items: z.array(listItem).max(100),
   has_more: z.boolean(),
   next_cursor: z.object({ at: instant, id: z.uuid() }).nullable(),
-});
+})
 export const enquiryDetailSchema = z.object({
   id: z.uuid(),
   status: z.enum(enquiryStatuses),
@@ -51,9 +45,9 @@ export const enquiryDetailSchema = z.object({
     message: z.string(),
     preferred_dates: z.string(),
     duration: z.string(),
-    delivery_type: z.enum(["online", "onsite", "flexible"]),
+    delivery_type: z.enum(['online', 'onsite', 'flexible']),
     time_zone: z.string(),
-    locale: z.enum(["de", "en"]),
+    locale: z.enum(['de', 'en']),
     privacy_notice_version: z.string(),
     consent: z.literal(true),
   }),
@@ -66,29 +60,20 @@ export const enquiryDetailSchema = z.object({
       created_at: instant,
     }),
   ),
-});
-export type Enquiry = z.infer<typeof enquiryDetailSchema>;
-export type EnquiryContext = z.infer<typeof enquiryContextSchema>;
-export type Cursor = z.infer<typeof enquiryPageSchema>["next_cursor"];
+})
+export type Enquiry = z.infer<typeof enquiryDetailSchema>
+export type EnquiryContext = z.infer<typeof enquiryContextSchema>
+export type Cursor = z.infer<typeof enquiryPageSchema>['next_cursor']
 export type EnquiryAction =
-  | "status"
-  | "assign"
-  | "link_customer"
-  | "create_customer"
-  | "convert"
-  | "unlink_course"
-  | "note";
+  'status' | 'assign' | 'link_customer' | 'create_customer' | 'convert' | 'unlink_course' | 'note'
 
 /** Offer meaningful next choices; PostgreSQL independently enforces the lifecycle. */
-export function nextEnquiryStatuses(status: Enquiry["status"]) {
-  return status === "received"
-    ? (["reviewing", "closed"] as const)
-    : status === "reviewing"
-      ? (["awaiting_customer", "closed"] as const)
-      : status === "awaiting_customer" || status === "closed"
-        ? ([
-            "reviewing",
-            ...(status === "awaiting_customer" ? (["closed"] as const) : []),
-          ] as const)
-        : [];
+export function nextEnquiryStatuses(status: Enquiry['status']) {
+  return status === 'received'
+    ? (['reviewing', 'closed'] as const)
+    : status === 'reviewing'
+      ? (['awaiting_customer', 'closed'] as const)
+      : status === 'awaiting_customer' || status === 'closed'
+        ? (['reviewing', ...(status === 'awaiting_customer' ? (['closed'] as const) : [])] as const)
+        : []
 }

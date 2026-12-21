@@ -71,7 +71,7 @@ impl MergeGitFixture {
         Self {
             checkout: head.clone(),
             parents: format!("{head} {base} {contrib}\n"),
-            diff: "src/features/help/catalog.ts\0".to_owned(),
+            diff: "frontend/app/pages/help.vue\0".to_owned(),
             fail_at: None,
             calls: Rc::new(RefCell::new(Vec::new())),
         }
@@ -131,7 +131,6 @@ fn only_known_documentation_and_contribution_templates_use_docs_profile() {
         "LICENSE",
         "PRODUCT.md",
         "FEATURES.md",
-        "design-qa.md",
         "docs/FEATURES.md",
         "docs/design-qa.md",
         "DEVELOPMENT.md",
@@ -159,11 +158,11 @@ fn only_known_documentation_and_contribution_templates_use_docs_profile() {
 #[test]
 fn ordinary_frontend_and_static_changes_use_standard_acceptance() {
     for path in [
-        "src/features/dashboard/dashboard.tsx",
-        "src/features/operations/schedule.test.ts",
-        "src/features/help/catalog.ts",
-        "src/components/ui/button.tsx",
-        "src/styles.css",
+        "frontend/app/pages/dashboard.vue",
+        "frontend/app/pages/help.vue",
+        "frontend/app/components/ui/Button.vue",
+        "frontend/app/components/operations/ScheduleTable.ts",
+        "frontend/app/assets/main.css",
         "public/brand/logo.svg",
         "public/brand/heading.woff2",
         "public/icons/app.png",
@@ -189,18 +188,25 @@ fn backend_private_access_shared_state_tooling_and_unknown_paths_require_full() 
         "scripts/testing/database.mjs",
         "tests/e2e/jobs.spec.ts",
         "data/course-building-blocks.json",
-        "src/features/auth/login.tsx",
-        "src/features/auth/flows.test.tsx",
-        "src/features/files/files.tsx",
-        "src/features/chat/messages.tsx",
-        "src/lib/queries.ts",
-        "src/lib/supabase.ts",
-        "src/app/shell.tsx",
-        "src/app/app.tsx",
-        "src/main.tsx",
-        "src/test/setup.ts",
-        "src/features/example/query-keys.ts",
-        "src/components/identity.ts",
+        "design-qa.md",
+        "frontend/app/lib/portal-auth.ts",
+        "frontend/app/lib/queries.ts",
+        "frontend/app/composables/useSession.ts",
+        "frontend/app/middleware/auth.global.ts",
+        "frontend/app/plugins/portal.client.ts",
+        "frontend/app/router.options.ts",
+        "frontend/app/app.vue",
+        "frontend/nuxt.config.ts",
+        "frontend/scripts/conformance.ts",
+        "frontend/e2e/jobs.spec.ts",
+        "frontend/e2e-academy/academy.spec.ts",
+        "frontend/e2e-live/roles.spec.ts",
+        "frontend/tests/unit.test.ts",
+        "frontend/package.json",
+        "frontend/package-lock.json",
+        "frontend/app/pages/example/query-keys.ts",
+        "frontend/app/components/identity.ts",
+        "frontend/app/new-directory/unreviewed.ts",
         "package.json",
         "package-lock.json",
         ".node-version",
@@ -246,7 +252,7 @@ fn empty_invalid_and_ambiguous_paths_fail_closed() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn ready_ui_and_docs_prs_require_full_acceptance() {
-    for path in ["src/features/operations/courses.tsx", "README.md"] {
+    for path in ["frontend/app/pages/courses.vue", "README.md"] {
         let mut fixture = MergeGitFixture::new();
         fixture.diff = format!("{path}\0");
         let payload = draft_payload(false, "synchronize").to_string();
@@ -261,10 +267,7 @@ async fn ready_ui_and_docs_prs_require_full_acceptance() {
 async fn bound_draft_ui_and_docs_events_preserve_whitelist_optimizations() {
     for action in ["opened", "reopened", "synchronize"] {
         for (path, profile) in [
-            (
-                "src/features/operations/courses.tsx",
-                ScopeProfile::Standard,
-            ),
+            ("frontend/app/pages/courses.vue", ScopeProfile::Standard),
             ("README.md", ScopeProfile::Docs),
         ] {
             let mut payload = draft_payload(true, action);
@@ -471,7 +474,7 @@ async fn invalid_runner_inputs_and_malformed_events_fail_full_without_leaking() 
 async fn rename_out_of_sensitive_path_and_deletion_require_full() {
     let payload_str = draft_payload(true, "synchronize").to_string();
     for diff in [
-        "src/features/auth/login.tsx\0docs/login.md\0",
+        "frontend/app/lib/portal-auth.ts\0docs/login.md\0",
         "supabase/migrations/20261116120000_change.sql\0",
     ] {
         let mut fixture = MergeGitFixture::new();

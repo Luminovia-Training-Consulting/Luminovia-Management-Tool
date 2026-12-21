@@ -2,8 +2,6 @@
 import js from "@eslint/js";
 import globals from "globals";
 import tseslint from "typescript-eslint";
-import hooks from "eslint-plugin-react-hooks";
-import refresh from "eslint-plugin-react-refresh";
 
 export default tseslint.config(
     {
@@ -12,8 +10,10 @@ export default tseslint.config(
             "dist",
             "frontend/.theme",
             "frontend/.nuxt",
+            "frontend/.nuxt-*",
             "frontend/.output",
             "frontend/dist",
+            "frontend/node_modules",
             "frontend/test-results",
             "frontend/playwright-report",
             "deploy/lms-content/h5p/dist",
@@ -29,7 +29,7 @@ export default tseslint.config(
     js.configs.recommended,
     ...tseslint.configs.recommended,
     {
-        files: ["frontend/scripts/**/*.ts"],
+        files: ["frontend/scripts/**/*.{ts,mjs}"],
         languageOptions: {globals: globals.node},
     },
     {
@@ -37,8 +37,8 @@ export default tseslint.config(
         languageOptions: {globals: globals.browser},
     },
     {
-        files: ["tests/frontend-checks/**/*.mjs", "vite-plugins/**/*.ts", "*.{js,ts}"],
-        // Frontend check, Vite plugin and root config programs run in Node, not in the browser.
+        files: ["*.{js,ts}"],
+        // Root config programs run in Node, not in the browser.
         languageOptions: {globals: globals.node},
     },
     {
@@ -48,17 +48,5 @@ export default tseslint.config(
     {
         files: ["deploy/lms-content/h5p/virtual-files.js"],
         languageOptions: {globals: globals.serviceworker},
-    },
-    {
-        files: ["src/**/*.{ts,tsx}"],
-        // Hook dependencies and Fast Refresh contracts apply to React source.
-        plugins: {"react-hooks": hooks, "react-refresh": refresh},
-        rules: {
-            ...hooks.configs.recommended.rules,
-            "react-refresh/only-export-components": [
-                "warn",
-                {allowConstantExport: true},
-            ],
-        },
     },
 );

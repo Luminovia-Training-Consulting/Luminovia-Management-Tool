@@ -28,15 +28,15 @@ defineEmits<{
     <p v-if="group.max_attempts != null" class="text-xs text-muted-foreground">
       Versuche: {{ group.max_attempts }}
     </p>
-    <p v-if="group.rubric" class="text-xs text-muted-foreground">
-      Eigenes Bewertungsraster hinterlegt.
-    </p>
+    <p v-if="group.rubric" class="text-xs text-muted-foreground">Eigenes Bewertungsraster hinterlegt.</p>
     <p v-if="group.locked" class="text-xs text-muted-foreground">
       Mitglieder sind nach der ersten Abgabe gesperrt. Titel, Frist, Versuche und Bewertungsraster bleiben
       anpassbar.
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" :disabled="disabled" @click="$emit('edit', group)">Bearbeiten</Button>
+      <Button size="sm" variant="outline" :disabled="disabled" @click="$emit('edit', group)"
+        >Bearbeiten</Button
+      >
       <Button
         v-if="!group.locked"
         size="sm"

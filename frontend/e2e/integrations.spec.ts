@@ -1,6 +1,14 @@
 import { test, expect } from '@playwright/test'
 import { actor, signIn } from './isolated-login'
-import { access, analytics, companyAccess, intake, invoice, ledger, snapshot } from '../tests/fixtures/finance'
+import {
+  access,
+  analytics,
+  companyAccess,
+  intake,
+  invoice,
+  ledger,
+  snapshot,
+} from '../tests/fixtures/finance'
 
 const claim = 'd4f1a10a-5b20-4f7c-8e33-9f21f9937111'
 const runId = '02cf61e1-98ab-41e0-b2ab-4bd33c59bc55'

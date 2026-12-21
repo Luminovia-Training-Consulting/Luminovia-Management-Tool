@@ -70,12 +70,14 @@ it('wires /assistance and /help in both internal and Academy navigation', () => 
   expect(editionAllows(internal, '/help')).toBe(true)
   expect(editionAllows(academy, '/assistance')).toBe(true)
   expect(editionAllows(academy, '/help')).toBe(true)
-  expect(
-    navigation(internal, [], available, '/assistance').flatMap((g) => g.items.map((i) => i.to)),
-  ).toEqual(['/assistance', '/help', '/support'])
-  expect(
-    navigation(academy, [], available, '/assistance').flatMap((g) => g.items.map((i) => i.to)),
-  ).toEqual(['/assistance', '/help', '/support/access'])
+  expect(navigation(internal, [], available, '/assistance').flatMap((g) => g.items.map((i) => i.to))).toEqual(
+    ['/assistance', '/help', '/support'],
+  )
+  expect(navigation(academy, [], available, '/assistance').flatMap((g) => g.items.map((i) => i.to))).toEqual([
+    '/assistance',
+    '/help',
+    '/support/access',
+  ])
   expect(
     navigation(internal, [], available, '/help')
       .flatMap((g) => g.items)

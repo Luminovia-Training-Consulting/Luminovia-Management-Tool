@@ -159,8 +159,7 @@ async function downloadEntry(entry: CourseSubmissionEntry) {
   try {
     await downloadCourseSubmission(scopedContext(actionController.signal), props.room, entry)
   } catch {
-    if (!actionController.signal.aborted)
-      actionError.value = 'Die Datei konnte nicht heruntergeladen werden.'
+    if (!actionController.signal.aborted) actionError.value = 'Die Datei konnte nicht heruntergeladen werden.'
   } finally {
     if (!actionController.signal.aborted) busy.value = false
   }
@@ -179,8 +178,7 @@ async function confirmRemove() {
     notice.value = 'Abgabe zurückgezogen.'
     reloadTick.value++
   } catch {
-    if (!actionController.signal.aborted)
-      actionError.value = 'Die Abgabe konnte nicht zurückgezogen werden.'
+    if (!actionController.signal.aborted) actionError.value = 'Die Abgabe konnte nicht zurückgezogen werden.'
   } finally {
     if (!actionController.signal.aborted) busy.value = false
   }

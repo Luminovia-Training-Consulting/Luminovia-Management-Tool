@@ -30,10 +30,12 @@ watch(
     :class="{ 'border-primary': item.important }"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <strong class="text-sm text-primary">{{ item.important ? 'Wichtig' : 'Information' }}</strong
-      ><Button size="sm" variant="ghost" @click="english = !english">{{
-        english ? 'Deutsch' : 'English'
-      }}</Button>
+      <strong class="text-sm text-primary">{{ item.important ? 'Wichtig' : 'Information' }}</strong><Button
+        size="sm"
+        variant="ghost"
+        @click="english = !english"
+        >{{ english ? 'Deutsch' : 'English' }}</Button
+      >
     </div>
     <div :lang="english ? 'en' : 'de'">
       <h2 class="text-lg font-semibold">{{ english ? item.title_en : item.title_de }}</h2>

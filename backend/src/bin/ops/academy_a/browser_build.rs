@@ -22,6 +22,34 @@ use std::process::{Command, ExitCode, Stdio};
 
 const MAX_RELEASE_INPUT_BYTES: usize = 16_384;
 
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), AcademyError> {
+    fs::create_dir_all(dst)
+        .map_err(|e| AcademyError::new("academy_browser_output", e.to_string()))?;
+    for entry in
+        fs::read_dir(src).map_err(|e| AcademyError::new("academy_browser_output", e.to_string()))?
+    {
+        let entry =
+            entry.map_err(|e| AcademyError::new("academy_browser_output", e.to_string()))?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        let meta = fs::symlink_metadata(&from)
+            .map_err(|e| AcademyError::new("academy_browser_output", e.to_string()))?;
+        if meta.file_type().is_symlink() {
+            return Err(AcademyError::new(
+                "academy_browser_output",
+                "Unexpected symlink in customer browser output.",
+            ));
+        }
+        if meta.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else if meta.is_file() {
+            fs::copy(&from, &to)
+                .map_err(|e| AcademyError::new("academy_browser_output", e.to_string()))?;
+        }
+    }
+    Ok(())
+}
+
 fn read_browser_output(root: &Path) -> Result<BTreeMap<String, Vec<u8>>, AcademyError> {
     let mut files = BTreeMap::new();
     let mut total: usize = 0;
@@ -215,24 +243,25 @@ fn build_academy_browser_package(output: &Path) -> Result<BrowserManifest, Acade
             "Packaging requires an explicit customer edition.",
         ));
     }
-    let modules = fs::canonicalize(release_root.join("node_modules"))
+    let frontend_dir = source.join("frontend");
+    let modules = fs::canonicalize(release_root.join("frontend/node_modules"))
         .map_err(|e| AcademyError::new("academy_browser_build", e.to_string()))?;
     #[cfg(unix)]
-    std::os::unix::fs::symlink(&modules, source.join("node_modules"))
+    std::os::unix::fs::symlink(&modules, frontend_dir.join("node_modules"))
         .map_err(|e| AcademyError::new("academy_browser_build", e.to_string()))?;
     #[cfg(windows)]
-    std::os::windows::fs::symlink_dir(&modules, source.join("node_modules"))
+    std::os::windows::fs::symlink_dir(&modules, frontend_dir.join("node_modules"))
         .map_err(|e| AcademyError::new("academy_browser_build", e.to_string()))?;
 
     let operator_bin = academy_operator_bin()?;
-    let vite_bin = modules.join("vite/bin/vite.js");
+    #[cfg(windows)]
+    let nuxt_bin = frontend_dir.join("node_modules/.bin/nuxt.cmd");
+    #[cfg(not(windows))]
+    let nuxt_bin = frontend_dir.join("node_modules/.bin/nuxt");
     let path_env = std::env::var("PATH").unwrap_or_default();
-    let vite_status = Command::new("node")
-        .arg(&vite_bin)
-        .arg("build")
-        .arg("--outDir")
-        .arg(&dist)
-        .current_dir(&source)
+    let nuxt_status = Command::new(&nuxt_bin)
+        .arg("generate")
+        .current_dir(&frontend_dir)
         .env_clear()
         .env("PATH", &path_env)
         .env("NODE_ENV", "production")
@@ -244,17 +273,44 @@ fn build_academy_browser_package(output: &Path) -> Result<BrowserManifest, Acade
         .env("PORTAL_ACADEMY_DELIVERY_TRACE", &trace_path)
         .env("VITE_SUPABASE_URL", &backend)
         .env("VITE_SUPABASE_PUBLISHABLE_KEY", &key_str)
+        .env("NUXT_PUBLIC_SUPABASE_URL", &backend)
+        .env("NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", &key_str)
+        .env("NUXT_PUBLIC_INSTALLATION_EDITION", &brand.edition)
+        .env("NUXT_PUBLIC_INSTALLATION_ID", &brand.installation_id)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .status();
-    if !vite_status.is_ok_and(|s| s.success()) {
+    if !nuxt_status.is_ok_and(|s| s.success()) {
         return Err(AcademyError::new(
-            "academy_vite_failed",
-            "Customer browser compilation failed. Run the customer Vite build locally for details.",
+            "academy_nuxt_failed",
+            "Customer browser compilation failed. Run the customer Nuxt build locally for details.",
         ));
     }
-    let lock_path = source.join("package-lock.json");
+    let sync_script = frontend_dir.join("scripts/sync-dist.mjs");
+    let built_dir = if sync_script.is_file() {
+        let sync_status = Command::new("node")
+            .arg(&sync_script)
+            .current_dir(&frontend_dir)
+            .env_clear()
+            .env("PATH", &path_env)
+            .env("NODE_ENV", "production")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .status();
+        if !sync_status.is_ok_and(|s| s.success()) {
+            return Err(AcademyError::new(
+                "academy_nuxt_failed",
+                "Customer browser output sync failed.",
+            ));
+        }
+        source.join("dist")
+    } else {
+        frontend_dir.join(".output/public")
+    };
+    copy_dir_recursive(&built_dir, &dist)?;
+    let lock_path = frontend_dir.join("package-lock.json");
     write_academy_browser_inventory(
         &dist,
         &trace_path,

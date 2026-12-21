@@ -125,10 +125,7 @@ function validImportRows(task: Task, actor: string, rows: ReviewImportRow[]) {
       attempt.rubric.some((item, index) => !item.levels.some((level) => level.points === row.scores[index]))
     )
       throw new Error('import')
-    if (
-      row.review_version > 0 &&
-      attempt.review?.scores.every((score, index) => score === row.scores[index])
-    )
+    if (row.review_version > 0 && attempt.review?.scores.every((score, index) => score === row.scores[index]))
       throw new Error('import')
   }
   return payload
@@ -206,7 +203,10 @@ export function assignmentRequest(room: CourseWorkspace, view: Projection, actor
     attempt.rubric.some((item, index) => !item.levels.some((level) => level.points === scores[index]))
   )
     throw new Error('review')
-  return fields({ attempt_id: attempt.id, scores, feedback, private_note, state }, attempt.review?.version ?? 0)
+  return fields(
+    { attempt_id: attempt.id, scores, feedback, private_note, state },
+    attempt.review?.version ?? 0,
+  )
 }
 
 export async function writeAssignment(
@@ -352,12 +352,7 @@ export function reviewImportCsvTemplate(runId: string, task: Task, actor: string
   return [headers.join(','), ...lines].join('\n')
 }
 
-export function parseReviewImport(
-  raw: string,
-  runId: string,
-  task: Task,
-  actor: string,
-): ReviewImportRow[] {
+export function parseReviewImport(raw: string, runId: string, task: Task, actor: string): ReviewImportRow[] {
   const trimmed = raw.replace(/^\uFEFF/, '').trim()
   if (!trimmed) throw new Error('import')
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
@@ -375,9 +370,7 @@ export function parseReviewImport(
     header[4] === 'rubric_version' &&
     header[5] === 'review_version'
   const compact =
-    header[0] === 'attempt_id' &&
-    header[1] === 'rubric_version' &&
-    header[2] === 'review_version'
+    header[0] === 'attempt_id' && header[1] === 'rubric_version' && header[2] === 'review_version'
   if (!full && !compact) throw new Error('import')
   const scoreStart = full ? 6 : 3
   const rows: ReviewImportRow[] = []
@@ -401,10 +394,7 @@ export function parseReviewImport(
     )
       throw new Error('import')
     const scores = scoreCells.map(Number)
-    if (
-      attempt.review?.version &&
-      attempt.review.scores.every((score, index) => score === scores[index])
-    )
+    if (attempt.review?.version && attempt.review.scores.every((score, index) => score === scores[index]))
       continue
     rows.push({
       attempt_id: attemptId,

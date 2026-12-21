@@ -171,9 +171,7 @@ describe('LtiToolForm', () => {
 
     const editView = mount(LtiToolForm, { props: { tool: sampleTool } })
     expect(editView.get('input[name="client_id"]').attributes('readonly')).toBeDefined()
-    expect((editView.get('input[name="title"]').element as HTMLInputElement).value).toBe(
-      'GeoGebra Lab',
-    )
+    expect((editView.get('input[name="title"]').element as HTMLInputElement).value).toBe('GeoGebra Lab')
     editView.unmount()
   })
 })
@@ -198,9 +196,7 @@ describe('CourseLtiTools', () => {
 
     expect(rpc).toHaveBeenCalledWith('course_lti_tools', { p_run_id: runId })
     expect(view.get('button[aria-label="GeoGebra Lab öffnen"]').text()).toBe('GeoGebra Lab')
-    expect(view.get('button[aria-label="Geometrie Modul 1 öffnen"]').text()).toBe(
-      'Geometrie Modul 1',
-    )
+    expect(view.get('button[aria-label="Geometrie Modul 1 öffnen"]').text()).toBe('Geometrie Modul 1')
 
     const manageTrigger = view.findAll('button').find((b) => b.text().includes('Lernwerkzeuge verwalten'))
     expect(manageTrigger).toBeDefined()

@@ -98,14 +98,14 @@ export function tableError(reason: unknown) {
     ].includes(reason.message)
   )
     return reason.message
-  const status =
-    reason && typeof reason === 'object' && 'status' in reason ? Number(reason.status) : NaN
+  const status = reason && typeof reason === 'object' && 'status' in reason ? Number(reason.status) : NaN
   const code = z.object({ code: z.string().regex(/^[A-Z_0-9]{3,48}$/) }).safeParse(reason).data?.code
   if (Number.isInteger(status) && status >= 400 && status <= 599) {
     if (status === 401) return 'HTTP_401 · Sitzung abgelaufen. Bitte erneut anmelden.'
     if (status === 403) return 'HTTP_403 · Keine Berechtigung für diesen Import.'
     if (status === 404) return 'HTTP_404 · Ziel oder Schnittstelle nicht gefunden.'
-    if (status === 405) return 'HTTP_405 · HTTP-Methode wird nicht unterstützt. Bitte Anwendung aktualisieren.'
+    if (status === 405)
+      return 'HTTP_405 · HTTP-Methode wird nicht unterstützt. Bitte Anwendung aktualisieren.'
     if (status === 408) return 'HTTP_408 · Zeitüberschreitung beim Server. Bitte erneut versuchen.'
     if (status === 409) return 'HTTP_409 · Konflikt mit aktuellem Stand. Bitte neu laden und prüfen.'
     if (status === 413) return 'HTTP_413 · Datei oder Anfrage zu groß.'

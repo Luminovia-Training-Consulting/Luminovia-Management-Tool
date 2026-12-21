@@ -63,13 +63,7 @@ function submit() {
           <Input v-model="title" name="title" type="text" required />
         </FieldLabel>
         <FieldLabel label="LTI-Client-ID">
-          <Input
-            v-model="clientId"
-            name="client_id"
-            type="text"
-            required
-            :readonly="Boolean(tool)"
-          />
+          <Input v-model="clientId" name="client_id" type="text" required :readonly="Boolean(tool)" />
         </FieldLabel>
         <FieldLabel label="Anmelde-URL des Werkzeugs">
           <Input v-model="loginUri" name="login_uri" type="url" required />

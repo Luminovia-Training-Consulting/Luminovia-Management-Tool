@@ -18,6 +18,15 @@ playwright-report/
 __pycache__/
 *.pyc
 
+# Frontend generated state and test outputs.
+frontend/.nuxt/
+frontend/.nuxt-*/
+frontend/.output/
+frontend/.theme/
+frontend/dist
+frontend/test-results/
+frontend/playwright-report/
+
 # Local editor and planning state
 /.idea/
 /.junie/plans/

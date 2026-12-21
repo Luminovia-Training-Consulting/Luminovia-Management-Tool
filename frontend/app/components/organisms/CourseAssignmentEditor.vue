@@ -72,9 +72,7 @@ function recover() {
       <p v-if="task?.published_version" class="text-xs text-muted-foreground">
         Version {{ task.published_version }} veröffentlicht
       </p>
-      <label class="grid min-w-0 gap-1"
-        >Titel<Input v-model="form.title" required maxlength="160"
-      /></label>
+      <label class="grid min-w-0 gap-1">Titel<Input v-model="form.title" required maxlength="160" /></label>
       <label class="grid min-w-0 gap-1"
         >Aufgabenstellung<Textarea v-model="form.instructions" required maxlength="8000"
       /></label>
@@ -102,7 +100,10 @@ function recover() {
         >
         <Button variant="ghost" :disabled="disabled" @click="emit('cancel')">Abbrechen</Button>
       </div>
-      <p v-if="task && task.published_version !== task.version && dirty" class="text-xs text-muted-foreground">
+      <p
+        v-if="task && task.published_version !== task.version && dirty"
+        class="text-xs text-muted-foreground"
+      >
         Speichere zuerst deine Änderungen, bevor du diese Version veröffentlichst.
       </p>
     </fieldset>

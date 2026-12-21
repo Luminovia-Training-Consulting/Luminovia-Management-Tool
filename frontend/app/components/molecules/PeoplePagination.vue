@@ -16,7 +16,10 @@ defineEmits<{
 
 <template>
   <div class="flex justify-between gap-3 border-t p-4">
-    <Button variant="outline" :disabled="disabled || offset === 0" @click="$emit('page', offset - accountLimit)"
+    <Button
+      variant="outline"
+      :disabled="disabled || offset === 0"
+      @click="$emit('page', offset - accountLimit)"
       >Zurück</Button
     >
     <Button

@@ -34,8 +34,6 @@ defineEmits<{
   <Card v-for="op in pending" :key="op.operation_id" class="space-y-3">
     <p>{{ op.status === 'failed' ? 'Löschung fehlgeschlagen' : 'Löschung ausstehend' }}</p>
     <p class="font-mono text-xs text-muted-foreground wrap-anywhere">{{ op.operation_id }}</p>
-    <Button :disabled="saving" variant="outline" @click="$emit('resume', op)"
-      >Löschvorgang fortsetzen</Button
-    >
+    <Button :disabled="saving" variant="outline" @click="$emit('resume', op)">Löschvorgang fortsetzen</Button>
   </Card>
 </template>

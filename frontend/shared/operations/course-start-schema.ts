@@ -1,14 +1,14 @@
-import { z } from "zod";
+import { z } from 'zod'
 
-const uuid = z.uuid();
-const instant = z.iso.datetime({ offset: true });
+const uuid = z.uuid()
+const instant = z.iso.datetime({ offset: true })
 
 export const courseStartInput = z.strictObject({
   p_course_run_id: uuid,
   p_responsible: uuid,
   p_backup: uuid.nullable(),
   p_version: z.number().int().nonnegative(),
-});
+})
 
 export const courseStartResponse = z.object({
   can_manage: z.boolean(),
@@ -21,22 +21,22 @@ export const courseStartResponse = z.object({
         starts_at: instant.nullable(),
         time_zone: z.string(),
         deadline: instant.nullable(),
-        status: z.enum(["ready", "pending", "overdue", "unscheduled"]),
+        status: z.enum(['ready', 'pending', 'overdue', 'unscheduled']),
         missing: z.array(
           z.enum([
-            "lecturer",
-            "agreement",
-            "qualification",
-            "materials",
-            "delivery",
-            "customer",
-            "contact",
-            "sessions",
-            "instructions",
-            "access",
-            "teaching_outline",
-            "exam",
-            "tasks",
+            'lecturer',
+            'agreement',
+            'qualification',
+            'materials',
+            'delivery',
+            'customer',
+            'contact',
+            'sessions',
+            'instructions',
+            'access',
+            'teaching_outline',
+            'exam',
+            'tasks',
           ]),
         ),
         responsible: z.string().nullable(),
@@ -47,4 +47,4 @@ export const courseStartResponse = z.object({
       }),
     )
     .max(100),
-});
+})

@@ -122,14 +122,12 @@ export async function readCompletion(ctx: WorkspaceContext, room: CourseWorkspac
 export async function issueCompletion(ctx: WorkspaceContext, room: CourseWorkspace) {
   if (!mayWrite(ctx, room) || room.completion || (await readCompletion(ctx, room)).state !== 'ready')
     throw new Error('denied')
-  return z
-    .object({ id: z.uuid() })
-    .parse(
-      await courseRpc(ctx, room.academy ? 'academy_learning_action' : 'course_workspace_action', {
-        p_run_id: room.id,
-        p_action: 'completion_issue',
-        p_payload: {},
-        p_expected_version: 0,
-      }),
-    )
+  return z.object({ id: z.uuid() }).parse(
+    await courseRpc(ctx, room.academy ? 'academy_learning_action' : 'course_workspace_action', {
+      p_run_id: room.id,
+      p_action: 'completion_issue',
+      p_payload: {},
+      p_expected_version: 0,
+    }),
+  )
 }

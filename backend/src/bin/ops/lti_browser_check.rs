@@ -3,6 +3,7 @@
 //! Ported from `scripts/lti-browser-check.mjs`.
 
 use super::local_ops::{assert_local_docker, clean_environment, private_directory, private_write};
+use super::runtime_test_config::frontend_tool_bin;
 use super::runtime_test_exec::{copy_dir_filtered, link_node_modules, run_command};
 use super::runtime_test_lock::allocate_test_service_ports;
 use super::runtime_test_snapshot::{
@@ -143,6 +144,12 @@ async fn run_lti_browser_check_impl() -> Result<(), String> {
     let body_res: Result<(), String> = async {
         copy_dir_filtered(&root, &cwd, &|p| runtime_snapshot_source(p, &root))?;
         link_node_modules(&root.join("node_modules"), &cwd.join("node_modules"))?;
+        if root.join("frontend/node_modules").exists() {
+            link_node_modules(
+                &root.join("frontend/node_modules"),
+                &cwd.join("frontend/node_modules"),
+            )?;
+        }
 
         let reserved = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .map_err(|e| format!("failed to reserve browser port: {e}"))?;
@@ -200,13 +207,14 @@ async fn run_lti_browser_check_impl() -> Result<(), String> {
             format!("http://127.0.0.1:{browser_port}"),
         );
         run_command(
-            &tool_bin(&root, "playwright"),
+            &frontend_tool_bin(&cwd, "playwright"),
             &[
                 "test".into(),
-                "--config".into(),
-                "tests/frontend-checks/lti-browser-playwright.config.ts".into(),
+                "e2e/integrations.spec.ts".into(),
+                "--project".into(),
+                "light-1440".into(),
             ],
-            &cwd,
+            &cwd.join("frontend"),
             &pw_env,
             CHECK_TIMEOUT,
             false,

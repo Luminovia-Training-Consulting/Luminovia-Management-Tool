@@ -38,18 +38,12 @@ const isPublished = computed(() => Boolean(props.published || props.selection.pu
         <StatusNotice v-if="isPublished" tone="success">
           Auswahl veröffentlicht. Das Lernmaterial ist im Kurs verfügbar.
         </StatusNotice>
-        <Button
-          type="button"
-          :disabled="Boolean(busy || isPublished)"
-          @click="emit('publish')"
-        >
+        <Button type="button" :disabled="Boolean(busy || isPublished)" @click="emit('publish')">
           Auswahl veröffentlichen
         </Button>
       </div>
     </template>
-    <StatusNotice v-else tone="info">
-      Das Werkzeug hat kein Lernmaterial zurückgegeben.
-    </StatusNotice>
+    <StatusNotice v-else tone="info"> Das Werkzeug hat kein Lernmaterial zurückgegeben. </StatusNotice>
     <StatusNotice v-if="error" tone="destructive">{{ error }}</StatusNotice>
     <div v-if="$slots.footer" class="pt-1">
       <slot name="footer" />

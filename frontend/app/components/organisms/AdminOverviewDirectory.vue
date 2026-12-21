@@ -31,8 +31,7 @@ const emit = defineEmits<{
 
 const counts = (key: 'accounts' | 'organisations') =>
   key === 'accounts' ? props.totalAccounts : props.totalOrganisations
-const visibleCount = () =>
-  props.tab === 'accounts' ? props.accounts.length : props.organisations.length
+const visibleCount = () => (props.tab === 'accounts' ? props.accounts.length : props.organisations.length)
 
 function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') {
   return kind === 'active'
@@ -118,8 +117,9 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
         :key="row.id"
         class="flex flex-wrap justify-between gap-2 py-4"
       >
-        <span class="break-words font-medium">{{ row.name }}</span
-        ><span class="text-muted-foreground">{{ row.time_zone }}</span>
+        <span class="break-words font-medium">{{ row.name }}</span><span class="text-muted-foreground">{{
+          row.time_zone
+        }}</span>
       </li>
     </ul>
     <Button v-if="visibleCount() > limit" variant="outline" @click="emit('loadMore')"

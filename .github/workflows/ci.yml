@@ -72,7 +72,7 @@ jobs:
           - name: Formatting
             command: npm run format:check && npx prettier --check .github
           - name: Code quality
-            command: node tests/frontend-checks/code-integrity.mjs --exports --rpc
+            command: npm run check:integrity
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,7 +81,10 @@ jobs:
         with:
           node-version-file: ".node-version"
           cache: npm
-      - run: npm ci --prefer-offline
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+      - run: npm ci --prefer-offline && npm --prefix frontend ci --prefer-offline
       - name: Verify read-only source metadata access
         if: matrix.name == 'Code quality'
         env:
@@ -95,6 +98,8 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://ci.example.invalid
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_fictional_build_only
+          NUXT_PUBLIC_SUPABASE_URL: https://ci.example.invalid
+          NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_fictional_build_only
         run: ${{ matrix.command }}
   coverage:
     # Unit/component coverage is separate from SQL and browser acceptance.
@@ -109,7 +114,10 @@ jobs:
         with:
           node-version-file: ".node-version"
           cache: npm
-      - run: npm ci --prefer-offline
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+      - run: npm ci --prefer-offline && npm --prefix frontend ci --prefer-offline
       - name: Check unit tests and coverage thresholds
         id: coverage
         run: npm run test:coverage
@@ -121,34 +129,6 @@ jobs:
           path: coverage/
           if-no-files-found: error
           retention-days: 14
-  nuxt-frontend:
-    name: Nuxt frontend
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: ".node-version"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci --prefer-offline
-      - name: Check Nuxt component boundaries
-        run: npm run check
-      - name: Typecheck Nuxt frontend
-        run: npm run typecheck
-      - name: Run Nuxt unit tests
-        run: npm test
-      - name: Build Nuxt frontend
-        env:
-          NUXT_PUBLIC_SUPABASE_URL: https://ci.example.invalid
-          NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_fictional_build_only
-        run: npm run build
   verify:
     # Draft UI/docs may use bounded checks. Ready/sensitive PRs retain complete
     # system and browser phases on separate owned runners; main/manual runs all.
@@ -184,7 +164,10 @@ jobs:
         with:
           node-version-file: ".node-version"
           cache: npm
-      - run: npm ci --prefer-offline
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+      - run: npm ci --prefer-offline && npm --prefix frontend ci --prefer-offline
       - name: Prepare native migration tooling
         run: |
           rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy --no-self-update
@@ -282,8 +265,11 @@ jobs:
         with:
           node-version-file: ".node-version"
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
       - if: needs.scope.outputs.profile == 'full'
-        run: npm ci --prefer-offline
+        run: npm ci --prefer-offline && npm --prefix frontend ci --prefer-offline
       - name: Install native browser libraries
         if: needs.scope.outputs.profile == 'full'
         timeout-minutes: 30
@@ -292,11 +278,7 @@ jobs:
           sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|https://azure.archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources
           printf 'Acquire::Retries "3";\nAcquire::https::Timeout "60";\nAcquire::http::Timeout "60";\n' | sudo tee /etc/apt/apt.conf.d/99-luminovia-ci-retries >/dev/null
           for attempt in 1 2 3; do
-            if test "$PORTAL_BROWSER_PROJECT" = desktop-chromium; then
-              if npx --no-install playwright install-deps chromium webkit; then exit 0; fi
-            else
-              if npx --no-install playwright install-deps chromium; then exit 0; fi
-            fi
+            if npm --prefix frontend exec -- playwright install-deps chromium; then exit 0; fi
             if test "$attempt" -lt 3; then
               echo "Browser dependency installation failed on attempt $attempt; retrying." >&2
               sleep "$((attempt * 10))"
@@ -334,8 +316,6 @@ jobs:
             .local/tests/*/browser/application/results/**/test-failed-*.png
             .local/tests/*/browser/pwa/results/**/error-context.md
             .local/tests/*/browser/pwa/results/**/test-failed-*.png
-            .local/tests/*/browser/pwa-webkit/results/**/error-context.md
-            .local/tests/*/browser/pwa-webkit/results/**/test-failed-*.png
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 3
@@ -389,8 +369,11 @@ jobs:
         with:
           node-version-file: ".node-version"
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
       - if: needs.scope.outputs.profile != 'docs'
-        run: npm ci --prefer-offline
+        run: npm ci --prefer-offline && npm --prefix frontend ci --prefer-offline
       - name: Cache locked dependencies for the offline migration planner
         if: needs.scope.outputs.profile != 'docs'
         run: |
@@ -510,15 +493,7 @@ jobs:
     concurrency:
       group: cms-release-${{ github.sha }}
       cancel-in-progress: false
-    needs:
-      [
-        quality,
-        coverage,
-        nuxt-frontend,
-        verify,
-        verify-selfhost,
-        verify-browser,
-      ]
+    needs: [quality, coverage, verify, verify-selfhost, verify-browser]
     if: github.repository == 'Luminovia-Training-Consulting/Luminovia-Management-Tool' && github.event_name == 'workflow_dispatch' && inputs.publish_release == true && github.ref == 'refs/heads/main' && inputs.expected_commit == github.sha
     # Opt-in native artifacts target Debian 12-compatible glibc and OpenSSL 3.
     runs-on: ${{ vars.PORTAL_RUST_PACKAGE == '0' && 'ubuntu-latest' || 'ubuntu-22.04' }}
@@ -554,7 +529,10 @@ jobs:
         with:
           node-version-file: ".node-version"
           cache: npm
-      - run: npm ci --prefer-offline
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+      - run: npm ci --prefer-offline && npm --prefix frontend ci --prefer-offline
       - name: Build public frontend and verified release package
         env:
           PORTAL_RUST_PACKAGE: ${{ vars.PORTAL_RUST_PACKAGE || '1' }}
@@ -565,6 +543,8 @@ jobs:
           PORTAL_KVM_BASELINE: ${{ vars.CMS_INSTALLED_BASELINE || 'd9d0bed6' }}
           VITE_SUPABASE_URL: ${{ vars.CMS_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CMS_SUPABASE_PUBLISHABLE_KEY }}
+          NUXT_PUBLIC_SUPABASE_URL: ${{ vars.CMS_SUPABASE_URL }}
+          NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CMS_SUPABASE_PUBLISHABLE_KEY }}
         run: bash scripts/build-cms-candidate.sh --already-typechecked
       - name: Publish immutable update after verification
         env:

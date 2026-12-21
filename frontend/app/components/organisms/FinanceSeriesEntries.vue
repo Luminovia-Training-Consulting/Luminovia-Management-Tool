@@ -6,8 +6,7 @@ import { invoiceDate, money } from '~/lib/finance'
 import type { SeriesAction, SeriesData } from '~/lib/finance-series'
 
 type SeriesStatus =
-  | SeriesData['entries'][number]['state']
-  | SeriesData['adjustments']['entries'][number]['state']
+  SeriesData['entries'][number]['state'] | SeriesData['adjustments']['entries'][number]['state']
 
 defineProps<{
   state: SeriesData

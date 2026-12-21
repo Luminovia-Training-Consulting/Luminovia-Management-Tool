@@ -70,10 +70,11 @@ onScopeDispose(() => {
 })
 
 const isPlanningOnly = computed(
-  () => !props.room.academy && props.room.access.client && !props.room.access.staff && !props.room.access.learner,
+  () =>
+    !props.room.academy && props.room.access.client && !props.room.access.staff && !props.room.access.learner,
 )
 const canManage = computed(() => Boolean(projection.value?.can_manage && props.room.writable))
-const detail = computed(() => (creating.value ? undefined : projection.value?.detail ?? undefined))
+const detail = computed(() => (creating.value ? undefined : (projection.value?.detail ?? undefined)))
 const effectiveZone = computed(() => props.zone || props.room.zone || 'Europe/Berlin')
 
 function scopedContext(signal: AbortSignal): WorkspaceContext {
@@ -126,9 +127,7 @@ watch(
         if (controller.signal.aborted) return
         const code = err instanceof Error ? err.message : ''
         loadError.value =
-          code === 'denied'
-            ? 'Kein Zugriff auf diese Aufgabe.'
-            : 'Kursaufgaben konnten nicht geladen werden.'
+          code === 'denied' ? 'Kein Zugriff auf diese Aufgabe.' : 'Kursaufgaben konnten nicht geladen werden.'
       })
       .finally(() => {
         if (!controller.signal.aborted) loading.value = false

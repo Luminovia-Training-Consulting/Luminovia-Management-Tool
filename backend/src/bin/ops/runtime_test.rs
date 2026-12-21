@@ -3,7 +3,6 @@
 //! Ported from `scripts/runtime-test.mjs`.
 
 use super::local_ops::{clean_environment, private_directory, private_write, read_env_file};
-use super::runtime_h5p_fixture::prepare_h5p_browser_runtime;
 use super::runtime_test_browser::run_browser_stages;
 use super::runtime_test_config::{hash_source_tree, rewrite_test_supabase_config, tool_bin};
 use super::runtime_test_evidence::browser_project_selection;
@@ -172,6 +171,12 @@ async fn run_runtime_test_impl(args: &[String]) -> Result<(), String> {
         store.save()?;
     }
     link_node_modules(&root.join("node_modules"), &scratch.join("node_modules"))?;
+    if root.join("frontend/node_modules").exists() {
+        link_node_modules(
+            &root.join("frontend/node_modules"),
+            &scratch.join("frontend/node_modules"),
+        )?;
+    }
 
     let config_path = scratch.join("supabase/config.toml");
     let raw_cfg = fs::read_to_string(&config_path)
@@ -187,17 +192,6 @@ async fn run_runtime_test_impl(args: &[String]) -> Result<(), String> {
         cancel_rx: cancel_rx.clone(),
         evidence: evidence.clone(),
         ops_exe,
-    };
-
-    let mut h5p = if phase.browser {
-        let rt = prepare_h5p_browser_runtime(&run_dir.path().join("h5p")).await?;
-        private_write(
-            &scratch.join(".env.development.local"),
-            &format!("VITE_H5P_CONTENT_HOST={}\n", rt.host),
-        )?;
-        Some(rt)
-    } else {
-        None
     };
 
     let mut failure: Option<String> = None;
@@ -248,10 +242,8 @@ async fn run_runtime_test_impl(args: &[String]) -> Result<(), String> {
         if phase.system {
             run_system_stack_stages(&mut ctx, &run_id).await?;
         }
-        if phase.browser
-            && let Some(ref mut rt) = h5p
-        {
-            run_browser_stages(&ctx, rt, &browser_projects).await?;
+        if phase.browser {
+            run_browser_stages(&ctx, &browser_projects).await?;
         }
         Ok(())
     }
@@ -261,9 +253,6 @@ async fn run_runtime_test_impl(args: &[String]) -> Result<(), String> {
         failure = Some(err);
     }
 
-    if let Some(ref mut rt) = h5p {
-        rt.close().await;
-    }
     if ctx.env.contains_key("PORTAL_TEST_DB_TEMPLATE")
         && let Err(e) = run_command(
             &std::env::current_exe().unwrap_or_else(|_| ctx.ops_exe.clone()),

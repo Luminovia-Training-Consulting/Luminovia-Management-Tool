@@ -156,7 +156,11 @@ async function download(id: string) {
       </p>
       <p
         v-else-if="
-          !(workspace.access.staff || workspace.access.learner || (!workspace.academy && workspace.access.client))
+          !(
+            workspace.access.staff ||
+            workspace.access.learner ||
+            (!workspace.academy && workspace.access.client)
+          )
         "
         class="text-muted-foreground"
       >
@@ -176,7 +180,11 @@ async function download(id: string) {
       </p>
       <p
         v-else-if="
-          !(workspace.access.staff || workspace.access.learner || (!workspace.academy && workspace.access.client))
+          !(
+            workspace.access.staff ||
+            workspace.access.learner ||
+            (!workspace.academy && workspace.access.client)
+          )
         "
         class="text-muted-foreground"
       >

@@ -336,10 +336,9 @@ fn pg_row_schema(
 }
 
 fn feature_for(file: &str) -> &str {
-    if let Some(rest) = file.strip_prefix("src/features/")
-        && let Some((feat, _)) = rest.split_once('/')
-    {
-        return feat;
+    if let Some(rest) = file.strip_prefix("frontend/app/lib/") {
+        let name = rest.split('/').next().unwrap_or(rest);
+        return name.strip_suffix(".ts").unwrap_or(name);
     }
     "portal"
 }

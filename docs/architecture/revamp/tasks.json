@@ -311,7 +311,7 @@
       "source_anchors": [
         "scripts/revamp/migration-history/src/academy.rs:16,56",
         "deploy/hostinger/updates/updater.py:621",
-        "docs/REVAMP_ROADMAP.md:150,188"
+        "docs/REVAMP_ROADMAP.md:150,188 (retired)"
       ],
       "proposed_test": "An upgrade succeeds with a matching migration sequence. A gap or mismatch stops the upgrade before the first pending change.",
       "open_boundary": "Supported edition matrix, replay and execution times"

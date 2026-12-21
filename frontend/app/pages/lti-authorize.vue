@@ -50,8 +50,8 @@ watch(
   <main class="mx-auto max-w-2xl space-y-4 p-4">
     <PageHeader title="Lernwerkzeug wird geöffnet" :level="1" />
     <StatusNotice v-if="failed || (ready && !session)" tone="destructive">
-      Die Anmeldung ist fehlgeschlagen. Prüfe Berechtigung und Konfiguration. Starte
-      den Kurslink bei Bedarf erneut.
+      Die Anmeldung ist fehlgeschlagen. Prüfe Berechtigung und Konfiguration. Starte den Kurslink bei Bedarf
+      erneut.
     </StatusNotice>
     <AsyncState v-else state="loading" message="Lernwerkzeug wird geöffnet …" />
   </main>

@@ -17,6 +17,7 @@ mod invitations;
 mod mail_enquiries;
 mod portal_api;
 mod proxy;
+mod reader_bridge;
 
 use axum::{
     body::Body,
@@ -245,6 +246,69 @@ impl GatewayState {
         }
         let parsed = serde_json::from_slice::<Value>(&bytes).map_err(|_| 503u16)?;
         Ok(parsed.as_array().and_then(|rows| rows.first().cloned()))
+    }
+
+    /// Reads an array of rows from a PostgREST table under the caller's bearer token.
+    pub async fn caller_rest_get(
+        &self,
+        bearer: &str,
+        table: &str,
+        query: &str,
+    ) -> Result<Vec<Value>, u16> {
+        if !valid_bearer_token(bearer) || !Self::valid_rest_table(table) {
+            return Err(400);
+        }
+        let url = self
+            .upstream_url(&format!("/rest/v1/{table}"), Some(query))
+            .map_err(|_| 503u16)?;
+        let resp = self
+            .http
+            .get(url)
+            .timeout(Duration::from_secs(15))
+            .header("apikey", &self.anon_key)
+            .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+            .send()
+            .await
+            .map_err(|_| 503u16)?;
+        let status = resp.status().as_u16();
+        let bytes = resp.bytes().await.map_err(|_| 503u16)?;
+        if !(200..300).contains(&status) {
+            return Err(
+                if matches!(status, 400 | 401 | 403 | 404 | 406 | 409 | 422) {
+                    status
+                } else {
+                    503
+                },
+            );
+        }
+        let parsed = serde_json::from_slice::<Value>(&bytes).map_err(|_| 503u16)?;
+        parsed.as_array().cloned().ok_or(503)
+    }
+
+    /// Invokes a PostgREST RPC using the anonymous key (only for reviewed bootstrap reads).
+    pub async fn anon_rpc(&self, operation: &str, args: &Value) -> Result<(u16, Value), u16> {
+        let payload = serde_json::to_vec(args).map_err(|_| 400u16)?;
+        let url = self
+            .upstream_url(&format!("/rest/v1/rpc/{operation}"), None)
+            .map_err(|_| 503u16)?;
+        let resp = self
+            .http
+            .post(url)
+            .timeout(Duration::from_secs(15))
+            .header("apikey", &self.anon_key)
+            .header(header::AUTHORIZATION, format!("Bearer {}", self.anon_key))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(payload)
+            .send()
+            .await
+            .map_err(|_| 503u16)?;
+        let status = resp.status().as_u16();
+        let bytes = resp.bytes().await.map_err(|_| 503u16)?;
+        if status == 204 || bytes.is_empty() {
+            return Ok((status, Value::Null));
+        }
+        let parsed = serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null);
+        Ok((status, parsed))
     }
 
     /// Reads at most one row from a PostgREST table using the service-role credential.
@@ -618,6 +682,24 @@ async fn dispatch_request(state: Arc<GatewayState>, request: Request<Incoming>) 
             }
             "/rest/v1/rpc/resource_comments" => {
                 return comments::handle_list(state, request).await;
+            }
+            "/rest/v1/rpc/installation_capabilities" => {
+                return reader_bridge::handle_installation_capabilities(state, request).await;
+            }
+            "/rest/v1/rpc/session_directory" => {
+                return reader_bridge::handle_session_directory(state, request).await;
+            }
+            "/rest/v1/rpc/organisation_directory" => {
+                return reader_bridge::handle_organisation_directory(state, request).await;
+            }
+            "/rest/v1/rpc/document_index" => {
+                return reader_bridge::handle_document_index(state, request).await;
+            }
+            "/rest/v1/rpc/course_library" => {
+                return reader_bridge::handle_course_library(state, request).await;
+            }
+            "/rest/v1/rpc/personal_calendar_window" => {
+                return reader_bridge::handle_personal_calendar_window(state, request).await;
             }
             _ => {}
         }

@@ -65,9 +65,9 @@ const statuses = {
 }
 const rules = computed(() =>
   form.value?.action === 'approve'
-    ? state.value?.options ?? null
+    ? (state.value?.options ?? null)
     : form.value?.action === 'propose'
-      ? state.value?.adjustments.options ?? null
+      ? (state.value?.adjustments.options ?? null)
       : null,
 )
 const isDocument = computed(() => form.value?.action === 'submit' || form.value?.action === 'exception')

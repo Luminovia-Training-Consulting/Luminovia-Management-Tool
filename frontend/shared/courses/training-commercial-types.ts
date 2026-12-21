@@ -1,48 +1,38 @@
 /** Price component contracts shared by native finance clients and the API reference. */
-import { z } from "zod";
+import { z } from 'zod'
 
 export const componentKinds = [
-  "on_site",
-  "travel",
-  "mileage",
-  "accommodation",
-  "preparation",
-  "examination",
-  "assessment",
-  "materials",
-  "administration",
-  "paid_travel_time",
-  "cancellation",
-  "other",
-] as const;
+  'on_site',
+  'travel',
+  'mileage',
+  'accommodation',
+  'preparation',
+  'examination',
+  'assessment',
+  'materials',
+  'administration',
+  'paid_travel_time',
+  'cancellation',
+  'other',
+] as const
 export const componentBases = [
-  "course",
-  "assignment",
-  "session",
-  "teaching_day",
-  "teaching_hour",
-  "teaching_unit",
-  "physical_day",
-  "physical_session",
-  "kilometre",
-  "night",
-  "fixed_total",
-  "agreed_quantity",
-] as const;
-export const commissionTreatments = [
-  "commission",
-  "pass_through",
-  "custom",
-  "fixed_platform",
-] as const;
+  'course',
+  'assignment',
+  'session',
+  'teaching_day',
+  'teaching_hour',
+  'teaching_unit',
+  'physical_day',
+  'physical_session',
+  'kilometre',
+  'night',
+  'fixed_total',
+  'agreed_quantity',
+] as const
+export const commissionTreatments = ['commission', 'pass_through', 'custom', 'fixed_platform'] as const
 
-const currency = z.enum(["EUR", "AUD", "USD", "CHF"]);
-const baseRateUnit = z.enum([
-  "per_day",
-  "per_hour",
-  "per_teaching_unit",
-  "fixed_total",
-]);
+const currency = z.enum(['EUR', 'AUD', 'USD', 'CHF'])
+const baseRateUnit = z.enum(['per_day', 'per_hour', 'per_teaching_unit', 'fixed_total'])
 export const trainingComponentSchema = z.object({
   kind: z.enum(componentKinds),
   label: z.string().max(160),
@@ -53,17 +43,17 @@ export const trainingComponentSchema = z.object({
   quantity: z.string().optional(),
   reason: z.string().max(500),
   session_rates: z.record(z.uuid(), z.string()).optional(),
-});
-export type TrainingComponent = z.infer<typeof trainingComponentSchema>;
+})
+export type TrainingComponent = z.infer<typeof trainingComponentSchema>
 const configuration = z.object({
   unit_minutes: z.number().int().min(1).max(1440),
   components: z.array(trainingComponentSchema).max(24),
-});
+})
 export const trainingPlanSchema = z.object({
   configuration,
   unpaid_breaks: z.record(z.string(), z.number().int().nonnegative()),
-});
-export type TrainingPlan = z.infer<typeof trainingPlanSchema>;
+})
+export type TrainingPlan = z.infer<typeof trainingPlanSchema>
 
 const projection = z.object({
   components: z.array(
@@ -83,7 +73,7 @@ const projection = z.object({
   paid_teaching_minutes: z.number(),
   teaching_days: z.number(),
   physical_days: z.number(),
-});
+})
 export const trainingOfferCompensationSchema = z.object({
   job_id: z.uuid(),
   organisation_id: z.uuid(),
@@ -103,8 +93,8 @@ export const trainingOfferCompensationSchema = z.object({
       physical: z.boolean(),
     }),
   ),
-});
-export type CompensationProjection = z.infer<typeof projection>;
+})
+export type CompensationProjection = z.infer<typeof projection>
 export const trainingCommercialPresetSchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -113,18 +103,16 @@ export const trainingCommercialPresetSchema = z.object({
   base_rate: z.string().nullable(),
   rate_unit: baseRateUnit.nullable(),
   configuration,
-});
-export type CommercialPreset = z.infer<typeof trainingCommercialPresetSchema>;
+})
+export type CommercialPreset = z.infer<typeof trainingCommercialPresetSchema>
 export const trainingAssignmentCompensationSchema = z.object({
   currency,
   base_amount: z.number(),
   total_amount: z.number(),
   components: z.array(
-    trainingComponentSchema
-      .pick({ kind: true, label: true, basis: true })
-      .extend({
-        units: z.number(),
-        amount: z.number(),
-      }),
+    trainingComponentSchema.pick({ kind: true, label: true, basis: true }).extend({
+      units: z.number(),
+      amount: z.number(),
+    }),
   ),
-});
+})

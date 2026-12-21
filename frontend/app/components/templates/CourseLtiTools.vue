@@ -67,7 +67,12 @@ watch(
     const controller = new AbortController()
     activeController = controller
     cleanup(() => controller.abort())
-    if (!old || old[0] !== props.run || old[1] !== session.value?.access_token || old[2] !== session.value?.user.id) {
+    if (
+      !old ||
+      old[0] !== props.run ||
+      old[1] !== session.value?.access_token ||
+      old[2] !== session.value?.user.id
+    ) {
       resetTransient()
     }
     toolList.value = null
@@ -205,9 +210,7 @@ async function withdrawLink(id: string) {
 
       <Disclosure v-if="canManage" v-model:open="manageOpen" label="Lernwerkzeuge verwalten">
         <div class="space-y-4">
-          <Button type="button" variant="secondary" @click="openNewTool">
-            Lernwerkzeug registrieren
-          </Button>
+          <Button type="button" variant="secondary" @click="openNewTool"> Lernwerkzeug registrieren </Button>
           <LtiToolForm
             v-if="editing !== undefined"
             :key="editingId"

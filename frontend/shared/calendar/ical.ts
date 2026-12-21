@@ -1,102 +1,90 @@
-import { DateTime } from "luxon";
-import { z } from "zod";
-import { calendarExportSchema } from "./schema";
-import type { GlobalEvent } from "./publications-schema";
+import { DateTime } from 'luxon'
+import { z } from 'zod'
+import { calendarExportSchema } from './schema'
+import type { GlobalEvent } from './publications-schema'
 
-export { calendarExportSchema } from "./schema";
-export type CalendarExportEvent = z.infer<typeof calendarExportSchema>[number];
-type CalendarEntry = Omit<CalendarExportEvent, "kind"> & {
-  kind: CalendarExportEvent["kind"] | "global";
-};
+export { calendarExportSchema } from './schema'
+export type CalendarExportEvent = z.infer<typeof calendarExportSchema>[number]
+type CalendarEntry = Omit<CalendarExportEvent, 'kind'> & {
+  kind: CalendarExportEvent['kind'] | 'global'
+}
 
 function text(value: string) {
   return value
-    .replace(/\r\n?/g, "\n")
-    .split("")
+    .replace(/\r\n?/g, '\n')
+    .split('')
     .filter((char) => {
-      const code = char.charCodeAt(0);
-      return code === 9 || code === 10 || (code >= 32 && code !== 127);
+      const code = char.charCodeAt(0)
+      return code === 9 || code === 10 || (code >= 32 && code !== 127)
     })
-    .join("")
-    .replace(/\\/g, "\\\\")
-    .replace(/\n/g, "\\n")
-    .replace(/;/g, "\\;")
-    .replace(/,/g, "\\,");
+    .join('')
+    .replace(/\\/g, '\\\\')
+    .replace(/\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
 }
 
 // RFC 5545 limits content lines to 75 octets. Never split a UTF-8 character.
 function fold(line: string) {
-  let result = "";
-  let length = 0;
+  let result = ''
+  let length = 0
   for (const char of line) {
-    const point = char.codePointAt(0)!;
-    const bytes =
-      point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+    const point = char.codePointAt(0)!
+    const bytes = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4
     if (length + bytes > 75) {
-      result += "\r\n ";
-      length = 1;
+      result += '\r\n '
+      length = 1
     }
-    result += char;
-    length += bytes;
+    result += char
+    length += bytes
   }
-  return result;
+  return result
 }
 
 function instant(value: string) {
-  const date = DateTime.fromISO(value, { setZone: true }).toUTC();
-  if (!date.isValid) throw new Error("Invalid calendar instant");
-  return date.toFormat("yyyyMMdd'T'HHmmss'Z'");
+  const date = DateTime.fromISO(value, { setZone: true }).toUTC()
+  if (!date.isValid) throw new Error('Invalid calendar instant')
+  return date.toFormat("yyyyMMdd'T'HHmmss'Z'")
 }
 
-function formatCalendar(
-  events: CalendarEntry[],
-  name: string,
-  generatedAt: string,
-  shortName: string,
-) {
-  const prodBrand = shortName.replace(/[\r\n/]+/g, " ").trim() || "Luminovia";
+function formatCalendar(events: CalendarEntry[], name: string, generatedAt: string, shortName: string) {
+  const prodBrand = shortName.replace(/[\r\n/]+/g, ' ').trim() || 'Luminovia'
   const lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
     `PRODID:-//${prodBrand}//Portal Calendar//DE`,
-    "CALSCALE:GREGORIAN",
+    'CALSCALE:GREGORIAN',
     // A deliberate file snapshot is not an iTIP scheduling transaction.
     // METHOD:PUBLISH would require an ORGANIZER (RFC 5546 section 3.2.1).
     `X-WR-CALNAME:${text(name)}`,
-  ];
-  let stamp: string | undefined;
+  ]
+  let stamp: string | undefined
   for (const event of events) {
-    if (Date.parse(event.ends_at) <= Date.parse(event.starts_at))
-      throw new Error("Invalid calendar interval");
-    stamp ??= instant(generatedAt);
+    if (Date.parse(event.ends_at) <= Date.parse(event.starts_at)) throw new Error('Invalid calendar interval')
+    stamp ??= instant(generatedAt)
     lines.push(
-      "BEGIN:VEVENT",
+      'BEGIN:VEVENT',
       `UID:${event.kind}.${event.id}@luminovia.org`,
       `DTSTAMP:${stamp}`,
       `DTSTART:${instant(event.starts_at)}`,
       `DTEND:${instant(event.ends_at)}`,
       `SUMMARY:${text(event.title)}`,
       `X-LUMINOVIA-TIME-ZONE:${text(event.time_zone)}`,
-      "CLASS:PRIVATE",
-      "TRANSP:OPAQUE",
-      "END:VEVENT",
-    );
+      'CLASS:PRIVATE',
+      'TRANSP:OPAQUE',
+      'END:VEVENT',
+    )
   }
-  return [...lines, "END:VCALENDAR", ""].map(fold).join("\r\n");
+  return [...lines, 'END:VCALENDAR', ''].map(fold).join('\r\n')
 }
 
 export function calendarFile(
   input: CalendarExportEvent[],
   name: string,
   generatedAt = new Date().toISOString(),
-  shortName = "Luminovia",
+  shortName = 'Luminovia',
 ) {
-  return formatCalendar(
-    calendarExportSchema.parse(input),
-    name,
-    generatedAt,
-    shortName,
-  );
+  return formatCalendar(calendarExportSchema.parse(input), name, generatedAt, shortName)
 }
 
 /** Serialize one visible publication without embedding the related link or its description. */
@@ -104,15 +92,14 @@ export function globalEventCalendarFile(
   event: GlobalEvent,
   name: string,
   generatedAt = new Date().toISOString(),
-  shortName = "Luminovia",
+  shortName = 'Luminovia',
 ) {
-  if (!event.published || event.archived_at !== null)
-    throw new Error("The event must be published");
-  const { id, title, starts_at, ends_at, time_zone } = event;
+  if (!event.published || event.archived_at !== null) throw new Error('The event must be published')
+  const { id, title, starts_at, ends_at, time_zone } = event
   return formatCalendar(
-    [{ id, title, starts_at, ends_at, time_zone, kind: "global" }],
+    [{ id, title, starts_at, ends_at, time_zone, kind: 'global' }],
     name,
     generatedAt,
     shortName,
-  );
+  )
 }

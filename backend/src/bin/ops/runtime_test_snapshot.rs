@@ -101,13 +101,18 @@ pub fn runtime_snapshot_source(source: &Path, source_root: &Path) -> bool {
             part,
             ".git"
                 | ".local"
+                | ".nuxt"
+                | ".output"
+                | ".theme"
                 | "node_modules"
                 | "dist"
                 | "coverage"
                 | "test-results"
                 | "playwright-report"
+                | "target"
                 | "__pycache__"
         ) || (part.starts_with(".env") && part != ".env.example")
+            || part.starts_with(".nuxt-")
             || part.ends_with(".tsbuildinfo")
             || part.ends_with(".pyc")
         {
@@ -280,11 +285,18 @@ mod tests {
         fs::create_dir_all(root.join("deploy/hostinger/private")).unwrap();
         fs::write(root.join("deploy/hostinger/private/key.pem"), "k").unwrap();
 
+        fs::create_dir_all(root.join("backend/target/debug")).unwrap();
+        fs::write(root.join("backend/target/debug/bin"), "b").unwrap();
+
         assert!(runtime_snapshot_source(&root.join("src/app.ts"), root));
         assert!(runtime_snapshot_source(&root.join(".env.example"), root));
         assert!(!runtime_snapshot_source(&root.join(".env.local"), root));
         assert!(!runtime_snapshot_source(
             &root.join("deploy/hostinger/private/key.pem"),
+            root
+        ));
+        assert!(!runtime_snapshot_source(
+            &root.join("backend/target/debug/bin"),
             root
         ));
     }

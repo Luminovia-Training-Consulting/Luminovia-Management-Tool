@@ -28,7 +28,11 @@ defineEmits<{
         {{ row.from_enquiry ? 'Anfrage · ' : '' }}{{ new Date(row.updated_at).toLocaleString('de-DE') }}
       </p>
       <div class="flex flex-wrap gap-2">
-        <Button v-if="row.course_run_id" size="sm" :disabled="busy" @click="$emit('openCourse', row.course_run_id)"
+        <Button
+          v-if="row.course_run_id"
+          size="sm"
+          :disabled="busy"
+          @click="$emit('openCourse', row.course_run_id)"
           >Kurs öffnen</Button
         >
         <template v-else-if="row.state === 'editing'">

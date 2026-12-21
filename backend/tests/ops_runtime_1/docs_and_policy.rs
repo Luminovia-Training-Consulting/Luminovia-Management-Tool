@@ -280,16 +280,13 @@ fn documentation_inventory_and_api_reference_match_contracts_and_frontend() {
         "AGENTS.md",
         "CONTRIBUTING.md",
         "API_REFERENCE.md",
-        "REVAMP_ROADMAP.md",
         "PRODUCT.md",
         "GUIDE.md",
         "MIGRATION.md",
         "FEATURES.md",
         "FILE-MALWARE-SCANNING.md",
-        "LMS-BACKLOG.md",
         "LMS-PACKAGES.md",
         "PRODUCTION-READINESS.md",
-        "design-qa.md",
         "architecture",
         "customer-handoff",
         "sales",
@@ -430,55 +427,98 @@ fn documentation_inventory_and_api_reference_match_contracts_and_frontend() {
         "undocumented RPCs: {missing_rpcs:?}"
     );
 
-    // Frontend Data API `.from("...")` relations exist in replayed REST relations.
+    // Nuxt frontend uses zero direct `.from("...")` / `.from('...')` table queries,
+    // and every literal `.rpc(...)` / `scopedRpc(..., ...)` name exists in the public
+    // SQL inventory (API_REFERENCE.md) or the native Rust registry (native-api.md).
+    let native_api = fs::read_to_string(root.join("docs/architecture/revamp/native-api.md"))
+        .expect("read native-api.md");
+    let mut allowed_rpcs: HashSet<&str> = available_rpcs.clone();
+    for line in native_api.lines() {
+        if let Some(after) = line.strip_prefix("| `/rest/v1/rpc/")
+            && let Some((name, _)) = after.split_once('`')
+            && !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        {
+            allowed_rpcs.insert(name);
+        }
+    }
+
     let rest_inventory = api_ref
         .split("## Replayed authenticated REST relations")
         .nth(1)
         .and_then(|s| s.split("## Replayed public function inventory").next())
         .expect("rest inventory");
-    let available_relations: HashSet<&str> = rest_inventory
-        .lines()
-        .filter_map(|line| {
-            let cols: Vec<&str> = line.split('|').map(str::trim).collect();
-            let rel = *cols.get(1)?;
-            let kind = *cols.get(2)?;
-            (matches!(kind, "table" | "view")
-                && !rel.is_empty()
-                && rel.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
-            .then_some(rel)
-        })
-        .collect();
-    let mut src_files = Vec::new();
-    walk_files(&root.join("src"), false, &mut src_files);
-    let mut used = BTreeSet::new();
-    for path in src_files {
+    let mut frontend_files = Vec::new();
+    walk_files(&root.join("frontend/app"), false, &mut frontend_files);
+    let mut direct_from = Vec::new();
+    let mut used_rpcs = BTreeSet::new();
+    for path in frontend_files {
         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        if !(name.ends_with(".ts") || name.ends_with(".tsx"))
+        if !(name.ends_with(".ts") || name.ends_with(".vue"))
             || name.ends_with(".test.ts")
-            || name.ends_with(".test.tsx")
+            || name.ends_with(".spec.ts")
+            || path
+                .components()
+                .any(|c| matches!(c.as_os_str().to_str(), Some("test" | "tests")))
         {
             continue;
         }
-        let text = fs::read_to_string(&path).expect("read src file");
-        let mut s = text.as_str();
-        while let Some(pos) = s.find(".from(\"") {
-            let after = &s[pos + 7..];
-            let Some(end) = after.find('"') else { break };
-            let rel = &after[..end];
-            if !rel.is_empty() && rel.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
-                used.insert(rel.to_owned());
+        let text = fs::read_to_string(&path).expect("read frontend/app file");
+        for needle in [".from(", ".rpc(", "scopedRpc("] {
+            let mut s = text.as_str();
+            while let Some(pos) = s.find(needle) {
+                let mut after = &s[pos + needle.len()..];
+                if needle == "scopedRpc(" {
+                    let Some((_, rest)) = after.split_once(',') else {
+                        break;
+                    };
+                    after = rest;
+                }
+                let trimmed = after.trim_start();
+                let quote = match trimmed.as_bytes().first() {
+                    Some(b'"') => '"',
+                    Some(b'\'') => '\'',
+                    _ => {
+                        s = after;
+                        continue;
+                    }
+                };
+                let inner = &trimmed[1..];
+                let Some(end) = inner.find(quote) else {
+                    break;
+                };
+                let lit = &inner[..end];
+                if needle == ".from(" {
+                    direct_from.push(format!("{}: {lit}", path.display()));
+                } else if !lit.is_empty()
+                    && lit
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                {
+                    used_rpcs.insert(lit.to_owned());
+                }
+                s = &inner[end + 1..];
             }
-            s = &after[end + 1..];
         }
     }
-    assert!(used.len() >= 12);
-    let missing_rels: Vec<_> = used
+    assert!(
+        direct_from.is_empty(),
+        "unexpected direct .from() table queries in frontend/app: {direct_from:?}"
+    );
+    assert!(
+        used_rpcs.len() >= 25,
+        "expected >=25 literal RPC calls in frontend/app, saw {}",
+        used_rpcs.len()
+    );
+    let missing_rpcs: Vec<_> = used_rpcs
         .into_iter()
-        .filter(|rel| !available_relations.contains(rel.as_str()))
+        .filter(|rpc| !allowed_rpcs.contains(rpc.as_str()))
         .collect();
     assert!(
-        missing_rels.is_empty(),
-        "frontend relations missing from API_REFERENCE.md: {missing_rels:?}"
+        missing_rpcs.is_empty(),
+        "frontend RPCs missing from API_REFERENCE.md and native-api.md: {missing_rpcs:?}"
     );
     assert!(rest_inventory.contains("| personal_events"));
     assert!(rest_inventory.contains("| lecturer_topics"));

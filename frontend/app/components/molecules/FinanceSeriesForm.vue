@@ -118,8 +118,7 @@ const emit = defineEmits<{
     <div class="flex flex-wrap gap-2">
       <Button :disabled="busy || !confirmed || !canSubmitCommand" @click="emit('submit')">{{
         labels[form.action]
-      }}</Button
-      ><Button :disabled="busy" variant="ghost" @click="emit('back')">Zurück</Button>
+      }}</Button><Button :disabled="busy" variant="ghost" @click="emit('back')">Zurück</Button>
     </div>
   </div>
 </template>

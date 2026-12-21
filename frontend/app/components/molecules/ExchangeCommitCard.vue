@@ -21,8 +21,7 @@ defineEmits<{
 <template>
   <Card class="space-y-3">
     <Checkbox v-if="committing && commitCount" v-model="approved" :disabled="busy"
-      >Ich bestätige die ausgewählten Veröffentlichungen, Anfragen und verbindlichen
-      Zuweisungen.</Checkbox
+      >Ich bestätige die ausgewählten Veröffentlichungen, Anfragen und verbindlichen Zuweisungen.</Checkbox
     >
     <div class="flex flex-wrap gap-2">
       <Button v-if="commitCount" :disabled="busy || (committing && !approved)" @click="$emit('apply')">{{

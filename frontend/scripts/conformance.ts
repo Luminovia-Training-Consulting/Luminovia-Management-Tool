@@ -1,15 +1,23 @@
 import { parse, compileTemplate } from 'vue/compiler-sfc'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { relative, resolve, sep } from 'node:path'
 const root = resolve('app')
 const layers = ['ui', 'atoms', 'molecules', 'organisms', 'templates']
+const directTableQuery =
+  /(?<!\b(?:Array|Buffer|Uint8Array|Uint16Array|Uint32Array|Int8Array|Int16Array|Int32Array|Float32Array|Float64Array|Uint8ClampedArray))\.from\s*\(/
+const legacySrcImport = /['"](?:\.\.\/)+src\//
 const failures: string[] = []
 for (const file of readdirSync(root, { recursive: true })) {
+  const fullPath = resolve(root, file)
+  if (!statSync(fullPath).isFile()) continue
+  if (!/\.(?:[cm]?[jt]s|[jt]sx|vue)$/.test(file)) continue
+  const source = readFileSync(fullPath, 'utf8')
+  const fail = (reason: string) => failures.push(relative(process.cwd(), fullPath) + ' ' + reason)
+  if (directTableQuery.test(source)) fail('Do not call .from() directly in frontend/app')
+  if (legacySrcImport.test(source)) fail('Do not import from legacy src/')
   if (!file.endsWith('.vue')) continue
-  const source = readFileSync(resolve(root, file), 'utf8')
   const [folder, layer] = file.split(sep)
   const component = folder === 'components'
-  const fail = (reason: string) => failures.push(relative(process.cwd(), resolve(root, file)) + ' ' + reason)
   // Type checking alone can miss invalid interpolation and event expressions.
   const { descriptor, errors } = parse(source, { filename: file })
   for (const error of errors) fail(error.message)

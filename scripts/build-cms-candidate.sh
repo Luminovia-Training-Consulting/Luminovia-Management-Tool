@@ -17,9 +17,11 @@ if [[ ${PORTAL_RUST_STORAGE_ONLY:-0} == 1 ]]; then
   [[ ${PORTAL_KVM_BASELINE:-} == d9d0bed6 ]]
 fi
 [[ -n ${VITE_SUPABASE_URL:-} && -n ${VITE_SUPABASE_PUBLISHABLE_KEY:-} ]]
+export NUXT_PUBLIC_SUPABASE_URL="${NUXT_PUBLIC_SUPABASE_URL:-$VITE_SUPABASE_URL}"
+export NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="${NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-$VITE_SUPABASE_PUBLISHABLE_KEY}"
 case "$#:$*" in
-  0:) npm run build ;;
-  1:--already-typechecked) npx --no-install vite build ;;
+  0:) npm run typecheck && npm run build ;;
+  1:--already-typechecked) npm run build ;;
   *) exit 2 ;;
 esac
 git diff --exit-code --quiet HEAD -- .

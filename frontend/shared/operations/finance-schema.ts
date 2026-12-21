@@ -1,11 +1,11 @@
 /** Responses shared by the operations screens and the native OpenAPI catalogue. */
-import { currencyCodes } from "../courses/currencies.ts";
-import { z } from "zod";
-import { validZone } from "../courses/dates.ts";
+import { currencyCodes } from '../courses/currencies.ts'
+import { z } from 'zod'
+import { validZone } from '../courses/dates.ts'
 
 const uuid = z.string().uuid(),
   instant = z.string().datetime({ offset: true }),
-  zone = z.string().refine(validZone);
+  zone = z.string().refine(validZone)
 /** Amounts and their visibility flags are reported for each currency and month. */
 export const forecastSchema = z.object({
   from: z.iso.date(),
@@ -13,7 +13,7 @@ export const forecastSchema = z.object({
   time_zone: zone,
   pipeline_probability: z.number().min(0).max(1),
   gross_authorized: z.boolean(),
-  payment_basis: z.literal("lecturer_invoice_payment_records"),
+  payment_basis: z.literal('lecturer_invoice_payment_records'),
   confirmed_course_count: z.number().int().nonnegative().optional(),
   confirmed_assignment_count: z.number().int().nonnegative().optional(),
   months: z.array(
@@ -23,34 +23,20 @@ export const forecastSchema = z.object({
       accepted_lecturer_cost: z.number(),
       confirmed_count: z.number().int().nonnegative().optional(),
       internal_count: z.number().int().nonnegative().optional(),
-      unpriced_internal_count: z
-        .number()
-        .int()
-        .nonnegative()
-        .nullable()
-        .optional(),
+      unpriced_internal_count: z.number().int().nonnegative().nullable().optional(),
       accepted_gross_known: z.number().nullable(),
       accepted_margin_known: z.number().nullable(),
       priced_lecturer_cost: z.number().nullable().optional(),
       unknown_gross_claims: z.number().int().nullable(),
       pipeline_lecturer_cost_known: z.number().nullable(),
-      pipeline_cost_unknown_positions: z
-        .number()
-        .int()
-        .nonnegative()
-        .default(0),
+      pipeline_cost_unknown_positions: z.number().int().nonnegative().default(0),
       pipeline_gross_known: z.number().nullable(),
       pipeline_margin_known: z.number().nullable().optional(),
-      pipeline_margin_unknown_positions: z
-        .number()
-        .int()
-        .nonnegative()
-        .nullable()
-        .optional(),
+      pipeline_margin_unknown_positions: z.number().int().nonnegative().nullable().optional(),
       lecturer_invoice_payments: z.number(),
     }),
   ),
-});
+})
 /** Review queues retain the server's permission-filtered rows. */
 export const controlSchema = z.object({
   from: z.iso.date(),
@@ -96,9 +82,7 @@ export const controlSchema = z.object({
       created_at: instant,
     }),
   ),
-  contracts_expiring: z.array(
-    z.object({ id: uuid, user_id: uuid, expires_at: instant }),
-  ),
+  contracts_expiring: z.array(z.object({ id: uuid, user_id: uuid, expires_at: instant })),
   qualifications_expiring: z.array(
     z.object({
       user_id: uuid,
@@ -123,5 +107,5 @@ export const controlSchema = z.object({
       average_rating: z.number().nullable(),
     }),
   ),
-});
-export type ControlCenter = z.infer<typeof controlSchema>;
+})
+export type ControlCenter = z.infer<typeof controlSchema>

@@ -10,7 +10,14 @@ import Card from '~/components/ui/Card.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedAction } from '~/composables/useScopedAction'
-import { chatError, chatFacets, facetIndex, filterRooms, type ChatError, type ChatRoom } from '~/lib/chat-history'
+import {
+  chatError,
+  chatFacets,
+  facetIndex,
+  filterRooms,
+  type ChatError,
+  type ChatRoom,
+} from '~/lib/chat-history'
 import { chatDirectory } from '~/lib/chat-portal'
 
 const client = usePortal()
@@ -40,7 +47,10 @@ const {
   state: facetStatus,
   retry: retryFilters,
 } = useScopedAction(
-  () => (rooms.value.length && (showFilters.value || search.value.trim() || category.value) ? scope.value : undefined),
+  () =>
+    rooms.value.length && (showFilters.value || search.value.trim() || category.value)
+      ? scope.value
+      : undefined,
   async (rpc) => chatFacets.parse(await rpc('chat_directory_filters', {})),
 )
 const index = computed(() => facetIndex(rooms.value, facets.value ?? []))
@@ -61,7 +71,15 @@ function toggleFilters() {
   if (!showFilters.value) category.value = ''
 }
 const filtered = computed(() =>
-  filterRooms(rooms.value, search.value, archive.value, unread.value, index.value, category.value, filterKey.value),
+  filterRooms(
+    rooms.value,
+    search.value,
+    archive.value,
+    unread.value,
+    index.value,
+    category.value,
+    filterKey.value,
+  ),
 )
 const visible = computed(() => filtered.value.slice(0, limit.value))
 const directoryLoading = ref(false)
@@ -140,22 +158,34 @@ async function refresh() {
   }
 }
 
-watch([scope, contactTarget, selectedId], () => {
-  contactsOpen.value = contactTarget.value !== undefined && !!actor.value
-}, { immediate: true, flush: 'sync' })
-watch(scope, () => {
-  rooms.value = []
-  showFilters.value = false
-  directoryToolOpen.value = false
-  category.value = filterKey.value = ''
-  search.value = ''
-  unread.value = archive.value = pinsAvailable.value = false
-  if (actor.value) void refresh()
-  else directory?.abort()
-}, { immediate: true, flush: 'sync' })
-watch(() => selected.value?.id, (room) => {
-  if (room) archive.value = selected.value?.archived ?? false
-}, { flush: 'sync' })
+watch(
+  [scope, contactTarget, selectedId],
+  () => {
+    contactsOpen.value = contactTarget.value !== undefined && !!actor.value
+  },
+  { immediate: true, flush: 'sync' },
+)
+watch(
+  scope,
+  () => {
+    rooms.value = []
+    showFilters.value = false
+    directoryToolOpen.value = false
+    category.value = filterKey.value = ''
+    search.value = ''
+    unread.value = archive.value = pinsAvailable.value = false
+    if (actor.value) void refresh()
+    else directory?.abort()
+  },
+  { immediate: true, flush: 'sync' },
+)
+watch(
+  () => selected.value?.id,
+  (room) => {
+    if (room) archive.value = selected.value?.archived ?? false
+  },
+  { flush: 'sync' },
+)
 watch([anchor], () => (directoryToolOpen.value = false))
 watch([search, archive, unread, category, filterKey], () => (limit.value = 50))
 

@@ -36,20 +36,16 @@ defineEmits<{
     <div class="flex items-center justify-between gap-3">
       <div>
         <h2 class="text-lg font-semibold">
-          {{
-            accounts
-              ? 'Kontoeinrichtung'
-              : feedback
-                ? 'Dozenten für Unternehmen'
-                : 'Personenverzeichnis'
-          }}
+          {{ accounts ? 'Kontoeinrichtung' : feedback ? 'Dozenten für Unternehmen' : 'Personenverzeichnis' }}
         </h2>
         <p
           v-if="!loading && !failure && (accounts || !feedback)"
           role="status"
           class="text-sm text-muted-foreground"
         >
-          <span v-if="accounts && total">{{ offset + 1 }}–{{ offset + rowCount }} von {{ total }} Konten</span>
+          <span v-if="accounts && total"
+            >{{ offset + 1 }}–{{ offset + rowCount }} von {{ total }} Konten</span
+          >
           <span v-else>{{ rowCount }} {{ rowCount === 1 ? 'Person' : 'Personen' }}</span>
           <span v-if="rowCount === peopleLimit">
             · Maximal {{ peopleLimit }} Treffer. Bitte grenze die Suche ein.</span
@@ -66,7 +62,13 @@ defineEmits<{
         <RefreshCw aria-hidden="true" />
       </Button>
     </div>
-    <Button v-if="canManage" variant="outline" type="button" :disabled="blocked" @click="$emit('change-view')">
+    <Button
+      v-if="canManage"
+      variant="outline"
+      type="button"
+      :disabled="blocked"
+      @click="$emit('change-view')"
+    >
       {{ accounts ? 'Zurück zum Personenverzeichnis' : 'Kontoeinrichtung prüfen' }}
     </Button>
     <Button v-if="canInvite" variant="outline" :disabled="blocked" @click="$emit('toggle-invite')">
@@ -86,11 +88,7 @@ defineEmits<{
       maxlength="100"
       label="Personen suchen"
       :placeholder="
-        accounts
-          ? 'Name oder Benutzer-ID suchen'
-          : feedback
-            ? 'Name suchen'
-            : 'Name oder Profiltext suchen'
+        accounts ? 'Name oder Benutzer-ID suchen' : feedback ? 'Name suchen' : 'Name oder Profiltext suchen'
       "
       :disabled="blocked"
     />

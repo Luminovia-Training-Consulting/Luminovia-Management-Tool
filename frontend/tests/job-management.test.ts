@@ -119,16 +119,14 @@ describe('job controls', () => {
       unit: 'per_hour',
       topic_ids: [person.id],
     })
-    const request = vi
-      .fn()
-      .mockResolvedValue({
-        id,
-        name: 'Linux',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        version: 1,
-        filters,
-      })
+    const request = vi.fn().mockResolvedValue({
+      id,
+      name: 'Linux',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      version: 1,
+      filters,
+    })
     const view = await saveView(request, undefined, 'Linux', filters, () => id)
     await removeView(request, view)
     expect(request).toHaveBeenLastCalledWith('remove_job_view', { p_id: id, p_expected_version: 1 })

@@ -1354,7 +1354,7 @@ cutover based on discovery or successful tooling checks alone.
 - Use matching CMS, LMS and Academy fixtures for edition, entitlement, restore
   and retained-data upgrade checks.
 
-See the [revamp roadmap](../../REVAMP_ROADMAP.md) for all acceptance gates.
+See the historical acceptance gates formerly tracked in `REVAMP_ROADMAP.md` (retired).
 
 ## Verified Windows development increment
 
@@ -1692,7 +1692,8 @@ with the pending reference commit available locally.
 ```sh
 cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-ops -- --source-inventory --revision 6dd22a5e8b3f2316c44099a0699915491d938b68
 cargo run --locked --manifest-path backend/Cargo.toml --example runtime_inventory -- 6dd22a5e8b3f2316c44099a0699915491d938b68
-cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example revamp_check -- docs/architecture/revamp/control
+# Historical only: docs/architecture/revamp/control has been retired.
+# cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example revamp_check -- docs/architecture/revamp/control
 ```
 
 The syntax scan includes tests. It found 651 browser RPC, 91 Edge RPC,

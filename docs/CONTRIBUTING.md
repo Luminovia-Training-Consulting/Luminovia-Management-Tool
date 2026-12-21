@@ -12,38 +12,38 @@ External contributors use a fork; contributors with write access can use an owne
 
 ## Set up and check
 
-Use Linux, Rust `1.100.1`, Docker/Compose, util-linux `flock` and `age`/`age-keygen` for the backend and isolated runtime checks, plus the Node version in [.node-version](../.node-version) and npm strictly for the React/Vite frontend and Playwright browser tests (no Python 3, no Edge Functions, and no Node.js in the backend); see [local setup](README.md#run-locally).
+Use Linux, Rust `1.100.1`, Docker/Compose, util-linux `flock` and `age`/`age-keygen` for the backend and isolated runtime checks, plus the Node version in [.node-version](../.node-version) and npm for the Nuxt 4 frontend and Playwright browser tests (no Python 3, no Edge Functions, and no Node.js in the backend); see [local setup](README.md#run-locally).
 
 ```sh
-npm ci
+npm ci && npm --prefix frontend ci
 ./portal check
 ./portal start
 ./portal test
 ./portal stop
 ```
 
-`check` runs fast quality/coverage/build checks. `start` preserves ordinary local data. `test` owns a separate disposable stack for actual database/API/browser/PWA acceptance; it must never target ordinary development or hosted data. `stop` preserves development volumes. Use focused unit/component checks while editing and the complete command for changes to behavior or infrastructure. Explain checks not run and any first failure; a written test or browser discovery is not executed acceptance.
+`check` runs Atomic Design conformance (`npm --prefix frontend run check` / `npm run check:integrity`), type checking, unit tests, and the static production build. `start` preserves ordinary local data. `test` owns a separate disposable stack for actual database/API/browser/PWA acceptance; it must never target ordinary development or hosted data. `stop` preserves development volumes. Use focused unit/component checks while editing and the complete command for changes to behavior or infrastructure. Explain checks not run and any first failure; a written test or browser discovery is not executed acceptance.
 
-`npm run typecheck` uses strict TypeScript projects for the application, Node/Playwright configuration, browser journey specs and helpers, and the public-help Playwright configuration. It checks browser test code without running those journeys; the isolated `test` command remains the functional browser gate.
+`npm --prefix frontend run typecheck` runs `nuxt typecheck` across the Nuxt application, shared schemas, and composables. `npm --prefix frontend run check` enforces Atomic Design layer boundaries, semantic Tailwind CSS v4 tokens, shadcn-vue primitives, and zero raw colors or inline styles via [conformance.ts](../frontend/scripts/conformance.ts).
 
 `./portal github` previews latest main separately; `./portal github test` verifies that source rather than your uncommitted edits. The shared QA lock stays in a fixed per-user directory under `/tmp` even when `TMPDIR` moves the larger temporary artifacts to another volume. Never terminate another checkout's services.
 
-Use `npm ci` and the lockfile. Dependency updates must preserve compatible peer families; do not add unrelated upgrades or use blanket `audit fix --force`.
+Use `npm ci && npm --prefix frontend ci` and the lockfiles. Dependency updates must preserve compatible peer families; do not add unrelated upgrades or use blanket `audit fix --force`.
 
 ## Preserve application contracts
 
 - **Authorization:** current database roles, active-account status, RLS, exact grants and resource membership decide access. The opt-in privileged authenticator policy verifies current native TOTP sessions. Test direct requests, other actors and revocation. Hidden UI and editable metadata confer no rights.
 - **Claims and money:** confirm only after a successful online transaction reserves every session. Preserve accepted schedules, terms, contract versions and original-currency compensation. A payment record is not a bank transfer.
 - **Migrations:** released SQL bytes remain unchanged. Add new migrations through the pinned CLI and check retained data, permissions and concurrency.
-- **Private resources:** preserve distinct DM, calendar, evidence, contract and invoice boundaries. Exact file bytes require current authorization and completed format/content validation. Files are not scanned for malware. Do not generically cache authenticated responses or private file bytes offline. The explicit opt-in [minimal own teaching schedule](GUIDE.md#section-calendar-connections) is the documented narrow exception.
-- **Interface:** provide DE/EN text and meaningful loading/error/empty states; check keyboard access, mobile layout and light/dark themes. Store instants with intended IANA zones; exercise Berlin DST and Brisbane.
+- **Private resources:** preserve distinct DM, calendar, evidence, contract and invoice boundaries. Exact file bytes require current authorization and completed format/content validation. Files are not scanned for malware by default. Do not generically cache authenticated responses or private file bytes offline. The explicit opt-in [minimal own teaching schedule](GUIDE.md#section-calendar-connections) is the documented narrow exception.
+- **Interface:** follow the Atomic Design hierarchy (`ui -> atoms -> molecules -> organisms -> templates -> pages`), use semantic Tailwind v4 tokens and shadcn-vue primitives, provide DE/EN text and meaningful loading/error/empty states, and check keyboard access, mobile layout and light/dark themes. Store instants with intended IANA zones; exercise Berlin DST and Brisbane.
 - **Documentation:** update the affected feature/API/runbook alongside the change. Keep API generation reproducible and distinguish current behavior, historical evidence and pending operational acceptance.
 
 Public docs, examples, filenames, commits and screenshots must be customer-neutral. Use fictional people and organisations. Never commit credentials, tokens, private traces, CVs, customer records or financial documents. Preserve source explanations, licenses and asset provenance; see [agent source-comment rules](AGENTS.md#comments-are-part-of-the-source).
 
 ## Run focused regression checks
 
-Run a single frontend file with `npm test -- src/path/example.test.ts`. Use `// @vitest-environment node` for pure logic that needs no browser APIs. Keep components and browser integrations in the default DOM environment. Prefer a controlled promise for pending requests so assertions do not depend on a timer.
+Run a single frontend unit test file with `npm --prefix frontend test -- tests/example.test.ts`. Run mocked Playwright specs with `npm --prefix frontend run e2e` (or `e2e:academy`). Run live-stack browser checks with `frontend/playwright.live.config.ts` against `./portal start`.
 
 The system runner and `luminovia-maintenance --daily-updates candidate-check` execute the Rust integration test targets under `backend/tests/` (`db`, `api`, `qa_smoke`) with `PORTAL_TEST_MODE=1` and `luminovia-ops` (`--local-seed`, `--local-api-check`, `--local-invite-check`) without Node. The standalone `scripts/db-test.sh` uses an owned test cluster and creates/removes a disposable template only when the caller has not supplied one. Use `./portal test --phase system` to manage the cluster lifecycle.
 
@@ -57,15 +57,11 @@ The 784 migration sources through KVM build `d9d0bed6` are one immutable build i
 
 With Rust 1.100.1 and Cargo installed, run `npm run db:pack` to distribute the SQL history as one local ZIP. Its filename in `.local/` includes the API reference fingerprint. The command checks every decompressed entry against the original file before publishing the archive. Extract into an empty directory to recover `supabase/migrations/`. Continue using the ordered sources for replay and upgrades.
 
-Before removing an active SQL object, check catalogue dependencies, triggers, scheduled jobs and application or external callers. Remove verified obsolete objects in a reviewed forward migration. Verify both a fresh replay and an upgrade from a retained-data fixture, including permissions and affected workflows. [SQL baseline roadmap](REVAMP_ROADMAP.md#14-sql-baseline-programme--design-early-activate-late)
+Before removing an active SQL object, check catalogue dependencies, triggers, scheduled jobs and application or external callers. Remove verified obsolete objects in a reviewed forward migration. Verify both a fresh replay and an upgrade from a retained-data fixture, including permissions and affected workflows.
 
 ## Parallel backend development
 
-Start short-lived feature branches from current `main`. Prefer Rust for new
-backend logic and move existing calculations in independently runnable slices.
-Keep the existing client contract and KVM 1 startup working throughout.
-Check parity, permissions and rollback before switching a production route.
-The scoped cleanup workflow removes unchanged merged branches.
+Start short-lived feature branches from current `main`. Prefer Rust for new backend logic and move existing calculations in independently runnable slices. Keep the existing client contract and KVM 1 startup working throughout. Check parity, permissions and rollback before switching a production route. The scoped cleanup workflow removes unchanged merged branches.
 
 ## Prepare the pull request
 
@@ -75,20 +71,18 @@ Every PR needs exactly one `type:*`, exactly one `risk:*` and at least one `area
 
 All changes to `main` require a PR, signed history and current required checks against an up-to-date base. The reviewed policy has one personal PR-only review exception for `CarinaSchoppe` (`User:29256704`); maintainer/admin membership alone grants no exception. Other contributors and maintenance automation need independent approval, latest-push approval and resolved review conversations. No actor bypasses mandatory checks or signature/history rules. Check the live GitHub rules for current required contexts.
 
-The prepared native automatic-merge controller requires an independent current-head approval and native `clean` mergeability for every candidate, including Carina-authored and App-authored PRs. Her personal exception applies only when that exact user performs a native merge; another account or the App cannot inherit it from the PR author. Review independence uses the actual source push bound to the CI suite, not a workflow actor, retry initiator or commit email. Missing push evidence grants no
-exception; contradictory evidence blocks the candidate.
+The prepared native automatic-merge controller requires an independent current-head approval and native `clean` mergeability for every candidate, including Carina-authored and App-authored PRs. Her personal exception applies only when that exact user performs a native merge; another account or the App cannot inherit it from the PR author. Review independence uses the actual source push bound to the CI suite, not a workflow actor, retry initiator or commit email. Missing push evidence grants no exception; contradictory evidence blocks the candidate.
 
-All fifteen required contexts and their producer Apps remain mandatory. The additional browser job and the actual successful system, browser and native acceptance steps must belong to the current canonical CI run; green job names with skipped full steps do not suffice. Only verified Draft UI/docs may use reduced checks. Changing to Ready starts fresh full verification through `ready_for_review`. Measured coverage does not establish universal bug freedom or whole-system 100% coverage.
+All fourteen required contexts and their producer Apps remain mandatory. The additional browser job and the actual successful system, browser and native acceptance steps must belong to the current canonical CI run; green job names with skipped full steps do not suffice. Only verified Draft UI/docs may use reduced checks. Changing to Ready starts fresh full verification through `ready_for_review`. Measured coverage does not establish universal bug freedom or whole-system 100% coverage.
 
 Keep unfinished work as Draft and disable queued native auto-merge while held. `merge:hold` remains a coordination marker until the proposed default-branch metadata guard is delivered; a label alone does not currently pause GitHub's native merge queue. The prepared controller rejects it. Exact-source CI, permitted merge and actual trusted-main execution still need separate evidence; repository auto-merge availability does not establish controller delivery.
 
-Daily dependency maintenance uses its own signed PR with `type:dependencies`, `area:devops` and `risk:high`, independent review and all fifteen current checks. The maintenance App has no review, check or history bypass. See the [maintenance guide](../deploy/hostinger/maintenance/README.md).
+Daily dependency maintenance uses its own signed PR with `type:dependencies`, `area:devops` and `risk:high`, independent review and all fourteen current checks. The maintenance App has no review, check or history bypass. See the [maintenance guide](../deploy/hostinger/maintenance/README.md).
 
-A merge does not publish a PR deployment record. An exact-current-main push can publish a **development CMS** release automatically after its application and security checks pass. The explicitly authorised manual `Portal checks` dispatch with `publish_release=true` and exact `expected_commit` remains available. Hosting/DNS, production, risky migrations and real-message delivery retain separate authorization. See [release operation](../deploy/hostinger/README.md).
+A merge does not publish a hosted PR deployment record. An exact-current-main push can publish a **development CMS** release automatically after its application and security checks pass. The explicitly authorised manual `Portal checks` dispatch with `publish_release=true` and exact `expected_commit` remains available. Hosting/DNS, production, risky migrations and real-message delivery retain separate authorization. See [release operation](../deploy/hostinger/README.md).
 
 ## Licensing and collaboration
 
-The current release uses the proprietary source-available [LICENSE](../LICENSE). Prior GPLv3 releases retain their original terms. External contributors may work on the Project only with written authorization; contributions intended for a proprietary release require a separate written rights agreement before inclusion. Mere submission or attribution does not grant independent use, distribution or commercial rights. Preserve bundled font, upstream and brand notices. Explain technical disagreements
-plainly and respond respectfully. Published tags identify immutable revisions; do not move or replace them. Milestone tags and local preview packages do not certify production readiness.
+The current release uses the proprietary source-available [LICENSE](../LICENSE). Prior GPLv3 releases retain their original terms. External contributors may work on the Project only with written authorization; contributions intended for a proprietary release require a separate written rights agreement before inclusion. Mere submission or attribution does not grant independent use, distribution or commercial rights. Preserve bundled font, upstream and brand notices. Explain technical disagreements plainly and respond respectfully. Published tags identify immutable revisions; do not move or replace them. Milestone tags and local preview packages do not certify production readiness.
 
 The [GitHub contributor graph](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/graphs/contributors) records repository contributions. Author-name variants are not separate team members. Attribution grants no repository permission or review authority. Use the [feature catalogue](FEATURES.md) and feature guides to choose useful work.

@@ -3,7 +3,9 @@
 //! Ported from `scripts/runtime-test.mjs`.
 
 use super::local_ops::{private_directory, private_write};
-use super::runtime_test_config::{collect_e2e_files, is_valid_age_version, program_name};
+use super::runtime_test_config::{
+    collect_e2e_files, frontend_tool_bin, is_valid_age_version, program_name,
+};
 use super::runtime_test_evidence::{browser_acceptance, browser_failure, browser_plan};
 use super::runtime_test_exec::run_command;
 use super::runtime_test_phase::PhasePlan;
@@ -48,6 +50,19 @@ impl RunnerContext {
         extra_env: &[(String, String)],
         timeout: Duration,
     ) -> Result<String, String> {
+        self.step_in(label, &self.scratch, file, args, extra_env, timeout)
+            .await
+    }
+
+    pub(super) async fn step_in(
+        &self,
+        label: &str,
+        cwd: &Path,
+        file: &Path,
+        args: &[String],
+        extra_env: &[(String, String)],
+        timeout: Duration,
+    ) -> Result<String, String> {
         println!("\n[TEST] {label}");
         let cmd_name = file
             .file_name()
@@ -81,7 +96,7 @@ impl RunnerContext {
         let res = run_command(
             file,
             args,
-            &self.scratch,
+            cwd,
             &merged,
             timeout,
             false,
@@ -126,10 +141,18 @@ impl RunnerContext {
     ) -> Result<(), String> {
         let dir = self.scratch.join(".local/browser").join(stage);
         private_directory(&dir)?;
-        let expected_files = collect_e2e_files(&self.scratch.join("tests/e2e"), stage)?;
-        let plan_path = dir.join("plan.json");
+        let abs_dir = std::path::absolute(&dir).unwrap_or_else(|_| dir.clone());
+        let frontend_dir = self.scratch.join("frontend");
+        let playwright = frontend_tool_bin(&self.scratch, "playwright");
+        let expected_files = collect_e2e_files(&self.scratch.join("frontend/e2e-live"), stage)?;
+        let plan_path = abs_dir.join("plan.json");
+        let report_path = abs_dir.join("report.json");
 
-        let mut base_args = vec!["--no-install".into(), "playwright".into(), "test".into()];
+        let mut base_args = vec![
+            "test".into(),
+            "--config".into(),
+            "playwright.ci.config.ts".into(),
+        ];
         base_args.extend(args.iter().cloned());
         if projects.len() == 1 {
             base_args.push("--project".into());
@@ -146,9 +169,10 @@ impl RunnerContext {
             plan_path.to_string_lossy().into_owned(),
         ));
 
-        self.step(
+        self.step_in(
             &format!("{label}: complete test selection"),
-            &program_name("npx"),
+            &frontend_dir,
+            &playwright,
             &list_args,
             &list_env,
             DEFAULT_TIMEOUT,
@@ -174,11 +198,21 @@ impl RunnerContext {
 
         let mut exec_env = extra_env.to_vec();
         exec_env.push(("PORTAL_BROWSER_STAGE".into(), stage.into()));
+        exec_env.push((
+            "PLAYWRIGHT_JSON_OUTPUT_NAME".into(),
+            report_path.to_string_lossy().into_owned(),
+        ));
         let exec_res = self
-            .step(label, &program_name("npx"), &base_args, &exec_env, timeout)
+            .step_in(
+                label,
+                &frontend_dir,
+                &playwright,
+                &base_args,
+                &exec_env,
+                timeout,
+            )
             .await;
 
-        let report_path = dir.join("report.json");
         match exec_res {
             Ok(_) => {
                 let report: Value = serde_json::from_str(
@@ -252,50 +286,10 @@ pub(super) async fn run_system_prechecks(
             DEFAULT_TIMEOUT,
         )
         .await?;
-        if ctx
-            .scratch
-            .join("tests/frontend-checks/code-integrity.mjs")
-            .exists()
-        {
-            ctx.step(
-                "Code quality",
-                &program_name("node"),
-                &[
-                    "tests/frontend-checks/code-integrity.mjs".into(),
-                    "--exports".into(),
-                ],
-                &[],
-                DEFAULT_TIMEOUT,
-            )
-            .await?;
-        }
-    }
-
-    let mut runtime_tests: Vec<String> = Vec::new();
-    for dir in ["tests/frontend-checks"] {
-        for entry in fs::read_dir(ctx.scratch.join(dir))
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with("runtime-") && name.ends_with(".test.mjs") {
-                runtime_tests.push(format!("{dir}/{name}"));
-            }
-        }
-    }
-    runtime_tests.sort();
-    if !runtime_tests.is_empty() {
-        let mut args = vec![
-            "--test".into(),
-            "--test-skip-pattern=^delivered frontend source passes the static connection audit$"
-                .into(),
-        ];
-        args.extend(runtime_tests);
         ctx.step(
-            "Runtime security checks",
-            &program_name("node"),
-            &args,
+            "Code quality",
+            &program_name("npm"),
+            &["run".into(), "check:integrity".into()],
             &[],
             DEFAULT_TIMEOUT,
         )
@@ -316,6 +310,20 @@ pub(super) async fn run_system_prechecks(
         "Production dependencies",
         &program_name("npm"),
         &[
+            "audit".into(),
+            "--omit=dev".into(),
+            "--audit-level=low".into(),
+        ],
+        &[],
+        DEFAULT_TIMEOUT,
+    )
+    .await?;
+    ctx.step(
+        "Frontend production dependencies",
+        &program_name("npm"),
+        &[
+            "--prefix".into(),
+            "frontend".into(),
             "audit".into(),
             "--omit=dev".into(),
             "--audit-level=low".into(),

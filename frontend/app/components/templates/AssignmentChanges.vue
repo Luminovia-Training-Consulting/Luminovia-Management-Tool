@@ -176,10 +176,7 @@ function location(all: boolean) {
         @click="changeTab(!releases)"
         >Rücktritte</Button
       >
-      <Button
-        v-if="!props.history && !picking"
-        variant="outline"
-        @click="beginPicking"
+      <Button v-if="!props.history && !picking" variant="outline" @click="beginPicking"
         >Änderung vorbereiten</Button
       >
       <Button v-if="scoped" as-child variant="link"

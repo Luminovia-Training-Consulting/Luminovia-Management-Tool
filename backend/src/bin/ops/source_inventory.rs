@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::ts_rpc_scan::{SourceCandidate, scan_ts_source_inventory};
 
-const ROOTS: &[&str] = &["src", "supabase/functions"];
+const ROOTS: &[&str] = &["frontend/app", "src", "supabase/functions"];
 const USAGE: &str =
     "Usage: luminovia-ops --source-inventory --revision <commit-ish> [--repo <path>]";
 
@@ -136,7 +136,9 @@ fn build_inventory(repo: &Path, input_rev: &str) -> Result<SourceInventory, Stri
 
     let tree_bytes = run_git(
         repo,
-        &["ls-tree", "-r", "-z", &revision, "--", ROOTS[0], ROOTS[1]],
+        &[
+            "ls-tree", "-r", "-z", &revision, "--", ROOTS[0], ROOTS[1], ROOTS[2],
+        ],
         None,
     )?;
     let tree_text = std::str::from_utf8(&tree_bytes)

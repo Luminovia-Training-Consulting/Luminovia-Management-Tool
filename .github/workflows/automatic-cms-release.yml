@@ -68,8 +68,11 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
       - if: steps.gate.outputs.publish == 'true'
-        run: npm ci
+        run: npm ci && npm --prefix frontend ci
       - name: Typecheck and build the current main release
         if: steps.gate.outputs.publish == 'true'
         env:

@@ -18,7 +18,12 @@ const emit = defineEmits<{
 </script>
 <template>
   <header class="flex flex-wrap items-center gap-2">
-    <SearchField v-model="query" class="min-w-36 flex-1" label="Auftrag suchen" placeholder="Auftrag suchen" />
+    <SearchField
+      v-model="query"
+      class="min-w-36 flex-1"
+      label="Auftrag suchen"
+      placeholder="Auftrag suchen"
+    />
     <Button v-if="showActions" variant="outline" as-child
       ><RouterLink :to="{ query: { view: 'appeals' } }">Einsprüche</RouterLink></Button
     >

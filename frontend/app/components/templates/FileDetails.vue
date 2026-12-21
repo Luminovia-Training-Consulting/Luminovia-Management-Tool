@@ -92,7 +92,8 @@ function transfer(preview = false) {
         return
       }
       if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
-        message.value = 'Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter.'
+        message.value =
+          'Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter.'
         return
       }
       previewUrl.value = URL.createObjectURL(bytes.slice(0, bytes.size, 'application/pdf'))

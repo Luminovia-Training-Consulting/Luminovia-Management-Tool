@@ -1,22 +1,18 @@
 /** Shared wire projections for the internal Premium company participant centre. */
-import { z } from "zod";
+import { z } from 'zod'
 
-export type ParticipantPlacement = { organisation: string; classId: string };
+export type ParticipantPlacement = { organisation: string; classId: string }
 export const emptyParticipantPlacement: ParticipantPlacement = {
-  organisation: "",
-  classId: "",
-};
+  organisation: '',
+  classId: '',
+}
 
-const count = z.int().nonnegative();
-const instant = z.iso.datetime({ offset: true });
-export const companyReferenceLimit = 64;
-export const companyCourseAssignmentLimit = 50;
-export const companyCourseSearchLimit = 200;
-const companyReference = z
-  .string()
-  .min(1)
-  .max(companyReferenceLimit)
-  .nullable();
+const count = z.int().nonnegative()
+const instant = z.iso.datetime({ offset: true })
+export const companyReferenceLimit = 64
+export const companyCourseAssignmentLimit = 50
+export const companyCourseSearchLimit = 200
+const companyReference = z.string().min(1).max(companyReferenceLimit).nullable()
 
 const companyParticipantSchema = z.object({
   user_id: z.uuid(),
@@ -27,21 +23,21 @@ const companyParticipantSchema = z.object({
   class_id: z.uuid().nullable().optional(),
   class_name: z.string().nullable().optional(),
   version: z.int().positive(),
-});
-export type CompanyParticipant = z.infer<typeof companyParticipantSchema>;
-export const companyParticipantsSchema = z.array(companyParticipantSchema);
+})
+export type CompanyParticipant = z.infer<typeof companyParticipantSchema>
+export const companyParticipantsSchema = z.array(companyParticipantSchema)
 
 export const companyParticipantReferenceSchema = z.object({
   company_reference: companyReference,
   version: z.int().positive(),
-});
+})
 export const companyParticipantOverviewSchema = z.object({
   items: z
     .array(
       z.object({
         run_id: z.uuid(),
         title: z.string(),
-        status: z.enum(["enrolled", "completed", "removed"]),
+        status: z.enum(['enrolled', 'completed', 'removed']),
         starts_at: instant.nullable(),
         ends_at: instant.nullable(),
         time_zone: z.string(),
@@ -53,7 +49,7 @@ export const companyParticipantOverviewSchema = z.object({
     )
     .max(100),
   has_more: z.boolean(),
-});
+})
 
 const assignableCourse = z.strictObject({
   run_id: z.uuid(),
@@ -61,16 +57,16 @@ const assignableCourse = z.strictObject({
   starts_at: instant,
   ends_at: instant,
   time_zone: z.string(),
-});
-export type AssignableCompanyCourse = z.infer<typeof assignableCourse>;
+})
+export type AssignableCompanyCourse = z.infer<typeof assignableCourse>
 export const companyAssignableCoursesSchema = z.strictObject({
   items: z.array(assignableCourse).max(100),
   has_more: z.boolean(),
-});
+})
 export const companyCourseAssignmentReceiptSchema = z.strictObject({
   enrolled: z.array(z.uuid()).max(companyCourseAssignmentLimit),
   unchanged: z.array(z.uuid()).max(companyCourseAssignmentLimit),
-});
+})
 
 export const companyParticipantHistorySchema = z.strictObject({
   items: z
@@ -78,16 +74,16 @@ export const companyParticipantHistorySchema = z.strictObject({
       z.strictObject({
         id: z.uuid(),
         kind: z.enum([
-          "email_invite_requested",
-          "user_id_link_requested",
-          "association_confirmed",
-          "association_removed",
-          "reference_changed",
-          "course_enrolment_changed",
+          'email_invite_requested',
+          'user_id_link_requested',
+          'association_confirmed',
+          'association_removed',
+          'reference_changed',
+          'course_enrolment_changed',
         ]),
         occurred_at: instant,
       }),
     )
     .max(100),
   has_more: z.boolean(),
-});
+})

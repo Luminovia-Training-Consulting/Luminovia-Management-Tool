@@ -25,8 +25,6 @@ defineEmits<{
       @select="$emit('select', $event)"
     />
     <p v-if="upload" class="wrap-anywhere text-xs text-muted-foreground">{{ upload.file.name }}</p>
-    <Button type="submit" class="justify-self-start" :disabled="disabled || !upload"
-      >Abgabe hochladen</Button
-    >
+    <Button type="submit" class="justify-self-start" :disabled="disabled || !upload">Abgabe hochladen</Button>
   </form>
 </template>

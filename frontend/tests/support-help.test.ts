@@ -85,7 +85,10 @@ describe('HelpBrowser organism', () => {
     expect(links[0]!.text()).toContain('Calendar')
     expect(view.text()).toContain('Clear filters')
 
-    await view.findAll('button').find((b) => b.text().includes('Clear filters'))!.trigger('click')
+    await view
+      .findAll('button')
+      .find((b) => b.text().includes('Clear filters'))!
+      .trigger('click')
     expect((input.element as HTMLInputElement).value).toBe('')
     view.unmount()
   })
@@ -103,9 +106,12 @@ describe('HelpBrowser organism', () => {
         topic: 'does-not-exist',
       },
     })
-    expect(unknown.findAll('[role="status"]').map((node) => node.text()).join(' ')).toMatch(
-      /gibt es nicht|does not exist/i,
-    )
+    expect(
+      unknown
+        .findAll('[role="status"]')
+        .map((node) => node.text())
+        .join(' '),
+    ).toMatch(/gibt es nicht|does not exist/i)
     expect(unknown.text()).toContain('401')
     expect(unknown.text()).toContain('42501')
     expect(unknown.text()).toContain('429')

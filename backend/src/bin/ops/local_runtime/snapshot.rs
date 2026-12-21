@@ -10,11 +10,15 @@ use std::path::{Component, Path, PathBuf};
 const GENERATED_DIRECTORIES: &[&str] = &[
     ".git",
     ".local",
+    ".nuxt",
+    ".output",
+    ".theme",
     "node_modules",
     "dist",
     "coverage",
     "test-results",
     "playwright-report",
+    "target",
     "__pycache__",
 ];
 
@@ -72,6 +76,7 @@ pub fn runtime_snapshot_source(source: &Path, source_root: &Path) -> bool {
     if parts.iter().any(|part| {
         GENERATED_DIRECTORIES.contains(&part.as_str())
             || (part.starts_with(".env") && part != ".env.example")
+            || part.starts_with(".nuxt-")
             || part.ends_with(".tsbuildinfo")
             || part.ends_with(".pyc")
     }) {

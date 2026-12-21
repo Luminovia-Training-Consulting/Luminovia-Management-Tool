@@ -92,13 +92,11 @@ test('staff series approvals, scoped forecast and local metadata fill', async ({
   await page.goto('/admin/finance/accounting')
   await page.getByRole('button', { name: 'Kundenrechnung erfassen' }).click()
   await page.getByText('Rechnungsdaten aus JSON übernehmen').click()
-  await page
-    .getByLabel('Rechnungsdaten aus JSON')
-    .setInputFiles({
-      name: 'metadata.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(invoiceMetadataTemplate)),
-    })
+  await page.getByLabel('Rechnungsdaten aus JSON').setInputFiles({
+    name: 'metadata.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(invoiceMetadataTemplate)),
+  })
   await expect(page.getByLabel('Rechnungsnummer')).toHaveValue('EXAMPLE-001')
   await expect(page.getByRole('button', { name: 'Rechnung speichern' })).toBeDisabled()
   expect(errors).toEqual([])

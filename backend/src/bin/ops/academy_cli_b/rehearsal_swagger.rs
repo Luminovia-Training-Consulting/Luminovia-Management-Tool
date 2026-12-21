@@ -167,39 +167,72 @@ pub async fn run_swagger_http_check(cwd: &Path, edition: &str) -> Result<Value, 
     fs::write(&brand_file, brand_json.to_string())
         .map_err(|_| CliError::new("write brand.json failed"))?;
     let out_dir = directory.join("dist");
-    let vite_bin = root.join(if cfg!(windows) {
-        "node_modules/.bin/vite.cmd"
+    let frontend_dir = root.join("frontend");
+    let nuxt_bin = frontend_dir.join(if cfg!(windows) {
+        "node_modules/.bin/nuxt.cmd"
     } else {
-        "node_modules/.bin/vite"
+        "node_modules/.bin/nuxt"
     });
     let path_env = std::env::var("PATH").unwrap_or_default();
-    let brand_str = brand_file.to_string_lossy();
-    let out_str = out_dir.to_string_lossy();
-    let (vite_status, _, vite_err) = run_clean_cmd(
-        &vite_bin,
-        &["build", "--outDir", out_str.as_ref()],
-        Some(&root),
+    let (nuxt_status, _, nuxt_err) = run_clean_cmd(
+        &nuxt_bin,
+        &["generate"],
+        Some(&frontend_dir),
         &[
             ("PATH", &path_env),
-            ("PORTAL_ACADEMY_BRAND_FILE", brand_str.as_ref()),
-            ("VITE_SUPABASE_URL", &stack.base_url),
-            ("VITE_SUPABASE_PUBLISHABLE_KEY", &stack.anon_key),
+            ("NUXT_PUBLIC_SUPABASE_URL", &stack.base_url),
+            ("NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", &stack.anon_key),
+            ("NUXT_PUBLIC_INSTALLATION_EDITION", edition),
+            ("NUXT_PUBLIC_INSTALLATION_ID", &installation_id),
         ],
         None,
         180_000,
     )
     .await?;
-    if vite_status != 0 {
+    if nuxt_status != 0 {
         return Err(CliError::new(format!(
-            "vite build failed: {}",
-            String::from_utf8_lossy(&vite_err)
+            "nuxt generate failed: {}",
+            String::from_utf8_lossy(&nuxt_err)
         )));
     }
-    let openapi: Value = serde_json::from_str(
-        &fs::read_to_string(out_dir.join("api/openapi.json"))
-            .map_err(|_| CliError::new("Missing api/openapi.json"))?,
+    let generated_dir = frontend_dir.join(".output/public");
+    if out_dir.exists() {
+        fs::remove_dir_all(&out_dir).map_err(|_| CliError::new("remove dist dir failed"))?;
+    }
+    fn copy_tree(src: &Path, dst: &Path) -> Result<(), CliError> {
+        fs::create_dir_all(dst).map_err(|_| CliError::new("create dist dir failed"))?;
+        for entry in fs::read_dir(src).map_err(|_| CliError::new("read generated dir failed"))? {
+            let entry = entry.map_err(|_| CliError::new("iterate generated dir failed"))?;
+            let path = entry.path();
+            let target = dst.join(entry.file_name());
+            let meta = fs::symlink_metadata(&path)
+                .map_err(|_| CliError::new("stat generated entry failed"))?;
+            if meta.is_dir() {
+                copy_tree(&path, &target)?;
+            } else if meta.is_file() {
+                fs::copy(&path, &target)
+                    .map_err(|_| CliError::new("copy generated file failed"))?;
+            }
+        }
+        Ok(())
+    }
+    copy_tree(&generated_dir, &out_dir)?;
+    let catalogue = crate::ops::academy_a::contract::build_catalogue(
+        &stack.base_url,
+        Some(&installation_id),
+        edition,
+        brand_name,
+        None,
     )
-    .map_err(|_| CliError::new("Invalid api/openapi.json"))?;
+    .map_err(|e| CliError::new(format!("build_catalogue failed: {e}")))?;
+    let openapi = catalogue["api"].clone();
+    fs::create_dir_all(out_dir.join("api")).map_err(|_| CliError::new("create api dir failed"))?;
+    fs::write(
+        out_dir.join("api/openapi.json"),
+        serde_json::to_vec_pretty(&openapi)
+            .map_err(|_| CliError::new("serialize openapi.json failed"))?,
+    )
+    .map_err(|_| CliError::new("write api/openapi.json failed"))?;
     if openapi["info"]["title"].as_str() != Some("Fictional Academy API")
         || openapi["paths"][AUDIT_PATH]["post"]["responses"]["403"].is_null()
     {

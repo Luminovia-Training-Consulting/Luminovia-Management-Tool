@@ -65,7 +65,11 @@ const visible = computed(() => {
 })
 const listItems = computed(() => visible.value.map((row) => ({ row, removable: removable(row) })))
 const canShowActions = computed(
-  () => !reviewing.value && mayPlan(permissions.value) && !uncertain.value && !pending.value.some((op) => op.id === selected.value?.id),
+  () =>
+    !reviewing.value &&
+    mayPlan(permissions.value) &&
+    !uncertain.value &&
+    !pending.value.some((op) => op.id === selected.value?.id),
 )
 const explanations = {
   denied: 'Für diese Vorlage fehlt die Löschberechtigung oder die Vorlage ist noch in Verwendung.',

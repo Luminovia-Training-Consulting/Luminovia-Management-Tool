@@ -128,11 +128,7 @@ function resolveTargetConfig(): { backendUrl: string; allowedOrigins: string[]; 
   }
 }
 
-async function onExecute(payload: {
-  operation: ApiOperation
-  query: Record<string, string>
-  body: string
-}) {
+async function onExecute(payload: { operation: ApiOperation; query: Record<string, string>; body: string }) {
   if (props.mode !== 'docs') return
   const id = payload.operation.id
   const token = session.value?.access_token

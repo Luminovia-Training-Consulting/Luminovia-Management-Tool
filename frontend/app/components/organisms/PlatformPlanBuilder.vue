@@ -45,7 +45,9 @@ defineEmits<{
         Für Kurse und Aufträge mit Anhängen oder mehrere JSON-Dateien aus einem ZIP.
       </p>
       <Button variant="outline" as-child
-        ><NuxtLink to="/courses/exchange"><FileJson aria-hidden="true" />Kursdaten übertragen</NuxtLink></Button
+        ><NuxtLink to="/courses/exchange"
+          ><FileJson aria-hidden="true" />Kursdaten übertragen</NuxtLink
+        ></Button
       >
     </div>
     <div class="grid gap-3 border-t border-hairline pt-4">

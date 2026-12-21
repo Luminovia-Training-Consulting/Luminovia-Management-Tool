@@ -1,22 +1,56 @@
 import tailwindcss from '@tailwindcss/vite'
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { applyInitialTheme } from './shared/theme'
 
 // Keep the pre-paint script same-origin under the production CSP.
 const assets = fileURLToPath(new URL('./.theme/', import.meta.url))
-mkdirSync(assets + 'icons', { recursive: true })
+const sharedPublicAssets = fileURLToPath(new URL('../public/', import.meta.url))
+mkdirSync(assets, { recursive: true })
 writeFileSync(assets + 'theme.js', '(' + applyInitialTheme.toString() + ')()')
-// Both clients must use the same push binding and generic notification text.
-// Copy only public push assets, never the other client's service-worker cache.
-for (const name of ['push-sw.js', 'icons/icon-192.png']) {
-  copyFileSync(new URL('../public/' + name, import.meta.url), assets + name)
-}
 
 const devBackendTarget = process.env.NUXT_DEV_BACKEND_TARGET
+const deliveryTrace = process.env.PORTAL_ACADEMY_DELIVERY_TRACE
+const rawBuildDir = process.env.NUXT_BUILD_DIR?.trim()
+const customBuildDir = rawBuildDir && /^\.nuxt-[A-Za-z0-9_-]+$/.test(rawBuildDir) ? rawBuildDir : undefined
+
+type TraceChunk = {
+  type: string
+  fileName: string
+  modules?: Record<string, { renderedLength: number }>
+}
+
+const academyTracePlugin = deliveryTrace
+  ? {
+      name: 'academy-browser-trace',
+      apply: 'build' as const,
+      /** Record rendered node_modules chunks privately; the trace never enters build output. */
+      generateBundle(
+        this: { environment?: { name?: string } },
+        _options: unknown,
+        output: Record<string, TraceChunk>,
+      ) {
+        if (this.environment?.name && this.environment.name !== 'client') return
+        const trace: Record<string, string[]> = {}
+        for (const chunk of Object.values(output)) {
+          if (chunk.type !== 'chunk' || !chunk.modules) continue
+          trace[chunk.fileName] = Object.entries(chunk.modules)
+            .filter(([id, mod]) => id.includes('/node_modules/') && mod.renderedLength > 0)
+            .map(([id]) => id)
+        }
+        writeFileSync(deliveryTrace, JSON.stringify(trace), { mode: 0o600 })
+      },
+    }
+  : undefined
 
 export default defineNuxtConfig({
-  nitro: { publicAssets: [{ dir: assets, baseURL: '/' }] },
+  ...(customBuildDir ? { buildDir: customBuildDir } : {}),
+  nitro: {
+    publicAssets: [
+      { dir: assets, baseURL: '/' },
+      { dir: sharedPublicAssets, baseURL: '/' },
+    ],
+  },
   compatibilityDate: '2026-01-01',
   ssr: false,
   devtools: { enabled: false },
@@ -25,7 +59,10 @@ export default defineNuxtConfig({
   components: false,
   css: ['~/assets/main.css'],
   vite: {
-    plugins: [tailwindcss()],
+    ...(customBuildDir
+      ? { cacheDir: fileURLToPath(new URL(`./${customBuildDir}/vite-cache`, import.meta.url)) }
+      : {}),
+    plugins: [tailwindcss(), ...(academyTracePlugin ? [academyTracePlugin] : [])],
     ...(devBackendTarget
       ? {
           server: {
@@ -57,11 +94,12 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     public: {
-      supabaseUrl: '',
-      supabasePublishableKey: '',
-      buildId: 'local',
-      installationId: '',
-      installationEdition: 'internal',
+      supabaseUrl: process.env.NUXT_PUBLIC_SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? '',
+      supabasePublishableKey:
+        process.env.NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '',
+      buildId: process.env.NUXT_PUBLIC_BUILD_ID ?? 'local',
+      installationId: process.env.NUXT_PUBLIC_INSTALLATION_ID ?? '',
+      installationEdition: process.env.NUXT_PUBLIC_INSTALLATION_EDITION ?? 'internal',
     },
   },
   app: {

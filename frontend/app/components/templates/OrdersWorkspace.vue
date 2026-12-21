@@ -73,8 +73,10 @@ const {
             :aria-pressed="selected?.id === order.id"
             @click="choose(order.id)"
           >
-            <span class="min-w-0 wrap-anywhere">{{ order.title }}</span
-            ><ChevronRight aria-hidden="true" class="shrink-0" />
+            <span class="min-w-0 wrap-anywhere">{{ order.title }}</span><ChevronRight
+              aria-hidden="true"
+              class="shrink-0"
+            />
           </Button>
         </li>
       </ul>

@@ -119,8 +119,7 @@ onUnmounted(() => {
               :key="item.id"
               class="grid min-w-0 gap-1 py-2 text-sm wrap-anywhere"
             >
-              <strong>{{ item.label }}</strong
-              ><span>{{ item.owner_label }} {{ item.id }}</span>
+              <strong>{{ item.label }}</strong><span>{{ item.owner_label }} {{ item.id }}</span>
             </li>
           </ul>
           <Button

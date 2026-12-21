@@ -11,7 +11,12 @@ import PeopleRoles from '~/components/templates/PeopleRoles.vue'
 import Card from '~/components/ui/Card.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { activationAllowed, changeActivation, evidenceAllowed, type PeopleContext } from '~/lib/people-details'
+import {
+  activationAllowed,
+  changeActivation,
+  evidenceAllowed,
+  type PeopleContext,
+} from '~/lib/people-details'
 import {
   accountLimit,
   peopleAccess,
@@ -216,7 +221,9 @@ async function resend(person: Person) {
       :can-manage="canManage"
       :can-invite="accounts && !!ctx && canEditRoles(ctx)"
       :invite-open="editing === 'invite'"
-      :show-mail-check="accounts && !!ctx && canEditRoles(ctx) && permissions.includes('mail.settings.manage')"
+      :show-mail-check="
+        accounts && !!ctx && canEditRoles(ctx) && permissions.includes('mail.settings.manage')
+      "
       :show-company-link="access.company && !accounts && !sending"
       :inspect="inspect"
       :has-readiness="rows.some((person) => person.readiness)"

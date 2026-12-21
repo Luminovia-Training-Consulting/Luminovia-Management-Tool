@@ -82,7 +82,11 @@ watch(
       .then(async (rows) => {
         if (request.signal.aborted) return
         const row = rows[0]
-        if ((!row && !props.fresh) || row?.state === 'discarded' || (row?.state === 'editing' && !row.payload))
+        if (
+          (!row && !props.fresh) ||
+          row?.state === 'discarded' ||
+          (row?.state === 'editing' && !row.payload)
+        )
           throw new Error('denied')
         saved.value = row
         if (row?.state !== 'created') {
@@ -139,7 +143,8 @@ async function write(create: boolean) {
     const run = await writer(editor.value, create ? options.value : undefined)
     if (request.signal.aborted) return
     confirmed.value = current
-    status.value = JSON.stringify(editor.value) !== current ? 'Ungespeicherte Änderungen' : 'Entwurf gespeichert'
+    status.value =
+      JSON.stringify(editor.value) !== current ? 'Ungespeicherte Änderungen' : 'Entwurf gespeichert'
     if (run) {
       busy.value = saving.value = false
       emit('openCourse', run)

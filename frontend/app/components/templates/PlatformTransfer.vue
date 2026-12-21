@@ -89,7 +89,14 @@ function load(doc: PlatformPlan) {
   changeSource(JSON.stringify(doc, null, 2))
 }
 function scaffold() {
-  load(resourcePlan(selection.value, action.value, showTarget.value ? target.value.trim() || undefined : undefined, revision.value))
+  load(
+    resourcePlan(
+      selection.value,
+      action.value,
+      showTarget.value ? target.value.trim() || undefined : undefined,
+      revision.value,
+    ),
+  )
 }
 function resetResults() {
   more.value = null
@@ -123,7 +130,12 @@ async function run(stage: NonNullable<Exclude<typeof busy.value, ''>>, operation
 function search(next = false) {
   void run('search', async () => {
     if (!next) resetResults()
-    const res = await findTargets(ctx, selection.value.targetKind ?? selection.value.kind, keyword.value, next ? more.value : null)
+    const res = await findTargets(
+      ctx,
+      selection.value.targetKind ?? selection.value.kind,
+      keyword.value,
+      next ? more.value : null,
+    )
     const seen = new Set(hits.value.map((row) => row.id))
     hits.value = [...hits.value, ...res.items.filter((row) => !seen.has(row.id))]
     more.value = res.next_cursor === more.value ? null : res.next_cursor

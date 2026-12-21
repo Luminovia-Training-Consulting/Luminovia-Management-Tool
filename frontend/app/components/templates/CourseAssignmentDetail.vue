@@ -59,7 +59,8 @@ onScopeDispose(() => {
 
 const isStaff = computed(() => props.room.access.staff)
 const isPlanningOnly = computed(
-  () => !props.room.academy && props.room.access.client && !props.room.access.staff && !props.room.access.learner,
+  () =>
+    !props.room.academy && props.room.access.client && !props.room.access.staff && !props.room.access.learner,
 )
 const isLearnerView = computed(() => !isStaff.value && !isPlanningOnly.value)
 const canManage = computed(() => Boolean(props.projection.can_manage && props.room.writable))
@@ -136,9 +137,7 @@ async function submitAttempt() {
     if (actionController.signal.aborted) return
     emit(
       'error',
-      uploading
-        ? uploadFailure(err, learningSubmissionMaxBytes / (1024 * 1024))
-        : props.describeError(err),
+      uploading ? uploadFailure(err, learningSubmissionMaxBytes / (1024 * 1024)) : props.describeError(err),
     )
   } finally {
     if (!actionController.signal.aborted) setLocalBusy(false)
@@ -213,11 +212,7 @@ async function runImport(rows: ReviewImportRow[]) {
     @change="$emit('change', $event)"
   />
 
-  <AssignmentLearnerInfo
-    v-if="isLearnerView"
-    :team="detail.teams[0]"
-    :rubric="learnerRubric"
-  />
+  <AssignmentLearnerInfo v-if="isLearnerView" :team="detail.teams[0]" :rubric="learnerRubric" />
 
   <AssignmentSubmissionForm
     :can-submit="showSubmitForm"

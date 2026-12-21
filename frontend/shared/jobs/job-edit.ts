@@ -1,6 +1,6 @@
-import { z } from "zod";
-const uuid = z.uuid();
-const values = z.record(z.string(), z.json());
+import { z } from 'zod'
+const uuid = z.uuid()
+const values = z.record(z.string(), z.json())
 export const jobEditSnapshotSchema = z.object({
   job_id: uuid,
   version: z.number().int().min(0),
@@ -16,12 +16,12 @@ export const jobEditSnapshotSchema = z.object({
     .nullable()
     .optional(),
   fields: values,
-});
+})
 export const jobEditReceiptSchema = z.object({
   job_id: uuid,
   version: z.number().int().min(0),
   assignment_id: uuid.nullable(),
   amendment_id: uuid.nullable(),
-});
+})
 
-export type JsonJobSnapshot = z.infer<typeof jobEditSnapshotSchema>;
+export type JsonJobSnapshot = z.infer<typeof jobEditSnapshotSchema>

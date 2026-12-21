@@ -88,11 +88,7 @@ defineExpose({
         Importiert maximal 25 Bewertungsentwürfe für diese Seite ({{ eligibleCount }} geeignet).
       </p>
       <div class="flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          :disabled="disabled || !eligibleCount"
-          @click="downloadTemplate"
+        <Button variant="outline" size="sm" :disabled="disabled || !eligibleCount" @click="downloadTemplate"
           >CSV-Vorlage laden</Button
         >
       </div>

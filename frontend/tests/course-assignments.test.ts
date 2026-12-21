@@ -149,7 +149,9 @@ const baseProjection: Projection = {
   detail: baseTask,
 }
 
-function makeRoom(overrides?: Partial<{ staff: boolean; manager: boolean; client: boolean; learner: boolean }>) {
+function makeRoom(
+  overrides?: Partial<{ staff: boolean; manager: boolean; client: boolean; learner: boolean }>,
+) {
   const access = {
     teacher: false,
     manager: overrides?.manager ?? true,
@@ -326,9 +328,9 @@ describe('course assignments contracts', () => {
   it('reads deep-linked assignments, detects PT409 conflicts, and uploads assignment submissions', async () => {
     const learnerRoom = makeRoom({ staff: false, manager: false, client: false, learner: true })
     const { ctx, rpc, abortSignal } = fixture(baseProjection)
-    expect((await readAssignments(ctx, learnerRoom, assignmentId.toUpperCase(), 0)).detail?.assignment_id).toBe(
-      assignmentId,
-    )
+    expect(
+      (await readAssignments(ctx, learnerRoom, assignmentId.toUpperCase(), 0)).detail?.assignment_id,
+    ).toBe(assignmentId)
     expect(rpc).toHaveBeenCalledWith('course_assignments', {
       p_run_id: run,
       p_assignment_id: assignmentId,
@@ -360,7 +362,12 @@ describe('course assignments contracts', () => {
 
     abortSignal.mockResolvedValueOnce({ data: { id: fileVersionId } })
     expect(
-      await writeAssignment(ctx, learnerRoom, { ...baseProjection, can_manage: false }, { action: 'submit', version: fileVersionId }),
+      await writeAssignment(
+        ctx,
+        learnerRoom,
+        { ...baseProjection, can_manage: false },
+        { action: 'submit', version: fileVersionId },
+      ),
     ).toBe(fileVersionId)
   })
 })

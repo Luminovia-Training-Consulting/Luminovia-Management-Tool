@@ -160,7 +160,14 @@ async function act(type: ChatAction, messageId?: string, file?: File) {
     }
     const send =
       type === 'send'
-        ? textRequest(room.id, draft.value, reply.value, retry, attachment.value, mentions.value.map((p) => p.user_id))
+        ? textRequest(
+            room.id,
+            draft.value,
+            reply.value,
+            retry,
+            attachment.value,
+            mentions.value.map((p) => p.user_id),
+          )
         : undefined
     if (send) retry = send.retry
     const request =
@@ -187,7 +194,9 @@ async function act(type: ChatAction, messageId?: string, file?: File) {
       file &&
       !(
         error instanceof Error &&
-        ['file_type', 'file_size', 'HTTP 403', 'HTTP 413', 'HTTP 415', 'session_changed'].includes(error.message)
+        ['file_type', 'file_size', 'HTTP 403', 'HTTP 413', 'HTTP 415', 'session_changed'].includes(
+          error.message,
+        )
       )
     )
       retryFile.value = file
@@ -236,14 +245,25 @@ async function loadHistory(older = false) {
   }
 }
 
-watch(() => !!action.value, (active) => emit('busy', active), { immediate: true })
+watch(
+  () => !!action.value,
+  (active) => emit('busy', active),
+  { immediate: true },
+)
 watch([() => props.anchor, failure], () => (tool.value = undefined))
 watch([() => props.scope, () => props.room.id], resetActions, { flush: 'sync' })
-watch([() => props.room.id, () => props.anchor], () => {
-  clearHistory()
-  void loadHistory()
-}, { immediate: true, flush: 'sync' })
-watch(() => props.refreshVersion, () => void loadHistory())
+watch(
+  [() => props.room.id, () => props.anchor],
+  () => {
+    clearHistory()
+    void loadHistory()
+  },
+  { immediate: true, flush: 'sync' },
+)
+watch(
+  () => props.refreshVersion,
+  () => void loadHistory(),
+)
 watch(
   [() => props.actor, () => props.room.id],
   ([user, roomId], _, cleanup) => {

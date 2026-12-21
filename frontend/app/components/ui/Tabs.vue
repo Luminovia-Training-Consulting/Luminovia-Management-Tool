@@ -52,7 +52,12 @@ const model = defineModel<string>()
       v-for="item in props.items"
       :key="item.value"
       :value="item.value"
-      :class="cn('min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', props.contentClass)"
+      :class="
+        cn(
+          'min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          props.contentClass,
+        )
+      "
     >
       <slot :name="item.value" />
     </TabsContent>

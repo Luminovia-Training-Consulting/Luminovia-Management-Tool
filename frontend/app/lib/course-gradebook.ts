@@ -217,14 +217,12 @@ export async function changeGrade(
         : !book.policy.bands.some((b) => b.label === change.value)))
   )
     throw new Error('invalid')
-  return z
-    .object({ revision: z.literal(revision + 1) })
-    .parse(
-      await save({
-        ...common,
-        ...(change.kind === 'publish'
-          ? { attempt_id: learner.best_attempt?.id }
-          : { grade_value: change.value }),
-      }),
-    )
+  return z.object({ revision: z.literal(revision + 1) }).parse(
+    await save({
+      ...common,
+      ...(change.kind === 'publish'
+        ? { attempt_id: learner.best_attempt?.id }
+        : { grade_value: change.value }),
+    }),
+  )
 }

@@ -4,7 +4,7 @@
 
 use super::super::local_ops;
 use super::helpers::{
-    clean_environment, local_edge_origins, supabase_bin, vite_bin, wait_for_http,
+    clean_environment, local_edge_origins, nuxt_bin, supabase_bin, wait_for_http,
 };
 use super::migration::{migration_digest, with_migration_workspace_api_port};
 use super::network::{
@@ -61,7 +61,7 @@ async fn allocate_kong_port(avoid: &[u16]) -> Result<u16, RuntimeError> {
 }
 
 /// Runs the ordered startup of Supabase DB/Auth/Storage, migrations, legacy schedules,
-/// environment files, the local Rust `/functions/v1/*` gateway, initial accounts, and Vite.
+/// environment files, the local Rust `/functions/v1/*` gateway, initial accounts, and Nuxt.
 pub(super) async fn run_startup(ctx: Arc<SupervisorContext>) -> Result<(), RuntimeError> {
     let cancel = ctx.cancel_ctrl.signal();
     if std::env::var("PORTAL_RUST_STORAGE_ONLY")
@@ -312,14 +312,27 @@ pub(super) async fn run_startup(ctx: Arc<SupervisorContext>) -> Result<(), Runti
 
     verify_loopback_bindings(&ctx.checkout, None, &ctx.config.id, false).await?;
 
-    ctx.stage("Starting React/Vite …", &cancel)?;
+    ctx.stage("Starting Nuxt frontend …", &cancel)?;
     let public_env = local_ops::read_env_file(&ctx.checkout.join(".env.local"));
-    let mut vite_env: BTreeMap<String, String> = clean_environment(&[]).into_iter().collect();
+    let mut nuxt_env: BTreeMap<String, String> = clean_environment(&[]).into_iter().collect();
     for (k, v) in public_env {
-        vite_env.insert(k, v);
+        nuxt_env.insert(k, v);
     }
+    if !nuxt_env.contains_key("NUXT_PUBLIC_SUPABASE_URL")
+        && let Some(url) = nuxt_env.get("VITE_SUPABASE_URL").cloned()
+    {
+        nuxt_env.insert("NUXT_PUBLIC_SUPABASE_URL".to_owned(), url);
+    }
+    if !nuxt_env.contains_key("NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")
+        && let Some(key) = nuxt_env.get("VITE_SUPABASE_PUBLISHABLE_KEY").cloned()
+    {
+        nuxt_env.insert("NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY".to_owned(), key);
+    }
+    nuxt_env
+        .entry("NUXT_PUBLIC_BUILD_ID".to_owned())
+        .or_insert_with(|| "local".to_owned());
     if is_local_reset_project {
-        vite_env.insert(
+        nuxt_env.insert(
             "PORTAL_LOCAL_RESET_SUPERVISOR".to_owned(),
             ctx.session.clone(),
         );
@@ -328,17 +341,18 @@ pub(super) async fn run_startup(ctx: Arc<SupervisorContext>) -> Result<(), Runti
     let site_url = local_ops::local_url(&ctx.config.site, "Portal URL")
         .map_err(|e| RuntimeError::new(RuntimeErrorKind::Config, e))?;
     let port_str = site_url.port_or_known_default().unwrap_or(5173).to_string();
-    let vite = vite_bin(&ctx.checkout);
-    ctx.spawn_background(
-        "vite",
-        &vite,
-        &["--host", "127.0.0.1", "--port", &port_str, "--strictPort"],
-        vite_env.into_iter().collect(),
+    let nuxt = nuxt_bin(&ctx.checkout);
+    ctx.spawn_background_in(
+        "nuxt",
+        &ctx.checkout.join("frontend"),
+        &nuxt,
+        &["dev", "--host", "127.0.0.1", "--port", &port_str],
+        nuxt_env.into_iter().collect(),
     )?;
 
     wait_for_http(
         &format!("{}/login", ctx.config.site.trim_end_matches('/')),
-        Duration::from_secs(45),
+        Duration::from_secs(90),
         200,
         Some(&cancel),
     )

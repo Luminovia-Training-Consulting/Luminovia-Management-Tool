@@ -59,16 +59,8 @@ defineEmits<{
     </ul>
     <AsyncState v-if="loading" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="$emit('retry')" />
-    <AsyncState
-      v-else-if="!filtered.length"
-      state="empty"
-      message="Keine passenden Unternehmen geladen."
-    />
-    <Button
-      v-if="more && !loading && !failure"
-      variant="outline"
-      class="w-full"
-      @click="$emit('load-more')"
+    <AsyncState v-else-if="!filtered.length" state="empty" message="Keine passenden Unternehmen geladen." />
+    <Button v-if="more && !loading && !failure" variant="outline" class="w-full" @click="$emit('load-more')"
       >Weitere Unternehmen laden</Button
     >
   </Card>

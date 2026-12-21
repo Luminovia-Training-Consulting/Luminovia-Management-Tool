@@ -113,15 +113,13 @@ export async function readForum(
   const list =
     unavailable || filter.compose || context.selected || filter.reports
       ? []
-      : z
-          .array(thread)
-          .parse(
-            await request('forum_threads_list', {
-              p_search: filter.search,
-              p_category_id: filter.category || null,
-              p_include_archived: archived,
-            }),
-          )
+      : z.array(thread).parse(
+          await request('forum_threads_list', {
+            p_search: filter.search,
+            p_category_id: filter.category || null,
+            p_include_archived: archived,
+          }),
+        )
   if (
     list.some(
       (row) => (!archived && row.archived) || (filter.category && row.category_id !== filter.category),

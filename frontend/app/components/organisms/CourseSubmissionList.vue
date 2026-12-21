@@ -51,7 +51,12 @@ defineEmits<{
   <p v-else class="text-muted-foreground">Noch keine Abgaben vorhanden.</p>
 
   <div class="flex flex-wrap gap-2">
-    <Button v-if="hasPrevious" variant="outline" size="sm" :disabled="paginationDisabled" @click="$emit('previous')"
+    <Button
+      v-if="hasPrevious"
+      variant="outline"
+      size="sm"
+      :disabled="paginationDisabled"
+      @click="$emit('previous')"
       >Vorherige</Button
     >
     <Button v-if="hasNext" variant="outline" size="sm" :disabled="paginationDisabled" @click="$emit('next')"

@@ -101,9 +101,7 @@ defineEmits<{
     @submit.prevent="$emit('reply')"
   >
     <div v-if="quote">
-      <blockquote
-        class="max-h-36 overflow-auto whitespace-pre-wrap border-s-2 ps-3 text-muted-foreground"
-      >
+      <blockquote class="max-h-36 overflow-auto whitespace-pre-wrap border-s-2 ps-3 text-muted-foreground">
         {{ quote }}
       </blockquote>
       <Button variant="ghost" @click="quote = ''">Zitat entfernen</Button>

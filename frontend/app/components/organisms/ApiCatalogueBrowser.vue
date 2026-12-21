@@ -150,11 +150,7 @@ function resultSummary(entry: ExplorerExecutionResult) {
                 />
               </FieldLabel>
             </div>
-            <FieldLabel
-              v-else
-              label="Query-Parameter"
-              hint="Optional im Format key=value&weitere=wert"
-            >
+            <FieldLabel v-else label="Query-Parameter" hint="Optional im Format key=value&weitere=wert">
               <Input
                 :model-value="getExtraQuery(operation.id)"
                 placeholder="limit=10"
@@ -162,11 +158,7 @@ function resultSummary(entry: ExplorerExecutionResult) {
               />
             </FieldLabel>
 
-            <FieldLabel
-              v-if="supportsBody(operation)"
-              label="JSON-Body"
-              hint="Optionaler JSON-Anfragekörper"
-            >
+            <FieldLabel v-if="supportsBody(operation)" label="JSON-Body" hint="Optionaler JSON-Anfragekörper">
               <Textarea
                 :model-value="getBodyDraft(operation.id)"
                 placeholder="{}"
@@ -198,7 +190,7 @@ function resultSummary(entry: ExplorerExecutionResult) {
                 tabindex="0"
                 aria-label="Antworttext"
                 class="max-h-80 min-w-0 overflow-auto rounded-md border border-hairline bg-canvas p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all"
-              >{{ result[operation.id]!.text }}</pre>
+                >{{ result[operation.id]!.text }}</pre>
             </div>
           </form>
         </template>

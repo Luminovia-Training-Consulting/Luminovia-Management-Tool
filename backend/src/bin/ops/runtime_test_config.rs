@@ -19,6 +19,20 @@ pub(super) fn tool_bin(root: &Path, name: &str) -> PathBuf {
     }
 }
 
+pub(super) fn frontend_tool_bin(root: &Path, name: &str) -> PathBuf {
+    #[cfg(windows)]
+    let path = root
+        .join("frontend/node_modules/.bin")
+        .join(format!("{name}.cmd"));
+    #[cfg(not(windows))]
+    let path = root.join("frontend/node_modules/.bin").join(name);
+    if path.exists() {
+        path
+    } else {
+        PathBuf::from(name)
+    }
+}
+
 pub(super) fn program_name(name: &str) -> PathBuf {
     #[cfg(windows)]
     if matches!(name, "npm" | "npx") {
@@ -108,7 +122,7 @@ pub(super) fn collect_e2e_files(dir: &Path, stage: &str) -> Result<Vec<String>, 
             if path.is_dir() {
                 walk(&path, &rel, stage, out)?;
             } else if rel.ends_with(".spec.ts")
-                && (stage != "application") == (rel == "pwa.spec.ts")
+                && (stage != "application") == (rel == "static-preview.spec.ts")
             {
                 out.push(rel);
             }
@@ -134,36 +148,6 @@ pub(super) fn is_valid_age_version(raw: &str) -> bool {
         && minor.bytes().all(|b| b.is_ascii_digit())
         && !patch.is_empty()
         && patch.bytes().all(|b| b.is_ascii_digit())
-}
-
-pub(super) fn resolve_h5p_binary(scratch: &Path) -> Result<PathBuf, String> {
-    if let Ok(explicit) = std::env::var("LUMINOVIA_H5P_BINARY")
-        && !explicit.is_empty()
-    {
-        return Ok(PathBuf::from(explicit));
-    }
-    let output = std::process::Command::new("cargo")
-        .args([
-            "build",
-            "--locked",
-            "--manifest-path",
-            "backend/Cargo.toml",
-            "--features",
-            "h5p-runtime",
-            "--bin",
-            "luminovia-h5p",
-        ])
-        .current_dir(scratch)
-        .status()
-        .map_err(|e| format!("failed to build luminovia-h5p: {e}"))?;
-    if !output.success() {
-        return Err("failed to compile luminovia-h5p".to_owned());
-    }
-    #[cfg(windows)]
-    let bin = scratch.join("backend/target/debug/luminovia-h5p.exe");
-    #[cfg(not(windows))]
-    let bin = scratch.join("backend/target/debug/luminovia-h5p");
-    Ok(bin)
 }
 
 #[cfg(test)]

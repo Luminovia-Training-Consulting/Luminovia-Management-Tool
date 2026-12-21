@@ -1,5 +1,5 @@
-import { z } from "zod";
-import { courseSeriesPattern, seriesSession } from "./course-series-schema.ts";
+import { z } from 'zod'
+import { courseSeriesPattern, seriesSession } from './course-series-schema.ts'
 
 export const courseSeriesSnapshot = z
   .strictObject({
@@ -17,7 +17,7 @@ export const courseSeriesSnapshot = z
       .min(2)
       .max(12),
   })
-  .nullable();
+  .nullable()
 
 export const courseSeriesRevisionRequest = z.strictObject({
   p_course_id: z.uuid(),
@@ -33,4 +33,4 @@ export const courseSeriesRevisionRequest = z.strictObject({
     .min(1)
     .max(12),
   p_confirm: z.boolean(),
-});
+})

@@ -25,18 +25,33 @@ const roleEnvVars: Record<RoleKey, { email: string; password: string }> = {
   },
 }
 
+const roleDefaults: Record<RoleKey, { emailEnv: string; defaultEmail: string }> = {
+  admin: { emailEnv: 'E2E_ADMIN_EMAIL', defaultEmail: 'admin@example.invalid' },
+  management: { emailEnv: 'E2E_MANAGEMENT_EMAIL', defaultEmail: 'carina@example.invalid' },
+  lecturer: { emailEnv: 'E2E_LECTURER_EMAIL', defaultEmail: 'lecturer01@example.invalid' },
+  company: { emailEnv: 'E2E_COMPANY_EMAIL', defaultEmail: 'client@example.invalid' },
+  participant: { emailEnv: 'E2E_PARTICIPANT_EMAIL', defaultEmail: 'participant@example.invalid' },
+}
+
 function roleCredentials(role: RoleKey) {
   const vars = roleEnvVars[role]
+  const liveEmail = process.env[vars.email]?.trim()
+  const livePassword = process.env[vars.password]?.trim()
+  if (liveEmail && livePassword) {
+    return { email: liveEmail, password: livePassword }
+  }
+  const fallbackPassword = process.env.E2E_PASSWORD?.trim()
+  if (fallbackPassword) {
+    const fallback = roleDefaults[role]
+    return {
+      email: liveEmail || process.env[fallback.emailEnv]?.trim() || fallback.defaultEmail,
+      password: livePassword || fallbackPassword,
+    }
+  }
   const missing = [vars.email, vars.password].filter((name) => !process.env[name]?.trim())
-  if (missing.length > 0) {
-    throw new Error(
-      `Missing required credentials for live "${role}" test. Set environment variable(s): ${missing.join(', ')}`,
-    )
-  }
-  return {
-    email: process.env[vars.email]!.trim(),
-    password: process.env[vars.password]!.trim(),
-  }
+  throw new Error(
+    `Missing required credentials for live "${role}" test. Set environment variable(s): ${missing.join(', ')} (or E2E_PASSWORD)`,
+  )
 }
 
 function optionalEnv(name: string) {
@@ -100,7 +115,7 @@ test('admin can load core portal, finance, file, help and lecturer-block routes'
   await expect(page.getByRole('heading', { name: 'Kursvorlagen' })).toBeVisible()
 
   await visitRoute(page, '/admin/lecturer-blocks')
-  await expect(page.getByRole('heading', { name: 'Dozentensperren' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Dozentensperren', level: 2 })).toBeVisible()
   await expect(page.getByText('Der Dienst ist nicht erreichbar')).toHaveCount(0)
   if (cbwOrgName) {
     await expect(page.getByLabel('Unternehmen').locator('option', { hasText: cbwOrgName })).toHaveCount(1)
@@ -152,7 +167,7 @@ test('management can load dashboard, calendar, courses, lecturer-blocks, finance
   await expect(page.getByRole('heading', { name: 'Kursübersicht' })).toBeVisible()
 
   await visitRoute(page, '/admin/lecturer-blocks')
-  await expect(page.getByRole('heading', { name: 'Dozentensperren' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Dozentensperren', level: 2 })).toBeVisible()
   await expect(page.getByText('Der Dienst ist nicht erreichbar')).toHaveCount(0)
 
   await visitRoute(page, '/admin/finance')
@@ -171,7 +186,17 @@ test('lecturer can load personal finance, invoice form and non-staff help topics
 
   await visitRoute(page, '/')
   await expect(page.getByRole('heading', { name: 'Übersicht' })).toBeVisible()
-  await expect(page.locator('#desktop-navigation a[href="/admin"]')).toHaveCount(0)
+  const isDesktop = (page.viewportSize()?.width ?? 1440) >= 1024
+  if (isDesktop) {
+    await expect(page.locator('#desktop-navigation a[href="/admin"]')).toHaveCount(0)
+  } else {
+    await page.locator('#mobile-navigation-trigger').click()
+    const mobileNav = page.getByRole('dialog')
+    await expect(mobileNav).toBeVisible()
+    await expect(mobileNav.locator('a[href="/admin"]')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(mobileNav).toBeHidden()
+  }
 
   await visitRoute(page, '/calendar')
   await expect(page.getByRole('heading', { name: 'Kalender' })).toBeVisible()

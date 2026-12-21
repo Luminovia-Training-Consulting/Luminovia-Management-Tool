@@ -1,5 +1,8 @@
 import { z } from 'zod'
-import { courseSubmissionPage, type CourseSubmissionEntry } from '../../shared/courses/course-submission-schema'
+import {
+  courseSubmissionPage,
+  type CourseSubmissionEntry,
+} from '../../shared/courses/course-submission-schema'
 import { courseRpc } from './course-request'
 import { downloadCourseDocument } from './document-download'
 import { uploadDocument } from './document-upload'
@@ -32,8 +35,7 @@ export async function setCourseSubmissionsEnabled(
   room: CourseWorkspace,
   enabled: boolean,
 ) {
-  if (!room.writable || !room.lms || !(room.access.manager || room.access.client))
-    throw new Error('denied')
+  if (!room.writable || !room.lms || !(room.access.manager || room.access.client)) throw new Error('denied')
   const value = z.boolean().parse(enabled)
   const result = await courseRpc(ctx, 'set_course_submissions', {
     p_run_id: room.id,
@@ -48,8 +50,7 @@ export async function uploadCourseSubmissionFile(
   file: File,
   clientId: string,
 ) {
-  if (ctx.run !== room.id || !room.writable || !room.lms || !room.access.learner)
-    throw new Error('denied')
+  if (ctx.run !== room.id || !room.writable || !room.lms || !room.access.learner) throw new Error('denied')
   const uploaded = await uploadDocument(
     ctx.client,
     ctx.session,

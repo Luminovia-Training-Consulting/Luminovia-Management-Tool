@@ -1,192 +1,173 @@
 // Persist only the opaque push binding; identity generations fence asynchronous
 // IndexedDB and browser operations when Auth switches accounts or logs out.
-import { isAppleMobile, isStandaloneWebApp } from "./pwa-platform";
+import { isAppleMobile, isStandaloneWebApp } from './pwa-platform'
 
 interface Binding {
-  actor: string;
-  token: string;
+  actor: string
+  token: string
 }
 
-const database = "luminovia-push-binding";
-let revision = 0;
-let currentActor: string | null | undefined;
-let actorSyncNeeded = true;
-const transactions = new Set<IDBTransaction>();
+const database = 'luminovia-push-binding'
+let revision = 0
+let currentActor: string | null | undefined
+let actorSyncNeeded = true
+const transactions = new Set<IDBTransaction>()
 
 function cancelTransactions() {
   for (const transaction of transactions) {
     try {
-      transaction.abort();
+      transaction.abort()
     } catch {
       // A completed transaction cannot write after this identity boundary.
     }
   }
-  transactions.clear();
+  transactions.clear()
 }
 
-async function storage(
-  value?: Binding | null,
-  valid?: () => boolean,
-): Promise<Binding | null> {
+async function storage(value?: Binding | null, valid?: () => boolean): Promise<Binding | null> {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open(database, 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("binding");
-    open.onerror = () => reject(new Error("push_storage_unavailable"));
+    const open = indexedDB.open(database, 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('binding')
+    open.onerror = () => reject(new Error('push_storage_unavailable'))
     open.onsuccess = () => {
-      const db = open.result;
+      const db = open.result
       if (valid && !valid()) {
-        db.close();
-        reject(new DOMException("Push identity changed", "AbortError"));
-        return;
+        db.close()
+        reject(new DOMException('Push identity changed', 'AbortError'))
+        return
       }
-      const transaction = db.transaction(
-        "binding",
-        value === undefined ? "readonly" : "readwrite",
-      );
-      transactions.add(transaction);
-      const table = transaction.objectStore("binding");
+      const transaction = db.transaction('binding', value === undefined ? 'readonly' : 'readwrite')
+      transactions.add(transaction)
+      const table = transaction.objectStore('binding')
       const request =
         value === undefined
-          ? table.get("current")
+          ? table.get('current')
           : value === null
-            ? table.delete("current")
-            : table.put(value, "current");
-      let result: Binding | null = null;
+            ? table.delete('current')
+            : table.put(value, 'current')
+      let result: Binding | null = null
       request.onsuccess = () => {
-        result =
-          value === undefined ? (request.result ?? null) : (value ?? null);
-      };
+        result = value === undefined ? (request.result ?? null) : (value ?? null)
+      }
       transaction.oncomplete = () => {
-        transactions.delete(transaction);
-        db.close();
-        resolve(result);
-      };
+        transactions.delete(transaction)
+        db.close()
+        resolve(result)
+      }
       transaction.onabort = transaction.onerror = () => {
-        transactions.delete(transaction);
-        db.close();
-        reject(new Error("push_storage_unavailable"));
-      };
-    };
-  });
+        transactions.delete(transaction)
+        db.close()
+        reject(new Error('push_storage_unavailable'))
+      }
+    }
+  })
 }
 
 export function pushSupported() {
   return (
-    typeof window !== "undefined" &&
+    typeof window !== 'undefined' &&
     window.isSecureContext &&
-    "Notification" in window &&
-    "serviceWorker" in navigator &&
-    "PushManager" in window &&
-    "indexedDB" in window
-  );
+    'Notification' in window &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'indexedDB' in window
+  )
 }
 
 export function pushCapability() {
-  if (isAppleMobile() && !isStandaloneWebApp()) return "install" as const;
-  if (!pushSupported()) return "unsupported" as const;
-  if (Notification.permission === "denied") return "blocked" as const;
-  return "ready" as const;
+  if (isAppleMobile() && !isStandaloneWebApp()) return 'install' as const
+  if (!pushSupported()) return 'unsupported' as const
+  if (Notification.permission === 'denied') return 'blocked' as const
+  return 'ready' as const
 }
 
 /** Auth calls this before exposing the next session; late old-device writes fail. */
 export async function synchronizePushActor(actor: string | null) {
   // Refresh and repeated sign-in events can report the same actor during an explicit device change.
-  if (currentActor === actor && !actorSyncNeeded) return;
-  currentActor = actor;
-  actorSyncNeeded = false;
-  const stamp = ++revision;
-  cancelTransactions();
-  if (!pushSupported()) return;
-  const valid = () => stamp === revision;
+  if (currentActor === actor && !actorSyncNeeded) return
+  currentActor = actor
+  actorSyncNeeded = false
+  const stamp = ++revision
+  cancelTransactions()
+  if (!pushSupported()) return
+  const valid = () => stamp === revision
   try {
-    const old = await storage(undefined, valid);
-    if (stamp !== revision || (old && old.actor === actor)) return;
+    const old = await storage(undefined, valid)
+    if (stamp !== revision || (old && old.actor === actor)) return
     // On first use there is neither a binding nor browser consent. Querying
     // native push during worker installation can stall WebKit's app shell.
-    if (!old && Notification.permission !== "granted") return;
-    await storage(null, valid);
-    if (!valid()) return;
-    const registration = await navigator.serviceWorker.getRegistration();
-    if (!valid()) return;
-    const subscription = await registration?.pushManager.getSubscription();
-    if (stamp === revision) await subscription?.unsubscribe();
-    const notifications = await registration?.getNotifications();
-    if (stamp === revision)
-      notifications?.forEach((notification) => notification.close());
+    if (!old && Notification.permission !== 'granted') return
+    await storage(null, valid)
+    if (!valid()) return
+    const registration = await navigator.serviceWorker.getRegistration()
+    if (!valid()) return
+    const subscription = await registration?.pushManager.getSubscription()
+    if (stamp === revision) await subscription?.unsubscribe()
+    const notifications = await registration?.getNotifications()
+    if (stamp === revision) notifications?.forEach((notification) => notification.close())
   } catch {
     // Allow another event for this actor to retry failed browser cleanup.
-    if (valid()) actorSyncNeeded = true;
+    if (valid()) actorSyncNeeded = true
   }
 }
 
 /** Bind only after server registration, without allowing a delayed old actor write. */
 export async function bindPushDevice(actor: string, token: string) {
-  if (currentActor !== undefined && currentActor !== actor)
-    throw new Error("push_actor_changed");
-  const stamp = ++revision;
+  if (currentActor !== undefined && currentActor !== actor) throw new Error('push_actor_changed')
+  const stamp = ++revision
   await storage(
     { actor, token },
-    () =>
-      stamp === revision &&
-      (currentActor === undefined || currentActor === actor),
-  );
+    () => stamp === revision && (currentActor === undefined || currentActor === actor),
+  )
 }
 
 /** Remove the initiating actor's local binding; never clear a later login. */
 export async function clearPushDevice(actor = currentActor) {
-  if (actor !== currentActor) return;
-  const stamp = ++revision;
-  cancelTransactions();
-  const valid = () => stamp === revision && actor === currentActor;
-  await storage(null, valid);
-  if (!valid()) return;
-  const registration = await navigator.serviceWorker.getRegistration();
-  if (!valid()) return;
-  const subscription = await registration?.pushManager.getSubscription();
-  if (!valid()) return;
-  await subscription?.unsubscribe();
-  const notifications = await registration?.getNotifications();
-  if (valid()) notifications?.forEach((notification) => notification.close());
+  if (actor !== currentActor) return
+  const stamp = ++revision
+  cancelTransactions()
+  const valid = () => stamp === revision && actor === currentActor
+  await storage(null, valid)
+  if (!valid()) return
+  const registration = await navigator.serviceWorker.getRegistration()
+  if (!valid()) return
+  const subscription = await registration?.pushManager.getSubscription()
+  if (!valid()) return
+  await subscription?.unsubscribe()
+  const notifications = await registration?.getNotifications()
+  if (valid()) notifications?.forEach((notification) => notification.close())
 }
 
 export async function currentPushToken(actor: string) {
-  const stamp = revision;
-  const valid = () =>
-    stamp === revision &&
-    (currentActor === undefined || currentActor === actor);
-  if (!valid()) return null;
-  const value = await storage();
-  if (!valid() || value?.actor !== actor) return null;
-  const registration = await navigator.serviceWorker.getRegistration();
-  if (!valid()) return null;
-  const subscription = await registration?.pushManager.getSubscription();
-  return valid() && subscription ? value.token : null;
+  const stamp = revision
+  const valid = () => stamp === revision && (currentActor === undefined || currentActor === actor)
+  if (!valid()) return null
+  const value = await storage()
+  if (!valid() || value?.actor !== actor) return null
+  const registration = await navigator.serviceWorker.getRegistration()
+  if (!valid()) return null
+  const subscription = await registration?.pushManager.getSubscription()
+  return valid() && subscription ? value.token : null
 }
 
 /** Request permission only from the explicit action and renew rotated VAPID keys. */
 export async function browserSubscription(publicKey: string) {
-  const registration = await navigator.serviceWorker.getRegistration();
-  if (!registration?.active) throw new Error("push_pwa_required");
-  const permission = await Notification.requestPermission();
-  if (permission !== "granted") throw new Error("push_permission_denied");
-  const bytes = Uint8Array.from(
-    atob(publicKey.replace(/-/g, "+").replace(/_/g, "/") + "="),
-    (character) => character.charCodeAt(0),
-  );
-  const existing = await registration.pushManager.getSubscription();
+  const registration = await navigator.serviceWorker.getRegistration()
+  if (!registration?.active) throw new Error('push_pwa_required')
+  const permission = await Notification.requestPermission()
+  if (permission !== 'granted') throw new Error('push_permission_denied')
+  const bytes = Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/') + '='), (character) =>
+    character.charCodeAt(0),
+  )
+  const existing = await registration.pushManager.getSubscription()
   if (existing) {
-    const previous = new Uint8Array(
-      existing.options.applicationServerKey ?? new ArrayBuffer(0),
-    );
-    if (
-      previous.length === bytes.length &&
-      previous.every((value, index) => value === bytes[index])
-    )
-      return existing;
-    await existing.unsubscribe();
+    const previous = new Uint8Array(existing.options.applicationServerKey ?? new ArrayBuffer(0))
+    if (previous.length === bytes.length && previous.every((value, index) => value === bytes[index]))
+      return existing
+    await existing.unsubscribe()
   }
   return registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: bytes,
-  });
+  })
 }

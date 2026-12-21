@@ -60,39 +60,32 @@ fn sql_test_args(extra: &[&str]) -> Vec<String> {
     args
 }
 
-/// Discover maintained suites under `tests/frontend-checks/` and `backend/tests/` on each invocation.
-pub fn pr_check_plan(cwd: &Path, node_executable: &str) -> Result<PrCheckPlan, CiError> {
-    let mut runtime_tests = Vec::new();
-    if let Ok(frontend_entries) = std::fs::read_dir(cwd.join("tests/frontend-checks")) {
-        let mut fc_names = Vec::new();
-        for entry in frontend_entries {
-            let entry = entry.map_err(|e| CiError::Io(format!("Directory read error: {e}")))?;
-            if let Some(name) = entry.file_name().to_str() {
-                fc_names.push(name.to_owned());
-            }
-        }
-        fc_names.sort();
-        for name in fc_names {
-            if name.starts_with("runtime-") && name.ends_with(".test.mjs") {
-                runtime_tests.push(format!("tests/frontend-checks/{name}"));
-            }
-        }
-    }
-
-    let mut guards = Vec::new();
-    if !runtime_tests.is_empty() {
-        let mut args = vec!["--test".to_owned()];
-        args.extend(runtime_tests);
-        guards.push((node_executable.to_owned(), args));
-    }
-    guards.push((
-        "npm".to_owned(),
-        vec![
-            "audit".to_owned(),
-            "--omit=dev".to_owned(),
-            "--audit-level=low".to_owned(),
-        ],
-    ));
+/// Discover maintained suites under `backend/tests/` and configure integrity/audit guards.
+pub fn pr_check_plan(cwd: &Path, _node_executable: &str) -> Result<PrCheckPlan, CiError> {
+    let guards = vec![
+        (
+            "npm".to_owned(),
+            vec!["run".to_owned(), "check:integrity".to_owned()],
+        ),
+        (
+            "npm".to_owned(),
+            vec![
+                "audit".to_owned(),
+                "--omit=dev".to_owned(),
+                "--audit-level=low".to_owned(),
+            ],
+        ),
+        (
+            "npm".to_owned(),
+            vec![
+                "--prefix".to_owned(),
+                "frontend".to_owned(),
+                "audit".to_owned(),
+                "--omit=dev".to_owned(),
+                "--audit-level=low".to_owned(),
+            ],
+        ),
+    ];
 
     let mut sql = Vec::new();
     if cwd.join("backend/tests/db_rpc.rs").is_file() {

@@ -1,6 +1,6 @@
-import {z} from "zod";
+import { z } from 'zod'
 /** Reserved roster filter value, never a class identifier sent to the server. */
-export const unassignedClassFilter = "unassigned";
+export const unassignedClassFilter = 'unassigned'
 
 export const companyClassDirectorySchema = z.object({
   classes: z.array(
@@ -11,10 +11,7 @@ export const companyClassDirectorySchema = z.object({
     }),
   ),
   contact_id: z.uuid().nullable(),
-  contact_source: z
-    .enum(["company_default", "company_single", "none"])
-    .nullable()
-    .optional(),
+  contact_source: z.enum(['company_default', 'company_single', 'none']).nullable().optional(),
   contacts: z.array(
     z.object({
       id: z.uuid(),
@@ -23,4 +20,4 @@ export const companyClassDirectorySchema = z.object({
       phone: z.string().nullable(),
     }),
   ),
-});
+})

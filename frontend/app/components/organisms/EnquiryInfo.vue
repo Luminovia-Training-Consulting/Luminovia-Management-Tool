@@ -25,8 +25,9 @@ function eventLabel(action: string) {
   <div class="grid min-w-0 gap-4 wrap-anywhere">
     <Card class="grid gap-4">
       <div class="flex flex-wrap items-center gap-2">
-        <Badge>{{ statuses[item.status] }}</Badge
-        ><span class="text-sm text-muted-foreground">{{ shortInstant(item.received_at) }}</span>
+        <Badge>{{ statuses[item.status] }}</Badge><span class="text-sm text-muted-foreground">{{
+          shortInstant(item.received_at)
+        }}</span>
       </div>
       <div>
         <h2 class="font-semibold text-xl">{{ payload.topic }}</h2>

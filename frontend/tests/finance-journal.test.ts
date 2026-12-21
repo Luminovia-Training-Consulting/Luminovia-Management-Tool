@@ -57,19 +57,17 @@ it('rejects mismatched periods, excessive scopes and invalid totals', async () =
   }
 })
 it('preserves original earnings decimals and requests only personal earnings', async () => {
-  const rpc = vi
-    .fn()
-    .mockResolvedValue([
-      {
-        lecturer_name: 'Ada',
-        title: '=SUM(A1)',
-        customer_name: 'Test',
-        total_amount: '123456789012345.78',
-        stage: 'review',
-        starts_at: null,
-        currency: 'EUR',
-      },
-    ])
+  const rpc = vi.fn().mockResolvedValue([
+    {
+      lecturer_name: 'Ada',
+      title: '=SUM(A1)',
+      customer_name: 'Test',
+      total_amount: '123456789012345.78',
+      stage: 'review',
+      starts_at: null,
+      currency: 'EUR',
+    },
+  ])
   const file = await earningsFile(rpc, false)
   expect(rpc).toHaveBeenCalledWith('finance_earnings_export', { p_all: false })
   const csv = await file!.blob.text()
@@ -79,31 +77,29 @@ it('preserves original earnings decimals and requests only personal earnings', a
 it('bounds the time range and checks linked reconciliation identities', async () => {
   const input = { p_from: from, p_through: to }
   expect(assignmentPeriod.safeParse({ ...input, p_through: '2026-06-02' }).success).toBe(false)
-  const rpc = vi
-    .fn()
-    .mockResolvedValue({
-      schema_version: 1,
-      from,
-      through: '2026-04-10',
-      time_zone: 'UTC',
-      generated_at: item.recorded_at,
-      assignments: [],
-    })
+  const rpc = vi.fn().mockResolvedValue({
+    schema_version: 1,
+    from,
+    through: '2026-04-10',
+    time_zone: 'UTC',
+    generated_at: item.recorded_at,
+    assignments: [],
+  })
   await expect(assignmentFile(rpc, input, 'json')).rejects.toThrow('denied')
   await expect(reconciliation(rpc, 'invalid')).rejects.toThrow()
   expect(rpc).toHaveBeenCalledTimes(1)
 })
 
-it("loads the requested assignment reconciliation and rejects a different claim", async () => {
-  const claim = crypto.randomUUID();
+it('loads the requested assignment reconciliation and rejects a different claim', async () => {
+  const claim = crypto.randomUUID()
   const row = {
     claim_id: claim,
-    currency: "EUR",
-    claim_status: "accepted",
-    agreed_lecturer: "1200.00",
-    adjustment_lecturer: "0.00",
-    agreed_customer: "1800.00",
-    contract_margin: "600.00",
+    currency: 'EUR',
+    claim_status: 'accepted',
+    agreed_lecturer: '1200.00',
+    adjustment_lecturer: '0.00',
+    agreed_customer: '1800.00',
+    contract_margin: '600.00',
     approved_timesheet_minutes: 120,
     recorded_teaching_minutes: null,
     delivered_minutes: 120,
@@ -120,14 +116,14 @@ it("loads the requested assignment reconciliation and rejects a different claim"
     customer_retained: null,
     customer_outstanding: null,
     expenses: [],
-  };
-  const rpc = vi.fn().mockResolvedValue(row);
+  }
+  const rpc = vi.fn().mockResolvedValue(row)
   await expect(reconciliation(rpc, claim)).resolves.toMatchObject({
     claim_id: claim,
-    agreed_lecturer: "1200.00",
-  });
-  expect(rpc).toHaveBeenCalledWith("assignment_finance_reconciliation", {
+    agreed_lecturer: '1200.00',
+  })
+  expect(rpc).toHaveBeenCalledWith('assignment_finance_reconciliation', {
     p_claim_id: claim,
-  });
-  await expect(reconciliation(rpc, crypto.randomUUID())).rejects.toThrow();
-});
+  })
+  await expect(reconciliation(rpc, crypto.randomUUID())).rejects.toThrow()
+})

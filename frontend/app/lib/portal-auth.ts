@@ -11,8 +11,7 @@ import {
 import { synchronizePushActor } from '../../shared/settings/push-browser'
 
 const unavailable = 'Die Anmeldung ist gerade nicht verfügbar. Bitte versuche es erneut.'
-const transientWarning =
-  'Die Sitzung wird vorübergehend nicht neu bestätigt. Bitte prüfe deine Verbindung.'
+const transientWarning = 'Die Sitzung wird vorübergehend nicht neu bestätigt. Bitte prüfe deine Verbindung.'
 const noConfig = 'Die Verbindung zum Portal ist nicht konfiguriert.'
 const noAccess = 'Für dieses Konto ist kein Portalzugriff freigeschaltet.'
 const validEmail = (email: string) => email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
@@ -29,8 +28,7 @@ function rpcStatus(result: unknown): number | undefined {
 }
 
 function isExplicitAuthDenial(reason: unknown, status?: number): boolean {
-  const code =
-    reason && typeof reason === 'object' && 'code' in reason ? String(reason.code ?? '') : ''
+  const code = reason && typeof reason === 'object' && 'code' in reason ? String(reason.code ?? '') : ''
   const httpStatus = status ?? rpcStatus(reason)
   return (
     httpStatus === 401 ||
@@ -104,8 +102,7 @@ export function createPortalAuth(
       if (version !== revision) return
       const status = rpcStatus(result)
       const code = result.error?.code
-      const denied =
-        isExplicitAuthDenial(result.error, status) || (!result.error && result.data === false)
+      const denied = isExplicitAuthDenial(result.error, status) || (!result.error && result.data === false)
       const installationId = options?.supportInstallationId
       if ((denied && !installationId) || (!result.error && result.data !== true && !denied)) {
         clearAccess()
@@ -114,13 +111,10 @@ export function createPortalAuth(
         return
       }
       if (!denied && result.error && code !== 'PT412' && code !== 'PT428') {
-        throw Object.assign(
-          result.error instanceof Error ? result.error : new Error('portal_access'),
-          {
-            code,
-            status,
-          },
-        )
+        throw Object.assign(result.error instanceof Error ? result.error : new Error('portal_access'), {
+          code,
+          status,
+        })
       }
       const mfa = client.auth.mfa
       const assurance = await mfa.getAuthenticatorAssuranceLevel()

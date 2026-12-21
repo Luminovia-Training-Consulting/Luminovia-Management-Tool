@@ -249,6 +249,33 @@ fn pr_plans_discover_suites_without_repeating_frontend_gates() {
         ]
     );
 
+    assert_eq!(
+        plan.guards,
+        vec![
+            (
+                "npm".to_owned(),
+                vec!["run".to_owned(), "check:integrity".to_owned()],
+            ),
+            (
+                "npm".to_owned(),
+                vec![
+                    "audit".to_owned(),
+                    "--omit=dev".to_owned(),
+                    "--audit-level=low".to_owned(),
+                ],
+            ),
+            (
+                "npm".to_owned(),
+                vec![
+                    "--prefix".to_owned(),
+                    "frontend".to_owned(),
+                    "audit".to_owned(),
+                    "--omit=dev".to_owned(),
+                    "--audit-level=low".to_owned(),
+                ],
+            ),
+        ]
+    );
     let args: Vec<&str> = plan
         .guards
         .iter()

@@ -104,10 +104,7 @@ function patchRelation(key: (typeof relations)[number][0], value: string | undef
     <template v-if="action === 'links'"
       ><label v-for="[key, source, label] in relations" :key="key"
         >{{ label
-        }}<Select
-          :model-value="edit[key]"
-          :disabled="busy"
-          @update:model-value="patchRelation(key, $event)"
+        }}<Select :model-value="edit[key]" :disabled="busy" @update:model-value="patchRelation(key, $event)"
           ><option value="">Keine Verknüpfung</option>
           <option v-for="item in context[source]" :key="item.id" :value="item.id">
             {{ item.label }}

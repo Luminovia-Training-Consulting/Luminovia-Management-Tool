@@ -14,8 +14,8 @@ API checks, Playwright journeys under `tests/e2e`, runtime Node tests, and the
 isolated `./portal test` acceptance runner (README.md; AGENTS.md “Build and
 check”). The roadmap requires representative language-neutral behavioral
 contracts and differential comparison, including authorization, errors,
-database effects, idempotency, side effects, and editions (REVAMP_ROADMAP.md,
-§7). Existing tests are not evidence that these contracts have been
+database effects, idempotency, side effects, and editions (`REVAMP_ROADMAP.md`,
+retired, §7). Existing tests are not evidence that these contracts have been
 characterized comprehensively.
 
 The task registry proposes a same-actor/same-idempotency-key concurrent job
@@ -92,7 +92,7 @@ Commands run for the initial assessment: repository/source reads (`cat`, `sed`,
 point. The subsequent executions are recorded below; they do not close the
 listed gates. The current phase status keeps G0 open and the relevant replay,
 tests, edition and recovery acceptance outstanding (`STATUS.md`;
-`REVAMP_ROADMAP.md` gates G0, G1, GB).
+`REVAMP_ROADMAP.md` (retired) gates G0, G1, GB).
 
 ## Offline execution record
 

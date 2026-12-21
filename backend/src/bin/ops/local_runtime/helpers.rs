@@ -17,16 +17,16 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-/// Resolves the `vite` CLI executable inside `checkout/node_modules/.bin`.
-pub fn vite_bin(checkout: &Path) -> PathBuf {
+/// Resolves the `nuxt` CLI executable inside `checkout/frontend/node_modules/.bin`.
+pub fn nuxt_bin(checkout: &Path) -> PathBuf {
     #[cfg(windows)]
-    let candidate = checkout.join("node_modules/.bin/vite.cmd");
+    let candidate = checkout.join("frontend/node_modules/.bin/nuxt.cmd");
     #[cfg(not(windows))]
-    let candidate = checkout.join("node_modules/.bin/vite");
+    let candidate = checkout.join("frontend/node_modules/.bin/nuxt");
     if candidate.exists() {
         candidate
     } else {
-        checkout.join("node_modules/.bin/vite")
+        checkout.join("frontend/node_modules/.bin/nuxt")
     }
 }
 
@@ -135,16 +135,14 @@ pub async fn wait_for_http(
     ))
 }
 
-/// Returns `true` when `node_modules/.package-lock.json` matches `package.json` and `package-lock.json`.
-pub fn dependencies_are_valid(checkout: &Path) -> bool {
-    let Ok(pkg_raw) = fs::read_to_string(checkout.join("package.json")) else {
+fn dir_dependencies_are_valid(dir: &Path) -> bool {
+    let Ok(pkg_raw) = fs::read_to_string(dir.join("package.json")) else {
         return false;
     };
-    let Ok(lock_raw) = fs::read_to_string(checkout.join("package-lock.json")) else {
+    let Ok(lock_raw) = fs::read_to_string(dir.join("package-lock.json")) else {
         return false;
     };
-    let Ok(installed_raw) = fs::read_to_string(checkout.join("node_modules/.package-lock.json"))
-    else {
+    let Ok(installed_raw) = fs::read_to_string(dir.join("node_modules/.package-lock.json")) else {
         return false;
     };
     let (Ok(pkg), Ok(lock), Ok(installed)) = (
@@ -171,7 +169,7 @@ pub fn dependencies_are_valid(checkout: &Path) -> bool {
                     .and_then(|m| m.get("version"));
                 if lock_v != Some(ver)
                     || inst_v != Some(ver)
-                    || !checkout
+                    || !dir
                         .join("node_modules")
                         .join(name)
                         .join("package.json")
@@ -185,18 +183,31 @@ pub fn dependencies_are_valid(checkout: &Path) -> bool {
     true
 }
 
-/// Checks installed frontend dependencies against the lockfile and runs `npm ci` when needed.
+/// Returns `true` when `node_modules/.package-lock.json` matches `package.json` and `package-lock.json`
+/// in the root checkout and (when present) in `frontend/`.
+pub fn dependencies_are_valid(checkout: &Path) -> bool {
+    let frontend = checkout.join("frontend");
+    dir_dependencies_are_valid(checkout)
+        && (!frontend.join("package.json").is_file() || dir_dependencies_are_valid(&frontend))
+}
+
+/// Checks installed root and frontend dependencies against their lockfiles and runs `npm ci` when needed.
 pub async fn ensure_dependencies(checkout: &Path) -> Result<(), RuntimeError> {
-    if dependencies_are_valid(checkout) {
-        return Ok(());
-    }
-    println!("Installing locked dependencies …");
     #[cfg(windows)]
     let npm = Path::new("npm.cmd");
     #[cfg(not(windows))]
     let npm = Path::new("npm");
-    let opts = CommandOptions::new(checkout, clean_environment(&[]));
-    run_command(npm, &["ci"], opts).await?;
+    if !dir_dependencies_are_valid(checkout) {
+        println!("Installing locked dependencies …");
+        let opts = CommandOptions::new(checkout, clean_environment(&[]));
+        run_command(npm, &["ci"], opts).await?;
+    }
+    let frontend = checkout.join("frontend");
+    if frontend.join("package.json").is_file() && !dir_dependencies_are_valid(&frontend) {
+        println!("Installing locked frontend dependencies …");
+        let opts = CommandOptions::new(&frontend, clean_environment(&[]));
+        run_command(npm, &["ci"], opts).await?;
+    }
     Ok(())
 }
 

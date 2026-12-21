@@ -48,11 +48,7 @@ defineEmits<{
           : 'Die Löschung wurde noch nicht vollständig bestätigt.'
       }}
     </p>
-    <Button
-      v-if="deletion.status !== 'completed'"
-      :disabled="busy"
-      variant="outline"
-      @click="$emit('resume')"
+    <Button v-if="deletion.status !== 'completed'" :disabled="busy" variant="outline" @click="$emit('resume')"
       >Löschstatus prüfen</Button
     >
   </div>

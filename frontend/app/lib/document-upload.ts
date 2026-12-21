@@ -49,8 +49,7 @@ export async function uploadDocument(
   const endpoint = documentEndpoint(config.supabaseUrl)
   const academy = 'targetId' in target
   const receipt = target.scope === 'expense-receipt'
-  const submission =
-    target.scope === 'assignment-submission' || target.scope === 'course-submission'
+  const submission = target.scope === 'assignment-submission' || target.scope === 'course-submission'
   if (receipt) {
     if (target.replaceId !== undefined) throw new Error('upload_scope')
     if (file.size > learningSubmissionMaxBytes) throw new Error('file_size')
@@ -152,8 +151,7 @@ export async function uploadDocument(
 
 export function uploadFailure(error: unknown, maxMiB = 100) {
   const code = error instanceof Error ? error.message : ''
-  if (code === 'file_size' || code === 'HTTP 413')
-    return `Wähle eine nicht leere Datei bis ${maxMiB} MiB.`
+  if (code === 'file_size' || code === 'HTTP 413') return `Wähle eine nicht leere Datei bis ${maxMiB} MiB.`
   if (code === 'file_type' || code === 'HTTP 415') return 'Dieses Dateiformat wird nicht unterstützt.'
   if (code === 'scan_rejected' || code === 'HTTP 422')
     return 'Die Datei wurde von der Sicherheitsprüfung abgelehnt.'

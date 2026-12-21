@@ -13,7 +13,9 @@ const props = defineProps<{
   <div :class="cn('w-full min-w-0 overflow-x-auto rounded-xl border border-hairline bg-card', props.class)">
     <table :class="cn('w-full border-collapse text-left text-sm', props.tableClass)">
       <caption v-if="props.caption" class="sr-only">
-        {{ props.caption }}
+        {{
+          props.caption
+        }}
       </caption>
       <slot />
     </table>

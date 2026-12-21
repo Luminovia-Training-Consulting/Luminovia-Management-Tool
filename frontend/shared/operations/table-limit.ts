@@ -1,1 +1,1 @@
-export const maxAttendanceImportRows = 200;
+export const maxAttendanceImportRows = 200

@@ -41,7 +41,6 @@ fn npx_program() -> &'static str {
 }
 
 /// Returns the ordered list of `./portal check` gates.
-/// Note: `tests/frontend-checks/code-integrity.mjs` is frontend AST/bundle tooling kept in Node.
 pub fn local_check_steps() -> Vec<CheckStep> {
     let npm = npm_program().to_owned();
     let npx = npx_program().to_owned();
@@ -73,11 +72,8 @@ pub fn local_check_steps() -> Vec<CheckStep> {
         },
         CheckStep {
             label: "Code quality".to_owned(),
-            file: "node".to_owned(),
-            args: vec![
-                "tests/frontend-checks/code-integrity.mjs".to_owned(),
-                "--exports".to_owned(),
-            ],
+            file: npm.clone(),
+            args: vec!["run".to_owned(), "check:integrity".to_owned()],
         },
         CheckStep {
             label: "Tests and coverage".to_owned(),
@@ -119,6 +115,14 @@ where
             extra.push(("VITE_SUPABASE_URL", "https://local-check.example.invalid"));
             extra.push((
                 "VITE_SUPABASE_PUBLISHABLE_KEY",
+                "sb_publishable_local_check_fictional_build_only",
+            ));
+            extra.push((
+                "NUXT_PUBLIC_SUPABASE_URL",
+                "https://local-check.example.invalid",
+            ));
+            extra.push((
+                "NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
                 "sb_publishable_local_check_fictional_build_only",
             ));
         }
@@ -238,11 +242,8 @@ mod tests {
         let recorded = calls.borrow();
         assert_eq!(recorded.len(), 7);
         assert_eq!(recorded[0].1, vec!["run", "typecheck"]);
-        assert_eq!(recorded[4].0, "node");
-        assert_eq!(
-            recorded[4].1,
-            vec!["tests/frontend-checks/code-integrity.mjs", "--exports"]
-        );
+        assert_eq!(recorded[4].0, npm_program());
+        assert_eq!(recorded[4].1, vec!["run", "check:integrity"]);
         assert_eq!(recorded[6].1, vec!["run", "build:quality"]);
         for (_, _, cwd, timeout) in recorded.iter() {
             assert_eq!(cwd, &root);
@@ -346,9 +347,20 @@ mod tests {
                     env.get("VITE_SUPABASE_PUBLISHABLE_KEY").map(String::as_str),
                     Some("sb_publishable_local_check_fictional_build_only")
                 );
+                assert_eq!(
+                    env.get("NUXT_PUBLIC_SUPABASE_URL").map(String::as_str),
+                    Some("https://local-check.example.invalid")
+                );
+                assert_eq!(
+                    env.get("NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")
+                        .map(String::as_str),
+                    Some("sb_publishable_local_check_fictional_build_only")
+                );
             } else {
                 assert!(!env.contains_key("VITE_SUPABASE_URL"));
                 assert!(!env.contains_key("VITE_SUPABASE_PUBLISHABLE_KEY"));
+                assert!(!env.contains_key("NUXT_PUBLIC_SUPABASE_URL"));
+                assert!(!env.contains_key("NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"));
             }
         }
     }

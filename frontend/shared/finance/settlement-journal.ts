@@ -1,60 +1,53 @@
-import { csvCell, csvText } from "./csv.ts";
-import type { SettlementJournal } from "./settlement-journal-schema.ts";
+import { csvCell, csvText } from './csv.ts'
+import type { SettlementJournal } from './settlement-journal-schema.ts'
 
-type JournalItem = SettlementJournal["items"][number];
+type JournalItem = SettlementJournal['items'][number]
 
 export type SettlementJournalFilter = {
-  kind: JournalItem["kind"] | "";
-  currency: JournalItem["currency"] | "";
-  posting: "" | "recorded" | "reversed";
-};
+  kind: JournalItem['kind'] | ''
+  currency: JournalItem['currency'] | ''
+  posting: '' | 'recorded' | 'reversed'
+}
 
 export function filterSettlementJournal(
   report: SettlementJournal,
   filter: SettlementJournalFilter,
 ): SettlementJournal {
-  const { kind, currency, posting } = filter;
-  if (!kind && !currency && !posting) return report;
-  const inScope = (entry: Pick<JournalItem, "kind" | "currency">) =>
-    (!kind || kind === entry.kind) &&
-    (!currency || currency === entry.currency);
+  const { kind, currency, posting } = filter
+  if (!kind && !currency && !posting) return report
+  const inScope = (entry: Pick<JournalItem, 'kind' | 'currency'>) =>
+    (!kind || kind === entry.kind) && (!currency || currency === entry.currency)
   return {
     ...report,
     items: report.items.filter(
-      (entry) =>
-        inScope(entry) &&
-        (!posting || (posting === "reversed") === (entry.reverses_id !== null)),
+      (entry) => inScope(entry) && (!posting || (posting === 'reversed') === (entry.reverses_id !== null)),
     ),
     totals: report.totals
-      .filter(
-        (total) => inScope(total) && (!posting || total[posting] !== "0.00"),
-      )
+      .filter((total) => inScope(total) && (!posting || total[posting] !== '0.00'))
       .map((total) => {
-        if (posting === "recorded")
-          return { ...total, reversed: "0.00", net: total.recorded };
-        if (posting === "reversed")
-          return { ...total, recorded: "0.00", net: `-${total.reversed}` };
-        return total;
+        if (posting === 'recorded') return { ...total, reversed: '0.00', net: total.recorded }
+        if (posting === 'reversed') return { ...total, recorded: '0.00', net: `-${total.reversed}` }
+        return total
       }),
-  };
+  }
 }
 
 export function settlementJournalCsv(report: SettlementJournal) {
   return csvText([
     [
-      "schema_version",
-      "period_from",
-      "period_to",
-      "generated_at",
-      "kind",
-      "entry_id",
-      "reverses_id",
-      "subject_id",
-      "effective_on",
-      "recorded_at",
-      "currency",
-      "amount",
-      "reference",
+      'schema_version',
+      'period_from',
+      'period_to',
+      'generated_at',
+      'kind',
+      'entry_id',
+      'reverses_id',
+      'subject_id',
+      'effective_on',
+      'recorded_at',
+      'currency',
+      'amount',
+      'reference',
     ],
     ...report.items.map((item) => [
       report.schema_version,
@@ -71,22 +64,22 @@ export function settlementJournalCsv(report: SettlementJournal) {
       item.amount,
       item.reference,
     ]),
-  ]);
+  ])
 }
 
 /** Keep the machine-readable amounts as decimals, including a negative net. */
 export function settlementJournalTotalsCsv(report: SettlementJournal) {
   const header = [
-    "schema_version",
-    "period_from",
-    "period_to",
-    "generated_at",
-    "kind",
-    "currency",
-    "recorded",
-    "reversed",
-    "net",
-  ];
+    'schema_version',
+    'period_from',
+    'period_to',
+    'generated_at',
+    'kind',
+    'currency',
+    'recorded',
+    'reversed',
+    'net',
+  ]
   const rows = report.totals.map((total) => {
     const columns = [
       report.schema_version,
@@ -97,13 +90,11 @@ export function settlementJournalTotalsCsv(report: SettlementJournal) {
       total.currency,
       total.recorded,
       total.reversed,
-    ].map(csvCell);
-    const net = /^-?\d{1,14}\.\d{2}$/.test(total.net)
-      ? `"${total.net}"`
-      : csvCell(total.net);
-    return [...columns, net].join(",");
-  });
-  return [csvText([header]), ...rows].join("\r\n");
+    ].map(csvCell)
+    const net = /^-?\d{1,14}\.\d{2}$/.test(total.net) ? `"${total.net}"` : csvCell(total.net)
+    return [...columns, net].join(',')
+  })
+  return [csvText([header]), ...rows].join('\r\n')
 }
 
-export type SettlementJournalFile = "json" | "csv" | "totals_csv";
+export type SettlementJournalFile = 'json' | 'csv' | 'totals_csv'

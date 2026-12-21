@@ -1,13 +1,11 @@
-import { z } from "zod";
+import { z } from 'zod'
 
-export const calendarRecipientCode = z
-  .string()
-  .regex(/^LV(?:-[0-9A-F]{4}){5}$/);
-export const calendarResponse = z.enum(["accepted", "tentative", "declined"]);
-const calendarStatus = z.enum(["pending", ...calendarResponse.options]);
-const eventVersion = z.int().min(1).max(2147483647);
-export const calendarInvitationVersion = eventVersion;
-export const calendarExpectedRevision = z.int().min(0).max(2147483647);
+export const calendarRecipientCode = z.string().regex(/^LV(?:-[0-9A-F]{4}){5}$/)
+export const calendarResponse = z.enum(['accepted', 'tentative', 'declined'])
+const calendarStatus = z.enum(['pending', ...calendarResponse.options])
+const eventVersion = z.int().min(1).max(2147483647)
+export const calendarInvitationVersion = eventVersion
+export const calendarExpectedRevision = z.int().min(0).max(2147483647)
 
 export const calendarInvitationRecipients = z
   .array(
@@ -17,12 +15,12 @@ export const calendarInvitationRecipients = z
       revision: calendarExpectedRevision,
     }),
   )
-  .max(25);
+  .max(25)
 
 export const calendarInvitationCursor = z.strictObject({
   at: z.iso.datetime({ offset: true }),
   id: z.uuid(),
-});
+})
 export const ownCalendarInvitations = z.strictObject({
   items: z
     .array(
@@ -39,7 +37,7 @@ export const ownCalendarInvitations = z.strictObject({
     )
     .max(50),
   next_cursor: calendarInvitationCursor.nullable(),
-});
+})
 
 export const calendarInvitationRoster = z
   .array(
@@ -51,4 +49,4 @@ export const calendarInvitationRoster = z
       withdrawn: z.boolean(),
     }),
   )
-  .max(100);
+  .max(100)

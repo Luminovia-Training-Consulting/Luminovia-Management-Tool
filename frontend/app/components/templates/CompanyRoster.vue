@@ -37,11 +37,7 @@ const visibleRows = computed(() => {
   const rows = list.value?.rows ?? []
   return blockedOnly.value ? rows.filter((row) => row.blocked) : rows
 })
-async function request(
-  action: () => Promise<void>,
-  mutation = false,
-  onConflict?: () => Promise<void>,
-) {
+async function request(action: () => Promise<void>, mutation = false, onConflict?: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
   notice.value = ''
@@ -160,7 +156,9 @@ onMounted(() => {
           >
         </form>
         <div class="flex flex-wrap items-center gap-2">
-          <Badge :variant="blockedCount > 0 ? 'destructive' : 'secondary'">Gesperrt: {{ blockedCount }}</Badge>
+          <Badge :variant="blockedCount > 0 ? 'destructive' : 'secondary'"
+            >Gesperrt: {{ blockedCount }}</Badge
+          >
           <Button
             size="sm"
             :variant="blockedOnly ? 'default' : 'outline'"

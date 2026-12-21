@@ -119,9 +119,7 @@ async function inspect(files: File[]) {
           : [],
       ),
     )
-    const candidates = props.access.companies.filter((c) =>
-      named.has(c.name.trim().toLocaleLowerCase('de')),
-    )
+    const candidates = props.access.companies.filter((c) => named.has(c.name.trim().toLocaleLowerCase('de')))
     if (!company.value && named.size === 1 && candidates.length === 1) company.value = candidates[0]!.id
   } catch (e) {
     if (!ctx.signal.aborted) issue.value = exchangeError(e, 'read')

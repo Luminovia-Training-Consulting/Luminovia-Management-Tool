@@ -30,7 +30,11 @@ const display = (instant: string) => date.format(new Date(instant))
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-semibold wrap-anywhere">{{ contract.title }}</h3>
       <Badge variant="outline">{{
-        contract.status === 'active' ? 'Aktiv' : contract.status === 'expired' ? 'Abgelaufen' : contract.status
+        contract.status === 'active'
+          ? 'Aktiv'
+          : contract.status === 'expired'
+            ? 'Abgelaufen'
+            : contract.status
       }}</Badge>
     </div>
     <p v-if="manager" class="wrap-anywhere">{{ contract.user_name }}</p>

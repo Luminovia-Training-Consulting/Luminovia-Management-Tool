@@ -5,9 +5,12 @@
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt generate",
+    "build:prod": "nuxt generate && node scripts/sync-dist.mjs",
+    "build:quality": "nuxt generate && node scripts/sync-dist.mjs --budget",
     "preview": "vite preview --outDir .output/public --host 127.0.0.1 --strictPort",
     "typecheck": "nuxt typecheck",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "check": "node scripts/conformance.ts",
     "e2e": "playwright test",
     "e2e:academy": "playwright test -c playwright.academy.config.ts"
@@ -36,6 +39,7 @@
     "@playwright/test": "1.66.1",
     "@types/luxon": "3.7.6",
     "@vitejs/plugin-vue": "6.1.2",
+    "@vitest/coverage-v8": "5.1.2",
     "@vue/test-utils": "2.6.0",
     "happy-dom": "21.0.4",
     "typescript": "6.0.3",

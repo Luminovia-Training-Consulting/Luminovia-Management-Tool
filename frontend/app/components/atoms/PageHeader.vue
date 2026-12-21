@@ -21,10 +21,7 @@ const props = defineProps<{
     "
   >
     <div class="min-w-0 flex-1 space-y-1">
-      <p
-        v-if="eyebrow"
-        class="text-xs font-medium tracking-wider text-muted-foreground uppercase"
-      >
+      <p v-if="eyebrow" class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
         {{ eyebrow }}
       </p>
       <h1 v-if="level === 1" class="text-2xl font-semibold tracking-tight wrap-anywhere">

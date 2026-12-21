@@ -26,7 +26,6 @@ const ROOT_DOCUMENTS: &[&str] = &[
     "ROADMAP.md",
     "PRODUCT.md",
     "FEATURES.md",
-    "design-qa.md",
     "PRODUCT_BRIEF.txt",
     "OPERATIONS_BRIEF.txt",
     "DEVELOPMENT.md",
@@ -44,6 +43,7 @@ const STATIC_ASSET_EXTENSIONS: &[&str] = &[
 ];
 const SOURCE_EXTENSIONS: &[&str] = &[
     "css", "js", "jsx", "ts", "tsx", "mjs", "mjsx", "mts", "mtsx", "cjs", "cjsx", "cts", "ctsx",
+    "vue",
 ];
 
 /// Conservative CI verification profile derived from changed paths.
@@ -192,13 +192,20 @@ pub fn classify_change_paths(paths: &[&str]) -> ScopeDecision {
             );
             continue;
         }
-        if path.starts_with("src/app/")
-            || path.starts_with("src/lib/")
-            || path.starts_with("src/test/")
-            || path.starts_with("src/features/auth/")
-            || path.starts_with("src/features/files/")
-            || path.starts_with("src/features/chat/")
-            || path == "src/main.tsx"
+        if path.starts_with("frontend/app/lib/")
+            || path.starts_with("frontend/app/composables/")
+            || path.starts_with("frontend/app/middleware/")
+            || path.starts_with("frontend/app/plugins/")
+            || path == "frontend/app/router.options.ts"
+            || path == "frontend/app/app.vue"
+            || path == "frontend/nuxt.config.ts"
+            || path.starts_with("frontend/scripts/")
+            || path.starts_with("frontend/e2e/")
+            || path.starts_with("frontend/e2e-academy/")
+            || path.starts_with("frontend/e2e-live/")
+            || path.starts_with("frontend/tests/")
+            || path == "frontend/package.json"
+            || path == "frontend/package-lock.json"
             || is_sensitive_token_path(path)
         {
             push_unique(
@@ -214,9 +221,10 @@ pub fn classify_change_paths(paths: &[&str]) -> ScopeDecision {
         {
             continue;
         }
-        if ((path.starts_with("src/features/") || path.starts_with("src/components/"))
+        if ((path.starts_with("frontend/app/components/")
+            || path.starts_with("frontend/app/pages/")
+            || path.starts_with("frontend/app/assets/"))
             && has_source_extension(path))
-            || path == "src/styles.css"
             || (path.starts_with("public/") && has_extension_ci(path, STATIC_ASSET_EXTENSIONS))
         {
             standard = true;

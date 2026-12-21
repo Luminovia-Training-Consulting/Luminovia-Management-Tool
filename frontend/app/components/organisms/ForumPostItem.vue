@@ -30,8 +30,7 @@ function submit() {
     <p v-if="post.deleted_at" class="text-sm text-muted-foreground">Beitrag gelöscht</p>
     <template v-else>
       <header class="flex flex-wrap items-baseline gap-2 text-sm">
-        <strong>{{ post.author_name || 'Mitglied' }}</strong
-        ><span class="text-muted-foreground"
+        <strong>{{ post.author_name || 'Mitglied' }}</strong><span class="text-muted-foreground"
           >{{ new Date(post.created_at).toLocaleString('de-DE') }}
           {{ post.edited_at ? '· bearbeitet' : '' }}</span
         ><strong v-if="accepted" class="text-primary">Lösung</strong>

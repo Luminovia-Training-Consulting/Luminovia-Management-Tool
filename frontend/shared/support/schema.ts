@@ -1,39 +1,33 @@
 /** Wire projections decoded by the portal and documented by OpenAPI. */
-import { z } from "zod";
+import { z } from 'zod'
 
-const instant = z.iso.datetime({ offset: true });
+const instant = z.iso.datetime({ offset: true })
 
 export const supportCategories = [
-  "technical",
-  "account",
-  "assignment",
-  "scheduling",
-  "documents",
-  "contract",
-  "invoice",
-  "general",
-  "feature",
-] as const;
-export const supportStatuses = [
-  "open",
-  "in_progress",
-  "waiting_for_user",
-  "resolved",
-  "closed",
-] as const;
+  'technical',
+  'account',
+  'assignment',
+  'scheduling',
+  'documents',
+  'contract',
+  'invoice',
+  'general',
+  'feature',
+] as const
+export const supportStatuses = ['open', 'in_progress', 'waiting_for_user', 'resolved', 'closed'] as const
 const ticketSchema = z.object({
   id: z.uuid(),
   title: z.string(),
   category: z.enum(supportCategories),
   status: z.enum(supportStatuses),
-  priority: z.enum(["low", "normal", "high", "urgent"]),
+  priority: z.enum(['low', 'normal', 'high', 'urgent']),
   version: z.number().int().positive(),
   requester_name: z.string(),
   assigned_name: z.string().nullable(),
   created_at: instant,
   updated_at: instant,
   mine: z.boolean(),
-});
+})
 export const supportTicketDetailSchema = ticketSchema.extend({
   description: z.string(),
   assigned_to: z.uuid().nullable(),
@@ -74,7 +68,7 @@ export const supportTicketDetailSchema = ticketSchema.extend({
       created_at: instant,
     }),
   ),
-});
+})
 export const supportContextSchema = z.object({
   can_manage: z.boolean(),
   staff: z.array(z.object({ id: z.uuid(), name: z.string() })),
@@ -89,30 +83,22 @@ export const supportContextSchema = z.object({
       resolution_hours: z.number().nullable(),
     }),
   ),
-});
+})
 export const supportPageSchema = z.object({
   items: z.array(ticketSchema).max(100),
   has_more: z.boolean(),
   next_cursor: z.object({ at: instant, id: z.uuid() }).nullable(),
-});
+})
 export const newTicketSchema = z.object({
   title: z.string().trim().min(1).max(200),
   category: z.enum(supportCategories),
   description: z.string().trim().min(1).max(12000),
-  course_run_id: z.union([z.literal(""), z.uuid()]),
-  claim_id: z.union([z.literal(""), z.uuid()]),
-  organisation_id: z.union([z.literal(""), z.uuid()]),
-});
-export type SupportTicket = z.infer<typeof supportTicketDetailSchema>;
-export type Cursor = z.infer<typeof supportPageSchema>["next_cursor"];
-export type SupportContext = z.infer<typeof supportContextSchema>;
+  course_run_id: z.union([z.literal(''), z.uuid()]),
+  claim_id: z.union([z.literal(''), z.uuid()]),
+  organisation_id: z.union([z.literal(''), z.uuid()]),
+})
+export type SupportTicket = z.infer<typeof supportTicketDetailSchema>
+export type Cursor = z.infer<typeof supportPageSchema>['next_cursor']
+export type SupportContext = z.infer<typeof supportContextSchema>
 export type SupportAction =
-  | "reply"
-  | "internal_note"
-  | "status"
-  | "assign"
-  | "priority"
-  | "reopen"
-  | "links"
-  | "attach"
-  | "delete";
+  'reply' | 'internal_note' | 'status' | 'assign' | 'priority' | 'reopen' | 'links' | 'attach' | 'delete'

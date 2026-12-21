@@ -241,7 +241,10 @@ function resolveAllowedBackend(backendUrl: string, allowedOrigins?: readonly str
     return null
   }
   if (parsed.username || parsed.password || parsed.search || parsed.hash) return null
-  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && (LOCAL_HOSTS.has(parsed.hostname) || parsed.origin === browserOrigin))) {
+  if (
+    parsed.protocol !== 'https:' &&
+    !(parsed.protocol === 'http:' && (LOCAL_HOSTS.has(parsed.hostname) || parsed.origin === browserOrigin))
+  ) {
     return null
   }
   const permitted = new Set<string>()
@@ -270,7 +273,9 @@ function sanitizeResponseHeaders(headers: Headers): Record<string, string> {
   return output
 }
 
-export async function executeExplorerRequest(input: ExplorerExecutionInput): Promise<ExplorerExecutionResult> {
+export async function executeExplorerRequest(
+  input: ExplorerExecutionInput,
+): Promise<ExplorerExecutionResult> {
   const verb = typeof input.method === 'string' ? input.method.toLowerCase() : ''
   if (!isHttpMethod(verb) || hasTraversalOrUnsafePath(input.path)) {
     return {
@@ -363,7 +368,10 @@ export async function executeExplorerRequest(input: ExplorerExecutionInput): Pro
     const text = await response.text()
     let json: unknown
     const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
-    if (text.trim() && (contentType.includes('json') || text.trim().startsWith('{') || text.trim().startsWith('['))) {
+    if (
+      text.trim() &&
+      (contentType.includes('json') || text.trim().startsWith('{') || text.trim().startsWith('['))
+    ) {
       try {
         json = JSON.parse(text)
       } catch {

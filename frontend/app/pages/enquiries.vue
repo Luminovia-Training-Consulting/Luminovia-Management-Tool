@@ -104,10 +104,11 @@ function turn(next: boolean) {
             }}</span>
           </div>
           <div class="flex flex-col items-start gap-1 sm:items-end">
-            <Badge>{{ statuses[row.status] }}</Badge
-            ><time class="text-sm text-muted-foreground" :datetime="row.received_at">{{
-              shortInstant(row.received_at)
-            }}</time>
+            <Badge>{{ statuses[row.status] }}</Badge><time
+              class="text-sm text-muted-foreground"
+              :datetime="row.received_at"
+              >{{ shortInstant(row.received_at) }}</time
+            >
           </div>
         </RouterLink>
       </Card>

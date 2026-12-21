@@ -1,10 +1,10 @@
 /** Reconciliation keeps net, gross and recorded amounts within their source currency. */
-import { z } from "zod";
-import { currencyCodes } from "../courses/currencies.ts";
+import { z } from 'zod'
+import { currencyCodes } from '../courses/currencies.ts'
 
-const decimal = z.string().regex(/^-?\d+(?:\.\d+)?$/);
-const optional = decimal.nullable();
-const currency = z.enum(currencyCodes);
+const decimal = z.string().regex(/^-?\d+(?:\.\d+)?$/)
+const optional = decimal.nullable()
+const currency = z.enum(currencyCodes)
 export const assignmentFinanceSchema = z.object({
   claim_id: z.uuid().optional(),
   currency,
@@ -44,7 +44,7 @@ export const assignmentFinanceSchema = z.object({
       outstanding: decimal,
     }),
   ),
-});
+})
 
 /** The export keeps each assignment and its already reconciled original-currency amounts intact. */
 export const assignmentFinanceExportSchema = z.object({
@@ -65,4 +65,4 @@ export const assignmentFinanceExportSchema = z.object({
       }),
     )
     .max(1000),
-});
+})

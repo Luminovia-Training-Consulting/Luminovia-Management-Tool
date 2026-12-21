@@ -38,7 +38,12 @@ defineEmits<{
       />
     </div>
     <div class="flex flex-wrap gap-2">
-      <Button v-if="offset > 0" variant="outline" size="sm" :disabled="paginationDisabled" @click="$emit('previous')"
+      <Button
+        v-if="offset > 0"
+        variant="outline"
+        size="sm"
+        :disabled="paginationDisabled"
+        @click="$emit('previous')"
         >Vorherige</Button
       >
       <Button

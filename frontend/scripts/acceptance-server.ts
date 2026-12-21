@@ -12,6 +12,8 @@ export function acceptanceServer(academy = false) {
     NUXT_PUBLIC_BUILD_ID: 'test',
     NUXT_PUBLIC_INSTALLATION_EDITION: academy ? 'customer-managed' : 'internal',
     NUXT_PUBLIC_INSTALLATION_ID: academy ? '62a54f84-d612-4b2c-a19b-4acd5577d93f' : '',
+    NUXT_IGNORE_LOCK: '1',
+    NUXT_BUILD_DIR: academy ? '.nuxt-acceptance-academy' : '.nuxt-acceptance-portal',
   }
   return {
     command:

@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { acceptedFiles } from '~/lib/document-upload'
-import { audienceLabels, type Audience, type CourseWorkspace, type ReviewedVersion } from '~/lib/course-workspace'
+import {
+  audienceLabels,
+  type Audience,
+  type CourseWorkspace,
+  type ReviewedVersion,
+} from '~/lib/course-workspace'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'

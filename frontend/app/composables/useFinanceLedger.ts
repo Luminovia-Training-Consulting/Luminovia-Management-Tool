@@ -68,7 +68,8 @@ export function useFinanceLedger(props: {
 
   function closePanel() {
     panel.value = undefined
-    if (linked) void router.replace({ query: { ...route.query, customerInvoice: undefined }, hash: route.hash })
+    if (linked)
+      void router.replace({ query: { ...route.query, customerInvoice: undefined }, hash: route.hash })
   }
   function savedCustomer() {
     closePanel()

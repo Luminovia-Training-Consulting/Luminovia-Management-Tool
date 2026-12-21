@@ -1,5 +1,5 @@
-import {z} from "zod";
-import {validZone} from "../courses/dates.ts";
+import { z } from 'zod'
+import { validZone } from '../courses/dates.ts'
 const pickerOptionSchema = z
   .object({
     id: z.uuid(),
@@ -9,16 +9,16 @@ const pickerOptionSchema = z
     starts_at: z.iso.datetime({ offset: true }).nullable(),
     time_zone: z.string().refine(validZone),
   })
-  .strict();
-export type JobPickerOption = z.infer<typeof pickerOptionSchema>;
+  .strict()
+export type JobPickerOption = z.infer<typeof pickerOptionSchema>
 const cursorSchema = z
   .object({
     at: z.iso.datetime({ offset: true }),
     id: z.uuid(),
     fingerprint: z.string().regex(/^[0-9a-f]{32}$/),
   })
-  .strict();
-export type JobPickerCursor = z.infer<typeof cursorSchema>;
+  .strict()
+export type JobPickerCursor = z.infer<typeof cursorSchema>
 export const pageSchema = z
   .object({
     items: z.array(pickerOptionSchema).max(100),
@@ -28,14 +28,11 @@ export const pageSchema = z
   })
   .strict()
   .superRefine((page, context) => {
-    if (
-      page.has_more !== Boolean(page.next_cursor) ||
-      (page.has_more && !page.items.length)
-    )
+    if (page.has_more !== Boolean(page.next_cursor) || (page.has_more && !page.items.length))
       context.addIssue({
-        code: "custom",
-        path: ["next_cursor"],
-        message: "Invalid picker pagination",
-      });
-  });
-export type PickerPage = z.infer<typeof pageSchema>;
+        code: 'custom',
+        path: ['next_cursor'],
+        message: 'Invalid picker pagination',
+      })
+  })
+export type PickerPage = z.infer<typeof pageSchema>

@@ -99,7 +99,13 @@ defineEmits<{
     :eager="Boolean(eagerCoursework)"
   />
   <CourseCloseout
-    v-if="!workspace.academy && workspace.lms && workspace.access.manager && permissions.includes('courses.manage') && ctx"
+    v-if="
+      !workspace.academy &&
+      workspace.lms &&
+      workspace.access.manager &&
+      permissions.includes('courses.manage') &&
+      ctx
+    "
     :key="run"
     :ctx="{ ...ctx, permissions }"
     :run="run"

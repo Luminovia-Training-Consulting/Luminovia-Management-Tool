@@ -409,9 +409,25 @@ struct ParamSpec {
 #[derive(Debug, Clone)]
 struct FunctionDecl {
     name: Option<String>,
+    exported: bool,
     params: Vec<ParamSpec>,
     body_start: usize,
     body_end: usize,
+}
+
+fn fn_kw_is_exported(tokens: &[Token], fn_idx: usize) -> bool {
+    if fn_idx >= 1 && matches!(&tokens[fn_idx - 1].kind, TokKind::Ident(k) if k == "export") {
+        return true;
+    }
+    fn_idx >= 2
+        && matches!(&tokens[fn_idx - 1].kind, TokKind::Ident(k) if k == "async")
+        && matches!(&tokens[fn_idx - 2].kind, TokKind::Ident(k) if k == "export")
+}
+
+fn var_decl_is_exported(tokens: &[Token], name_idx: usize) -> bool {
+    name_idx >= 2
+        && matches!(&tokens[name_idx - 1].kind, TokKind::Ident(k) if k == "const" || k == "let")
+        && matches!(&tokens[name_idx - 2].kind, TokKind::Ident(k) if k == "export")
 }
 
 fn parse_param_spec(slice: &[Token]) -> ParamSpec {
@@ -483,6 +499,66 @@ fn parse_param_spec(slice: &[Token]) -> ParamSpec {
     ParamSpec { names, type_tokens }
 }
 
+fn is_asi_boundary(prev: &Token, cur: &Token) -> bool {
+    if cur.line <= prev.line {
+        return false;
+    }
+    let prev_continues = match &prev.kind {
+        TokKind::Punct(c) => matches!(
+            c,
+            '.' | '?' | ':' | '|' | '&' | '+' | '-' | '*' | '/' | '%' | '=' | '!' | '<' | '>' | ','
+        ),
+        TokKind::Ident(id) => matches!(
+            id.as_str(),
+            "return"
+                | "await"
+                | "typeof"
+                | "void"
+                | "new"
+                | "yield"
+                | "throw"
+                | "as"
+                | "in"
+                | "instanceof"
+                | "satisfies"
+                | "else"
+                | "case"
+        ),
+        _ => false,
+    };
+    if prev_continues {
+        return false;
+    }
+    let cur_continues = match &cur.kind {
+        TokKind::Punct(c) => matches!(
+            c,
+            '.' | '?'
+                | ':'
+                | '|'
+                | '&'
+                | '+'
+                | '-'
+                | '*'
+                | '/'
+                | '%'
+                | '='
+                | '!'
+                | '<'
+                | '>'
+                | '['
+                | '('
+        ),
+        TokKind::Ident(id) => {
+            matches!(
+                id.as_str(),
+                "as" | "in" | "instanceof" | "satisfies" | "else"
+            )
+        }
+        _ => false,
+    };
+    !cur_continues
+}
+
 fn collect_functions(tokens: &[Token]) -> Vec<FunctionDecl> {
     let mut out = Vec::new();
     let len = tokens.len();
@@ -492,6 +568,7 @@ fn collect_functions(tokens: &[Token]) -> Vec<FunctionDecl> {
         if let TokKind::Ident(ref kw) = tokens[i].kind
             && kw == "function"
         {
+            let exported = fn_kw_is_exported(tokens, i);
             let mut j = i + 1;
             let name = if let Some(Token {
                 kind: TokKind::Ident(fn_name),
@@ -536,6 +613,7 @@ fn collect_functions(tokens: &[Token]) -> Vec<FunctionDecl> {
                 {
                     out.push(FunctionDecl {
                         name,
+                        exported,
                         params,
                         body_start: k,
                         body_end: close_b + 1,
@@ -581,17 +659,20 @@ fn collect_functions(tokens: &[Token]) -> Vec<FunctionDecl> {
                 && tokens[k + 1].kind == TokKind::Punct('>')
             {
                 let mut name = None;
+                let mut exported = false;
                 if i >= 2
                     && tokens[i - 1].kind == TokKind::Punct('=')
                     && let TokKind::Ident(ref vname) = tokens[i - 2].kind
                 {
                     name = Some(vname.clone());
+                    exported = var_decl_is_exported(tokens, i - 2);
                 } else if i >= 3
                     && matches!(&tokens[i - 1].kind, TokKind::Ident(a) if a == "async")
                     && tokens[i - 2].kind == TokKind::Punct('=')
                     && let TokKind::Ident(ref vname) = tokens[i - 3].kind
                 {
                     name = Some(vname.clone());
+                    exported = var_decl_is_exported(tokens, i - 3);
                 }
                 let params = split_param_commas(&tokens[i + 1..close_p])
                     .into_iter()
@@ -609,6 +690,14 @@ fn collect_functions(tokens: &[Token]) -> Vec<FunctionDecl> {
                     let mut brace = 0_usize;
                     let mut bracket = 0_usize;
                     while end < len {
+                        if paren == 0
+                            && brace == 0
+                            && bracket == 0
+                            && end > body_start
+                            && is_asi_boundary(&tokens[end - 1], &tokens[end])
+                        {
+                            break;
+                        }
                         match tokens[end].kind {
                             TokKind::Punct('(') => paren += 1,
                             TokKind::Punct(')') => {
@@ -645,6 +734,7 @@ fn collect_functions(tokens: &[Token]) -> Vec<FunctionDecl> {
                 if body_end > body_start {
                     out.push(FunctionDecl {
                         name,
+                        exported,
                         params,
                         body_start,
                         body_end,
@@ -780,7 +870,7 @@ fn collect_calls(tokens: &[Token]) -> Vec<CallSite> {
     calls
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 struct WrapperSpec {
     name_idx: usize,
     body_param_idx: Option<usize>,
@@ -1164,6 +1254,7 @@ fn resolve_body_shape(
     tokens: &[Token],
     body_slice: Option<&[Token]>,
     call_start: usize,
+    scope_start: usize,
 ) -> Option<ArgumentShape> {
     let Some(slice) = body_slice else {
         return Some(ArgumentShape {
@@ -1179,26 +1270,36 @@ fn resolve_body_shape(
     }
     if let Some(ident) = slice_single_ident(strip_parens_and_as(slice)) {
         let mut i = call_start;
-        while i > 0 {
+        while i > scope_start {
             i -= 1;
             if let TokKind::Ident(ref kw) = tokens[i].kind
                 && (kw == "const" || kw == "let")
                 && tokens
                     .get(i + 1)
                     .is_some_and(|t| matches!(&t.kind, TokKind::Ident(v) if v == ident))
-                && tokens
+            {
+                if tokens
                     .get(i + 2)
                     .is_some_and(|t| t.kind == TokKind::Punct('='))
-                && tokens
-                    .get(i + 3)
-                    .is_some_and(|t| t.kind == TokKind::Punct('{'))
-                && let Some(close) = find_matching(tokens, i + 3, '{', '}')
-                && let Some(keys) = extract_object_keys(&tokens[i + 3..=close])
-            {
-                return Some(ArgumentShape {
-                    required: keys.clone(),
-                    possible: keys,
-                });
+                {
+                    if tokens
+                        .get(i + 3)
+                        .is_some_and(|t| t.kind == TokKind::Punct('{'))
+                        && let Some(close) = find_matching(tokens, i + 3, '{', '}')
+                        && let Some(keys) = extract_object_keys(&tokens[i + 3..=close])
+                    {
+                        return Some(ArgumentShape {
+                            required: keys.clone(),
+                            possible: keys,
+                        });
+                    }
+                    break;
+                } else if tokens
+                    .get(i + 2)
+                    .is_some_and(|t| t.kind == TokKind::Punct(':'))
+                {
+                    break;
+                }
             }
         }
     }
@@ -1223,7 +1324,7 @@ fn collect_source_files(
                 .replace('\\', "/");
             let ext_ok = matches!(
                 path.extension().and_then(|e| e.to_str()),
-                Some("ts" | "tsx" | "js" | "jsx" | "mjs")
+                Some("ts" | "tsx" | "js" | "jsx" | "mjs" | "vue")
             );
             let excluded = rel.starts_with("test/")
                 || rel.contains("/test/")
@@ -1238,25 +1339,198 @@ fn collect_source_files(
     Ok(())
 }
 
+/// Mask characters outside `<script ...>...</script>` blocks with spaces while
+/// preserving newlines so TypeScript tokenization keeps exact `.vue` line numbers.
+fn extract_vue_scripts(src: &str) -> String {
+    let lower = src.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut out = String::with_capacity(src.len());
+    let mut in_script = false;
+    let mut i = 0;
+    let len = src.len();
+
+    while i < len {
+        if !in_script {
+            if bytes[i] == b'<'
+                && lower[i..].starts_with("<script")
+                && lower
+                    .as_bytes()
+                    .get(i + 7)
+                    .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>')
+                && let Some(gt_rel) = lower[i..].find('>')
+            {
+                let end_tag = i + gt_rel + 1;
+                for ch in src[i..end_tag].chars() {
+                    out.push(if ch == '\n' { '\n' } else { ' ' });
+                }
+                i = end_tag;
+                if !lower[..end_tag].trim_end().ends_with("/>") {
+                    in_script = true;
+                }
+                continue;
+            }
+            let ch = src[i..].chars().next().unwrap_or(' ');
+            out.push(if ch == '\n' { '\n' } else { ' ' });
+            i += ch.len_utf8();
+        } else if bytes[i] == b'<'
+            && lower[i..].starts_with("</script")
+            && lower
+                .as_bytes()
+                .get(i + 8)
+                .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>')
+            && let Some(gt_rel) = lower[i..].find('>')
+        {
+            let end_tag = i + gt_rel + 1;
+            for ch in src[i..end_tag].chars() {
+                out.push(if ch == '\n' { '\n' } else { ' ' });
+            }
+            i = end_tag;
+            in_script = false;
+        } else {
+            let ch = src[i..].chars().next().unwrap_or(' ');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+const RPC_CALLBACK_TYPES: &[&str] = &[
+    "ScopedRpc",
+    "ChatRpc",
+    "NoticeRequest",
+    "ForumRequest",
+    "FinanceRequest",
+];
+
+fn collect_import_aliases(tokens: &[Token]) -> BTreeMap<String, String> {
+    let mut aliases = BTreeMap::new();
+    let len = tokens.len();
+    let mut i = 0;
+    while i < len {
+        if matches!(&tokens[i].kind, TokKind::Ident(k) if k == "import") {
+            let mut j = i + 1;
+            if matches!(tokens.get(j).map(|t| &t.kind), Some(TokKind::Ident(k)) if k == "type") {
+                i += 1;
+                continue;
+            }
+            if j < len
+                && tokens[j].kind == TokKind::Punct('{')
+                && let Some(close) = find_matching(tokens, j, '{', '}')
+            {
+                for (s, e) in split_top_level_commas(&tokens[j + 1..close]) {
+                    let item = &tokens[j + 1 + s..j + 1 + e];
+                    if item.is_empty() {
+                        continue;
+                    }
+                    if item.len() >= 2
+                        && matches!(&item[0].kind, TokKind::Ident(k) if k == "type")
+                        && matches!(&item[1].kind, TokKind::Ident(_))
+                    {
+                        continue;
+                    }
+                    match item {
+                        [
+                            Token {
+                                kind: TokKind::Ident(orig),
+                                ..
+                            },
+                        ] => {
+                            aliases.insert(orig.clone(), orig.clone());
+                        }
+                        [
+                            Token {
+                                kind: TokKind::Ident(orig),
+                                ..
+                            },
+                            Token {
+                                kind: TokKind::Ident(as_kw),
+                                ..
+                            },
+                            Token {
+                                kind: TokKind::Ident(alias),
+                                ..
+                            },
+                        ] if as_kw == "as" => {
+                            aliases.insert(alias.clone(), orig.clone());
+                        }
+                        _ => {}
+                    }
+                }
+                j = close;
+            }
+            i = j;
+        }
+        i += 1;
+    }
+    aliases
+}
+
+fn is_rpc_callback_type(type_tokens: &[Token]) -> bool {
+    slice_single_ident(strip_parens_and_as(type_tokens))
+        .is_some_and(|name| RPC_CALLBACK_TYPES.contains(&name))
+}
+
+struct ParsedFile {
+    rel_path: String,
+    tokens: Vec<Token>,
+    functions: Vec<FunctionDecl>,
+    local_fn_names: BTreeSet<String>,
+    import_aliases: BTreeMap<String, String>,
+    type_defs: BTreeMap<String, Vec<Token>>,
+    calls: Vec<CallSite>,
+}
+
+fn resolve_wrapper(
+    file_idx: usize,
+    pf: &ParsedFile,
+    callee: &str,
+    start_idx: usize,
+    local_wrappers: &BTreeMap<(usize, String), WrapperSpec>,
+    exported_wrappers: &BTreeMap<String, WrapperSpec>,
+) -> Option<WrapperSpec> {
+    for decl in pf.functions.iter().rev() {
+        if start_idx >= decl.body_start && start_idx < decl.body_end {
+            for param in &decl.params {
+                if param.names.iter().any(|n| n == callee) {
+                    return is_rpc_callback_type(&param.type_tokens).then_some(WrapperSpec {
+                        name_idx: 0,
+                        body_param_idx: Some(1),
+                    });
+                }
+            }
+        }
+    }
+    if let Some(w) = local_wrappers.get(&(file_idx, callee.to_owned())) {
+        return Some(*w);
+    }
+    if pf.local_fn_names.contains(callee) {
+        return None;
+    }
+    if let Some(exported_name) = pf.import_aliases.get(callee) {
+        return exported_wrappers.get(exported_name).copied();
+    }
+    None
+}
+
 fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, QaError> {
-    let src_root = root.join("src");
+    let src_root = root.join("frontend/app");
     let mut files = Vec::new();
     collect_source_files(&src_root, &src_root, &mut files)?;
     files.sort();
 
-    struct ParsedFile {
-        rel_path: String,
-        tokens: Vec<Token>,
-        functions: Vec<FunctionDecl>,
-        type_defs: BTreeMap<String, Vec<Token>>,
-        calls: Vec<CallSite>,
-    }
-
     let mut parsed_files = Vec::with_capacity(files.len());
     for file in files {
-        let content = fs::read_to_string(&file)?;
+        let raw = fs::read_to_string(&file)?;
+        let content = if file.extension().and_then(|e| e.to_str()) == Some("vue") {
+            extract_vue_scripts(&raw)
+        } else {
+            raw
+        };
         let tokens = tokenize_ts(&content);
         let functions = collect_functions(&tokens);
+        let local_fn_names = functions.iter().filter_map(|d| d.name.clone()).collect();
+        let import_aliases = collect_import_aliases(&tokens);
         let type_defs = collect_type_defs(&tokens);
         let calls = collect_calls(&tokens);
         let rel_path = file
@@ -1268,17 +1542,20 @@ fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, QaErro
             rel_path,
             tokens,
             functions,
+            local_fn_names,
+            import_aliases,
             type_defs,
             calls,
         });
     }
 
-    // Fixed-point discovery of forwarding wrappers (mirrors `code-integrity.mjs`).
-    let mut wrappers: BTreeMap<String, WrapperSpec> = BTreeMap::new();
+    // Fixed-point discovery of forwarding wrappers scoped to declaring files and explicit imports.
+    let mut local_wrappers: BTreeMap<(usize, String), WrapperSpec> = BTreeMap::new();
+    let mut exported_wrappers: BTreeMap<String, WrapperSpec> = BTreeMap::new();
     let mut changed = true;
     while changed {
         changed = false;
-        for pf in &parsed_files {
+        for (file_idx, pf) in parsed_files.iter().enumerate() {
             for call in &pf.calls {
                 let (name_slice, body_slice) = if call.is_direct_rpc {
                     let Some((ns, ne)) = call.args.first().copied() else {
@@ -1288,7 +1565,14 @@ fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, QaErro
                         &pf.tokens[ns..ne],
                         call.args.get(1).map(|(bs, be)| &pf.tokens[*bs..*be]),
                     )
-                } else if let Some(w) = wrappers.get(&call.callee_name) {
+                } else if let Some(w) = resolve_wrapper(
+                    file_idx,
+                    pf,
+                    &call.callee_name,
+                    call.start_idx,
+                    &local_wrappers,
+                    &exported_wrappers,
+                ) {
                     let Some((ns, ne)) = call.args.get(w.name_idx).copied() else {
                         continue;
                     };
@@ -1311,7 +1595,6 @@ fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, QaErro
                             .params
                             .iter()
                             .position(|p| p.names.iter().any(|n| n == name_param))
-                        && !wrappers.contains_key(fn_name)
                     {
                         let body_param_idx =
                             body_slice.and_then(slice_single_ident).and_then(|bp| {
@@ -1319,14 +1602,21 @@ fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, QaErro
                                     .iter()
                                     .position(|p| p.names.iter().any(|n| n == bp))
                             });
-                        wrappers.insert(
-                            fn_name.clone(),
-                            WrapperSpec {
-                                name_idx,
-                                body_param_idx,
-                            },
-                        );
-                        changed = true;
+                        let spec = WrapperSpec {
+                            name_idx,
+                            body_param_idx,
+                        };
+                        let local_key = (file_idx, fn_name.clone());
+                        if let std::collections::btree_map::Entry::Vacant(e) =
+                            local_wrappers.entry(local_key)
+                        {
+                            e.insert(spec);
+                            changed = true;
+                        }
+                        if decl.exported && !exported_wrappers.contains_key(fn_name) {
+                            exported_wrappers.insert(fn_name.clone(), spec);
+                            changed = true;
+                        }
                     }
                 }
             }
@@ -1334,7 +1624,7 @@ fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, QaErro
     }
 
     let mut references = Vec::new();
-    for pf in &parsed_files {
+    for (file_idx, pf) in parsed_files.iter().enumerate() {
         for call in &pf.calls {
             let (name_slice, body_slice, has_dynamic_body) = if call.is_direct_rpc {
                 let Some((ns, ne)) = call.args.first().copied() else {
@@ -1345,7 +1635,14 @@ fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, QaErro
                     call.args.get(1).map(|(bs, be)| &pf.tokens[*bs..*be]),
                     false,
                 )
-            } else if let Some(w) = wrappers.get(&call.callee_name) {
+            } else if let Some(w) = resolve_wrapper(
+                file_idx,
+                pf,
+                &call.callee_name,
+                call.start_idx,
+                &local_wrappers,
+                &exported_wrappers,
+            ) {
                 let Some((ns, ne)) = call.args.get(w.name_idx).copied() else {
                     continue;
                 };
@@ -1364,11 +1661,13 @@ fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, QaErro
                     call.start_idx >= decl.body_start
                         && call.start_idx < decl.body_end
                         && decl.name.as_ref().is_some_and(|fn_name| {
-                            wrappers.get(fn_name).is_some_and(|w| {
-                                decl.params
-                                    .get(w.name_idx)
-                                    .is_some_and(|p| p.names.iter().any(|n| n == name_param))
-                            })
+                            local_wrappers
+                                .get(&(file_idx, fn_name.clone()))
+                                .is_some_and(|w| {
+                                    decl.params
+                                        .get(w.name_idx)
+                                        .is_some_and(|p| p.names.iter().any(|n| n == name_param))
+                                })
                         })
                 })
             {
@@ -1383,7 +1682,21 @@ fn scan_frontend_rpc_references(root: &Path) -> Result<Vec<RpcReference>, QaErro
                 &pf.type_defs,
             );
             let shapes = if names.len() == 1 && !has_dynamic_body {
-                vec![resolve_body_shape(&pf.tokens, body_slice, call.start_idx)]
+                let scope_start = pf
+                    .functions
+                    .iter()
+                    .filter(|decl| {
+                        call.start_idx >= decl.body_start && call.start_idx < decl.body_end
+                    })
+                    .map(|decl| decl.body_start)
+                    .max()
+                    .unwrap_or(0);
+                vec![resolve_body_shape(
+                    &pf.tokens,
+                    body_slice,
+                    call.start_idx,
+                    scope_start,
+                )]
             } else {
                 Vec::new()
             };
@@ -1728,10 +2041,9 @@ fn pg_row_schema(
 }
 
 fn feature_for(file: &str) -> &str {
-    if let Some(rest) = file.strip_prefix("src/features/")
-        && let Some((feat, _)) = rest.split_once('/')
-    {
-        return feat;
+    if let Some(rest) = file.strip_prefix("frontend/app/lib/") {
+        let name = rest.split('/').next().unwrap_or(rest);
+        return name.strip_suffix(".ts").unwrap_or(name);
     }
     "portal"
 }
@@ -1943,6 +2255,19 @@ fn reader_supports_resource_comments_summary(root: &Path) -> Result<bool, QaErro
     let src =
         fs::read_to_string(root.join("backend/src/invoice_repository/comments/discussion.rs"))?;
     Ok(src.contains("p_summary: bool"))
+}
+
+fn reader_supports_contract_candidate_version(root: &Path) -> Result<bool, QaError> {
+    let framework = fs::read_to_string(root.join("backend/src/invoice_repository/framework.rs"))?;
+    let lecturer =
+        fs::read_to_string(root.join("backend/src/invoice_repository/framework/lecturer.rs"))?;
+    Ok(
+        framework.contains("\"/rest/v1/rpc/contract_registration_candidates\"")
+            && framework.contains("Command::Candidates(")
+            && lecturer.contains("struct Candidate")
+            && lecturer.contains("p_user_id: String")
+            && lecturer.contains("p_version_id: Option<String>"),
+    )
 }
 
 async fn build_native_rpc_catalogue(
@@ -2289,6 +2614,7 @@ fn assert_rpc_argument_shapes(
         && reader_supports_dashboard_projection(root)?;
     let comments_summary_supported = reader_routes.contains("resource_comments")
         && reader_supports_resource_comments_summary(root)?;
+    let contract_candidate_version_supported = reader_supports_contract_candidate_version(root)?;
     for reference in references {
         let Some(entry) = entries.get(&reference.name) else {
             assert!(
@@ -2330,7 +2656,19 @@ fn assert_rpc_argument_shapes(
                     && shape
                         .possible
                         .iter()
-                        .all(|k| matches!(k.as_str(), "p_id" | "p_kind" | "p_summary")));
+                        .all(|k| matches!(k.as_str(), "p_id" | "p_kind" | "p_summary")))
+                || (contract_candidate_version_supported
+                    && reference.name == "contract_registration_candidates"
+                    && shape.possible.len() == 2
+                    && shape.required.len() == 2
+                    && shape
+                        .possible
+                        .iter()
+                        .all(|k| matches!(k.as_str(), "p_user_id" | "p_version_id"))
+                    && shape
+                        .required
+                        .iter()
+                        .all(|k| matches!(k.as_str(), "p_user_id" | "p_version_id")));
             assert!(
                 matches_sql || matches_reader_projection,
                 "{}:{} cannot call {} with these RPC arguments: {}",

@@ -4,5 +4,13 @@ import { fileURLToPath } from 'node:url'
 export default defineConfig({
   plugins: [vue()],
   resolve: { alias: { '~': fileURLToPath(new URL('./app', import.meta.url)) } },
-  test: { include: ['tests/**/*.test.ts'] },
+  test: {
+    include: ['tests/**/*.test.ts'],
+    coverage: {
+      provider: 'v8',
+      reportsDirectory: '../coverage',
+      reporter: ['text', 'lcov', 'json-summary'],
+      include: ['app/**/*.{ts,vue}', 'shared/**/*.ts'],
+    },
+  },
 })

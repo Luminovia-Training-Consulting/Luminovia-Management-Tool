@@ -285,12 +285,12 @@ export async function changeReadiness(ctx: TemplateContext, row: CourseReadiness
   const actor = ctx.session.user.id
   const common = { p_course_run_id: row.id, p_request_id: crypto.randomUUID() }
   const versioned = { ...common, p_expected_version: row.settings.version }
-  const receipt = async (name: string, args: Record<string, unknown>) =>
+  const sendReadinessRpc = async (name: string, args: Record<string, unknown>) =>
     uuid.parse(await courseRpc(ctx, name, args))
   if (action.kind === 'settings' && row.can_manage) {
     const payload = readinessSettingsInputSchema.parse(action.settings)
     if (payload.meeting_url && !meetingHref(payload.meeting_url)) throw new Error('invalid_url')
-    return receipt('save_readiness_settings', { ...versioned, p_payload: payload })
+    return sendReadinessRpc('save_readiness_settings', { ...versioned, p_payload: payload })
   }
   if (
     action.kind === 'assign' &&
@@ -298,7 +298,7 @@ export async function changeReadiness(ctx: TemplateContext, row: CourseReadiness
     row.responsible_people.some((person) => person.id === action.task.responsible_user_id) &&
     !action.task.archived
   ) {
-    return receipt('save_readiness_task', {
+    return sendReadinessRpc('save_readiness_task', {
       ...common,
       p_expected_version: 0,
       p_task_id: null,
@@ -311,7 +311,7 @@ export async function changeReadiness(ctx: TemplateContext, row: CourseReadiness
     row.settings.instructions.trim() &&
     row.lecturers.some((person) => person.id === actor && !person.acknowledged)
   ) {
-    return receipt('acknowledge_course_instructions', {
+    return sendReadinessRpc('acknowledge_course_instructions', {
       ...common,
       p_instruction_version: row.settings.instruction_version,
     })
@@ -323,12 +323,12 @@ export async function changeReadiness(ctx: TemplateContext, row: CourseReadiness
     row.starts_at &&
     row.checks.some((check) => check.code === 'sessions' && check.applicable && !check.complete)
   ) {
-    return receipt('confirm_course_sessions', versioned)
+    return sendReadinessRpc('confirm_course_sessions', versioned)
   }
   if (action.kind === 'task') {
     const task = row.tasks.find((item) => item.id === action.id && item.can_complete)
     if (task)
-      return receipt('complete_readiness_task', {
+      return sendReadinessRpc('complete_readiness_task', {
         p_task_id: task.id,
         p_completed: !task.completed_at,
         p_expected_version: task.version,
@@ -338,7 +338,7 @@ export async function changeReadiness(ctx: TemplateContext, row: CourseReadiness
   if (action.kind === 'access') {
     const access = row.access_checks?.find((item) => item.id === actor)
     if (access?.access_key)
-      return receipt('set_course_access_prepared', {
+      return sendReadinessRpc('set_course_access_prepared', {
         p_run_id: row.id,
         p_access_key: access.access_key,
         p_prepared: !access.prepared,

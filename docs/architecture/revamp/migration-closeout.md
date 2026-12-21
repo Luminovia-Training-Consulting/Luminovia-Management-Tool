@@ -1,6 +1,6 @@
 # Rust backend migration closeout
 
-**MIG-CLOSEOUT remains open.** Backend engineering, data operations, QA and release operations share responsibility. The original inventory used `9154851`. Its [phase plan](tasks.json) listed all 20 packages as planned, G0 and G1 open and G2 waiting for G1. The [task register](control/tasks.json) tracks ten acceptance areas. Local checks and live acceptance have separate evidence.
+**MIG-CLOSEOUT remains open.** Backend engineering, data operations, QA and release operations share responsibility. The original inventory used `9154851`. Its [phase plan](tasks.json) listed all 20 packages as planned, G0 and G1 open and G2 waiting for G1. The retired historical task register (`control/tasks.json`) tracked ten acceptance areas. Local checks and live acceptance have separate evidence.
 
 ## KVM 1 status and TODO
 
