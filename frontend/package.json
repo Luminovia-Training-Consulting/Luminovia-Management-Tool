@@ -34,11 +34,17 @@
   "devDependencies": {
     "@playwright/test": "1.66.1",
     "@types/luxon": "3.7.6",
+    "@vitejs/plugin-vue": "6.1.2",
     "@vue/test-utils": "2.6.0",
     "happy-dom": "21.0.4",
     "typescript": "6.0.3",
     "vite": "8.4.4",
     "vitest": "5.1.2",
     "vue-tsc": "3.4.4"
+  },
+  "overrides": {
+    "tar": "8.1.10",
+    "minimatch": "11.0.19",
+    "glob": "14.0.9"
   }
 }
