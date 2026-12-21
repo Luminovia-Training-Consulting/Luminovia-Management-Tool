@@ -1,0 +1,138 @@
+<script setup lang="ts">
+import { ref, shallowRef, watch, computed } from 'vue'
+import { useRouter } from '#app'
+import { RouterLink } from 'vue-router'
+import { useScopedRpc } from '~/composables/useScopedRpc'
+import { useScopedRead } from '~/composables/useScopedRead'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { requestKey, commandFailure } from '~/lib/review-command'
+import {
+  fetchChange,
+  createForm,
+  saveChange,
+  decideChange,
+  type AssignmentChange,
+  type ChangeForm,
+  type Decision,
+} from '~/lib/assignment-changes'
+import AssignmentDecision from '~/components/organisms/AssignmentDecision.vue'
+import AssignmentComparison from '~/components/organisms/AssignmentComparison.vue'
+import AssignmentEditor from '~/components/organisms/AssignmentEditor.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import Button from '~/components/ui/Button.vue'
+const props = defineProps<{ id: string }>()
+const { permissions } = usePortalAuth()
+const router = useRouter()
+const manage = computed(() => permissions.value.includes('jobs.manage'))
+const { request, online, refresh } = useScopedRpc()
+const { value: item, state } = useScopedRead(request, () => props.id, fetchChange, 30_000)
+const editing = shallowRef<AssignmentChange>()
+const action = ref<Decision>()
+const note = ref(''),
+  consent = ref(false)
+const draft = ref<ChangeForm>()
+const busy = ref(false)
+const failure = ref<ReturnType<typeof commandFailure>>()
+const notice = ref('')
+let key = requestKey()
+watch(
+  [request, () => props.id],
+  () => {
+    key = requestKey()
+    editing.value = draft.value = action.value = failure.value = undefined
+    busy.value = consent.value = false
+    notice.value = note.value = ''
+  },
+  { flush: 'sync' },
+)
+function start(row: AssignmentChange, decision?: Decision) {
+  if (busy.value) return
+  editing.value = row
+  action.value = decision
+  draft.value = decision ? undefined : createForm(row)
+  note.value =
+    decision === 'apply_direct_correction' && (row.direct_fee_correction || row.direct_schedule_correction)
+      ? row.reason
+      : ''
+  notice.value = ''
+  failure.value = undefined
+  consent.value = false
+}
+async function submit() {
+  const row = editing.value,
+    rpc = request.value
+  if (
+    !row ||
+    !rpc ||
+    busy.value ||
+    row.version !== item.value?.version ||
+    (failure.value && ['denied', 'conflict'].includes(failure.value.key))
+  )
+    return
+  busy.value = true
+  try {
+    const requestId = key([row.id, row.version, action.value, note.value, draft.value])
+    const id = draft.value
+      ? await saveChange(rpc, row, draft.value, manage.value, requestId)
+      : action.value
+        ? await decideChange(rpc, row, action.value, note.value, consent.value, requestId)
+        : undefined
+    if (rpc !== request.value || row !== editing.value || !id) return
+    if (id !== props.id) await router.replace('/changes/' + id)
+    else {
+      refresh()
+      notice.value = 'Änderung bestätigt.'
+    }
+  } catch (error) {
+    if (rpc !== request.value || row !== editing.value) return
+    failure.value = commandFailure(error)
+    if (failure.value.key === 'denied') refresh()
+  } finally {
+    if (rpc === request.value) busy.value = false
+  }
+}
+</script>
+<template>
+  <div class="grid gap-4">
+    <Button as-child variant="link" class="justify-self-start p-0"
+      ><RouterLink
+        :to="
+          item && ['withdrawn', 'applied', 'rejected'].includes(item.status)
+            ? '/changes?view=history'
+            : '/changes'
+        "
+        >Alle Änderungen</RouterLink
+      ></Button
+    >
+    <p v-if="notice" role="status" class="text-success">{{ notice }}</p>
+    <AsyncState v-if="!item" :state="online ? state : 'unavailable'" @retry="refresh" />
+    <template v-else>
+      <AssignmentComparison :item="item" :busy="busy" @edit="start(item)" @decide="start(item, $event)" />
+      <AssignmentEditor
+        v-if="editing && draft"
+        v-model="draft"
+        :item="editing"
+        :stale="item.version !== editing.version"
+        :manage="manage"
+        :busy="busy"
+        :failure="failure"
+        @close="editing = undefined"
+        @save="submit"
+        @refresh="refresh"
+      />
+      <AssignmentDecision
+        v-else-if="editing && action"
+        v-model:note="note"
+        v-model:consent="consent"
+        :item="editing"
+        :action="action"
+        :stale="item.version !== editing.version"
+        :busy="busy"
+        :failure="failure"
+        @close="editing = undefined"
+        @save="submit"
+        @refresh="refresh"
+      />
+    </template>
+  </div>
+</template>

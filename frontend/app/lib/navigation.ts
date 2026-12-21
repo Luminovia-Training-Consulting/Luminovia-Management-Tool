@@ -13,6 +13,7 @@ import {
   Wallet,
   Files,
   ClipboardCheck,
+  FilePenLine,
   Building2,
   FolderOpen,
   FileSignature,
@@ -89,6 +90,7 @@ const portal: Group[] = [
     label: 'Aufträge und Konto',
     items: [
       { to: '/orders', label: 'Bestätigte Aufträge', icon: ClipboardCheck },
+      { to: '/changes', label: 'Auftragsänderungen', icon: FilePenLine },
       { to: '/finance', label: 'Finanzen', icon: Wallet },
       { to: '/profile/contracts', label: 'Meine Verträge', icon: FileSignature },
       { to: '/profile', label: 'Mein Profil', icon: UserRound },
