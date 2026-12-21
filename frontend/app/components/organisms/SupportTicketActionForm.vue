@@ -1,0 +1,150 @@
+<script setup lang="ts">
+import {
+  actions,
+  priorities,
+  relations,
+  states,
+  transitions,
+  type Action,
+  type SupportContext,
+  type SupportTicket,
+  type TicketEdit,
+} from '~/lib/support'
+import { acceptedFiles } from '~/lib/document-upload'
+import Button from '~/components/ui/Button.vue'
+import FilePicker from '~/components/ui/FilePicker.vue'
+import Select from '~/components/ui/Select.vue'
+import Textarea from '~/components/ui/Textarea.vue'
+
+const props = defineProps<{
+  action: Action
+  reviewed: SupportTicket
+  edit: TicketEdit
+  context: SupportContext
+  staff: boolean
+  busy: boolean
+  loading: boolean
+  stale: boolean
+  file?: File
+}>()
+
+const emit = defineEmits<{
+  'update:edit': [value: TicketEdit]
+  selectFile: [file: File]
+  submit: []
+  cancel: []
+}>()
+
+function patch(update: Partial<TicketEdit>) {
+  emit('update:edit', { ...props.edit, ...update })
+}
+
+function patchRelation(key: (typeof relations)[number][0], value: string | undefined) {
+  const next = { ...props.edit }
+  next[key] = value ?? ''
+  emit('update:edit', next)
+}
+</script>
+<template>
+  <form class="grid min-w-0 gap-3" @submit.prevent="emit('submit')">
+    <strong>{{ actions[action] }} · Version {{ reviewed.version }}</strong>
+    <p v-if="stale" role="alert" class="text-danger">
+      Das Ticket hat sich geändert. Sichere deinen Entwurf und öffne die Aktion nach Prüfung des neuen Stands
+      erneut.
+    </p>
+    <label v-if="action === 'reply' || action === 'internal_note'"
+      >{{ action === 'reply' ? 'Öffentliche Antwort' : 'Nur für das Supportteam'
+      }}<Textarea
+        :model-value="edit.body"
+        required
+        maxlength="12000"
+        rows="5"
+        :disabled="busy"
+        @update:model-value="patch({ body: $event ?? '' })"
+    /></label>
+    <template v-if="action === 'status' || action === 'reopen'">
+      <label v-if="action === 'status'"
+        >Neuer Status<Select
+          :model-value="edit.status"
+          :disabled="busy"
+          @update:model-value="patch({ status: $event ?? '' })"
+          ><option v-for="state in transitions[reviewed.status]" :key="state" :value="state">
+            {{ states[state] }}
+          </option></Select
+        ></label
+      >
+      <label
+        >Begründung<Textarea
+          :model-value="edit.reason"
+          maxlength="2000"
+          required
+          :disabled="busy"
+          @update:model-value="patch({ reason: $event ?? '' })"
+      /></label>
+    </template>
+    <label v-if="action === 'assign'"
+      >Zuständig<Select
+        :model-value="edit.assignee"
+        :disabled="busy"
+        @update:model-value="patch({ assignee: $event ?? '' })"
+        ><option value="">Nicht zugewiesen</option>
+        <option v-for="person in context.staff" :key="person.id" :value="person.id">
+          {{ person.name }}
+        </option></Select
+      ></label
+    >
+    <label v-if="action === 'priority'"
+      >Priorität<Select
+        :model-value="edit.priority"
+        :disabled="busy"
+        @update:model-value="patch({ priority: $event ?? '' })"
+        ><option v-for="(label, key) in priorities" :key="key" :value="key">{{ label }}</option></Select
+      ></label
+    >
+    <template v-if="action === 'links'"
+      ><label v-for="[key, source, label] in relations" :key="key"
+        >{{ label
+        }}<Select
+          :model-value="edit[key]"
+          :disabled="busy"
+          @update:model-value="patchRelation(key, $event)"
+          ><option value="">Keine Verknüpfung</option>
+          <option v-for="item in context[source]" :key="item.id" :value="item.id">
+            {{ item.label }}
+          </option></Select
+        ></label
+      ></template
+    >
+    <template v-if="action === 'attach'">
+      <FilePicker
+        label="Anhang auswählen"
+        :accept="acceptedFiles"
+        :disabled="busy"
+        @select="emit('selectFile', $event)"
+      />
+      <p v-if="file">{{ file.name }}</p>
+      <p class="text-sm">
+        Die Datei wird unter deinen persönlichen Materialien gespeichert und anschließend mit dem Ticket
+        verknüpft.
+      </p>
+      <Button
+        v-if="staff"
+        :aria-pressed="edit.internal"
+        variant="outline"
+        :disabled="busy"
+        @click="patch({ internal: !edit.internal })"
+        >{{ edit.internal ? 'Nur für das Supportteam' : 'Für alle Ticketbeteiligten' }}</Button
+      >
+    </template>
+    <div class="flex flex-wrap gap-2">
+      <Button type="submit" :disabled="busy || loading || stale || (action === 'attach' && !file)">{{
+        action === 'reply'
+          ? 'Antwort senden'
+          : action === 'internal_note'
+            ? 'Interne Notiz speichern'
+            : 'Änderung bestätigen'
+      }}</Button>
+      <Button variant="outline" :disabled="busy" @click="emit('cancel')">Abbrechen</Button>
+    </div>
+  </form>
+</template>

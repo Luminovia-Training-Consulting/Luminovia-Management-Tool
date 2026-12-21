@@ -1,0 +1,50 @@
+<script setup lang="ts">
+import { actions, type Action, type SupportTicket } from '~/lib/support'
+import Card from '~/components/ui/Card.vue'
+import Button from '~/components/ui/Button.vue'
+
+defineProps<{
+  messages: SupportTicket['messages']
+  attachments: SupportTicket['attachments']
+  events: SupportTicket['events']
+  busy: boolean
+  loading: boolean
+}>()
+
+const emit = defineEmits<{
+  download: [item: SupportTicket['attachments'][number]]
+}>()
+</script>
+<template>
+  <section v-if="messages.length" class="grid min-w-0 gap-2">
+    <h3 class="font-semibold">Verlauf</h3>
+    <Card v-for="entry in messages" :key="entry.id" class="grid min-w-0 gap-1 p-4 wrap-anywhere">
+      <strong v-if="entry.internal">Interne Notiz</strong>
+      <span class="text-sm text-muted-foreground"
+        >{{ entry.author_name }} · {{ new Date(entry.created_at).toLocaleString('de') }}</span
+      >
+      <p class="whitespace-pre-wrap">{{ entry.body }}</p></Card
+    >
+  </section>
+  <div v-if="attachments.length" class="grid min-w-0 justify-items-start gap-2">
+    <strong>Anhänge</strong>
+    <Button
+      v-for="item in attachments"
+      :key="item.id"
+      variant="outline"
+      class="h-auto max-w-full whitespace-normal wrap-anywhere"
+      :disabled="busy || loading"
+      @click="emit('download', item)"
+      >{{ item.internal ? 'Intern · ' : '' }}{{ item.name }}</Button
+    >
+  </div>
+  <details v-if="events.length">
+    <summary class="cursor-pointer">Änderungshistorie</summary>
+    <ul class="grid gap-2 py-2 text-sm">
+      <li v-for="event in events" :key="event.id" class="wrap-anywhere">
+        {{ new Date(event.created_at).toLocaleString('de') }} · {{ event.actor_name }} ·
+        {{ actions[event.action as Action] ?? event.action }} {{ event.new_status }} {{ event.reason }}
+      </li>
+    </ul>
+  </details>
+</template>

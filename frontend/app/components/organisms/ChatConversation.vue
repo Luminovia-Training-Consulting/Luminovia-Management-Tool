@@ -1,34 +1,12 @@
 <script setup lang="ts">
-import {
-  Archive,
-  ArchiveRestore,
-  ArrowLeft,
-  Mail,
-  MailOpen,
-  Bell,
-  BellOff,
-  Pin,
-  PinOff,
-  RefreshCw,
-  Send,
-  X,
-} from 'lucide-vue-next'
-import { Paperclip, AtSign, Settings2 } from 'lucide-vue-next'
-import { acceptedFiles } from '~/lib/document-upload'
-import FilePicker from '~/components/ui/FilePicker.vue'
 import { nextTick, ref, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import ChatComposer from '~/components/molecules/ChatComposer.vue'
+import ChatConversationHeader from '~/components/molecules/ChatConversationHeader.vue'
 import ChatMessageRow from '~/components/molecules/ChatMessageRow.vue'
 import Button from '~/components/ui/Button.vue'
-import Textarea from '~/components/ui/Textarea.vue'
 import type { ChatAction, ChatAttachment } from '~/lib/chat-actions'
-import {
-  chatKinds,
-  type ChatError,
-  type ChatRoom,
-  type ChatMention,
-  type ChatMessage,
-} from '~/lib/chat-history'
+import type { ChatError, ChatMention, ChatMessage, ChatRoom } from '~/lib/chat-history'
 
 const props = defineProps<{
   room: ChatRoom
@@ -61,7 +39,6 @@ defineEmits<{
   reply: [id?: string]
   act: [action: ChatAction, id?: string]
 }>()
-const showPicker = ref(false)
 const viewport = ref<HTMLElement>()
 
 // Keep the same message in view when older messages are prepended.
@@ -71,96 +48,29 @@ watch(
     const box = viewport.value
     if (!box || !current.length) return
     const prepend = previous.length > 0 && current.length > previous.length
-    const anchor = box.scrollHeight - box.scrollTop
+    const scrollAnchor = box.scrollHeight - box.scrollTop
     await nextTick()
-    if (viewport.value === box) box.scrollTop = box.scrollHeight - (prepend ? anchor : 0)
+    if (viewport.value === box) box.scrollTop = box.scrollHeight - (prepend ? scrollAnchor : 0)
   },
 )
 </script>
 
 <template>
   <section class="flex min-h-0 min-w-0 flex-1 flex-col" :aria-label="room.title">
-    <header class="flex items-center gap-2 border-b p-3">
-      <Button variant="ghost" size="icon" aria-label="Zurück zur Chatliste" @click="$emit('close')">
-        <ArrowLeft aria-hidden="true" />
-      </Button>
-      <div class="min-w-0 flex-1">
-        <h2 class="truncate text-base font-semibold">{{ room.title }}</h2>
-        <p class="truncate text-xs text-muted-foreground">
-          {{ chatKinds[room.kind] }}{{ connected ? '' : ' · Live-Verbindung ausstehend'
-          }}{{ room.archived ? ' · Archiv' : '' }}
-        </p>
-      </div>
-
-      <Button
-        v-if="anchor === undefined"
-        variant="ghost"
-        size="icon"
-        aria-label="Gesprächsdetails"
-        :disabled="!!action || !!failure || loading"
-        @click="$emit('settings')"
-        ><Settings2 aria-hidden="true"
-      /></Button>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label="Nachrichten aktualisieren"
-        :disabled="loading || !!action"
-        @click="$emit('refresh')"
-      >
-        <RefreshCw aria-hidden="true" />
-      </Button>
-    </header>
-    <div v-if="anchor === undefined" class="flex flex-wrap gap-1 border-b px-3 py-1">
-      <Button
-        size="sm"
-        variant="ghost"
-        :disabled="loading || !!action || !!failure"
-        @click="$emit('act', 'read')"
-      >
-        <component :is="room.unread ? MailOpen : Mail" aria-hidden="true" />
-        {{ room.unread ? 'Als gelesen markieren' : 'Als ungelesen markieren' }}
-      </Button>
-      <Button
-        v-if="room.kind === 'dm' || room.kind === 'topic'"
-        size="sm"
-        variant="ghost"
-        :disabled="loading || !!action || !!failure"
-        @click="$emit('act', 'archive')"
-      >
-        <component :is="room.archived ? ArchiveRestore : Archive" aria-hidden="true" />
-        {{ room.archived ? 'Aus Archiv holen' : 'Archivieren' }}
-      </Button>
-      <Button
-        v-if="pinsAvailable"
-        size="icon"
-        variant="ghost"
-        :disabled="loading || !!action || !!failure"
-        aria-label="Gespräch anpinnen"
-        :aria-pressed="room.pinned"
-        :title="room.pinned ? 'Lösen' : 'Anpinnen'"
-        @click="$emit('act', 'pin')"
-      >
-        <component :is="room.pinned ? PinOff : Pin" aria-hidden="true" />
-      </Button>
-      <Button
-        size="icon"
-        variant="ghost"
-        :disabled="loading || !!action || !!failure"
-        aria-label="Gespräch stummschalten"
-        :aria-pressed="room.muted"
-        :title="room.muted ? 'Ton aktivieren' : 'Stummschalten'"
-        @click="$emit('act', 'mute')"
-      >
-        <component :is="room.muted ? Bell : BellOff" aria-hidden="true" />
-      </Button>
-    </div>
-    <div v-else class="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-sm">
-      Verlinkte Nachricht
-      <Button variant="outline" size="sm" :disabled="!!action" @click="$emit('context')"
-        >Zum aktuellen Verlauf</Button
-      >
-    </div>
+    <ChatConversationHeader
+      :room="room"
+      :connected="connected"
+      :loading="loading"
+      :has-failure="!!failure"
+      :busy="!!action"
+      :pins-available="pinsAvailable"
+      :anchor="anchor"
+      @close="$emit('close')"
+      @settings="$emit('settings')"
+      @refresh="$emit('refresh')"
+      @context="$emit('context')"
+      @act="$emit('act', $event)"
+    />
     <div
       ref="viewport"
       tabindex="0"
@@ -199,84 +109,21 @@ watch(
       </template>
     </div>
     <p v-if="notice" role="status" class="px-3 py-2 text-sm text-muted-foreground">{{ notice }}</p>
-    <form v-if="anchor === undefined" class="space-y-2 border-t p-3" @submit.prevent="$emit('act', 'send')">
-      <div v-if="reply" class="flex items-center justify-between gap-2 rounded-md bg-muted px-2 text-xs">
-        <p class="truncate">Antwort an {{ reply.sender_name }} · {{ reply.body || 'Anhang' }}</p>
-        <Button
-          size="icon"
-          variant="ghost"
-          :disabled="!!action"
-          aria-label="Antwort abbrechen"
-          @click="$emit('reply')"
-          ><X aria-hidden="true"
-        /></Button>
-      </div>
-      <div v-if="attachment" class="flex items-center justify-between gap-2 rounded-md bg-muted px-2 text-sm">
-        <span class="truncate">{{ attachment.name }}</span><Button
-          variant="ghost"
-          size="icon"
-          aria-label="Anhang entfernen"
-          :disabled="!!action"
-          @click="$emit('remove')"
-          ><X aria-hidden="true"
-        /></Button>
-      </div>
-      <FilePicker
-        v-else-if="showPicker"
-        :accept="acceptedFiles"
-        label="Datei als Anhang hochladen"
-        :disabled="!!action || !!failure || loading"
-        @select="$emit('upload', $event)"
-      />
-      <Button
-        v-if="retryFile && !attachment"
-        variant="outline"
-        size="sm"
-        :disabled="loading || !!action || !!failure"
-        class="max-w-full"
-        @click="$emit('upload', retryFile)"
-        ><span class="truncate">{{ retryFile.name }} erneut hochladen</span></Button
-      >
-      <p v-if="mentions.length" class="truncate text-sm">
-        {{ mentions.map((m) => '@' + m.display_name).join(' ') }}
-      </p>
-      <div class="flex items-end gap-1">
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Personen markieren"
-          :disabled="!!action || !!failure || loading"
-          @click="$emit('mention')"
-          ><AtSign aria-hidden="true"
-        /></Button>
-        <Button
-          v-if="!attachment"
-          size="icon"
-          variant="ghost"
-          aria-label="Datei anhängen"
-          :aria-pressed="showPicker"
-          :disabled="!!action || !!failure"
-          @click="showPicker = !showPicker"
-          ><Paperclip aria-hidden="true"
-        /></Button>
-        <Textarea
-          v-model="draft"
-          rows="2"
-          class="min-h-16 max-h-40"
-          aria-label="Nachricht"
-          placeholder="Nachricht schreiben"
-          maxlength="8000"
-          :disabled="!!action || !!failure"
-        />
-        <Button
-          type="submit"
-          size="icon"
-          aria-label="Nachricht senden"
-          :disabled="!!action || !!failure || (!draft.trim() && !attachment) || loading"
-        >
-          <Send aria-hidden="true" />
-        </Button>
-      </div>
-    </form>
+    <ChatComposer
+      v-if="anchor === undefined"
+      v-model:draft="draft"
+      :attachment="attachment"
+      :retry-file="retryFile"
+      :mentions="mentions"
+      :reply="reply"
+      :busy="!!action"
+      :loading="loading"
+      :has-failure="!!failure"
+      @send="$emit('act', 'send')"
+      @reply="$emit('reply', $event)"
+      @remove="$emit('remove')"
+      @upload="$emit('upload', $event)"
+      @mention="$emit('mention')"
+    />
   </section>
 </template>

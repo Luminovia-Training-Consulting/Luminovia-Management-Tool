@@ -3,13 +3,13 @@ import { useRoute, useRuntimeConfig } from '#app'
 import { ref, computed, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import SearchField from '~/components/atoms/SearchField.vue'
-import ContractUpload from '~/components/molecules/ContractUpload.vue'
+import ContractCard from '~/components/molecules/ContractCard.vue'
+import ContractFilesCard from '~/components/molecules/ContractFilesCard.vue'
+import ContractToolbar from '~/components/molecules/ContractToolbar.vue'
 import ContractRegistration from '~/components/templates/ContractRegistration.vue'
 import CompanyContracts from '~/components/templates/CompanyContracts.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
-import Badge from '~/components/ui/Badge.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { companyFailure, type CompanyContext } from '~/lib/company-directory'
@@ -54,12 +54,6 @@ const error = ref('')
 const notice = ref('')
 const retry = ref(0)
 const receipts = new Map<string, string>()
-const date = new Intl.DateTimeFormat('de', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-  timeZone: 'Europe/Berlin',
-})
-const display = (instant: string) => date.format(new Date(instant))
 const filtered = computed(() => {
   const term = query.value.trim().toLocaleLowerCase('de')
   return (records.value ?? []).filter(
@@ -212,119 +206,49 @@ function downloadFile(file: ContractFile) {
         @close="registration = false"
         @saved="retry++"
       />
-      <template v-else>
-        <SearchField
-          v-model="query"
-          label="Verträge suchen"
-          placeholder="Titel oder Name"
-          @update:model-value="limit = 25"
-        />
-        <div class="flex flex-wrap items-center gap-2 text-sm">
-          <span>{{ filtered.length }} Verträge · Zeiten in Europe/Berlin</span>
-          <Button v-if="target" variant="outline" size="sm" as-child
-            ><NuxtLink to="/admin/contracts">Alle Personen</NuxtLink></Button
-          >
-          <Button
-            v-else-if="manager"
-            variant="outline"
-            size="sm"
-            :aria-pressed="mine"
-            @click="mine = !mine"
-            >{{ mine ? 'Alle Personen' : 'Nur meine Verträge' }}</Button
-          >
-          <Button variant="ghost" size="sm" :disabled="busy" @click="retry++">Aktualisieren</Button>
-        </div>
-      </template>
+      <ContractToolbar
+        v-else
+        v-model:query="query"
+        :count="filtered.length"
+        :target="target"
+        :manager="manager"
+        :mine="mine"
+        :busy="busy"
+        @reset-limit="limit = 25"
+        @toggle-mine="mine = !mine"
+        @retry="retry++"
+      />
       <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
       <p v-if="notice" role="status">{{ notice }}</p>
     </Card>
     <template v-if="!registration">
-      <Card v-if="files" :key="files.length" class="grid min-w-0 gap-3 text-sm">
-        <h3 class="font-semibold">Meine Vertragsdateien</h3>
-        <ContractUpload :busy="busy" @upload="upload" />
-        <Button
-          v-for="file in files"
-          :key="file.id"
-          class="justify-start whitespace-normal wrap-anywhere"
-          variant="outline"
-          :disabled="busy || file.status !== 'clean' || !file.current_version_id"
-          @click="downloadFile(file)"
-          >{{ file.original_name }}</Button
-        >
-      </Card>
+      <ContractFilesCard
+        v-if="files"
+        :key="files.length"
+        :files="files"
+        :busy="busy"
+        @upload="upload"
+        @download-file="downloadFile"
+      />
       <Card v-if="companies.length" class="grid min-w-0 gap-3"
         ><h3 class="font-semibold">Rahmenverträge meiner Unternehmen</h3>
         <CompanyContracts v-for="company in companies" :key="company.id" :ctx="ctx" :company="company" />
       </Card>
       <AsyncState v-if="filesFailed || companyFailed" state="unavailable" @retry="retry++" />
       <AsyncState v-if="!filtered.length" state="empty" message="Keine registrierten Verträge gefunden." />
-      <Card v-for="row in filtered.slice(0, limit)" :key="row.id" class="grid min-w-0 gap-2 text-sm">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="font-semibold wrap-anywhere">{{ row.title }}</h3>
-          <Badge variant="outline">{{
-            row.status === 'active' ? 'Aktiv' : row.status === 'expired' ? 'Abgelaufen' : row.status
-          }}</Badge>
-        </div>
-        <p v-if="manager" class="wrap-anywhere">{{ row.user_name }}</p>
-        <p>
-          {{ row.kind === 'master' ? 'Hauptvertrag' : 'Nachtrag' }} · Version {{ row.version }} ·
-          {{ display(row.effective_from) }}
-          {{ row.expires_at ? 'bis ' + display(row.expires_at) : '· unbefristet' }}
-        </p>
-        <details v-if="row.sha256">
-          <summary class="cursor-pointer">SHA-256</summary>
-          <code class="wrap-anywhere">{{ row.sha256 }}</code>
-        </details>
-        <p v-if="row.acknowledged_at">Empfang bestätigt am {{ display(row.acknowledged_at) }}</p>
-        <div class="flex flex-wrap gap-2">
-          <Button
-            v-if="row.sha256 && row.document_id && row.document_version_id"
-            size="sm"
-            variant="outline"
-            :disabled="busy"
-            @click="download(row)"
-            >PDF herunterladen</Button
-          >
-          <Button
-            v-if="manager && !mine"
-            size="sm"
-            variant="outline"
-            :disabled="busy"
-            @click="update(row, 'status')"
-            >{{
-              confirm === 'status' + row.id
-                ? 'Statusänderung bestätigen'
-                : row.status === 'active'
-                  ? 'Vertrag beenden'
-                  : 'Vertrag aktivieren'
-            }}</Button
-          >
-          <Button
-            v-if="
-              row.user_id === session?.user.id &&
-              !row.acknowledged_at &&
-              row.sha256 &&
-              row.document_version_id
-            "
-            size="sm"
-            :disabled="busy"
-            @click="update(row, 'receipt')"
-            >{{
-              confirm === 'receipt' + row.id
-                ? 'Ich bestätige den Empfang dieser Version'
-                : 'Empfang bestätigen'
-            }}</Button
-          >
-          <Button
-            v-if="confirm.endsWith(row.id)"
-            variant="ghost"
-            size="sm"
-            :disabled="busy"
-            @click="confirm = ''"
-            >Abbrechen</Button
-          >
-        </div>
-      </Card>
+      <ContractCard
+        v-for="row in filtered.slice(0, limit)"
+        :key="row.id"
+        :contract="row"
+        :manager="manager"
+        :mine="mine"
+        :is-own="row.user_id === session?.user.id"
+        :busy="busy"
+        :confirm-key="confirm"
+        @download="download"
+        @update="update"
+        @cancel-confirm="confirm = ''"
+      />
       <Button v-if="filtered.length > limit" variant="outline" @click="limit += 25"
         >Weitere Verträge laden</Button
       >

@@ -1,0 +1,166 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useAcademyAuthority } from '~/composables/useAcademyAuthority'
+import { useInstallation } from '~/composables/useInstallation'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { usePortal } from '~/composables/usePortal'
+import {
+  academyLabels,
+  changeAccount,
+  createAcademyEntry,
+  creationError,
+  type Creation,
+  type AdminContext,
+} from '~/lib/academy-admin'
+import type { AcademyManagedAccount } from '~/lib/academy-schema'
+import Button from '~/components/ui/Button.vue'
+import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import AdminOverviewNav from '~/components/molecules/AdminOverviewNav.vue'
+import AcademyCreate from '~/components/organisms/AcademyCreate.vue'
+import AdminOverviewDirectory from '~/components/organisms/AdminOverviewDirectory.vue'
+import AcademyGrants from '~/components/templates/AcademyGrants.vue'
+import AcademyLicence from '~/components/templates/AcademyLicence.vue'
+import AcademyBranding from '~/components/templates/AcademyBranding.vue'
+
+const { directory, status, reload } = useAcademyAuthority()
+const { capabilities } = useInstallation()
+const { session } = usePortalAuth()
+const client = usePortal()
+const query = ref('')
+const tab = ref<'accounts' | 'organisations'>('accounts')
+const limit = ref(20)
+const notice = ref('')
+const error = ref('')
+const busy = ref(false)
+const modal = ref<
+  | { kind: Creation['kind']; title: string }
+  | { kind: 'management' | 'active' | 'roles'; title: string; row: AcademyManagedAccount }
+>()
+let controller: AbortController | undefined
+watch(
+  directory,
+  (_, __, cleanup) => {
+    controller = new AbortController()
+    const current = controller
+    cleanup(() => current.abort())
+    busy.value = false
+    modal.value = undefined
+    error.value = ''
+  },
+  { immediate: true, flush: 'sync' },
+)
+onMounted(() => {
+  if (directory.value) reload()
+})
+watch([tab, query], () => {
+  limit.value = 20
+})
+watch(modal, () => {
+  error.value = ''
+})
+const writable = computed(() => Boolean(directory.value?.can_write && capabilities.value?.writable))
+const matches = (name: string) =>
+  name.toLocaleLowerCase('de').includes(query.value.trim().toLocaleLowerCase('de'))
+const accounts = computed(
+  () =>
+    directory.value?.accounts.filter((row) => matches(row.display_name + ' ' + academyLabels[row.role])) ??
+    [],
+)
+const organisations = computed(
+  () => directory.value?.organisations.filter((row) => matches(row.name + ' ' + row.time_zone)) ?? [],
+)
+function changed(message = 'Rollen aktualisiert.') {
+  notice.value = message
+  reload()
+}
+async function submit(entry?: Creation, key?: string) {
+  const item = modal.value
+  if (!item || !client || !session.value || !directory.value || !controller || busy.value || !writable.value)
+    return
+  const ctx: AdminContext = {
+    client,
+    session: session.value,
+    directory: directory.value,
+    flags: capabilities.value,
+    signal: controller.signal,
+  }
+  busy.value = true
+  error.value = notice.value = ''
+  try {
+    let message = 'Konto aktualisiert.'
+    if (item.kind === 'active' || item.kind === 'management') await changeAccount(ctx, item.row.id, item.kind)
+    else if (entry && key && entry.kind === item.kind) message = await createAcademyEntry(ctx, key, entry)
+    else return
+    if (!ctx.signal.aborted) changed(message)
+  } catch (reason) {
+    if (!ctx.signal.aborted)
+      error.value = entry
+        ? creationError(reason)
+        : 'Änderung nicht bestätigt. Bitte erst den aktuellen Stand prüfen.'
+  } finally {
+    if (!ctx.signal.aborted) busy.value = false
+  }
+}
+</script>
+<template>
+  <AsyncState v-if="!directory" :state="capabilities?.academy ? status : 'denied'" @retry="reload" />
+  <div v-else class="grid min-w-0 gap-5">
+    <AdminOverviewNav :can-create-management="directory.can_create_management" />
+    <AcademyLicence />
+    <AcademyBranding
+      v-if="directory.can_create_management && writable && session && client"
+      :client="client"
+      :session="session"
+    />
+    <p v-if="notice" role="status" class="text-sm">{{ notice }}</p>
+    <p v-if="!writable" class="text-sm text-muted-foreground">
+      Organisationen und Konten sind derzeit nur lesbar.
+    </p>
+    <AdminOverviewDirectory
+      v-model:tab="tab"
+      v-model:query="query"
+      :limit="limit"
+      :writable="writable"
+      :can-create-management="directory.can_create_management"
+      :current-user-id="session?.user.id"
+      :accounts="accounts"
+      :organisations="organisations"
+      :total-accounts="directory.accounts.length"
+      :total-organisations="directory.organisations.length"
+      @load-more="limit += 20"
+      @open-create="
+        modal = { kind: $event, title: $event === 'account' ? 'Konto anlegen' : 'Organisation anlegen' }
+      "
+      @open-account="modal = $event"
+    />
+    <PanelDrawer
+      v-if="modal"
+      :open="true"
+      :title="modal.title"
+      :description="'row' in modal ? modal.row.display_name : 'Akademieverwaltung'"
+      @update:open="!$event && !busy && (modal = undefined)"
+    >
+      <AcademyGrants
+        v-if="modal.kind === 'roles'"
+        :id="modal.row.id"
+        :directory="directory"
+        @changed="changed()"
+      />
+      <AcademyCreate
+        v-else-if="modal.kind === 'account' || modal.kind === 'organisation'"
+        :kind="modal.kind"
+        :directory="directory"
+        :busy="busy"
+        @create="submit"
+      />
+      <div v-else class="grid gap-3">
+        <p>Diese Änderung jetzt bestätigen?</p>
+        <Button :disabled="busy || !!error" @click="submit()">{{ modal.title }}</Button>
+      </div>
+      <div v-if="error" role="alert" class="mt-4 grid gap-2 text-sm text-danger">
+        {{ error }}<Button variant="outline" @click="reload">Stand aktualisieren</Button>
+      </div>
+    </PanelDrawer>
+  </div>
+</template>

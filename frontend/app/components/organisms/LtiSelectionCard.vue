@@ -36,14 +36,14 @@ const isPublished = computed(() => Boolean(props.published || props.selection.pu
           />
         </dl>
         <StatusNotice v-if="isPublished" tone="success">
-          Das Lernmaterial ist im Kurs verfügbar.
+          Auswahl veröffentlicht. Das Lernmaterial ist im Kurs verfügbar.
         </StatusNotice>
         <Button
           type="button"
           :disabled="Boolean(busy || isPublished)"
           @click="emit('publish')"
         >
-          Material für den Kurs freigeben
+          Auswahl veröffentlichen
         </Button>
       </div>
     </template>

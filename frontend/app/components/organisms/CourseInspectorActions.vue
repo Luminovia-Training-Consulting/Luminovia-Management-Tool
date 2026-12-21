@@ -1,0 +1,75 @@
+<script setup lang="ts">
+import type { CourseDetail } from '~/lib/course-library'
+import type { RunPlan } from '~/lib/template-removal'
+import TemplateReview from '~/components/organisms/TemplateReview.vue'
+import Button from '~/components/ui/Button.vue'
+
+defineProps<{
+  course?: CourseDetail
+  canPlan: boolean
+  manageOrders: boolean
+  reviewing: boolean
+  allowed: boolean
+  saving: boolean
+  checking: boolean
+  hasAttempt: boolean
+  hasPendingSelected: boolean
+  plan?: RunPlan
+  failure: string
+  previewError: string
+}>()
+
+const acknowledged = defineModel<boolean>('acknowledged', { required: true })
+const confirmation = defineModel<string>('confirmation', { required: true })
+
+defineEmits<{
+  edit: [run: CourseDetail]
+  cancel: []
+  confirm: []
+  review: []
+}>()
+</script>
+
+<template>
+  <p v-if="failure" role="alert" class="text-sm text-danger xl:hidden">{{ failure }}</p>
+  <p v-if="saving" role="status" class="text-sm xl:hidden">Löschvorgang wird geprüft …</p>
+  <TemplateReview
+    v-if="reviewing"
+    v-model:acknowledged="acknowledged"
+    v-model:confirmation="confirmation"
+    run
+    :linked="[]"
+    :busy="checking"
+    :plan="plan"
+    :failure="previewError"
+    @cancel="$emit('cancel')"
+    @confirm="$emit('confirm')"
+    @retry="$emit('review')"
+  />
+  <Button
+    v-else-if="canPlan && course?.template_id && !course.jobs.length"
+    :disabled="saving || hasAttempt || hasPendingSelected"
+    variant="outline"
+    @click="$emit('edit', course)"
+    >Durchführung bearbeiten</Button
+  >
+  <Button
+    v-else-if="
+      manageOrders &&
+      course &&
+      !course.archived_at &&
+      course.jobs.length === 1 &&
+      course.jobs[0]?.status !== 'archived'
+    "
+    variant="outline"
+    :disabled="saving || hasAttempt || hasPendingSelected"
+    @click="$emit('edit', course)"
+    >Kurstermine ändern</Button
+  >
+  <p v-else-if="canPlan && course?.jobs.length" class="text-sm text-muted-foreground">
+    Änderungen an verknüpften Durchführungen erfordern eine Prüfung der Aufträge.
+  </p>
+  <Button v-if="allowed && !reviewing" variant="outline" class="text-danger" @click="$emit('review')"
+    >Durchführung löschen</Button
+  >
+</template>

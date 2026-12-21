@@ -2,8 +2,7 @@
 import { ref, shallowRef, computed, watch } from 'vue'
 import { useRoute, useRouter } from '#app'
 import { z } from 'zod'
-import { RefreshCw, X } from 'lucide-vue-next'
-import SearchField from '~/components/atoms/SearchField.vue'
+import { DateTime } from 'luxon'
 import AppointmentEditor from '~/components/templates/AppointmentEditor.vue'
 import AgendaTools from './AgendaTools.vue'
 import { agendaRange } from '~/lib/agenda-tools'
@@ -25,15 +24,13 @@ import {
   type Appointment,
 } from '~/lib/agenda'
 import DateToolbar from '~/components/molecules/DateToolbar.vue'
-import AsyncState from '~/components/molecules/AsyncState.vue'
-import AgendaList from '~/components/organisms/AgendaList.vue'
-import DetailInspector from '~/components/organisms/DetailInspector.vue'
-import Button from '~/components/ui/Button.vue'
-import Badge from '~/components/ui/Badge.vue'
-import AgendaMonth from '~/components/organisms/AgendaMonth.vue'
+import AgendaSearchBar from '~/components/molecules/AgendaSearchBar.vue'
+import AgendaCompactHeader from '~/components/molecules/AgendaCompactHeader.vue'
+import AgendaResults from '~/components/organisms/AgendaResults.vue'
+import AgendaDetailPanel from '~/components/organisms/AgendaDetailPanel.vue'
 import { monthDays, monthlyAppointments, readColors } from '~/lib/agenda-display'
 import { useCourseQuery } from '~/composables/useCourseQuery'
-import { DateTime } from 'luxon'
+
 const props = defineProps<{ compact?: boolean }>()
 const client = usePortal()
 const { session, authenticated, permissions } = usePortalAuth()
@@ -101,6 +98,11 @@ const refresh = ref(0)
 const date = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })
 const full = computed(
   () => new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone: zone.value }),
+)
+const selectedRange = computed(() =>
+  selected.value
+    ? `${full.value.format(new Date(selected.value.start))} – ${full.value.format(new Date(selected.value.end))}`
+    : '',
 )
 function saveEvent() {
   const event = selected.value?.event
@@ -182,13 +184,7 @@ watch(
 <template>
   <div class="flex items-start gap-6">
     <section class="grid min-w-0 flex-1 gap-5">
-      <div v-if="props.compact" class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 class="text-xl font-semibold">Die nächsten sieben Tage</h2>
-          <p class="mt-1 text-sm text-muted-foreground">{{ label }}</p>
-        </div>
-        <Button as-child variant="outline"><NuxtLink to="/calendar">Zum Kalender</NuxtLink></Button>
-      </div>
+      <AgendaCompactHeader v-if="props.compact" :label="label" />
       <template v-else>
         <DateToolbar
           :shared="shared"
@@ -201,27 +197,17 @@ watch(
           @update:shared="navigate(day, $event, '')"
           @create="edit()"
         />
-        <div class="flex flex-wrap items-center gap-2">
-          <SearchField
-            v-model="search"
-            class="min-w-0 flex-1"
-            :label="monthly ? 'Termine dieses Monats durchsuchen' : 'Termine dieser Woche durchsuchen'"
-            :placeholder="shared ? 'Kurs, Thema, Firma oder Lehrkraft suchen' : 'Termin oder Auftrag suchen'"
-          />
-          <Button
-            size="icon"
-            variant="outline"
-            aria-label="Kalender aktualisieren"
-            :disabled="status === 'loading'"
-            @click="refresh++"
-            ><RefreshCw aria-hidden="true"
-          /></Button>
-          <Button v-if="run" variant="secondary" @click="navigate(day, true, '')"
-            ><X aria-hidden="true" />Kursfilter entfernen</Button
-          >
-          <Button v-if="shared && permissions.includes('courses.manage')" as-child
-            ><NuxtLink :to="createCourse">Kurs planen</NuxtLink></Button
-          >
+        <AgendaSearchBar
+          v-model:search="search"
+          :monthly="monthly"
+          :shared="shared"
+          :loading="status === 'loading'"
+          :has-run-filter="!!run"
+          :can-plan-course="shared && permissions.includes('courses.manage')"
+          :create-course-href="createCourse"
+          @refresh="refresh++"
+          @clear-run="navigate(day, true, '')"
+        >
           <AgendaTools
             :key="session?.user.id"
             v-model:zone="zone"
@@ -231,67 +217,35 @@ watch(
             @colors="palette = $event"
             @changed="refresh++"
           />
-        </div>
+        </AgendaSearchBar>
         <p class="text-xs text-muted-foreground">Zeitzone · {{ zone }}</p>
         <p v-if="saved" role="status" class="text-sm text-success">Kalender aktualisiert.</p>
       </template>
-      <p v-if="status === 'loading' && items.length" role="status" class="text-sm text-muted-foreground">
-        Weitere Termine werden geladen …
-      </p>
-      <AsyncState v-else-if="status" :state="status" :message="message" @retry="refresh++" />
-      <AgendaMonth
-        v-if="monthly"
+      <AgendaResults
+        :status="status"
+        :message="message"
+        :monthly="monthly"
         :day="day"
         :days="days"
-        :palette="palette"
-        :rows="monthRows"
-        @select="navigate($event)"
-      />
-      <AgendaList
-        v-if="display.length"
         :zone="zone"
-        :items="display"
         :palette="palette"
+        :month-rows="monthRows"
+        :items="items"
+        :display="display"
+        @retry="refresh++"
+        @navigate="navigate($event)"
         @select="selected = $event"
       />
-      <AsyncState
-        v-else-if="!status && items.length"
-        state="empty"
-        :message="
-          monthly ? 'Keine passenden Termine an diesem Tag.' : 'Keine passenden Termine in dieser Woche.'
-        "
-      />
     </section>
-    <DetailInspector
-      :open="!!selected"
-      :title="selected?.title ?? 'Termin'"
-      @update:open="!$event && (selected = undefined)"
-    >
-      <template #metadata
-        ><Badge>{{
-          selected?.job ? 'Auftrag' : selected?.published ? 'Veranstaltung' : 'Privat'
-        }}</Badge></template
-      >
-      <div v-if="selected" class="grid gap-3 text-sm">
-        <p>{{ full.format(new Date(selected.start)) }} – {{ full.format(new Date(selected.end)) }}</p>
-        <p class="whitespace-pre-line wrap-anywhere">{{ selected.description }}</p>
-        <Button v-if="selected.event?.link_url" as-child variant="outline"
-          ><a :href="selected.event.link_url" target="_blank" rel="noopener noreferrer"
-            >Veranstaltungslink öffnen</a
-          ></Button
-        >
-        <Button v-if="selected.event" variant="outline" @click="saveEvent">Als ICS herunterladen</Button>
-        <Button v-if="meeting" as-child variant="outline"
-          ><a :href="meeting" target="_blank" rel="noopener noreferrer">Besprechung öffnen</a></Button
-        >
-        <Button v-if="!compact && selected.personal?.version" variant="outline" @click="edit(selected)"
-          >Termin bearbeiten</Button
-        >
-        <Button v-if="selected.job" as-child
-          ><NuxtLink :to="{ path: '/jobs', query: { job: selected.job } }">Auftrag öffnen</NuxtLink></Button
-        >
-      </div></DetailInspector
-    >
+    <AgendaDetailPanel
+      :selected="selected"
+      :range-label="selectedRange"
+      :meeting="meeting"
+      :compact="compact"
+      @close="selected = undefined"
+      @save-event="saveEvent"
+      @edit="edit"
+    />
     <AppointmentEditor
       v-if="editor"
       :day="first"

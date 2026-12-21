@@ -1,0 +1,178 @@
+<script setup lang="ts">
+import { computed, ref, shallowRef, watch } from 'vue'
+import CourseResourceList from '~/components/organisms/CourseResourceList.vue'
+import CourseMaterialShareForm from '~/components/organisms/CourseMaterialShareForm.vue'
+import Button from '~/components/ui/Button.vue'
+import { courseFailure } from '~/lib/course-library'
+import { uploadFailure } from '~/lib/document-upload'
+import {
+  changeMaterial,
+  mayShare,
+  reviewedVersions,
+  shareMaterial,
+  uploadMaterial,
+  type Audience,
+  type CourseWorkspace,
+  type ReviewedVersion,
+  type WorkspaceContext,
+} from '~/lib/course-workspace'
+
+const props = defineProps<{
+  ctx?: WorkspaceContext
+  workspace: CourseWorkspace
+  company: boolean
+}>()
+
+const busy = defineModel<boolean>('busy', { required: true })
+const error = defineModel<string>('error', { required: true })
+const notice = defineModel<string>('notice', { required: true })
+
+const emit = defineEmits<{
+  download: [id: string]
+  refresh: []
+  reload: []
+}>()
+
+const removing = ref('')
+const audience = ref<Audience>('staff')
+const category = ref<'material' | 'report'>('material')
+const upload = shallowRef<{ file: File; key: string; version?: string }>()
+const reviewed = shallowRef<ReviewedVersion[]>()
+const chosen = ref('')
+
+const groups = computed(() => {
+  const rows = props.workspace.resources ?? []
+  return [
+    {
+      title: 'Lehrmaterial',
+      items: rows.filter(
+        (r) => r.category === 'material' && (r.audience === 'staff' || r.audience === 'client'),
+      ),
+    },
+    {
+      title: 'Lernmaterial',
+      items: rows.filter(
+        (r) => r.category === 'material' && (r.audience === 'participants' || r.audience === 'all'),
+      ),
+    },
+    { title: 'Berichte', items: rows.filter((r) => r.category === 'report') },
+  ].filter((group) => group.items.length)
+})
+
+watch(
+  () => props.workspace,
+  () => {
+    upload.value = undefined
+    reviewed.value = undefined
+    chosen.value = ''
+    removing.value = ''
+    category.value = 'material'
+    audience.value = 'staff'
+  },
+)
+
+function select(file: File) {
+  if (!busy.value) upload.value = { file, key: crypto.randomUUID() }
+}
+
+async function switchSource() {
+  const scope = props.ctx
+  if (!scope || busy.value) return
+  error.value = notice.value = chosen.value = ''
+  if (reviewed.value) {
+    reviewed.value = undefined
+    return
+  }
+  busy.value = true
+  try {
+    const options = await reviewedVersions(scope, props.workspace)
+    if (!scope.signal.aborted) reviewed.value = options
+  } catch {
+    if (!scope.signal.aborted) error.value = 'Geprüfte Dateiversionen konnten nicht geladen werden.'
+  } finally {
+    if (!scope.signal.aborted) busy.value = false
+  }
+}
+
+async function execute(action: 'resource_remove' | 'resource_acknowledge' | 'share', id = '') {
+  const scope = props.ctx
+  if (!scope || busy.value || (action === 'resource_remove' && removing.value !== id)) return
+  busy.value = true
+  error.value = notice.value = ''
+  let uploading = false
+  try {
+    if (action === 'share') {
+      if (!props.company) return
+      const input = upload.value
+      let version = reviewed.value
+        ? reviewed.value.find((row) => row.id === chosen.value)?.id
+        : input?.version
+      if (!version) {
+        if (!input || reviewed.value) return
+        uploading = true
+        version = await uploadMaterial(scope, props.workspace, input.file, input.key)
+        scope.signal.throwIfAborted()
+        upload.value = { ...input, version }
+        uploading = false
+      }
+      await shareMaterial(scope, props.workspace, version, audience.value, category.value)
+      scope.signal.throwIfAborted()
+      notice.value = 'Datei freigegeben.'
+    } else {
+      await changeMaterial(scope, props.workspace, id, action)
+      scope.signal.throwIfAborted()
+      notice.value = action === 'resource_remove' ? 'Freigabe aufgehoben.' : 'Als gelesen markiert.'
+    }
+    if (!scope.signal.aborted) emit('reload')
+  } catch (err) {
+    if (scope.signal.aborted) return
+    error.value = uploading
+      ? uploadFailure(err)
+      : courseFailure(err) === 'denied'
+        ? 'Keine Berechtigung für diese Aktion.'
+        : action === 'share'
+          ? 'Die Freigabe wurde nicht bestätigt. Bitte prüfe die Dateiliste.'
+          : 'Änderung nicht bestätigt. Bitte die Liste aktualisieren.'
+  } finally {
+    if (!scope.signal.aborted) busy.value = false
+  }
+}
+</script>
+
+<template>
+  <p v-if="!workspace.lms && !workspace.academy" class="text-xs text-muted-foreground">
+    Das LMS ist für diesen Kurs deaktiviert. Hier siehst du die für dich freigegebenen Kursmaterialien.
+  </p>
+  <p v-if="busy" role="status">Anfrage wird verarbeitet …</p>
+  <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
+  <p v-if="!groups.length" class="text-muted-foreground">Keine Kursmaterialien freigegeben.</p>
+  <CourseResourceList
+    v-for="group in groups"
+    :key="group.title"
+    v-bind="group"
+    v-model:removing="removing"
+    :busy="busy"
+    :acknowledge="workspace.lms && workspace.writable && (workspace.academy || mayShare(workspace))"
+    :read-only="!workspace.writable || (workspace.academy && !mayShare(workspace))"
+    @download="$emit('download', $event)"
+    @ack="execute('resource_acknowledge', $event)"
+    @remove="execute('resource_remove', $event)"
+  />
+  <p v-if="mayShare(workspace) && !company" class="text-muted-foreground">
+    Für Materialfreigaben muss der Durchführung eine Firma zugeordnet sein.
+  </p>
+  <CourseMaterialShareForm
+    v-if="mayShare(workspace) && company"
+    v-model:chosen="chosen"
+    v-model:audience="audience"
+    v-model:category="category"
+    :workspace="workspace"
+    :busy="busy"
+    :reviewed="reviewed"
+    :upload="upload"
+    @switch-source="switchSource"
+    @select="select"
+    @submit="execute('share')"
+  />
+  <Button variant="outline" :disabled="busy" @click="$emit('refresh')">Materialien aktualisieren</Button>
+</template>

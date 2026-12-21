@@ -403,7 +403,7 @@ test('developer API docs/swagger, LTI deep-link selection and legacy wiki redire
   await expect(page.getByRole('heading', { name: 'Interaktives Modul' })).toBeVisible()
   await expect(page.getByText('https://tool.example.invalid/launch/1')).toBeVisible()
   await expect(page.getByText('Punktzahl · maximal 100 Punkte')).toBeVisible()
-  const publishBtn = page.getByRole('button', { name: 'Material für den Kurs freigeben' })
+  const publishBtn = page.getByRole('button', { name: 'Auswahl veröffentlichen' })
   await publishBtn.click()
   await expect(page.getByText('Das Lernmaterial ist im Kurs verfügbar.')).toBeVisible()
   await expect(publishBtn).toBeDisabled()

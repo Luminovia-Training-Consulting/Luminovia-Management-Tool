@@ -1,0 +1,233 @@
+import { useRoute, useRouter, useRuntimeConfig } from '#app'
+import { onMounted, onScopeDispose, ref, shallowRef } from 'vue'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { downloadVersion } from '~/lib/document-download'
+import { financeError, type FinanceError } from '~/lib/finance'
+import { requestKey, type Attempt } from '~/lib/finance-actions'
+import { downloadAccounting } from '~/lib/finance-csv'
+import { ledgerExport, ledgerPage, ledgerSources } from '~/lib/finance-ledger'
+import {
+  accountingAccessSchema,
+  type AccountingRequestSource,
+  type CustomerSettlement,
+  type LedgerRow,
+  type SettlementInvoice,
+} from '~/lib/finance-ledger-schema'
+import type { FinanceRequest, FinanceScope } from '~/lib/finance-routes'
+import { linkedSettlement } from '~/lib/finance-settlement'
+
+export const ledgerSourceLabels: Record<AccountingRequestSource, string> = {
+  own: 'Meine Rechnungen',
+  company: 'Firmenrechnungen',
+  customer: 'Kundenrechnungen',
+  lecturer_all: 'Dozentenrechnungen',
+}
+
+export const ledgerStatuses = {
+  submitted: 'Eingereicht',
+  approved: 'Freigegeben',
+  paid: 'Bezahlt',
+  rejected: 'Abgelehnt',
+  cancelled: 'Storniert',
+  registered: 'Erfasst',
+  partially_paid: 'Teilbezahlt',
+}
+
+export function useFinanceLedger(props: {
+  request: FinanceRequest
+  scope: FinanceScope
+  exportsOnly: boolean
+}) {
+  const client = usePortal()
+  const { session } = usePortalAuth()
+  const config = useRuntimeConfig().public
+  const controller = new AbortController()
+  onScopeDispose(() => controller.abort())
+
+  const busy = ref(false)
+  const failure = ref<FinanceError>()
+  const search = ref('')
+  const applied = ref('')
+  const sources = ref<AccountingRequestSource[]>([])
+  const source = ref<AccountingRequestSource>()
+  const rows = shallowRef<LedgerRow[]>([])
+  const more = ref(false)
+  const selected = ref<string[]>([])
+  const success = ref('')
+  const errorText = ref('')
+  const canJournal = ref(false)
+  const manager = ref(false)
+  const route = useRoute()
+  const router = useRouter()
+  const panel = shallowRef<SettlementInvoice | 'new'>()
+  const initial = shallowRef<CustomerSettlement>()
+  const linked = props.scope === 'staff' && !props.exportsOnly && route.query.customerInvoice !== undefined
+  const saved = ref(false)
+  let attempt: Attempt | undefined
+
+  function closePanel() {
+    panel.value = undefined
+    if (linked) void router.replace({ query: { ...route.query, customerInvoice: undefined }, hash: route.hash })
+  }
+  function savedCustomer() {
+    closePanel()
+    if (linked) return
+    saved.value = true
+    void load()
+  }
+  function denied() {
+    panel.value = undefined
+    manager.value = false
+    failure.value = 'denied'
+    rows.value = []
+  }
+
+  async function load(append = false) {
+    if (busy.value) return
+    busy.value = true
+    failure.value = undefined
+    errorText.value = ''
+    success.value = ''
+    if (!append) {
+      rows.value = []
+      selected.value = []
+      more.value = false
+      applied.value = search.value.trim()
+    }
+    try {
+      if (!append) {
+        const rights = accountingAccessSchema.parse(await props.request('accounting_access'))
+        canJournal.value =
+          props.scope === 'staff' && (rights.can_manage_customer_invoices || rights.can_export_all_lecturers)
+        manager.value = props.scope === 'staff' && rights.can_manage_customer_invoices
+        sources.value = ledgerSources(props.scope, rights)
+        source.value = source.value ?? sources.value[0]
+      }
+      const current = source.value
+      if (!current || !sources.value.includes(current)) {
+        failure.value = 'denied'
+        return
+      }
+      if (linked) {
+        if (!manager.value || current !== 'customer') {
+          denied()
+          return
+        }
+        const snapshot = await linkedSettlement(props.request, route.query.customerInvoice)
+        initial.value = snapshot.data
+        panel.value = snapshot.invoice
+        return
+      }
+      const result = await ledgerPage(props.request, current, applied.value, rows.value.at(-1))
+      const known = new Set(rows.value.map((row) => row.id))
+      if (result.items.some((item) => known.has(item.id))) throw new Error('duplicate_invoice')
+      rows.value = rows.value.concat(result.items)
+      more.value = result.has_more
+    } catch (error) {
+      failure.value = financeError(error)
+      rows.value = []
+      selected.value = []
+      more.value = false
+    } finally {
+      busy.value = false
+    }
+  }
+
+  function switchSource(value?: string) {
+    const next = sources.value.find((item) => item === value)
+    if (!next || busy.value) return
+    source.value = next
+    void load()
+  }
+  function toggle(id: string) {
+    if (busy.value) return
+    success.value = ''
+    if (selected.value.includes(id)) selected.value = selected.value.filter((item) => item !== id)
+    else if (selected.value.length < 100) selected.value.push(id)
+  }
+  async function exportSelection(format: 'csv' | 'json') {
+    const current = source.value
+    if (
+      busy.value ||
+      !current ||
+      !props.exportsOnly ||
+      !selected.value.length ||
+      !sources.value.includes(current) ||
+      !selected.value.every((id) => rows.value.some((row) => row.id === id))
+    )
+      return
+    busy.value = true
+    success.value = ''
+    errorText.value = ''
+    try {
+      const ids = [...selected.value].sort()
+      attempt = requestKey([current, ids], attempt)
+      const snapshot = await ledgerExport(props.request, current, ids, attempt.key)
+      controller.signal.throwIfAborted()
+      if (!navigator.onLine) throw new Error('offline')
+      downloadAccounting(snapshot, format)
+      // Keep retries idempotent while letting a later explicit export read updated amounts.
+      attempt = undefined
+      success.value = 'Export erstellt · ' + snapshot.id
+    } catch (error) {
+      if (financeError(error) === 'denied') {
+        failure.value = 'denied'
+        rows.value = []
+        selected.value = []
+      } else errorText.value = 'Export nicht bestätigt. Bitte mit derselben Auswahl erneut versuchen.'
+    } finally {
+      busy.value = false
+    }
+  }
+  async function pdf(row: LedgerRow) {
+    if (!client || !session.value || busy.value) return
+    busy.value = true
+    errorText.value = ''
+    try {
+      await downloadVersion({
+        client,
+        config,
+        session: session.value,
+        signal: controller.signal,
+        documentId: row.document_id,
+        versionId: row.document_version_id,
+        sha256: row.document_sha256,
+        name: 'Rechnung-' + row.number + '.pdf',
+      })
+    } catch {
+      errorText.value = 'Die geprüfte Rechnungsdatei ist nicht verfügbar.'
+    } finally {
+      busy.value = false
+    }
+  }
+
+  onMounted(() => load())
+
+  return {
+    busy,
+    failure,
+    search,
+    sources,
+    source,
+    rows,
+    more,
+    selected,
+    success,
+    errorText,
+    canJournal,
+    manager,
+    panel,
+    initial,
+    linked,
+    saved,
+    closePanel,
+    savedCustomer,
+    denied,
+    load,
+    switchSource,
+    toggle,
+    exportSelection,
+    pdf,
+  }
+}

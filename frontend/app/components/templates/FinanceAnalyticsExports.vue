@@ -28,9 +28,27 @@ const canLecturerFinance = computed(
     financeWorkspaceAccess(props.roles, props.permissions).staff.lecturerFinance === true,
 )
 
+const hasAnalyticsAccess = computed(
+  () => financeWorkspaceAccess(props.roles, props.permissions)[props.scope].analytics === true,
+)
+const opened = ref(route.hash === '#finance-analytics-export')
+
 watch(
-  [() => props.scope, () => props.request, retry],
-  async (_, __, cleanup) => {
+  () => route.hash,
+  (hash) => {
+    if (hash === '#finance-analytics-export') opened.value = true
+  },
+)
+
+watch(
+  [opened, hasAnalyticsAccess, () => props.scope, () => props.request, retry],
+  async ([isOpen, canView], __, cleanup) => {
+    if (!isOpen || !canView) {
+      loading.value = false
+      allowed.value = false
+      failure.value = undefined
+      return
+    }
     let active = true
     cleanup(() => {
       active = false
@@ -66,9 +84,7 @@ watch(
 )
 </script>
 <template>
-  <AsyncState v-if="loading" state="loading" />
-  <AsyncState v-else-if="failure" :state="failure" @retry="retry++" />
-  <Card v-else-if="allowed" class="p-4">
+  <Card v-if="hasAnalyticsAccess" class="p-4">
     <section
       id="finance-analytics-export"
       ref="panel"
@@ -90,7 +106,11 @@ watch(
           <RouterLink to="/admin/finance/analytics?view=lecturer">Abrechnung je Lehrkraft</RouterLink>
         </Button>
       </div>
+      <Button v-if="!opened" variant="outline" @click="opened = true">Auswertungsexport öffnen</Button>
+      <AsyncState v-else-if="loading" state="loading" />
+      <AsyncState v-else-if="failure" :state="failure" @retry="retry++" />
       <FinanceAnalytics
+        v-else-if="allowed"
         :scope="scope"
         :learning="false"
         :allow-export="true"

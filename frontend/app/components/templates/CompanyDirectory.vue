@@ -1,36 +1,28 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { Building2, ChevronRight } from 'lucide-vue-next'
-import { usePortal } from '~/composables/usePortal'
-import { usePortalAuth } from '~/composables/usePortalAuth'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import CompanyContacts from '~/components/molecules/CompanyContacts.vue'
-import CompanyMembers from '~/components/organisms/CompanyMembers.vue'
-import CompanyEdit from '~/components/templates/CompanyEdit.vue'
-import CoursePresetEditor from './CoursePresetEditor.vue'
-import CompanyTransfer from './CompanyTransfer.vue'
-import CompanyRoster from './CompanyRoster.vue'
-import CompanyContracts from '~/components/templates/CompanyContracts.vue'
-import CustomerVisibility from '~/components/templates/CustomerVisibility.vue'
-import CompanyParticipants from '~/components/templates/CompanyParticipants.vue'
+import CompanyListCard from '~/components/organisms/CompanyListCard.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
+import CompanyEdit from '~/components/templates/CompanyEdit.vue'
+import CompanyInspectorBody from '~/components/templates/CompanyInspectorBody.vue'
+import CompanyTransfer from '~/components/templates/CompanyTransfer.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
-import { cn } from '~/lib/utils'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
 import {
   companyAccess,
-  rosterAccess,
-  companyLimit,
   companyFailure,
+  companyLimit,
   companySetup,
   readCompanies,
   readCompanyContacts,
   readCompanyEmployees,
+  rosterAccess,
   type Company,
-  type CompanyContext,
   type CompanyContact,
+  type CompanyContext,
   type CompanyEmployee,
   type CompanySetup,
 } from '~/lib/company-directory'
@@ -43,6 +35,13 @@ const create = ref(false)
 const edit = ref(false)
 const contact = shallowRef<CompanyContact | null>()
 const notice = ref('')
+const canView = computed(() => !!client && !!session.value && companyAccess(permissions.value))
+const canViewMembers = computed(() => canView.value && rosterAccess(permissions.value))
+const states = ref<Record<string, CompanySetup>>({})
+const busy = ref('')
+let directory: CompanyContext | undefined
+let detail: CompanyContext | undefined
+
 function closeEdit() {
   create.value = edit.value = false
   contact.value = undefined
@@ -61,16 +60,10 @@ async function saved() {
     await loadCompanies()
   }
 }
-const canView = computed(() => !!client && !!session.value && companyAccess(permissions.value))
-const canViewMembers = computed(() => canView.value && rosterAccess(permissions.value))
-const states = ref<Record<string, CompanySetup>>({})
-const busy = ref('')
 function refreshContacts() {
   contacts.clear()
   loadContacts()
 }
-let directory: CompanyContext | undefined
-let detail: CompanyContext | undefined
 
 function pager<T>() {
   const rows = shallowRef<T[]>([])
@@ -87,10 +80,10 @@ function pager<T>() {
     loading.value = true
     failure.value = undefined
     try {
-      const page = await request()
+      const pageData = await request()
       if (ctx.signal.aborted) return
-      rows.value = [...rows.value, ...page.items]
-      more.value = page.has_more
+      rows.value = [...rows.value, ...pageData.items]
+      more.value = pageData.has_more
     } catch (error) {
       if (ctx.signal.aborted) return
       failure.value = companyFailure(error)
@@ -125,6 +118,7 @@ const filtered = computed(() => {
     )
     .sort((a, b) => a.name.localeCompare(b.name, 'de'))
 })
+
 async function loadCompanies() {
   const ctx = directory
   if (!ctx) return
@@ -135,8 +129,8 @@ async function loadCompanies() {
   if (!ctx.signal.aborted && page.value.failure === 'denied') selected.value = undefined
 }
 function loadContacts() {
-  const ctx = detail,
-    id = selected.value?.id
+  const ctx = detail
+  const id = selected.value?.id
   if (!ctx || !id) return
   void contacts.load(ctx, async () => {
     const items = await readCompanyContacts(ctx, id, contacts.rows.value.at(-1)?.id)
@@ -144,8 +138,8 @@ function loadContacts() {
   })
 }
 function loadMembers() {
-  const ctx = detail,
-    id = selected.value?.id
+  const ctx = detail
+  const id = selected.value?.id
   if (!ctx || !id || !canViewMembers.value) return
   void members.load(ctx, () => readCompanyEmployees(ctx, id, members.rows.value))
 }
@@ -167,7 +161,6 @@ watch(
   },
   { immediate: true, flush: 'sync' },
 )
-
 watch(
   selected,
   (row, _, cleanup) => {
@@ -213,57 +206,24 @@ async function setup(member: CompanyEmployee) {
         label="Geladene Unternehmen durchsuchen"
         placeholder="Name, Ort oder Branche"
       />
-      <Card class="min-w-0 space-y-3">
-        <p v-if="notice" role="status" class="text-sm">{{ notice }}</p>
-        <Button v-if="!create" :disabled="page.loading" @click="create = true">Unternehmen anlegen</Button>
-        <CompanyEdit v-else-if="directory" :ctx="directory" @cancel="closeEdit" @saved="saved" />
-        <CompanyTransfer v-if="directory && !create" :ctx="directory" @changed="saved" />
-        <header class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="font-semibold">Unternehmen</h2>
-          <span class="text-xs text-muted-foreground" aria-live="polite"
-            >{{ filtered.length }} von {{ page.rows.length }} geladen</span
-          >
-        </header>
-        <ul class="divide-y divide-hairline">
-          <li v-for="company in filtered" :key="company.id">
-            <Button
-              variant="ghost"
-              :aria-expanded="selected?.id === company.id"
-              :class="
-                cn(
-                  'w-full justify-start gap-3 px-3 py-4 text-left whitespace-normal',
-                  selected?.id === company.id && 'bg-primary/5',
-                )
-              "
-              @click="selected = company"
-            >
-              <Building2 class="shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span class="grid min-w-0 flex-1 gap-1">
-                <strong class="font-semibold wrap-anywhere">{{ company.name }}</strong>
-                <span class="text-xs font-normal text-muted-foreground wrap-anywhere">{{
-                  [company.city, company.country, company.industry].filter(Boolean).join(' · ')
-                }}</span>
-              </span>
-              <Badge v-if="company.archived_at" variant="secondary">Archiviert</Badge>
-              <ChevronRight class="shrink-0 text-muted-foreground" aria-hidden="true" />
-            </Button>
-          </li>
-        </ul>
-        <AsyncState v-if="page.loading" state="loading" />
-        <AsyncState v-else-if="page.failure" :state="page.failure" @retry="loadCompanies" />
-        <AsyncState
-          v-else-if="!filtered.length"
-          state="empty"
-          message="Keine passenden Unternehmen geladen."
-        />
-        <Button
-          v-if="page.more && !page.loading && !page.failure"
-          variant="outline"
-          class="w-full"
-          @click="loadCompanies"
-          >Weitere Unternehmen laden</Button
-        >
-      </Card>
+      <CompanyListCard
+        :filtered="filtered"
+        :total-loaded="page.rows.length"
+        :selected-id="selected?.id"
+        :loading="page.loading"
+        :failure="page.failure"
+        :more="page.more"
+        @select="selected = $event"
+        @retry="loadCompanies"
+        @load-more="loadCompanies"
+      >
+        <template #header-actions>
+          <p v-if="notice" role="status" class="text-sm">{{ notice }}</p>
+          <Button v-if="!create" :disabled="page.loading" @click="create = true">Unternehmen anlegen</Button>
+          <CompanyEdit v-else-if="directory" :ctx="directory" @cancel="closeEdit" @saved="saved" />
+          <CompanyTransfer v-if="directory && !create" :ctx="directory" @changed="saved" />
+        </template>
+      </CompanyListCard>
     </section>
     <DetailInspector
       :open="!!selected"
@@ -279,78 +239,28 @@ async function setup(member: CompanyEmployee) {
           tag
         }}</Badge>
       </template>
-      <CompanyEdit
-        v-if="detail && selected && (edit || contact !== undefined)"
-        :ctx="detail"
-        :company="selected"
-        :person="contact"
+      <CompanyInspectorBody
+        v-if="selected"
+        :detail="detail"
+        :selected="selected"
+        :edit="edit"
+        :contact="contact"
+        :permissions="permissions"
+        :actor="session?.user.id ?? ''"
+        :can-view-members="canViewMembers"
+        :contacts-state="contacts.props.value"
+        :members-state="members.props.value"
+        :states="states"
+        :busy="busy"
         @cancel="closeEdit"
         @saved="saved"
+        @start-edit="edit = true"
+        @refresh-contacts="refreshContacts"
+        @load-contacts="loadContacts"
+        @edit-contact="contact = $event"
+        @load-members="loadMembers"
+        @setup="setup"
       />
-      <template v-else-if="selected">
-        <Button variant="outline" @click="edit = true">Unternehmen bearbeiten</Button>
-        <CompanyTransfer
-          v-if="detail && !selected.archived_at"
-          :key="'transfer-' + selected.id"
-          :ctx="detail"
-          :company="selected"
-          :contacts="contacts.rows.value"
-          @changed="refreshContacts"
-        />
-        <Button v-if="canViewMembers && !selected.archived_at" variant="outline" as-child
-          ><NuxtLink :to="'/admin/accounts?company=' + selected.id">Firmenkonto einladen</NuxtLink></Button
-        >
-        <CustomerVisibility
-          v-if="
-            detail &&
-            permissions.includes('jobs.manage') &&
-            permissions.includes('organisations.manage') &&
-            !selected.archived_at
-          "
-          :key="'visibility-' + selected.id"
-          :ctx="detail"
-          :company="selected.id"
-        />
-        <CompanyContracts
-          v-if="detail && permissions.includes('contracts.manage')"
-          :key="'contract-' + selected.id"
-          :ctx="detail"
-          :company="selected"
-          management
-        />
-        <p v-if="selected.industry || selected.time_zone" class="text-sm text-muted-foreground wrap-anywhere">
-          {{ [selected.industry, selected.time_zone].filter(Boolean).join(' · ') }}
-        </p>
-        <CompanyMembers
-          v-if="canViewMembers"
-          v-bind="members.props.value"
-          :actor="session?.user.id ?? ''"
-          :company="selected"
-          :states="states"
-          :busy="busy"
-          @setup="setup"
-          @load="loadMembers"
-        />
-        <CoursePresetEditor
-          v-if="detail && !selected.archived_at && permissions.includes('courses.manage')"
-          :key="'presets-' + selected.id"
-          :company="selected.id"
-          :contacts="contacts.rows.value"
-        />
-        <CompanyRoster
-          v-if="detail && !selected.archived_at"
-          :key="'roster-' + selected.id"
-          :ctx="detail"
-          :company="selected"
-        />
-        <CompanyParticipants
-          v-if="detail && !selected.archived_at && permissions.includes('courses.manage')"
-          :key="selected.id"
-          :ctx="detail"
-          :company="selected"
-        />
-        <CompanyContacts v-bind="contacts.props.value" @load="loadContacts" @edit="contact = $event" />
-      </template>
     </DetailInspector>
   </div>
 </template>

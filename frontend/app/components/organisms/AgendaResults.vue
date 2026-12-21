@@ -1,0 +1,52 @@
+<script setup lang="ts">
+import type { Appointment } from '~/lib/agenda'
+import type { Palette } from '~/lib/agenda-display'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import AgendaList from '~/components/organisms/AgendaList.vue'
+import AgendaMonth from '~/components/organisms/AgendaMonth.vue'
+
+defineProps<{
+  status?: 'loading' | 'unavailable' | 'denied' | 'empty'
+  message?: string
+  monthly: boolean
+  day: string
+  days: string[]
+  zone: string
+  palette?: Palette
+  monthRows: Map<string, Appointment[]>
+  items: Appointment[]
+  display: Appointment[]
+}>()
+
+const emit = defineEmits<{
+  retry: []
+  navigate: [day: string]
+  select: [item: Appointment]
+}>()
+</script>
+<template>
+  <p v-if="status === 'loading' && items.length" role="status" class="text-sm text-muted-foreground">
+    Weitere Termine werden geladen …
+  </p>
+  <AsyncState v-else-if="status" :state="status" :message="message" @retry="emit('retry')" />
+  <AgendaMonth
+    v-if="monthly"
+    :day="day"
+    :days="days"
+    :palette="palette"
+    :rows="monthRows"
+    @select="emit('navigate', $event)"
+  />
+  <AgendaList
+    v-if="display.length"
+    :zone="zone"
+    :items="display"
+    :palette="palette"
+    @select="emit('select', $event)"
+  />
+  <AsyncState
+    v-else-if="!status && items.length"
+    state="empty"
+    :message="monthly ? 'Keine passenden Termine an diesem Tag.' : 'Keine passenden Termine in dieser Woche.'"
+  />
+</template>

@@ -1,0 +1,58 @@
+<script setup lang="ts">
+import LecturerCompensation from '~/components/templates/LecturerCompensation.vue'
+import PeopleApi from '~/components/templates/PeopleApi.vue'
+import PeopleEvidence from '~/components/templates/PeopleEvidence.vue'
+import PeopleManaged from '~/components/templates/PeopleManaged.vue'
+import PeopleRoles from '~/components/templates/PeopleRoles.vue'
+import TakeoverExemption from '~/components/templates/TakeoverExemption.vue'
+import type { PeopleContext } from '~/lib/people-details'
+import type { Person } from '~/lib/people-directory'
+
+defineProps<{
+  ctx: PeopleContext
+  person: Person
+  editing: string
+  selected: boolean
+}>()
+
+defineEmits<{
+  busy: [active: boolean]
+  saved: []
+}>()
+</script>
+
+<template>
+  <TakeoverExemption
+    v-if="
+      person.account?.active &&
+      ctx.roles.includes('admin') &&
+      ctx.permissions.includes('users.manage') &&
+      person.account.roles.some((role) => role === 'lecturer' || role === 'senior_lecturer')
+    "
+    :ctx="ctx"
+    kind="lecturer"
+    :id="person.id"
+  />
+  <PeopleManaged
+    v-if="editing === 'profile-' + person.id"
+    :ctx="ctx"
+    :person="person"
+    @busy="$emit('busy', $event)"
+    @saved="$emit('saved')"
+  />
+  <PeopleApi
+    v-if="editing === 'api-' + person.id"
+    :ctx="ctx"
+    :person="person"
+    @busy="$emit('busy', $event)"
+  />
+  <PeopleRoles
+    v-if="editing === person.id"
+    :ctx="ctx"
+    :person="person"
+    @busy="$emit('busy', $event)"
+    @saved="$emit('saved')"
+  />
+  <LecturerCompensation v-if="selected" :ctx="ctx" :person="person" />
+  <PeopleEvidence v-if="selected" :ctx="ctx" :person="person" />
+</template>

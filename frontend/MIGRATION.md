@@ -14,10 +14,10 @@ Enforced on every build via [conformance.ts](scripts/conformance.ts) (`npm run c
 | --- | --- | --- |
 | UI primitives | `app/components/ui/` | 16 (includes `Alert`, `Separator`, `Label`, `Dialog`, `Tabs`, `DataTable`) |
 | Atoms | `app/components/atoms/` | 9 (`PageHeader`, `StatusNotice`, `KeyValue`, `EmptyHint`, `FieldLabel`, `JsonPreview`, `MetricLink`, `SearchField`, `ThemePicker`) |
-| Molecules | `app/components/molecules/` | 42 |
-| Organisms | `app/components/organisms/` | 74 |
-| Templates | `app/components/templates/` | 144 |
-| Pages | `app/pages/` | 69 (all ≤ 244 lines; large routes extracted to templates) |
+| Molecules | `app/components/molecules/` | 81 |
+| Organisms | `app/components/organisms/` | 113 |
+| Templates | `app/components/templates/` | 164 (all ≤ 318 lines) |
+| Pages | `app/pages/` | 69 (thin wrappers; all largest routes extracted to templates) |
 
 ## Internal portal
 

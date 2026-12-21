@@ -1,0 +1,110 @@
+<script setup lang="ts">
+import { Download, FileJson } from 'lucide-vue-next'
+import RecordPicker from '~/components/molecules/RecordPicker.vue'
+import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
+import Input from '~/components/ui/Input.vue'
+import Select from '~/components/ui/Select.vue'
+import { actionLabels, availableResources, sectionLabels, type Target } from '~/lib/platform-transfer'
+import type { PlatformAction } from '../../../shared/platform/contracts'
+
+type Resources = ReturnType<typeof availableResources>
+
+defineProps<{
+  resources: Resources
+  selection: Resources[number]
+  showTarget: boolean
+  hits: Target[]
+  more: boolean
+  searched: boolean
+  revision?: string
+  busy: boolean
+  busySearch: boolean
+}>()
+
+const kind = defineModel<string>('kind', { required: true })
+const action = defineModel<PlatformAction>('action', { required: true })
+const target = defineModel<string>('target', { required: true })
+const keyword = defineModel<string>('keyword', { required: true })
+
+defineEmits<{
+  search: []
+  next: []
+  scaffold: []
+  'save-schema': []
+  'save-linked': []
+  'save-assignment': []
+}>()
+</script>
+
+<template>
+  <Card class="grid min-w-0 gap-4 p-4">
+    <div class="grid gap-2">
+      <h3 class="font-semibold">Kursdateien</h3>
+      <p class="text-sm text-muted-foreground">
+        Für Kurse und Aufträge mit Anhängen oder mehrere JSON-Dateien aus einem ZIP.
+      </p>
+      <Button variant="outline" as-child
+        ><NuxtLink to="/courses/exchange"><FileJson aria-hidden="true" />Kursdaten übertragen</NuxtLink></Button
+      >
+    </div>
+    <div class="grid gap-3 border-t border-hairline pt-4">
+      <h3 class="font-semibold">Plattformplan erstellen</h3>
+      <label class="grid min-w-0 gap-1 text-sm"
+        >Bereich<Select v-model="kind" class="min-w-0 truncate" :disabled="busy">
+          <optgroup v-for="(label, group) in sectionLabels" :key="group" :label="label">
+            <option
+              v-for="entry in resources.filter((entry) => entry.section === group)"
+              :key="entry.kind"
+              :value="entry.kind"
+            >
+              {{ entry.label[0] }}
+            </option>
+          </optgroup></Select
+        ></label
+      >
+      <label class="grid min-w-0 gap-1 text-sm"
+        >Aktion<Select v-model="action" :disabled="busy">
+          <option v-for="choice in selection.actions" :key="choice" :value="choice">
+            {{ actionLabels[choice] }}
+          </option>
+        </Select></label
+      >
+      <template v-if="showTarget">
+        <RecordPicker
+          v-if="selection.targetKind"
+          v-model="target"
+          v-model:keyword="keyword"
+          label="Datensatz"
+          :items="hits"
+          :more="more"
+          :searched="searched"
+          :busy="busySearch"
+          :disabled="busy"
+          @search="$emit('search')"
+          @next="$emit('next')"
+        />
+        <label class="grid min-w-0 gap-1 text-sm"
+          >Datensatz-ID<Input v-model="target" :disabled="busy" class="font-mono" placeholder="UUID"
+        /></label>
+      </template>
+      <p v-if="['update', 'archive'].includes(action) && !revision" class="text-xs text-muted-foreground">
+        Lies den Datensatz zuerst, um seine aktuelle Version zu erhalten.
+      </p>
+      <Button :disabled="busy" variant="secondary" @click="$emit('scaffold')">{{
+        showTarget && !target ? 'Beispiel einsetzen' : 'Plan in den Editor laden'
+      }}</Button>
+    </div>
+    <div class="grid gap-2 border-t border-hairline pt-3">
+      <Button size="sm" variant="outline" :disabled="busy" @click="$emit('save-schema')"
+        ><Download aria-hidden="true" />JSON-Schema</Button
+      >
+      <Button size="sm" variant="ghost" :disabled="busy" @click="$emit('save-linked')"
+        >Beispiel mit Verknüpfungen</Button
+      >
+      <Button size="sm" variant="ghost" :disabled="busy" @click="$emit('save-assignment')"
+        >Beispiel für einen Auftrag</Button
+      >
+    </div>
+  </Card>
+</template>

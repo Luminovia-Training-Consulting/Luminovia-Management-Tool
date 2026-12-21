@@ -1,0 +1,27 @@
+<script setup lang="ts">
+import { states } from '~/lib/announcements'
+import SearchField from '~/components/atoms/SearchField.vue'
+import Button from '~/components/ui/Button.vue'
+import Select from '~/components/ui/Select.vue'
+
+defineProps<{ busy: boolean }>()
+const search = defineModel<string>('search', { required: true })
+const selected = defineModel<string>('selected', { required: true })
+const emit = defineEmits<{ filter: [] }>()
+</script>
+<template>
+  <form class="flex flex-wrap gap-2" @submit.prevent="emit('filter')">
+    <SearchField
+      v-model="search"
+      label="Ankündigungen suchen"
+      class="min-w-40 flex-1"
+      placeholder="Ankündigungen suchen"
+      maxlength="160"
+    />
+    <Select v-model="selected" class="md:w-48" aria-label="Status"
+      ><option value="">Alle</option>
+      <option v-for="(label, value) in states" :key="value" :value="value">{{ label }}</option></Select
+    >
+    <Button type="submit" variant="outline" :disabled="busy">Filtern</Button>
+  </form>
+</template>

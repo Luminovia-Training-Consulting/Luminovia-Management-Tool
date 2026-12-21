@@ -1,0 +1,123 @@
+<script setup lang="ts">
+import ForumPostItem from '~/components/organisms/ForumPostItem.vue'
+import Button from '~/components/ui/Button.vue'
+import Input from '~/components/ui/Input.vue'
+import Select from '~/components/ui/Select.vue'
+import Textarea from '~/components/ui/Textarea.vue'
+import { editable, type ForumAction, type ForumContext } from '~/lib/forum'
+
+defineProps<{
+  context: ForumContext
+  categories: ForumContext['categories']
+  compose: boolean
+  busy: boolean
+}>()
+
+const title = defineModel<string>('title', { required: true })
+const category = defineModel<string>('category', { required: true })
+const message = defineModel<string>('message', { required: true })
+const quote = defineModel<string>('quote', { required: true })
+
+defineEmits<{
+  action: [input: ForumAction]
+  topic: []
+  reply: []
+}>()
+</script>
+
+<template>
+  <template v-if="context.selected">
+    <div class="space-y-2">
+      <p class="text-sm text-muted-foreground">
+        {{ context.selected.category_label_de }} {{ context.selected.pinned ? '· Angeheftet' : '' }}
+        {{ context.selected.locked ? '· Gesperrt' : '' }}
+        {{ context.selected.archived ? '· Archiviert' : '' }}
+      </p>
+      <h2 class="text-xl font-semibold">{{ context.selected.title }}</h2>
+      <div class="flex flex-wrap gap-2">
+        <Button variant="outline" :disabled="busy" @click="$emit('action', { action: 'subscribe' })">{{
+          context.selected.subscribed ? 'Abo beenden' : 'Abonnieren'
+        }}</Button>
+        <Button v-if="context.selected.accepted_post_id" variant="secondary" as-child>
+          <a :href="'#post-' + context.selected.accepted_post_id">Zur Lösung</a>
+        </Button>
+        <template v-if="context.moderator">
+          <Button variant="ghost" :disabled="busy" @click="$emit('action', { action: 'pinned' })">{{
+            context.selected.pinned ? 'Lösen' : 'Anheften'
+          }}</Button>
+          <Button variant="ghost" :disabled="busy" @click="$emit('action', { action: 'locked' })">{{
+            context.selected.locked ? 'Entsperren' : 'Sperren'
+          }}</Button>
+          <Button variant="ghost" :disabled="busy" @click="$emit('action', { action: 'archived' })">{{
+            context.selected.archived ? 'Wiederherstellen' : 'Archivieren'
+          }}</Button>
+        </template>
+      </div>
+    </div>
+  </template>
+  <details
+    v-if="
+      compose ||
+      (context.selected?.metadata_version &&
+        (context.moderator || (context.selected.owner_id === context.actor && editable(context.selected))))
+    "
+    :open="compose"
+    class="rounded-lg border p-4"
+  >
+    <summary class="cursor-pointer font-medium">
+      {{ compose ? 'Neues Thema' : 'Thema bearbeiten' }}
+    </summary>
+    <form class="mt-4 grid gap-3" @submit.prevent="$emit('topic')">
+      <label>Titel<Input v-model="title" required maxlength="200" /></label>
+      <label>
+        Kategorie<Select v-model="category" required>
+          <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.label_de }}</option>
+        </Select>
+      </label>
+      <label v-if="compose">
+        Beitrag<Textarea
+          v-model="message"
+          required
+          maxlength="40000"
+          placeholder="## Überschrift oder > Zitat"
+        />
+      </label>
+      <Button type="submit" :disabled="busy || !categories.length">{{
+        compose ? 'Thema erstellen' : 'Thema speichern'
+      }}</Button>
+    </form>
+  </details>
+  <ForumPostItem
+    v-for="post in context.posts"
+    :key="post.id"
+    :context="context"
+    :post="post"
+    :busy="busy"
+    @action="$emit('action', $event)"
+  />
+  <form
+    v-if="context.selected && editable(context.selected) && context.posts.length < 500"
+    class="grid gap-3"
+    @submit.prevent="$emit('reply')"
+  >
+    <div v-if="quote">
+      <blockquote
+        class="max-h-36 overflow-auto whitespace-pre-wrap border-s-2 ps-3 text-muted-foreground"
+      >
+        {{ quote }}
+      </blockquote>
+      <Button variant="ghost" @click="quote = ''">Zitat entfernen</Button>
+    </div>
+    <label>
+      Antwort<Textarea
+        id="forum-response"
+        v-model="message"
+        required
+        maxlength="40000"
+        placeholder="## Überschrift oder > Zitat"
+      />
+    </label>
+    <Button type="submit" :disabled="busy || !message.trim()">Antwort senden</Button>
+  </form>
+  <p v-else-if="context.selected" class="text-muted-foreground">Keine weiteren Antworten möglich.</p>
+</template>

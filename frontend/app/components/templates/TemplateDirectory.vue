@@ -1,20 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { Trash2 } from 'lucide-vue-next'
-import { useRouter } from '#app'
-import CoursePlanner from './CoursePlanner.vue'
-import TemplateEditor from './TemplateEditor.vue'
 import { mayPlan } from '~/lib/course-planning'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import SearchField from '~/components/atoms/SearchField.vue'
-import AsyncState from '~/components/molecules/AsyncState.vue'
-import TemplateRow from '~/components/molecules/TemplateRow.vue'
-import DetailInspector from '~/components/organisms/DetailInspector.vue'
-import TemplateReview from '~/components/organisms/TemplateReview.vue'
-import Badge from '~/components/ui/Badge.vue'
+import TemplateRemovalNotices from '~/components/molecules/TemplateRemovalNotices.vue'
+import TemplateDirectoryList from '~/components/organisms/TemplateDirectoryList.vue'
+import TemplateDirectoryInspector from '~/components/templates/TemplateDirectoryInspector.vue'
 import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 import {
   readTemplates,
   templateLimit,
@@ -38,17 +31,8 @@ import {
 } from '~/lib/template-removal'
 
 const client = usePortal()
-const router = useRouter()
-const editor = ref<'new' | 'edit' | 'single' | 'series'>()
-function saved() {
-  retry.value++
-  success.value = 'Vorlage gespeichert.'
-}
-function planned(ids: string[]) {
-  editor.value = undefined
-  void router.push({ path: '/courses', query: { run: ids[0], view: 'course' } })
-}
 const { session, permissions } = usePortalAuth()
+const editor = ref<'new' | 'edit' | 'single' | 'series'>()
 const search = ref('')
 const rows = shallowRef<CourseTemplate[]>([])
 const more = ref(false)
@@ -79,6 +63,10 @@ const visible = computed(() => {
     .filter((row) => templateName(row).toLocaleLowerCase('de').includes(term))
     .sort((a, b) => templateName(a).localeCompare(templateName(b), 'de'))
 })
+const listItems = computed(() => visible.value.map((row) => ({ row, removable: removable(row) })))
+const canShowActions = computed(
+  () => !reviewing.value && mayPlan(permissions.value) && !uncertain.value && !pending.value.some((op) => op.id === selected.value?.id),
+)
 const explanations = {
   denied: 'Für diese Vorlage fehlt die Löschberechtigung oder die Vorlage ist noch in Verwendung.',
   session: 'Die Anmeldung hat sich geändert. Bitte melde dich erneut an.',
@@ -86,6 +74,10 @@ const explanations = {
   unavailable: 'Der Löschdienst ist momentan nicht verfügbar.',
 }
 
+function saved() {
+  retry.value++
+  success.value = 'Vorlage gespeichert.'
+}
 function cancelReview() {
   previewRequest?.abort()
   reviewing.value = checking.value = acknowledged.value = false
@@ -97,7 +89,6 @@ function select(row?: CourseTemplate) {
   cancelReview()
   selected.value = row
 }
-
 async function load() {
   const ctx = context
   if (!ctx || loading.value) return
@@ -120,7 +111,6 @@ async function load() {
     if (!ctx.signal.aborted) loading.value = false
   }
 }
-
 async function loadAuthority(ctx: TemplateContext) {
   try {
     const access = await templateAccess(ctx)
@@ -134,7 +124,6 @@ async function loadAuthority(ctx: TemplateContext) {
     if (!ctx.signal.aborted) accessError.value = explanations[templateFailure(error)]
   }
 }
-
 watch(
   [() => session.value?.access_token, () => permissions.value.join(','), retry],
   (_, __, cleanup) => {
@@ -162,11 +151,9 @@ watch(
   },
   { immediate: true, flush: 'sync' },
 )
-
 function removable(row: CourseTemplate) {
   return mayReview(authority.value, row) && !uncertain.value && !pending.value.some((op) => op.id === row.id)
 }
-
 async function preview(row: CourseTemplate) {
   if (!context || saving.value || !removable(row)) return
   select(row)
@@ -185,7 +172,6 @@ async function preview(row: CourseTemplate) {
     if (!signal.aborted) checking.value = false
   }
 }
-
 function confirm() {
   if (!plan.value || !selected.value || saving.value || !removable(selected.value)) return
   try {
@@ -197,7 +183,6 @@ function confirm() {
   select()
   void execute()
 }
-
 async function execute(operation?: TemplateReceipt) {
   const ctx = context
   const attempt = uncertain.value
@@ -241,119 +226,48 @@ async function execute(operation?: TemplateReceipt) {
         label="Geladene Vorlagen durchsuchen"
         placeholder="Geladene Vorlagen durchsuchen"
       />
-      <Card v-if="accessError" class="space-y-2">
-        <p role="alert">{{ accessError }}</p>
-        <Button variant="outline" @click="retry++">Zugriff erneut prüfen</Button>
-      </Card>
-      <p v-if="success" role="status" class="text-success">{{ success }}</p>
-      <p v-if="operationError" role="alert" class="text-danger">{{ operationError }}</p>
-      <p v-if="saving" role="status">Löschvorgang wird geprüft …</p>
-      <Card v-if="uncertain && !saving" class="space-y-3">
-        <p>Der Abschluss ist unklar. Prüfe denselben Vorgang erneut.</p>
-        <Button variant="outline" @click="execute()">Vorgang erneut prüfen</Button>
-      </Card>
-      <Card v-for="op in pending" :key="op.operation_id" class="space-y-3">
-        <p>{{ op.status === 'failed' ? 'Löschung fehlgeschlagen' : 'Löschung ausstehend' }}</p>
-        <p class="font-mono text-xs text-muted-foreground wrap-anywhere">{{ op.operation_id }}</p>
-        <Button :disabled="saving" variant="outline" @click="execute(op)">Löschvorgang fortsetzen</Button>
-      </Card>
-      <Card class="min-w-0 space-y-3">
-        <header class="flex items-center justify-between gap-2">
-          <h2 class="font-semibold">Kursvorlagen</h2>
-          <span class="text-xs text-muted-foreground" aria-live="polite"
-            >{{ visible.length }} von {{ rows.length }} geladenen Vorlagen</span
-          >
-        </header>
-        <ul v-if="visible.length" class="divide-y divide-hairline">
-          <TemplateRow
-            v-for="row in visible"
-            :key="row.id"
-            :item="row"
-            :selected="selected?.id === row.id"
-            :removable="removable(row)"
-            :busy="saving"
-            @select="select(row)"
-            @review="preview(row)"
-          />
-        </ul>
-        <AsyncState v-if="loading" state="loading" />
-        <AsyncState v-else-if="listFailure" :state="listFailure" @retry="load" />
-        <AsyncState v-else-if="!visible.length" state="empty" message="Keine passenden Vorlagen geladen." />
-        <Button v-if="more && !loading && !listFailure" class="w-full" variant="outline" @click="load">
-          Weitere Vorlagen laden
-        </Button>
-      </Card>
+      <TemplateRemovalNotices
+        :access-error="accessError"
+        :success="success"
+        :operation-error="operationError"
+        :saving="saving"
+        :uncertain="uncertain"
+        :pending="pending"
+        @retry-access="retry++"
+        @retry-attempt="execute()"
+        @resume="execute"
+      />
+      <TemplateDirectoryList
+        :total="rows.length"
+        :items="listItems"
+        :selected-id="selected?.id"
+        :loading="loading"
+        :list-failure="listFailure"
+        :more="more"
+        :saving="saving"
+        @select="select"
+        @review="preview"
+        @load="load"
+      />
     </section>
-    <DetailInspector
-      :open="!!selected && !editor"
-      :title="selected ? templateName(selected) : 'Vorlage'"
-      @update:open="!$event && select()"
-    >
-      <template v-if="selected" #metadata>
-        <Badge variant="secondary">{{ selected.archived_at ? 'Archiviert' : 'Aktiv' }}</Badge>
-        <Badge variant="outline">{{ selected.exam_required ? 'Mit Prüfung' : 'Ohne Prüfung' }}</Badge>
-      </template>
-      <template v-if="selected">
-        <div
-          v-if="
-            !reviewing && mayPlan(permissions) && !uncertain && !pending.some((op) => op.id === selected?.id)
-          "
-          class="flex flex-wrap gap-2"
-        >
-          <Button variant="outline" :disabled="saving" @click="editor = 'edit'">Vorlage bearbeiten</Button>
-          <template v-if="!selected.archived_at">
-            <Button :disabled="saving" @click="editor = 'single'">Durchführung planen</Button>
-            <Button variant="outline" :disabled="saving" @click="editor = 'series'">Kursserie planen</Button>
-          </template>
-        </div>
-        <TemplateReview
-          v-if="reviewing"
-          v-model:acknowledged="acknowledged"
-          v-model:confirmation="confirmation"
-          :plan="plan"
-          :linked="linked"
-          :busy="checking"
-          :failure="reviewError"
-          @confirm="confirm"
-          @cancel="cancelReview"
-          @retry="preview(selected)"
-        />
-        <Button
-          v-else-if="removable(selected)"
-          variant="outline"
-          class="text-danger"
-          :disabled="saving"
-          @click="preview(selected)"
-        >
-          <Trash2 aria-hidden="true" />Vorlage löschen
-        </Button>
-        <dl class="space-y-4 text-sm">
-          <div
-            v-for="(value, label) in {
-              Beschreibung: selected.description,
-              Voraussetzungen: selected.prerequisites,
-              Lerninhalte: selected.syllabus,
-            }"
-            :key="label"
-          >
-            <dt class="mb-1 font-semibold">{{ label }}</dt>
-            <dd class="whitespace-pre-line wrap-anywhere">{{ value || 'Keine Angabe' }}</dd>
-          </div>
-        </dl>
-      </template>
-    </DetailInspector>
-    <TemplateEditor
-      v-if="editor === 'new' || editor === 'edit'"
-      :item="editor === 'edit' ? selected : undefined"
-      @close="editor = undefined"
+    <TemplateDirectoryInspector
+      v-model:editor="editor"
+      v-model:acknowledged="acknowledged"
+      v-model:confirmation="confirmation"
+      :selected="selected"
+      :show-actions="canShowActions"
+      :reviewing="reviewing"
+      :removable="selected ? removable(selected) : false"
+      :saving="saving"
+      :checking="checking"
+      :plan="plan"
+      :linked="linked"
+      :review-error="reviewError"
+      @deselect="select()"
+      @confirm="confirm"
+      @cancel-review="cancelReview"
+      @preview="preview"
       @saved="saved"
-    />
-    <CoursePlanner
-      v-else-if="editor && selected"
-      :mode="editor"
-      :template="selected"
-      @close="editor = undefined"
-      @saved="planned"
     />
   </div>
 </template>

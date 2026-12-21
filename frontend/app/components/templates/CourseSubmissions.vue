@@ -1,14 +1,6 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import {
-  DialogContent,
-  DialogDescription,
-  DialogOverlay,
-  DialogPortal,
-  DialogRoot,
-  DialogTitle,
-} from 'reka-ui'
-import {
   downloadCourseSubmission,
   readCourseSubmissions,
   setCourseSubmissionsEnabled,
@@ -17,20 +9,32 @@ import {
   type CourseSubmissionEntry,
   type CourseSubmissionProjection,
 } from '~/lib/course-submissions'
-import { courseTime } from '~/lib/course-library'
-import { fileSize } from '~/lib/files'
 import type { CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
-import { acceptedFiles, learningSubmissionMaxBytes, uploadFailure } from '~/lib/document-upload'
+import { learningSubmissionMaxBytes, uploadFailure } from '~/lib/document-upload'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
-import FilePicker from '~/components/ui/FilePicker.vue'
+import CourseSubmissionForm from '~/components/molecules/CourseSubmissionForm.vue'
+import CourseSubmissionList from '~/components/organisms/CourseSubmissionList.vue'
+import CourseSubmissionWithdrawDialog from '~/components/molecules/CourseSubmissionWithdrawDialog.vue'
 
-const props = defineProps<{
-  ctx: WorkspaceContext
-  room: CourseWorkspace
-  zone?: string | null
-  disabled?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    ctx: WorkspaceContext
+    room: CourseWorkspace
+    zone?: string | null
+    disabled?: boolean
+    eager?: boolean
+  }>(),
+  { eager: true },
+)
+
+const opened = ref(props.eager)
+watch(
+  () => props.eager,
+  (next) => {
+    if (next) opened.value = true
+  },
+)
 
 const cursors = ref<string[]>([])
 const reloadTick = ref(0)
@@ -61,8 +65,9 @@ function scopedContext(signal: AbortSignal): WorkspaceContext {
 }
 
 watch(
-  [() => props.room.id, () => props.ctx.session.access_token, currentCursor, reloadTick],
-  () => {
+  [opened, () => props.room.id, () => props.ctx.session.access_token, currentCursor, reloadTick],
+  ([isOpen]) => {
+    if (!isOpen) return
     activeLoad?.abort()
     const controller = new AbortController()
     activeLoad = controller
@@ -182,7 +187,15 @@ async function confirmRemove() {
 }
 </script>
 <template>
-  <Card id="course-submissions" class="grid min-w-0 gap-4 p-4 text-sm">
+  <Card
+    v-if="!opened"
+    id="course-submissions"
+    class="flex flex-wrap items-center justify-between gap-3 p-4 text-sm"
+  >
+    <h3 class="text-base font-semibold">Kursabgaben</h3>
+    <Button variant="outline" @click="opened = true">Abgaben öffnen</Button>
+  </Card>
+  <Card v-else id="course-submissions" class="grid min-w-0 gap-4 p-4 text-sm">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="text-base font-semibold">Kursabgaben</h3>
       <Button variant="outline" size="sm" :disabled="loading || busy" @click="refresh"
@@ -220,101 +233,34 @@ async function confirmRemove() {
         >{{ page.enabled ? 'Abgaben deaktivieren' : 'Abgaben aktivieren' }}</Button
       >
 
-      <form
+      <CourseSubmissionForm
         v-if="room.writable && page.can_upload"
-        class="grid min-w-0 gap-3 border-t pt-3"
-        @submit.prevent="sendUpload"
-      >
-        <h4 class="font-semibold">Datei einreichen</h4>
-        <p class="text-xs text-muted-foreground">Maximal 10 MiB. Erlaubte Formate: PDF, Bilder, TXT, Office.</p>
-        <FilePicker
-          label="Abgabedatei auswählen"
-          :accept="acceptedFiles"
-          :disabled="busy || disabled"
-          @select="selectFile"
-        />
-        <p v-if="upload" class="wrap-anywhere text-xs text-muted-foreground">{{ upload.file.name }}</p>
-        <Button type="submit" class="justify-self-start" :disabled="busy || disabled || !upload"
-          >Abgabe hochladen</Button
-        >
-      </form>
+        :upload="upload"
+        :disabled="busy || disabled"
+        @select="selectFile"
+        @submit="sendUpload"
+      />
 
-      <ul v-if="page.entries.length" class="divide-y border-t">
-        <li
-          v-for="entry in page.entries"
-          :key="entry.version_id"
-          class="grid min-w-0 gap-2 py-3"
-        >
-          <strong class="wrap-anywhere">{{ entry.name }}</strong>
-          <p class="wrap-anywhere text-xs text-muted-foreground">
-            {{
-              [entry.participant, fileSize(entry.size_bytes), courseTime(entry.submitted_at, effectiveZone)]
-                .filter(Boolean)
-                .join(' · ')
-            }}
-          </p>
-          <div class="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" :disabled="busy || disabled" @click="downloadEntry(entry)"
-              >Herunterladen</Button
-            >
-            <Button
-              v-if="room.writable && entry.can_withdraw"
-              variant="ghost"
-              size="sm"
-              :disabled="busy || disabled"
-              @click="confirmWithdraw = entry"
-              >Zurückziehen</Button
-            >
-          </div>
-        </li>
-      </ul>
-      <p v-else class="text-muted-foreground">Noch keine Abgaben vorhanden.</p>
-
-      <div class="flex flex-wrap gap-2">
-        <Button
-          v-if="cursors.length"
-          variant="outline"
-          size="sm"
-          :disabled="busy || loading"
-          @click="cursors = cursors.slice(0, -1)"
-          >Vorherige</Button
-        >
-        <Button
-          v-if="page.next"
-          variant="outline"
-          size="sm"
-          :disabled="busy || loading"
-          @click="cursors = [...cursors, page.next]"
-          >Nächste</Button
-        >
-      </div>
+      <CourseSubmissionList
+        :entries="page.entries"
+        :zone="effectiveZone"
+        :writable="room.writable"
+        :disabled="busy || disabled"
+        :pagination-disabled="busy || loading"
+        :has-previous="cursors.length > 0"
+        :has-next="Boolean(page.next)"
+        @download="downloadEntry"
+        @withdraw="confirmWithdraw = $event"
+        @previous="cursors = cursors.slice(0, -1)"
+        @next="page.next && (cursors = [...cursors, page.next])"
+      />
     </template>
   </Card>
 
-  <DialogRoot
-    :open="confirmWithdraw !== null"
-    @update:open="
-      (open) => {
-        if (!open && !busy) confirmWithdraw = null
-      }
-    "
-  >
-    <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-50 bg-foreground/30 backdrop-blur-xs" />
-      <DialogContent
-        class="fixed top-1/2 left-1/2 z-50 grid w-[min(26rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border bg-card p-5 text-foreground shadow-xl focus:outline-none"
-      >
-        <DialogTitle class="text-base font-semibold">Abgabe zurückziehen</DialogTitle>
-        <DialogDescription class="text-sm text-muted-foreground wrap-anywhere">
-          Möchtest du die Datei „{{ confirmWithdraw?.name }}“ wirklich zurückziehen?
-        </DialogDescription>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" :disabled="busy" @click="confirmWithdraw = null">Abbrechen</Button>
-          <Button variant="destructive" :disabled="busy" @click="confirmRemove"
-            >Zurückziehen bestätigen</Button
-          >
-        </div>
-      </DialogContent>
-    </DialogPortal>
-  </DialogRoot>
+  <CourseSubmissionWithdrawDialog
+    :entry="confirmWithdraw"
+    :busy="busy"
+    @close="confirmWithdraw = null"
+    @confirm="confirmRemove"
+  />
 </template>
