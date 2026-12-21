@@ -7,7 +7,7 @@ import { scopedRpc, type RequestContext } from './scoped-rpc'
 export type AdminContext = RequestContext & {
   roles: readonly string[]
   zone: string
-  academy?: { installationId: string; writable: boolean }
+  academy?: { installationId: string; writable: boolean; branding?: boolean }
 }
 export const areas = {
   operations: 'Betrieb',
@@ -46,6 +46,7 @@ export function adminLinks(roles: readonly string[], permissions: readonly strin
   add('files', '/admin/files', 'Dateibibliothek', jobs || courses)
   add('platform', '/admin/audit', 'Aktivitätsprotokoll', has('audit.read') || has('audit.activity.read'))
   add('platform', '/admin/mail', 'E-Mail und Zustellung', has('mail.settings.manage'))
+  add('platform', '/admin/assignment-customer', 'Kundendaten bei Aufträgen', has('jobs.manage'))
   add('platform', '/admin/deletions', 'Löschvorgänge', admin && has('users.manage'))
   add(
     'platform',
@@ -71,6 +72,13 @@ export function requireAdminRoute(ctx: AdminContext, route: string) {
   // Dedicated installations authorize these reads through the scoped Rust
   // services. Internal directory roles are unavailable in that edition.
   if (ctx.academy) {
+    if (
+      route === '/admin/platform/branding' &&
+      ctx.academy.branding &&
+      ctx.academy.writable &&
+      ctx.academy.installationId
+    )
+      return
     if (ctx.academy.installationId && (route === '/admin/audit' || route === '/admin/mail')) return
     throw new Error('denied')
   }

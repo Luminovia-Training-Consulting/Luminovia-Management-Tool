@@ -1,21 +1,19 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
+import { inboxPageSchema } from '../../shared/settings/schema'
 import { assertCurrent } from './portal-setup'
 
 const limit = 40
-const timestamp = z.iso.datetime({ offset: true })
-// This read-only view intentionally drops destinations and action metadata.
-const notice = z.object({
-  id: z.uuid(),
-  title: z.string(),
-  created_at: timestamp,
-  read_at: timestamp.nullable(),
-})
+// Keep title-only legacy notifications, but never render a destination rejected by the shared contract.
+const sharedItem = inboxPageSchema.shape.items.element
+const notice = sharedItem
+  .extend({ kind: sharedItem.shape.kind.optional(), href: sharedItem.shape.href.optional().catch(undefined) })
+  .transform(({ href, ...row }) => (href ? { ...row, href } : row))
 const count = z.number().int().nonnegative()
 const page = z
   .object({
     items: z.array(notice).max(limit),
-    as_of: timestamp,
+    as_of: inboxPageSchema.shape.as_of,
     unread_count: count,
     quiet_active: z.boolean().optional(),
     attention_count: count.optional(),

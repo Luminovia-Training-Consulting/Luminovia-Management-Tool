@@ -210,3 +210,102 @@ test('lecturer reviews the offer, confirms once and opens the accepted terms, at
   await expect(page.getByText(/Tag freigegeben/)).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test('Manage private reference visibility, views and scheduled releases', async ({ page }) => {
+  const errors: string[] = []
+  let publication = 0
+  page.on('pageerror', (err) => errors.push(err.message))
+  const plan = {
+    version: 3,
+    can_schedule: true,
+    state: null,
+    time_zone: 'Europe/Berlin',
+    audience: null,
+    invitees: [],
+    opens_at: null,
+    selection_ends_at: null,
+  }
+  await page.route('**/backend/**', async (route) => {
+    const request = route.request(),
+      name = new URL(request.url()).pathname.split('/').pop()
+    const reply = (json: unknown) => route.fulfill({ json })
+    switch (name) {
+      case 'session_directory':
+        return reply(['admin'])
+      case 'personal_calendar_window':
+        return reply({ items: [], has_more: false })
+      case 'job_discovery':
+        return reply({ items: [offer], has_more: false, next_cursor: null })
+      case 'job_detail':
+        return reply(offer)
+      case 'job_lifecycle':
+        return reply({ can_manage: true })
+      case 'training_block_review':
+        return reply(null)
+      case 'my_job_allocation':
+        return reply(null)
+      case 'saved_job_views':
+        return reply([])
+      case 'save_job_view': {
+        const args = request.postDataJSON()
+        expect(args.p_expected_version).toBe(0)
+        return reply({
+          id: args.p_id,
+          version: 1,
+          filters: args.p_filters,
+          name: args.p_name,
+          created_at: starts_at,
+          updated_at: starts_at,
+        })
+      }
+      case 'job_briefing':
+        return reply({
+          reference_url: 'https://example.invalid/',
+          reference_label: 'Leitfaden',
+          reference_description: 'Anleitung',
+          contact_name: '',
+          contact_phone: '',
+          contact_email: '',
+          contact_description: '',
+          contact_visibility: 'after_claim',
+          can_manage: false,
+          can_edit: false,
+          version: 2,
+          has_contact: true,
+          contact_visible: false,
+          fallback_contact: { name: 'Hidden', email: 'private@example.invalid', phone: '' },
+        })
+      case 'job_publication_plan':
+        return reply(plan)
+      case 'job_publication_action': {
+        const args = request.postDataJSON()
+        expect(args).toMatchObject({
+          p_job_id: job,
+          p_expected_version: 3,
+          p_action: 'schedule',
+          p_payload: { audience: 'marketplace', lecturer_ids: [] },
+        })
+        publication++
+        return reply({ ...plan, version: 4, state: 'released', can_schedule: false })
+      }
+    }
+    errors.push('Unexpected request ' + name)
+    return reply(null)
+  })
+  await signIn(page, ['jobs.manage'])
+  await page.goto('/jobs')
+  await page.getByText('Gespeicherte Ansichten', { exact: true }).click()
+  await page.getByLabel('Name der Ansicht').fill('Meine Auswahl')
+  await page.getByRole('button', { name: 'Aktuelle Filter speichern' }).click()
+  await expect(page.getByRole('button', { name: 'Meine Auswahl' })).toBeVisible()
+  await page.getByText(title, { exact: true }).first().click()
+  await page.getByText('Hinweise und Kontakt', { exact: true }).click()
+  await expect(page.getByRole('link', { name: 'Leitfaden' })).toBeVisible()
+  await expect(page.getByText('private@example.invalid')).toHaveCount(0)
+  await page.getByText('Veröffentlichung und Einladungen', { exact: true }).click()
+  await page.getByRole('button', { name: 'Veröffentlichung prüfen' }).click()
+  expect(publication).toBe(0)
+  await page.getByRole('button', { name: 'Bestätigen', exact: true }).click()
+  await expect.poll(() => publication).toBe(1)
+  expect(errors).toEqual([])
+})

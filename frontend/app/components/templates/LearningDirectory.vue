@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CourseCreator from './CourseCreator.vue'
+import { draftOptions } from '~/lib/academy-courses'
 import { ref, shallowRef } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -9,6 +11,10 @@ import { readLearning, type LearningCursor } from '~/lib/course-learning'
 import { courseTime } from '~/lib/course-library'
 import type { Installation } from '~/lib/installation'
 const props = defineProps<{ installation: Installation }>()
+const { value: academyOptions } = useCourseQuery(
+  () => (props.installation.academy && props.installation.writable ? 'create' : ''),
+  (ctx) => draftOptions(ctx, props.installation, '', ''),
+)
 const search = ref('')
 const filter = shallowRef({ text: '', pages: [null] as LearningCursor[] })
 const { value, status, reload } = useCourseQuery(
@@ -21,6 +27,9 @@ function page(next?: LearningCursor) {
 }
 </script>
 <template>
+  <div v-if="academyOptions" class="flex flex-wrap gap-2">
+    <CourseCreator :flags="installation" :initial-options="academyOptions" @created="reload" />
+  </div>
   <form class="flex gap-2" @submit.prevent="filter = { text: search.trim(), pages: [null] }">
     <SearchField
       v-model="search"

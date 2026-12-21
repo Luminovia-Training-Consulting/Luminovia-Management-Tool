@@ -95,7 +95,11 @@ test('scoped administration, explicit rights confirmation and licence restrictio
   await signInAcademy(page, true)
   await (await navigation(page)).click()
   await expect(page.getByRole('button', { name: 'Konto anlegen' })).toBeVisible()
-  await expect(page.getByRole('navigation',{name:'Akademie verwalten'}).getByRole('link', { name: 'Supportzugriff' })).toBeVisible()
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Akademie verwalten' })
+      .getByRole('link', { name: 'Supportzugriff' }),
+  ).toBeVisible()
   await page.getByRole('button', { name: 'Rollen · Kim Beispiel', exact: true }).click()
   await expect(page.getByText('Diese Rolle ist bereits zugewiesen.')).toBeVisible()
   await page.keyboard.press('Escape')

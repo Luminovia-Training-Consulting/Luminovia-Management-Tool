@@ -4,7 +4,7 @@ import { documentEndpoint } from './document-download'
 import { assertCurrent } from './portal-setup'
 export type UploadTarget = (
   | { scope: 'personal'; kind: 'cv' | 'certificate' | 'contract'; ownerId?: string }
-  | { scope: 'personal'; kind: 'material' | 'invoice' }
+  | { scope: 'personal'; kind: 'material' | 'invoice' | 'avatar' }
   | { scope: 'academy-material' | 'academy-attendance'; kind: 'material'; targetId: string }
   | { scope: 'organisation'; kind: 'organisation_contract'; organisationId: string }
   | { scope: 'room'; roomId: string; kind: 'chat' }
@@ -23,6 +23,14 @@ export async function uploadDocument(
   caller: AbortSignal,
 ) {
   if (file.size < 1 || file.size > 100 * 1024 * 1024) throw new Error('file_size')
+  if (
+    target.kind === 'avatar' &&
+    (target.replaceId !== undefined ||
+      file.type !== 'image/png' ||
+      file.size >= 1_000_000 ||
+      file.name !== 'avatar.png')
+  )
+    throw new Error('upload_scope')
   if (!acceptedFiles.split(',').some((ext) => file.name.toLowerCase().endsWith(ext)))
     throw new Error('file_type')
   const signal = AbortSignal.any([caller, AbortSignal.timeout(400_000)])

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CourseCreator from '~/components/templates/CourseCreator.vue'
 import { useRoute, useRouter } from '#app'
 import { RefreshCw } from 'lucide-vue-next'
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
@@ -87,6 +88,8 @@ watch(
         path: '/lms',
         query: {
           run: selected.value || undefined,
+          creator: capabilities.value?.academy ? route.query.creator : undefined,
+          startCreator: capabilities.value?.academy ? route.query.startCreator : undefined,
           section: route.query.section === 'materials' ? 'materials' : undefined,
         },
       })
@@ -318,6 +321,7 @@ function saved(ids: string[]) {
         <div v-if="canPlan" class="flex flex-wrap gap-2">
           <Button @click="planning = { mode: 'single' }">Durchführung planen</Button>
           <Button variant="outline" @click="planning = { mode: 'series' }">Kursserie planen</Button>
+          <CourseCreator v-if="capabilities" :flags="capabilities" @created="refreshCourse" />
           <Button variant="outline" as-child
             ><NuxtLink to="/courses/exchange">JSON-Import / Export</NuxtLink></Button
           >

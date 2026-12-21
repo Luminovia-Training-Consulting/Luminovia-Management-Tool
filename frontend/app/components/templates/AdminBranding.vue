@@ -4,7 +4,16 @@ import { adminFailure, type AdminContext } from '~/lib/admin'
 import { type Brand, saveBrand } from '~/lib/admin-brand'
 import { useRuntimeConfig } from '#app'
 import { usePortalBrand } from '~/composables/usePortalBrand'
-import { readPublicBrand, uploadLogo, type PublicLogo } from '~/lib/portal-brand'
+import { readPublicBrand, uploadLogo, clearLogo, type PublicLogo } from '~/lib/portal-brand'
+import {
+  academyPublicLinkFields,
+  brandLinks,
+  publishBrand,
+  readIcon,
+  setIcon,
+  type Links,
+  type Icon,
+} from '~/lib/academy-brand'
 import FilePicker from '~/components/ui/FilePicker.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
@@ -21,6 +30,40 @@ const { refresh, installation } = usePortalBrand()
 const asset = shallowRef<PublicLogo | null>()
 const selected = shallowRef<File>()
 const config = useRuntimeConfig().public
+const links = shallowRef<Links>()
+const urls = ref({ support_url: '', terms_url: '', legal_url: '', privacy_url: '' })
+const icon = shallowRef<Icon>()
+const image = shallowRef<File>()
+const packageName = ref(false)
+const remove = ref<'logo' | 'icon'>()
+async function updateImage(key: 'logo' | 'icon', clear = false) {
+  if (busy.value || (clear && remove.value !== key)) return
+  busy.value = true
+  message.value = ''
+  try {
+    if (key === 'logo' && asset.value && clear) {
+      asset.value = await clearLogo(props.ctx, asset.value)
+      selected.value = undefined
+      await refresh(true)
+    } else if (key === 'icon' && icon.value && (clear || image.value)) {
+      const fallback = getComputedStyle(document.documentElement).getPropertyValue('--primary')
+      const color =
+        current.value?.theme_color || (/^#[0-9a-f]{6}$/i.test(fallback.trim()) ? fallback.trim() : undefined)
+      if (!clear && !color) {
+        message.value = 'Bitte zuerst eine Akzentfarbe speichern.'
+        return
+      }
+      icon.value = await setIcon(props.ctx, config, icon.value, clear ? undefined : image.value, color)
+      image.value = undefined
+    } else return
+    message.value = 'Bild aktualisiert.'
+  } catch {
+    message.value = 'Änderung nicht bestätigt. Bitte Dateiformat und Version prüfen.'
+  } finally {
+    busy.value = false
+    remove.value = undefined
+  }
+}
 async function saveLogo() {
   if (!selected.value || busy.value || asset.value === undefined) return
   busy.value = true
@@ -43,12 +86,27 @@ async function saveLogo() {
   }
 }
 async function load() {
+  if (busy.value) return
+  busy.value = true
   failed.value = undefined
+  remove.value = undefined
+  packageName.value = false
+  links.value = icon.value = image.value = undefined
   current.value = asset.value = undefined
   selected.value = undefined
   confirmation.value = message.value = ''
   try {
     const snapshot = await readPublicBrand(props.ctx.client, props.ctx.signal, installation.value)
+    if (props.ctx.academy) {
+      const [currentLinks, currentIcon] = await Promise.all([
+        brandLinks(props.ctx.client, props.ctx.signal, props.ctx.academy.installationId),
+        readIcon(props.ctx),
+      ])
+      links.value = currentLinks
+      for (const [key] of academyPublicLinkFields) urls.value[key] = currentLinks[key] ?? ''
+      icon.value = currentIcon
+      packageName.value = !snapshot.appearance?.name
+    }
     const result = snapshot.appearance
     asset.value = snapshot.asset
     current.value = result
@@ -59,6 +117,8 @@ async function load() {
     }
   } catch (cause) {
     failed.value = adminFailure(cause)
+  } finally {
+    busy.value = false
   }
 }
 void load()
@@ -67,13 +127,26 @@ async function save() {
   busy.value = true
   message.value = ''
   try {
-    current.value = await saveBrand(
-      props.ctx,
-      current.value,
-      fields.value,
-      confirmation.value,
-      installation.value,
-    )
+    if (props.ctx.academy) {
+      if (!links.value || confirmation.value !== (packageName.value ? 'Standard' : fields.value.name.trim()))
+        throw new Error('confirmation')
+      const saved = await publishBrand(
+        props.ctx,
+        { ...fields.value, ...urls.value },
+        current.value?.version ?? 0,
+        links.value,
+        packageName.value,
+      )
+      current.value = saved.branding
+      links.value = saved.links
+    } else
+      current.value = await saveBrand(
+        props.ctx,
+        current.value,
+        fields.value,
+        confirmation.value,
+        installation.value,
+      )
     await refresh(true)
     message.value = 'Erscheinungsbild gespeichert.'
   } catch {
@@ -91,25 +164,41 @@ async function save() {
     <AsyncState v-else-if="current === undefined" state="loading" />
     <form v-else class="grid gap-3" @submit.prevent="save">
       <p>Diese Angaben gelten für die gesamte Installation. Version {{ current?.version ?? 0 }}</p>
-      <label>Name<Input v-model="fields.name" maxlength="72" required :disabled="busy" /></label>
-      <label>Kurzname<Input v-model="fields.short_name" maxlength="20" required :disabled="busy" /></label>
+      <Button v-if="links" variant="outline" :disabled="busy" @click="packageName = !packageName">{{
+        packageName ? 'Eigenen Namen verwenden' : 'Paketstandard für Name und Farbe verwenden'
+      }}</Button>
+      <template v-if="!packageName">
+        <label>Name<Input v-model="fields.name" maxlength="72" required :disabled="busy" /></label>
+        <label>Kurzname<Input v-model="fields.short_name" maxlength="20" required :disabled="busy" /></label>
+        <label
+          >Designfarbe (Raute und sechs Hexadezimalstellen)<Input
+            v-model="fields.theme_color"
+            maxlength="7"
+            required
+            :disabled="busy"
+        /></label>
+      </template>
+      <template v-if="links">
+        <p>Öffentliche Links · Version {{ links.version }}. Leere Felder entfernen den Link.</p>
+        <label v-for="[key, label] in academyPublicLinkFields" :key="key"
+          >{{ label
+          }}<Input v-model="urls[key]" type="url" maxlength="500" placeholder="https://" :disabled="busy"
+        /></label>
+      </template>
       <label
-        >Designfarbe (Raute und sechs Hexadezimalstellen)<Input
-          v-model="fields.theme_color"
-          maxlength="7"
-          required
-          :disabled="busy"
-      /></label>
-      <label
-        >Zur Bestätigung den neuen Namen wiederholen<Input
-          v-model="confirmation"
-          required
-          autocomplete="off"
-          :disabled="busy"
+        >{{
+          packageName
+            ? 'Paketstandard mit „Standard“ bestätigen'
+            : 'Zur Bestätigung den neuen Namen wiederholen'
+        }}<Input v-model="confirmation" required autocomplete="off" :disabled="busy"
       /></label>
       <p v-if="message" role="status">{{ message }}</p>
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" :disabled="busy || !confirmation || confirmation !== fields.name.trim()"
+        <Button
+          type="submit"
+          :disabled="
+            busy || !confirmation || confirmation !== (packageName ? 'Standard' : fields.name.trim())
+          "
           >Änderung speichern</Button
         ><Button variant="outline" :disabled="busy" @click="load">Neu laden</Button>
       </div>
@@ -127,6 +216,31 @@ async function save() {
       <Button variant="outline" :disabled="busy || !selected" @click="saveLogo"
         >Logo für diese Installation speichern</Button
       >
+      <Button v-if="asset?.png_base64" variant="outline" :disabled="busy" @click="remove = 'logo'"
+        >Paketlogo verwenden</Button
+      >
+    </section>
+    <section v-if="icon && !failed" class="grid min-w-0 gap-3 border-t pt-4">
+      <h3 class="font-semibold">App-Symbol · Version {{ icon.version }}</h3>
+      <p>{{ icon.custom ? 'Eigenes Symbol' : 'Paketsymbol' }} · PNG, 512 × 512 Pixel, bis 1 MB</p>
+      <FilePicker label="App-Symbol auswählen" accept="image/png" :disabled="busy" @select="image = $event" />
+      <p v-if="image" class="text-sm wrap-anywhere">{{ image.name }}</p>
+      <Button variant="outline" :disabled="busy || !image" @click="updateImage('icon')"
+        >App-Symbol veröffentlichen</Button
+      >
+      <Button v-if="icon.custom" variant="outline" :disabled="busy" @click="remove = 'icon'"
+        >Paketsymbol verwenden</Button
+      >
+    </section>
+    <section v-if="remove" class="grid gap-2">
+      <p>
+        {{ remove === 'logo' ? 'Eigenes Logo' : 'Eigenes App-Symbol' }} entfernen und den Paketstandard
+        verwenden?
+      </p>
+      <Button variant="destructive" :disabled="busy" @click="updateImage(remove, true)"
+        >Entfernen bestätigen</Button
+      >
+      <Button variant="outline" :disabled="busy" @click="remove = undefined">Abbrechen</Button>
     </section>
   </Card>
 </template>

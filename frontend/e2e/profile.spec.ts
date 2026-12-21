@@ -41,6 +41,19 @@ test('own CV and explicit qualification consent', async ({ page }) => {
     const path = new URL(req.url()).pathname.split('/').pop()
     const reply = (json: unknown) => route.fulfill({ json })
     switch (path) {
+      case 'profile_avatar':
+        return reply(null)
+      case 'contact_visibility_preferences':
+        return reply({
+          email_visible: false,
+          phone_visible: false,
+          email_address: null,
+          phone_number: null,
+          can_share: true,
+          version: 0,
+        })
+      case 'profile_topic_preferences':
+        return reply({ visible: false, can_share: true, version: 0 })
       case 'personal_calendar_window':
         return reply({ items: [], has_more: false, next_cursor: null })
       case 'session_directory': {

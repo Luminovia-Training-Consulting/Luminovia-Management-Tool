@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { useInstallation } from '~/composables/useInstallation'
+import { sessionRequest } from '~/lib/order-request'
+import { notificationAction, type NotificationAction } from '~/lib/notification-actions'
+import { accessDenied } from '~/lib/scoped-rpc'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -11,6 +15,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { notificationGroups, notificationZone, readNotifications, type Inbox } from '~/lib/notifications'
 import { readProfile } from '~/lib/profile'
 
+const { capabilities } = useInstallation()
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
 const inbox = shallowRef<Inbox>()
@@ -31,6 +36,33 @@ const groups = computed(() => {
   )
 })
 
+const confirm = ref(false),
+  actionError = ref('')
+async function act(change: NotificationAction) {
+  const current = inbox.value,
+    actor = session.value,
+    signal = request?.signal
+  if (!client || !current || !actor || !signal || busy.value || signal.aborted) return
+  busy.value = true
+  actionError.value = ''
+  try {
+    await notificationAction(
+      (name, args) => sessionRequest(client, actor, name, args, signal),
+      current,
+      capabilities.value?.edition === 'internal',
+      change,
+    )
+    if (!signal.aborted) await load()
+  } catch (reason) {
+    if (signal.aborted) return
+    if (accessDenied(reason)) {
+      inbox.value = undefined
+      failure.value = 'denied'
+    } else actionError.value = 'Aktion nicht bestätigt. Bitte den aktuellen Stand prüfen.'
+  } finally {
+    if (!signal.aborted) busy.value = false
+  }
+}
 function toggleUnread() {
   unreadOnly.value = !unreadOnly.value
   void load()
@@ -44,6 +76,8 @@ function offline() {
 }
 
 async function load(append = false) {
+  confirm.value = false
+  actionError.value = ''
   request?.abort()
   const { signal } = (request = new AbortController())
   const actor = session.value
@@ -119,15 +153,24 @@ onUnmounted(() => {
         label="Geladene Benachrichtigungen durchsuchen"
         placeholder="Geladene Nachrichten durchsuchen"
       />
-      <Button
-        variant="secondary"
-        :aria-pressed="unreadOnly"
-        :disabled="busy"
-        @click="toggleUnread"
-      >
+      <Button variant="secondary" :aria-pressed="unreadOnly" :disabled="busy" @click="toggleUnread">
         {{ unreadOnly ? 'Alle anzeigen' : 'Nur ungelesene' }}
       </Button>
     </div>
+    <div v-if="inbox" class="flex flex-wrap gap-2">
+      <Button variant="outline" :disabled="busy" @click="act({ action: 'refresh' })"
+        >Erinnerungen abrufen</Button
+      >
+      <Button v-if="inbox.unread_count && !confirm" variant="outline" :disabled="busy" @click="confirm = true"
+        >Alle als gelesen markieren</Button
+      >
+      <template v-if="confirm"
+        ><Button :disabled="busy" @click="act({ action: 'read-all' })"
+          >Alle {{ inbox.unread_count }} bestätigen</Button
+        ><Button :disabled="busy" variant="ghost" @click="confirm = false">Abbrechen</Button></template
+      >
+    </div>
+    <p v-if="actionError" role="alert">{{ actionError }}</p>
     <AsyncState v-if="failure" :state="failure" @retry="load()" />
     <template v-else-if="inbox">
       <AsyncState
@@ -144,7 +187,15 @@ onUnmounted(() => {
       <section v-for="group in groups" :key="group.label">
         <h3 class="text-sm font-semibold text-muted-foreground">{{ group.label }}</h3>
         <ul class="divide-y">
-          <NotificationRow v-for="row in group.rows" :key="row.item.id" :item="row.item" :time="row.time" />
+          <NotificationRow
+            v-for="row in group.rows"
+            :key="row.item.id"
+            :item="row.item"
+            :time="row.time"
+            :internal="capabilities?.edition === 'internal'"
+            :busy="busy"
+            @action="act"
+          />
         </ul>
       </section>
       <Button v-if="inbox.more" variant="outline" :disabled="busy" @click="load(true)">Weitere laden</Button>

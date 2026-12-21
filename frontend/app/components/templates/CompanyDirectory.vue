@@ -9,6 +9,7 @@ import CompanyContacts from '~/components/molecules/CompanyContacts.vue'
 import CompanyMembers from '~/components/organisms/CompanyMembers.vue'
 import CompanyEdit from '~/components/templates/CompanyEdit.vue'
 import CompanyContracts from '~/components/templates/CompanyContracts.vue'
+import CustomerVisibility from '~/components/templates/CustomerVisibility.vue'
 import CompanyParticipants from '~/components/templates/CompanyParticipants.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -283,6 +284,17 @@ async function setup(member: CompanyEmployee) {
         <Button v-if="canViewMembers && !selected.archived_at" variant="outline" as-child
           ><NuxtLink :to="'/admin/accounts?company=' + selected.id">Firmenkonto einladen</NuxtLink></Button
         >
+        <CustomerVisibility
+          v-if="
+            detail &&
+            permissions.includes('jobs.manage') &&
+            permissions.includes('organisations.manage') &&
+            !selected.archived_at
+          "
+          :key="'visibility-' + selected.id"
+          :ctx="detail"
+          :company="selected.id"
+        />
         <CompanyContracts
           v-if="detail && permissions.includes('contracts.manage')"
           :key="'contract-' + selected.id"

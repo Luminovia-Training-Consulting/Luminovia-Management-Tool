@@ -171,7 +171,8 @@ it('rejects mismatched installation identity and malformed PNG receipts', () => 
 it('sends only an authorized PNG using the reviewed version with redirects disabled', async () => {
   const { ctx } = fixture()
   const config = { supabaseUrl: 'https://example.invalid/backend', supabasePublishableKey: 'example' }
-  const file = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'logo.png', {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQTDkBAAHfAUZ76qvRAAAAAElFTkSuQmCC'
+  const file = new File([Uint8Array.from(atob(png), (byte) => byte.charCodeAt(0))], 'logo.png', {
     type: 'image/png',
   })
   const send = vi.fn().mockResolvedValue(new Response('conflict', { status: 409 }))
@@ -180,6 +181,9 @@ it('sends only an authorized PNG using the reviewed version with redirects disab
   await expect(
     uploadLogo(ctx, config, 1, actor, new File(['not png'], 'logo.png', { type: 'image/png' })),
   ).rejects.toThrow('logo')
+  await expect(uploadLogo(ctx, config, 1, actor, file.slice(0, 8, 'image/png') as File)).rejects.toThrow(
+    'avatar_image_invalid',
+  )
   await expect(uploadLogo(ctx, config, 1, actor, file)).rejects.toThrow('changed')
   expect(send).toHaveBeenCalledOnce()
   expect(String(send.mock.calls[0]![0])).toContain('mode=academy-logo&expected_version=1')

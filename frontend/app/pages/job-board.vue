@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useRoute } from '#app'
+import { RouterLink } from 'vue-router'
+import JobAppeals from '~/components/templates/JobAppeals.vue'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -23,6 +26,8 @@ import {
 } from '~/lib/job-board'
 import { jobStatus, jobError, type JobError } from '~/lib/jobs'
 
+const route = useRoute()
+const appeals = computed(() => route.query.view === 'appeals')
 const client = usePortal()
 const { session, authenticated, permissions } = usePortalAuth()
 const rows = shallowRef<Offer[]>([])
@@ -47,7 +52,7 @@ const reload = ref(0)
 let scope: BoardContext | undefined
 let previous: Move | undefined
 watch(
-  [session, authenticated, () => permissions.value.includes('jobs.manage'), reload],
+  [session, authenticated, () => permissions.value.includes('jobs.manage'), reload, appeals],
   async (_, __, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
@@ -59,6 +64,7 @@ watch(
     draft.value = drag.value = previous = undefined
     failed.value = ''
     busy.value = false
+    if (appeals.value) return
     if (!client || !authenticated.value || !session.value || !permissions.value.includes('jobs.manage')) {
       status.value = 'denied'
       return
@@ -156,7 +162,8 @@ watch(
 )
 </script>
 <template>
-  <div class="flex items-start gap-5">
+  <JobAppeals v-if="appeals" />
+  <div v-else class="flex items-start gap-5">
     <section class="min-w-0 flex-1 space-y-4">
       <header class="flex flex-wrap items-center gap-2">
         <SearchField
@@ -165,6 +172,9 @@ watch(
           label="Auftrag suchen"
           placeholder="Auftrag suchen"
         />
+        <Button v-if="!status" variant="outline" as-child
+          ><RouterLink :to="{ query: { view: 'appeals' } }">Einsprüche</RouterLink></Button
+        >
         <Button v-if="!status" variant="outline" :disabled="busy || !!draft" @click="openRequests"
           >Rückgaben prüfen</Button
         >

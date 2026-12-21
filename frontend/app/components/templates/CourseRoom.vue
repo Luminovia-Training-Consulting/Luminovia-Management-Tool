@@ -9,6 +9,7 @@ import CourseAttendance from './CourseAttendance.vue'
 import CourseProgress from './CourseProgress.vue'
 import CourseGradebook from './CourseGradebook.vue'
 import CourseStudio from './CourseStudio.vue'
+import AcademyPlanning from './AcademyPlanning.vue'
 import { z } from 'zod'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
@@ -242,6 +243,12 @@ async function execute(action: 'download' | 'resource_remove' | 'resource_acknow
     <template v-else-if="teaching">
       <p v-if="busy" role="status">Änderung wird gespeichert …</p>
       <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
+      <AcademyPlanning
+        v-if="workspace.academy && workspace.access.manager"
+        :room="workspace"
+        :disabled="busy || locked"
+        @reload="refresh"
+      />
       <CourseStudio
         v-if="(workspace.academy || workspace.lms) && (workspace.access.learner || workspace.access.staff)"
         :room="workspace"

@@ -3,6 +3,7 @@ import { Layers } from 'lucide-vue-next'
 import { useHead, useRouter } from '#imports'
 import { watch } from 'vue'
 import LoginForm from '~/components/organisms/LoginForm.vue'
+import AcademyPublicLinks from '~/components/templates/AcademyPublicLinks.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { usePortalBrand } from '~/composables/usePortalBrand'
@@ -80,6 +81,7 @@ watch(
       <NuxtLink to="/help" class="block text-center text-sm underline underline-offset-4"
         >Hilfe zur Anmeldung</NuxtLink
       >
+      <AcademyPublicLinks />
     </div>
   </main>
 </template>

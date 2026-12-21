@@ -4,12 +4,16 @@ import { onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileFileList from '~/components/molecules/ProfileFileList.vue'
+import JobPreferences from '~/components/templates/JobPreferences.vue'
+import { useInstallation } from '~/composables/useInstallation'
 import ProfileUpload from '~/components/molecules/ProfileUpload.vue'
 import ProfileTopicPicker from '~/components/molecules/ProfileTopicPicker.vue'
 import ProfileEvidence from '~/components/organisms/ProfileEvidence.vue'
 import { useProfileEvidence } from '~/composables/useProfileEvidence'
 import { uploadProfileFile, uploadFailure } from '~/lib/profile-upload'
 import ProfileEditor from '~/components/organisms/ProfileEditor.vue'
+import ProfilePrivacy from '~/components/templates/ProfilePrivacy.vue'
+import ProfileAvatar from '~/components/templates/ProfileAvatar.vue'
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
@@ -31,10 +35,11 @@ import {
 } from '~/lib/profile'
 
 const client = usePortal()
-const { session } = usePortalAuth()
+const { session, permissions } = usePortalAuth()
 const config = useRuntimeConfig().public
 const evidence = useProfileEvidence()
 const { state: proof } = evidence
+const { capabilities } = useInstallation()
 const roles = shallowRef<string[]>()
 const rolesFailed = ref(false)
 const uploading = ref('')
@@ -265,17 +270,35 @@ function verification(row: Qualification) {
   <AsyncState v-if="profileFailure" state="unavailable" @retry="load" />
   <AsyncState v-else-if="!profile" state="loading" />
   <div v-else class="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-    <Card class="min-w-0">
-      <ProfileEditor
-        :profile="profile"
-        :busy="saving"
-        :notice="notice"
-        :error="error"
-        @edit="clearNotice"
-        @save="save"
-        @reload="load"
+    <div class="grid min-w-0 gap-5">
+      <Card class="min-w-0">
+        <ProfileEditor
+          :profile="profile"
+          :busy="saving"
+          :notice="notice"
+          :error="error"
+          @edit="clearNotice"
+          @save="save"
+          @reload="load"
+        />
+      </Card>
+      <ProfileAvatar
+        v-if="client && session && controller"
+        :key="profile.id"
+        :ctx="{ client, session, permissions, signal: controller.signal }"
       />
-    </Card>
+      <ProfilePrivacy
+        v-if="client && session && controller"
+        :key="profile.id + '-' + profile.phone"
+        :ctx="{ client, session, permissions, signal: controller.signal }"
+      />
+    </div>
+    <JobPreferences
+      v-if="
+        capabilities?.edition === 'internal' &&
+        roles?.some((role) => role === 'lecturer' || role === 'senior_lecturer')
+      "
+    />
     <AsyncState v-if="rolesFailed" state="unavailable" @retry="load" />
     <AsyncState v-else-if="!roles" state="loading" />
     <div v-else-if="hasProfileDocuments(roles)" class="grid min-w-0 gap-5">
@@ -321,13 +344,7 @@ function verification(row: Qualification) {
           </li>
         </ul>
         <p v-if="topicError" class="text-sm text-danger" role="alert">{{ topicError }}</p>
-        <Button
-          v-if="topicError"
-          variant="outline"
-          size="sm"
-          @click="retryTopics"
-          >Neu laden</Button
-        >
+        <Button v-if="topicError" variant="outline" size="sm" @click="retryTopics">Neu laden</Button>
         <ProfileTopicPicker
           v-else-if="qualifications && topics.length"
           :topics="topics"

@@ -7,6 +7,7 @@ import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import AcademyPublicLinks from '~/components/templates/AcademyPublicLinks.vue'
 import type { GuideArea, HelpCatalogue } from '../../shared/help/guide'
 const areas: Record<GuideArea, [string, string]> = {
   access: ['Zugang', 'Access'],
@@ -157,6 +158,7 @@ watch(topic, async () => {
           </template>
         </Card>
       </div>
+      <AcademyPublicLinks />
     </div>
   </main>
 </template>

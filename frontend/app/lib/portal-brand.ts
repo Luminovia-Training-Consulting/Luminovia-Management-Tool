@@ -5,6 +5,8 @@ import { academyPublicLogo, academyLogoMaxBytes } from '../../shared/branding/ac
 import { assertCurrent } from './portal-setup'
 import { documentEndpoint } from './document-download'
 import { requireAdminRoute, type AdminContext } from './admin'
+import { validateAvatar } from '../../shared/branding/canonical-png'
+import { scopedRpc } from './scoped-rpc'
 
 export const brandingSchema = academyBrandingSettings.refine(
   (value) =>
@@ -48,15 +50,8 @@ export async function uploadLogo(
   file: File,
 ) {
   requireAdminRoute(ctx, '/admin/platform/branding')
-  if (
-    file.type !== 'image/png' ||
-    file.size < 8 ||
-    file.size > academyLogoMaxBytes ||
-    !new Uint8Array(await file.slice(0, 8).arrayBuffer()).every(
-      (byte, index) => byte === [137, 80, 78, 71, 13, 10, 26, 10][index],
-    )
-  )
-    throw new Error('logo')
+  if (file.type !== 'image/png' || file.size < 8 || file.size > academyLogoMaxBytes) throw new Error('logo')
+  await validateAvatar(new Uint8Array(await file.arrayBuffer()), academyLogoMaxBytes + 1)
   const endpoint = documentEndpoint(config.supabaseUrl)
   endpoint.searchParams.set('mode', 'academy-logo')
   endpoint.searchParams.set('expected_version', String(z.int().nonnegative().parse(version)))
@@ -81,5 +76,19 @@ export async function uploadLogo(
   if (!asset?.png_base64 || asset.version !== version + 1) throw new Error('changed')
   await assertCurrent(ctx.client, ctx.session)
   signal.throwIfAborted()
+  return asset
+}
+export async function clearLogo(ctx: AdminContext, logo: PublicLogo) {
+  requireAdminRoute(ctx, '/admin/platform/branding')
+  if (!logo.png_base64 || (ctx.academy && ctx.academy.installationId !== logo.installation_id))
+    throw new Error('changed')
+  const { asset } = checkedBrand(
+    null,
+    await scopedRpc(ctx, 'clear_academy_public_logo', { p_expected_version: logo.version }),
+    logo.installation_id,
+  )
+  if (!asset || asset.png_base64 !== null || asset.version !== logo.version + 1) throw new Error('changed')
+  await assertCurrent(ctx.client, ctx.session)
+  ctx.signal.throwIfAborted()
   return asset
 }

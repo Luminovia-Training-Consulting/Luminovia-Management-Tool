@@ -1,4 +1,14 @@
 <script setup lang="ts">
+import { RouterLink } from 'vue-router'
+import JobRequirements from '~/components/templates/JobRequirements.vue'
+import JobStaffing from '~/components/templates/JobStaffing.vue'
+import JobLinks from '~/components/templates/JobLinks.vue'
+import JobViews from '~/components/templates/JobViews.vue'
+import JobSickDay from '~/components/templates/JobSickDay.vue'
+import JobBriefing from '~/components/templates/JobBriefing.vue'
+import JobPublication from '~/components/templates/JobPublication.vue'
+import type { SavedJobView } from '~/lib/job-management'
+import { useInstallation } from '~/composables/useInstallation'
 import { useRoute, useRouter } from '#app'
 import { Search } from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
@@ -17,6 +27,7 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import {
   discoverJobs,
+  discoveryFilters,
   defaultJobFilters,
   jobError,
   jobId,
@@ -40,7 +51,34 @@ const query = ref('')
 const history = ref(false)
 const filters = ref({ ...defaultJobFilters })
 let applied = { ...defaultJobFilters }
-const invalidRange = computed(() => !!filters.value.to && filters.value.from > filters.value.to)
+const { capabilities } = useInstallation()
+const invalidRange = computed(() => {
+  try {
+    discoveryFilters(search.value, history.value, filters.value)
+    return false
+  } catch {
+    return true
+  }
+})
+function restore(view: SavedJobView) {
+  const { q, include_history, ...fields } = view.filters
+  filters.value = fields
+  history.value = include_history
+  search.value = q
+  void load()
+}
+function reload() {
+  void load()
+  refresh.value++
+}
+function staffingChanged(id: string) {
+  if (id !== selected.value) select(id)
+  reload()
+}
+function released() {
+  notice.value = 'Krankmeldung erfasst. Die freigegebenen Termine stehen als Vertretung bereit.'
+  reload()
+}
 function resetFilters() {
   filters.value = { ...defaultJobFilters }
   search.value = ''
@@ -234,6 +272,13 @@ function toggleHistory() {
         </Button>
         <JobFilters v-model="filters" :invalid="invalidRange" @reset="resetFilters" />
       </form>
+      <JobViews
+        v-model="filters"
+        :invalid="invalidRange"
+        :search="search"
+        :history="history"
+        @apply="restore"
+      />
       <Card class="min-w-0 space-y-3">
         <header class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="font-semibold">{{ history ? 'Aufträge mit Verlauf' : 'Offene Aufträge' }}</h2>
@@ -284,6 +329,28 @@ function toggleHistory() {
           @retry="refresh++"
         />
         <AsyncState v-else-if="!detail.dispatch_only" :state="reviewError ?? 'loading'" @retry="refresh++" />
+        <JobStaffing :job="detail" @changed="staffingChanged" />
+        <template v-if="!detail.dispatch_only">
+          <JobLinks :job="detail.id" :lms="capabilities?.lms === true" />
+          <JobRequirements
+            v-if="permissions.includes('jobs.manage') && capabilities?.edition === 'internal'"
+            :job="detail.id"
+          />
+          <JobBriefing :job="detail" />
+          <JobPublication
+            v-if="permissions.includes('jobs.manage') && capabilities?.edition === 'internal'"
+            :job="detail.id"
+            @changed="reload"
+          />
+          <template v-if="review?.state === 'accepted'">
+            <Button variant="outline" as-child
+              ><RouterLink :to="{ path: '/changes', query: { claim: review.allocation.id } }"
+                >Änderungen anfragen</RouterLink
+              ></Button
+            >
+            <JobSickDay :assignment="review.allocation" :zone="detail.time_zone" @released="released" />
+          </template>
+        </template>
       </template>
       <AsyncState
         v-else

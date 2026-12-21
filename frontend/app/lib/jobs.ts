@@ -1,3 +1,4 @@
+import { jobFiltersSchema } from '../../shared/jobs/discovery-schema'
 import { sessionRequest } from './order-request'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
@@ -139,29 +140,24 @@ export const defaultJobFilters = {
   to: '',
   sort: 'soonest',
   available_only: false,
+  unit: '',
+  zone: 'Europe/Berlin',
+  topic_ids: [] as string[],
+  min_total: null as number | null,
+  max_total: null as number | null,
+  min_rate: null as number | null,
+  max_rate: null as number | null,
+  min_hours: null as number | null,
+  max_hours: null as number | null,
 }
 export type JobFilters = typeof defaultJobFilters
 export function discoveryFilters(query: string, history: boolean, filters: JobFilters) {
-  const date = z.iso.date().or(z.literal(''))
-  const fields = z
-    .object({
-      customer: z.string().trim().max(120),
-      delivery: z.enum(['', 'online', 'onsite', 'mixed', 'hybrid']),
-      status: z.enum(['', 'draft', 'published', 'filled', 'archived']),
-      currency: z.enum(['', 'EUR', 'AUD', 'USD', 'CHF']),
-      from: date,
-      to: date,
-      sort: z.enum(['soonest', 'newest', 'oldest', 'duration_asc', 'title', 'customer_asc']),
-      available_only: z.boolean(),
-    })
-    .parse(filters)
-  if (fields.to && fields.from > fields.to) throw new Error('invalid_range')
-  return {
-    ...fields,
-    q: z.string().trim().max(160).parse(query),
+  return jobFiltersSchema.parse({
+    ...filters,
+    customer: filters.customer.trim(),
+    q: query.trim(),
     include_history: history,
-    zone: 'Europe/Berlin',
-  }
+  })
 }
 
 export async function discoverJobs(

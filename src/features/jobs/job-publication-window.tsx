@@ -13,49 +13,7 @@ import { refreshJobState } from "./lifecycle-api";
 import "../operations/course-plan.css";
 import "./job-publication-i18n";
 
-const audienceSchema = z.enum(["marketplace", "selected", "priority"]);
-const personSchema = z.object({ id: z.uuid(), name: z.string() });
-const planSchema = z.object({
-  version: z.number().int().positive(),
-  time_zone: z.string(),
-  can_schedule: z.boolean(),
-  state: z
-    .enum([
-      "scheduled",
-      "active",
-      "released",
-      "expired",
-      "cancelled",
-      "blocked",
-    ])
-    .nullable(),
-  audience: audienceSchema.nullable(),
-  opens_at: z.iso.datetime({ offset: true }).nullable(),
-  selection_ends_at: z.iso.datetime({ offset: true }).nullable(),
-  invitees: z.array(
-    personSchema.extend({
-      status: z.enum([
-        "accepted",
-        "cancelled",
-        "expired",
-        "scheduled",
-        "available",
-      ]),
-    }),
-  ),
-});
-type Audience = z.infer<typeof audienceSchema>;
-type Person = z.infer<typeof personSchema>;
-type Schedule = {
-  audience: Audience;
-  opens_at: string | null;
-  selection_ends_at: string | null;
-  lecturer_ids: string[];
-};
-type Action =
-  | { kind: "schedule"; payload: Schedule }
-  | { kind: "cancel"; payload: Record<string, never> }
-  | { kind: "cancel_invitation"; payload: { lecturer_id: string } };
+import { audienceSchema,personSchema,planSchema,type Audience,type Person,type Schedule,type Action } from "../../../frontend/shared/jobs/publication.ts";
 
 export function JobPublicationWindow({
   actor,

@@ -22,6 +22,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import AcademyCreate from '~/components/organisms/AcademyCreate.vue'
 import AcademyGrants from '~/components/templates/AcademyGrants.vue'
 import AcademyLicence from '~/components/templates/AcademyLicence.vue'
+import AcademyBranding from '~/components/templates/AcademyBranding.vue'
 const { directory, status, reload } = useAcademyAuthority()
 const { capabilities } = useInstallation()
 const { session } = usePortalAuth()
@@ -127,6 +128,7 @@ async function submit(entry?: Creation, key?: string) {
       </template>
     </nav>
     <AcademyLicence />
+    <AcademyBranding v-if="directory.can_create_management&&writable&&session&&client" :client="client" :session="session"/>
     <p v-if="notice" role="status" class="text-sm">{{ notice }}</p>
     <p v-if="!writable" class="text-sm text-muted-foreground">
       Organisationen und Konten sind derzeit nur lesbar.

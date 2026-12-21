@@ -22,8 +22,21 @@ const customer = field('customer'),
   delivery = field('delivery'),
   status = field('status'),
   currency = field('currency'),
+  unit = field('unit'),
+  zone = field('zone'),
   sort = field('sort'),
   available = field('available_only')
+const bounds = {
+  min_total: 'Gesamt ab',
+  max_total: 'Gesamt bis',
+  min_rate: 'Satz ab',
+  max_rate: 'Satz bis',
+  min_hours: 'Stunden ab',
+  max_hours: 'Stunden bis',
+}
+function amount(key: keyof typeof bounds, raw: unknown) {
+  filters.value = { ...filters.value, [key]: String(raw ?? '').trim() === '' ? null : Number(raw) }
+}
 </script>
 <template>
   <details class="w-full rounded-lg border bg-card px-4 py-3 text-sm">
@@ -58,18 +71,45 @@ const customer = field('customer'),
         ></label
       >
       <label class="grid min-w-0 gap-1"
+        >Abrechnungseinheit<Select v-model="unit"
+          ><option value="">Alle Einheiten</option>
+          <option value="per_day">Tag</option>
+          <option value="per_hour">Stunde</option>
+          <option value="per_teaching_unit">Unterrichtseinheit</option>
+          <option value="fixed_total">Pauschal</option></Select
+        ></label
+      >
+      <label v-for="(label, key) in bounds" :key="key" class="grid min-w-0 gap-1"
+        >{{ label
+        }}<Input
+          type="number"
+          step="any"
+          min="0"
+          max="1000000000"
+          :model-value="filters[key] === null ? '' : String(filters[key])"
+          @update:model-value="amount(key, $event)"
+      /></label>
+      <label class="grid min-w-0 gap-1">Zeitzone<Input v-model="zone" required /></label>
+      <label class="grid min-w-0 gap-1"
         >Sortierung<Select v-model="sort">
           <option value="soonest">Nächster Termin</option>
           <option value="newest">Neueste zuerst</option>
           <option value="oldest">Älteste zuerst</option>
           <option value="duration_asc">Kürzeste zuerst</option>
           <option value="title">Titel</option>
+          <option value="total_asc">Gesamtbetrag aufsteigend</option>
+          <option value="total_desc">Gesamtbetrag absteigend</option>
+          <option value="rate_asc">Satz aufsteigend</option>
+          <option value="rate_desc">Satz absteigend</option>
+          <option value="topic_de_asc">Thema (DE)</option>
+          <option value="topic_en_asc">Thema (EN)</option>
           <option value="customer_asc">Auftraggeber</option>
         </Select></label
       >
     </div>
     <p v-if="invalid" role="alert" class="mt-2 text-danger">
-      Das Enddatum muss am oder nach dem Startdatum liegen.
+      Datumsbereich, Zeitzone und Grenzen prüfen. Beträge erfordern eine Währung, Sätze auch die
+      Abrechnungseinheit.
     </p>
     <div class="mt-3 flex flex-wrap gap-2">
       <Button

@@ -5,6 +5,7 @@ import Input from '~/components/ui/Input.vue'
 import { localDay } from '~/lib/agenda'
 import { localSlot, type SlotDraft } from '~/lib/course-planning'
 const slots = defineModel<SlotDraft[]>({ required: true })
+defineProps<{ timeZone?: string }>()
 function edit(index: number, field: 'start' | 'end', value?: string) {
   slots.value = slots.value.map((s, i) => (i === index ? { ...s, [field]: value ?? '' } : s))
 }
@@ -19,7 +20,7 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 </script>
 <template>
   <div class="grid min-w-0 gap-3">
-    <p class="text-xs text-muted-foreground">Ortszeit · {{ zone }}</p>
+    <p class="text-xs text-muted-foreground">Ortszeit · {{ timeZone ?? zone }}</p>
     <fieldset
       v-for="(slot, index) in slots"
       :key="slot.original?.id ?? index"

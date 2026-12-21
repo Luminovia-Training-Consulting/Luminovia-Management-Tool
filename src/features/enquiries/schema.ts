@@ -1,1 +1,1 @@
-export * from "../../../frontend/shared/enquiries/schema";
+export * from "../../../frontend/shared/enquiries/schema.ts";

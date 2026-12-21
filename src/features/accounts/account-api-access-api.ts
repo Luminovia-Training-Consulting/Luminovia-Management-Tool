@@ -1,35 +1,10 @@
 /** Runtime-checked account token administration RPCs. The issue result is never a query value. */
 import { queryOptions } from "@tanstack/react-query";
-import { z } from "zod";
+import { access, issued, token, type AccountApiScope } from "../../../frontend/shared/settings/account-api.ts";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 
-/** Scope names understood by the dedicated planning gateway. */
-export const accountApiScopes = ["planning.read", "planning.write"] as const;
-export type AccountApiScope = (typeof accountApiScopes)[number];
-
-const scopeList = z
-  .array(z.enum(accountApiScopes))
-  .max(accountApiScopes.length);
-const instant = z.iso.datetime({ offset: true });
-const token = z.object({
-  id: z.uuid(),
-  label: z.string(),
-  scopes: scopeList,
-  created_at: instant,
-  expires_at: instant,
-  last_used_at: instant.nullable(),
-  revoked_at: instant.nullable(),
-});
-const access = z.object({
-  eligible: z.boolean(),
-  scopes: scopeList,
-  tokens: z.array(token),
-});
-const issued = z.object({
-  token,
-  credential: z.string().regex(/^lvp_[0-9a-f-]{36}_[0-9a-f]{64}$/),
-});
+export { accountApiScopes, type AccountApiScope } from "../../../frontend/shared/settings/account-api.ts";
 
 /** Scope the server list to the current administrator and the exact target account. */
 export function accountApiAccessQuery(actorId: string, userId: string) {

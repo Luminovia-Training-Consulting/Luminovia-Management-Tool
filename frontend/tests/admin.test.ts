@@ -8,6 +8,10 @@ import { provisionCompany } from '../app/lib/people-management'
 import { availableProtocols, saveMail, testMail } from '../app/lib/admin-mail'
 import { supportAccess, type GrantList } from '../app/lib/academy-access'
 import { deletionStatus, deletionResources } from '../app/lib/admin-deletions'
+import { customerVisibility } from '../app/lib/customer-visibility'
+import { publishBrand } from '../app/lib/academy-brand'
+import { contactPrivacy, topicPrivacy } from '../app/lib/profile-privacy'
+import { readAvatar, selectAvatar } from '../app/lib/profile-avatar'
 const actor = '86027c97-4536-4518-878d-37aaf37a3c30'
 const id = '72965a78-2499-4edd-bddc-4c885caaa430'
 const at = '2026-03-29T00:00:00.123221Z'
@@ -69,6 +73,110 @@ it('uses half-open local dates, preserving the DST transition and rejecting wide
   for (const to of ['2026-03-28', '2026-02-31', '2026-07-01'])
     expect(() => auditRange({ ...filter, to })).toThrow('range')
 })
+it('keeps global and organisation disclosure policies separate and matches the reviewed revision', async () => {
+  const { ctx, rpc, responses } = fixture()
+  await expect(customerVisibility(ctx)).rejects.toThrow('denied')
+  const policy = { mode: 'inherit' as const, lead_hours: 168, revision: 5 }
+  await expect(customerVisibility({ ...ctx, permissions: ['jobs.manage'] }, id, policy)).rejects.toThrow(
+    'denied',
+  )
+  ctx.permissions.push('jobs.manage')
+  await expect(customerVisibility(ctx, undefined, policy)).rejects.toThrow()
+  expect(rpc).not.toHaveBeenCalled()
+  responses.save_organisation_assignment_customer_settings = { ...policy, revision: 6 }
+  await customerVisibility(ctx, id, policy)
+  expect(rpc).toHaveBeenCalledWith('save_organisation_assignment_customer_settings', {
+    p_mode: 'inherit',
+    p_organisation_id: id,
+    p_lead_hours: 168,
+    p_expected_revision: 5,
+  })
+})
+it('pins Academy branding and secure links to the same installation, actor and two versions', async () => {
+  const { ctx, responses, rpc } = fixture()
+  const local = { ...ctx, academy: { branding: true, writable: true, installationId: id } }
+  const links = {
+    installation_id: id,
+    version: 3,
+    privacy_url: null,
+    support_url: null,
+    legal_url: null,
+    terms_url: null,
+  }
+  const draft = {
+    name: 'Schule',
+    short_name: 'S',
+    theme_color: '#aaccee',
+    privacy_url: '',
+    support_url: 'https://example.invalid/',
+    legal_url: '',
+    terms_url: '',
+  }
+  await expect(
+    publishBrand(local, { ...draft, support_url: 'javascript:bad' }, 2, links, false),
+  ).rejects.toThrow()
+  await expect(
+    publishBrand({ ...local, academy: { ...local.academy, writable: false } }, draft, 2, links, false),
+  ).rejects.toThrow('denied')
+  expect(rpc).not.toHaveBeenCalled()
+  const branding = {
+    installation_id: id,
+    version: 3,
+    name: draft.name,
+    short_name: draft.short_name,
+    theme_color: draft.theme_color,
+  }
+  responses.save_academy_white_label = {
+    branding,
+    links: { ...links, version: 4, support_url: draft.support_url },
+  }
+  expect((await publishBrand(local, draft, 2, links, false)).branding.name).toBe('Schule')
+  expect(rpc).toHaveBeenCalledWith(
+    'save_academy_white_label',
+    expect.objectContaining({ p_expected_brand_version: 2, p_expected_links_version: 3 }),
+  )
+  branding.installation_id = actor
+  await expect(publishBrand(local, draft, 2, links, false)).rejects.toThrow('changed')
+})
+it('sends only reviewed consent flags and allows withdrawing expertise visibility', async () => {
+  const { ctx, rpc, responses } = fixture()
+  const contact = {
+    can_share: true,
+    version: 5,
+    email_visible: false,
+    phone_visible: true,
+    email_address: 'test@example.invalid',
+    phone_number: '012345',
+  }
+  await expect(contactPrivacy(ctx, { ...contact, can_share: false })).rejects.toThrow('denied')
+  responses.save_contact_visibility_preferences = { ...contact, version: 6 }
+  await contactPrivacy(ctx, contact)
+  expect(rpc).toHaveBeenCalledWith('save_contact_visibility_preferences', {
+    p_payload: { phone_visible: true, email_visible: false },
+    p_expected_version: 5,
+  })
+  await expect(topicPrivacy(ctx, { visible: true, version: 4, can_share: false })).rejects.toThrow('denied')
+  responses.save_profile_topic_preferences = { visible: false, version: 5, can_share: false }
+  await topicPrivacy(ctx, { visible: false, version: 4, can_share: false })
+})
+it('checks selected avatar before write and requires the exact gateway version before preview', async () => {
+  const { ctx, rpc, responses } = fixture()
+  const config = { supabaseUrl: 'https://example.invalid/backend', supabasePublishableKey: 'public' }
+  responses.profile_avatar = { version_id: actor, updated_at: at }
+  await expect(selectAvatar(ctx, config, id)).rejects.toThrow('changed')
+  expect(rpc).toHaveBeenCalledTimes(1)
+  const send = vi
+    .fn()
+    .mockResolvedValue(
+      new Response('wrong', { headers: { 'Content-Type': 'image/png', 'X-Avatar-Version': actor } }),
+    )
+  vi.stubGlobal('fetch', send)
+  try {
+    await expect(readAvatar(ctx, config, id)).rejects.toThrow()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
 it('reads deletion receipts and authorized resources only by GET, without accepting a change of kind', async () => {
   const { ctx, invoke } = fixture()
   await expect(deletionStatus({ ...ctx, roles: [] })).rejects.toThrow('denied')
@@ -76,11 +184,9 @@ it('reads deletion receipts and authorized resources only by GET, without accept
   const yes = { data: { can_admin: true, kinds: ['course_template'] } }
   invoke.mockResolvedValueOnce({ data: { can_admin: false, kinds: ['course_template'] } })
   await expect(deletionStatus(ctx)).rejects.toThrow('denied')
-  invoke
-    .mockResolvedValueOnce(yes)
-    .mockResolvedValueOnce({
-      data: { items: [{ operation_id: actor, id, kind: 'course_template', status: 'pending' }] },
-    })
+  invoke.mockResolvedValueOnce(yes).mockResolvedValueOnce({
+    data: { items: [{ operation_id: actor, id, kind: 'course_template', status: 'pending' }] },
+  })
   expect((await deletionStatus(ctx)).items[0]?.status).toBe('pending')
   invoke.mockResolvedValueOnce(yes)
   await expect(deletionResources(ctx, 'account', '')).rejects.toThrow('denied')

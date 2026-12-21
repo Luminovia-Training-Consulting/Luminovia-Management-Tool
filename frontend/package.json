@@ -20,6 +20,7 @@
     "@zip.js/zip.js": "2.25.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
+    "ical.js": "2.2.1",
     "lucide-vue-next": "1.0.0",
     "luxon": "3.7.2",
     "nuxt": "4.7.1",

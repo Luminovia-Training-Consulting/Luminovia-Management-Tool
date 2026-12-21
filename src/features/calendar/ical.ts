@@ -1,113 +1,16 @@
-import { DateTime } from "luxon";
-import { z } from "zod";
 import { getRuntimeBrand } from "../branding/runtime-brand";
-import { calendarExportSchema } from "./schema";
+import {
+  calendarFile as snapshot,
+  globalEventCalendarFile as publication,
+  type CalendarExportEvent,
+} from "../../../frontend/shared/calendar/ical.ts";
 import type { GlobalEvent } from "./publications-schema";
+export { calendarExportSchema, type CalendarExportEvent } from "../../../frontend/shared/calendar/ical.ts";
 
-export { calendarExportSchema } from "./schema";
-export type CalendarExportEvent = z.infer<typeof calendarExportSchema>[number];
-type CalendarEntry = Omit<CalendarExportEvent, "kind"> & {
-  kind: CalendarExportEvent["kind"] | "global";
-};
-
-function text(value: string) {
-  return value
-    .replace(/\r\n?/g, "\n")
-    .split("")
-    .filter((char) => {
-      const code = char.charCodeAt(0);
-      return code === 9 || code === 10 || (code >= 32 && code !== 127);
-    })
-    .join("")
-    .replace(/\\/g, "\\\\")
-    .replace(/\n/g, "\\n")
-    .replace(/;/g, "\\;")
-    .replace(/,/g, "\\,");
+export function calendarFile(input: CalendarExportEvent[], name: string, generatedAt?: string) {
+  return snapshot(input, name, generatedAt, getRuntimeBrand().shortName);
 }
 
-// RFC 5545 limits content lines to 75 octets. Never split a UTF-8 character.
-function fold(line: string) {
-  let result = "";
-  let length = 0;
-  for (const char of line) {
-    const point = char.codePointAt(0)!;
-    const bytes =
-      point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
-    if (length + bytes > 75) {
-      result += "\r\n ";
-      length = 1;
-    }
-    result += char;
-    length += bytes;
-  }
-  return result;
-}
-
-function instant(value: string) {
-  const date = DateTime.fromISO(value, { setZone: true }).toUTC();
-  if (!date.isValid) throw new Error("Invalid calendar instant");
-  return date.toFormat("yyyyMMdd'T'HHmmss'Z'");
-}
-
-function formatCalendar(
-  events: CalendarEntry[],
-  name: string,
-  generatedAt: string,
-) {
-  const prodBrand =
-    getRuntimeBrand()
-      .shortName.replace(/[\r\n/]+/g, " ")
-      .trim() || "Luminovia";
-  const lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    `PRODID:-//${prodBrand}//Portal Calendar//DE`,
-    "CALSCALE:GREGORIAN",
-    // A deliberate file snapshot is not an iTIP scheduling transaction.
-    // METHOD:PUBLISH would require an ORGANIZER (RFC 5546 section 3.2.1).
-    `X-WR-CALNAME:${text(name)}`,
-  ];
-  let stamp: string | undefined;
-  for (const event of events) {
-    if (Date.parse(event.ends_at) <= Date.parse(event.starts_at))
-      throw new Error("Invalid calendar interval");
-    stamp ??= instant(generatedAt);
-    lines.push(
-      "BEGIN:VEVENT",
-      `UID:${event.kind}.${event.id}@luminovia.org`,
-      `DTSTAMP:${stamp}`,
-      `DTSTART:${instant(event.starts_at)}`,
-      `DTEND:${instant(event.ends_at)}`,
-      `SUMMARY:${text(event.title)}`,
-      `X-LUMINOVIA-TIME-ZONE:${text(event.time_zone)}`,
-      "CLASS:PRIVATE",
-      "TRANSP:OPAQUE",
-      "END:VEVENT",
-    );
-  }
-  return [...lines, "END:VCALENDAR", ""].map(fold).join("\r\n");
-}
-
-export function calendarFile(
-  input: CalendarExportEvent[],
-  name: string,
-  generatedAt = new Date().toISOString(),
-) {
-  return formatCalendar(calendarExportSchema.parse(input), name, generatedAt);
-}
-
-/** Serialize one visible publication without embedding the related link or its description. */
-export function globalEventCalendarFile(
-  event: GlobalEvent,
-  name: string,
-  generatedAt = new Date().toISOString(),
-) {
-  if (!event.published || event.archived_at !== null)
-    throw new Error("The event must be published");
-  const { id, title, starts_at, ends_at, time_zone } = event;
-  return formatCalendar(
-    [{ id, title, starts_at, ends_at, time_zone, kind: "global" }],
-    name,
-    generatedAt,
-  );
+export function globalEventCalendarFile(event: GlobalEvent, name: string, generatedAt?: string) {
+  return publication(event, name, generatedAt, getRuntimeBrand().shortName);
 }
