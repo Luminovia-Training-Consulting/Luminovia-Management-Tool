@@ -76,9 +76,21 @@ export function exchangeError(
           : http === 408 || http === 504
             ? 'Die Zeit für die Anfrage ist abgelaufen. Wiederhole denselben Vorgang.'
             : undefined
+  const transport = detail.step === 'upload' ? data.transport : undefined
+  const transferAdvice =
+    detail.step !== 'upload'
+      ? undefined
+      : transport === 'timeout' || http === 408 || http === 504
+        ? 'Die Übertragung des Anhangs hat das Zeitlimit erreicht. Wiederhole denselben Import.'
+        : transport === 'network'
+          ? 'Die Verbindung zum Dateidienst wurde unterbrochen. Wiederhole denselben Import.'
+          : http === 502 || http === 503
+            ? 'Der Dateidienst ist vorübergehend nicht erreichbar. Wiederhole denselben Import später.'
+            : undefined
   const locator = /^course_json_[a-z_]{1,68}$/.test(reason) ? reason : undefined
   const message =
     known ??
+    transferAdvice ??
     (key && key !== 'exportError' ? labels[key][0] : undefined) ??
     advice ??
     (detail.step === 'upload'
@@ -88,7 +100,8 @@ export function exchangeError(
         : fallback)
   return {
     code:
-      native ??
+      (detail.step === 'upload' && native === 'TRANSFER_FAILED' && http ? 'HTTP_' + http : native) ??
+      (transport === 'timeout' ? 'TRANSFER_TIMEOUT' : transport === 'network' ? 'TRANSFER_NETWORK' : undefined) ??
       locator?.toUpperCase() ??
       (http
         ? 'HTTP_' + http
