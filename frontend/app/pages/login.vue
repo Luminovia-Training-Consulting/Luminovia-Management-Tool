@@ -14,6 +14,7 @@ const router = useRouter()
 const configured = !!usePortal()
 const {
   authenticated,
+  supportSession,
   ready,
   busy,
   error,
@@ -35,9 +36,10 @@ const {
   requestReset,
 } = usePortalAuth()
 watch(
-  authenticated,
-  (allowed) => {
+  [authenticated, supportSession],
+  ([allowed, support]) => {
     if (allowed) void router.replace('/')
+    else if (support) void router.replace('/support/access')
   },
   { immediate: true },
 )

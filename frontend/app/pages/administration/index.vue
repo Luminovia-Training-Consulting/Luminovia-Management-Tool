@@ -203,8 +203,9 @@ async function submit(entry?: Creation, key?: string) {
           :key="row.id"
           class="flex flex-wrap justify-between gap-2 py-4"
         >
-          <span class="break-words font-medium">{{ row.name }}</span
-          ><span class="text-muted-foreground">{{ row.time_zone }}</span>
+          <span class="break-words font-medium">{{ row.name }}</span><span class="text-muted-foreground">{{
+            row.time_zone
+          }}</span>
         </li>
       </ul>
       <Button v-if="count > limit" variant="outline" @click="limit += 20">Weitere anzeigen</Button>

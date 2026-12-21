@@ -6,7 +6,9 @@ export default defineConfig({
   timeout: 60000,
   use: { baseURL, channel: process.env.CHROME_CHANNEL, trace: 'off' },
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 39127',
+    command: process.env.LV_STATIC_TEST === '1'
+      ? 'npm run build && npm run preview -- --port 39127'
+      : 'npm run dev -- --host 127.0.0.1 --port 39127',
     url: baseURL,
     timeout: 120000,
     env: {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
@@ -15,6 +15,13 @@ const mode = ref<'invite' | 'password'>('invite')
 const scope = ref<Scope>({ role: 'lecturer', organisation_id: null })
 const zone = ref(Intl.DateTimeFormat().resolvedOptions().timeZone)
 let key: string | undefined
+watch(
+  [name, email, password, mode, scope, zone],
+  () => {
+    key = undefined
+  },
+  { flush: 'sync' },
+)
 function submit() {
   if (props.busy) return
   key ??= crypto.randomUUID()
@@ -35,7 +42,7 @@ function submit() {
 }
 </script>
 <template>
-  <form @submit.prevent="submit" @input="key = undefined" @change="key = undefined">
+  <form @submit.prevent="submit">
     <fieldset :disabled="busy" class="grid min-w-0 gap-4 text-sm">
       <label class="grid gap-1"
         >{{ kind === 'organisation' ? 'Name der Organisation' : 'Anzeigename'

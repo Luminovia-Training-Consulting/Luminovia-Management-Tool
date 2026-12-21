@@ -1,6 +1,7 @@
 import type { Component } from 'vue'
 import {
   Bell,
+  Search,
   BookOpen,
   CalendarDays,
   LayoutDashboard,
@@ -62,6 +63,7 @@ const portal: Group[] = [
     label: 'Arbeitsbereich',
     items: [
       { to: '/', label: 'Übersicht', icon: LayoutDashboard },
+      { to: '/search', label: 'Suche', icon: Search },
       { to: '/calendar', label: 'Kalender', icon: CalendarDays },
       { to: '/courses', label: 'Kurse', icon: BookOpen },
       { to: '/templates', label: 'Vorlagen', icon: Files },

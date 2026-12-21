@@ -22,7 +22,7 @@ export type PortalAuth = ReturnType<typeof createPortalAuth>['auth']
 /** One instance per client app. Never put access or refresh tokens in Nuxt payloads. */
 export function createPortalAuth(
   client: SupabaseClient | null,
-  options?: { backend: string; key: string; link: PortalLink | null },
+  options?: { backend: string; key: string; link: PortalLink | null; supportInstallationId?: string },
 ) {
   let link = options?.link ?? null
   const linkType = shallowRef(link?.type)
@@ -32,6 +32,8 @@ export function createPortalAuth(
   const notice = shallowRef('')
   let resetActor: string | null = null
   const session = shallowRef<Session | null>(null)
+  // A diagnostic-only identity must never become a portal session or receive portal grants.
+  const supportSession = shallowRef<Session | null>(null)
   const permissions = shallowRef<readonly string[]>([])
   const factors = shallowRef<readonly Factor[]>([])
   const error = shallowRef(!client ? noConfig : link?.type === 'invalid' ? invalidLink : '')
@@ -46,6 +48,7 @@ export function createPortalAuth(
 
   function clearAccess() {
     session.value = null
+    supportSession.value = null
     permissions.value = []
     factors.value = []
     enrollment.value = null
@@ -74,12 +77,14 @@ export function createPortalAuth(
       const result = await client.rpc('portal_access')
       if (version !== revision) return
       const code = result.error?.code
-      if (code === '42501' || (!result.error && result.data !== true)) {
+      const denied = code === '42501' || (!result.error && result.data === false)
+      const installationId = options?.supportInstallationId
+      if ((denied && !installationId) || (!result.error && result.data !== true && !denied)) {
         clearAccess()
         error.value = noAccess
         return
       }
-      if (result.error && code !== 'PT412' && code !== 'PT428') throw result.error
+      if (!denied && result.error && code !== 'PT412' && code !== 'PT428') throw result.error
       const mfa = client.auth.mfa
       const assurance = await mfa.getAuthenticatorAssuranceLevel()
       if (version !== revision) return
@@ -108,6 +113,33 @@ export function createPortalAuth(
         error.value = ''
         return
       }
+      if (denied) {
+        if (!installationId) throw new Error('denied')
+        const { supportAccess } = await import('./academy-access')
+        if (version !== revision) return
+        const result = await supportAccess(
+          {
+            client,
+            session: next,
+            signal: AbortSignal.timeout(15000),
+            roles: [],
+            permissions: [],
+            zone: 'UTC',
+            academy: { installationId, writable: false },
+          },
+          { p_action: 'list' },
+        )
+        if (version !== revision) return
+        if (result.action !== 'list' || (!result.can_read && !result.can_manage)) {
+          clearAccess()
+          error.value = noAccess
+          return
+        }
+        if (!supportSession.value) clearAccess()
+        supportSession.value = next
+        error.value = ''
+        return
+      }
       const access = await client.rpc('get_my_permissions')
       if (version !== revision) return
       if (access.error || !Array.isArray(access.data) || !access.data.every((v) => typeof v === 'string'))
@@ -119,6 +151,7 @@ export function createPortalAuth(
         permissions.value = [...grants]
       }
       session.value = next
+      supportSession.value = null
       error.value = ''
     } catch {
       if (version === revision) {
@@ -359,7 +392,7 @@ export function createPortalAuth(
   function recheck() {
     if (checking && checking === pending) return checking
     if (current && !busy.value && ready.value && !disposed) {
-      pending = check(current, !!session.value)
+      pending = check(current, !!session.value || !!supportSession.value)
       const request = pending
       checking = request
       void request.finally(() => {
@@ -379,6 +412,7 @@ export function createPortalAuth(
 
   const auth = {
     session: computed(() => session.value),
+    supportSession: computed(() => supportSession.value),
     authenticated: computed(() => !!session.value),
     permissions: computed(() => permissions.value),
     ready: computed(() => ready.value),

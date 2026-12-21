@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import AsyncState from '~/components/molecules/AsyncState.vue'
-definePageMeta({ path: '/admin/reset', alias: ['/reset'] })
+// The Rust-only installation has no legacy reset socket or schema replay.
+// Drop old fragments, query strings and unverified status receipts.
+definePageMeta({
+  path: '/admin/reset',
+  alias: ['/reset', '/reset-status'],
+  redirect: () => ({ path: '/admin', query: {}, hash: '', replace: true }),
+})
 </script>
-<template>
-  <AsyncState state="denied" message="Das Zurücksetzen der Installation ist im Portal nicht verfügbar." />
-</template>
+<template><span /></template>

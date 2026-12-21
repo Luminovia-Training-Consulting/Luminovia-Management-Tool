@@ -63,6 +63,42 @@ function fixture(initial: Session | null = null, link: PortalLink | null = null)
 }
 
 describe('portal authentication', () => {
+  it('only publishes a separate support identity after a successful scoped list and drops revoked access', async () => {
+    const installationId = '62a54f84-d612-4b2c-a19b-4acd5577d93f'
+    const { api } = fixture(account)
+    let active = true
+    const rpc = vi.fn((key: string) =>
+      key === 'portal_access'
+        ? Promise.resolve(denied('42501'))
+        : {
+            setHeader: vi.fn().mockReturnThis(),
+            abortSignal: async () =>
+              ok({
+                action: 'list',
+                installation_id: installationId,
+                can_read: active,
+                can_manage: false,
+                can_issue: false,
+                grants: [],
+              }),
+          },
+    )
+    const { auth, initialize } = createPortalAuth({ auth: api, rpc } as unknown as SupabaseClient, {
+      backend: 'https://example.invalid',
+      key: 'test',
+      link: null,
+      supportInstallationId: installationId,
+    })
+    await initialize()
+    expect(auth.authenticated.value).toBe(false)
+    expect(auth.permissions.value).toEqual([])
+    expect(auth.session.value).toBeNull()
+    expect(auth.supportSession.value?.user.id).toBe(account.user.id)
+    active = false
+    await auth.recheck()
+    expect(auth.supportSession.value).toBeNull()
+    expect(rpc.mock.calls.map(([key]) => key)).not.toContain('get_my_permissions')
+  })
   it('pins optional MFA to the initiating account and publishes its upgraded session', async () => {
     const { auth, initialize, api } = fixture(account)
     await initialize()

@@ -12,6 +12,9 @@ export default defineNuxtPlugin(() => {
   const { auth, initialize, dispose } = createPortalAuth(portal, {
     backend: config.supabaseUrl,
     key: config.supabasePublishableKey,
+    supportInstallationId: ['customer-managed', 'customer-self-hosted'].includes(config.installationEdition)
+      ? config.installationId
+      : undefined,
     link,
   })
   const router = useRouter()
@@ -22,6 +25,7 @@ export default defineNuxtPlugin(() => {
     async (to) => {
       if (to.path === '/help') return
       await started
+      if (to.path === '/support/access' && auth.supportSession.value) return
       if (to.path === '/login') {
         if (auth.authenticated.value) return navigateTo('/', { replace: true })
         return
@@ -31,21 +35,21 @@ export default defineNuxtPlugin(() => {
     { global: true },
   )
 
-  const stop = watch([auth.ready, auth.authenticated], ([ready, allowed]) => {
+  const stop = watch([auth.ready, auth.authenticated, auth.supportSession], ([ready, allowed, support]) => {
     if (
       ready &&
       !allowed &&
+      !(support && router.currentRoute.value.path === '/support/access') &&
       router.currentRoute.value.matched.length &&
       !['/login', '/help'].includes(router.currentRoute.value.path)
     ) {
       void router.replace('/login')
     }
   })
-  const timer = window.setInterval(() => {
-    if (auth.authenticated.value && document.visibilityState === 'visible') void auth.recheck()
-  }, 30_000)
+  const timer = window.setInterval(resume, 30_000)
   function resume() {
-    if (auth.authenticated.value && document.visibilityState === 'visible') void auth.recheck()
+    if ((auth.authenticated.value || auth.supportSession.value) && document.visibilityState === 'visible')
+      void auth.recheck()
   }
   document.addEventListener('visibilitychange', resume)
   if (import.meta.hot) {

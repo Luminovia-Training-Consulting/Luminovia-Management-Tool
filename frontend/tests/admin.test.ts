@@ -7,6 +7,7 @@ import { readBrand, saveBrand, parseCustomerDraft, readCustomer } from '../app/l
 import { provisionCompany } from '../app/lib/people-management'
 import { availableProtocols, saveMail, testMail } from '../app/lib/admin-mail'
 import { supportAccess, type GrantList } from '../app/lib/academy-access'
+import { deletionStatus, deletionResources } from '../app/lib/admin-deletions'
 const actor = '86027c97-4536-4518-878d-37aaf37a3c30'
 const id = '72965a78-2499-4edd-bddc-4c885caaa430'
 const at = '2026-03-29T00:00:00.123221Z'
@@ -67,6 +68,36 @@ it('uses half-open local dates, preserving the DST transition and rejecting wide
   expect(range).toMatchObject({ p_from: '2026-03-28T23:00:00.000Z', p_to: '2026-03-29T22:00:00.000Z' })
   for (const to of ['2026-03-28', '2026-02-31', '2026-07-01'])
     expect(() => auditRange({ ...filter, to })).toThrow('range')
+})
+it('reads deletion receipts and authorized resources only by GET, without accepting a change of kind', async () => {
+  const { ctx, invoke } = fixture()
+  await expect(deletionStatus({ ...ctx, roles: [] })).rejects.toThrow('denied')
+  expect(invoke).not.toHaveBeenCalled()
+  const yes = { data: { can_admin: true, kinds: ['course_template'] } }
+  invoke.mockResolvedValueOnce({ data: { can_admin: false, kinds: ['course_template'] } })
+  await expect(deletionStatus(ctx)).rejects.toThrow('denied')
+  invoke
+    .mockResolvedValueOnce(yes)
+    .mockResolvedValueOnce({
+      data: { items: [{ operation_id: actor, id, kind: 'course_template', status: 'pending' }] },
+    })
+  expect((await deletionStatus(ctx)).items[0]?.status).toBe('pending')
+  invoke.mockResolvedValueOnce(yes)
+  await expect(deletionResources(ctx, 'account', '')).rejects.toThrow('denied')
+  const item = { id, kind: 'course_template', label: 'Kurs', owner_label: '', can_delete: true }
+  invoke.mockResolvedValueOnce(yes).mockResolvedValueOnce({ data: { items: [item], next_cursor: id } })
+  expect((await deletionResources(ctx, 'course_template', 'Test & mehr')).items[0]).not.toHaveProperty(
+    'can_delete',
+  )
+  invoke
+    .mockResolvedValueOnce(yes)
+    .mockResolvedValueOnce({ data: { items: [{ ...item, kind: 'account' }], next_cursor: null } })
+  await expect(deletionResources(ctx, 'course_template', '')).rejects.toThrow('changed')
+  for (const [path, opts] of invoke.mock.calls) {
+    expect(path).toMatch(/^accounts\/v1\/deletions\/(access|operations|resources\?kind=course_template&)/)
+    expect(opts.method).toBe('GET')
+    expect(opts).not.toHaveProperty('body')
+  }
 })
 it('binds log rows and JSON to the requested filter, strips arbitrary fields and rejects rogue cursors', async () => {
   const { ctx, responses, rpc } = fixture()

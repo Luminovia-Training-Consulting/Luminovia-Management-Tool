@@ -1,6 +1,11 @@
 import { expect, type Page } from '@playwright/test'
 export const actor = '86027c97-4536-4518-878d-37aaf37a3c30'
-export async function signIn(page: Page, permissions = ['courses.manage'], customInstallation = false, heading='Übersicht') {
+export async function signIn(
+  page: Page,
+  permissions = ['courses.manage'],
+  customInstallation = false,
+  heading = 'Übersicht',
+) {
   const id = actor
   const user = {
     id,
@@ -46,5 +51,5 @@ export async function signIn(page: Page, permissions = ['courses.manage'], custo
   await page.getByLabel('E-Mail-Adresse').fill(user.email)
   await page.locator('#password').fill('Test-only-passphrase')
   await page.getByRole('button', { name: 'Anmelden', exact: true }).click()
-  if(heading)await expect(page.getByRole('heading', { name: heading })).toBeVisible({ timeout: 15000 })
+  if (heading) await expect(page.getByRole('heading', { name: heading })).toBeVisible({ timeout: 15000 })
 }

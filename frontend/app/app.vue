@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRuntimeConfig, useRouter } from '#app'
-import { LogOut } from 'lucide-vue-next'
+import { RouterLink } from 'vue-router'
+import { LogOut, Search } from 'lucide-vue-next'
 import { useAcademyAuthority } from '~/composables/useAcademyAuthority'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortalBrand } from '~/composables/usePortalBrand'
@@ -42,7 +43,7 @@ const accessible = computed(() => capabilities.value && editionAllows(capabiliti
   <NuxtPage v-slot="{ Component, route: page }">
     <component
       :is="Component"
-      v-if="['/login', '/auth/callback', '/auth/password', '/help'].includes(page.path)"
+      v-if="['/login', '/auth/callback', '/auth/password', '/help', '/support/access'].includes(page.path)"
     />
     <AppShell
       v-else-if="ready && authenticated"
@@ -55,8 +56,13 @@ const accessible = computed(() => capabilities.value && editionAllows(capabiliti
       :brand="brandName"
       :brand-logo="brandLogo"
     >
-      <template #user
-        ><Button
+      <template #user>
+        <Button v-if="capabilities && !capabilities.academy" as-child variant="ghost" size="icon">
+          <RouterLink to="/search" aria-label="Portal durchsuchen" title="Portal durchsuchen"
+            ><Search aria-hidden="true"
+          /></RouterLink>
+        </Button>
+        <Button
           variant="ghost"
           size="icon"
           aria-label="Abmelden"

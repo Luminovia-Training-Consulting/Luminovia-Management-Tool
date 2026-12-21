@@ -46,6 +46,7 @@ export function adminLinks(roles: readonly string[], permissions: readonly strin
   add('files', '/admin/files', 'Dateibibliothek', jobs || courses)
   add('platform', '/admin/audit', 'Aktivitätsprotokoll', has('audit.read') || has('audit.activity.read'))
   add('platform', '/admin/mail', 'E-Mail und Zustellung', has('mail.settings.manage'))
+  add('platform', '/admin/deletions', 'Löschvorgänge', admin && has('users.manage'))
   add(
     'platform',
     '/admin/platform/json',
