@@ -420,6 +420,34 @@
   padding-inline: 10px;
 }
 
+.course-view-link-group {
+  display: inline-flex;
+  align-items: stretch;
+  max-inline-size: 100%;
+}
+
+.course-view-link-group > .button {
+  min-block-size: 44px;
+  border-radius: 0;
+}
+
+.course-view-link-group > .button:first-child {
+  border-start-start-radius: 10px;
+  border-end-start-radius: 10px;
+}
+
+.course-view-link-group > .button:last-child {
+  flex: 0 0 auto;
+  margin-inline-start: -1px;
+  border-start-end-radius: 10px;
+  border-end-end-radius: 10px;
+}
+
+.course-view-link-group > .button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
 .operations-course .operations-session-summary {
   display: flex;
   gap: 0.5rem;

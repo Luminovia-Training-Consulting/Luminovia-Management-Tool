@@ -1,10 +1,18 @@
 /** Runtime-checked account token administration RPCs. The issue result is never a query value. */
 import { queryOptions } from "@tanstack/react-query";
-import { access, issued, token, type AccountApiScope } from "../../../frontend/shared/settings/account-api.ts";
+import {
+  access,
+  issued,
+  token,
+  type AccountApiScope,
+} from "../../../frontend/shared/settings/account-api.ts";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 
-export { accountApiScopes, type AccountApiScope } from "../../../frontend/shared/settings/account-api.ts";
+export {
+  accountApiScopes,
+  type AccountApiScope,
+} from "../../../frontend/shared/settings/account-api.ts";
 
 /** Scope the server list to the current administrator and the exact target account. */
 export function accountApiAccessQuery(actorId: string, userId: string) {

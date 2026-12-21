@@ -254,10 +254,10 @@ describe('linked course appointments', () => {
   })
 })
 describe('course run deletion', () => {
-  it('requires admin and kind permission before preview, confirmation or recovery', async () => {
+  it('requires course_run kind permission before preview, confirmation or recovery and allows non-admin holders', async () => {
     const { ctx, invoke } = fixture()
     for (const data of [
-      { ...access, can_admin: false },
+      { ...access, can_admin: false, kinds: [] },
       { ...access, kinds: ['course_template'] },
     ]) {
       invoke.mockResolvedValue({ data })
@@ -266,6 +266,10 @@ describe('course run deletion', () => {
       await expect(removeRun(ctx, runAttempt(review, id, true, 'DELETE'))).rejects.toThrow('denied')
     }
     expect(invoke.mock.calls.every((call) => call[0].endsWith('/access'))).toBe(true)
+    invoke
+      .mockResolvedValueOnce({ data: { can_admin: false, kinds: ['course_run'] } })
+      .mockResolvedValueOnce({ data: review })
+    await expect(reviewRun(ctx, id)).resolves.toEqual(review)
   })
   it('restricts review to the matching single run and exact acknowledgement', () => {
     for (const invalid of [

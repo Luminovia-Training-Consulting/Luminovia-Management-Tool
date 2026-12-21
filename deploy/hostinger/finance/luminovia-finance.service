@@ -30,4 +30,4 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 MemoryMax=512M
-TasksMax=32
+TasksMax=128

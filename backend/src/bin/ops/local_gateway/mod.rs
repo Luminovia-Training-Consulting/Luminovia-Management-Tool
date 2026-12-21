@@ -1032,6 +1032,9 @@ where
     });
     let _ = http1::Builder::new()
         .preserve_header_case(false)
+        .keep_alive(true)
+        .timer(hyper_util::rt::TokioTimer::new())
+        .header_read_timeout(Duration::from_secs(15))
         .serve_connection(TokioIo::new(stream), svc)
         .with_upgrades()
         .await;

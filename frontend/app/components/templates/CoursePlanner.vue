@@ -12,7 +12,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import Select from '~/components/ui/Select.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { courseTitle, type CourseDetail } from '~/lib/course-library'
-import { companyLimit, type Company } from '~/lib/company-directory'
+import { companyLimit, type ActiveCompany } from '~/lib/company-directory'
 import { readTemplates, templateLimit, type CourseTemplate } from '~/lib/template-library'
 import {
   mayPlan,
@@ -86,7 +86,7 @@ function adopt(value: Adoption) {
   preset.value = value.selection
 }
 const templates = shallowRef<CourseTemplate[]>(props.template ? [props.template] : [])
-const companies = shallowRef<Company[]>([])
+const companies = shallowRef<ActiveCompany[]>([])
 const moreTemplates = ref(false)
 const moreCompanies = ref(false)
 const loading = ref(0)

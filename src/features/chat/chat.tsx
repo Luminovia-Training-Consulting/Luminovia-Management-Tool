@@ -106,7 +106,8 @@ function ChatDirectory({ actor }: { actor: string }) {
   const navigationKey = useLocation().key;
   const selectedId = params.get("room");
   const messageId = params.get("message");
-  const rooms = useQuery(chatRoomsQuery(actor));
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
+  const rooms = useQuery(chatRoomsQuery(actor, realtimeConnected));
   const pinOptions = chatRoomPinsQuery(actor);
   const archiveOptions = chatRoomArchivesQuery(actor);
   const pins = useQuery(pinOptions);
@@ -146,7 +147,7 @@ function ChatDirectory({ actor }: { actor: string }) {
   // facet controls. Listing and opening unfiltered rooms use their own query.
   const needsFacets = showFacets || Boolean(category || needle);
   const directoryFilters = useQuery({
-    ...chatDirectoryFiltersQuery(actor),
+    ...chatDirectoryFiltersQuery(actor, realtimeConnected),
     enabled: needsFacets,
   });
   const showArchived = filter.archived;
@@ -974,6 +975,7 @@ function ChatDirectory({ actor }: { actor: string }) {
               }
               headingRef={threadHeading}
               onBack={backToRooms}
+              onRealtimeStatus={setRealtimeConnected}
             />
           ) : selectedId ? (
             <div className="chat-room-denied">

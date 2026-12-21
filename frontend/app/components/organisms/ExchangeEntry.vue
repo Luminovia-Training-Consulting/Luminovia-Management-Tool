@@ -52,6 +52,14 @@ const copy = defineModel<boolean>('copy', { required: true })
     >
       <Paperclip class="size-4 shrink-0" aria-hidden="true" />{{ file }}
     </p>
+    <p
+      v-for="(file, index) in row.skippedPdfs"
+      :key="'pdf-' + index"
+      class="flex items-center gap-2 break-all text-xs text-muted-foreground"
+    >
+      <Paperclip class="size-3.5 shrink-0" aria-hidden="true" />PDF-Anhang wird beim JSON-Import übersprungen:
+      {{ file }}
+    </p>
     <TransferDiagnostic v-if="row.issue" :issue="row.issue" />
     <template v-else-if="state?.receipt">
       <p class="break-all font-mono text-xs text-muted-foreground">Import-ID {{ state.requestId }}</p>

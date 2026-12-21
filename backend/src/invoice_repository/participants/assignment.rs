@@ -131,11 +131,13 @@ async fn store(db: &mut PgConnection, user: &str, run: &str, action_at: &str) ->
     let notice = (prior
         .as_ref()
         .is_none_or(|(status, _)| status != "enrolled"))
-    .then_some(Notice::Enrolment(user));
+    .then_some(Notice::ParticipantEnrolment(user));
     if let Some(notice) = notice {
         notice.arm(db, run).await?;
     }
-    let milestone = Milestone::Enrolment.arm(db, notice.is_some()).await?;
+    let milestone = Milestone::ParticipantEnrolment
+        .arm(db, notice.is_some())
+        .await?;
     if let Some((_, pinned)) = prior.as_ref() {
         let content = enrolment_pins::on_update(db, run, user, "enrolled", *pinned).await?;
         let changed = crate::invoice_repository::scoped_activity_dao::Scoped::Restore(run, content)

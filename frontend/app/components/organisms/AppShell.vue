@@ -76,7 +76,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       id="desktop-navigation"
       :class="
         cn(
-          'sticky top-0 hidden h-dvh shrink-0 flex-col overflow-y-auto border-r border-hairline bg-surface lg:flex',
+          'sticky top-0 hidden h-dvh shrink-0 flex-col overflow-y-auto border-r border-hairline bg-surface motion-safe:transition-[width] duration-200 lg:flex',
           collapsed ? 'w-18' : 'w-64',
         )
       "
@@ -134,7 +134,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
 
     <div class="min-w-0 flex-1">
       <header
-        class="max-md:sticky max-md:top-0 max-md:z-30 flex min-h-16 flex-wrap items-center gap-2 border-b border-hairline bg-surface px-2 py-2 sm:px-5 lg:px-6"
+        class="sticky top-0 z-30 flex min-h-16 flex-wrap items-center gap-2 border-b border-hairline bg-surface/95 px-2 py-2 backdrop-blur-md sm:px-5 lg:px-6"
       >
         <Button
           type="button"
@@ -174,12 +174,12 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
         </div>
         <slot name="user" />
       </header>
-      <div class="flex items-start gap-6 p-4 sm:p-6 lg:p-8">
+      <div class="mx-auto flex w-full max-w-[100rem] items-start gap-6 p-4 sm:p-6 lg:p-8">
         <main
           ref="main"
           id="main-content"
           tabindex="-1"
-          class="min-w-0 flex-1 scroll-mt-20 focus:outline-none max-md:[&_:focus-visible]:scroll-mt-20"
+          class="min-w-0 flex-1 scroll-mt-20 focus:outline-none [&_:focus-visible]:scroll-mt-20"
         >
           <slot />
         </main>

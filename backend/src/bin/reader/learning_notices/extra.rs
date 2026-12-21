@@ -4,16 +4,24 @@ use sea_query::{Expr, ExprTrait, Query, SelectStatement};
 fn c(alias: &'static str, field: &'static str) -> Expr {
     Expr::col((alias, field))
 }
-fn recipient(alias: &'static str, field: &'static str, kind: &'static str) -> SelectStatement {
+fn recipient_from(
+    scope_view: &'static str,
+    alias: &'static str,
+    field: &'static str,
+    kind: &'static str,
+) -> SelectStatement {
     Query::select()
         .expr_as(c(alias, field), "user_id")
         .columns([("a", "kind"), ("a", "resource_id")])
-        .from_as(("private", "learning_notice_scope"), "a")
+        .from_as(("private", scope_view), "a")
         .and_where(c("a", "kind").eq(kind))
         .take()
 }
 pub(super) fn weighted() -> SelectStatement {
-    recipient("t", "user_id", "course_weighted_grade_released")
+    weighted_from("learning_notice_scope")
+}
+pub(super) fn weighted_from(scope_view: &'static str) -> SelectStatement {
+    recipient_from(scope_view, "t", "user_id", "course_weighted_grade_released")
         .join_as(
             InnerJoin,
             ("private", "course_weighted_releases"),
@@ -28,7 +36,10 @@ pub(super) fn weighted() -> SelectStatement {
         .take()
 }
 pub(super) fn exam() -> SelectStatement {
-    recipient("t", "learner_id", "course_text_exam_graded")
+    exam_from("learning_notice_scope")
+}
+pub(super) fn exam_from(scope_view: &'static str) -> SelectStatement {
+    recipient_from(scope_view, "t", "learner_id", "course_text_exam_graded")
         .join_as(
             InnerJoin,
             ("private", "course_text_exam_reviews"),
@@ -49,7 +60,10 @@ pub(super) fn exam() -> SelectStatement {
         .take()
 }
 pub(super) fn enrolled() -> SelectStatement {
-    recipient("e", "user_id", "academy_course_enrolled")
+    enrolled_from("learning_notice_scope")
+}
+pub(super) fn enrolled_from(scope_view: &'static str) -> SelectStatement {
+    recipient_from(scope_view, "e", "user_id", "academy_course_enrolled")
         .join_as(
             InnerJoin,
             ("public", "course_enrolments"),
@@ -63,7 +77,10 @@ pub(super) fn enrolled() -> SelectStatement {
         .take()
 }
 pub(super) fn assigned() -> SelectStatement {
-    recipient("e", "user_id", "course_assignment_published")
+    assigned_from("learning_notice_scope")
+}
+pub(super) fn assigned_from(scope_view: &'static str) -> SelectStatement {
+    recipient_from(scope_view, "e", "user_id", "course_assignment_published")
         .join_as(
             InnerJoin,
             ("private", "course_assignments"),

@@ -44,7 +44,10 @@ it.skipIf(!sample)(
           return crypto.randomUUID();
         },
       );
-      expect(prepared).toBe(row.packageData.materials?.length ?? 0);
+      const expected = (row.packageData.materials ?? []).filter(
+        (item) => item.mime_type !== "application/pdf",
+      ).length;
+      expect(prepared).toBe(expected);
       expect(command.p_payload.materials.length).toBe(prepared);
     }
   },

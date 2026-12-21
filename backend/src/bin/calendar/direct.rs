@@ -21,6 +21,9 @@ pub(crate) async fn configured(app: Router) -> Result<Router, &'static str> {
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .acquire_timeout(Duration::from_secs(2))
+        .idle_timeout(Some(Duration::from_secs(60)))
+        .max_lifetime(Some(Duration::from_secs(900)))
+        .test_before_acquire(false)
         .after_connect(|db, _| {
             Box::pin(async move {
                 if !dao::safe_login(db).await? {

@@ -1,0 +1,232 @@
+// @vitest-environment happy-dom
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { shallowRef } from 'vue'
+import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import LtiSelectionCard from '../app/components/organisms/LtiSelectionCard.vue'
+import LtiToolForm from '../app/components/organisms/LtiToolForm.vue'
+import CourseLtiTools from '../app/components/templates/CourseLtiTools.vue'
+import {
+  isHttpsUrl,
+  ltiAuthorizeFields,
+  ltiSessionMatches,
+  parseLtiAuthorizeQuery,
+  type LtiTool,
+  type LtiToolList,
+} from '../app/lib/lti'
+
+const actorId = '53efe02c-35e5-4db4-bfa7-72b168d53a52'
+const otherActorId = '53efe02c-35e5-4db4-bfa7-72b168d53a53'
+const sessionA = '11111111-1111-4111-8111-111111111111'
+const sessionB = '22222222-2222-4222-8222-222222222222'
+const runId = '02cf61e1-98ab-41e0-b2ab-4bd33c59bc55'
+const toolId = 'eafc64db-de0d-44cc-af22-1318245cf84d'
+const linkId = 'eafc64db-de0d-44cc-af22-1318245cf84e'
+
+function makeJwt(sessionId: string, aal: 'aal1' | 'aal2' = 'aal2'): string {
+  const payload = btoa(JSON.stringify({ session_id: sessionId, aal }))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '')
+  return `hdr.${payload}.sig`
+}
+
+const sampleTool: LtiTool = {
+  id: toolId,
+  title: 'GeoGebra Lab',
+  active: true,
+  version: 2,
+  client_id: 'geogebra-client',
+  login_uri: 'https://tool.example/login',
+  redirect_uri: 'https://tool.example/redirect',
+  target_uri: 'https://tool.example/launch',
+  can_select: true,
+  can_withdraw: true,
+  links: [{ id: linkId, title: 'Geometrie Modul 1' }],
+}
+
+const portalRef = shallowRef<SupabaseClient | null>(null)
+const sessionRef = shallowRef<Session | null>(null)
+
+vi.mock('~/composables/usePortal', () => ({
+  usePortal: () => portalRef.value,
+}))
+
+vi.mock('~/composables/usePortalAuth', () => ({
+  usePortalAuth: () => ({
+    session: sessionRef,
+    ready: shallowRef(true),
+    permissions: shallowRef<readonly string[]>([]),
+  }),
+}))
+
+afterEach(() => {
+  portalRef.value = null
+  sessionRef.value = null
+  vi.clearAllMocks()
+})
+
+describe('lti library helpers', () => {
+  it('validates strict https URLs', () => {
+    expect(isHttpsUrl('https://tool.example/launch?a=1')).toBe(true)
+    expect(isHttpsUrl('http://tool.example/launch')).toBe(false)
+    expect(isHttpsUrl('javascript:alert(1)')).toBe(false)
+    expect(isHttpsUrl('not a url')).toBe(false)
+  })
+
+  it('matches only identical actor and native session boundary', () => {
+    const base = { user: { id: actorId }, access_token: makeJwt(sessionA, 'aal2') }
+    const same = { user: { id: actorId }, access_token: makeJwt(sessionA, 'aal2') }
+    const otherUser = { user: { id: otherActorId }, access_token: makeJwt(sessionA, 'aal2') }
+    const rotatedSession = { user: { id: actorId }, access_token: makeJwt(sessionB, 'aal2') }
+    const downgradedAal = { user: { id: actorId }, access_token: makeJwt(sessionA, 'aal1') }
+    const missingClaim = { user: { id: actorId }, access_token: 'opaque-token' }
+
+    expect(ltiSessionMatches(base, same)).toBe(true)
+    expect(ltiSessionMatches(base, otherUser)).toBe(false)
+    expect(ltiSessionMatches(base, rotatedSession)).toBe(false)
+    expect(ltiSessionMatches(base, downgradedAal)).toBe(false)
+    expect(ltiSessionMatches(base, missingClaim)).toBe(false)
+    expect(ltiSessionMatches(base, null)).toBe(false)
+  })
+
+  it('parses all 10 unique authorize query fields and rejects missing or duplicate ones', () => {
+    const params = new URLSearchParams()
+    for (const field of ltiAuthorizeFields) {
+      params.set(field, `val-${field}`)
+    }
+    const parsed = parseLtiAuthorizeQuery(`?${params.toString()}`)
+    expect(parsed.scope).toBe('val-scope')
+    expect(parsed.state).toBe('val-state')
+    expect(Object.keys(parsed)).toHaveLength(10)
+
+    const missing = new URLSearchParams(params)
+    missing.delete('nonce')
+    expect(() => parseLtiAuthorizeQuery(`?${missing.toString()}`)).toThrow('lti_parameters')
+
+    const duplicate = new URLSearchParams(params)
+    duplicate.append('state', 'second-state')
+    expect(() => parseLtiAuthorizeQuery(`?${duplicate.toString()}`)).toThrow('lti_parameters')
+
+    const empty = new URLSearchParams(params)
+    empty.set('login_hint', '')
+    expect(() => parseLtiAuthorizeQuery(`?${empty.toString()}`)).toThrow('lti_parameters')
+  })
+})
+
+describe('LtiSelectionCard', () => {
+  it('emits publish and disables the publish button when published', async () => {
+    const selection = {
+      run_id: runId,
+      title: 'Arbeitsblatt 3',
+      target_uri: 'https://tool.example/resource/3',
+      published: false,
+      line_item: { label: 'Punkte', maximum: 20 },
+    }
+    const view = mount(LtiSelectionCard, {
+      props: { selection, busy: false, published: false },
+    })
+    expect(view.text()).toContain('Arbeitsblatt 3')
+    expect(view.text()).toContain('https://tool.example/resource/3')
+    expect(view.text()).toContain('Punkte')
+    expect(view.text()).toContain('20')
+
+    const button = view.get('button')
+    expect(button.attributes('disabled')).toBeUndefined()
+    await button.trigger('click')
+    expect(view.emitted('publish')).toHaveLength(1)
+
+    await view.setProps({ published: true })
+    expect(view.get('button').attributes('disabled')).toBeDefined()
+    view.unmount()
+  })
+})
+
+describe('LtiToolForm', () => {
+  it('emits save with expected fields and sets client_id readonly when editing', async () => {
+    const createView = mount(LtiToolForm, { props: { tool: null } })
+    expect(createView.get('input[name="client_id"]').attributes('readonly')).toBeUndefined()
+
+    await createView.get('input[name="title"]').setValue('  Neues Tool  ')
+    await createView.get('input[name="client_id"]').setValue('client-123')
+    await createView.get('input[name="login_uri"]').setValue('https://tool.example/login')
+    await createView.get('input[name="redirect_uri"]').setValue('https://tool.example/redirect')
+    await createView.get('input[name="target_uri"]').setValue('https://tool.example/target')
+    await createView.get('[role="checkbox"]').trigger('click')
+    await createView.get('form').trigger('submit')
+
+    expect(createView.emitted('save')).toEqual([
+      [
+        {
+          title: 'Neues Tool',
+          client_id: 'client-123',
+          login_uri: 'https://tool.example/login',
+          redirect_uri: 'https://tool.example/redirect',
+          target_uri: 'https://tool.example/target',
+          active: true,
+        },
+      ],
+    ])
+    createView.unmount()
+
+    const editView = mount(LtiToolForm, { props: { tool: sampleTool } })
+    expect(editView.get('input[name="client_id"]').attributes('readonly')).toBeDefined()
+    expect((editView.get('input[name="title"]').element as HTMLInputElement).value).toBe(
+      'GeoGebra Lab',
+    )
+    editView.unmount()
+  })
+})
+
+describe('CourseLtiTools', () => {
+  it('loads tools, renders launch button and manager add/edit forms', async () => {
+    const list: LtiToolList = {
+      can_manage: true,
+      can_launch: true,
+      tools: [sampleTool],
+    }
+    const abortSignal = vi.fn().mockResolvedValue({ data: list, error: null })
+    const rpc = vi.fn(() => ({ abortSignal }))
+    portalRef.value = { rpc } as unknown as SupabaseClient
+    sessionRef.value = {
+      access_token: makeJwt(sessionA, 'aal2'),
+      user: { id: actorId },
+    } as Session
+
+    const view = mount(CourseLtiTools, { props: { run: runId, readOnly: false } })
+    await flushPromises()
+
+    expect(rpc).toHaveBeenCalledWith('course_lti_tools', { p_run_id: runId })
+    expect(view.get('button[aria-label="GeoGebra Lab öffnen"]').text()).toBe('GeoGebra Lab')
+    expect(view.get('button[aria-label="Geometrie Modul 1 öffnen"]').text()).toBe(
+      'Geometrie Modul 1',
+    )
+
+    const manageTrigger = view.findAll('button').find((b) => b.text().includes('Lernwerkzeuge verwalten'))
+    expect(manageTrigger).toBeDefined()
+    await manageTrigger!.trigger('click')
+    await flushPromises()
+
+    const addBtn = view.findAll('button').find((b) => b.text().includes('Lernwerkzeug registrieren'))
+    expect(addBtn).toBeDefined()
+    await addBtn!.trigger('click')
+    await flushPromises()
+    expect(view.find('input[name="client_id"]').exists()).toBe(true)
+    expect(view.get('input[name="client_id"]').attributes('readonly')).toBeUndefined()
+
+    const settingsTrigger = view
+      .findAll('button')
+      .find((b) => b.text().includes('Einstellungen für GeoGebra Lab'))
+    expect(settingsTrigger).toBeDefined()
+    await settingsTrigger!.trigger('click')
+    await flushPromises()
+
+    const editBtn = view.findAll('button').find((b) => b.text().includes('Registrierung bearbeiten'))
+    expect(editBtn).toBeDefined()
+    await editBtn!.trigger('click')
+    await flushPromises()
+    expect(view.get('input[name="client_id"]').attributes('readonly')).toBeDefined()
+
+    view.unmount()
+  })
+})

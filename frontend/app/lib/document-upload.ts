@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { documentEndpoint } from './document-download'
 import { assertCurrent } from './portal-setup'
 export const expenseReceiptFiles = '.pdf,.png,.jpeg,.jpg,.webp'
+export const learningSubmissionMaxBytes = 10 * 1024 * 1024
 export type UploadTarget = (
   | { scope: 'expense-receipt'; kind: 'expense_receipt' }
   | { scope: 'personal'; kind: 'cv' | 'certificate' | 'contract'; ownerId?: string }
@@ -11,6 +12,13 @@ export type UploadTarget = (
   | { scope: 'organisation'; kind: 'organisation_contract'; organisationId: string }
   | { scope: 'room'; roomId: string; kind: 'chat' }
   | { scope: 'job_before' | 'job_after'; kind: 'material'; jobId: string }
+  | {
+      scope: 'assignment-submission'
+      kind: 'participant_submission'
+      runId: string
+      assignmentId: string
+    }
+  | { scope: 'course-submission'; kind: 'participant_submission'; runId: string }
 ) & { replaceId?: string }
 
 export const acceptedFiles = '.pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx'
@@ -41,12 +49,21 @@ export async function uploadDocument(
   const endpoint = documentEndpoint(config.supabaseUrl)
   const academy = 'targetId' in target
   const receipt = target.scope === 'expense-receipt'
+  const submission =
+    target.scope === 'assignment-submission' || target.scope === 'course-submission'
   if (receipt) {
     if (target.replaceId !== undefined) throw new Error('upload_scope')
-    if (file.size > 10 * 1024 * 1024) throw new Error('file_size')
+    if (file.size > learningSubmissionMaxBytes) throw new Error('file_size')
     if (!expenseReceiptFiles.split(',').some((ext) => file.name.toLowerCase().endsWith(ext)))
       throw new Error('file_type')
     endpoint.searchParams.set('mode', target.scope)
+  } else if (submission) {
+    if (target.replaceId !== undefined) throw new Error('upload_scope')
+    if (file.size > learningSubmissionMaxBytes) throw new Error('file_size')
+    endpoint.searchParams.set('mode', target.scope)
+    form.set('course_run_id', z.uuid().parse(target.runId))
+    if (target.scope === 'assignment-submission')
+      form.set('assignment_id', z.uuid().parse(target.assignmentId))
   } else if (academy) {
     if (target.replaceId !== undefined) throw new Error('upload_scope')
     if (target.scope === 'academy-attendance' && !file.name.toLowerCase().endsWith('.pdf'))
@@ -64,7 +81,7 @@ export async function uploadDocument(
     throw new Error('file_type')
   if (target.scope === 'organisation')
     form.set('contract_organisation_id', z.uuid().parse(target.organisationId))
-  else if (!academy && !receipt) form.set('scope', target.scope)
+  else if (!academy && !receipt && !submission) form.set('scope', target.scope)
   const owner =
     target.scope === 'personal' &&
     target.kind !== 'invoice' &&
@@ -95,7 +112,22 @@ export async function uploadDocument(
     headers: { Authorization: 'Bearer ' + session.access_token, apikey: config.supabasePublishableKey },
     body: form,
   })
-  if (!response.ok) throw new Error('HTTP ' + response.status)
+  if (!response.ok) {
+    if (submission && (response.status === 422 || response.status === 503)) {
+      try {
+        const body = (await response.json()) as { error?: unknown }
+        if (body.error === 'scan_rejected' || body.error === 'scanner_unavailable')
+          throw new Error(body.error)
+      } catch (err) {
+        if (
+          err instanceof Error &&
+          (err.message === 'scan_rejected' || err.message === 'scanner_unavailable')
+        )
+          throw err
+      }
+    }
+    throw new Error('HTTP ' + response.status)
+  }
   const { document } = z
     .object({
       document: z.object({
@@ -103,8 +135,10 @@ export async function uploadDocument(
         current_version_id: z.uuid(),
         status: z.literal('clean'),
         owner_id: z.literal(owner),
-        scope: z.literal(target.scope === 'organisation' || academy || receipt ? 'personal' : target.scope),
-        ...(academy ? { uploaded_by: z.literal(session.user.id) } : {}),
+        scope: z.literal(
+          target.scope === 'organisation' || academy || receipt || submission ? 'personal' : target.scope,
+        ),
+        ...(academy || submission ? { uploaded_by: z.literal(session.user.id) } : {}),
         kind: z.literal(target.kind),
         ...(target.scope === 'room' ? { room_id: z.literal(target.roomId) } : {}),
         ...('jobId' in target ? { job_id: z.literal(target.jobId) } : {}),
@@ -116,10 +150,15 @@ export async function uploadDocument(
   return document
 }
 
-export function uploadFailure(error: unknown) {
+export function uploadFailure(error: unknown, maxMiB = 100) {
   const code = error instanceof Error ? error.message : ''
-  if (code === 'file_size' || code === 'HTTP 413') return 'Wähle eine nicht leere Datei bis 100 MiB.'
+  if (code === 'file_size' || code === 'HTTP 413')
+    return `Wähle eine nicht leere Datei bis ${maxMiB} MiB.`
   if (code === 'file_type' || code === 'HTTP 415') return 'Dieses Dateiformat wird nicht unterstützt.'
+  if (code === 'scan_rejected' || code === 'HTTP 422')
+    return 'Die Datei wurde von der Sicherheitsprüfung abgelehnt.'
+  if (code === 'scanner_unavailable')
+    return 'Die Sicherheitsprüfung ist derzeit nicht verfügbar. Bitte versuche es später erneut.'
   if (code === 'HTTP 403') return 'Du hast keine Berechtigung für diesen Upload.'
   if (code === 'HTTP 408' || (error instanceof Error && error.name === 'TimeoutError'))
     return 'Zeitüberschreitung beim Upload. Bitte prüfe die Dateiliste und versuche es erneut.'

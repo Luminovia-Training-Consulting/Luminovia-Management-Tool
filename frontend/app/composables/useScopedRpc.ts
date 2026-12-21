@@ -28,20 +28,19 @@ export function useScopedRpc(allowed: () => boolean = () => true, includeAcademy
       allowed,
       authenticated,
       () => session.value?.user.id,
-      () => session.value?.access_token,
       () => permissions.value.join(','),
       () => capabilities.value?.edition,
       online,
       revision,
     ],
     ([can, active], _, cleanup) => {
-      const actor = session.value
+      const actorId = session.value?.user.id
       const flags = capabilities.value
       if (
         !can ||
         !active ||
         !client ||
-        !actor ||
+        !actorId ||
         !flags ||
         (!includeAcademy && flags.academy) ||
         !online.value
@@ -51,7 +50,12 @@ export function useScopedRpc(allowed: () => boolean = () => true, includeAcademy
       }
       const run = new AbortController()
       cleanup(() => run.abort())
-      request.value = (method, args) => sessionRequest(client, actor, method, args, run.signal)
+      request.value = (method, args) => {
+        const current = session.value
+        if (!authenticated.value || !current || current.user.id !== actorId)
+          return Promise.reject(new Error('session_changed'))
+        return sessionRequest(client, current, method, args, run.signal)
+      }
     },
     { immediate: true, flush: 'sync' },
   )

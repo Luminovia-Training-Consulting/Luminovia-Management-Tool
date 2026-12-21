@@ -3,6 +3,7 @@ import { useEffect, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ErrorState, Loading, Notice } from "../../components/common";
+import { readFailure } from "../../lib/database-errors";
 import { db } from "../../lib/supabase";
 import { installationBrand } from "../../lib/installation-brand";
 import { useOnline } from "../../lib/online";
@@ -84,12 +85,20 @@ function OnlineAcademyCourseAccess({
       | "authenticator"
       | null
     > => {
-      const { data, error } = await db()
+      const { data, error, status } = await db()
         .rpc("installation_capabilities")
         .abortSignal(signal);
       if (error?.code === "PT428") return "password-setup";
       if (error?.code === authenticatorRequired) return "authenticator";
-      if (error) throw error;
+      if (error) {
+        if (typeof status === "number" && !("status" in error)) {
+          throw Object.assign(
+            new Error(error.message ?? "installation_capabilities_failed"),
+            { code: error.code, status },
+          );
+        }
+        throw error;
+      }
       if (
         !data ||
         !installationBrand.installationId ||
@@ -108,7 +117,15 @@ function OnlineAcademyCourseAccess({
       if (access.error?.code === "PT428") return "password-setup";
       if (access.error?.code === authenticatorRequired) return "authenticator";
       if (access.error?.code === "42501") return null;
-      if (access.error) throw access.error;
+      if (access.error) {
+        if (typeof access.status === "number" && !("status" in access.error)) {
+          throw Object.assign(
+            new Error(access.error.message ?? "portal_access_failed"),
+            { code: access.error.code, status: access.status },
+          );
+        }
+        throw access.error;
+      }
       return access.data === true
         ? {
             access: data.licence_status,
@@ -117,17 +134,23 @@ function OnlineAcademyCourseAccess({
         : null;
     },
   });
+  const failure = query.isError ? readFailure(query.error) : undefined;
+  const accessDenied =
+    failure?.key === "readForbidden" || failure?.key === "readSession";
   const writeAccessLost =
     (query.isSuccess &&
       (typeof query.data !== "object" || query.data?.access !== "active")) ||
-    (query.error && "code" in query.error && query.error.code === "42501");
+    accessDenied;
   useEffect(() => {
     if (query.isFetchedAfterMount && writeAccessLost) onWriteAccessLost?.();
   }, [onWriteAccessLost, query.isFetchedAfterMount, writeAccessLost]);
 
   if (query.isPending || (query.isFetching && !query.isFetchedAfterMount))
     return <Loading />;
-  if (query.isError) return <ErrorState retry={() => void query.refetch()} />;
+  if (query.isError && (query.data === undefined || accessDenied))
+    return (
+      <ErrorState error={query.error} retry={() => void query.refetch()} />
+    );
   if (query.data === "password-setup")
     return (
       <Password

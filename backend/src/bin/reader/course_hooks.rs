@@ -146,79 +146,162 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     delivery(out, login)
 }
 
+struct Branch {
+    name: &'static str,
+    kind: &'static str,
+    event_type: &'static str,
+    query: &'static str,
+}
+
+const BRANCHES: &[Branch] = &[
+    Branch {
+        name: "assigned",
+        kind: "assigned",
+        event_type: "course.assignment_changed",
+        query: r#"select j.course_run_id run,s.kind,null::text audience,true clean,true required
+      from scope s join public.job_claims c on c.id=s.key join public.jobs j on j.id=c.job_id
+      where c.xmin in(select xid from writes)
+        and c.status='confirmed' and exists(select from private.allocate_claims a where a.id=c.id)"#,
+    },
+    Branch {
+        name: "released",
+        kind: "released",
+        event_type: "course.assignment_changed",
+        query: r#"select j.course_run_id run,s.kind,null::text audience,true clean,true required
+      from scope s join public.job_claims c on c.id=s.key join public.jobs j on j.id=c.job_id
+      where c.xmin in(select xid from writes)
+        and c.status='cancelled' and exists(select from private.release_write_claims t where t.id=c.id)"#,
+    },
+    Branch {
+        name: "enrolment",
+        kind: "enrolment",
+        event_type: "course.enrolment_changed",
+        query: r#"select c.course_run_id run,s.kind,null::text audience,true clean,true required
+      from scope s join private.enrol_write_registration e on e.course_run_id=s.key
+      join public.course_enrolments c using(course_run_id,user_id)
+      where c.xmin in(select xid from writes)"#,
+    },
+    Branch {
+        name: "participant_enrolment",
+        kind: "enrolment",
+        event_type: "course.enrolment_changed",
+        query: r#"select s.key run,s.kind,null::text audience,true clean,true required
+      from scope s
+      where current_setting('request.path',true)='/rpc/assign_company_participant_courses' and exists(
+          select from private.participant_assign_enrolments a join public.course_enrolments e using(course_run_id,user_id)
+          where e.course_run_id=s.key and e.status='enrolled' and e.xmin in(select xid from writes))"#,
+    },
+    Branch {
+        name: "pathway_enrolment",
+        kind: "enrolment",
+        event_type: "course.enrolment_changed",
+        query: r#"select s.key run,s.kind,null::text audience,true clean,true required
+      from scope s
+      where current_setting('request.path',true) in ('/rpc/enrol_learning_program','/rpc/start_learning_program_course') and exists(
+          select from private.path_enrol_courses a join public.course_enrolments e using(course_run_id,user_id)
+          where e.course_run_id=s.key and e.status='enrolled' and e.xmin in(select xid from writes))"#,
+    },
+    Branch {
+        name: "text_exam",
+        kind: "text_exam",
+        event_type: "course.exam_published",
+        query: r#"select s.key run,s.kind,null::text audience,true clean,true required
+      from scope s
+      where current_setting('request.path',true)='/rpc/course_text_exam_action'
+      and exists(select from private.assess_text_papers a join private.course_text_exam_versions v using(run_id,revision)
+        where v.run_id=s.key and v.published_at is not null and v.xmin in(select xid from writes))"#,
+    },
+    Branch {
+        name: "exam_document",
+        kind: "exam_document",
+        event_type: "course.exam_published",
+        query: r#"select d.run_id run,s.kind,d.audience::text audience,v.status='clean' and v.sha256 is not null clean,
+        exists(select from private.course_exam_settings e where e.run_id=d.run_id and e.required) required
+      from scope s join private.timed_pdf_links a on a.id=s.key
+      join private.course_exam_documents d on d.id=a.id join public.document_versions v on v.id=d.version_id
+      where d.xmin in(select xid from writes)
+        and d.audience='students' and d.removed_at is null"#,
+    },
+    Branch {
+        name: "exam_schedule_setting",
+        kind: "exam_setting",
+        event_type: "course.exam_published",
+        query: r#"select e.run_id run,s.kind,null::text audience,exists(select from private.course_exam_documents d
+        join public.document_versions v on v.id=d.version_id where d.run_id=e.run_id
+        and d.removed_at is null and d.audience='students' and v.status='clean' and v.sha256 is not null) clean,e.required
+      from scope s join private.course_exam_settings e on e.run_id=s.key
+      where e.xmin in(select xid from writes)
+        and exists(select from private.timed_schedule_settings a where a.run_id=e.run_id)"#,
+    },
+    Branch {
+        name: "exam_lock_setting",
+        kind: "exam_setting",
+        event_type: "course.exam_published",
+        query: r#"select e.run_id run,s.kind,null::text audience,exists(select from private.course_exam_documents d
+        join public.document_versions v on v.id=d.version_id where d.run_id=e.run_id
+        and d.removed_at is null and d.audience='students' and v.status='clean' and v.sha256 is not null) clean,e.required
+      from scope s join private.course_exam_settings e on e.run_id=s.key
+      where e.xmin in(select xid from writes)
+        and exists(select from private.exam_lock_settings a where a.run_id=e.run_id)"#,
+    },
+    Branch {
+        name: "attendance",
+        kind: "attendance",
+        event_type: "course.attendance_changed",
+        query: r#"select t.course_run_id run,s.kind,null::text audience,true clean,true required
+      from scope s join private.ws_edit_attendance a on a.session_id=s.key
+      join private.course_attendance c using(session_id,user_id) join public.course_sessions t on t.id=a.session_id
+      where c.xmin in(select xid from writes)
+        and (c.state<>'reported' or c.register_status is not null)"#,
+    },
+    Branch {
+        name: "completion",
+        kind: "completion",
+        event_type: "course.completion_changed",
+        query: r#"select c.run_id run,s.kind,null::text audience,true clean,true required
+      from scope s join private.ws_edit_cert a on a.id=s.key join private.course_completion_records c on c.id=a.id
+      where c.xmin in(select xid from writes)"#,
+    },
+    Branch {
+        name: "workspace_material",
+        kind: "material",
+        event_type: "course.material_published",
+        query: r#"select d.run_id run,s.kind,d.audience::text audience,v.status='clean' and v.sha256 is not null clean,true required
+      from scope s join private.course_resources d on d.id=s.key join public.document_versions v on v.id=d.version_id
+      where d.xmin in(select xid from writes) and d.removed_at is null
+        and exists(select from private.ws_lock_resource a where a.id=d.id)"#,
+    },
+    Branch {
+        name: "publish_material",
+        kind: "material",
+        event_type: "course.material_published",
+        query: r#"select d.run_id run,s.kind,d.audience::text audience,v.status='clean' and v.sha256 is not null clean,true required
+      from scope s join private.course_resources d on d.id=s.key join public.document_versions v on v.id=d.version_id
+      where d.xmin in(select xid from writes) and d.removed_at is null
+        and exists(select from private.material_publish_shares a where a.id=d.id)"#,
+    },
+];
+
 // A claim can be inserted under a savepoint. This backend holds transaction
-// ID locks for the writing subtransaction and its parent.
+// ID locks for the writing subtransaction and its parent. Isolate each writer
+// branch at plan time so PostgreSQL never plans unrelated security-barrier views.
 fn sources(out: &mut impl Write, login: &str) -> io::Result<()> {
-    writeln!(
-        out,
-        r#"create or replace view private.course_hook_source with (security_barrier=true) as
+    for branch in BRANCHES {
+        writeln!(
+            out,
+            r#"create or replace view private.course_hook_source_{name} with (security_barrier=true) as
  with scope as materialized (
     select current_setting('luminovia.milestone_kind',true) kind,
         nullif(current_setting('luminovia.milestone_key',true),'')::uuid key
     where session_user='{login}'::name and current_user='authenticated'::name
         and current_setting('request.method',true)='POST' and auth.jwt()->>'role'='authenticated'
+        and current_setting('luminovia.milestone_kind',true)='{kind}'
         and exists(select from private.reader_identity where operational or participant)
  ), writes as materialized (
     select transactionid xid from pg_locks where locktype='transactionid'
         and granted and mode='ExclusiveLock' and pid=pg_backend_pid()
  ), source as (
-    select j.course_run_id run,s.kind,null::text audience,true clean,true required
-      from scope s join public.job_claims c on c.id=s.key join public.jobs j on j.id=c.job_id
-      where c.xmin in(select xid from writes) and
-       ((s.kind='assigned' and c.status='confirmed' and exists(select from private.allocate_claims a where a.id=c.id))
-        or (s.kind='released' and c.status='cancelled' and exists(select from private.release_write_claims t where t.id=c.id)))
-    union all
-    select c.course_run_id,s.kind,null,true,true
-      from scope s join private.enrol_write_registration e on e.course_run_id=s.key
-      join public.course_enrolments c using(course_run_id,user_id)
-      where s.kind='enrolment' and c.xmin in(select xid from writes)
-    union all
-    select s.key,s.kind,null,true,true
-      from scope s
-      where s.kind='enrolment' and (
-        (current_setting('request.path',true)='/rpc/assign_company_participant_courses' and exists(
-          select from private.participant_assign_enrolments a join public.course_enrolments e using(course_run_id,user_id)
-          where e.course_run_id=s.key and e.status='enrolled' and e.xmin in(select xid from writes)))
-        or (current_setting('request.path',true) in ('/rpc/enrol_learning_program','/rpc/start_learning_program_course') and exists(
-          select from private.path_enrol_courses a join public.course_enrolments e using(course_run_id,user_id)
-          where e.course_run_id=s.key and e.status='enrolled' and e.xmin in(select xid from writes))))
-    union all
-    select s.key,s.kind,null,true,true
-      from scope s
-      where s.kind='text_exam' and current_setting('request.path',true)='/rpc/course_text_exam_action'
-      and exists(select from private.assess_text_papers a join private.course_text_exam_versions v using(run_id,revision)
-        where v.run_id=s.key and v.published_at is not null and v.xmin in(select xid from writes))
-    union all
-    select d.run_id,s.kind,d.audience::text,v.status='clean' and v.sha256 is not null,
-        exists(select from private.course_exam_settings e where e.run_id=d.run_id and e.required)
-      from scope s join private.timed_pdf_links a on a.id=s.key
-      join private.course_exam_documents d on d.id=a.id join public.document_versions v on v.id=d.version_id
-      where s.kind='exam_document' and d.xmin in(select xid from writes)
-        and d.audience='students' and d.removed_at is null
-    union all
-    select e.run_id,s.kind,null,exists(select from private.course_exam_documents d
-        join public.document_versions v on v.id=d.version_id where d.run_id=e.run_id
-        and d.removed_at is null and d.audience='students' and v.status='clean' and v.sha256 is not null),e.required
-      from scope s join private.course_exam_settings e on e.run_id=s.key
-      where s.kind='exam_setting' and e.xmin in(select xid from writes)
-        and (exists(select from private.timed_schedule_settings a where a.run_id=e.run_id)
-         or exists(select from private.exam_lock_settings a where a.run_id=e.run_id))
-    union all
-    select t.course_run_id,s.kind,null,true,true
-      from scope s join private.ws_edit_attendance a on a.session_id=s.key
-      join private.course_attendance c using(session_id,user_id) join public.course_sessions t on t.id=a.session_id
-      where s.kind='attendance' and c.xmin in(select xid from writes)
-        and (c.state<>'reported' or c.register_status is not null)
-    union all
-    select c.run_id,s.kind,null,true,true
-      from scope s join private.ws_edit_cert a on a.id=s.key join private.course_completion_records c on c.id=a.id
-      where s.kind='completion' and c.xmin in(select xid from writes)
-    union all
-    select d.run_id,s.kind,d.audience::text,v.status='clean' and v.sha256 is not null,true
-      from scope s join private.course_resources d on d.id=s.key join public.document_versions v on v.id=d.version_id
-      where s.kind='material' and d.xmin in(select xid from writes) and d.removed_at is null
-        and (exists(select from private.ws_lock_resource a where a.id=d.id)
-         or exists(select from private.material_publish_shares a where a.id=d.id))
+    {query}
  )
  select r.id course_id,r.organisation_id,x.kind,x.audience,x.clean,x.required,
         i.edition='internal' internal,i.edition<>'internal' and i.modules is distinct from '["lms"]'::jsonb standard_only,
@@ -229,6 +312,24 @@ fn sources(out: &mut impl Write, login: &str) -> io::Result<()> {
  where r.published and r.archived_at is null and o.archived_at is null
  and (i.edition='internal' or (i.licensed_release=i.installed_release
      and statement_timestamp()>=i.starts_at and statement_timestamp()<i.expires_at));
+revoke all on private.course_hook_source_{name} from public,anon,authenticated,service_role;
+grant select(course_id,internal,standard_only,installed_release,enabled,activation,webhook_access_epoch,version,audience,clean,required)
+ on private.course_hook_source_{name} to authenticated;"#,
+            name = branch.name,
+            kind = branch.kind,
+            query = branch.query,
+        )?;
+    }
+    // Retain the union view for rolling upgrades while previous API workers finish.
+    let union = BRANCHES
+        .iter()
+        .map(|branch| format!("select * from private.course_hook_source_{}", branch.name))
+        .collect::<Vec<_>>()
+        .join("\n union all ");
+    writeln!(
+        out,
+        r#"create or replace view private.course_hook_source with (security_barrier=true) as
+ {union};
 revoke all on private.course_hook_source from public,anon,authenticated,service_role;
 grant select(course_id,internal,standard_only,installed_release,enabled,activation,webhook_access_epoch,version,audience,clean,required)
  on private.course_hook_source to authenticated;"#
@@ -236,6 +337,46 @@ grant select(course_id,internal,standard_only,installed_release,enabled,activati
 }
 
 fn delivery(out: &mut impl Write, login: &str) -> io::Result<()> {
+    for branch in BRANCHES {
+        writeln!(
+            out,
+            r#"create or replace view private.course_hook_recipients_{name} with (security_barrier=true) as
+ select s.id,s.premium_events,x.course_id,x.kind,x.internal,x.installed_release,x.webhook_access_epoch,x.version
+ from private.course_hook_source_{name} x
+ join private.company_integration_keys k on k.organisation_id=x.organisation_id
+ join private.integration_authorities a on a.id=k.issued_by
+ join private.company_course_webhooks s on s.integration_id=k.id
+ where s.accounting_issuer is null and s.revoked_at is null and s.integration_version=k.version
+ and k.revoked_at is null and k.expires_at>statement_timestamp()
+ and ((x.internal and k.purpose='course-index' and a.internal_admin)
+   or (not x.internal and k.purpose='academy-webhook' and a.academy_admin))
+ and (x.kind in ('assigned','released') or (s.premium_events
+   and ((x.internal and x.enabled and x.activation)
+     or (not x.internal and (not x.standard_only or x.kind not in ('exam_document','exam_setting','text_exam','completion'))))))
+ and x.clean and x.required
+ and (x.kind<>'material' or x.audience in ('all','client') or (x.audience='participants' and not x.internal));
+revoke all on private.course_hook_recipients_{name} from public,anon,authenticated,service_role;
+grant select(id,premium_events) on private.course_hook_recipients_{name} to authenticated;
+create or replace view private.course_hook_queue_{name} with (security_barrier=true) as
+ select event_id,subscription_id,course_id,event_type,premium_version,academy_release_commit
+ from private.company_course_webhook_deliveries d
+ where session_user='{login}'::name and current_user='authenticated'::name
+ and d.event_id=nullif(current_setting('luminovia.milestone_event',true),'')::uuid
+ and d.event_type='{event_type}'
+ and exists(select from private.course_hook_recipients_{name} x where x.id=d.subscription_id and x.course_id=d.course_id
+   and x.kind='{kind}'
+   and d.premium_version is not distinct from
+     (case when x.internal and x.kind not in ('assigned','released') then coalesce(x.webhook_access_epoch,x.version) end)
+   and d.academy_release_commit is not distinct from (case when not x.internal then x.installed_release end))
+ with local check option;
+revoke all on private.course_hook_queue_{name} from public,anon,authenticated,service_role;
+grant insert(event_id,subscription_id,course_id,event_type,premium_version,academy_release_commit)
+ on private.course_hook_queue_{name} to authenticated;"#,
+            name = branch.name,
+            kind = branch.kind,
+            event_type = branch.event_type,
+        )?;
+    }
     writeln!(
         out,
         r#"create or replace view private.course_hook_recipients with (security_barrier=true) as
@@ -275,4 +416,121 @@ revoke all on private.course_hook_queue from public,anon,authenticated,service_r
 grant insert(event_id,subscription_id,course_id,event_type,premium_version,academy_release_commit)
  on private.course_hook_queue to authenticated;"#
     )
+}
+
+#[test]
+fn course_hook_views_isolate_each_authorized_writer_branch() {
+    let mut sql = Vec::new();
+    sources(&mut sql, "fixture_login").unwrap();
+    delivery(&mut sql, "fixture_login").unwrap();
+    let sql = String::from_utf8(sql).unwrap();
+
+    const WRITERS: &[(&str, &str)] = &[
+        ("assigned", "allocate_claims"),
+        ("released", "release_write_claims"),
+        ("enrolment", "enrol_write_registration"),
+        ("participant_enrolment", "participant_assign_enrolments"),
+        ("pathway_enrolment", "path_enrol_courses"),
+        ("text_exam", "assess_text_papers"),
+        ("exam_document", "timed_pdf_links"),
+        ("exam_schedule_setting", "timed_schedule_settings"),
+        ("exam_lock_setting", "exam_lock_settings"),
+        ("attendance", "ws_edit_attendance"),
+        ("completion", "ws_edit_cert"),
+        ("workspace_material", "ws_lock_resource"),
+        ("publish_material", "material_publish_shares"),
+    ];
+    assert_eq!(WRITERS.len(), BRANCHES.len());
+
+    for branch in BRANCHES {
+        let writer = WRITERS
+            .iter()
+            .find_map(|(name, w)| (*name == branch.name).then_some(*w))
+            .unwrap();
+        let source_view = format!("private.course_hook_source_{}", branch.name);
+        let source_body = sql
+            .split_once(&format!("create or replace view {source_view} "))
+            .unwrap()
+            .1
+            .split_once(';')
+            .unwrap()
+            .0;
+        for gate in [
+            "security_barrier=true",
+            "session_user='fixture_login'::name",
+            "current_user='authenticated'::name",
+            "current_setting('request.method',true)='POST'",
+            "auth.jwt()->>'role'='authenticated'",
+            "exists(select from private.reader_identity where operational or participant)",
+        ] {
+            assert!(
+                source_body.contains(gate),
+                "{source_view} missing gate {gate}"
+            );
+        }
+        assert!(
+            source_body.contains(&format!(
+                "current_setting('luminovia.milestone_kind',true)='{}'",
+                branch.kind
+            )),
+            "{source_view} missing milestone_kind guard"
+        );
+        assert!(
+            source_body.contains(&format!("private.{writer}")),
+            "{source_view} missing writer {writer}"
+        );
+        for (other_name, other_writer) in WRITERS.iter().filter(|(name, _)| *name != branch.name) {
+            assert!(
+                !source_body.contains(&format!("private.{other_writer}")),
+                "{source_view} leaked unrelated writer {other_writer} ({other_name})"
+            );
+        }
+        assert!(sql.contains(&format!(
+            "grant select(course_id,internal,standard_only,installed_release,enabled,activation,webhook_access_epoch,version,audience,clean,required)\n on {source_view} to authenticated;"
+        )));
+
+        let recipients_view = format!("private.course_hook_recipients_{}", branch.name);
+        let recipients_body = sql
+            .split_once(&format!("create or replace view {recipients_view} "))
+            .unwrap()
+            .1
+            .split_once(';')
+            .unwrap()
+            .0;
+        assert!(recipients_body.contains("security_barrier=true"));
+        assert!(recipients_body.contains(&format!("from {source_view} x")));
+        assert!(sql.contains(&format!(
+            "grant select(id,premium_events) on {recipients_view} to authenticated;"
+        )));
+
+        let queue_view = format!("private.course_hook_queue_{}", branch.name);
+        let queue_body = sql
+            .split_once(&format!("create or replace view {queue_view} "))
+            .unwrap()
+            .1
+            .split_once(';')
+            .unwrap()
+            .0;
+        for gate in [
+            "security_barrier=true",
+            "session_user='fixture_login'::name",
+            "current_user='authenticated'::name",
+            "current_setting('luminovia.milestone_event',true)",
+            "with local check option",
+        ] {
+            assert!(
+                queue_body.contains(gate),
+                "{queue_view} missing gate {gate}"
+            );
+        }
+        assert!(queue_body.contains(&format!("d.event_type='{}'", branch.event_type)));
+        assert!(queue_body.contains(&format!("from {recipients_view} x")));
+        assert!(queue_body.contains(&format!("x.kind='{}'", branch.kind)));
+        assert!(sql.contains(&format!(
+            "grant insert(event_id,subscription_id,course_id,event_type,premium_version,academy_release_commit)\n on {queue_view} to authenticated;"
+        )));
+    }
+    assert!(sql.contains("create or replace view private.course_hook_source with"));
+    assert!(sql.contains("create or replace view private.course_hook_recipients with"));
+    assert!(sql.contains("create or replace view private.course_hook_queue with"));
 }

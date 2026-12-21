@@ -14,7 +14,6 @@ import {
   type IntakeRow,
   type IntakeDecision,
   type IntakeCursor,
-  type IntakeStatus,
 } from '~/lib/finance-ledger-schema'
 import type { FinanceRequest } from '~/lib/finance-routes'
 import Select from '~/components/ui/Select.vue'
@@ -30,8 +29,15 @@ const controller = new AbortController()
 onScopeDispose(() => controller.abort())
 const busy = ref(false),
   failure = ref<FinanceError>()
-const status = ref<IntakeStatus>('pending')
-const labels = { pending: 'Offen', approved: 'Freigegeben', rejected: 'Abgelehnt' }
+const filterOptions = ['all', ...intakeStatuses] as const
+type IntakeFilter = (typeof filterOptions)[number]
+const status = ref<IntakeFilter>('pending')
+const labels: Record<IntakeFilter, string> = {
+  all: 'Alle',
+  pending: 'Offen',
+  approved: 'Freigegeben',
+  rejected: 'Abgelehnt',
+}
 const rows = shallowRef<IntakeRow[]>([]),
   cursor = ref<IntakeCursor | null>(null)
 const message = ref(''),
@@ -67,7 +73,7 @@ async function load(append = false) {
     const page = intakePageSchema.parse(
       await props.request('company_invoice_intakes', {
         p_organisation_id: null,
-        p_status: status.value,
+        p_status: status.value === 'all' ? null : status.value,
         p_before_submitted_at: cursor.value?.submitted_at ?? null,
         p_before_id: cursor.value?.id ?? null,
       }),
@@ -75,7 +81,7 @@ async function load(append = false) {
     const merged = rows.value.concat(page.items)
     if (
       new Set(merged.map((row) => row.id)).size !== merged.length ||
-      merged.some((row) => row.status !== status.value) ||
+      (status.value !== 'all' && merged.some((row) => row.status !== status.value)) ||
       (page.next_cursor && page.next_cursor.id === cursor.value?.id)
     )
       throw new Error('intake_scope_mismatch')
@@ -89,7 +95,7 @@ async function load(append = false) {
   }
 }
 function switchStatus(value?: string) {
-  const next = intakeStatuses.find((item) => item === value)
+  const next = filterOptions.find((item) => item === value)
   if (!next || busy.value) return
   status.value = next
   void load()
@@ -126,8 +132,11 @@ async function decide(row: IntakeRow, action: IntakeDecision) {
   errorText.value = ''
   try {
     attempt = requestKey([row.id, row.version, action, reason.value.trim()], attempt)
-    await reviewIntake(props.request, row, action, reason.value, confirmed.value, attempt.key)
-    rows.value = rows.value.filter((item) => item.id !== row.id)
+    const updated = await reviewIntake(props.request, row, action, reason.value, confirmed.value, attempt.key)
+    rows.value =
+      status.value === 'all'
+        ? rows.value.map((item) => (item.id === row.id ? updated : item))
+        : rows.value.filter((item) => item.id !== row.id)
     reset()
     message.value =
       action === 'approve' ? 'Die Rechnung wurde im Rechnungsbuch erfasst.' : 'Die Rechnung wurde abgelehnt.'
@@ -155,7 +164,7 @@ onMounted(() => load())
         @update:model-value="switchStatus"
         aria-label="Prüfstatus"
         :disabled="busy"
-        ><option v-for="item in intakeStatuses" :key="item" :value="item">{{ labels[item] }}</option></Select
+        ><option v-for="item in filterOptions" :key="item" :value="item">{{ labels[item] }}</option></Select
       >
       <Button variant="outline" :disabled="busy" @click="load()">Aktualisieren</Button>
     </div>
@@ -164,7 +173,12 @@ onMounted(() => load())
       <p v-if="message" role="status">{{ message }}</p>
       <p v-if="errorText" role="alert" class="text-destructive">{{ errorText }}</p>
       <Card v-for="row in rows" :key="row.id" class="space-y-3 break-words">
-        <h3 class="font-semibold">{{ row.organisation_name }} · {{ row.number }}</h3>
+        <h3 class="font-semibold">
+          {{ row.organisation_name }} · {{ row.number }}
+          <span v-if="status === 'all'" class="font-normal text-muted-foreground">
+            · {{ labels[row.status] }}
+          </span>
+        </h3>
         <p class="text-sm text-muted-foreground">
           {{ invoiceDate(row.issued_on) }} · Fällig {{ invoiceDate(row.due_on) }}
         </p>

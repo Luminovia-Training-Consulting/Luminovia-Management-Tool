@@ -1,7 +1,10 @@
 import { exportMaterials } from "../../../frontend/shared/courses/export-materials.ts";
 import { prepareCourseJsonImport } from "../../../frontend/shared/courses/prepare.ts";
 /** Exchange course JSON through current, session-bound database and private file gateways. */
-import { courseJsonFailure, courseJsonUploadFailure } from "./course-json-context";
+import {
+  courseJsonFailure,
+  courseJsonUploadFailure,
+} from "./course-json-context";
 import { documentIndex } from "../files/document-index";
 import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -17,6 +20,7 @@ import {
   courseJsonImportReceiptSchema,
   courseJsonPackageSchema,
   decodeCourseJsonBytes,
+  getVerifiedCourseJsonBytes,
   isCourseJsonJobFile,
   type CourseJsonImportReceipt,
   type CourseJsonMaterial,
@@ -123,17 +127,21 @@ async function prepareCourseJsonMaterial(
     }
   }
   signal?.throwIfAborted();
-  const uploaded = await uploadDocument(
-    new File([decodeCourseJsonBytes(item)], item.name.normalize("NFC").trim(), {
-      type: item.mime_type,
-    }),
-    {
-      scope: "personal",
-      kind: "material",
-      clientId,
-      expectedActor: actor,
-      expectedSession: initial,
-    },
+  const bytes = getVerifiedCourseJsonBytes(item) ?? decodeCourseJsonBytes(item);
+  const file = new File([bytes], item.name.normalize("NFC").trim(), {
+    type: item.mime_type,
+  });
+  const context = {
+    scope: "personal" as const,
+    kind: "material",
+    clientId,
+    expectedActor: actor,
+    expectedSession: initial,
+  };
+  const uploaded = await (
+    signal
+      ? uploadDocument(file, context, undefined, signal)
+      : uploadDocument(file, context)
   ).catch((error) => courseJsonUploadFailure(error, signal));
   if (uploaded.status !== "clean" || !uploaded.current_version_id)
     throw new Error("course_json_material_pending");

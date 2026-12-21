@@ -135,13 +135,13 @@ pub async fn run() -> Result<(), &'static str> {
         .transpose()?;
     // Keep room for private IPC even if password exchanges are waiting on Auth.
     let public_capacity = Arc::new(Semaphore::new(if documents || branding {
-        1
+        8
     } else if login || lti {
         4
     } else {
         6
     }));
-    let limit = Arc::new(Semaphore::new(6));
+    let limit = Arc::new(Semaphore::new(if documents || branding { 12 } else { 6 }));
     let mut tasks = JoinSet::new();
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
         .map_err(|_| "signal unavailable")?;

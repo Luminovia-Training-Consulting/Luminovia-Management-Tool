@@ -13,6 +13,7 @@ import {
   companyCourseJsonRejection,
   courseJsonOfferTotal,
   courseJsonPublicationIssue,
+  isCourseJsonPdfMaterial,
 } from '../../shared/courses/course-json-package'
 import type { CourseJsonExistingMatch } from '../../shared/courses/course-json-batch-existing'
 import { labels } from '../../shared/courses/labels'
@@ -41,6 +42,7 @@ export type ReviewRow = {
   amount?: string
   topicNames: string[]
   attachments: string[]
+  skippedPdfs: string[]
   issue?: ExchangeDiagnostic
   publishHint?: string
   requiresCompany?: boolean
@@ -73,6 +75,7 @@ export function localReview(entries: ReviewEntry[], access: Access, company: str
       matches: [],
       topicNames: [],
       attachments: [],
+      skippedPdfs: [],
     }
     if (entry.status === 'invalid') return { ...base, issue: entry.diagnostic }
     const data = entry.packageData
@@ -120,7 +123,8 @@ export function localReview(entries: ReviewEntry[], access: Access, company: str
       topicNames: [
         ...new Set([...(course.topics ?? []), ...(offer?.topics ?? [])].map((item) => item.label_de)),
       ],
-      attachments: materials?.map((m) => m.name) ?? [],
+      attachments: (materials ?? []).filter((m) => !isCourseJsonPdfMaterial(m)).map((m) => m.name),
+      skippedPdfs: (materials ?? []).filter((m) => isCourseJsonPdfMaterial(m)).map((m) => m.name),
       requiredAssignment: mandatory,
       publishHint: publish ? labels[publish][0] : undefined,
       amount:

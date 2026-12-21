@@ -17,6 +17,13 @@ const localCodes = new Set([
   "course_json_batch_file_count",
   "course_json_batch_bytes",
   "course_json_batch_destination",
+  "course_json_batch_actor",
+  "course_json_batch_duplicate_selection",
+  "course_json_batch_duplicate_attempt",
+  "course_json_parallel_plan_invalid",
+  "course_json_offer_required",
+  "course_json_assignment_requires_publication",
+  "company_course_json_package",
   "course_json_existing_match",
   "course_json_parallel_base_not_imported",
   "course_json_duplicate_reviewed_item",
@@ -35,34 +42,85 @@ const localCodes = new Set([
   "authentication_required",
   "origin_not_allowed",
   "deletion_unavailable",
+  "reservation_timeout",
+  "backend_not_configured",
   "offline",
+]);
+
+const apiErrorCodes = new Set([
+  "request_timeout",
+  "finance_busy",
+  "finance_unavailable",
+  "body_too_large",
+  "authentication_required",
 ]);
 
 function diagnosticError(error: unknown) {
   if (error instanceof CourseJsonValidationError && error.syntax)
     return error.syntax;
   const { status, step } = courseJsonContext(error);
+  const httpStatus = status && status >= 400 ? status : undefined;
   if (step === "upload" && status === 408)
-    return { code: "JSON_UPLOAD_TIMEOUT", status };
+    return { code: "JSON_UPLOAD_TIMEOUT", status: httpStatus };
   if (
     error instanceof Error &&
     error.message === "upload_failed" &&
     "transport" in error
   ) {
     if (error.transport === "network")
-      return { code: "JSON_UPLOAD_NETWORK", status };
+      return { code: "JSON_UPLOAD_NETWORK", status: httpStatus };
     if (error.transport === "timeout")
-      return { code: "JSON_UPLOAD_TIMEOUT", status };
+      return { code: "JSON_UPLOAD_TIMEOUT", status: httpStatus };
     if (error.transport === "invalid_response")
-      return { code: "JSON_UPLOAD_RESPONSE", status };
+      return { code: "JSON_UPLOAD_RESPONSE", status: httpStatus };
   }
-  if (error instanceof Error && localCodes.has(error.message))
+  if (
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    typeof error.code === "string" &&
+    apiErrorCodes.has(error.code)
+  ) {
+    return {
+      code: "JSON_" + error.code.toUpperCase(),
+      status: httpStatus,
+    };
+  }
+  if (
+    error instanceof Error &&
+    (localCodes.has(error.message) || apiErrorCodes.has(error.message))
+  )
     return {
       code: "JSON_" + error.message.replace(/^course_json_/, "").toUpperCase(),
-      status,
+      status: httpStatus,
     };
-  if (status && error && typeof error === "object" && !("status" in error))
-    return { code: "code" in error ? error.code : undefined, status };
+  if (
+    error &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof error.message === "string" &&
+    apiErrorCodes.has(error.message)
+  ) {
+    return {
+      code: "JSON_" + error.message.toUpperCase(),
+      status: httpStatus,
+    };
+  }
+  if (
+    status === 0 ||
+    (error &&
+      typeof error === "object" &&
+      "message" in error &&
+      typeof error.message === "string" &&
+      /failed to fetch|networkerror|load failed/i.test(error.message))
+  ) {
+    return { code: "JSON_NETWORK_ERROR", status: httpStatus };
+  }
+  if (httpStatus && error && typeof error === "object" && !("status" in error))
+    return {
+      code: "code" in error ? error.code : undefined,
+      status: httpStatus,
+    };
   return error;
 }
 

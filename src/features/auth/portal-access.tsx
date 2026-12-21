@@ -2,6 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ErrorState, Loading, Notice } from "../../components/common";
+import { readFailure } from "../../lib/database-errors";
 import { db } from "../../lib/supabase";
 import { useAuth } from "./auth-context";
 import { Password } from "./password";
@@ -29,13 +30,21 @@ export function PortalAccess({
     queryKey: ["portal-access", actor, ...(boundary ? [boundary] : [])],
     enabled: online,
     queryFn: async () => {
-      const { data, error } = await db().rpc("portal_access");
+      const { data, error, status } = await db().rpc("portal_access");
       if (error?.code === "PT428") return "password-setup" as const;
       if (error?.code === authenticatorRequired)
         return "authenticator" as const;
       // The REST pre-request gate deliberately returns 42501 for retired roles.
       if (error?.code === "42501") return false;
-      if (error) throw error;
+      if (error) {
+        if (typeof status === "number" && !("status" in error)) {
+          throw Object.assign(
+            new Error(error.message ?? "portal_access_failed"),
+            { code: error.code, status },
+          );
+        }
+        throw error;
+      }
       return data === true;
     },
     refetchInterval: 30000,
@@ -49,8 +58,14 @@ export function PortalAccess({
         <OfflineSchedule key={actor} actor={actor} zone="UTC" minimal />
       </main>
     );
+  const failure = access.isError ? readFailure(access.error) : undefined;
+  const accessDenied =
+    failure?.key === "readForbidden" || failure?.key === "readSession";
   if (access.isPending) return <Loading />;
-  if (access.isError) return <ErrorState retry={() => void access.refetch()} />;
+  if (access.isError && (access.data === undefined || accessDenied))
+    return (
+      <ErrorState error={access.error} retry={() => void access.refetch()} />
+    );
   if (access.data === "password-setup")
     return (
       <Password

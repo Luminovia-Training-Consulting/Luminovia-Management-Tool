@@ -81,7 +81,9 @@ export async function uploadDocument(
   file: File,
   context: UploadContext,
   onProgress?: (percent: number) => void,
+  signal?: AbortSignal,
 ): Promise<PortalDocument> {
+  signal?.throwIfAborted();
   if (file.size < 1 || file.size > maximumFileSize)
     throw new Error("file_size");
   const form = new FormData();
@@ -104,6 +106,7 @@ export async function uploadDocument(
     onProgress,
     context.expectedActor,
     context.expectedSession,
+    signal,
   );
 }
 
@@ -328,8 +331,11 @@ async function transferUpload(
   onProgress?: (percent: number) => void,
   expectedActor?: string,
   expectedSession?: Session,
+  signal?: AbortSignal,
 ): Promise<PortalDocument> {
-  const session = await requireSession();
+  signal?.throwIfAborted();
+  const session = await requireSession(signal);
+  signal?.throwIfAborted();
   if (
     (expectedActor && session.user.id !== expectedActor) ||
     (expectedSession && !matchesNativeSession(expectedSession, session))
@@ -337,6 +343,13 @@ async function transferUpload(
     throw new Error("account_changed");
   const headers = authHeaders(session.access_token);
   return await new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(
+        signal.reason ??
+          new DOMException("The operation was aborted", "AbortError"),
+      );
+      return;
+    }
     const xhr = new XMLHttpRequest();
     xhr.open("POST", path);
     xhr.timeout = 400_000;
@@ -348,10 +361,19 @@ async function transferUpload(
     let finished = false;
     let validating = false;
     let sent = 0;
+    const onAbort = () => {
+      if (!finish()) return;
+      xhr.abort();
+      reject(
+        signal?.reason ??
+          new DOMException("The operation was aborted", "AbortError"),
+      );
+    };
     function finish() {
       if (finished) return false;
       finished = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
       return true;
     }
     function uploadError(
@@ -373,6 +395,7 @@ async function transferUpload(
         xhr.abort();
       }, delay);
     }
+    signal?.addEventListener("abort", onAbort, { once: true });
     // Reset the upload idle budget only when bytes move. Verification has its own budget.
     xhr.upload.onprogress = (e) => {
       if (finished || validating) return;
@@ -420,10 +443,11 @@ async function transferUpload(
           }
           // Hand the exact clean version only to the same native session that sent it.
           const { data, error } = await withTransferDeadline(
-            undefined,
+            signal,
             transferSessionTimeout,
             () => db().auth.getSession(),
           );
+          signal?.throwIfAborted();
           if (error || !matchesNativeSession(session, data.session)) {
             reject(new Error("account_changed"));
             return;
@@ -440,7 +464,19 @@ async function transferUpload(
             ),
           );
         }
-      } catch {
+      } catch (error) {
+        if (
+          signal?.aborted ||
+          (error instanceof Error && error.name === "AbortError")
+        ) {
+          reject(
+            signal?.reason ??
+              (error instanceof Error
+                ? error
+                : new DOMException("The operation was aborted", "AbortError")),
+          );
+          return;
+        }
         reject(uploadError("upload_failed", "invalid_response"));
       }
     };
@@ -838,6 +874,26 @@ export const documentsQuery = (
         }
         if (!Array.isArray(page) || page.length > size)
           throw new InvalidDocumentPage();
+        const first = page[0];
+        if (first && cursor) {
+          if (
+            !first.id ||
+            first.deleted_at !== null ||
+            (owner && first.owner_id !== owner) ||
+            (kind && first.kind !== kind) ||
+            ((kind === "cv" || kind === "certificate") &&
+              first.scope !== "personal") ||
+            (job &&
+              (first.job_id !== job ||
+                first.kind !== "material" ||
+                (first.scope !== "job_before" && first.scope !== "job_after")))
+          )
+            throw new InvalidDocumentPage();
+          assertDocumentProgress(
+            { at: cursor.created_at, id: cursor.id },
+            { at: first.created_at, id: first.id },
+          );
+        }
         for (const item of page) {
           if (
             !item?.id ||
@@ -856,12 +912,6 @@ export const documentsQuery = (
             throw new InvalidDocumentCursor("duplicate_document");
           seen.add(item.id);
         }
-        const first = page[0];
-        if (first && cursor)
-          assertDocumentProgress(
-            { at: cursor.created_at, id: cursor.id },
-            { at: first.created_at, id: first.id },
-          );
         const last = page.at(-1);
         if (last && page.length === size)
           assertDocumentProgress(

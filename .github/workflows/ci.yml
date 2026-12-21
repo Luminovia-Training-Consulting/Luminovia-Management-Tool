@@ -121,6 +121,34 @@ jobs:
           path: coverage/
           if-no-files-found: error
           retention-days: 14
+  nuxt-frontend:
+    name: Nuxt frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".node-version"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefer-offline
+      - name: Check Nuxt component boundaries
+        run: npm run check
+      - name: Typecheck Nuxt frontend
+        run: npm run typecheck
+      - name: Run Nuxt unit tests
+        run: npm test
+      - name: Build Nuxt frontend
+        env:
+          NUXT_PUBLIC_SUPABASE_URL: https://ci.example.invalid
+          NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_fictional_build_only
+        run: npm run build
   verify:
     # Draft UI/docs may use bounded checks. Ready/sensitive PRs retain complete
     # system and browser phases on separate owned runners; main/manual runs all.
@@ -482,7 +510,15 @@ jobs:
     concurrency:
       group: cms-release-${{ github.sha }}
       cancel-in-progress: false
-    needs: [quality, coverage, verify, verify-selfhost, verify-browser]
+    needs:
+      [
+        quality,
+        coverage,
+        nuxt-frontend,
+        verify,
+        verify-selfhost,
+        verify-browser,
+      ]
     if: github.repository == 'Luminovia-Training-Consulting/Luminovia-Management-Tool' && github.event_name == 'workflow_dispatch' && inputs.publish_release == true && github.ref == 'refs/heads/main' && inputs.expected_commit == github.sha
     # Opt-in native artifacts target Debian 12-compatible glibc and OpenSSL 3.
     runs-on: ${{ vars.PORTAL_RUST_PACKAGE == '0' && 'ubuntu-latest' || 'ubuntu-22.04' }}

@@ -58,10 +58,7 @@ export function Avatar({
     queryFn: ({ signal }) => readAvatar(userId, version!, signal),
     enabled: Boolean(actor && version) && online,
     retry: false,
-    gcTime: 0,
-    // Bytes are immutable for this exact actor/target/version key. The separate
-    // selection query revalidates access/version on focus and reconnect; avoid
-    // fetching the same image again merely because the window regained focus.
+    // Bytes are immutable for this exact actor/target/version key.
     staleTime: Infinity,
   });
   const blob = online && !image.isError && version ? image.data : undefined;

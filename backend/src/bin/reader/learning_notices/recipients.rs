@@ -1,6 +1,10 @@
 use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement, UnionType};
 
 pub(super) fn workspace() -> SelectStatement {
+    workspace_from("learning_notice_workspace_facts")
+}
+
+pub(super) fn workspace_from(facts_view: &'static str) -> SelectStatement {
     let mut only_user = Query::select()
         .expr_as(Expr::col(("a", "only_user")), "user_id")
         .and_where(Expr::col(("a", "only_user")).is_not_null())
@@ -78,7 +82,7 @@ pub(super) fn workspace() -> SelectStatement {
         .expr_as(Expr::col(("p", "id")), "user_id")
         .expr(Expr::col(("a", "kind")))
         .expr(Expr::col(("a", "resource_id")))
-        .from_as(("private", "learning_notice_workspace_facts"), "a")
+        .from_as(("private", facts_view), "a")
         .join_lateral(JoinType::InnerJoin, recipients, "x", Expr::val(true))
         .join_as(
             JoinType::InnerJoin,

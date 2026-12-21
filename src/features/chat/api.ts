@@ -73,12 +73,12 @@ export const chatRoomArchivesQuery = (actor: string) =>
 const roomFreshnessMs = 1000;
 
 /** Poll the authoritative room list even when personal preferences are delayed or fail. */
-export const chatRoomsQuery = (actor: string) =>
+export const chatRoomsQuery = (actor: string, realtimeConnected = false) =>
   queryOptions({
     queryKey: chatKeys.rooms(actor),
     queryFn: readChatRooms,
     refetchInterval: ({ state }) => {
-      if (!state.error) return 3000;
+      if (!state.error) return realtimeConnected ? fullHistoryRecheckMs : 3000;
       const failure = readFailure(state.error);
       if (failure?.key === "readForbidden" || failure?.key === "readSession")
         return false;
@@ -112,7 +112,10 @@ const chatFacet = z.object({
 });
 export type ChatDirectoryFacet = z.infer<typeof chatFacet>;
 
-export const chatDirectoryFiltersQuery = (actor: string) =>
+export const chatDirectoryFiltersQuery = (
+  actor: string,
+  realtimeConnected = false,
+) =>
   queryOptions({
     queryKey: ["chat-directory-filters", actor],
     queryFn: async () => {
@@ -121,7 +124,7 @@ export const chatDirectoryFiltersQuery = (actor: string) =>
       return z.array(chatFacet).parse(data);
     },
     staleTime: 3000,
-    refetchInterval: 5000,
+    refetchInterval: realtimeConnected ? fullHistoryRecheckMs : 5000,
     retry: false,
   });
 
@@ -136,7 +139,11 @@ export const chatContactsQuery = (actor: string) =>
     },
   });
 /** Read the chat_room_members server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
-export const chatMembersQuery = (actor: string, room: string) =>
+export const chatMembersQuery = (
+  actor: string,
+  room: string,
+  realtimeConnected = false,
+) =>
   queryOptions({
     queryKey: chatKeys.members(actor, room),
     queryFn: async () => {
@@ -146,7 +153,7 @@ export const chatMembersQuery = (actor: string, room: string) =>
       if (error) throw error;
       return (data ?? []) as ChatMember[];
     },
-    refetchInterval: 5000,
+    refetchInterval: realtimeConnected ? fullHistoryRecheckMs : 5000,
   });
 /** Keep the browser cursor and Realtime burst bound aligned with the SQL page. */
 export const chatHistoryPageSize = 40;
@@ -181,6 +188,7 @@ export const chatMessagesQuery = (
   actor: string,
   room: string,
   search: string,
+  realtimeConnected = false,
 ) =>
   infiniteQueryOptions({
     queryKey: [...chatKeys.messages(actor, room), search],
@@ -196,10 +204,12 @@ export const chatMessagesQuery = (
     staleTime: 1000,
     // Preserve periodic revalidation of all loaded history and membership.
     refetchInterval: (query) =>
-      Math.min(
-        fullHistoryRecheckMs,
-        10_000 * (query.state.data?.pages.length || 1),
-      ),
+      realtimeConnected
+        ? fullHistoryRecheckMs
+        : Math.min(
+            fullHistoryRecheckMs,
+            10_000 * (query.state.data?.pages.length || 1),
+          ),
   });
 
 /** Read a bounded historical context from the current room without paging the transcript. */
@@ -207,13 +217,14 @@ export const chatHistoryContextQuery = (
   actor: string,
   room: string,
   messageId: string,
+  realtimeConnected = false,
 ) =>
   queryOptions({
     queryKey: [...chatKeys.messages(actor, room), "context", messageId],
     gcTime: 0,
     staleTime: 0,
     refetchOnMount: "always",
-    refetchInterval: 10000,
+    refetchInterval: realtimeConnected ? fullHistoryRecheckMs : 10000,
     queryFn: async ({ signal }) => {
       const { data, error, status } = await db()
         .rpc("chat_history_context", {

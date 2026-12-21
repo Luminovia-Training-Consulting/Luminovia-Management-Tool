@@ -568,6 +568,16 @@ export function isCourseJsonJobFile(audience: string) {
   return audience === "job_before" || audience === "job_after";
 }
 
+/** Embedded PDF attachments are skipped during JSON course import in general. */
+export function isCourseJsonPdfMaterial(
+  material: Pick<CourseJsonMaterial, "mime_type" | "name">,
+) {
+  return (
+    material.mime_type === "application/pdf" ||
+    /\.pdf$/i.test(material.name.trim())
+  );
+}
+
 /** Destination ownership is required for offers, configured venues and course material. */
 export function courseJsonRequiresCompany({
   offer,
@@ -578,7 +588,11 @@ export function courseJsonRequiresCompany({
     offer ||
     run?.delivery?.defaults.venue_name ||
     run?.delivery?.overrides?.some(({ config }) => config.venue_name) ||
-    materials?.some(({ audience }) => !isCourseJsonJobFile(audience)),
+    materials?.some(
+      (material) =>
+        !isCourseJsonPdfMaterial(material) &&
+        !isCourseJsonJobFile(material.audience),
+    ),
   );
 }
 
@@ -877,7 +891,10 @@ export function companyCourseJsonRejection({
   offer,
   materials,
 }: CourseJsonPackage) {
-  if (materials?.length || run?.delivery !== undefined)
+  const importableMaterials = (materials ?? []).filter(
+    (material) => !isCourseJsonPdfMaterial(material),
+  );
+  if (importableMaterials.length || run?.delivery !== undefined)
     return "companyPrivateOptions";
   if (!offer) return;
   if (
@@ -947,8 +964,73 @@ function parseCourseJson(value: unknown): CourseJsonPackage {
   );
 }
 
+type VerifiedMaterialBytes = {
+  bytes: Uint8Array<ArrayBuffer>;
+  content_base64: string;
+  size_bytes: number;
+  sha256: string;
+};
+
+const verifiedMaterialCache = new WeakMap<
+  CourseJsonMaterial,
+  VerifiedMaterialBytes
+>();
+
+/** Retrieve previously decoded and SHA-256-verified bytes only when material fields are unchanged. */
+export function getVerifiedCourseJsonBytes(
+  material: CourseJsonMaterial,
+): Uint8Array<ArrayBuffer> | undefined {
+  const cached = verifiedMaterialCache.get(material);
+  if (
+    !cached ||
+    cached.content_base64 !== material.content_base64 ||
+    cached.size_bytes !== material.size_bytes ||
+    cached.sha256 !== material.sha256
+  )
+    return undefined;
+  return cached.bytes;
+}
+
+/** Record decoded bytes that have already passed size_bytes and SHA-256 verification. */
+export function cacheVerifiedCourseJsonBytes(
+  material: CourseJsonMaterial,
+  bytes: Uint8Array<ArrayBuffer>,
+) {
+  verifiedMaterialCache.set(material, {
+    bytes,
+    content_base64: material.content_base64,
+    size_bytes: material.size_bytes,
+    sha256: material.sha256,
+  });
+}
+
+/** Preserve verified material byte caches across cloning or schema re-parsing. */
+export function copyVerifiedCourseJsonMaterialCache(
+  source: readonly CourseJsonMaterial[] | undefined,
+  target: readonly CourseJsonMaterial[] | undefined,
+) {
+  if (!source || !target) return;
+  const count = Math.min(source.length, target.length);
+  for (let i = 0; i < count; i++) {
+    const src = source[i];
+    const dst = target[i];
+    if (!src || !dst) continue;
+    const bytes = getVerifiedCourseJsonBytes(src);
+    if (
+      bytes &&
+      src.content_base64 === dst.content_base64 &&
+      src.size_bytes === dst.size_bytes &&
+      src.sha256 === dst.sha256
+    ) {
+      cacheVerifiedCourseJsonBytes(dst, bytes);
+    }
+  }
+}
+
 /** Convert the bounded embedded base64 into bytes without passing a data URL to a renderer. */
 export function decodeCourseJsonBytes(material: CourseJsonMaterial) {
+  const cached = getVerifiedCourseJsonBytes(material);
+  if (cached) return cached.slice();
   const buffer = atob(material.content_base64);
   if (buffer.length !== material.size_bytes)
     throw new CourseJsonValidationError([
@@ -958,7 +1040,9 @@ export function decodeCourseJsonBytes(material: CourseJsonMaterial) {
         message: "The decoded file size differs from size_bytes.",
       },
     ]);
-  return Uint8Array.from(buffer, (character) => character.charCodeAt(0));
+  const bytes = new Uint8Array(buffer.length);
+  for (let i = 0; i < buffer.length; i++) bytes[i] = buffer.charCodeAt(i);
+  return bytes;
 }
 
 /** Encode binary data in small pieces so files never expand the function argument stack. */
@@ -1025,10 +1109,9 @@ export async function readArchivedCourseJsonPackage(bytes: Uint8Array) {
 async function verifyCourseJsonPackage(value: unknown) {
   const parsed = parseCourseJson(value);
   for (const [index, material] of (parsed.materials ?? []).entries()) {
-    if (
-      (await courseJsonSha256(decodeCourseJsonBytes(material))) !==
-      material.sha256
-    )
+    if (isCourseJsonPdfMaterial(material)) continue;
+    const bytes = decodeCourseJsonBytes(material);
+    if ((await courseJsonSha256(bytes)) !== material.sha256)
       throw new CourseJsonValidationError([
         {
           path: `materials.${index}.sha256`,
@@ -1036,6 +1119,7 @@ async function verifyCourseJsonPackage(value: unknown) {
           message: "The SHA-256 hash does not match the embedded bytes.",
         },
       ]);
+    cacheVerifiedCourseJsonBytes(material, bytes);
   }
   return parsed;
 }

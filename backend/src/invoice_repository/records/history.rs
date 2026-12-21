@@ -78,6 +78,11 @@ pub(super) struct History {
 }
 impl History {
     pub(super) fn parse(body: &[u8]) -> Option<(bool, Self, Page)> {
+        let body = if body.is_empty() {
+            b"{}".as_slice()
+        } else {
+            body
+        };
         if body.iter().copied().find(|c| !c.is_ascii_whitespace()) != Some(b'{') {
             return None;
         }

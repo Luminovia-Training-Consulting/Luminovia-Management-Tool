@@ -63,3 +63,23 @@ it('requires a separate Academy decision to expose site administration', () => {
   expect(links(false)).toEqual(['/support/access'])
   expect(links(true)).toEqual(['/support/access', '/administration'])
 })
+
+it('wires /assistance and /help in both internal and Academy navigation', () => {
+  const available = new Set(['/assistance', '/help', '/support', '/support/access'])
+  expect(editionAllows(internal, '/assistance')).toBe(true)
+  expect(editionAllows(internal, '/help')).toBe(true)
+  expect(editionAllows(academy, '/assistance')).toBe(true)
+  expect(editionAllows(academy, '/help')).toBe(true)
+  expect(
+    navigation(internal, [], available, '/assistance').flatMap((g) => g.items.map((i) => i.to)),
+  ).toEqual(['/assistance', '/help', '/support'])
+  expect(
+    navigation(academy, [], available, '/assistance').flatMap((g) => g.items.map((i) => i.to)),
+  ).toEqual(['/assistance', '/help', '/support/access'])
+  expect(
+    navigation(internal, [], available, '/help')
+      .flatMap((g) => g.items)
+      .filter((i) => i.active)
+      .map((i) => i.to),
+  ).toEqual(['/help'])
+})

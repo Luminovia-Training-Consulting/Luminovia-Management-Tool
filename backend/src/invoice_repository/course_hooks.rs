@@ -9,12 +9,16 @@ pub(super) enum Milestone {
     Assigned,
     Released,
     Enrolment,
+    ParticipantEnrolment,
+    PathwayEnrolment,
     ExamDocument,
-    ExamSetting,
+    ExamScheduleSetting,
+    ExamLockSetting,
     TextExam,
     Attendance,
     Completion,
-    Material,
+    WorkspaceMaterial,
+    PublishMaterial,
 }
 #[must_use]
 pub(super) struct Pending(Option<Milestone>);
@@ -23,24 +27,83 @@ impl Milestone {
         match self {
             Self::Assigned => "assigned",
             Self::Released => "released",
-            Self::Enrolment => "enrolment",
+            Self::Enrolment | Self::ParticipantEnrolment | Self::PathwayEnrolment => "enrolment",
             Self::ExamDocument => "exam_document",
-            Self::ExamSetting => "exam_setting",
+            Self::ExamScheduleSetting | Self::ExamLockSetting => "exam_setting",
             Self::TextExam => "text_exam",
             Self::Attendance => "attendance",
             Self::Completion => "completion",
-            Self::Material => "material",
+            Self::WorkspaceMaterial | Self::PublishMaterial => "material",
+        }
+    }
+
+    fn source_view(self) -> &'static str {
+        match self {
+            Self::Assigned => "course_hook_source_assigned",
+            Self::Released => "course_hook_source_released",
+            Self::Enrolment => "course_hook_source_enrolment",
+            Self::ParticipantEnrolment => "course_hook_source_participant_enrolment",
+            Self::PathwayEnrolment => "course_hook_source_pathway_enrolment",
+            Self::ExamDocument => "course_hook_source_exam_document",
+            Self::ExamScheduleSetting => "course_hook_source_exam_schedule_setting",
+            Self::ExamLockSetting => "course_hook_source_exam_lock_setting",
+            Self::TextExam => "course_hook_source_text_exam",
+            Self::Attendance => "course_hook_source_attendance",
+            Self::Completion => "course_hook_source_completion",
+            Self::WorkspaceMaterial => "course_hook_source_workspace_material",
+            Self::PublishMaterial => "course_hook_source_publish_material",
+        }
+    }
+
+    fn recipients_view(self) -> &'static str {
+        match self {
+            Self::Assigned => "course_hook_recipients_assigned",
+            Self::Released => "course_hook_recipients_released",
+            Self::Enrolment => "course_hook_recipients_enrolment",
+            Self::ParticipantEnrolment => "course_hook_recipients_participant_enrolment",
+            Self::PathwayEnrolment => "course_hook_recipients_pathway_enrolment",
+            Self::ExamDocument => "course_hook_recipients_exam_document",
+            Self::ExamScheduleSetting => "course_hook_recipients_exam_schedule_setting",
+            Self::ExamLockSetting => "course_hook_recipients_exam_lock_setting",
+            Self::TextExam => "course_hook_recipients_text_exam",
+            Self::Attendance => "course_hook_recipients_attendance",
+            Self::Completion => "course_hook_recipients_completion",
+            Self::WorkspaceMaterial => "course_hook_recipients_workspace_material",
+            Self::PublishMaterial => "course_hook_recipients_publish_material",
+        }
+    }
+
+    fn queue_view(self) -> &'static str {
+        match self {
+            Self::Assigned => "course_hook_queue_assigned",
+            Self::Released => "course_hook_queue_released",
+            Self::Enrolment => "course_hook_queue_enrolment",
+            Self::ParticipantEnrolment => "course_hook_queue_participant_enrolment",
+            Self::PathwayEnrolment => "course_hook_queue_pathway_enrolment",
+            Self::ExamDocument => "course_hook_queue_exam_document",
+            Self::ExamScheduleSetting => "course_hook_queue_exam_schedule_setting",
+            Self::ExamLockSetting => "course_hook_queue_exam_lock_setting",
+            Self::TextExam => "course_hook_queue_text_exam",
+            Self::Attendance => "course_hook_queue_attendance",
+            Self::Completion => "course_hook_queue_completion",
+            Self::WorkspaceMaterial => "course_hook_queue_workspace_material",
+            Self::PublishMaterial => "course_hook_queue_publish_material",
         }
     }
 
     fn event(self) -> &'static str {
         match self {
             Self::Assigned | Self::Released => "course.assignment_changed",
-            Self::Enrolment => "course.enrolment_changed",
-            Self::ExamDocument | Self::ExamSetting | Self::TextExam => "course.exam_published",
+            Self::Enrolment | Self::ParticipantEnrolment | Self::PathwayEnrolment => {
+                "course.enrolment_changed"
+            }
+            Self::ExamDocument
+            | Self::ExamScheduleSetting
+            | Self::ExamLockSetting
+            | Self::TextExam => "course.exam_published",
             Self::Attendance => "course.attendance_changed",
             Self::Completion => "course.completion_changed",
-            Self::Material => "course.material_published",
+            Self::WorkspaceMaterial | Self::PublishMaterial => "course.material_published",
         }
     }
 
@@ -82,18 +145,15 @@ impl Pending {
 }
 
 async fn enqueue(db: &mut PgConnection, kind: Milestone) -> Result<(), ReadError> {
-    let Some(row) = crate::invoice_repository::projection_dao::course_hook_source()
-        .row_optional(&mut *db)
-        .await?
-    else {
+    let Some(row) = dao::source(&mut *db, kind).await? else {
         return Ok(());
     };
     let internal: bool = row.try_get("internal")?;
     let allowed = match kind {
-        Milestone::ExamDocument | Milestone::ExamSetting => {
+        Milestone::ExamDocument | Milestone::ExamScheduleSetting | Milestone::ExamLockSetting => {
             row.try_get::<bool, _>("required")? && row.try_get::<bool, _>("clean")?
         }
-        Milestone::Material => {
+        Milestone::WorkspaceMaterial | Milestone::PublishMaterial => {
             row.try_get::<bool, _>("clean")?
                 && match row.try_get::<&str, _>("audience")? {
                     "all" | "client" => true,
@@ -126,7 +186,8 @@ async fn enqueue(db: &mut PgConnection, kind: Milestone) -> Result<(), ReadError
             && matches!(
                 kind,
                 Milestone::ExamDocument
-                    | Milestone::ExamSetting
+                    | Milestone::ExamScheduleSetting
+                    | Milestone::ExamLockSetting
                     | Milestone::TextExam
                     | Milestone::Completion
             )
@@ -137,14 +198,6 @@ async fn enqueue(db: &mut PgConnection, kind: Milestone) -> Result<(), ReadError
     }
     // One UUID per event, shared across subscriptions. The table's unique
     // source_transaction key collapses repeated changes and legacy side effects.
-    dao::enqueue(
-        db,
-        row.try_get("course_id")?,
-        kind.event(),
-        epoch,
-        release,
-        premium,
-    )
-    .await?;
+    dao::enqueue(db, kind, row.try_get("course_id")?, epoch, release, premium).await?;
     Ok(())
 }

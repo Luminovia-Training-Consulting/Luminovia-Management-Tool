@@ -41,6 +41,11 @@ pub struct StaffRequest(Request);
 impl StaffRequest {
     pub fn parse(body: &[u8], accounts: bool, assignments: bool) -> Option<Self> {
         if accounts {
+            let body = if body.is_empty() {
+                b"{}".as_slice()
+            } else {
+                body
+            };
             let s = super::arguments::<Search>(body)?
                 .p_search
                 .unwrap_or_default();

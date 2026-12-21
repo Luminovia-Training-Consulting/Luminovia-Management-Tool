@@ -6,8 +6,11 @@ use sqlx::{
     PgConnection, PgPool, Row,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
-use std::{sync::Arc, time::Duration};
-use tokio::sync::OnceCell;
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::sync::{Mutex, OnceCell};
 use zeroize::ZeroizeOnDrop;
 mod envelope;
 mod login_dao;
@@ -15,6 +18,7 @@ mod wire_read_dao;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const UNAVAILABLE: ReadError = ReadError::Unavailable;
+const KEY_CACHE_TTL: Duration = Duration::from_secs(30);
 #[derive(ZeroizeOnDrop)]
 struct Key {
     version: i32,
@@ -23,8 +27,41 @@ struct Key {
     authentication: String,
     retry: String,
 }
+pub(super) struct KeyCache {
+    entry: Mutex<Option<(Instant, Arc<Vec<Key>>)>>,
+}
+impl KeyCache {
+    pub(super) fn new() -> Self {
+        Self {
+            entry: Mutex::new(None),
+        }
+    }
+    pub(super) async fn clear(&self) {
+        *self.entry.lock().await = None;
+    }
+    async fn load_with<F, Fut>(&self, now: Instant, fetch: F) -> Result<Arc<Vec<Key>>>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<Vec<Key>>>,
+    {
+        let mut guard = self.entry.lock().await;
+        if let Some((loaded_at, cached)) = guard.as_ref()
+            && now
+                .checked_duration_since(*loaded_at)
+                .is_some_and(|age| age < KEY_CACHE_TTL)
+        {
+            return Ok(Arc::clone(cached));
+        }
+        // Drop stale key material before reloading so it is zeroized once in-flight refs finish.
+        *guard = None;
+        let keys = Arc::new(fetch().await?);
+        *guard = Some((now, Arc::clone(&keys)));
+        Ok(keys)
+    }
+}
 struct Scope {
     pool: Option<PgPool>,
+    cache: Option<Arc<KeyCache>>,
     keys: OnceCell<Arc<Vec<Key>>>,
 }
 tokio::task_local! {static SCOPE: Scope;}
@@ -33,6 +70,7 @@ pub(super) async fn scoped<T>(repo: &InvoiceRepository, f: impl Future<Output = 
         .scope(
             Scope {
                 pool: repo.chat_keys.clone(),
+                cache: repo.chat_key_cache.clone(),
                 keys: OnceCell::new(),
             },
             f,
@@ -42,27 +80,21 @@ pub(super) async fn scoped<T>(repo: &InvoiceRepository, f: impl Future<Output = 
 impl InvoiceRepository {
     pub async fn with_chat_keys(mut self, options: PgConnectOptions) -> Result<Self> {
         let pool = PgPoolOptions::new()
-            .max_connections(2)
+            .max_connections(1)
             .acquire_timeout(Duration::from_secs(2))
+            .idle_timeout(Some(Duration::from_secs(60)))
+            .max_lifetime(Some(Duration::from_secs(900)))
+            .test_before_acquire(false)
             .after_connect(|db, _| Box::pin(login_dao::configure(db)))
             .connect_with(options)
             .await?;
         self.chat_keys = Some(pool);
+        self.chat_key_cache = Some(Arc::new(KeyCache::new()));
         Ok(self)
     }
 }
-async fn keys() -> Result<Arc<Vec<Key>>> {
-    if let Some(keys) = SCOPE
-        .try_with(|s| s.keys.get().cloned())
-        .map_err(|_| UNAVAILABLE)?
-    {
-        return Ok(keys);
-    }
-    let pool = SCOPE
-        .try_with(|s| s.pool.clone())
-        .map_err(|_| UNAVAILABLE)?
-        .ok_or(UNAVAILABLE)?;
-    let rows = wire_read_dao::load_keys(&pool).await?;
+async fn fetch_keys(pool: &PgPool) -> Result<Vec<Key>> {
+    let rows = wire_read_dao::load_keys(pool).await?;
     if rows.is_empty() || rows.len() > 256 {
         return Err(UNAVAILABLE);
     }
@@ -92,7 +124,27 @@ async fn keys() -> Result<Arc<Vec<Key>>> {
     if keys.iter().filter(|k| k.active).count() != 1 {
         return Err(UNAVAILABLE);
     }
-    let keys = Arc::new(keys);
+    Ok(keys)
+}
+async fn keys() -> Result<Arc<Vec<Key>>> {
+    if let Some(keys) = SCOPE
+        .try_with(|s| s.keys.get().cloned())
+        .map_err(|_| UNAVAILABLE)?
+    {
+        return Ok(keys);
+    }
+    let (pool, cache) = SCOPE
+        .try_with(|s| (s.pool.clone(), s.cache.clone()))
+        .map_err(|_| UNAVAILABLE)?;
+    let pool = pool.ok_or(UNAVAILABLE)?;
+    let keys = match cache {
+        Some(cache) => {
+            cache
+                .load_with(Instant::now(), || fetch_keys(&pool))
+                .await?
+        }
+        None => Arc::new(fetch_keys(&pool).await?),
+    };
     SCOPE
         .try_with(|s| s.keys.set(keys.clone()))
         .map_err(|_| UNAVAILABLE)?
@@ -216,4 +268,52 @@ pub(super) async fn search_messages(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_key(version: i32) -> Key {
+        Key {
+            version,
+            active: true,
+            encryption: "a".repeat(64),
+            authentication: "b".repeat(64),
+            retry: "c".repeat(64),
+        }
+    }
+
+    #[tokio::test]
+    async fn key_cache_reuses_keys_within_ttl_and_reloads_after_expiry_or_clear() {
+        let cache = KeyCache::new();
+        let start = Instant::now();
+        let first = cache
+            .load_with(start, || async { Ok(vec![sample_key(1)]) })
+            .await
+            .unwrap();
+        assert_eq!(first[0].version, 1);
+
+        let hit = cache
+            .load_with(start + Duration::from_secs(29), || async {
+                panic!("cache should serve fresh keys without refetching")
+            })
+            .await
+            .unwrap();
+        assert!(Arc::ptr_eq(&first, &hit));
+
+        let reloaded = cache
+            .load_with(start + KEY_CACHE_TTL, || async { Ok(vec![sample_key(2)]) })
+            .await
+            .unwrap();
+        assert_eq!(reloaded[0].version, 2);
+        assert!(!Arc::ptr_eq(&first, &reloaded));
+
+        cache.clear().await;
+        let after_clear = cache
+            .load_with(start + KEY_CACHE_TTL, || async { Ok(vec![sample_key(3)]) })
+            .await
+            .unwrap();
+        assert_eq!(after_clear[0].version, 3);
+    }
 }

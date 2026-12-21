@@ -224,3 +224,79 @@ fn rejects_ambiguous_authority_and_untrusted_report_parameters() {
         );
     }
 }
+
+#[tokio::test]
+async fn maps_coursework_and_finance_size_and_conflict_contracts() {
+    use luminovia_backend::invoice_repository::ReadError as E;
+
+    async fn decode(resp: Response) -> (StatusCode, Value) {
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), 2048).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    for name in [
+        "accounting_settlement_journal",
+        "accounting_settlement_with_expenses",
+    ] {
+        let (status, body) = decode(operation_failure(
+            &format!("/rest/v1/rpc/{name}"),
+            E::TooLarge,
+            RequestId(1),
+        ))
+        .await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{name}");
+        assert_eq!(body["code"], "PT413", "{name}");
+    }
+
+    for name in ["course_assignment_action", "course_peer_feedback_action"] {
+        let (status, body) = decode(operation_failure(
+            &format!("/rest/v1/rpc/{name}"),
+            E::TooLarge,
+            RequestId(2),
+        ))
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name}");
+        assert_eq!(body["code"], "54000", "{name}");
+    }
+
+    for name in [
+        "course_assignment_action",
+        "course_peer_feedback_action",
+        "review_company_invoice_intake",
+        "lecturer_expense_action",
+        "approve_invoice_exception",
+        "revoke_invoice_exception",
+        "approve_invoice_series_entry",
+        "revoke_invoice_series_entry",
+        "propose_invoice_series_correction",
+        "withdraw_invoice_series_correction",
+        "acknowledge_invoice_series_correction",
+        "dispute_invoice_series_correction",
+        "record_invoice_series_repayment",
+        "void_invoice_series_repayment",
+        "review_invoice",
+        "record_invoice_payment",
+        "void_invoice_payment",
+        "register_customer_invoice",
+        "register_customer_credit_note",
+        "apply_customer_invoice_credit_note",
+        "reverse_customer_invoice_credit_note",
+        "record_customer_invoice_payment",
+        "reverse_customer_invoice_payment",
+        "record_customer_invoice_refund",
+        "reverse_customer_invoice_refund",
+        "apply_job_direct_edit",
+        "save_internal_course_prices",
+        "set_company_lecturer_block",
+    ] {
+        let (status, body) = decode(operation_failure(
+            &format!("/rest/v1/rpc/{name}"),
+            E::Conflict,
+            RequestId(3),
+        ))
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{name}");
+        assert_eq!(body["code"], "PT409", "{name}");
+    }
+}

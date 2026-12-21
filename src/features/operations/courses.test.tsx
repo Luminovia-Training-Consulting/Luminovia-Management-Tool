@@ -154,7 +154,10 @@ const run: CourseRun = {
 async function openCourseOperations(
   view = screen.getByRole("link", { name: "Kurs ansehen" }),
 ) {
-  const actions = within(view.parentElement!);
+  const actions = within(
+    view.closest(".course-card-actions, .course-offer-row-actions") ??
+      view.parentElement!,
+  );
   const more = actions.getByText("Weitere Aktionen", { selector: "summary" });
   if (!more.closest("details")?.open) await userEvent.click(more);
   await userEvent.click(
@@ -1129,7 +1132,7 @@ it("opens the exact course schedule from a blocked deletion and focuses its date
   renderCourses({ runs: [{ ...run, published: true }] });
   await user.click(
     await screen.findByRole("button", {
-      name: `Löschen: ${template.title}`,
+      name: `Kurs löschen: ${template.title}`,
     }),
   );
   expect(await screen.findByText(/Löschung derzeit gesperrt/)).toBeVisible();
@@ -3503,9 +3506,11 @@ it.each([
       data.getByRole("button", { name: "Planung per JSON" }),
     ).toBeVisible();
     expect(
-      await dialog.findByRole("button", { name: `Löschen: ${template.title}` }),
+      await dialog.findByRole("button", {
+        name: `${role === "management" ? "Vorlage löschen" : "Kurs löschen"}: ${template.title}`,
+      }),
     ).toBeVisible();
-    expect(data.queryByRole("button", { name: /Löschen/ })).toBeNull();
+    expect(data.queryByRole("button", { name: /löschen/i })).toBeNull();
     exportButton.focus();
     await user.keyboard("{Escape}");
     expect(more).toHaveFocus();
@@ -4961,7 +4966,7 @@ it("keeps drafts ahead of published courses and makes dated drafts separately fi
     within(card).getByText("Weitere Aktionen", { selector: "summary" }),
   );
   const remove = within(card).getByRole("button", {
-    name: `Löschen: ${template.title}`,
+    name: `Kurs löschen: ${template.title}`,
   });
   const archive = within(card).getByRole("button", {
     name: "Archivieren",
@@ -5922,7 +5927,9 @@ it("opens the series planner directly with the template and its company selected
   const plan = await screen.findByRole("button", { name: "Kursserie planen" });
   expect(plan.closest("details")).toBeNull();
   expect(
-    screen.queryByRole("button", { name: `Löschen: ${template.title}` }),
+    screen.queryByRole("button", {
+      name: `Vorlage löschen: ${template.title}`,
+    }),
   ).toBeNull();
   await userEvent.click(plan);
   const dialog = within(
@@ -5983,7 +5990,7 @@ it.each(["card", "detail"])(
         scope.getByText("Weitere Aktionen", { selector: "summary" }),
       );
     const remove = await scope.findByRole("button", {
-      name: `Löschen: ${template.title}`,
+      name: `Vorlage löschen: ${template.title}`,
     });
     if (source === "card") expect(remove.closest("details")).toBeNull();
     await userEvent.click(remove);

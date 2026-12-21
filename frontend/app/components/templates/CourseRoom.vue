@@ -8,9 +8,10 @@ import CourseClassroom from '~/components/organisms/CourseClassroom.vue'
 import CourseAttendance from './CourseAttendance.vue'
 import CourseProgress from './CourseProgress.vue'
 import CourseGradebook from './CourseGradebook.vue'
-import CourseTaskWorkspace from './CourseTaskWorkspace.vue'
 import CourseCloseout from './CourseCloseout.vue'
 import CourseStudio from './CourseStudio.vue'
+import CourseAssignments from './CourseAssignments.vue'
+import CourseSubmissions from './CourseSubmissions.vue'
 import AcademyPlanning from './AcademyPlanning.vue'
 import CourseSeriesRevision from './CourseSeriesRevision.vue'
 import { z } from 'zod'
@@ -45,6 +46,7 @@ const props = defineProps<{
   zone: string | null
   standalone?: boolean
   installation?: Installation
+  section?: 'teaching' | 'materials' | 'assignments' | 'submissions'
 }>()
 const locked = ref(false)
 const client = usePortal()
@@ -243,6 +245,46 @@ async function execute(action: 'download' | 'resource_remove' | 'resource_acknow
     <p v-else-if="workspace === null" role="status" class="text-muted-foreground">
       Das LMS ist für diese Installation deaktiviert. Kursdaten, Termine und Aufträge bleiben verfügbar.
     </p>
+    <template v-else-if="section === 'assignments'">
+      <p v-if="!workspace.lms" class="text-muted-foreground">
+        Das LMS ist für diesen Kurs deaktiviert. Aufgaben sind nicht verfügbar.
+      </p>
+      <p
+        v-else-if="
+          !(workspace.access.staff || workspace.access.learner || (!workspace.academy && workspace.access.client))
+        "
+        class="text-muted-foreground"
+      >
+        Kein Zugriff auf die Kursaufgaben.
+      </p>
+      <CourseAssignments
+        v-else-if="ctx"
+        :ctx="ctx"
+        :room="workspace"
+        :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
+        :disabled="busy || locked"
+      />
+    </template>
+    <template v-else-if="section === 'submissions'">
+      <p v-if="!workspace.lms" class="text-muted-foreground">
+        Das LMS ist für diesen Kurs deaktiviert. Abgaben sind nicht verfügbar.
+      </p>
+      <p
+        v-else-if="
+          !(workspace.access.staff || workspace.access.learner || (!workspace.academy && workspace.access.client))
+        "
+        class="text-muted-foreground"
+      >
+        Kein Zugriff auf die Kursabgaben.
+      </p>
+      <CourseSubmissions
+        v-else-if="ctx"
+        :ctx="ctx"
+        :room="workspace"
+        :zone="zone ?? workspace.zone ?? null"
+        :disabled="busy || locked"
+      />
+    </template>
     <template v-else-if="teaching">
       <p v-if="busy" role="status">Änderung wird gespeichert …</p>
       <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
@@ -278,17 +320,35 @@ async function execute(action: 'download' | 'resource_remove' | 'resource_acknow
         :disabled="busy || locked"
         @reload="refresh"
       />
+      <CourseAssignments
+        v-if="
+          !section &&
+          workspace.lms &&
+          ctx &&
+          (workspace.access.staff || workspace.access.learner || (!workspace.academy && workspace.access.client))
+        "
+        :ctx="ctx"
+        :room="workspace"
+        :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
+        :disabled="busy || locked"
+      />
+      <CourseSubmissions
+        v-if="
+          !section &&
+          workspace.lms &&
+          ctx &&
+          (workspace.access.staff || workspace.access.learner || (!workspace.academy && workspace.access.client))
+        "
+        :ctx="ctx"
+        :room="workspace"
+        :zone="zone ?? workspace.zone ?? null"
+        :disabled="busy || locked"
+      />
       <CourseCloseout
         v-if="!workspace.academy && workspace.lms && workspace.access.manager && permissions.includes('courses.manage') && ctx"
         :key="run"
         :ctx="{ ...ctx, permissions }"
         :run="run"
-        :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
-      />
-      <CourseTaskWorkspace
-        v-if="workspace.lms && (workspace.access.learner || workspace.access.staff || (!workspace.academy && workspace.access.client))"
-        :key="workspace.id"
-        :room="workspace"
         :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
       />
       <CourseGradebook

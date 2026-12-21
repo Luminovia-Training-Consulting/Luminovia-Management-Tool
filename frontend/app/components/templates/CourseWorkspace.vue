@@ -8,21 +8,39 @@ import CourseOrderRow from '~/components/molecules/CourseOrderRow.vue'
 import CourseSchedule from '~/components/molecules/CourseSchedule.vue'
 import CourseOverview from '~/components/organisms/CourseOverview.vue'
 import CourseRoom from '~/components/templates/CourseRoom.vue'
+import CourseLtiTools from '~/components/templates/CourseLtiTools.vue'
 import CourseSeriesRevision from './CourseSeriesRevision.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import Button from '~/components/ui/Button.vue'
 import type { CourseDetail, PriceView } from '~/lib/course-library'
-defineProps<{ course: CourseDetail; manageOrders:boolean; showPrices: boolean; price?: PriceView }>()
+
+defineProps<{ course: CourseDetail; manageOrders: boolean; showPrices: boolean; price?: PriceView }>()
 defineEmits<{ priceRequest: [id: string]; reload: [] }>()
 const route = useRoute()
 const { permissions } = usePortalAuth()
 const router = useRouter()
+const allowedSections = [
+  'dates',
+  'jobs',
+  'delivery',
+  'materials',
+  'teaching',
+  'assignments',
+  'submissions',
+  'lti',
+] as const
+const roomSections = ['materials', 'teaching', 'assignments', 'submissions'] as const
+
 const section = computed({
-  get: () =>
-    typeof route.query.section === 'string' &&
-    ['dates', 'jobs', 'delivery', 'materials', 'teaching'].includes(route.query.section)
-      ? route.query.section
-      : 'overview',
+  get: () => {
+    if (
+      typeof route.query.section === 'string' &&
+      (allowedSections as readonly string[]).includes(route.query.section)
+    )
+      return route.query.section
+    if (typeof route.query.assignment === 'string' && route.query.assignment) return 'assignments'
+    return 'overview'
+  },
   set(value: string) {
     void router.replace({ query: { ...route.query, section: value === 'overview' ? undefined : value } })
   },
@@ -30,7 +48,7 @@ const section = computed({
 </script>
 <template>
   <TabsRoot v-model="section" activation-mode="manual" class="min-w-0 space-y-4 text-sm">
-    <TabsList aria-label="Kursbereich" class="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+    <TabsList aria-label="Kursbereich" class="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 sm:grid-cols-4">
       <TabsTrigger
         v-for="(label, key) in {
           overview: 'Übersicht',
@@ -39,6 +57,9 @@ const section = computed({
           materials: 'Materialien',
           delivery: 'Ort & Zugang',
           teaching: 'Unterricht',
+          assignments: 'Aufgaben',
+          submissions: 'Abgaben',
+          lti: 'Externe Tools',
         }"
         :key="key"
         :value="key"
@@ -78,21 +99,34 @@ const section = computed({
           :price="price?.job === job.id ? price : undefined"
           @price-request="$emit('priceRequest', $event)"
         >
-          <JobPublishDraft v-if="manageOrders&&!course.archived_at&&(job.status==='draft'||job.status==='published')" :job-id="job.id" :published="job.status==='published'" @changed="$emit('reload')"/>
+          <JobPublishDraft
+            v-if="manageOrders && !course.archived_at && (job.status === 'draft' || job.status === 'published')"
+            :job-id="job.id"
+            :published="job.status === 'published'"
+            @changed="$emit('reload')"
+          />
         </CourseOrderRow>
       </ul>
       <p v-else class="text-muted-foreground">Keine sichtbaren Aufträge für diese Durchführung.</p>
     </TabsContent>
-    <TabsContent v-for="area in ['materials', 'teaching']" :key="area" :value="area">
+    <TabsContent v-for="area in roomSections" :key="area" :value="area">
       <p v-if="course.archived_at" class="text-muted-foreground">
         Für archivierte Kurse ist dieser Bereich geschlossen.
       </p>
       <CourseRoom
         v-else-if="section === area"
         :teaching="area === 'teaching'"
+        :section="area"
         :zone="course.time_zone"
         :run="course.id"
         :company="!!course.organisation_id"
+      />
+    </TabsContent>
+    <TabsContent value="lti">
+      <CourseLtiTools
+        v-if="section === 'lti'"
+        :run="course.id"
+        :read-only="Boolean(course.archived_at)"
       />
     </TabsContent>
   </TabsRoot>

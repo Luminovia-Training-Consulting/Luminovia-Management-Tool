@@ -13,7 +13,7 @@ export async function nativeRead<T>(
   const request = db().rpc(route, args);
   if (token) request.setHeader("Authorization", `Bearer ${token}`);
   if (signal) request.abortSignal(signal);
-  const { data, error } = await request;
+  const { data, error, status } = await request;
   signal?.throwIfAborted();
   if (
     !import.meta.env.PORTAL_STORAGE_ONLY &&
@@ -21,6 +21,22 @@ export async function nativeRead<T>(
     error.message.includes(route)
   )
     return undefined;
-  if (error) throw error;
+  if (error) {
+    if (
+      typeof status === "number" &&
+      typeof error === "object" &&
+      !("status" in error)
+    ) {
+      if (Object.isExtensible(error)) {
+        Object.defineProperty(error, "status", {
+          value: status,
+          configurable: true,
+        });
+      } else {
+        throw { ...error, status };
+      }
+    }
+    throw error;
+  }
   return data as T;
 }

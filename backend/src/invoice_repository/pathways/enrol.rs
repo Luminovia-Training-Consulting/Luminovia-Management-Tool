@@ -163,7 +163,7 @@ async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<(
         None => {}
     }
     let (content, policy) = enrolment_pins::on_insert(db, course, person, "enrolled").await?;
-    let milestone = crate::invoice_repository::course_hooks::Milestone::Enrolment
+    let milestone = crate::invoice_repository::course_hooks::Milestone::PathwayEnrolment
         .arm(db, true)
         .await?;
     crate::invoice_repository::ScopedWrite::path_enrol(db, course, person, content, policy).await?;

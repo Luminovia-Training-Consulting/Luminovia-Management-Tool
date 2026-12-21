@@ -126,7 +126,10 @@ export async function accountRequest<T>(
   );
   if (error) {
     let code = "service_unavailable";
+    let status: number | undefined;
     if (error instanceof FunctionsHttpError) {
+      if (typeof error.context?.status === "number")
+        status = error.context.status;
       try {
         const payload = await error.context.clone().json();
         if (
@@ -144,7 +147,9 @@ export async function accountRequest<T>(
         /* keep safe error */
       }
     }
-    throw new Error(code);
+    throw status === undefined
+      ? new Error(code)
+      : Object.assign(new Error(code), { status });
   }
   return data as T;
 }

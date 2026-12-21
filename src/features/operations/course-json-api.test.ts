@@ -105,7 +105,7 @@ it.each([401, 403])(
   },
 );
 
-it("stages a staff PDF privately and preserves nine sessions and gross pricing in a marketplace batch draft", async () => {
+it("skips an embedded staff PDF and preserves nine sessions and gross pricing in a marketplace batch draft", async () => {
   const course = courseJsonExample("course");
   const pdf = Buffer.from("%PDF-1.4\n% Fictional course outline\n%%EOF");
   const sha256 = createHash("sha256").update(pdf).digest("hex");
@@ -158,10 +158,6 @@ it("stages a staff PDF privately and preserves nine sessions and gross pricing i
   const packageData = await readCourseJsonPackage(
     new File([JSON.stringify(input)], "course.json"),
   );
-  fixture.upload.mockResolvedValueOnce({
-    status: "clean",
-    current_version_id: firstVersion,
-  });
   await importCourseJsonPackage({
     session,
     packageData,
@@ -171,14 +167,7 @@ it("stages a staff PDF privately and preserves nine sessions and gross pricing i
     assign: false,
     createCopy: false,
   });
-  expect(fixture.upload).toHaveBeenCalledWith(
-    expect.objectContaining({ name: "outline.pdf", type: "application/pdf" }),
-    expect.objectContaining({
-      scope: "personal",
-      kind: "material",
-      expectedActor: actor,
-    }),
-  );
+  expect(fixture.upload).not.toHaveBeenCalled();
   expect(fixture.rpc).toHaveBeenCalledWith("import_course_json_batch_item", {
     p_request_id: requestId,
     p_organisation_id: actor,
@@ -187,14 +176,7 @@ it("stages a staff PDF privately and preserves nine sessions and gross pricing i
     p_payload: expect.objectContaining({
       run: expect.objectContaining({ sessions }),
       offer,
-      materials: [
-        {
-          version_id: firstVersion,
-          sha256,
-          audience: "staff",
-          category: "material",
-        },
-      ],
+      materials: [],
     }),
   });
 });

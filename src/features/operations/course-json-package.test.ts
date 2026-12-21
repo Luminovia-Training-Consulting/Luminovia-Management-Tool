@@ -15,8 +15,10 @@ import {
   courseJsonPublicationIssue,
   courseJsonPackageSchema,
   courseJsonPortableSchema,
+  courseJsonRequiresCompany,
   decodeCourseJsonBytes,
   encodeCourseJsonBytes,
+  isCourseJsonPdfMaterial,
   readCourseJsonPackage,
 } from "./course-json-package";
 
@@ -341,6 +343,38 @@ describe("portable course JSON", () => {
     ).rejects.toMatchObject({
       issues: [expect.objectContaining({ path: "materials.0.sha256" })],
     });
+  });
+
+  it("accepts embedded PDFs without hashing them and ignores them in company checks", async () => {
+    const pdf = {
+      name: "brochure.pdf",
+      mime_type: "application/pdf" as const,
+      sha256: "0".repeat(64),
+      size_bytes: 14,
+      audience: "staff" as const,
+      category: "material" as const,
+      content_base64: Buffer.from("%PDF-1.4\n%%EOF").toString("base64"),
+    };
+    const payload = {
+      ...courseJsonExample("course"),
+      offer: null,
+      materials: [pdf],
+    };
+    const parsed = await readCourseJsonPackage(jsonFile(payload));
+    expect(isCourseJsonPdfMaterial(pdf)).toBe(true);
+    expect(
+      isCourseJsonPdfMaterial({ mime_type: "text/plain", name: "Handout.PDF" }),
+    ).toBe(true);
+    expect(
+      isCourseJsonPdfMaterial({ mime_type: "text/plain", name: "notes.txt" }),
+    ).toBe(false);
+    expect(courseJsonRequiresCompany(parsed)).toBe(false);
+    expect(
+      companyCourseJsonRejection({
+        ...parsed,
+        run: parsed.run ? { ...parsed.run, delivery: undefined } : null,
+      }),
+    ).toBeUndefined();
   });
 
   it("keeps a distinct public assignment venue but rejects access details", () => {

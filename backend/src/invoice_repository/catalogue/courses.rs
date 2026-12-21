@@ -304,7 +304,7 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
         return Err(STALE);
     }
     let next = p.p_expected_version.checked_add(1).ok_or(STALE)?;
-    let milestone = crate::invoice_repository::course_hooks::Milestone::ExamSetting
+    let milestone = crate::invoice_repository::course_hooks::Milestone::ExamLockSetting
         .arm(db, p.p_required && previous.is_none_or(|v| !v.1))
         .await?;
     use crate::invoice_repository::exam_write_dao as commands;

@@ -343,10 +343,12 @@ it("removes editing at the next actual deadline without a recurring transcript t
   try {
     const timer = vi.spyOn(window, "setTimeout");
     const interval = vi.spyOn(window, "setInterval");
+    const clear = vi.spyOn(window, "clearInterval");
     const { client } = renderThread();
-    expect(interval.mock.calls.some(([, delay]) => delay === 30_000)).toBe(
-      false,
-    );
+    // Only the single 30s Realtime-connected query fallback poll may exist.
+    expect(
+      interval.mock.calls.length - clear.mock.calls.length,
+    ).toBeLessThanOrEqual(1);
     const key = ["chat-messages", "actor", "room", ""];
     await act(async () => {
       client.setQueryData(key, {
@@ -368,6 +370,9 @@ it("removes editing at the next actual deadline without a recurring transcript t
     expect(
       screen.getByRole("button", { name: "Nachricht bearbeiten" }),
     ).toBeVisible();
+    expect(
+      interval.mock.calls.length - clear.mock.calls.length,
+    ).toBeLessThanOrEqual(1);
     expect(
       timer.mock.calls.some(
         ([, delay]) =>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRoute, useRuntimeConfig, useRouter } from '#app'
+import { useHead, useRoute, useRuntimeConfig, useRouter } from '#app'
 import { RouterLink } from 'vue-router'
 import { LogOut, Search } from 'lucide-vue-next'
 import { useAcademyAuthority } from '~/composables/useAcademyAuthority'
@@ -37,6 +37,13 @@ const groups = computed(() =>
 const title = computed(
   () => groups.value.flatMap((g) => g.items).find((link) => link.active)?.label ?? brandName.value,
 )
+const documentTitle = computed(() => {
+  const currentTitle = title.value?.trim()
+  const brand = brandName.value?.trim()
+  if (!currentTitle || currentTitle === brand) return brand || 'Luminovia'
+  return brand ? `${currentTitle} · ${brand}` : currentTitle
+})
+useHead({ title: documentTitle })
 const accessible = computed(() => capabilities.value && editionAllows(capabilities.value, path.value))
 </script>
 <template>

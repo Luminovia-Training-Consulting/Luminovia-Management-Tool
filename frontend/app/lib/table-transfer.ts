@@ -98,6 +98,36 @@ export function tableError(reason: unknown) {
     ].includes(reason.message)
   )
     return reason.message
+  const status =
+    reason && typeof reason === 'object' && 'status' in reason ? Number(reason.status) : NaN
   const code = z.object({ code: z.string().regex(/^[A-Z_0-9]{3,48}$/) }).safeParse(reason).data?.code
-  return (code ?? 'TRANSFER_FAILED') + ' · Berechtigung und aktuellen Stand prüfen.'
+  if (Number.isInteger(status) && status >= 400 && status <= 599) {
+    if (status === 401) return 'HTTP_401 · Sitzung abgelaufen. Bitte erneut anmelden.'
+    if (status === 403) return 'HTTP_403 · Keine Berechtigung für diesen Import.'
+    if (status === 404) return 'HTTP_404 · Ziel oder Schnittstelle nicht gefunden.'
+    if (status === 405) return 'HTTP_405 · HTTP-Methode wird nicht unterstützt. Bitte Anwendung aktualisieren.'
+    if (status === 408) return 'HTTP_408 · Zeitüberschreitung beim Server. Bitte erneut versuchen.'
+    if (status === 409) return 'HTTP_409 · Konflikt mit aktuellem Stand. Bitte neu laden und prüfen.'
+    if (status === 413) return 'HTTP_413 · Datei oder Anfrage zu groß.'
+    if (status === 422) return 'HTTP_422 · Daten wurden abgelehnt. Spalten und Werte prüfen.'
+    if (status === 429) return 'HTTP_429 · Zu viele Anfragen. Bitte kurz warten und erneut versuchen.'
+    if (status === 500) return 'HTTP_500 · Serverfehler. Bitte später erneut versuchen.'
+    if (status === 502 || status === 503 || status === 504)
+      return 'HTTP_' + status + ' · Dienst vorübergehend nicht erreichbar. Bitte später erneut versuchen.'
+    return 'HTTP_' + status + ' · Berechtigung und aktuellen Stand prüfen.'
+  }
+  if (code === '42501') return '42501 · Keine Berechtigung für diesen Import.'
+  if (code === 'PGRST301') return 'PGRST301 · Sitzung abgelaufen. Bitte erneut anmelden.'
+  if (code) return code + ' · Berechtigung und aktuellen Stand prüfen.'
+  if (reason instanceof Error && ['AbortError', 'TimeoutError'].includes(reason.name))
+    return 'TIMEOUT · Zeitüberschreitung. Bitte aktuellen Stand prüfen und erneut versuchen.'
+  if (
+    reason instanceof TypeError ||
+    (reason instanceof Error &&
+      ['Failed to fetch', 'NetworkError', 'Load failed', 'offline'].some((msg) =>
+        reason.message.includes(msg),
+      ))
+  )
+    return 'NETWORK_ERROR · Verbindung unterbrochen. Bitte Internetverbindung prüfen und erneut versuchen.'
+  return 'TRANSFER_FAILED · Berechtigung und aktuellen Stand prüfen.'
 }

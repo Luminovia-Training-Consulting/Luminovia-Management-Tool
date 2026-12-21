@@ -66,7 +66,7 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
     if let Some(notice) = notice {
         notice.arm(db, c.run).await?;
     }
-    let milestone = Milestone::Material
+    let milestone = Milestone::WorkspaceMaterial
         .arm(db, existing.as_ref().is_none_or(|v| v.3))
         .await?;
     crate::invoice_repository::course_ownership::sharing(db, c.run, &version).await?;

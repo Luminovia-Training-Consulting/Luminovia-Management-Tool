@@ -23,6 +23,10 @@ import {
   Notice,
   PageHeading,
 } from "../../components/common";
+import {
+  isDatabasePermissionDenied,
+  readFailure,
+} from "../../lib/database-errors";
 import { useOnline } from "../../lib/online";
 import {
   confirmDeletion,
@@ -152,6 +156,12 @@ function OperationReceipts({
   );
 }
 
+function deletionAccessDenied(error: unknown) {
+  if (deletionDenied(error) || isDatabasePermissionDenied(error)) return true;
+  const failure = readFailure(error);
+  return failure?.key === "readForbidden" || failure?.key === "readSession";
+}
+
 /** Render a contextual action only under a current server-provided deletion capability. */
 export function PermanentDeleteAction({
   shortLabel,
@@ -165,20 +175,58 @@ export function PermanentDeleteAction({
   const online = useOnline();
   const launch = useContext(DialogContext);
   const [local, setLocal] = useState<string | null>(null);
+  if (access.isError && !deletionAccessDenied(access.error)) {
+    const code =
+      readFailure(access.error)?.code ??
+      (access.error instanceof Error &&
+      /^[a-z0-9_]{1,40}$/i.test(access.error.message)
+        ? access.error.message
+        : "service_unavailable");
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={!online || access.isFetching}
+        title={`${t("error")} (${code})`}
+        aria-label={t("accessRetryNamed", {
+          name: targetLabel(target, t),
+          code,
+        })}
+        onClick={() => void access.refetch()}
+      >
+        {t("accessRetry")}
+      </Button>
+    );
+  }
   const allowed = !access.isError && access.data?.kinds.includes(kind);
   if (!allowed) return null;
+  const actionKey = !shortLabel
+    ? "action"
+    : kind === "course_template"
+      ? "deleteTemplate"
+      : kind === "course_run"
+        ? "deleteCourseRun"
+        : "shortAction";
+  const namedKey = !shortLabel
+    ? "actionNamed"
+    : kind === "course_template"
+      ? "deleteTemplateNamed"
+      : kind === "course_run"
+        ? "deleteCourseRunNamed"
+        : "shortActionNamed";
   return (
     <>
       <Button
         type="button"
         variant="danger"
         disabled={!online}
-        aria-label={t(shortLabel ? "shortActionNamed" : "actionNamed", {
+        aria-label={t(namedKey, {
           name: targetLabel(target, t),
         })}
         onClick={() => (launch ? launch(target) : setLocal(actor))}
       >
-        {t(shortLabel ? "shortAction" : "action")}
+        {t(actionKey)}
       </Button>
       {local === actor && (
         <AuthorizedDialog

@@ -9,6 +9,7 @@ export type {
   CourseJsonExistingMatch,
 } from "../../../frontend/shared/courses/course-json-batch-existing.ts";
 import { checkedMutationSession } from "../auth/mutation-session";
+import { courseJsonFailure } from "./course-json-context";
 
 /** Use the same actor for the initial review and its response, including after a refresh. */
 export async function previewExistingCourseJsonItems(
@@ -24,10 +25,10 @@ export async function previewExistingCourseJsonItems(
   const request = client
     .rpc("course_json_batch_existing", { p_items: candidates })
     .setHeader("Authorization", `Bearer ${session.access_token}`);
-  const { data, error } = await (signal
+  const { data, error, status } = await (signal
     ? request.abortSignal(signal)
     : request);
-  if (error) throw error;
+  if (error) courseJsonFailure(error, { status });
   await checkedMutationSession(actor, initial);
   signal?.throwIfAborted();
   return result.parse(data);

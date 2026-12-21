@@ -4,5 +4,14 @@ import { cn } from '~/lib/utils'
 const props = defineProps<{ class?: HTMLAttributes['class'] }>()
 </script>
 <template>
-  <div :class="cn('rounded-xl border bg-card p-5 text-card-foreground shadow-sm', props.class)"><slot /></div>
+  <div
+    :class="
+      cn(
+        'rounded-xl border border-hairline bg-card p-5 text-card-foreground shadow-sm transition-colors duration-150',
+        props.class,
+      )
+    "
+  >
+    <slot />
+  </div>
 </template>

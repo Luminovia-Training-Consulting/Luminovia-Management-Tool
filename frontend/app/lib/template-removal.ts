@@ -37,7 +37,7 @@ const runPlan = plan.extend({
 })
 export type RunPlan = z.infer<typeof runPlan>
 export function mayDeleteRun(access: TemplateAccess) {
-  return access.can_admin && access.kinds.includes(runKind)
+  return access.kinds.includes(runKind)
 }
 export function parseRunPlan(data: unknown, target: string) {
   const parsed = runPlan.parse(data)

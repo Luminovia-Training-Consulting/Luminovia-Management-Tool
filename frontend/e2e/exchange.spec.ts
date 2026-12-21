@@ -83,8 +83,7 @@ test('reviews a portable course before any upload, imports draft and exports it'
       expect(body.p_organisation_id).toBe(org)
       expect(body.p_create_copy).toBe(false)
       if (real) {
-        expect(body.p_payload.materials).toHaveLength(1)
-        expect(body.p_payload.materials[0].content_base64).toBeUndefined()
+        expect(body.p_payload.materials).toEqual([])
       }
       return reply({ template_id: template, course_run_id: run, job_id: job, published: false })
     }
@@ -132,7 +131,7 @@ test('reviews a portable course before any upload, imports draft and exports it'
   await expect(page.getByText('Importiert', { exact: true })).toHaveCount(expected)
   expect(calls).toHaveLength(expected)
   expect(new Set(calls.map((c) => c.p_request_id)).size).toBe(expected)
-  if (real) expect(uploads).toBe(expected)
+  expect(uploads).toBe(0)
   await page.getByRole('button', { name: 'Export öffnen' }).click()
   await page.getByRole('combobox', { name: 'Eintrag', exact: true }).selectOption(run, { timeout: 6500 })
   const pending = page.waitForEvent('download')

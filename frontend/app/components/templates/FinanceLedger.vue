@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import FinanceJournal from '~/components/templates/FinanceJournal.vue'
 import { ref, shallowRef, onMounted, onScopeDispose } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useRoute, useRouter, useRuntimeConfig } from '#app'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -220,6 +221,9 @@ onMounted(() => load())
       />
       <template v-if="!linked">
         <p v-if="saved" role="status">Buchung gespeichert.</p>
+        <Button v-if="scope === 'personal' && !exportsOnly" variant="outline" as-child>
+          <RouterLink to="/finance?invoice=new">Eigene Rechnung einreichen</RouterLink>
+        </Button>
         <Button
           v-if="manager && source === 'customer' && !exportsOnly"
           :disabled="busy"

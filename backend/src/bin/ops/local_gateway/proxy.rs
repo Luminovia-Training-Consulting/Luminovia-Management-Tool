@@ -155,9 +155,14 @@ async fn handle_websocket(state: Arc<GatewayState>, request: Request<Incoming>) 
         host.to_owned()
     };
 
-    let mut upstream = match TcpStream::connect((host.trim_matches(['[', ']']), port)).await {
-        Ok(s) => s,
-        Err(_) => {
+    let mut upstream = match tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        TcpStream::connect((host.trim_matches(['[', ']']), port)),
+    )
+    .await
+    {
+        Ok(Ok(s)) => s,
+        Ok(Err(_)) | Err(_) => {
             return error_response(
                 StatusCode::BAD_GATEWAY,
                 "upstream_unavailable",
@@ -185,7 +190,14 @@ async fn handle_websocket(state: Arc<GatewayState>, request: Request<Incoming>) 
     }
     handshake.push_str("\r\n");
 
-    if upstream.write_all(handshake.as_bytes()).await.is_err() {
+    if !matches!(
+        tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            upstream.write_all(handshake.as_bytes()),
+        )
+        .await,
+        Ok(Ok(()))
+    ) {
         return error_response(
             StatusCode::BAD_GATEWAY,
             "upstream_unavailable",
@@ -195,28 +207,31 @@ async fn handle_websocket(state: Arc<GatewayState>, request: Request<Incoming>) 
 
     let mut buf = Vec::with_capacity(2048);
     let mut chunk = [0u8; 2048];
-    let header_end = loop {
-        match upstream.read(&mut chunk).await {
-            Ok(0) | Err(_) => {
-                return error_response(
-                    StatusCode::BAD_GATEWAY,
-                    "upstream_unavailable",
-                    HeaderMap::new(),
-                );
-            }
-            Ok(n) => {
-                buf.extend_from_slice(&chunk[..n]);
-                if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                    break pos;
-                }
-                if buf.len() > 64 * 1024 {
-                    return error_response(
-                        StatusCode::BAD_GATEWAY,
-                        "upstream_unavailable",
-                        HeaderMap::new(),
-                    );
+    let header_end = match tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            match upstream.read(&mut chunk).await {
+                Ok(0) | Err(_) => return Err(()),
+                Ok(n) => {
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        return Ok(pos);
+                    }
+                    if buf.len() > 64 * 1024 {
+                        return Err(());
+                    }
                 }
             }
+        }
+    })
+    .await
+    {
+        Ok(Ok(pos)) => pos,
+        Ok(Err(())) | Err(_) => {
+            return error_response(
+                StatusCode::BAD_GATEWAY,
+                "upstream_unavailable",
+                HeaderMap::new(),
+            );
         }
     };
 

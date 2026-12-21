@@ -13,6 +13,8 @@ for (const name of ['push-sw.js', 'icons/icon-192.png']) {
   copyFileSync(new URL('../public/' + name, import.meta.url), assets + name)
 }
 
+const devBackendTarget = process.env.NUXT_DEV_BACKEND_TARGET
+
 export default defineNuxtConfig({
   nitro: { publicAssets: [{ dir: assets, baseURL: '/' }] },
   compatibilityDate: '2026-01-01',
@@ -24,10 +26,31 @@ export default defineNuxtConfig({
   css: ['~/assets/main.css'],
   vite: {
     plugins: [tailwindcss()],
+    ...(devBackendTarget
+      ? {
+          server: {
+            proxy: {
+              '/backend': {
+                target: devBackendTarget,
+                changeOrigin: true,
+                ws: true,
+                rewrite: (path: string) => path.replace(/^\/backend/, ''),
+              },
+            },
+          },
+        }
+      : {}),
     build: {
       rolldownOptions: {
         output: {
-          codeSplitting: { groups: [{ name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/ }] },
+          codeSplitting: {
+            groups: [
+              { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/ },
+              { name: 'reka-ui', test: /node_modules[\\/]reka-ui[\\/]/ },
+              { name: 'lucide-vue-next', test: /node_modules[\\/]lucide-vue-next[\\/]/ },
+              { name: 'luxon', test: /node_modules[\\/]luxon[\\/]/ },
+            ],
+          },
         },
       },
     },
@@ -42,9 +65,18 @@ export default defineNuxtConfig({
     },
   },
   app: {
+    buildAssetsDir: '/assets/',
     head: {
       htmlAttrs: { lang: 'de' },
       title: 'Luminovia',
+      meta: [
+        { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
+        { name: 'description', content: 'Luminovia Management- und Lernportal' },
+        { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#f4f6fa' },
+        { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#131820' },
+        { name: 'color-scheme', content: 'light dark' },
+      ],
+      link: [{ rel: 'icon', type: 'image/png', href: '/icons/icon-192.png' }],
       script: [{ src: '/theme.js', tagPosition: 'head', tagPriority: 'critical' }],
     },
   },

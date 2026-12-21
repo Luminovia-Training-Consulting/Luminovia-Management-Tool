@@ -1,11 +1,33 @@
-use crate::invoice_repository::builder::{statement, uuid};
+use super::Milestone;
+use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
-use sqlx::{Error, PgConnection};
+use sqlx::{Error, PgConnection, postgres::PgRow};
+
+pub(super) async fn source(db: &mut PgConnection, kind: Milestone) -> Result<Option<PgRow>, Error> {
+    let (sql, args) = statement(
+        Query::select()
+            .expr(text("course_id"))
+            .columns([
+                "internal",
+                "standard_only",
+                "installed_release",
+                "enabled",
+                "activation",
+                "webhook_access_epoch",
+                "version",
+                "audience",
+                "clean",
+                "required",
+            ])
+            .from(("private", kind.source_view())),
+    );
+    sqlx::query_with(sql, args).fetch_optional(db).await
+}
 
 pub(super) async fn enqueue(
     db: &mut PgConnection,
+    kind: Milestone,
     course: &str,
-    event: &'static str,
     epoch: Option<i32>,
     release: Option<&str>,
     premium: bool,
@@ -18,16 +40,16 @@ pub(super) async fn enqueue(
         .expr(event_id)
         .column("id")
         .expr(uuid(course))
-        .expr(Expr::val(event))
+        .expr(Expr::val(kind.event()))
         .expr(Expr::val(epoch))
         .expr(Expr::val(release.map(str::to_owned)))
-        .from(("private", "course_hook_recipients"));
+        .from(("private", kind.recipients_view()));
     if premium {
         recipients.and_where(Expr::col("premium_events"));
     }
     let (sql, args) = statement(
         Query::insert()
-            .into_table(("private", "course_hook_queue"))
+            .into_table(("private", kind.queue_view()))
             .columns([
                 "event_id",
                 "subscription_id",

@@ -5,7 +5,7 @@ import {
   lecturerBlockSearch,
   type CompanyLecturerBlock,
 } from '../../shared/operations/company-lecturer-block-schema'
-import { companyAccess, type CompanyContext, type Company } from './company-directory'
+import { companyAccess, type CompanyContext, type ActiveCompany } from './company-directory'
 import { scopedRpc } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 const lecturer = z.object({ id: z.uuid(), display_name: z.string() })
@@ -13,11 +13,31 @@ const roster = z.object({ can_add: z.boolean(), members: z.array(lecturer), cand
 export type Roster = Awaited<ReturnType<typeof readRoster>>
 export type Restrictions = z.infer<typeof companyLecturerBlocks>
 export type { CompanyLecturerBlock }
-function scope(ctx: CompanyContext, company: Company) {
+export function isBlockConflict(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const record = error as {
+    code?: unknown
+    message?: unknown
+    status?: unknown
+    context?: unknown
+  }
+  const contextStatus =
+    record.context && typeof record.context === 'object' && 'status' in record.context
+      ? (record.context as { status?: unknown }).status
+      : undefined
+  return (
+    record.code === 'PT409' ||
+    record.code === '40001' ||
+    record.message === 'revision_conflict' ||
+    record.status === 409 ||
+    contextStatus === 409
+  )
+}
+function scope(ctx: CompanyContext, company: ActiveCompany) {
   if (company.archived_at || !companyAccess(ctx.permissions)) throw new Error('denied')
   return { p_organisation_id: z.uuid().parse(company.id) }
 }
-export async function readRoster(ctx: CompanyContext, company: Company) {
+export async function readRoster(ctx: CompanyContext, company: ActiveCompany) {
   const data = roster.parse(await scopedRpc(ctx, 'company_lecturer_roster', scope(ctx, company)))
   const entries = [...data.members, ...data.candidates]
   if (new Set(entries.map((row) => row.id)).size !== entries.length) throw new Error('changed')
@@ -25,7 +45,7 @@ export async function readRoster(ctx: CompanyContext, company: Company) {
 }
 export async function changeRoster(
   ctx: CompanyContext,
-  company: Company,
+  company: ActiveCompany,
   previous: Roster,
   id: string,
   remove: boolean,
@@ -44,7 +64,7 @@ export async function changeRoster(
   })
   await assertCurrent(ctx.client, ctx.session)
 }
-export async function restrictions(ctx: CompanyContext, company: Company, search: string) {
+export async function restrictions(ctx: CompanyContext, company: ActiveCompany, search: string) {
   const result = companyLecturerBlocks.parse(
     await scopedRpc(ctx, 'company_lecturer_blocks', {
       ...scope(ctx, company),
@@ -60,7 +80,7 @@ export async function restrictions(ctx: CompanyContext, company: Company, search
 }
 export async function setRestriction(
   ctx: CompanyContext,
-  company: Company,
+  company: ActiveCompany,
   previous: Restrictions,
   entry: CompanyLecturerBlock,
 ) {

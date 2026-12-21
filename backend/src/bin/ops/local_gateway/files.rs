@@ -57,7 +57,7 @@ const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessing
 const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const PPTX: &str = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
-static UPLOAD_SLOT: Semaphore = Semaphore::const_new(1);
+static UPLOAD_SLOT: Semaphore = Semaphore::const_new(3);
 
 struct LeaseError(Failure);
 impl UploadLeaseError for LeaseError {
@@ -616,9 +616,10 @@ async fn process_upload(
     body: Incoming,
     document: &mut Option<Value>,
 ) -> Result<Value, Failure> {
-    let _permit = UPLOAD_SLOT
-        .try_acquire()
-        .map_err(|_| (429, "upload_busy"))?;
+    let _permit = timeout(Duration::from_secs(10), UPLOAD_SLOT.acquire())
+        .await
+        .map_err(|_| (429, "upload_busy"))?
+        .map_err(|_| FAILED_UPLOAD)?;
     let actor = state
         .authenticate(token)
         .await

@@ -41,6 +41,7 @@ export function adminLinks(roles: readonly string[], permissions: readonly strin
   add('directory', '/admin/accounts', 'Konten und Rollen', has('users.manage'))
   add('directory', '/people', 'Personen', management)
   add('directory', '/admin/clients', 'Unternehmen', organisations)
+  add('directory', '/admin/lecturer-blocks', 'Dozentensperren', has('organisations.manage'))
   add('directory', '/admin/contracts', 'Verträge', has('contracts.manage'))
   add('finance', '/admin/finance', 'Finanzübersicht', finance.overview)
   add('finance', '/admin/finance/incoming', 'Rechnungseingang', finance.incoming)

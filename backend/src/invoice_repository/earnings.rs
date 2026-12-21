@@ -26,6 +26,11 @@ impl EarningsRequest {
     /// Same detailed records and actor scope as the snapshot, but the
     /// original table endpoint accepts only the p_all parameter.
     pub fn rows(body: &[u8]) -> Option<Self> {
+        let body = if body.is_empty() {
+            b"{}".as_slice()
+        } else {
+            body
+        };
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Rows {
@@ -40,6 +45,11 @@ impl EarningsRequest {
     }
 
     pub fn parse(body: &[u8], compact: bool) -> Option<Self> {
+        let body = if body.is_empty() {
+            b"{}".as_slice()
+        } else {
+            body
+        };
         let args: Args = super::arguments(body)?;
         if compact
             && serde_json::from_slice::<serde_json::Value>(body)

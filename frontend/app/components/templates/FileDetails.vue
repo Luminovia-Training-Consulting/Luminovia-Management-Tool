@@ -42,15 +42,17 @@ const busy = ref(false)
 const message = ref('')
 const error = ref('')
 const image = ref('')
+const previewUrl = ref('')
 const text = ref<string>()
 const previewable =
   item.size_bytes <= 8 * 1024 * 1024 &&
-  (['image/jpeg', 'image/webp', 'image/png'].includes(item.mime_type) ||
+  (['image/jpeg', 'image/webp', 'image/png', 'application/pdf'].includes(item.mime_type) ||
     (item.mime_type === 'text/plain' && item.size_bytes <= 256 * 1024))
 const transferable = computed(() => item.status === 'clean' && !!item.current_version_id)
 onScopeDispose(() => {
   controller.abort()
   if (image.value) URL.revokeObjectURL(image.value)
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
 })
 async function run(action: () => Promise<void>) {
   if (busy.value || ctx.signal.aborted) return
@@ -80,8 +82,23 @@ function transfer(preview = false) {
     if (!previewable) return
     const bytes = await readDocument(options)
     ctx.signal.throwIfAborted()
-    if (item.mime_type === 'text/plain') text.value = await bytes.text()
-    else image.value = URL.createObjectURL(bytes.slice(0, bytes.size, item.mime_type))
+    if (item.mime_type === 'text/plain') {
+      text.value = await bytes.text()
+    } else if (item.mime_type === 'application/pdf') {
+      const header = await bytes.slice(0, 5).text()
+      ctx.signal.throwIfAborted()
+      if (header !== '%PDF-') {
+        error.value = 'Die PDF-Vorschau ist nicht verfügbar.'
+        return
+      }
+      if (typeof navigator !== 'undefined' && navigator.pdfViewerEnabled === false) {
+        message.value = 'Dein Browser unterstützt keine eingebettete PDF-Vorschau. Bitte lade die Datei herunter.'
+        return
+      }
+      previewUrl.value = URL.createObjectURL(bytes.slice(0, bytes.size, 'application/pdf'))
+    } else {
+      image.value = URL.createObjectURL(bytes.slice(0, bytes.size, item.mime_type))
+    }
   })
 }
 function copy() {
@@ -146,7 +163,7 @@ function save() {
           ><Link aria-hidden="true" />Link kopieren</Button
         >
         <Button
-          v-if="previewable && transferable && !image && text === undefined"
+          v-if="previewable && transferable && !image && !previewUrl && text === undefined"
           variant="outline"
           :disabled="busy"
           @click="transfer(true)"
@@ -170,6 +187,14 @@ function save() {
         <Button v-if="own" variant="outline" :disabled="busy" @click="mode = 'archive'">Archivieren</Button>
       </div>
       <img v-if="image" :src="image" :alt="item.original_name" class="max-h-72 max-w-full object-contain" />
+      <!-- Omit sandbox because browsers disable their native PDF viewer inside sandboxed iframes; only verified %PDF- blobs reach this frame. -->
+      <iframe
+        v-if="previewUrl"
+        :src="previewUrl"
+        :title="item.original_name"
+        referrerpolicy="no-referrer"
+        class="h-96 w-full rounded-md border"
+      />
       <pre v-if="text !== undefined" class="max-h-72 overflow-auto whitespace-pre-wrap wrap-anywhere">{{
         text
       }}</pre>

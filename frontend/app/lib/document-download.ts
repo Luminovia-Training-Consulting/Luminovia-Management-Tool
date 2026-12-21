@@ -128,6 +128,12 @@ const courseDocument = z.union([
     format: z.enum(['csv', 'pdf']),
   }),
   z.strictObject({ kind: z.literal('teaching_outline'), id: z.uuid(), version_id: z.uuid() }),
+  z.strictObject({ kind: z.literal('participant_submission'), id: z.uuid(), version_id: z.uuid() }),
+  z.strictObject({
+    kind: z.literal('assignment_confirmation'),
+    id: z.uuid(),
+    locale: z.enum(['de', 'en']).optional(),
+  }),
 ])
 type CourseDocumentOptions = Transfer & { name: string; courseDocument: z.infer<typeof courseDocument> }
 export async function downloadCourseDocument(options: CourseDocumentOptions) {
@@ -159,7 +165,7 @@ async function verifiedDocument(options: DownloadOptions) {
   await checkSession()
   let name: string
   let expectedSize: number | undefined
-  let body: Record<string, string>
+  let body: Record<string, string | undefined>
   if ('sha256' in options)
     z.string()
       .regex(/^[0-9a-f]{64}$/)

@@ -16,6 +16,11 @@
   --secondary: #ebf1fa;
   --accent: #dceaff;
   --success: #087452;
+  --warning: #925600;
+  --warning-foreground: #ffffff;
+  --info: #0b6288;
+  --info-foreground: #ffffff;
+  --surface-muted: #eef2f7;
   --danger: #b22639;
   --destructive-foreground: #ffffff;
   --input: #a9b7cb;
@@ -32,6 +37,7 @@
   --canvas: #131820;
   --background: #171c26;
   --surface: #1d2430;
+  --surface-muted: #222a38;
   --elevated: #273040;
   --hairline: #384456;
   --foreground: #eff4fc;
@@ -41,6 +47,10 @@
   --secondary: #28354a;
   --accent: #304869;
   --success: #6ee6be;
+  --warning: #f2c45a;
+  --warning-foreground: #332200;
+  --info: #78c8f5;
+  --info-foreground: #09263a;
   --danger: #ff91a1;
   --destructive-foreground: #401420;
   --input: #53627b;
@@ -56,6 +66,7 @@
   --color-canvas: var(--canvas);
   --color-background: var(--background);
   --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
   --color-elevated: var(--elevated);
   --color-hairline: var(--hairline);
   --color-foreground: var(--foreground);
@@ -65,6 +76,10 @@
   --color-secondary: var(--secondary);
   --color-accent: var(--accent);
   --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
   --color-danger: var(--danger);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-input: var(--input);
@@ -94,8 +109,14 @@
   --radius-xl: 1rem;
 }
 @layer base {
+  html {
+    @apply scroll-smooth;
+  }
   * {
     @apply border-hairline;
+  }
+  ::selection {
+    @apply bg-primary/20 text-foreground;
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-ring;
@@ -108,9 +129,23 @@
     @apply font-mono tabular-nums;
   }
   @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto !important;
+    }
     * {
       transition-duration: 0s !important;
       animation-duration: 0s !important;
+    }
+  }
+  @media print {
+    aside,
+    header,
+    [role='dialog'] {
+      display: none !important;
+    }
+    main {
+      max-width: none;
+      padding: 0;
     }
   }
 }

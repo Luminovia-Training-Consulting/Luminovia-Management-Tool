@@ -1,0 +1,170 @@
+<script setup lang="ts">
+import { computed, defineComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import AdminAccess from '~/components/templates/AdminAccess.vue'
+import CompanyRoster from '~/components/templates/CompanyRoster.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
+import SearchField from '~/components/atoms/SearchField.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
+import Select from '~/components/ui/Select.vue'
+import {
+  activeCompanyPage,
+  companyFailure,
+  companyLimit,
+  type ActiveCompany,
+  type CompanyContext,
+} from '~/lib/company-directory'
+import { scopedRpc } from '~/lib/scoped-rpc'
+
+const activeCtx = shallowRef<CompanyContext>()
+const companies = shallowRef<ActiveCompany[]>([])
+const selectedId = ref('')
+const search = ref('')
+const hasMore = ref(false)
+const loading = ref(false)
+const failure = ref<'denied' | 'unavailable'>()
+let bridgeCtrl: AbortController | undefined
+
+const filtered = computed(() => {
+  const term = search.value.trim().toLocaleLowerCase('de')
+  return companies.value
+    .filter((row) =>
+      [row.name, row.city, row.country, row.industry, ...(row.tags ?? [])].some((field) =>
+        field?.toLocaleLowerCase('de').includes(term),
+      ),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name, 'de'))
+})
+
+const selectedCompany = computed(() => filtered.value.find((row) => row.id === selectedId.value))
+
+async function loadCompanies(reset = false) {
+  const ctx = activeCtx.value
+  if (!ctx || loading.value || ctx.signal.aborted) return
+  if (reset) {
+    companies.value = []
+    hasMore.value = false
+    selectedId.value = ''
+  }
+  loading.value = true
+  failure.value = undefined
+  try {
+    const after = companies.value.at(-1)?.id
+    const page = activeCompanyPage(
+      await scopedRpc(ctx, 'organisation_directory', {
+        p_lookup: 'companies',
+        active: true,
+        ...(after ? { after } : {}),
+      }),
+      after,
+    )
+    if (ctx.signal.aborted) return
+    companies.value = [...companies.value, ...page]
+    hasMore.value = page.length === companyLimit
+    if (!selectedId.value && filtered.value.length) selectedId.value = filtered.value[0]!.id
+  } catch (error) {
+    if (ctx.signal.aborted) return
+    failure.value = companyFailure(error)
+    if (failure.value === 'denied') {
+      companies.value = []
+      hasMore.value = false
+      selectedId.value = ''
+    }
+  } finally {
+    if (!ctx.signal.aborted) loading.value = false
+  }
+}
+
+function setContext(next: CompanyContext | undefined) {
+  bridgeCtrl?.abort()
+  bridgeCtrl = undefined
+  companies.value = []
+  selectedId.value = ''
+  search.value = ''
+  hasMore.value = false
+  loading.value = false
+  failure.value = undefined
+  if (!next) {
+    activeCtx.value = undefined
+    return
+  }
+  bridgeCtrl = new AbortController()
+  activeCtx.value = { ...next, signal: AbortSignal.any([bridgeCtrl.signal, next.signal]) }
+  void loadCompanies(true)
+}
+
+onBeforeUnmount(() => {
+  bridgeCtrl?.abort()
+})
+
+const CtxBridge = defineComponent({
+  props: {
+    ctx: { type: Object as () => CompanyContext, required: true },
+  },
+  setup(props) {
+    watch(
+      () => props.ctx,
+      (value) => setContext(value),
+      { immediate: true },
+    )
+    onBeforeUnmount(() => setContext(undefined))
+    return () => null
+  },
+})
+</script>
+<template>
+  <AdminAccess v-slot="{ ctx }">
+    <CtxBridge :ctx="ctx" />
+    <div class="grid min-w-0 gap-4">
+      <PageHeader
+        title="Dozentensperren"
+        description="Wähle ein aktives Unternehmen, um gesetzte Sperren (durch das Unternehmen oder die Verwaltung) einzusehen, aufzuheben oder neue Sperren zu setzen."
+      />
+      <Card class="grid min-w-0 gap-4">
+        <SearchField
+          v-model="search"
+          label="Aktive Unternehmen durchsuchen"
+          placeholder="Name, Ort oder Branche"
+          :disabled="loading && !companies.length"
+        />
+        <AsyncState v-if="failure" :state="failure" @retry="loadCompanies(true)" />
+        <AsyncState v-else-if="loading && !companies.length" state="loading" />
+        <AsyncState
+          v-else-if="!companies.length"
+          state="empty"
+          message="Keine aktiven Unternehmen gefunden."
+        />
+        <template v-else>
+          <div class="flex flex-wrap items-end gap-3">
+            <label class="grid min-w-60 flex-1 gap-1 text-sm font-medium">
+              Unternehmen
+              <Select v-model="selectedId" :disabled="loading && !companies.length">
+                <option value="">Bitte auswählen</option>
+                <option v-for="company in filtered" :key="company.id" :value="company.id">
+                  {{ company.name }}
+                </option>
+              </Select>
+            </label>
+            <Button v-if="hasMore" variant="outline" :disabled="loading" @click="loadCompanies()">
+              Weitere Unternehmen laden
+            </Button>
+          </div>
+          <p class="text-xs text-muted-foreground" aria-live="polite">
+            {{ filtered.length }} von {{ companies.length }} geladen
+          </p>
+          <p v-if="!filtered.length" class="text-sm text-muted-foreground">
+            Keine passenden Unternehmen in der geladenen Auswahl.
+          </p>
+          <CompanyRoster
+            v-if="activeCtx && selectedCompany"
+            :key="selectedCompany.id"
+            :ctx="activeCtx"
+            :company="selectedCompany"
+            :auto-load-blocks="true"
+          />
+        </template>
+      </Card>
+    </div>
+  </AdminAccess>
+</template>

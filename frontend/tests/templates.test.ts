@@ -3,6 +3,7 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { templatePage, type TemplateContext } from '../app/lib/template-library'
 import {
   confirmTemplate,
+  mayDeleteRun,
   mayReview,
   parseTemplatePlan,
   pendingTemplates,
@@ -71,6 +72,9 @@ describe('course template directory', () => {
     expect(mayReview(access, { ...template, owner_organisation_id: null })).toBe(false)
     expect(mayReview(access, { ...template, building_block_source_id: id })).toBe(false)
     expect(mayReview({ can_admin: true, kinds: ['course_run'] }, template)).toBe(false)
+    expect(mayDeleteRun({ can_admin: false, kinds: ['course_run'] })).toBe(true)
+    expect(mayDeleteRun({ can_admin: true, kinds: ['course_run'] })).toBe(true)
+    expect(mayDeleteRun({ can_admin: true, kinds: ['course_template'] })).toBe(false)
   })
   it('stops at a linked course before requesting any plan', async () => {
     const { ctx, invoke, rpc } = fixture()

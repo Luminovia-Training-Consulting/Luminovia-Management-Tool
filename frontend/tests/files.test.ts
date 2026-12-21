@@ -229,3 +229,114 @@ it('pins replacement ID, scope and job on the upload receipt', async () => {
   })
   await expect(submit()).rejects.toThrow()
 })
+it('uploads assignment-submission and course-submission with exact fields and 10 MiB limit', async () => {
+  const { ctx } = fixture()
+  const { learningSubmissionMaxBytes, uploadFailure } = await import('../app/lib/document-upload')
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        document: { ...row, kind: 'participant_submission', uploaded_by: actor },
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        document: { ...row, kind: 'participant_submission', uploaded_by: actor },
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ error: 'scan_rejected' }, { status: 422 }))
+  vi.stubGlobal('fetch', send)
+  const file = new File(['abc'], 'Test.pdf', { type: 'application/pdf' })
+  await uploadDocument(
+    ctx.client,
+    ctx.session,
+    config,
+    { scope: 'assignment-submission', kind: 'participant_submission', runId: id, assignmentId: version },
+    file,
+    actor,
+    ctx.signal,
+  )
+  expect(String(send.mock.calls[0]![0])).toContain('?mode=assignment-submission')
+  expect(Array.from((send.mock.calls[0]![1].body as FormData).keys()).sort()).toEqual([
+    'assignment_id',
+    'client_id',
+    'course_run_id',
+    'file',
+  ])
+  await uploadDocument(
+    ctx.client,
+    ctx.session,
+    config,
+    { scope: 'course-submission', kind: 'participant_submission', runId: id },
+    file,
+    actor,
+    ctx.signal,
+  )
+  expect(String(send.mock.calls[1]![0])).toContain('?mode=course-submission')
+  expect(Array.from((send.mock.calls[1]![1].body as FormData).keys()).sort()).toEqual([
+    'client_id',
+    'course_run_id',
+    'file',
+  ])
+  await expect(
+    uploadDocument(
+      ctx.client,
+      ctx.session,
+      config,
+      { scope: 'course-submission', kind: 'participant_submission', runId: id },
+      file,
+      actor,
+      ctx.signal,
+    ),
+  ).rejects.toThrow('scan_rejected')
+  expect(uploadFailure(new Error('scan_rejected'))).toContain('Sicherheitsprüfung')
+  const oversized = new File([new Uint8Array(learningSubmissionMaxBytes + 1)], 'Big.pdf', {
+    type: 'application/pdf',
+  })
+  await expect(
+    uploadDocument(
+      ctx.client,
+      ctx.session,
+      config,
+      { scope: 'course-submission', kind: 'participant_submission', runId: id },
+      oversized,
+      actor,
+      ctx.signal,
+    ),
+  ).rejects.toThrow('file_size')
+})
+it('accepts participant_submission and assignment_confirmation courseDocument downloads', async () => {
+  const { ctx } = fixture()
+  const { downloadCourseDocument } = await import('../app/lib/document-download')
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('pdf', { status: 403 }))
+    .mockResolvedValueOnce(new Response('pdf', { status: 403 }))
+  vi.stubGlobal('fetch', send)
+  await expect(
+    downloadCourseDocument({
+      ...ctx,
+      config,
+      name: 'Abgabe.pdf',
+      courseDocument: { kind: 'participant_submission', id, version_id: version },
+    }),
+  ).rejects.toThrow('DOCUMENT_UNAVAILABLE')
+  expect(JSON.parse(send.mock.calls[0]![1].body)).toEqual({
+    kind: 'participant_submission',
+    id,
+    version_id: version,
+  })
+  await expect(
+    downloadCourseDocument({
+      ...ctx,
+      config,
+      name: 'Bestaetigung.pdf',
+      courseDocument: { kind: 'assignment_confirmation', id, locale: 'de' },
+    }),
+  ).rejects.toThrow('DOCUMENT_UNAVAILABLE')
+  expect(JSON.parse(send.mock.calls[1]![1].body)).toEqual({
+    kind: 'assignment_confirmation',
+    id,
+    locale: 'de',
+  })
+})

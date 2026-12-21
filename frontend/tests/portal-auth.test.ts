@@ -225,6 +225,65 @@ describe('portal authentication', () => {
     expect(auth.permissions.value).toEqual([])
   })
 
+  it.each([
+    { data: null, error: { code: 'PT503' }, status: 503 },
+    { data: null, error: { code: 'PGRST000' }, status: 502 },
+    { data: null, error: { code: '57014' }, status: 408 },
+    new TypeError('Failed to fetch'),
+  ])('preserves active session on transient recheck failure (%#)', async (failure) => {
+    const { auth, initialize, rpc } = fixture(account)
+    await initialize()
+    const perms = auth.permissions.value
+    if (failure instanceof Error) rpc.mockRejectedValueOnce(failure)
+    else rpc.mockResolvedValueOnce(failure)
+    await auth.recheck()
+    expect(auth.authenticated.value).toBe(true)
+    expect(auth.session.value?.user.id).toBe('alice')
+    expect(auth.permissions.value).toBe(perms)
+    expect(auth.error.value).toBe('')
+    expect(auth.notice.value).toMatch(/vorübergehend|Verbindung/)
+    rpc.mockResolvedValueOnce(ok(true)).mockResolvedValueOnce(ok(['courses.read']))
+    await auth.recheck()
+    expect(auth.authenticated.value).toBe(true)
+    expect(auth.notice.value).toBe('')
+  })
+
+  it.each([
+    { data: null, error: { code: '42501' }, status: 403 },
+    { data: null, error: { code: 'PT401' }, status: 401 },
+    { data: null, error: { message: 'Forbidden' }, status: 403 },
+  ])('clears active session on explicit denial during recheck (%#)', async (denial) => {
+    const { auth, initialize, rpc } = fixture(account)
+    await initialize()
+    rpc.mockResolvedValueOnce(denial)
+    await auth.recheck()
+    expect(auth.authenticated.value).toBe(false)
+    expect(auth.session.value).toBeNull()
+    expect(auth.permissions.value).toEqual([])
+  })
+
+  it('refreshes without wiping session or permissions on TOKEN_REFRESHED', async () => {
+    const { auth, initialize, rpc, event } = fixture(account)
+    await initialize()
+    const initialPermissions = auth.permissions.value
+    const rotated = { ...account, access_token: 'rotated-access' } as Session
+    const gate = Promise.withResolvers<{ data: unknown; error: unknown; status?: number }>()
+    rpc.mockReturnValueOnce(gate.promise)
+    event('TOKEN_REFRESHED', rotated)
+    await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(3))
+    expect(auth.authenticated.value).toBe(true)
+    expect(auth.permissions.value).toBe(initialPermissions)
+    gate.resolve({ data: null, error: { code: 'PT503' }, status: 503 })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(auth.authenticated.value).toBe(true)
+    expect(auth.permissions.value).toBe(initialPermissions)
+    expect(auth.notice.value).toMatch(/vorübergehend|Verbindung/)
+    rpc.mockResolvedValueOnce(ok(true)).mockResolvedValueOnce(ok(['courses.read']))
+    await auth.recheck()
+    expect(auth.session.value?.access_token).toBe('rotated-access')
+    expect(auth.notice.value).toBe('')
+  })
+
   it('fails closed without configuration and rejects insecure remote URLs and privileged keys', async () => {
     expect(portalClient('http://example.invalid/backend', 'sb_publishable_test')).toBeNull()
     expect(portalClient('https://example.invalid/backend', 'private')).toBeNull()

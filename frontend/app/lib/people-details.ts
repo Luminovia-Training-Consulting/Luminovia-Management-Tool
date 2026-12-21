@@ -133,7 +133,7 @@ export async function delegatedTarget(ctx: PeopleContext, row: Person) {
   await assertCurrent(client, session)
   signal.throwIfAborted()
   const { data, error } = await client
-    .rpc('commercial_people', {}, { get: true })
+    .rpc('commercial_people', {})
     .select('id')
     .eq('id', id.parse(row.id))
     .limit(1)

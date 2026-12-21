@@ -85,9 +85,13 @@ vi.mock("@tanstack/react-query", async (original) => {
                   time_zone: "Europe/Berlin",
                 }
               : options.queryKey[0] === "user-roles"
-                ? access.roles
+                ? access.failed
+                  ? undefined
+                  : access.roles
                 : options.queryKey[0] === "permissions"
-                  ? access.permissions
+                  ? access.failed
+                    ? undefined
+                    : access.permissions
                   : options.queryKey[0] === "notifications" &&
                       options.queryKey[2] === "preview"
                     ? ({

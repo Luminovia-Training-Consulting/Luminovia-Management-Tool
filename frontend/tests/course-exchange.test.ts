@@ -69,6 +69,51 @@ describe('nuxt course import and durable file references', () => {
     })
     expect(calls).toBe(0)
   })
+  it('skips embedded PDF attachments during prepare and lists them separately in review', async () => {
+    const p = structuredClone(courseJsonExample('course'))
+    const pdf = {
+      category: 'material' as const,
+      name: 'syllabus.pdf',
+      mime_type: 'application/pdf' as const,
+      content_base64: Buffer.from('%PDF-1.4\n%%EOF').toString('base64'),
+      size_bytes: 14,
+      sha256: '0'.repeat(64),
+      audience: 'staff' as const,
+    }
+    const txt = {
+      category: 'material' as const,
+      name: 'notes.txt',
+      mime_type: 'text/plain' as const,
+      content_base64: 'YWJj',
+      size_bytes: 3,
+      sha256: await courseJsonSha256(new TextEncoder().encode('abc')),
+      audience: 'staff' as const,
+    }
+    p.materials = [pdf, txt]
+    const uploaded: string[] = []
+    const prepared = await prepareCourseJsonImport(
+      { packageData: p, organisationId: company, requestId: actor, publish: false, assign: false },
+      async (item) => {
+        uploaded.push(item.name)
+        return actor
+      },
+    )
+    expect(uploaded).toEqual(['notes.txt'])
+    expect(prepared.p_payload.materials).toHaveLength(1)
+    const pdfOnly = { ...p, materials: [pdf] }
+    const pdfPrepared = await prepareCourseJsonImport(
+      { packageData: pdfOnly, organisationId: company, requestId: actor, publish: false, assign: false },
+      async () => {
+        throw new Error('should_not_upload_pdf')
+      },
+    )
+    expect(pdfPrepared.p_payload.materials).toEqual([])
+    const read = await inspectPackages([new File([JSON.stringify(p)], 'mixed.json')])
+    if (!('entries' in read)) throw new Error('invalid fixture')
+    const review = localReview(read.entries, { ...staff, companies: [...staff.companies] }, company)
+    expect(review.rows[0]?.attachments).toEqual(['notes.txt'])
+    expect(review.rows[0]?.skippedPdfs).toEqual(['syllabus.pdf'])
+  })
   it('keeps duplicates opt-in and does not lose the reviewed company or request on retries', async () => {
     const p = structuredClone(courseJsonExample('course'))
     const file = new File([JSON.stringify(p)], 'course.json')

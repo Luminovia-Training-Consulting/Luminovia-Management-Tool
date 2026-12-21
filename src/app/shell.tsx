@@ -76,6 +76,7 @@ import { portalInternalEdition } from "../lib/installation-brand";
 import { financeWorkspaceAccess } from "./finance-access";
 import { Button } from "../components/ui/button";
 import { ErrorState, Loading, Notice } from "../components/common";
+import { readFailure } from "../lib/database-errors";
 import "../features/learning/i18n";
 import "../features/workbench/finance-i18n";
 import { Preferences } from "../components/preferences";
@@ -199,12 +200,19 @@ export function Shell() {
   });
   const profile = useQuery(profileQuery(session!.user.id));
   const roles = useQuery(userRolesQuery(session!.user.id));
+  const rolesFailure = roles.isError ? readFailure(roles.error) : undefined;
+  const rolesDenied =
+    rolesFailure?.key === "readForbidden" ||
+    rolesFailure?.key === "readSession";
+  const rolesFatalError =
+    roles.isError && (roles.data === undefined || rolesDenied);
+  const rolesAuthorized = roles.data !== undefined && !rolesDenied;
   const guestOnly = isGuestOnly(roles.data);
   const participantOnly = isParticipantOnly(roles.data);
   const limitedAccount = guestOnly || participantOnly;
   const permissions = useQuery({
     ...permissionsQuery(session!.user.id),
-    enabled: !roles.isPending && !roles.isError && !limitedAccount,
+    enabled: !roles.isPending && !rolesFatalError && !limitedAccount,
   });
   useAuthorizationRefresh(
     session!.user.id,
@@ -240,8 +248,8 @@ export function Shell() {
   useEffect(() => {
     if (profileDenied) void clearOfflineSchedule(session).catch(() => {});
   }, [profileDenied, session]);
-  const staff = roles.isSuccess && hasJobStaffRole(roles.data);
-  const teaching = roles.isSuccess && hasTeachingRole(roles.data);
+  const staff = rolesAuthorized && hasJobStaffRole(roles.data);
+  const teaching = rolesAuthorized && hasTeachingRole(roles.data);
   const clientPortalAccess = roles.data?.includes("client") ?? false;
   const lmsCapability = useInternalLmsAvailabilityQuery();
   const lmsAvailable = !portalInternalEdition || lmsCapability.data === true;
@@ -259,7 +267,7 @@ export function Shell() {
   const administration = administrationLinks(
     roles.data,
     permissions.data,
-    profile.data?.active === true && !roles.isError && !permissions.isError,
+    profile.data?.active === true && !rolesFatalError && !permissions.isError,
     lmsAvailable,
   );
   const inAdministrationSection = administration.some(({ to, end }) =>
@@ -321,7 +329,7 @@ export function Shell() {
           !teaching &&
           staff &&
           profile.data?.active === true &&
-          !roles.isError &&
+          !rolesFatalError &&
           !permissions.isError
             ? [{ to: "/changes", icon: FileCheck2, label: "assignmentChanges" }]
             : []),
@@ -344,8 +352,10 @@ export function Shell() {
   // fallback or conceal a profile already known to be inactive/missing.
   if (online && !profileDenied && !profile.isError && roles.isPending)
     return <Loading />;
-  if (online && !profileDenied && !profile.isError && roles.isError)
-    return <ErrorState retry={() => void roles.refetch()} />;
+  if (online && !profileDenied && !profile.isError && rolesFatalError)
+    return (
+      <ErrorState error={roles.error} retry={() => void roles.refetch()} />
+    );
   if (guestOnly && !guestRouteAllowed(location.pathname))
     return <Navigate to="/profile" replace />;
   const learnerCourseAlias =

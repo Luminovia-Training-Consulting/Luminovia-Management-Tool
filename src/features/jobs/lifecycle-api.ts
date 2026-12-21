@@ -217,5 +217,6 @@ export async function refreshJobState(
       allocationQueryPrefixes.has(queryKey[0]) ||
       matchesFinanceReport(queryKey) ||
       alsoMatches?.(queryKey) === true,
+    refetchType: "active",
   });
 }

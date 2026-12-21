@@ -39,6 +39,50 @@ const guidance: Record<string, [string, string]> = {
     "Warte kurz, bevor du es erneut versuchst.",
     "Allow some time before retrying.",
   ],
+  JSON_NETWORK_ERROR: [
+    "Netzwerkverbindung prüfen und denselben Vorgang erneut versuchen.",
+    "Check your network connection and retry the same operation.",
+  ],
+  JSON_REQUEST_TIMEOUT: [
+    "Die Anfrage hat zu lange gedauert. Prüfe den Stand und versuche es erneut.",
+    "The request timed out. Check the current state and retry.",
+  ],
+  JSON_RESERVATION_TIMEOUT: [
+    "Die Reservierung hat zu lange gedauert. Versuche es erneut.",
+    "The reservation timed out. Please try again.",
+  ],
+  JSON_FINANCE_BUSY: [
+    "Der Server verarbeitet gerade viele Anfragen. Bitte kurz warten und erneut versuchen.",
+    "The server is currently busy. Please wait a moment and retry.",
+  ],
+  JSON_FINANCE_UNAVAILABLE: [
+    "Der Dienst ist vorübergehend nicht erreichbar. Bitte später erneut versuchen.",
+    "The service is temporarily unavailable. Please try again later.",
+  ],
+  JSON_BODY_TOO_LARGE: [
+    "Die Datei oder Anfrage ist zu groß. Verkleinere eingebettete Dateien oder teile das Paket auf.",
+    "The file or request is too large. Reduce embedded files or split the package.",
+  ],
+  JSON_AUTHENTICATION_REQUIRED: [
+    "Melde dich erneut an und prüfe den Stand vor einem weiteren Versuch.",
+    "Sign in again and check the current state before retrying.",
+  ],
+  JSON_BACKEND_NOT_CONFIGURED: [
+    "Die Backend-Konfiguration fehlt in dieser Umgebung.",
+    "Backend configuration is missing in this environment.",
+  ],
+  JSON_OFFER_REQUIRED: [
+    "Für eine Veröffentlichung muss das Paket ein Angebot enthalten.",
+    "Publishing requires an offer section in the package.",
+  ],
+  JSON_ASSIGNMENT_REQUIRES_PUBLICATION: [
+    "Eine Direktzuweisung erfordert Veröffentlichung und eine benannte Lehrkraft.",
+    "Direct assignment requires publication and a named lecturer.",
+  ],
+  JSON_COMPANY_COURSE_JSON_PACKAGE: [
+    "Dieses Paket enthält Optionen, die für Unternehmens-Uploads nicht zulässig sind.",
+    "This package contains options that are not allowed for company uploads.",
+  ],
 };
 
 function httpStatus(error: unknown) {

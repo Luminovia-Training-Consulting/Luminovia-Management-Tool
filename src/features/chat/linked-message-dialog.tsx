@@ -17,6 +17,7 @@ export function LinkedMessageDialog({
   zone,
   onClose,
   onAvailable,
+  realtimeConnected = false,
 }: {
   actor: string;
   room: string;
@@ -24,11 +25,12 @@ export function LinkedMessageDialog({
   zone: string;
   onClose: () => void;
   onAvailable: (messageId: string) => void;
+  realtimeConnected?: boolean;
 }) {
   const { t } = useTranslation("chat");
   const online = useOnline();
   const history = useQuery({
-    ...chatHistoryContextQuery(actor, room, messageId),
+    ...chatHistoryContextQuery(actor, room, messageId, realtimeConnected),
     enabled: online,
   });
   // A link is resolved only after a fresh authorized read. It never advances

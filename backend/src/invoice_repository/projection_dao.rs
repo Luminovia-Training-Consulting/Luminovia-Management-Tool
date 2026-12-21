@@ -367,9 +367,6 @@ projections! {
         Text("gross_amount"), Text("gross_total_amount"), Text("platform_percent_override"),
         Text("platform_share_per_teaching_day"), Col("structured"), Col("sibling"), Col("history")];
     correction_topics => "correction_topics" [Text("topic_id")] order ["topic_id": Asc] limit 50001;
-    course_hook_source => "course_hook_source" [Text("course_id"), Col("internal"), Col("standard_only"),
-        Col("installed_release"), Col("enabled"), Col("activation"), Col("webhook_access_epoch"), Col("version"),
-        Col("audience"), Col("clean"), Col("required")];
     coursework_actor => "coursework_actor" [Text("actor"), Col("staff"), Col("manager"), Col("client"),
         Col("learner"), Col("editor"), Col("status"), Col("intake"), Col("writable")];
     coursework_entries => "coursework_entries" [Text("id"), Col("body"), Col("revision"), Col("approved"),

@@ -33,9 +33,27 @@ export default {
         path: '/courses/:id/workspace',
         redirect: (to) => ({
           path: '/courses',
-          query: { ...to.query, run: to.params.id, view: 'course' },
+          query: {
+            ...to.query,
+            run: to.params.id,
+            view: 'course',
+            ...(to.hash === '#course-lti' ? { section: 'lti' } : {}),
+          },
           hash: to.hash,
         }),
+      },
+      {
+        path: '/wiki',
+        redirect: (to) => {
+          const query = { ...to.query }
+          const section = query.section
+          delete query.section
+          if (section === 'help' || section === 'support') {
+            if (section === 'support') query.section = 'support'
+            return { path: '/assistance', query, hash: to.hash }
+          }
+          return { path: '/chats/forum', query, hash: to.hash }
+        },
       },
       {
         path: '/admin/assignments',

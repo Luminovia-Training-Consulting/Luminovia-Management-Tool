@@ -779,19 +779,44 @@ fn calendar_edges() -> SelectStatement {
         .take()
 }
 
-fn learning_preference_view(column: &'static str, kinds: &[&'static str]) -> SelectStatement {
-    Query::select()
+fn learning_preference_view(
+    preference: LearningPreference,
+    column: &'static str,
+    kinds: &[&'static str],
+) -> SelectStatement {
+    let mut query = Query::select();
+    query
         .column(("p", "user_id"))
         .expr_as(Expr::col(("p", column)), "enabled")
-        .from_as(("private", "np_context"), "a")
-        .join_as(
-            JoinType::InnerJoin,
-            ("private", "learning_notice_recipients"),
-            "r",
-            Expr::col(("r", "resource_id"))
-                .equals(("a", "resource_id"))
-                .and(Expr::col(("r", "kind")).equals(("a", "kind"))),
-        )
+        .from_as(("private", "np_context"), "a");
+    let join_cond = Expr::col(("r", "resource_id"))
+        .equals(("a", "resource_id"))
+        .and(Expr::col(("r", "kind")).equals(("a", "kind")));
+    match preference {
+        LearningPreference::Chat => {
+            query.join_as(
+                JoinType::InnerJoin,
+                ("private", "learning_notice_recipients_workspace"),
+                "r",
+                join_cond,
+            );
+        }
+        LearningPreference::JobUpdates => {
+            let recipients = Query::select()
+                .columns(["user_id", "kind", "resource_id"])
+                .from(("private", "learning_notice_recipients_workspace"))
+                .union(
+                    UnionType::All,
+                    Query::select()
+                        .columns(["user_id", "kind", "resource_id"])
+                        .from(("private", "learning_notice_recipients_bank_quiz"))
+                        .take(),
+                )
+                .take();
+            query.join_subquery(JoinType::InnerJoin, recipients, "r", join_cond);
+        }
+    }
+    query
         .join_as(
             JoinType::InnerJoin,
             ("private", "notification_preferences"),
@@ -822,7 +847,7 @@ pub(super) fn view_queries() -> Vec<(String, SelectStatement)> {
         let column = preference.column();
         views.push((
             format!("learning_{column}"),
-            learning_preference_view(column, preference.kinds()),
+            learning_preference_view(preference, column, preference.kinds()),
         ));
     }
     views

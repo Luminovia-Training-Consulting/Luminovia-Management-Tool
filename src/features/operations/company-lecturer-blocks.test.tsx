@@ -152,3 +152,135 @@ it("refreshes after a rejected stale write and also supports a read-only licence
   ).not.toBeInTheDocument();
   expect(screen.getByText("Alex Example · Blocked")).toBeVisible();
 });
+
+it("shows pre-existing company-set blocks, filters to blocked only, lifts and sets blocks", async () => {
+  const companyBlocked = {
+    lecturer_id: "7a1d5e10-9c83-4c8d-8d2e-9c8f6a3b2c1d",
+    display_name: "Sam Company-Blocked",
+    blocked: true,
+    version: 3,
+  };
+  let rows = [companyBlocked, { ...entry }];
+  fake.rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
+    if (name === "company_lecturer_blocks")
+      return {
+        abortSignal: async () => ({
+          data: {
+            organisation_id: args.p_organisation_id,
+            can_write: true,
+            rows,
+            more: false,
+          },
+          error: null,
+        }),
+      };
+    if (name === "set_company_lecturer_block") {
+      const target = rows.find(
+        (item) => item.lecturer_id === args.p_lecturer_id,
+      );
+      if (!target || args.p_expected_version !== target.version)
+        return Promise.resolve({ data: null, error: { code: "40001" } });
+      const updated = {
+        ...target,
+        blocked: args.p_blocked === true,
+        version: target.version + 1,
+      };
+      rows = rows.map((item) =>
+        item.lecturer_id === updated.lecturer_id ? updated : item,
+      );
+      return Promise.resolve({ data: updated, error: null });
+    }
+    throw new Error("Unexpected RPC");
+  });
+
+  open();
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Dozentensperren"));
+
+  expect(await screen.findByText("Gesperrt: 1")).toBeVisible();
+  expect(screen.getByText("Sam Company-Blocked · Gesperrt")).toBeVisible();
+  expect(screen.getByText("Alex Example · Freigegeben")).toBeVisible();
+
+  const filterToggle = screen.getByRole("button", { name: "Nur gesperrte" });
+  await user.click(filterToggle);
+  expect(filterToggle).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("Sam Company-Blocked · Gesperrt")).toBeVisible();
+  expect(
+    screen.queryByText("Alex Example · Freigegeben"),
+  ).not.toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole("button", { name: "Freigeben Sam Company-Blocked" }),
+  );
+  await user.click(
+    within(
+      screen.getByRole("dialog", { name: "Freigeben Sam Company-Blocked" }),
+    ).getByRole("button", { name: "Freigeben" }),
+  );
+  expect(await screen.findByText("Gesperrt: 0")).toBeVisible();
+  expect(
+    screen.getByText("Keine gesperrten Dozierenden in dieser Auswahl."),
+  ).toBeVisible();
+  expect(fake.rpc).toHaveBeenCalledWith("set_company_lecturer_block", {
+    p_organisation_id: organisations[0].id,
+    p_lecturer_id: companyBlocked.lecturer_id,
+    p_blocked: false,
+    p_expected_version: 3,
+  });
+
+  await user.click(filterToggle);
+  expect(filterToggle).toHaveAttribute("aria-pressed", "false");
+  await user.click(
+    await screen.findByRole("button", { name: "Sperren Alex Example" }),
+  );
+  await user.click(
+    within(
+      screen.getByRole("dialog", { name: "Sperren Alex Example" }),
+    ).getByRole("button", { name: "Sperren" }),
+  );
+  expect(await screen.findByText("Gesperrt: 1")).toBeVisible();
+  expect(fake.rpc).toHaveBeenCalledWith("set_company_lecturer_block", {
+    p_organisation_id: organisations[0].id,
+    p_lecturer_id: entry.lecturer_id,
+    p_blocked: true,
+    p_expected_version: 0,
+  });
+});
+
+it("treats 40001 responses as optimistic revision conflicts", async () => {
+  fake.rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
+    if (name === "company_lecturer_blocks")
+      return {
+        abortSignal: async () => ({
+          data: {
+            organisation_id: args.p_organisation_id,
+            can_write: true,
+            rows: [current],
+            more: false,
+          },
+          error: null,
+        }),
+      };
+    if (name === "set_company_lecturer_block") {
+      return Promise.resolve({ data: null, error: { code: "40001" } });
+    }
+    throw new Error("Unexpected RPC");
+  });
+
+  open();
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Dozentensperren"));
+  await user.click(
+    await screen.findByRole("button", { name: "Sperren Alex Example" }),
+  );
+  await user.click(
+    within(
+      screen.getByRole("dialog", { name: "Sperren Alex Example" }),
+    ).getByRole("button", { name: "Sperren" }),
+  );
+  expect(
+    await screen.findByText(
+      "Der Status hat sich geändert. Prüfe den aktuellen Stand.",
+    ),
+  ).toBeVisible();
+});

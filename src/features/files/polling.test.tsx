@@ -72,6 +72,7 @@ vi.mock("../../lib/supabase", () => ({
             original_name: state.name,
             status: state.status,
             current_version_id: "reviewed-version",
+            deleted_at: null,
           };
           const payload = state.hold
             ? new Promise<never>(() => undefined)
@@ -174,6 +175,7 @@ it("seeks older scoped files past a full REST page without truncating timestamp 
     owner_id: "owner",
     kind: "certificate",
     scope: "personal",
+    deleted_at: null,
   };
   const first = Array.from({ length: 250 }, (_, index) => ({
     ...certificate,
@@ -201,6 +203,7 @@ it("rejects a repeated page before polling or retry can request it again", async
   const rows = Array.from({ length: 250 }, (_, i) => ({
     id: String(250 - i),
     created_at: "2026-03-01T10:00:00Z",
+    deleted_at: null,
   }));
   state.pages = [rows, rows];
   const client = new QueryClient();
@@ -214,8 +217,13 @@ it("keeps microsecond order when an older page ends on a higher ID", async () =>
   const rows = Array.from({ length: 250 }, (_, i) => ({
     id: String(250 - i),
     created_at: "2026-03-01T10:00:00.321456Z",
+    deleted_at: null,
   }));
-  const older = { id: "z", created_at: "2026-03-01T11:00:00.321455+01:00" };
+  const older = {
+    id: "z",
+    created_at: "2026-03-01T11:00:00.321455+01:00",
+    deleted_at: null,
+  };
   state.pages = [rows, [older]];
   const client = new QueryClient();
   clients.push(client);
@@ -251,6 +259,7 @@ it("backs off a stuck scan instead of polling rapidly for the entire session", a
 it("hides revoked metadata and stops recurring forbidden requests until explicit revalidation", async () => {
   const { client } = setup();
   await advance();
+  expect(screen.getAllByText(state.name)).toHaveLength(2);
   state.error = { code: "42501" };
   await act(async () => {
     await client.invalidateQueries();

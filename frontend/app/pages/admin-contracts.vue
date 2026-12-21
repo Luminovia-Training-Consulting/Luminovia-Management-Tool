@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import ContractWorkspace from '~/pages/contracts.vue'
+import ContractsWorkspace from '~/components/templates/ContractsWorkspace.vue'
 definePageMeta({ path: '/admin/contracts' })
 </script>
 <template>
-  <ContractWorkspace />
+  <ContractsWorkspace />
 </template>

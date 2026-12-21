@@ -83,6 +83,7 @@ export function ChatThread({
   messageId,
   draft,
   onDraftChange,
+  onRealtimeStatus,
 }: {
   actor: string;
   room: ChatRoom;
@@ -93,6 +94,7 @@ export function ChatThread({
   messageId?: string | null;
   draft?: string;
   onDraftChange?: (text: string, sentText?: string) => void;
+  onRealtimeStatus?: (connected: boolean) => void;
 }) {
   const { t, i18n } = useTranslation("chat");
   const online = useOnline();
@@ -107,6 +109,11 @@ export function ChatThread({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [retentionOpened, setRetentionOpened] = useState(false);
   const { status, revoked, refreshAfterSend } = useChatRealtime(actor, room.id);
+  const realtimeConnected = status === "connected";
+  useEffect(() => {
+    onRealtimeStatus?.(realtimeConnected);
+    return () => onRealtimeStatus?.(false);
+  }, [onRealtimeStatus, realtimeConnected]);
   const pinText = useTranslation("topicMessagePins").t;
   const topicPins = useTopicMessagePins(
     actor,
@@ -136,7 +143,7 @@ export function ChatThread({
   const [linkedTarget, setLinkedTarget] = useState<string | null>(null);
   const [newMessages, setNewMessages] = useState(false);
   const messages = useInfiniteQuery({
-    ...chatMessagesQuery(actor, room.id, search),
+    ...chatMessagesQuery(actor, room.id, search, realtimeConnected),
     enabled: !revoked,
   });
   const retryOlder = canRetryNextPage(messages);
@@ -221,7 +228,12 @@ export function ChatThread({
     !historyUnavailable &&
     Boolean(replyId && !visibleReply);
   const exactReply = useQuery({
-    ...chatHistoryContextQuery(actor, room.id, replyId ?? ""),
+    ...chatHistoryContextQuery(
+      actor,
+      room.id,
+      replyId ?? "",
+      realtimeConnected,
+    ),
     enabled: checkReply,
   });
   const replyTarget =
@@ -730,6 +742,7 @@ export function ChatThread({
           zone={zone}
           onClose={() => setContextMessage(null)}
           onAvailable={setLinkedTarget}
+          realtimeConnected={realtimeConnected}
         />
       )}
       {!search && !following && newMessages && (
@@ -793,6 +806,7 @@ export function ChatThread({
         canManage={canManage}
         open={membersOpen}
         onOpenChange={setMembersOpen}
+        realtimeConnected={realtimeConnected}
       />
     </section>
   );

@@ -32,9 +32,9 @@ if (installationBrand.edition !== "internal") {
 const client = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 15000,
+      staleTime: 45_000,
       retry: retryRead,
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: false,
       ...(!portalInternalEdition && { gcTime: 0 }),
     },
     mutations: { retry: 0, networkMode: "always" },

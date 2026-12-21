@@ -79,8 +79,23 @@ function ordered<T extends { id: string }>(rows: T[], after?: string) {
   return rows
 }
 
+const activeCompany = z.object({
+  id,
+  name: z.string(),
+  country: z.string().nullable().optional(),
+  city: z.string().nullable().optional(),
+  industry: z.string().nullable().optional(),
+  time_zone: z.string().nullable().optional(),
+  tags: z.array(z.string()).optional(),
+  archived_at: instant.nullable().optional(),
+})
+export type ActiveCompany = z.infer<typeof activeCompany>
+
 export function companyPage(data: unknown, after?: string) {
   return ordered(z.array(company).max(companyLimit).parse(data), after)
+}
+export function activeCompanyPage(data: unknown, after?: string) {
+  return ordered(z.array(activeCompany).max(companyLimit).parse(data), after)
 }
 export function contactPage(data: unknown, companyId: string, after?: string) {
   const rows = ordered(z.array(contact).max(companyLimit).parse(data), after)

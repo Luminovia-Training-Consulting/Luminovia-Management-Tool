@@ -106,6 +106,9 @@ impl Worker {
                 let pool = PgPoolOptions::new()
                     .max_connections(2)
                     .acquire_timeout(Duration::from_secs(2))
+                    .idle_timeout(Some(Duration::from_secs(60)))
+                    .max_lifetime(Some(Duration::from_secs(900)))
+                    .test_before_acquire(false)
                     .after_connect(move |conn, _| {
                         Box::pin(async move {
                             let ok = role_dao::valid(conn, role).await?;

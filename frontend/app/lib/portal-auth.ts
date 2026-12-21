@@ -11,10 +11,36 @@ import {
 import { synchronizePushActor } from '../../shared/settings/push-browser'
 
 const unavailable = 'Die Anmeldung ist gerade nicht verfügbar. Bitte versuche es erneut.'
+const transientWarning =
+  'Die Sitzung wird vorübergehend nicht neu bestätigt. Bitte prüfe deine Verbindung.'
 const noConfig = 'Die Verbindung zum Portal ist nicht konfiguriert.'
 const noAccess = 'Für dieses Konto ist kein Portalzugriff freigeschaltet.'
 const validEmail = (email: string) => email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 const invalidLink = 'Dieser Link ist ungültig oder abgelaufen. Fordere einen neuen Link an.'
+
+function rpcStatus(result: unknown): number | undefined {
+  if (!result || typeof result !== 'object') return undefined
+  if ('status' in result && typeof result.status === 'number') return result.status
+  if ('error' in result && result.error && typeof result.error === 'object' && 'status' in result.error) {
+    const status = (result.error as { status?: unknown }).status
+    if (typeof status === 'number') return status
+  }
+  return undefined
+}
+
+function isExplicitAuthDenial(reason: unknown, status?: number): boolean {
+  const code =
+    reason && typeof reason === 'object' && 'code' in reason ? String(reason.code ?? '') : ''
+  const httpStatus = status ?? rpcStatus(reason)
+  return (
+    httpStatus === 401 ||
+    httpStatus === 403 ||
+    code === '42501' ||
+    code === 'PT401' ||
+    code === 'PT403' ||
+    code === 'PGRST301'
+  )
+}
 
 type Factor = { id: string; label: string }
 export type PortalAuth = ReturnType<typeof createPortalAuth>['auth']
@@ -76,19 +102,37 @@ export function createPortalAuth(
       if (version !== revision) return
       const result = await client.rpc('portal_access')
       if (version !== revision) return
+      const status = rpcStatus(result)
       const code = result.error?.code
-      const denied = code === '42501' || (!result.error && result.data === false)
+      const denied =
+        isExplicitAuthDenial(result.error, status) || (!result.error && result.data === false)
       const installationId = options?.supportInstallationId
       if ((denied && !installationId) || (!result.error && result.data !== true && !denied)) {
         clearAccess()
+        notice.value = ''
         error.value = noAccess
         return
       }
-      if (!denied && result.error && code !== 'PT412' && code !== 'PT428') throw result.error
+      if (!denied && result.error && code !== 'PT412' && code !== 'PT428') {
+        throw Object.assign(
+          result.error instanceof Error ? result.error : new Error('portal_access'),
+          {
+            code,
+            status,
+          },
+        )
+      }
       const mfa = client.auth.mfa
       const assurance = await mfa.getAuthenticatorAssuranceLevel()
       if (version !== revision) return
-      if (assurance.error || !assurance.data.currentLevel) throw new Error('assurance')
+      if (assurance.error || !assurance.data.currentLevel) {
+        throw assurance.error
+          ? Object.assign(new Error('assurance'), {
+              code: (assurance.error as { code?: string }).code,
+              status: rpcStatus(assurance.error),
+            })
+          : new Error('assurance')
+      }
       if (
         code === 'PT412' ||
         (assurance.data.nextLevel === 'aal2' && assurance.data.currentLevel !== 'aal2')
@@ -96,7 +140,12 @@ export function createPortalAuth(
         clearAccess()
         const devices = await mfa.listFactors()
         if (version !== revision) return
-        if (devices.error) throw devices.error
+        if (devices.error) {
+          throw Object.assign(new Error('factors'), {
+            code: (devices.error as { code?: string }).code,
+            status: rpcStatus(devices.error),
+          })
+        }
         factors.value = devices.data.totp
           .filter((f) => f.status === 'verified')
           .map((f, index) => ({
@@ -104,17 +153,19 @@ export function createPortalAuth(
             label: f.friendly_name || 'Authenticator ' + (index + 1),
           }))
         enrollmentRequired.value = !factors.value.length
+        notice.value = ''
         error.value = ''
         return
       }
       if (code === 'PT428' || resetActor === next.user.id) {
         clearAccess()
         passwordRequired.value = true
+        notice.value = ''
         error.value = ''
         return
       }
       if (denied) {
-        if (!installationId) throw new Error('denied')
+        if (!installationId) throw Object.assign(new Error('denied'), { status: 403 })
         const { supportAccess } = await import('./academy-access')
         if (version !== revision) return
         const result = await supportAccess(
@@ -132,17 +183,25 @@ export function createPortalAuth(
         if (version !== revision) return
         if (result.action !== 'list' || (!result.can_read && !result.can_manage)) {
           clearAccess()
+          notice.value = ''
           error.value = noAccess
           return
         }
         if (!supportSession.value) clearAccess()
         supportSession.value = next
+        if (notice.value === transientWarning) notice.value = ''
         error.value = ''
         return
       }
       const access = await client.rpc('get_my_permissions')
       if (version !== revision) return
-      if (access.error || !Array.isArray(access.data) || !access.data.every((v) => typeof v === 'string'))
+      if (access.error) {
+        throw Object.assign(new Error('permissions'), {
+          code: access.error.code,
+          status: rpcStatus(access),
+        })
+      }
+      if (!Array.isArray(access.data) || !access.data.every((v) => typeof v === 'string'))
         throw new Error('permissions')
       // Avoid re-running every permission-bound query when a background
       // session check confirms the same grants in a different order.
@@ -152,19 +211,27 @@ export function createPortalAuth(
       }
       session.value = next
       supportSession.value = null
+      if (notice.value === transientWarning) notice.value = ''
       error.value = ''
-    } catch {
+    } catch (reason) {
       if (version === revision) {
-        clearAccess()
-        error.value = unavailable
+        const explicitDenial = isExplicitAuthDenial(reason)
+        if (refresh && (session.value || supportSession.value) && !explicitDenial) {
+          notice.value = transientWarning
+          error.value = ''
+        } else {
+          clearAccess()
+          notice.value = ''
+          error.value = explicitDenial ? noAccess : unavailable
+        }
       }
     } finally {
       if (version === revision) ready.value = true
     }
   }
 
-  function publish(next: Session | null) {
-    pending = check(next)
+  function publish(next: Session | null, refresh = false) {
+    pending = check(next, refresh)
     return pending
   }
 
@@ -175,7 +242,12 @@ export function createPortalAuth(
       if (disposed || link || event === 'INITIAL_SESSION') return
       if (event === 'PASSWORD_RECOVERY') resetActor = next?.user.id ?? null
       if (event === 'SIGNED_IN' && current?.access_token === next?.access_token && next) return
-      void publish(event === 'SIGNED_OUT' ? null : next)
+      const refresh =
+        event === 'TOKEN_REFRESHED' &&
+        !!next &&
+        current?.user.id === next.user.id &&
+        (!!session.value || !!supportSession.value)
+      void publish(event === 'SIGNED_OUT' ? null : next, refresh)
     })
     unsubscribe = () => data.subscription.unsubscribe()
     if (link) {

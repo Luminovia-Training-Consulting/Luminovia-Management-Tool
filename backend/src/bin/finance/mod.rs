@@ -24,7 +24,7 @@ use repository::DashboardRepository;
 
 // Limit simultaneously buffered snapshots per router, including CPU work
 // that may outlive a disconnected client.
-const IN_FLIGHT: usize = 8;
+const IN_FLIGHT: usize = 24;
 
 // Several panels can arrive together on navigation. Queue at most one more
 // wave briefly before starting any work. Dropping the request releases its
@@ -36,7 +36,7 @@ async fn request_slot(capacity: Arc<Semaphore>) -> Option<tokio::sync::OwnedSema
     }
     let _waiting = WAITING.try_acquire().ok()?;
     tokio::time::timeout(
-        std::time::Duration::from_millis(400),
+        std::time::Duration::from_millis(2000),
         capacity.acquire_owned(),
     )
     .await
@@ -127,7 +127,7 @@ pub(super) async fn configured_routes(
     if !enabled {
         return Err("Invoice database requires finance authentication");
     }
-    let mut repository = direct::connect(config.clone()).await?;
+    let mut repository = direct::connect(config.clone(), 6).await?;
     if let [Some(login), Some(secret)] = xapi {
         let [socket, db, _, _] = config.clone();
         let options = crate::storage::options(
@@ -164,7 +164,7 @@ pub(super) async fn configured_routes(
     if let [Some(login), Some(secret)] = command {
         let [socket, db, _, _] = config;
         repository = repository
-            .with_commands(direct::connect([socket, db, Some(login), Some(secret)]).await?);
+            .with_commands(direct::connect([socket, db, Some(login), Some(secret)], 3).await?);
     }
     Ok((
         router.layer(Extension(repository.clone())),
@@ -255,6 +255,20 @@ fn operation_failure(
         (E::Conflict, "platform_json_plan") => ("PT409","Plan changed. Reload before saving."),
         (E::BadRequest, "platform_json_plan" | "own_qualification_passport") => ("22023","Invalid request"),
         (E::TooLarge, "course_xapi_statements" | "own_qualification_passport") => ("54000","Request exceeds the allowed size"),
+        (E::TooLarge, "accounting_settlement_journal" | "accounting_settlement_with_expenses") => {
+            return rpc_failure(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "PT413",
+                "Request exceeds the allowed size",
+            );
+        }
+        (E::TooLarge, "course_assignment_action" | "course_peer_feedback_action") => {
+            return rpc_failure(
+                StatusCode::BAD_REQUEST,
+                "54000",
+                "Request exceeds the allowed size",
+            );
+        }
         (E::InvoiceReviewRequired, _) => ("22023", "invoice_review_required"),
         (E::InvoiceNotReady, _) => ("22023", "invoice_not_ready"),
         (E::InvoiceNumberConflict, _) => ("23505", "invoices_user_id_number_key"),
@@ -283,6 +297,37 @@ fn operation_failure(
         (E::Conflict, "training_offer_creator_draft_action") => {
             ("40001", "Training offer draft changed")
         }
+        (
+            E::Conflict,
+            "course_assignment_action"
+            | "course_peer_feedback_action"
+            | "review_company_invoice_intake"
+            | "lecturer_expense_action"
+            | "approve_invoice_exception"
+            | "revoke_invoice_exception"
+            | "approve_invoice_series_entry"
+            | "revoke_invoice_series_entry"
+            | "propose_invoice_series_correction"
+            | "withdraw_invoice_series_correction"
+            | "acknowledge_invoice_series_correction"
+            | "dispute_invoice_series_correction"
+            | "record_invoice_series_repayment"
+            | "void_invoice_series_repayment"
+            | "review_invoice"
+            | "record_invoice_payment"
+            | "void_invoice_payment"
+            | "register_customer_invoice"
+            | "register_customer_credit_note"
+            | "apply_customer_invoice_credit_note"
+            | "reverse_customer_invoice_credit_note"
+            | "record_customer_invoice_payment"
+            | "reverse_customer_invoice_payment"
+            | "record_customer_invoice_refund"
+            | "reverse_customer_invoice_refund"
+            | "apply_job_direct_edit"
+            | "save_internal_course_prices"
+            | "set_company_lecturer_block",
+        ) => ("PT409", "Record changed. Reload before saving."),
         (E::Conflict, _) if CATALOGUE_ROUTES.contains(&path) || name.starts_with("submit_") => {
             ("PT409", "Record changed. Reload before saving.")
         }

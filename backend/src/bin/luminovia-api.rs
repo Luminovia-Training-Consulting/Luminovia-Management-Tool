@@ -32,10 +32,10 @@ use axum::{
 };
 use http_body_util::LengthLimitError;
 use serde::Serialize;
-use tokio::{net::TcpListener, sync::oneshot, time::timeout};
+use tokio::{net::TcpListener, time::timeout};
 
 const BODY_LIMIT: usize = 16 * 1024;
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(8);
 
 // IDs correlate responses within this process. They can repeat across restarts
@@ -251,6 +251,8 @@ fn request_budget(path: &str, method: &axum::http::Method) -> Duration {
                 path,
                 "/rest/v1/rpc/company_import_course_json"
                     | "/rest/v1/rpc/company_import_course_json_batch_item"
+                    | "/rest/v1/rpc/course_json_batch_existing"
+                    | "/rest/v1/rpc/reserve_document"
             ))
     {
         return Duration::from_secs(10);
@@ -264,9 +266,17 @@ fn request_budget(path: &str, method: &axum::http::Method) -> Duration {
 #[test]
 fn import_deadline_is_exact_and_inside_the_proxy_window() {
     use axum::http::Method;
-    for path in luminovia_backend::invoice_repository::IMPORT_ROUTES {
+    for path in luminovia_backend::invoice_repository::IMPORT_ROUTES
+        .iter()
+        .copied()
+        .chain([
+            "/rest/v1/rpc/reserve_document",
+            "/rest/v1/rpc/course_json_batch_existing",
+        ])
+    {
         let budget = request_budget(path, &Method::POST);
-        assert!(budget > REQUEST_TIMEOUT && budget < Duration::from_secs(12));
+        assert!(budget >= REQUEST_TIMEOUT && budget < Duration::from_secs(12));
+        assert_eq!(budget, Duration::from_secs(10));
         assert_eq!(request_budget(path, &Method::GET), REQUEST_TIMEOUT);
         assert_eq!(
             request_budget(&format!("{path}/extra"), &Method::POST),
@@ -359,12 +369,65 @@ fn shutdown_signal() -> std::io::Result<impl Future<Output = ()>> {
 /// Own the serving future through shutdown. Start the drain budget only after
 /// the stop signal. On expiry, returning from main drops the dedicated runtime
 /// and its remaining asynchronous connection tasks.
+#[cfg(feature = "finance-db")]
 async fn serve(
     listener: TcpListener,
     app: Router,
     stop: impl Future<Output = ()>,
 ) -> Result<(), &'static str> {
-    let (trigger, shutdown) = oneshot::channel::<()>();
+    let (trigger, shutdown) = tokio::sync::watch::channel(false);
+    let mut tasks = tokio::task::JoinSet::new();
+    tokio::pin!(stop);
+
+    loop {
+        tokio::select! {
+            biased;
+            _ = &mut stop => break,
+            Some(_) = tasks.join_next(), if !tasks.is_empty() => {},
+            accepted = listener.accept() => {
+                let (stream, _) = accepted.map_err(|_| "HTTP server failed")?;
+                let mut rx = shutdown.clone();
+                let service = hyper_util::service::TowerToHyperService::new(app.clone());
+                tasks.spawn(async move {
+                    let conn = hyper::server::conn::http1::Builder::new()
+                        .keep_alive(true)
+                        .timer(hyper_util::rt::TokioTimer::new())
+                        .header_read_timeout(Duration::from_secs(10))
+                        .serve_connection(hyper_util::rt::TokioIo::new(stream), service);
+                    tokio::pin!(conn);
+                    tokio::select! {
+                        biased;
+                        _ = rx.changed() => {
+                            conn.as_mut().graceful_shutdown();
+                            let _ = conn.await;
+                        }
+                        _ = &mut conn => {}
+                    }
+                });
+            }
+        }
+    }
+
+    drop(listener);
+    let _ = trigger.send(true);
+    timeout(DRAIN_TIMEOUT, async move {
+        while tasks.join_next().await.is_some() {}
+    })
+    .await
+    .map_err(|_| "HTTP shutdown exceeded the drain deadline")?;
+    Ok(())
+}
+
+/// Own the serving future through shutdown. Start the drain budget only after
+/// the stop signal. On expiry, returning from main drops the dedicated runtime
+/// and its remaining asynchronous connection tasks.
+#[cfg(not(feature = "finance-db"))]
+async fn serve(
+    listener: TcpListener,
+    app: Router,
+    stop: impl Future<Output = ()>,
+) -> Result<(), &'static str> {
+    let (trigger, shutdown) = tokio::sync::oneshot::channel::<()>();
     let server = async move {
         axum::serve(listener, app)
             .with_graceful_shutdown(async {
@@ -419,7 +482,7 @@ async fn run() -> Result<(), &'static str> {
 }
 
 /// Report startup or drain failure through the process exit status.
-#[tokio::main(flavor = "current_thread")]
+#[tokio::main(flavor = "multi_thread", worker_threads = 4)]
 async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
@@ -436,6 +499,7 @@ mod tests {
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpStream,
+        sync::oneshot,
     };
 
     /// Operator binds accept both loopback families and reject implicit or

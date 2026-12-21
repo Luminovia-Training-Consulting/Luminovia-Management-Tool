@@ -740,11 +740,11 @@ export function CoursesPage() {
   const courseLinks = (runId: string) => {
     const href = courseRunHref(runId);
     return (
-      <>
+      <span className="course-view-link-group">
         <Button asChild variant="secondary">
           <Link to={href}>{t("viewCourseRun")}</Link>
         </Button>
-        <Button asChild variant="ghost">
+        <Button asChild variant="secondary" size="icon">
           <Link
             to={href}
             target="_blank"
@@ -752,10 +752,10 @@ export function CoursesPage() {
             title={t("courseNewTab")}
             aria-label={t("courseNewTab")}
           >
-            <ArrowUpRight size={18} aria-hidden="true" />
+            <ArrowUpRight size={16} aria-hidden="true" />
           </Link>
         </Button>
-      </>
+      </span>
     );
   };
   const selectedRunStatus =

@@ -341,6 +341,7 @@ pub struct InvoiceRepository {
     reader: PgPool,
     writer: Option<PgPool>,
     chat_keys: Option<PgPool>,
+    chat_key_cache: Option<std::sync::Arc<chat::KeyCache>>,
     xapi_key: Option<PgPool>,
     deletion: Option<PgPool>,
 }
@@ -370,12 +371,15 @@ impl InvoiceRepository {
     /// Use a dedicated NOINHERIT login whose only membership is authenticated.
     /// Reject privileged or unrelated roles on every new physical connection.
     pub async fn connect(options: PgConnectOptions, connections: u32) -> Result<Self, ReadError> {
-        if !(1..=4).contains(&connections) {
+        if !(1..=12).contains(&connections) {
             return Err(ReadError::Invalid);
         }
         let pool = PgPoolOptions::new()
             .max_connections(connections)
-            .acquire_timeout(Duration::from_secs(2))
+            .acquire_timeout(Duration::from_secs(5))
+            .idle_timeout(Some(Duration::from_secs(60)))
+            .max_lifetime(Some(Duration::from_secs(900)))
+            .test_before_acquire(false)
             .after_connect(|conn, _| {
                 Box::pin(async move {
                     let safe: bool = session_dao::validate(conn).await?;
@@ -391,6 +395,7 @@ impl InvoiceRepository {
             reader: pool,
             writer: None,
             chat_keys: None,
+            chat_key_cache: None,
             xapi_key: None,
             deletion: None,
         })
@@ -504,6 +509,9 @@ impl InvoiceRepository {
         self.reader.close().await;
         if let Some(pool) = &self.xapi_key {
             pool.close().await;
+        }
+        if let Some(cache) = &self.chat_key_cache {
+            cache.clear().await;
         }
         if let Some(pool) = &self.chat_keys {
             pool.close().await;

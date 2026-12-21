@@ -7,7 +7,7 @@ import type { Selection } from './course-presets'
 import { assertCurrent } from './portal-setup'
 import { dayKey, localDay } from './agenda'
 import { instant, localMinute } from './agenda-command'
-import { companyPage } from './company-directory'
+import { activeCompanyPage } from './company-directory'
 import { courseDetail, courseRequest, type CourseDetail, type CourseSession } from './course-library'
 import { sessionRequest } from './order-request'
 import type { CourseTemplate, TemplateContext } from './template-library'
@@ -38,7 +38,7 @@ async function rpc(
 }
 
 export async function planCompanies(ctx: PlannerContext, after?: string) {
-  return companyPage(
+  return activeCompanyPage(
     await rpc(ctx, 'organisation_directory', {
       p_lookup: 'companies',
       active: true,

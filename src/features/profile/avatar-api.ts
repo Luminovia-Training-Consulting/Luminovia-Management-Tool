@@ -22,8 +22,6 @@ export const avatarQuery = (actor: string, target: string) =>
       profileRead<AvatarSelection | null>("profile_avatar", target, signal),
     ...profileReadPolicy,
     staleTime: 30000,
-    refetchInterval: 30000,
-    gcTime: 0,
   });
 
 /** Select an already clean own document version as avatar, or clear selection with null. */

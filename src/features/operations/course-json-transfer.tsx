@@ -35,6 +35,7 @@ import {
   courseJsonOfferTotal,
   courseJsonPublicationIssue,
   courseJsonRequiresCompany,
+  isCourseJsonPdfMaterial,
   readCourseJsonPackage,
   type CourseJsonExampleKind,
   type CourseJsonPackage,
@@ -928,6 +929,10 @@ function CourseJsonPreview({
   const { t, i18n } = useTranslation("courseJsonTransfer");
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const { course, offer, run, materials = [] } = packageData;
+  const importableMaterials = materials.filter(
+    (material) => !isCourseJsonPdfMaterial(material),
+  );
+  const skippedPdfs = materials.filter(isCourseJsonPdfMaterial);
   const pricing = offer?.pricing;
   const total = courseJsonOfferTotal(packageData);
   const budget = course.planning_budget;
@@ -1177,13 +1182,13 @@ function CourseJsonPreview({
           )}
         </div>
       )}
-      {materials.length ? (
+      {importableMaterials.length ? (
         <div>
           <h4>
-            {t("files")} ({materials.length})
+            {t("files")} ({importableMaterials.length})
           </h4>
           <ul className="course-json-list">
-            {materials.map(
+            {importableMaterials.map(
               ({ name, audience, category, size_bytes, sha256 }) => (
                 <li key={`${name}-${sha256}-${audience}-${category}`}>
                   <strong>{name}</strong>
@@ -1197,9 +1202,23 @@ function CourseJsonPreview({
             )}
           </ul>
         </div>
-      ) : (
+      ) : null}
+      {skippedPdfs.length ? (
+        <div>
+          <p>{t("skippedPdfNotice", { count: skippedPdfs.length })}</p>
+          <ul className="course-json-list">
+            {skippedPdfs.map(({ name, sha256, audience, category }) => (
+              <li key={`${name}-${sha256}-${audience}-${category}`}>
+                <strong>{name}</strong>
+                <span> · {t("skippedPdfTag")}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {!importableMaterials.length && !skippedPdfs.length ? (
         <p>{t("noFiles")}</p>
-      )}
+      ) : null}
     </section>
   );
 }

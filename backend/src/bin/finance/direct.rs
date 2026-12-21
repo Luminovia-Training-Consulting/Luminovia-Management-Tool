@@ -30,9 +30,10 @@ pub(super) enum Query {
 
 pub(super) async fn connect(
     config: [Option<OsString>; 4],
+    connections: u32,
 ) -> Result<InvoiceRepository, &'static str> {
     let options = crate::storage::options(config, "Invalid invoice database configuration")?;
-    InvoiceRepository::connect(options, 2)
+    InvoiceRepository::connect(options, connections)
         .await
         .map_err(|_| "Could not initialize invoice database reader")
 }
@@ -46,7 +47,7 @@ mod tests {
         for i in 0..4 {
             let mut config = [None, None, None, None];
             config[i] = Some("partial".into());
-            assert!(connect(config).await.is_err());
+            assert!(connect(config, 8).await.is_err());
         }
     }
 }

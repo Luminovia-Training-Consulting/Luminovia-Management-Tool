@@ -124,9 +124,12 @@ async fn process(
     body: Incoming,
     document: &mut Option<Value>,
 ) -> Result<Value, Failure> {
-    // A single active upload limits memory while reserving capacity for reads.
-    static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-    let _permit = SLOT.try_acquire().map_err(|_| (429, "upload_busy"))?;
+    // Bound active uploads while queueing brief bursts instead of instant 429.
+    static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let _permit = tokio::time::timeout(std::time::Duration::from_secs(10), SLOT.acquire())
+        .await
+        .map_err(|_| (429, "upload_busy"))?
+        .map_err(|_| FAILED)?;
     let actor = service
         .authenticate(token)
         .await

@@ -158,7 +158,31 @@ async fn verify_docker_endpoint() -> Result<(), &'static str> {
     Ok(())
 }
 
-async fn verify(id: &str, port: u16, mail: Option<u16>) -> Result<(), &'static str> {
+fn parse_upstream_port(text: &str) -> Option<u16> {
+    let port = text.trim().parse::<u16>().ok()?;
+    (port >= 1024).then_some(port)
+}
+
+async fn verify_local_gateway(port: u16) -> Result<(), &'static str> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(3))
+        .build()
+        .map_err(|_| INVALID)?;
+    let url = format!("http://127.0.0.1:{port}/health/live");
+    let response = client.get(url).send().await.map_err(|_| INVALID)?;
+    if response.status() != reqwest::StatusCode::OK {
+        return Err(INVALID);
+    }
+    let body = response.text().await.map_err(|_| INVALID)?;
+    if body != "ok\n" {
+        return Err(INVALID);
+    }
+    Ok(())
+}
+
+async fn verify(root: &Path, id: &str, port: u16, mail: Option<u16>) -> Result<(), &'static str> {
     let network = format!("portal_network_{id}");
     let names = docker(&["network", "ls", "--format", "{{.Name}}"]).await?;
     if !names.lines().any(|name| name == network) {
@@ -239,15 +263,18 @@ async fn verify(id: &str, port: u16, mail: Option<u16>) -> Result<(), &'static s
         }
         running.push(fields["Name"].as_str().ok_or(INVALID)?.to_owned());
     }
-    for service in ["db", "kong", "edge_runtime"] {
+    for service in ["db", "kong"] {
         if !running.contains(&format!("/supabase_{service}_{id}")) {
             return Err(INVALID);
         }
     }
+    let upstream_port =
+        parse_upstream_port(&read(&root.join(".local/gateway-upstream.port"))?).ok_or(INVALID)?;
     let published = docker(&["port", &format!("supabase_kong_{id}"), "8000/tcp"]).await?;
-    if published.trim() != format!("127.0.0.1:{port}") {
+    if published.trim() != format!("127.0.0.1:{upstream_port}") {
         return Err(INVALID);
     }
+    verify_local_gateway(port).await?;
     if let Some(mail) = mail {
         let published = docker(&["port", &format!("supabase_inbucket_{id}")]).await?;
         if !published
@@ -335,7 +362,7 @@ pub(super) async fn load(root: &Path) -> Result<Target, &'static str> {
         None
     };
     verify_docker_endpoint().await?;
-    verify(&id, port, mail).await?;
+    verify(root, &id, port, mail).await?;
     let origin = format!("http://127.0.0.1:{port}");
     let text = read(&root.join(".env.test.local")).map_err(|_| CREDENTIALS)?;
     let values = credentials(&text)?;
@@ -386,6 +413,15 @@ mod tests {
         assert!(!local_docker_host(
             "tcp://127.0.0.1@docker.example.invalid:2376"
         ));
+    }
+
+    #[test]
+    fn upstream_port_requires_unprivileged_numeric_value() {
+        assert_eq!(parse_upstream_port("55329\n"), Some(55329));
+        assert_eq!(parse_upstream_port("1024"), Some(1024));
+        assert_eq!(parse_upstream_port("1023"), None);
+        assert_eq!(parse_upstream_port("0"), None);
+        assert_eq!(parse_upstream_port("invalid"), None);
     }
 
     #[test]

@@ -26,7 +26,6 @@ export function useNotices(admin = false) {
   watch(
     [
       () => session.value?.user.id,
-      () => session.value?.access_token,
       authenticated,
       () => JSON.stringify(permissions.value),
       online,
@@ -34,12 +33,12 @@ export function useNotices(admin = false) {
       retry,
     ],
     (_, __, cleanup) => {
-      const actor = session.value
+      const actorId = session.value?.user.id
       const permitted = permissions.value.includes('announcements.manage')
       allowed.value = permitted
       request.value = undefined
       if (
-        !actor ||
+        !actorId ||
         !authenticated.value ||
         !client ||
         !online.value ||
@@ -49,7 +48,12 @@ export function useNotices(admin = false) {
         return
       const ctrl = new AbortController()
       cleanup(() => ctrl.abort())
-      request.value = (name, args) => sessionRequest(client, actor, name, args, ctrl.signal)
+      request.value = (name, args) => {
+        const current = session.value
+        if (!authenticated.value || !current || current.user.id !== actorId)
+          return Promise.reject(new Error('session_changed'))
+        return sessionRequest(client, current, name, args, ctrl.signal)
+      }
     },
     { immediate: true, flush: 'sync' },
   )

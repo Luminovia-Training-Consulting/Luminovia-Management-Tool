@@ -10,13 +10,17 @@ import type { CourseJsonExistingCandidate } from "./course-json-batch-existing";
 import { consumePackageEntry } from "./course-package-archive";
 import {
   companyCourseJsonRejection,
+  copyVerifiedCourseJsonMaterialCache,
   courseJsonSha256,
   courseJsonRequiresCompany,
+  isCourseJsonPdfMaterial,
   maximumCourseJsonPackageBytes,
   readArchivedCourseJsonPackage,
   readCourseJsonPackage,
   type CourseJsonPackage,
 } from "./course-json-package";
+
+const normalizedHashCache = new WeakMap<CourseJsonPackage, string>();
 
 export const maxCourseJsonBatchFiles = 120;
 export const maxCourseJsonBatchBytes = 128 * 1024 * 1024;
@@ -137,7 +141,15 @@ function normalizedCourseJson({
   materials = [],
   ...course
 }: CourseJsonPackage): CourseJsonPackage {
-  return { ...course, organisation_name, run, offer, materials };
+  return {
+    ...course,
+    organisation_name,
+    run,
+    offer,
+    materials: materials.filter(
+      (material) => !isCourseJsonPdfMaterial(material),
+    ),
+  };
 }
 
 /** Use the custom UUID variant for the same reviewed command across selections and devices. */
@@ -210,6 +222,7 @@ export async function readCourseJsonBatch(
       const hash = await courseJsonSha256(
         encoder.encode(JSON.stringify(normalizedCourseJson(packageData))),
       );
+      normalizedHashCache.set(packageData, hash);
       const firstFilename = firstFiles.get(hash);
       if (firstFilename !== undefined) {
         entries.push({
@@ -349,9 +362,15 @@ export async function createCourseJsonBatchPlan(
     const packageData = structuredClone(
       normalizedCourseJson(entry.packageData),
     );
-    const hash = await courseJsonSha256(
-      encoder.encode(JSON.stringify(packageData)),
+    copyVerifiedCourseJsonMaterialCache(
+      entry.packageData.materials?.filter(
+        (material) => !isCourseJsonPdfMaterial(material),
+      ),
+      packageData.materials,
     );
+    const hash =
+      normalizedHashCache.get(entry.packageData) ??
+      (await courseJsonSha256(encoder.encode(JSON.stringify(packageData))));
     const target = selection.existingJobId;
     if (
       target !== undefined &&

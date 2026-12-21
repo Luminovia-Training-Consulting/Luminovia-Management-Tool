@@ -30,12 +30,17 @@ const messages = {
     "Refine your search to find more results.",
   ],
   locked: ["Gesperrt", "Blocked"],
+  blockedOnly: ["Nur gesperrte", "Blocked only"],
+  emptyBlocked: [
+    "Keine gesperrten Dozierenden in dieser Auswahl.",
+    "No blocked lecturers in this view.",
+  ],
   available: ["Freigegeben", "Allowed"],
   block: ["Sperren", "Block"],
   release: ["Freigeben", "Unblock"],
   intro: [
-    "Eine Sperre entzieht der Person den Dozentenzugriff auf die Kurse dieses Unternehmens und verhindert neue Zuweisungen.",
-    "A restriction removes lecturer access to this company's courses and prevents new assignments.",
+    "Eine Sperre entzieht der Person den Dozentenzugriff auf die Kurse dieses Unternehmens und verhindert neue Zuweisungen. Vom Unternehmen oder der Verwaltung gesetzte Sperren werden hier angezeigt und können gesetzt oder aufgehoben werden.",
+    "A restriction removes lecturer access to this company's courses and prevents new assignments. Restrictions set by either the company or administration are listed here and can be set or lifted.",
   ],
   confirmBlock: [
     "Die Sperre gilt nur für dieses Unternehmen. Bestehende Buchungen und Abrechnungen bleiben erhalten.",
@@ -133,6 +138,7 @@ function CompanyLecturerBlockList({
   const id = useId();
   const [search, setSearch] = useState("");
   const [appliedSearch, applySearch] = useState("");
+  const [blockedOnly, setBlockedOnly] = useState(false);
   const [row, choose] = useState<CompanyLecturerBlock>();
   const [returnFocus, setReturnFocus] = useState<HTMLButtonElement>();
   const prefix = ["company-lecturer-blocks", actor, organisation];
@@ -185,6 +191,12 @@ function CompanyLecturerBlockList({
 
   if (!online) return <Notice>{word("offline")}</Notice>;
   const action = row?.blocked ? "release" : "block";
+  const blockedCount =
+    list.data?.rows.filter((entry) => entry.blocked).length ?? 0;
+  const visibleRows = blockedOnly
+    ? (list.data?.rows.filter((entry) => entry.blocked) ?? [])
+    : (list.data?.rows ?? []);
+  const saveErrorCode = (save.error as { code?: string } | null)?.code;
   return (
     <>
       <form
@@ -213,12 +225,25 @@ function CompanyLecturerBlockList({
         <Loading />
       ) : (
         <>
+          <div className="section-heading">
+            <span>{`${word("locked")}: ${blockedCount}`}</span>
+            <Button
+              type="button"
+              variant={blockedOnly ? "default" : "secondary"}
+              aria-pressed={blockedOnly}
+              onClick={() => setBlockedOnly((prev) => !prev)}
+            >
+              {word("blockedOnly")}
+            </Button>
+          </div>
           {!list.data.can_write && <Notice>{word("readOnly")}</Notice>}
           {list.data.rows.length === 0 ? (
             <p>{word("empty")}</p>
+          ) : visibleRows.length === 0 ? (
+            <p>{word("emptyBlocked")}</p>
           ) : (
             <ul className="form">
-              {list.data.rows.map((entry) => (
+              {visibleRows.map((entry) => (
                 <li className="section-heading" key={entry.lecturer_id}>
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {entry.display_name} ·{" "}
@@ -251,7 +276,7 @@ function CompanyLecturerBlockList({
       {save.isError && (
         <Notice kind="error">
           {word(
-            (save.error as { code?: string }).code === "PT409"
+            saveErrorCode === "PT409" || saveErrorCode === "40001"
               ? "conflict"
               : "failed",
           )}

@@ -621,6 +621,11 @@ export const labels = {
     "Dieser Kurs enthält keine eingebetteten Anhänge.",
     "This course has no embedded attachments.",
   ],
+  skippedPdfNotice: [
+    "Eingebettete PDF-Anhänge ({{count}}) werden beim JSON-Import übersprungen.",
+    "Embedded PDF attachments ({{count}}) are skipped during JSON import.",
+  ],
+  skippedPdfTag: ["PDF wird übersprungen", "PDF skipped"],
   company: ["Zielunternehmen", "Destination company"],
   sourceCompanyMatched: [
     "Quellunternehmen: {{company}}. Prüfe das vorgeschlagene Ziel.",

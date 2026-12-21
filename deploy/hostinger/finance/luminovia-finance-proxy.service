@@ -4,7 +4,7 @@ Requires=luminovia-finance.service
 After=luminovia-finance.service
 
 [Service]
-ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=32 127.0.0.1:18765
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=128 127.0.0.1:18765
 DynamicUser=yes
 NoNewPrivileges=yes
 ProtectSystem=strict

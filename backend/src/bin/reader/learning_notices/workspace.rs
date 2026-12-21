@@ -1,6 +1,51 @@
 use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement, UnionType};
 
-pub(super) fn learning_notice_workspace_facts() -> SelectStatement {
+fn quiz_fact() -> SelectStatement {
+    Query::select()
+        .expr_as(Expr::val(None::<String>).cast_as("uuid"), "only_user")
+        .expr_as(Expr::val(false), "staff")
+        .expr_as(Expr::val(false), "clients")
+        .expr_as(Expr::val(true), "learners")
+        .from_as(("private", "course_quizzes"), "q")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "course_quiz_versions"),
+            "v",
+            Expr::col(("v", "run_id"))
+                .equals(("q", "run_id"))
+                .and(Expr::col(("v", "version")).equals(("q", "version")))
+                .and(Expr::col(("v", "published")).eq(true)),
+        )
+        .and_where(Expr::col(("a", "kind")).eq("course_quiz_published"))
+        .and_where(Expr::col(("q", "run_id")).equals(("a", "run_id")))
+        .and_where(Expr::col(("a", "resource_id")).equals(("q", "run_id")))
+        .and_where(Expr::col(("v", "version")).equals(("a", "revision")))
+        .take()
+}
+
+fn attendance_fact() -> SelectStatement {
+    Query::select()
+        .expr_as(Expr::col(("m", "user_id")), "only_user")
+        .expr_as(Expr::val(false), "staff")
+        .expr_as(Expr::val(false), "clients")
+        .expr_as(Expr::val(false), "learners")
+        .from_as(("public", "course_sessions"), "s")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "course_attendance"),
+            "m",
+            Expr::col(("m", "session_id"))
+                .equals(("s", "id"))
+                .and(Expr::col(("m", "user_id")).equals(("a", "person"))),
+        )
+        .and_where(Expr::col(("a", "kind")).eq("course_attendance_updated"))
+        .and_where(Expr::col(("s", "course_run_id")).equals(("a", "run_id")))
+        .and_where(Expr::col(("s", "id")).equals(("a", "resource_id")))
+        .and_where(Expr::col(("s", "id")).equals(("a", "row_id")))
+        .take()
+}
+
+fn all_workspace_laterals() -> SelectStatement {
     let mut prep = Query::select()
         .expr_as(Expr::val(None::<String>).cast_as("uuid"), "only_user")
         .expr_as(Expr::val(true), "staff")
@@ -48,45 +93,8 @@ pub(super) fn learning_notice_workspace_facts() -> SelectStatement {
         .and_where(Expr::col(("r", "audience")).equals(("a", "qualifier")))
         .and_where(Expr::col(("r", "removed_at")).is_null())
         .take();
-    let quiz = Query::select()
-        .expr(Expr::val(None::<String>))
-        .expr(Expr::val(false))
-        .expr(Expr::val(false))
-        .expr(Expr::val(true))
-        .from_as(("private", "course_quizzes"), "q")
-        .join_as(
-            JoinType::InnerJoin,
-            ("private", "course_quiz_versions"),
-            "v",
-            Expr::col(("v", "run_id"))
-                .equals(("q", "run_id"))
-                .and(Expr::col(("v", "version")).equals(("q", "version")))
-                .and(Expr::col(("v", "published")).eq(true)),
-        )
-        .and_where(Expr::col(("a", "kind")).eq("course_quiz_published"))
-        .and_where(Expr::col(("q", "run_id")).equals(("a", "run_id")))
-        .and_where(Expr::col(("a", "resource_id")).equals(("q", "run_id")))
-        .and_where(Expr::col(("v", "version")).equals(("a", "revision")))
-        .take();
-    let attendance = Query::select()
-        .expr(Expr::col(("m", "user_id")))
-        .expr(Expr::val(false))
-        .expr(Expr::val(false))
-        .expr(Expr::val(false))
-        .from_as(("public", "course_sessions"), "s")
-        .join_as(
-            JoinType::InnerJoin,
-            ("private", "course_attendance"),
-            "m",
-            Expr::col(("m", "session_id"))
-                .equals(("s", "id"))
-                .and(Expr::col(("m", "user_id")).equals(("a", "person"))),
-        )
-        .and_where(Expr::col(("a", "kind")).eq("course_attendance_updated"))
-        .and_where(Expr::col(("s", "course_run_id")).equals(("a", "run_id")))
-        .and_where(Expr::col(("s", "id")).equals(("a", "resource_id")))
-        .and_where(Expr::col(("s", "id")).equals(("a", "row_id")))
-        .take();
+    let quiz = quiz_fact();
+    let attendance = attendance_fact();
     let completion = Query::select()
         .expr(Expr::col(("r", "user_id")))
         .expr(Expr::val(false))
@@ -107,13 +115,15 @@ pub(super) fn learning_notice_workspace_facts() -> SelectStatement {
                     .and(Expr::col(("r", "revoked_by")).equals(("a", "actor")))),
         )
         .take();
-    let lateral = prep
-        .union(UnionType::All, question)
+    prep.union(UnionType::All, question)
         .union(UnionType::All, resource)
         .union(UnionType::All, quiz)
         .union(UnionType::All, attendance)
         .union(UnionType::All, completion)
-        .take();
+        .take()
+}
+
+fn facts_from(scope_view: &'static str, lateral: SelectStatement) -> SelectStatement {
     Query::select()
         .column(("a", sea_query::Asterisk))
         .columns([
@@ -122,8 +132,27 @@ pub(super) fn learning_notice_workspace_facts() -> SelectStatement {
             ("x", "clients"),
             ("x", "learners"),
         ])
-        .from_as(("private", "learning_notice_scope"), "a")
+        .from_as(("private", scope_view), "a")
         .join_lateral(JoinType::InnerJoin, lateral, "x", Expr::val(true))
         .and_where(Expr::col(("a", "workspace_enabled")).eq(true))
         .take()
+}
+
+pub(super) fn facts_workspace() -> SelectStatement {
+    facts_from("learning_notice_scope_workspace", all_workspace_laterals())
+}
+
+pub(super) fn facts_session_attendance() -> SelectStatement {
+    facts_from(
+        "learning_notice_scope_session_attendance",
+        attendance_fact(),
+    )
+}
+
+pub(super) fn facts_bank_quiz() -> SelectStatement {
+    facts_from("learning_notice_scope_bank_quiz", quiz_fact())
+}
+
+pub(super) fn learning_notice_workspace_facts() -> SelectStatement {
+    facts_from("learning_notice_scope", all_workspace_laterals())
 }

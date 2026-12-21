@@ -87,7 +87,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
         crate::invoice_repository::projection_dao::timed_schedule_settings()
             .record_optional(&mut *db)
             .await?;
-    let milestone = crate::invoice_repository::course_hooks::Milestone::ExamSetting
+    let milestone = crate::invoice_repository::course_hooks::Milestone::ExamScheduleSetting
         .arm(db, revision.is_none_or(|v| !v.1))
         .await?;
     if let Some((n, _)) = revision {

@@ -32,6 +32,11 @@ pub struct CommissionRequest {
 }
 impl CommissionRequest {
     pub fn parse(body: &[u8], exact: bool) -> Option<Self> {
+        let body = if body.is_empty() {
+            b"{}".as_slice()
+        } else {
+            body
+        };
         let (job, organisation) = if exact {
             (Some(super::arguments::<Job>(body)?.p_job_id), None)
         } else {

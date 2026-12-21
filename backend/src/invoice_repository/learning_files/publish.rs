@@ -272,7 +272,7 @@ async fn share(db: &mut PgConnection, scope: &PgRow, p: Share<'_>) -> Result<(St
         Some(row) => !flag(row, "live")?,
         None => true,
     };
-    let milestone = Milestone::Material.arm(db, published).await?;
+    let milestone = Milestone::PublishMaterial.arm(db, published).await?;
     crate::invoice_repository::course_ownership::sharing(db, run, version).await?;
     let key: String = if previous.is_some() {
         wire_read_dao::restore(db, category).await?

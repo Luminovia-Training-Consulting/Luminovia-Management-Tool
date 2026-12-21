@@ -1,5 +1,5 @@
-//! No object names, keys or owner ids cross the database boundary. Stream one
-//! statement snapshot so memory stays bounded independently of installation size.
+//! No object names, keys or owner ids cross the database boundary. Aggregate in
+//! one statement snapshot so memory and round-trips stay constant.
 use super::ReadError;
 use sqlx::PgConnection;
 mod dao;
@@ -13,26 +13,56 @@ pub(super) async fn bytes(db: &mut PgConnection, scope: Scope) -> Result<i64, Re
     {
         return Err(ReadError::RateLimited);
     }
-    let mut total = 0_i64;
-    let mut owner = 0_i64;
-    let mut rows = dao::sizes(db, &scope);
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let (size, owned) = row?;
-        if size < 0 {
-            return Err(ReadError::Invalid);
+    let (total, owner, has_negative) = dao::totals(db, &scope).await.map_err(|error| {
+        if error.as_database_error().and_then(|e| e.code()).as_deref() == Some("22003") {
+            ReadError::TooLarge
+        } else {
+            ReadError::from(error)
         }
-        total = total.checked_add(size).ok_or(ReadError::TooLarge)?;
-        if owned {
-            owner = owner.checked_add(size).ok_or(ReadError::TooLarge)?;
-        }
-        if let Scope::Reservation {
-            owner: max_owner,
-            total: max_total,
-        } = scope
-            && (total > max_total || owner > max_owner)
-        {
-            return Err(ReadError::RateLimited);
-        }
+    })?;
+    if has_negative || total < 0 || owner < 0 {
+        return Err(ReadError::Invalid);
+    }
+    if let Scope::Reservation {
+        owner: max_owner,
+        total: max_total,
+    } = scope
+        && (total > max_total || owner > max_owner)
+    {
+        return Err(ReadError::RateLimited);
     }
     Ok(total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::invoice_repository::builder::statement;
+
+    #[test]
+    fn aggregate_queries_sum_stored_sizes_in_database() {
+        let (academy_sql, _) = statement(&dao::aggregate_query(&Scope::Academy));
+        assert!(
+            academy_sql
+                .0
+                .contains(r#""private"."academy_stored_sizes""#)
+        );
+        assert!(academy_sql.0.contains("COALESCE(SUM("));
+        assert!(academy_sql.0.contains("AS bigint"));
+        assert!(academy_sql.0.contains("COALESCE(MIN("));
+
+        let (reservation_sql, _) = statement(&dao::aggregate_query(&Scope::Reservation {
+            owner: 100,
+            total: 1000,
+        }));
+        assert!(
+            reservation_sql
+                .0
+                .contains(r#""private"."reservation_stored_sizes""#)
+        );
+        assert!(reservation_sql.0.contains("COALESCE(SUM("));
+        assert!(reservation_sql.0.contains("CASE WHEN"));
+        assert!(reservation_sql.0.contains("AS bigint"));
+        assert!(reservation_sql.0.contains("COALESCE(MIN("));
+    }
 }

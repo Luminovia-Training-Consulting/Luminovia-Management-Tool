@@ -196,7 +196,7 @@ async fn configure(db: &mut PgConnection, run: &str, v: &Value, expected: i32) -
         return Err(CONFLICT);
     }
 
-    let notice = published.then_some(Notice::Quiz(next));
+    let notice = published.then_some(Notice::BankQuiz(next));
     if let Some(notice) = notice {
         notice.arm(db, run).await?;
     }

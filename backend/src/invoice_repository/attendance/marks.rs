@@ -273,10 +273,12 @@ impl Mark {
         let arrival = arrival.map(utc);
         let departure = departure.map(utc);
         let new = json!({"state":state,"minutes":duration,"register_status":self.status,"arrival_at":arrival,"departure_at":departure,"staff_note":note});
-        let notice = old.changed(state, duration).then_some(Notice::Attendance {
-            session: &session.key,
-            learner: &self.user_id,
-        });
+        let notice = old
+            .changed(state, duration)
+            .then_some(Notice::SessionAttendance {
+                session: &session.key,
+                learner: &self.user_id,
+            });
         let register = match old.state.as_deref() {
             Some(previous_state) => attendance_register_status(
                 previous_state,

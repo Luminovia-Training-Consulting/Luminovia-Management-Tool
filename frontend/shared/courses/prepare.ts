@@ -1,10 +1,14 @@
 import { z } from "zod";
 import { courseJsonFailure } from "./course-json-context";
 import {
+  cacheVerifiedCourseJsonBytes,
+  copyVerifiedCourseJsonMaterialCache,
   courseJsonSha256,
   courseJsonPackageSchema,
   courseJsonImportPayloadSchema,
   decodeCourseJsonBytes,
+  getVerifiedCourseJsonBytes,
+  isCourseJsonPdfMaterial,
   type CourseJsonMaterial,
   type CourseJsonPackage,
 } from "./course-json-package";
@@ -63,8 +67,13 @@ export async function prepareCourseJsonImport(
 ) {
   const requestKey = z.uuid().parse(requestId);
   const target = z.uuid().nullable().parse(organisationId);
+  const sourceMaterials = packageData.materials;
   const { materials: embedded = [], ...json } =
     courseJsonPackageSchema.parse(packageData);
+  copyVerifiedCourseJsonMaterialCache(sourceMaterials, embedded);
+  const uploadable = embedded.filter(
+    (material) => !isCourseJsonPdfMaterial(material),
+  );
   if (
     existingJobId !== undefined &&
     (createCopy ||
@@ -74,35 +83,70 @@ export async function prepareCourseJsonImport(
       !z.uuid().safeParse(existingJobId).success)
   )
     throw new Error("course_json_existing_match");
-  // Check all declared bytes before preparing any private uploads.
-  for (const [index, file] of embedded.entries()) {
+  // Check all unverified declared bytes before preparing any private uploads.
+  for (const [index, file] of uploadable.entries()) {
     signal?.throwIfAborted();
-    if ((await courseJsonSha256(decodeCourseJsonBytes(file))) !== file.sha256)
+    if (getVerifiedCourseJsonBytes(file)) continue;
+    const bytes = decodeCourseJsonBytes(file);
+    if ((await courseJsonSha256(bytes)) !== file.sha256)
       courseJsonFailure(new Error("course_json_material_changed"), {
         material: index + 1,
       });
+    cacheVerifiedCourseJsonBytes(file, bytes);
   }
   if (publish && !json.offer) throw new Error("course_json_offer_required");
   if (assign && (!publish || !json.offer?.assignee))
     throw new Error("course_json_assignment_requires_publication");
   if (json.offer && !assign) delete json.offer.assignee;
-  const materials: z.input<typeof courseJsonImportPayloadSchema>["materials"] =
-    [];
+  const planned: {
+    index: number;
+    item: CourseJsonMaterial;
+    clientId: string;
+  }[] = [];
   const staged = new Set<string>();
-  for (const [index, item] of embedded.entries()) {
+  for (const [index, item] of uploadable.entries()) {
     const firstIdentity = await uploadIdentity(requestKey, item);
     const clientId = staged.has(firstIdentity)
       ? await uploadIdentity(requestKey, item, index + 1)
       : firstIdentity;
     staged.add(firstIdentity);
-    materials.push({
-      version_id: await prepareCourseJsonMaterial(item, clientId).catch(
-        (error) => courseJsonFailure(error, { material: index + 1 }),
-      ),
-      sha256: item.sha256,
-      audience: item.audience,
-      category: item.category,
-    });
+    planned.push({ index, item, clientId });
+  }
+  const materials: NonNullable<
+    z.input<typeof courseJsonImportPayloadSchema>["materials"]
+  > = new Array(planned.length);
+  const failures: { index: number; error: unknown }[] = [];
+  let next = 0;
+  const workers = Math.min(2, planned.length);
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      while (!failures.length && next < planned.length) {
+        const current = planned[next++];
+        if (!current) break;
+        try {
+          signal?.throwIfAborted();
+          const version_id = await prepareCourseJsonMaterial(
+            current.item,
+            current.clientId,
+          ).catch((error) =>
+            courseJsonFailure(error, { material: current.index + 1 }),
+          );
+          materials[current.index] = {
+            version_id,
+            sha256: current.item.sha256,
+            audience: current.item.audience,
+            category: current.item.category,
+          };
+        } catch (error) {
+          failures.push({ index: current.index, error });
+          break;
+        }
+      }
+    }),
+  );
+  if (failures.length) {
+    failures.sort((a, b) => a.index - b.index);
+    throw failures[0]!.error;
   }
   return {
     p_request_id: requestKey,

@@ -340,6 +340,7 @@ export function MembersPanel({
   canManage,
   open,
   onOpenChange,
+  realtimeConnected = false,
 }: {
   actor: string;
   room: ChatRoom;
@@ -347,13 +348,14 @@ export function MembersPanel({
   canManage: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  realtimeConnected?: boolean;
 }) {
   const { t } = useTranslation("chat");
   const common = useTranslation().t;
   const online = useOnline();
   const client = useQueryClient();
   const members = useQuery({
-    ...chatMembersQuery(actor, room.id),
+    ...chatMembersQuery(actor, room.id, realtimeConnected),
     enabled: open,
   });
   const contacts = useQuery({

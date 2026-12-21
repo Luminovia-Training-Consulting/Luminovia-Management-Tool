@@ -5,11 +5,11 @@ import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import CourseSessionFields from '~/components/molecules/CourseSessionFields.vue'
 import { templateName, type CourseTemplate } from '~/lib/template-library'
-import type { Company } from '~/lib/company-directory'
+import type { ActiveCompany } from '~/lib/company-directory'
 import type { RunDraft } from '~/lib/course-planning'
 const props = defineProps<{
   templates: CourseTemplate[]
-  companies: Company[]
+  companies: ActiveCompany[]
   moreTemplates: boolean
   moreCompanies: boolean
   series: boolean

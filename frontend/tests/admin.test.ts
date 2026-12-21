@@ -94,6 +94,15 @@ const event = {
 it('exposes independent directory, activity, and platform authority without enabling unsupported resets', () => {
   expect(adminLinks(['guest'], [])).toEqual([])
   expect(adminLinks(['management'], ['audit.activity.read']).map((item) => item.to)).toContain('/admin/audit')
+  expect(adminLinks(['management'], ['organisations.manage']).map((item) => item.to)).toContain(
+    '/admin/lecturer-blocks',
+  )
+  expect(adminLinks(['admin'], ['organisations.manage']).map((item) => item.to)).toContain(
+    '/admin/lecturer-blocks',
+  )
+  expect(adminLinks(['management'], ['users.manage']).map((item) => item.to)).not.toContain(
+    '/admin/lecturer-blocks',
+  )
   expect(adminLinks(['management'], ['users.manage']).map((item) => item.to)).not.toContain(
     '/admin/platform/lms',
   )

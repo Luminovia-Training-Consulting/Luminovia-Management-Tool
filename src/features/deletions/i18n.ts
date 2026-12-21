@@ -328,6 +328,18 @@ const pairs: Record<string, [string, string]> = {
   action: ["Endgültig löschen", "Delete permanently"],
   shortAction: ["Löschen", "Delete"],
   shortActionNamed: ["Löschen: {{name}}", "Delete: {{name}}"],
+  deleteTemplate: ["Vorlage löschen", "Delete template"],
+  deleteTemplateNamed: [
+    "Vorlage löschen: {{name}}",
+    "Delete template: {{name}}",
+  ],
+  deleteCourseRun: ["Kurs löschen", "Delete course"],
+  deleteCourseRunNamed: ["Kurs löschen: {{name}}", "Delete course: {{name}}"],
+  accessRetry: ["Löschstatus prüfen", "Retry delete access"],
+  accessRetryNamed: [
+    "Löschrechte für {{name}} konnten nicht geprüft werden ({{code}}) – erneut versuchen",
+    "Could not check delete access for {{name}} ({{code}}) – retry",
+  ],
   actionNamed: ["Endgültig löschen: {{name}}", "Delete permanently: {{name}}"],
   irreversible: [
     "Diese Löschung ist unwiderruflich. Es gibt keinen Papierkorb und keine Wiederherstellung.",

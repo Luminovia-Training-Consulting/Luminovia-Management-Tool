@@ -13,6 +13,7 @@ import { financeError, type FinanceError } from '~/lib/finance'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceNavigation from '~/components/organisms/FinanceNavigation.vue'
 import FinanceAnalytics from '~/components/templates/FinanceAnalytics.vue'
+import FinanceAnalyticsExports from '~/components/templates/FinanceAnalyticsExports.vue'
 import FinanceAssignmentExports from '~/components/templates/FinanceAssignmentExports.vue'
 import FinanceLedger from '~/components/templates/FinanceLedger.vue'
 import FinanceIncoming from '~/components/templates/FinanceIncoming.vue'
@@ -137,6 +138,13 @@ watch(
       v-else
       :scope="current.route.scope"
       :exports-only="section === 'exports'"
+      :request="current.request"
+    />
+    <FinanceAnalyticsExports
+      v-if="section === 'exports'"
+      :scope="current.route.scope"
+      :roles="current.roles"
+      :permissions="permissions"
       :request="current.request"
     />
   </div>
