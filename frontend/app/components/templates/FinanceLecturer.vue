@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
-import { financeError, type FinanceError } from '~/lib/finance'
+import { financeError, money, type FinanceError } from '~/lib/finance'
 import { financeAccounts, lecturerDetails } from '~/lib/finance-lecturer'
 import { saveLecturerFinance } from '~/lib/finance-lecturer-export'
 import type { FinanceRequest } from '~/lib/finance-routes'
@@ -10,11 +10,27 @@ import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
 import Input from '~/components/ui/Input.vue'
 const props = defineProps<{ request: FinanceRequest; gross: boolean }>()
+const monthFormatter = new Intl.DateTimeFormat('de-DE', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+function formatMonth(value: string) {
+  const key = value.slice(0, 7)
+  const parsed = new Date(key + '-01T00:00:00Z')
+  return Number.isNaN(parsed.getTime()) ? key : monthFormatter.format(parsed)
+}
+function stateBadgeVariant(state: 'upcoming' | 'in_progress' | 'completed') {
+  if (state === 'completed') return 'success'
+  if (state === 'in_progress') return 'info'
+  return 'secondary'
+}
 const accounts = ref<Awaited<ReturnType<typeof financeAccounts>>>([])
 const selected = ref(''),
   search = ref(''),
@@ -81,8 +97,7 @@ async function load(command: 'load' | 'more' | 'csv' | 'json' = 'load') {
 onMounted(find)
 </script>
 <template>
-  <section class="space-y-4">
-    <h2 class="text-xl font-semibold">Abrechnung je Lehrkraft</h2>
+  <section class="space-y-4" aria-label="Abrechnung je Lehrkraft">
     <form @submit.prevent="find" class="flex flex-wrap gap-2">
       <SearchField
         label="Lehrkraft suchen"
@@ -132,23 +147,25 @@ onMounted(find)
       </div>
       <Card v-for="entry in visible.report.totals.currencies" :key="entry.currency" class="space-y-1">
         <h3 class="font-medium">Honorare · {{ entry.currency }}</h3>
-        <p>
-          Bestätigt {{ entry.confirmed_fee }} · Berechnet {{ entry.invoiced }} · Bezahlt {{ entry.paid }} ·
-          Offen {{ entry.outstanding }}
+        <p class="tabular-nums">
+          Bestätigt {{ money(entry.confirmed_fee, entry.currency) }} · Berechnet
+          {{ money(entry.invoiced, entry.currency) }} · Bezahlt {{ money(entry.paid, entry.currency) }} ·
+          Offen {{ money(entry.outstanding, entry.currency) }}
         </p>
-        <p v-if="entry.gross !== null">
-          Auftragswert {{ entry.gross }} · Plattformanteil {{ entry.platform ?? '–' }}
+        <p v-if="entry.gross !== null" class="tabular-nums">
+          Auftragswert {{ money(entry.gross, entry.currency) }} · Plattformanteil
+          {{ entry.platform !== null ? money(entry.platform, entry.currency) : '–' }}
         </p>
         <p v-if="entry.missing_gross">Fehlende Auftragswerte ({{ entry.missing_gross }})</p>
       </Card>
       <Disclosure label="Monatsübersicht">
         <ul class="grid gap-3 md:grid-cols-2">
           <li v-for="month in visible.report.months" :key="month.month" class="rounded-md border p-3 text-sm">
-            <strong>{{ month.month.slice(0, 7) }}</strong> · {{ month.sessions }} Termine ·
+            <strong>{{ formatMonth(month.month) }}</strong> · {{ month.sessions }} Termine ·
             {{ month.teaching_minutes }} Min.
-            <p v-for="entry in month.currencies" :key="entry.currency">
-              {{ entry.currency }} · Honorar {{ entry.confirmed_fee }} · Bezahlt {{ entry.paid }} · Offen
-              {{ entry.outstanding }}
+            <p v-for="entry in month.currencies" :key="entry.currency" class="tabular-nums">
+              {{ entry.currency }} · Honorar {{ money(entry.confirmed_fee, entry.currency) }} · Bezahlt
+              {{ money(entry.paid, entry.currency) }} · Offen {{ money(entry.outstanding, entry.currency) }}
             </p>
           </li>
         </ul>
@@ -160,18 +177,22 @@ onMounted(find)
         {{ visible.assignments.summary.completed }} abgeschlossen
       </p>
       <Card v-for="item in visible.assignments.items" :key="item.claim_id" class="space-y-1 break-words">
-        <h3 class="font-medium">{{ item.title }} · {{ labels[item.state] }}</h3>
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="font-medium">{{ item.title }}</h3>
+          <Badge :variant="stateBadgeVariant(item.state)">{{ labels[item.state] }}</Badge>
+        </div>
         <p>
           {{ new Date(item.starts_at).toLocaleDateString('de-DE', { timeZone: visible.report.time_zone }) }} –
           {{ new Date(item.ends_at).toLocaleDateString('de-DE', { timeZone: visible.report.time_zone }) }} ·
           {{ item.sessions }} Termine · {{ item.teaching_minutes }} Min.
         </p>
-        <p>
-          Honorar {{ item.confirmed_fee }} {{ item.currency }}
+        <p class="tabular-nums">
+          Honorar {{ money(item.confirmed_fee, item.currency) }}
           {{ item.fee_in_period ? '' : '(außerhalb des Zeitraums)' }}
         </p>
-        <p v-if="item.gross !== null">
-          Auftragswert {{ item.gross }} {{ item.currency }} · Plattformanteil {{ item.platform ?? '–' }}
+        <p v-if="item.gross !== null" class="tabular-nums">
+          Auftragswert {{ money(item.gross, item.currency) }} · Plattformanteil
+          {{ item.platform !== null ? money(item.platform, item.currency) : '–' }}
         </p>
       </Card>
       <Button v-if="visible.assignments.next_cursor" variant="outline" @click="load('more')"

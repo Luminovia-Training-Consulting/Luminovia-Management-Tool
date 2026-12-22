@@ -14,6 +14,7 @@ const MiB = 1024 * 1024
 const maximumMaterialBytes = 10 * MiB
 export const maximumTotalMaterialBytes = 24 * MiB
 export const maximumCourseJsonPackageBytes = 34 * MiB
+export const maximumCourseJsonMetadataBytes = 512 * 1024
 const maximumMaterials = 10
 const id = z.uuid()
 const instant = z.iso.datetime({ offset: true })
@@ -959,6 +960,17 @@ export async function readArchivedCourseJsonPackage(bytes: Uint8Array) {
 /** Verify all file lengths and hashes before the upload or creation workflows can start. */
 async function verifyCourseJsonPackage(value: unknown) {
   const parsed = parseCourseJson(value)
+  if (
+    new TextEncoder().encode(JSON.stringify({ ...parsed, materials: [] })).length >
+    maximumCourseJsonMetadataBytes
+  )
+    throw new CourseJsonValidationError([
+      {
+        path: '$',
+        code: 'size',
+        message: 'Course metadata without embedded materials must not exceed 512 KiB.',
+      },
+    ])
   for (const [index, material] of (parsed.materials ?? []).entries()) {
     if (isCourseJsonPdfMaterial(material)) continue
     const bytes = decodeCourseJsonBytes(material)

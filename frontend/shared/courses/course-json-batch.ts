@@ -19,9 +19,18 @@ import {
 
 const normalizedHashCache = new WeakMap<CourseJsonPackage, string>()
 
+export function getCourseJsonNormalizedHash(packageData: CourseJsonPackage): string | undefined {
+  return normalizedHashCache.get(packageData)
+}
+
+export function setCourseJsonNormalizedHash(packageData: CourseJsonPackage, hash: string) {
+  normalizedHashCache.set(packageData, hash)
+}
+
 export const maxCourseJsonBatchFiles = 120
 export const maxCourseJsonBatchBytes = 128 * 1024 * 1024
 const maxArchiveEntries = 600
+const maxConsecutiveTransientFailures = 3
 class CourseJsonBatchLimitError extends Error {}
 
 export class CourseJsonArchiveError extends Error {
@@ -166,22 +175,25 @@ export async function readCourseJsonBatch(
   signal?: AbortSignal,
 ): Promise<CourseJsonBatchEntry[]> {
   signal?.throwIfAborted()
-  if (files.length > maxCourseJsonBatchFiles)
-    throw new CourseJsonBatchLimitError('course_json_batch_file_count')
+  if (files.length > maxArchiveEntries) throw new CourseJsonBatchLimitError('course_json_batch_file_count')
   if (files.reduce((bytes, file) => bytes + file.size, 0) > maxCourseJsonBatchBytes)
     throw new CourseJsonBatchLimitError('course_json_batch_bytes')
 
   const firstFiles = new Map<string, string>()
   const entries: CourseJsonBatchEntry[] = []
   const encoder = new TextEncoder()
-  let count = 0
+  let courseCount = 0
   let size = 0
   let hasArchive = false
 
-  function reserve(bytes: number) {
-    if (++count > maxCourseJsonBatchFiles) throw new CourseJsonBatchLimitError('course_json_batch_file_count')
+  function reserveBytes(bytes: number) {
     size += bytes
     if (size > maxCourseJsonBatchBytes) throw new CourseJsonBatchLimitError('course_json_batch_bytes')
+  }
+
+  function reserveCourse() {
+    if (++courseCount > maxCourseJsonBatchFiles)
+      throw new CourseJsonBatchLimitError('course_json_batch_file_count')
   }
 
   async function review(name: string, read: () => Promise<CourseJsonPackage | null>) {
@@ -190,6 +202,7 @@ export async function readCourseJsonBatch(
       const packageData = await read()
       signal?.throwIfAborted()
       if (!packageData) return
+      reserveCourse()
       const hash = await courseJsonSha256(encoder.encode(JSON.stringify(normalizedCourseJson(packageData))))
       normalizedHashCache.set(packageData, hash)
       const firstFilename = firstFiles.get(hash)
@@ -206,6 +219,7 @@ export async function readCourseJsonBatch(
       }
     } catch (error) {
       signal?.throwIfAborted()
+      if (error instanceof CourseJsonBatchLimitError) throw error
       entries.push({ ...identity, status: 'invalid', error })
     }
   }
@@ -214,10 +228,10 @@ export async function readCourseJsonBatch(
     signal?.throwIfAborted()
     if (/\.zip$/i.test(file.name)) {
       hasArchive = true
-      for await (const { name, bytes } of archiveJsonEntries(file, reserve, signal))
+      for await (const { name, bytes } of archiveJsonEntries(file, reserveBytes, signal))
         await review(name, () => readArchivedCourseJsonPackage(bytes))
     } else {
-      reserve(file.size)
+      reserveBytes(file.size)
       await review(file.name, () => readCourseJsonPackage(file))
     }
   }
@@ -389,6 +403,7 @@ export async function applyCourseJsonBatch<T>(
   const retryDelaysMs = options?.retryDelaysMs ?? defaultRetryDelaysMs
   const outcomes: CourseJsonBatchOutcome<T>[] = []
   const importedKeys = new Set(options?.importedKeys)
+  let consecutiveTransientFailures = 0
   for (const attempt of attempts) {
     if (options?.signal?.aborted) break
     const { key, name } = attempt
@@ -412,15 +427,18 @@ export async function applyCourseJsonBatch<T>(
         }
       }
       importedKeys.add(key)
+      consecutiveTransientFailures = 0
       outcome = { key, name, status: 'imported', receipt }
     } catch (error) {
       outcome = { key, name, status: 'failed', error }
+      consecutiveTransientFailures = temporaryRpcFailure(error) ? consecutiveTransientFailures + 1 : 0
     }
     outcomes.push(outcome)
     options?.onOutcome?.(outcome)
     if (
       outcome.status === 'failed' &&
-      (isCourseJsonSessionFailure(outcome.error) ||
+      (consecutiveTransientFailures >= maxConsecutiveTransientFailures ||
+        isCourseJsonSessionFailure(outcome.error) ||
         temporaryUploadFailure(outcome.error) ||
         courseJsonContext(outcome.error).status === 429 ||
         (outcome.error instanceof Error && outcome.error.message === 'offline'))

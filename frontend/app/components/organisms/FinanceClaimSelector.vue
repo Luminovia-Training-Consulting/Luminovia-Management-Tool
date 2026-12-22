@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
@@ -49,7 +50,9 @@ function selectable(item: AccountingClaim) {
       :disabled="busy"
       @select="emit('loadMetadata', $event)"
     />
-    <Button variant="link" @click="emit('metadataTemplate')">JSON-Vorlage herunterladen</Button>
+    <ExportButton format="json" variant="link" @click="emit('metadataTemplate')"
+      >JSON-Vorlage herunterladen</ExportButton
+    >
   </Disclosure>
   <form class="flex flex-wrap gap-2" @submit.prevent="emit('search')">
     <SearchField

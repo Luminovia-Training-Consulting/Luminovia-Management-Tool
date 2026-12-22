@@ -9,6 +9,14 @@ pub struct DownloadPlan {
     lookup: Option<(&'static str, Value)>,
 }
 
+#[derive(Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DocumentDownloadEnvelope"))]
+pub(crate) struct Envelope<'a> {
+    request: &'a Value,
+    facts: &'a Value,
+}
+
 impl DownloadPlan {
     pub fn prepare(body: &[u8]) -> Result<Self> {
         if body.len() > 32 * 1024 {
@@ -19,11 +27,6 @@ impl DownloadPlan {
     }
 
     pub fn prepare_values(request: &Value, facts: &Value) -> Result<Self> {
-        #[derive(Serialize)]
-        struct Envelope<'a> {
-            request: &'a Value,
-            facts: &'a Value,
-        }
         struct Bound(usize);
         impl Write for Bound {
             fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {

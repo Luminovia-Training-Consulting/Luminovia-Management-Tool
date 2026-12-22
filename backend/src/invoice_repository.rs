@@ -50,7 +50,7 @@ pub use assistance::{
     announcement_activity_hooks, announcement_archive_activity_hooks, support_activity_hooks,
 };
 mod attempt_history;
-mod attendance;
+pub(crate) mod attendance;
 mod audience;
 mod authoring;
 mod billing_upload;
@@ -62,11 +62,11 @@ pub use course_edit_dao::CourseWrite;
 mod capabilities;
 mod chat;
 mod chat_effects;
-mod chat_history;
+pub(crate) mod chat_history;
 mod chat_write;
 mod claim_rules;
 pub use claim_rules::{job_lock_statement, windows_statement};
-mod claims;
+pub(crate) mod claims;
 pub use claims::commerce_signature;
 mod comments;
 mod course_hooks;
@@ -78,7 +78,7 @@ pub use course_series::{copy_template_hooks, course_slot_hooks};
 mod coursework;
 pub use coursework::{submission_intake_hooks, withdraw_submission_signature};
 mod deletion_index;
-mod deletion_review;
+pub(crate) mod deletion_review;
 mod discussions;
 mod enrolment_pins;
 mod enrolments;
@@ -91,7 +91,7 @@ pub use support_changes_dao::support_change_hooks;
 mod exams;
 pub use exams::settings_activity_hooks;
 pub(crate) mod files_admin;
-mod forum;
+pub(crate) mod forum;
 pub use forum::{
     answer_signature, forum_cleanup_signature, forum_creation_hooks, forum_edit_hooks,
     metadata_activity_hooks, moderation_signature,
@@ -137,7 +137,7 @@ pub use pathways::{path_program_create_hooks, path_step_signature};
 pub(crate) mod people;
 pub(crate) mod plan;
 pub use plan::{RecordedWrite, plan_activity_hooks, plan_activity_signatures, recorded_hooks};
-mod planner_blocks;
+pub(crate) mod planner_blocks;
 pub use planner_blocks::{
     block_edit_template_hooks, block_load_template_hooks, block_load_times_hooks,
 };
@@ -183,14 +183,14 @@ mod staff_accounts;
 pub use staff_accounts::account_membership_hooks;
 mod staff_api;
 pub use staff_api::clock_hooks;
-mod submission;
+pub(crate) mod submission;
 mod swap_dao;
 pub(crate) mod targets;
 pub use taxonomy::{ImportTopics, prior as taxonomy_prior, taxonomy_lock_signatures};
 mod taxonomy;
 mod text_case;
 mod token_meter;
-mod topics;
+pub(crate) mod topics;
 mod wiki;
 pub use wiki::wiki_activity_hooks;
 mod workflow;
@@ -250,7 +250,7 @@ pub use exchange::intake::{Failure as ImportFailure, IMPORT_ROUTES};
 pub use exchange::{BATCH, EXCHANGE_ROUTES, ExchangeRequest};
 pub use framework::{FRAMEWORK_ROUTES, FrameworkRequest};
 pub use preferences::{PERSONAL_ROUTES, PersonalRequest};
-mod analytics;
+pub(crate) mod analytics;
 pub(crate) mod work;
 pub use work::{WORK_ROUTES, WorkRequest};
 mod links;
@@ -336,6 +336,22 @@ impl From<sqlx::Error> for ReadError {
         }
     }
 }
+const SERIALIZABLE_RETRY_ATTEMPTS: usize = 3;
+
+pub(super) fn should_retry_conflict(error: ReadError, attempt: usize) -> bool {
+    error == ReadError::Conflict && attempt + 1 < SERIALIZABLE_RETRY_ATTEMPTS
+}
+
+#[cfg(test)]
+#[test]
+fn serializable_retry_policy_retries_only_conflicts_for_up_to_three_attempts() {
+    assert!(should_retry_conflict(ReadError::Conflict, 0));
+    assert!(should_retry_conflict(ReadError::Conflict, 1));
+    assert!(!should_retry_conflict(ReadError::Conflict, 2));
+    assert!(!should_retry_conflict(ReadError::BadRequest, 0));
+    assert!(!should_retry_conflict(ReadError::ExistingCourse, 0));
+}
+
 #[derive(Clone)]
 pub struct InvoiceRepository {
     reader: PgPool,
@@ -491,6 +507,7 @@ impl InvoiceRepository {
                 | "/rpc/course_catalogue_json_apply"
                 | "/rpc/import_training_blocks"
                 | "/rpc/import_table_row"
+                | "/rpc/reserve_document"
         ) {
             session_dao::extend_import_timeout(&mut tx).await?;
         }

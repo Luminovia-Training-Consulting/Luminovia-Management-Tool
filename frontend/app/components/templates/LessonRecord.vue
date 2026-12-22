@@ -66,11 +66,11 @@ function sign() {
           </div></template
         >
         <template v-else
-          ><label>Thema<Input v-model="topic" required maxlength="200" /></label>
-          <label
+          ><label class="grid gap-1 text-sm">Thema<Input v-model="topic" required maxlength="200" /></label>
+          <label class="grid gap-1 text-sm"
             >Unterrichtsinhalt<Textarea v-model="description" rows="6" required maxlength="4000"
           /></label>
-          <Button type="submit" :disabled="!topic.trim() || !description.trim()"
+          <Button type="submit" class="justify-self-start" :disabled="!topic.trim() || !description.trim()"
             >Eintrag prüfen</Button
           ></template
         >

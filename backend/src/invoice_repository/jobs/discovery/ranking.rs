@@ -2,14 +2,19 @@ use super::*;
 use std::cmp::Ordering;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobDiscoveryInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Search {
+pub(crate) struct Search {
     #[serde(default = "default_filters")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Filters>", optional))]
     p_filters: Filters,
     #[serde(default = "page_size")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<usize>", optional))]
     p_limit: usize,
     p_cursor: Option<Cursor>,
     #[serde(default, deserialize_with = "card")]
+    #[cfg_attr(feature = "ts-bindings", ts(type = "'card'", optional))]
     p_projection: bool,
 }
 fn default_filters() -> Filters {
@@ -29,13 +34,16 @@ fn card<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<bool, D::
     }
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobDiscoveryCursor"))]
 #[serde(deny_unknown_fields)]
-struct Cursor {
+pub(crate) struct Cursor {
     id: String,
     number: String,
     text: String,
     fingerprint: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     urgent: bool,
 }
 struct Key {

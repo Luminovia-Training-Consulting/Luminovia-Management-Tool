@@ -18,11 +18,12 @@ const checked = ref<Record<string, boolean>>({})
 <template>
   <p v-if="!active">Noch keine Module veröffentlicht.</p>
   <template v-else>
-    <label v-if="modules.length > 1"
-      >Modul<Select :model-value="active.id" @update:model-value="selected = $event ?? ''"
-        ><option v-for="row in modules" :key="row.id" :value="row.id">{{ row.title }}</option></Select
-      ></label
-    >
+    <label v-if="modules.length > 1" class="grid gap-1 text-sm">
+      <span class="font-medium">Modul</span>
+      <Select :model-value="active.id" @update:model-value="selected = $event ?? ''">
+        <option v-for="row in modules" :key="row.id" :value="row.id">{{ row.title }}</option>
+      </Select>
+    </label>
     <h4 v-else class="font-semibold">{{ active.title }}</h4>
     <p class="whitespace-pre-wrap">{{ active.description }}</p>
     <Disclosure v-for="lesson in lessons" :key="lesson.id" class="min-w-0" trigger-class="font-medium">
@@ -48,6 +49,7 @@ const checked = ref<Record<string, boolean>>({})
           v-for="file in files.filter((item) => lesson.material_ids?.includes(item.id) && downloadable(item))"
           :key="file.id"
           variant="outline"
+          class="justify-self-start"
           :disabled="busy"
           @click="$emit('download', file.id)"
           >{{ file.name }}</Button

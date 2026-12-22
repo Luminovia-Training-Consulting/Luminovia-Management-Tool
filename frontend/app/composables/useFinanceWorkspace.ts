@@ -100,13 +100,20 @@ export function useFinanceWorkspace() {
   function closePanel() {
     panel.value = undefined
     if (route.query.invoice === 'new')
-      void router.replace({ query: { ...route.query, invoice: undefined }, hash: route.hash })
+      void router.replace({
+        query: { ...route.query, invoice: undefined, claim: undefined },
+        hash: route.hash,
+      })
   }
   function receipt(message: string) {
     const wasNew = route.query.invoice === 'new'
     panel.value = undefined
     saved.value = message
-    if (wasNew) void router.replace({ query: { ...route.query, invoice: undefined }, hash: route.hash })
+    if (wasNew)
+      void router.replace({
+        query: { ...route.query, invoice: undefined, claim: undefined },
+        hash: route.hash,
+      })
     else void refresh(mode.value)
   }
   watch(

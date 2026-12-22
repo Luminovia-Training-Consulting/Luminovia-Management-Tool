@@ -25,7 +25,7 @@ defineProps<{ summary: Dashboard; company: boolean }>()
       tone="calendar"
       :icon="CalendarDays"
       short-label="Termine"
-      to="/calendar"
+      :to="company ? { path: '/calendar', query: { scope: 'courses' } } : '/calendar'"
       label="Anstehende Termine"
       :value="summary.next_session_count"
     />

@@ -11,6 +11,7 @@ import {
   type Task,
   type Followups,
 } from '~/lib/closeout'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -78,7 +79,7 @@ void load()
         "
         >{{ escalation ? 'Zum Kurs' : 'Zum Kursabschluss' }}</NuxtLink
       >
-      <p v-if="notice" role="status">{{ notice }}</p>
+      <Alert v-if="notice" tone="success">{{ notice }}</Alert>
       <div v-if="task.can_update" class="flex flex-wrap gap-2">
         <template v-for="(label, key) in actions" :key="key"
           ><Button v-if="task.state !== key" :disabled="busy" variant="outline" @click="change(key)">{{

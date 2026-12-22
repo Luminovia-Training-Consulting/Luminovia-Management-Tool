@@ -10,18 +10,24 @@ import { instant, localMinute } from './agenda-command'
 import { activeCompanyPage } from './company-directory'
 import { courseDetail, courseRequest, type CourseDetail, type CourseSession } from './course-library'
 import { sessionRequest } from './order-request'
+import type { NativeRpcArgs, NativeRpcName } from './scoped-rpc'
 import type { CourseTemplate, TemplateContext } from './template-library'
+
+type PlanningRpcName = Extract<
+  NativeRpcName,
+  'save_course_run' | 'save_course_template' | 'organisation_directory' | 'plan_course_series'
+>
+type PlanningRpcArgs<K extends PlanningRpcName> = K extends 'organisation_directory'
+  ? | (Omit<Extract<NativeRpcArgs<K>, { p_lookup: 'companies' }>, 'after'> & { after?: string | null })
+    | Exclude<NativeRpcArgs<K>, { p_lookup: 'companies' }>
+  : NativeRpcArgs<K>
 
 export type PlannerContext = TemplateContext & { permissions: readonly string[] }
 const uuid = z.uuid()
 export function mayPlan(permissions: readonly string[]) {
   return permissions.includes('courses.manage')
 }
-async function rpc(
-  ctx: PlannerContext,
-  name: 'save_course_run' | 'save_course_template' | 'organisation_directory' | 'plan_course_series',
-  args: Record<string, unknown>,
-) {
+async function rpc<K extends PlanningRpcName>(ctx: PlannerContext, name: K, args: PlanningRpcArgs<K>) {
   if (!mayPlan(ctx.permissions)) throw new Error('denied')
   const { client, session, signal } = ctx
   await assertCurrent(client, session)

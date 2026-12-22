@@ -1,12 +1,38 @@
 <script setup lang="ts">
-import { ReceiptText } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { ExternalLink, ReceiptText } from 'lucide-vue-next'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import type { CourseOrder, PriceView } from '~/lib/course-library'
 
-defineProps<{ order: CourseOrder; showPrices: boolean; price?: PriceView; actor?: string }>()
-defineEmits<{ priceRequest: [id: string] }>()
+const props = withDefaults(
+  defineProps<{
+    order: CourseOrder
+    showPrices: boolean
+    price?: PriceView
+    actor?: string
+    canOpenJob?: boolean | null
+  }>(),
+  { canOpenJob: null },
+)
+
+defineEmits<{
+  priceRequest: [id: string]
+}>()
+
+// Reuse already-fetched session roles without triggering extra RPCs for admin/staff flows.
+const { roles, loaded } = useSessionRoles(() => false)
+const allowJobLink = computed(() => {
+  if (props.canOpenJob !== null) return props.canOpenJob
+  if (!loaded.value || !roles.value.length) return true
+  const pureClient =
+    roles.value.includes('client') &&
+    !roles.value.some((r) => ['admin', 'management', 'lecturer', 'senior_lecturer'].includes(r))
+  return !pureClient
+})
+
 const statuses: Record<string, string> = {
   draft: 'Entwurf',
   published: 'Veröffentlicht',
@@ -21,14 +47,17 @@ const statuses: Record<string, string> = {
     <div class="flex flex-wrap items-center gap-2">
       <Badge variant="secondary">{{ statuses[order.status] ?? order.status }}</Badge>
       <Badge v-if="order.company_internal" variant="outline">Firmenintern</Badge>
-      <span v-if="order.capacity && order.job_claims" class="text-xs text-muted-foreground"
-        >{{ order.job_claims.length }} von {{ order.capacity }} besetzt</span
-      >
+      <span v-if="order.capacity && order.job_claims" class="text-xs text-muted-foreground">
+        {{ order.job_claims.length }} von {{ order.capacity }} besetzt
+      </span>
     </div>
     <div class="flex flex-wrap gap-2">
-      <Button as-child size="sm" variant="outline"
-        ><NuxtLink :to="{ path: '/jobs', query: { job: order.id } }">Auftrag öffnen</NuxtLink></Button
-      >
+      <Button v-if="allowJobLink" as-child size="sm" variant="outline">
+        <NuxtLink :to="{ path: '/jobs', query: { job: order.id } }">
+          <ExternalLink class="size-4" aria-hidden="true" />
+          Auftrag öffnen
+        </NuxtLink>
+      </Button>
       <Button
         v-if="showPrices && !order.company_internal"
         size="sm"

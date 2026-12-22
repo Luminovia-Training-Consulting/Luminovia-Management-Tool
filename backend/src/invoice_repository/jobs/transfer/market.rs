@@ -113,8 +113,10 @@ pub(in crate::invoice_repository::jobs) async fn board(
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RequestReplacementInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Open {
+pub(crate) struct Open {
     p_claim_id: String,
     p_reason: String,
     p_mode: String,
@@ -123,15 +125,19 @@ pub(in crate::invoice_repository::jobs) struct Open {
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CancelReplacementInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Cancel {
+pub(crate) struct Cancel {
     p_offer_id: String,
     p_expected_version: i32,
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ClaimReplacementInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Take {
+pub(crate) struct Take {
     p_offer_id: String,
     p_expected_version: i32,
     p_request_id: String,

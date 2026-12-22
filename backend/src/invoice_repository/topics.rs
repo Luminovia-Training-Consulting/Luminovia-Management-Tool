@@ -8,8 +8,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 mod dao;
-mod groups;
-mod invitations;
+pub(crate) mod groups;
+pub(crate) mod invitations;
 
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
@@ -35,11 +35,15 @@ super::api_routes::api_routes! {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TopicsEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TopicsRoomInput"))]
 #[serde(deny_unknown_fields)]
-struct Room {
+pub(crate) struct Room {
     p_room_id: String,
 }
 #[derive(Deserialize)]

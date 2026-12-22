@@ -14,15 +14,19 @@ use sqlx::{Row, postgres::PgRow};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AnalyticsScope"))]
 #[serde(rename_all = "lowercase")]
-pub(super) enum Scope {
+pub(crate) enum Scope {
     Personal,
     Company,
     Staff,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AnalyticsReportInput"))]
 #[serde(deny_unknown_fields)]
-struct Args {
+pub(crate) struct Args {
     p_scope: Scope,
     p_from: String,
     p_until: String,

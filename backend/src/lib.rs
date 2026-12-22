@@ -1,6 +1,15 @@
 //! Application rules and typed data access for the native portal.
 //! Optional transports use separate scoped logins for reads and commands.
 
+#[cfg(feature = "http-server")]
+/// Fixed public error fields shared by the API router and its middleware.
+#[derive(serde::Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+pub struct ErrorBody {
+    pub code: &'static str,
+    pub request_id: u64,
+}
+
 pub mod account_scopes;
 pub mod attendance_csv;
 pub mod bearer;

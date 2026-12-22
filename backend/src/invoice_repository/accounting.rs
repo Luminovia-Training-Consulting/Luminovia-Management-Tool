@@ -12,15 +12,15 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::BTreeMap;
 pub(super) mod activity_dao;
 mod approval;
-mod browser;
-mod claims;
+pub(crate) mod browser;
+pub(crate) mod claims;
 mod customer_links;
 mod dao;
 pub(super) mod evidence;
 pub(crate) mod expenses;
-mod exports;
+pub(crate) mod exports;
 pub(crate) mod journal;
-mod payments;
+pub(crate) mod payments;
 mod register;
 
 type Result<T> = std::result::Result<T, ReadError>;
@@ -63,8 +63,10 @@ super::api_routes::api_routes! {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Empty {}
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AccountingInvoiceSource"))]
 #[serde(rename_all = "snake_case")]
-enum Source {
+pub(crate) enum Source {
     #[default]
     Own,
     LecturerAll,
@@ -100,33 +102,47 @@ fn default_limit() -> i64 {
     40
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AccountingInvoicesInput"))]
 #[serde(deny_unknown_fields)]
-struct List {
+pub(crate) struct List {
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Source>", optional))]
     p_source: Source,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "default_limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AccountingInvoiceSearchInput"))]
 #[serde(deny_unknown_fields)]
-struct Search {
+pub(crate) struct Search {
     p_source: Source,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "default_limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AccountingCustomerCreditNotesInput")
+)]
 #[serde(deny_unknown_fields)]
-struct Notes {
+pub(crate) struct Notes {
     p_invoice_id: String,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "default_limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 fn pattern(s: &str) -> Result<String> {

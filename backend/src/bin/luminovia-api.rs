@@ -31,7 +31,7 @@ use axum::{
     routing::{any, get},
 };
 use http_body_util::LengthLimitError;
-use serde::Serialize;
+use luminovia_backend::ErrorBody;
 use tokio::{net::TcpListener, time::timeout};
 
 const BODY_LIMIT: usize = 16 * 1024;
@@ -46,13 +46,6 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy)]
 struct RequestId(u64);
-
-/// Fixed public error fields shared by the router and its middleware.
-#[derive(Serialize)]
-struct ErrorBody {
-    code: &'static str,
-    request_id: u64,
-}
 
 /// Serialize only the public code and server-generated correlation ID.
 fn api_error(status: StatusCode, code: &'static str, id: RequestId) -> Response {
@@ -108,11 +101,33 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
     if parts.uri.path() == "/functions/v1/human-recovery" {
         return next.run(Request::from_parts(parts, Body::empty())).await;
     }
+    let limit = request_body_limit(parts.uri.path(), &parts.method);
+    if body.size_hint().lower() > limit as u64 {
+        return api_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", id);
+    }
+
+    match to_bytes(body, limit).await {
+        Ok(bytes) => {
+            next.run(Request::from_parts(parts, Body::from(bytes)))
+                .await
+        }
+        Err(error)
+            if error
+                .source()
+                .is_some_and(|source| source.is::<LengthLimitError>()) =>
+        {
+            api_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", id)
+        }
+        Err(_) => api_error(StatusCode::BAD_REQUEST, "invalid_body", id),
+    }
+}
+
+fn request_body_limit(path: &str, method: &axum::http::Method) -> usize {
     let limit = BODY_LIMIT;
     #[cfg(feature = "finance-db")]
     let limit =
-        if parts.method == axum::http::Method::POST {
-            match parts.uri.path() {
+        if method == axum::http::Method::POST {
+            match path {
                 "/rest/v1/rpc/save_readiness_settings" => 128 * 1024,
                 "/rest/v1/rpc/learning_portfolio_command"
                 | "/rest/v1/rpc/course_competency_action" => 64 * 1024,
@@ -135,7 +150,11 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
                 "/rest/v1/rpc/save_work_task" => 64 * 1024,
                 "/rest/v1/rpc/course_workspace_action" => 512 * 1024,
                 "/rest/v1/rpc/company_import_course_json"
-                | "/rest/v1/rpc/company_import_course_json_batch_item" => 256 * 1024,
+                | "/rest/v1/rpc/company_import_course_json_batch_item"
+                | "/rest/v1/rpc/course_catalogue_json_apply" => 768 * 1024,
+                path if luminovia_backend::invoice_repository::IMPORT_ROUTES.contains(&path) => {
+                    768 * 1024
+                }
                 "/rest/v1/rpc/import_table_row" => 128 * 1024,
                 "/rest/v1/rpc/save_profile_details" => 80 * 1024,
                 "/rest/v1/rpc/save_account_profile" => 128 * 1024,
@@ -168,8 +187,7 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
                 "/rest/v1/rpc/import_course_session_attendance"
                 | "/rest/v1/rpc/save_course_session_attendance"
                 | "/rest/v1/rpc/sign_course_lesson_log" => 512 * 1024,
-                path if luminovia_backend::invoice_repository::IMPORT_ROUTES.contains(&path)
-                    || luminovia_backend::invoice_repository::CATALOGUE_ROUTES.contains(&path)
+                path if luminovia_backend::invoice_repository::CATALOGUE_ROUTES.contains(&path)
                     || matches!(
                         path,
                         "/rest/v1/rpc/create_forum_thread"
@@ -216,24 +234,34 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
         } else {
             limit
         };
-    if body.size_hint().lower() > limit as u64 {
-        return api_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", id);
-    }
+    #[cfg(not(feature = "finance-db"))]
+    let _ = (path, method);
+    limit
+}
 
-    match to_bytes(body, limit).await {
-        Ok(bytes) => {
-            next.run(Request::from_parts(parts, Body::from(bytes)))
-                .await
-        }
-        Err(error)
-            if error
-                .source()
-                .is_some_and(|source| source.is::<LengthLimitError>()) =>
-        {
-            api_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", id)
-        }
-        Err(_) => api_error(StatusCode::BAD_REQUEST, "invalid_body", id),
+#[cfg(all(test, feature = "finance-db"))]
+#[test]
+fn import_and_catalogue_body_caps_are_768kib() {
+    use axum::http::Method;
+    for path in [
+        "/rest/v1/rpc/import_course_json",
+        "/rest/v1/rpc/import_course_json_batch_item",
+        "/rest/v1/rpc/company_import_course_json",
+        "/rest/v1/rpc/company_import_course_json_batch_item",
+        "/rest/v1/rpc/course_catalogue_json_apply",
+        "/rest/v1/rpc/platform_json_plan",
+    ] {
+        assert_eq!(
+            request_body_limit(path, &Method::POST),
+            768 * 1024,
+            "{path}"
+        );
+        assert_eq!(request_body_limit(path, &Method::GET), BODY_LIMIT, "{path}");
     }
+    assert_eq!(
+        request_body_limit("/rest/v1/rpc/create_forum_thread", &Method::POST),
+        256 * 1024
+    );
 }
 
 fn request_budget(path: &str, method: &axum::http::Method) -> Duration {

@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import type { RequestContext } from './scoped-rpc'
+import type { NativeRpcArgs, NativeRpcName, RequestContext } from './scoped-rpc'
+import { temporaryRpcFailure } from '../../shared/courses/course-json-context'
 import { assertCurrent } from './portal-setup'
 import type { ExchangeDiagnostic } from './exchange-errors'
 import {
@@ -95,13 +96,17 @@ export function planError(
             ? 'Der Datensatz wurde in der Zwischenzeit geändert. Lade die aktuelle Fassung und prüfe sie erneut.'
             : status === 413
               ? messages.PLAN_SIZE
-              : stage === 'apply'
-                ? 'Die Bestätigung fehlt. Wiederhole denselben Auftrag mit derselben Import-ID.'
-                : stage === 'search'
-                  ? 'Die Suche konnte nicht abgeschlossen werden. Prüfe die Eingabe und versuche es erneut.'
-                  : stage === 'export'
-                    ? 'Die Datei konnte nicht erstellt werden. Prüfe die Größe und den verfügbaren Speicher.'
-                    : 'Die Vorschau ist fehlgeschlagen. Prüfe Ziele, Pflichtfelder und Versionsangaben.'
+              : status === 408 ||
+                  status === 504 ||
+                  (reason instanceof Error && reason.name === 'TimeoutError')
+                ? 'Die Zeit für die Anfrage ist abgelaufen. Wiederhole denselben Auftrag mit derselben Import-ID.'
+                : stage === 'apply'
+                  ? 'Die Bestätigung fehlt. Wiederhole denselben Auftrag mit derselben Import-ID.'
+                  : stage === 'search'
+                    ? 'Die Suche konnte nicht abgeschlossen werden. Prüfe die Eingabe und versuche es erneut.'
+                    : stage === 'export'
+                      ? 'Die Datei konnte nicht erstellt werden. Prüfe die Größe und den verfügbaren Speicher.'
+                      : 'Die Vorschau ist fehlgeschlagen. Prüfe Ziele, Pflichtfelder und Versionsangaben.'
   return { code: safeCode, status, message: text }
 }
 export async function planFile(file: File) {
@@ -176,11 +181,26 @@ export function confirmedPlan(review: Reviewed, confirmation: string) {
     throw new PlanIssue('PLAN_CONFIRM')
   return { ...document, operations: [{ ...op, revision: row.revision, values: { confirmation: 'DELETE' } }] }
 }
-async function rpc(
-  ctx: RequestContext,
-  name: 'platform_json_plan' | 'platform_json_targets',
-  args: Record<string, unknown>,
-) {
+type PlatformRpcName = Extract<NativeRpcName, 'platform_json_plan' | 'platform_json_targets'>
+const planRetryDelaysMs = [500, 1500, 3000] as const
+
+async function sleepWithSignal(ms: number, signal: AbortSignal) {
+  signal.throwIfAborted()
+  if (ms <= 0) return
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+async function rpc<K extends PlatformRpcName>(ctx: RequestContext, name: K, args: NativeRpcArgs<K>) {
   const { client, session, signal } = ctx
   signal.throwIfAborted()
   await assertCurrent(client, session)
@@ -195,12 +215,30 @@ async function rpc(
   signal.throwIfAborted()
   return data as unknown
 }
-export async function executePlan(ctx: RequestContext, document: PlatformPlan, id: string, apply: boolean) {
-  const raw = await rpc(ctx, 'platform_json_plan', {
-    p_document: document,
+export async function executePlan(
+  ctx: RequestContext,
+  document: PlatformPlan,
+  id: string,
+  apply: boolean,
+  retryDelaysMs: readonly number[] = planRetryDelaysMs,
+) {
+  const args: NativeRpcArgs<'platform_json_plan'> = {
+    p_document: document as NativeRpcArgs<'platform_json_plan'>['p_document'],
     p_request_id: z.uuid().parse(id),
     p_apply: apply,
-  })
+  }
+  let raw: unknown
+  for (let retry = 0; ; retry++) {
+    try {
+      raw = await rpc(ctx, 'platform_json_plan', args)
+      break
+    } catch (error) {
+      ctx.signal.throwIfAborted()
+      const delay = retryDelaysMs[retry]
+      if (delay === undefined || !temporaryRpcFailure(error)) throw error
+      await sleepWithSignal(delay, ctx.signal)
+    }
+  }
   return checkedResult(document, apply, raw)
 }
 export async function findTargets(ctx: RequestContext, kind: string, search: string, after: string | null) {

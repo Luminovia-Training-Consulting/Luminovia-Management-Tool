@@ -143,6 +143,8 @@ const selfCtx = computed<CompanyContext | undefined>(() => {
             :ctx="selfCtx"
             :company="selectedCompany"
             auto-load-blocks
+            auto-load-roster
+            embedded
           />
         </div>
       </template>
@@ -152,6 +154,8 @@ const selfCtx = computed<CompanyContext | undefined>(() => {
             :key="'dispatch-' + selectedCompany.id"
             :ctx="selfCtx"
             :company="selectedCompany"
+            auto-load
+            embedded
           />
         </div>
       </template>
@@ -161,6 +165,8 @@ const selfCtx = computed<CompanyContext | undefined>(() => {
             :key="'participants-' + selectedCompany.id"
             :ctx="selfCtx"
             :company="selectedCompany"
+            auto-load
+            embedded
           />
         </div>
       </template>

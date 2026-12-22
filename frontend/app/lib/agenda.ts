@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { globalEventSchema, type GlobalEvent } from '../../shared/calendar/publications-schema'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { ScopedRpcArgTuple } from './scoped-rpc'
 const instant = z.iso.datetime({ offset: true })
 const slot = z.object({ id: z.uuid(), starts_at: instant, ends_at: instant })
 const shapes = {
@@ -85,14 +86,14 @@ const metadata = z
   )
   .max(1000)
 
-async function request(
+async function request<R extends string>(
   client: SupabaseClient,
-  name: string,
-  params: Record<string, unknown>,
+  name: R,
+  params: ScopedRpcArgTuple<R>[0],
   signal: AbortSignal,
 ): Promise<unknown> {
   signal.throwIfAborted()
-  const { data, error } = await client.rpc(name, params).abortSignal(signal)
+  const { data, error } = await client.rpc(name, params ?? {}).abortSignal(signal)
   signal.throwIfAborted()
   if (error) throw error
   return data

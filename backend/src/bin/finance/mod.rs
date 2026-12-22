@@ -530,7 +530,7 @@ async fn summary(
             if uri.query().is_some() {
                 return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
             }
-            let Ok(_permit) = capacity.try_acquire_owned() else {
+            let Some(_permit) = request_slot(capacity).await else {
                 return api_error(StatusCode::SERVICE_UNAVAILABLE, "import_busy", id);
             };
             let session = match repository.direct_session(authorization).await {

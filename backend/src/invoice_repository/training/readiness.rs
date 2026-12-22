@@ -188,7 +188,9 @@ impl Checks {
     }
 }
 #[derive(serde::Serialize)]
-pub(super) struct Check {
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TrainingReadinessCheck"))]
+pub(crate) struct Check {
     pub code: &'static str,
     pub applicable: bool,
     pub complete: bool,

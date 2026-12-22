@@ -2,7 +2,7 @@
 //! page and its children. Each receipt appears once, even with multiple claims
 //! and payments. No payment amounts or dates are aggregated in PostgreSQL.
 mod dao;
-mod history;
+pub(crate) mod history;
 pub(super) use history::day;
 mod timeline;
 use super::{

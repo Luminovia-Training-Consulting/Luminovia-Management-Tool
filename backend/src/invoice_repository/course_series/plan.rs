@@ -10,12 +10,20 @@ pub(crate) struct Input {
     p_organisation_id: String,
     p_template_id: String,
     p_time_zone: String,
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(
+            type = "Array<{ delivery_type: string; venue?: string; class_id?: string | null; sessions?: JsonValue; operational_preset?: CourseSeriesPresetSelection | null; pattern?: JsonValue }>"
+        )
+    )]
     p_runs: Vec<Value>,
     p_request_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseSeriesPresetSelection"))]
 #[serde(deny_unknown_fields)]
-struct Selection {
+pub(crate) struct Selection {
     id: String,
     revision: i32,
     apply_delivery: bool,

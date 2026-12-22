@@ -9,10 +9,10 @@ use sqlx::{PgConnection, Row};
 
 mod dao;
 pub(super) use dao::seek;
-mod messages;
+pub(crate) mod messages;
 mod pins;
 mod projection;
-mod replies;
+pub(crate) mod replies;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const INVALID: ReadError = ReadError::Invalid;
@@ -30,11 +30,15 @@ super::api_routes::api_routes! {
  Pin(pins::Change),"set_chat_topic_message_pin",true,pins::set;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ChatHistoryEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ChatHistoryRoomInput"))]
 #[serde(deny_unknown_fields)]
-struct Room {
+pub(crate) struct Room {
     p_room_id: String,
 }
 struct Scope {

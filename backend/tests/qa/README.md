@@ -1,6 +1,6 @@
 # Rust QA Test Harness (`backend/tests/qa/`)
 
-Shared integration-test harness replacing `scripts/testing/*.mjs` for porting `scripts/*-db-tests.mjs` and `scripts/*-api-check.mjs` to Rust integration tests under `backend/tests/`.
+Shared integration-test harness for Rust database and API integration tests under `backend/tests/`.
 
 ## 1. File Conventions & Boilerplate
 
@@ -73,7 +73,7 @@ PORTAL_TEST_MODE=1 PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-<hex> \
 - `qa::require_portal_test_mode(suite: &str) -> bool`
 - `qa::QaError` (re-export of `qa::util::QaError`)
 
-### `qa::db` (`scripts/testing/database.mjs`)
+### `qa::db`
 
 - `quote_sql(value: &str) -> String` and alias `q(value: &str) -> String`
 - `TestDatabaseOptions`:
@@ -101,7 +101,7 @@ PORTAL_TEST_MODE=1 PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-<hex> \
   - `container_sql(container, database, text, verbose) -> Result<String, QaError>`
   - `execute_url_sql(database_url, database, text) -> Result<String, QaError>`
 
-### `qa::api` (`api.mjs`, `password-only.mjs`, `company-participant.mjs`, `realtime.mjs`)
+### `qa::api`
 
 - `with_api_fixture(|fixture: Arc<ApiFixture>| async move { ... }) -> Result<T, QaError>`
 - `checked<T>(response: ApiResponse<T>, label: &str) -> Result<T, QaError>`
@@ -133,7 +133,7 @@ PORTAL_TEST_MODE=1 PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-<hex> \
   - `subscribe_to_room(client, room, table, &["INSERT", "UPDATE"], events: Arc<Mutex<Vec<Value>>>) -> Result<RealtimeSubscription, QaError>`
   - `eventually(|| predicate, label, timeout_opt) -> Result<(), QaError>`
 
-### `qa::academy` (`academy-installation.mjs`, `academy-licence.mjs`, `academy-migrations.mjs`)
+### `qa::academy`
 
 - Structs: `AcademyTerms`, `AcademyLimits`, `AcademyExpected`, `AcademyBrand`, `AcademyKeyPair`, `AcademyStatusOptions`, `PrepareAcademyOptions`, `AcademyCourseAccessOptions`, `AcademyInstallationStatus`, `PreparedAcademyInstallation`, `AcademyCourseAccessReceipt`, `AcademyMigrationSource`, `AcademyMigrationInventory`
 - Functions:
@@ -152,14 +152,14 @@ PORTAL_TEST_MODE=1 PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-<hex> \
   - `synthetic_academy_fixture(edition, release_commit) -> Result<(AcademyTerms, AcademyKeyPair, String, i64), QaError>`
   - `format_utc_millis(epoch_ms) -> Result<String, QaError>`, `now_ms() -> i64`
 
-### `qa::takeover` (`takeover-fixtures.mjs`)
+### `qa::takeover`
 
 - `takeover_lecturer_fixtures(&db, &[&lecturer_id], with_contract: bool) -> Result<(), QaError>`
 - `takeover_company_fixture(&db, owner, company) -> Result<(), QaError>`
 
-### `qa::contracts` (`openapi-contract.mjs`, `premium-lms-contract.mjs`, Zod JSON Schemas)
+### `qa::contracts`
 
-- Embedded JSON snapshots under `backend/src/contracts/` (regenerated via `src/features/developer-api/export-contracts.test.ts`):
+- Embedded JSON snapshots under `backend/src/contracts/`:
   - `ContractValidator::portal()` -> `portal-openapi.generated.json`
   - `ContractValidator::academy()` -> `academy-openapi.generated.json`
   - `ContractValidator::accounts()` -> `accounts.json`
@@ -182,7 +182,7 @@ PORTAL_TEST_MODE=1 PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-<hex> \
   - `validate_schema(&schema, &value) -> Result<(), QaError>`
   - `ecma_regex_matches(pattern, haystack) -> Result<bool, QaError>`
 
-### `qa::util` (`migration-files.mjs`, `accounting-pdf.mjs`, `utf8-stream.mjs`, `run-bounded.mjs`)
+### `qa::util`
 
 - `QaError` (`err.code()`, `err.matches("42501")`, `err.status`, `err.sqlstate`)
 - `random_uuid() -> String`, `sha256_hex(&[u8]) -> String`, `repo_root() -> PathBuf`
@@ -197,46 +197,29 @@ PORTAL_TEST_MODE=1 PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-<hex> \
 
 ---
 
-## 4. Mechanical JS -> Rust Translation Rules
+## 4. Common Rust Patterns
 
-| Node / JS Pattern | Rust Equivalent |
+| Pattern | Rust Helper |
 |---|---|
-| `import { withTestDatabase, quoteSql as q } from "./testing/database.mjs"` | `use crate::qa::db::{q, with_default_test_database};` |
-| `import { withApiFixture } from "./testing/api.mjs"` | `use crate::qa::api::{checked, with_api_fixture};` |
-| `randomUUID()` | `qa::util::random_uuid()` |
-| `assert.equal(a, b)` / `assert.deepEqual(a, b)` | `assert_eq!(a, b);` |
-| `assert.ok(cond, msg)` | `assert!(cond, "{msg}");` |
-| `await assert.rejects(fut, /42501/)` | `let err = fut.await.expect_err("expected failure"); assert!(err.matches("42501"), "{err}");` |
-| `(await client.rpc(name, args)).error?.code` | `client.rpc(name, args).await?.error_code()` |
-| `JSON.parse(await sql("..."))` | `db.sql_json("...").await?` |
-| `JSON.parse(await actor(id, "..."))` | `db.actor_json(&id, "...").await?` |
-| `await Promise.all([f1, f2])` | `let (r1, r2) = tokio::join!(f1, f2);` |
-| `z.fromJSONSchema(paths[route].post.responses["200"]...).parse(v)` | `qa::contracts::ContractValidator::academy().validate_path_response(route, "post", 200, &v)?` |
-| `academyBrandingSettings.parse(v)` | `qa::contracts::assert_zod_schema("academyBrandingSettings", &v)?;` |
+| Test database setup & quoting | `use crate::qa::db::{q, with_default_test_database};` |
+| API fixture setup | `use crate::qa::api::{checked, with_api_fixture};` |
+| UUID generation | `qa::util::random_uuid()` |
+| Equality assertions | `assert_eq!(a, b);` |
+| Condition assertions | `assert!(cond, "{msg}");` |
+| Expected error match | `let err = fut.await.expect_err("expected failure"); assert!(err.matches("42501"), "{err}");` |
+| RPC error code check | `client.rpc(name, args).await?.error_code()` |
+| JSON SQL query | `db.sql_json("...").await?` |
+| Actor-scoped JSON SQL | `db.actor_json(&id, "...").await?` |
+| Concurrent calls | `let (r1, r2) = tokio::join!(f1, f2);` |
+| OpenAPI response validation | `qa::contracts::ContractValidator::academy().validate_path_response(route, "post", 200, &v)?` |
+| Zod schema validation | `qa::contracts::assert_zod_schema("academyBrandingSettings", &v)?;` |
 
 ---
 
-## 5. Before / After Examples
+## 5. Rust Integration Test Examples
 
-### Example A: DB Test (`scripts/company-lms-activation-db-tests.mjs` -> `db_company_lms_activation`)
+### Example A: DB Test (`db_company_lms_activation`)
 
-**Before (JS):**
-```js
-import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { withTestDatabase, quoteSql as q } from "./testing/database.mjs";
-
-await withTestDatabase("company_lms_activation", async ({ sql, actor }) => {
-  const org = randomUUID(), client = randomUUID();
-  await sql(`insert into public.organisations(id,name) values (${q(org)},'Example training')`);
-  const read = async (id, orgId = org) =>
-    JSON.parse(await actor(id, `select public.company_lms_activation(${q(orgId)})`));
-  assert.deepEqual(await read(client), { entitled: false, active: false, delegated: false, can_delegate: false, version: 0 });
-  await assert.rejects(() => read(client, other), /42501/);
-});
-```
-
-**After (Rust, in `backend/tests/qa_smoke.rs`):**
 ```rust
 #[tokio::test]
 async fn db_company_lms_activation() {
@@ -256,25 +239,8 @@ async fn db_company_lms_activation() {
 }
 ```
 
-### Example B: API Check (`scripts/welcome-api-check.mjs` -> `api_welcome_progress`)
+### Example B: API Check (`api_welcome_progress`)
 
-**Before (JS):**
-```js
-import assert from "node:assert/strict";
-import { withApiFixture } from "./testing/api.mjs";
-
-await withApiFixture(async ({ service, actor, checked }) => {
-  const first = await actor("welcome-first", "lecturer");
-  assert.deepEqual(await checked(first.client.rpc("get_welcome_progress")), {
-    step: "welcome", status: "active", version: 0,
-  });
-  assert.equal((await first.client.rpc("save_welcome_progress", {
-    p_step: "security", p_status: "paused", p_expected_version: 1,
-  })).error?.code, "22023");
-});
-```
-
-**After (Rust, in `backend/tests/qa_smoke.rs`):**
 ```rust
 #[tokio::test]
 async fn api_welcome_progress() {
@@ -298,16 +264,16 @@ async fn api_welcome_progress() {
 
 ## 6. Modules & Invariants Requiring Hand-Ported Rust Logic
 
-When porting the files below, JSON Schema validation in `zod-schemas.generated.json` covers structural types/patterns/bounds, **but** runtime `.refine()` / `.superRefine()` predicates and pure TS helpers must be asserted explicitly in Rust:
+JSON Schema validation in `zod-schemas.generated.json` covers structural types/patterns/bounds, **but** runtime `.refine()` / `.superRefine()` predicates and pure TS helpers must be asserted explicitly in Rust:
 
-1. **Pure TS helpers imported by `*-db-tests.mjs`** (not JSON schemas):
-   - `src/features/commercial/invoice-due.ts` (`invoicesDueFirst`) — `lecturer-invoice-history-db-tests.mjs`
-   - `src/features/commercial/training-preview.ts` (`previewTrainingPlan`) — `training-commercial-db-tests.mjs`
-   - `frontend/app/lib/portal-brand.ts` (`internalInstallationBrand`) — `api-surface-db-tests.mjs`, `learning-analytics-db-tests.mjs`
-   - `src/features/developer-api/portal-http-contract.ts` (`portalHttpAliasPrefix = "/functions/v1/portal-api/v1/"`) — `academy-instructor-db-tests.mjs`
+1. **Pure TS helpers referenced by DB tests** (not JSON schemas):
+   - `frontend/shared/courses/training-preview.ts` (`previewTrainingPlan`) — `backend/tests/db/training_commercial.rs`
+   - `frontend/app/lib/portal-brand.ts` (`internalInstallationBrand`) — `api_surface`, `learning_analytics` DB tests
+   - Invoice due sorting (`invoicesDueFirst`) — ported directly in `backend/tests/db/lecturer_invoice_history.rs`
+   - Portal HTTP alias prefix (`/functions/v1/portal-api/v1/`) — `academy_instructor` DB test
 2. **Zod `.refine()` / `.superRefine()` invariants** (`unrepresentable: "any"` in `z.toJSONSchema`):
-   - `accountingInvoiceSchema` & `customerSettlementSchema` (`src/features/accounting/schema.ts`): original/paid/outstanding/refund arithmetic and `can_manage` disclosure checks.
-   - `programmeCurriculum` (`src/features/learning/learning-program-schema.ts`): step count `2..=30`, at least one `required: true`, `elective_count <= optional_count`.
-   - `courseXapiArchiveSchema` (`src/features/learning/xapi-schema.ts`): uniqueness of `statements[*].id`.
-   - `academyTimetableRequestSchema` (`src/features/learning/academy-timetable-schema.ts`): `p_from >= "0001-01-01"`, span `< 31` days, paired `p_after_start`/`p_after_id`.
-   - `attentionPayloadSchema` / `deliveryPayloadSchema` / `inboxPageSchema` (`src/features/notifications/schema.ts`): `start_time != end_time`, `attention_count <= unread_count`.
+   - `accountingInvoiceSchema` & `customerSettlementSchema` (`frontend/shared/finance/accounting-schema.ts`): original/paid/outstanding/refund arithmetic and `can_manage` disclosure checks.
+   - `programmeCurriculum`: step count `2..=30`, at least one `required: true`, `elective_count <= optional_count`.
+   - `courseXapiArchiveSchema`: uniqueness of `statements[*].id`.
+   - `academyTimetableRequestSchema`: `p_from >= "0001-01-01"`, span `< 31` days, paired `p_after_start`/`p_after_id`.
+   - `attentionPayloadSchema` / `deliveryPayloadSchema` / `inboxPageSchema`: `start_time != end_time`, `attention_count <= unread_count` (enforced in `backend/tests/api/notifications.rs`).

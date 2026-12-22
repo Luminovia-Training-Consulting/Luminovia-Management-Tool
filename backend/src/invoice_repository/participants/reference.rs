@@ -1,7 +1,12 @@
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SetCompanyParticipantReferenceInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Input {
+pub(crate) struct Input {
     p_organisation_id: String,
     p_user_id: String,
     p_expected_version: i32,

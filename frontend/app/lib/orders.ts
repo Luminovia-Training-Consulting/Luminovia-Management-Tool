@@ -144,7 +144,14 @@ export async function readOrderFiles(
       client,
       session,
       'document_index',
-      { p_lookup: 'page', job: allocation.job_id, before_at: before?.created_at, before_id: before?.id },
+      {
+        p_lookup: 'page',
+        owner: null,
+        kind: null,
+        job: allocation.job_id,
+        before_at: before?.created_at ?? null,
+        before_id: before?.id ?? null,
+      },
       signal,
     )
     const files = z.array(document).max(250).parse(data)

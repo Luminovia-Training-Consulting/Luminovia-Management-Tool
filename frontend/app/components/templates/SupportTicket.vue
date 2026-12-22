@@ -20,6 +20,7 @@ import {
 } from '~/lib/support'
 import { uploadDocument } from '~/lib/document-upload'
 import { downloadTicketAttachment } from '~/lib/document-download'
+import Alert from '~/components/ui/Alert.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -225,7 +226,11 @@ async function download(item: SupportTicket['attachments'][number]) {
         @submit="send"
         @cancel="close"
       />
-      <p v-if="message" role="status">{{ message }}</p>
+      <Alert
+        v-if="message"
+        :tone="changed ? 'warning' : message === 'Ticket aktualisiert.' ? 'success' : 'destructive'"
+        >{{ message }}</Alert
+      >
     </Card>
     <SupportTicketHistory
       :messages="current.messages"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Component, HTMLAttributes } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
 import { ArrowUpRight } from 'lucide-vue-next'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '~/lib/utils'
@@ -19,7 +20,7 @@ const props = defineProps<{
   label: string
   shortLabel?: string
   value: string | number
-  to: string
+  to: RouteLocationRaw
   tone?: VariantProps<typeof tones>['tone']
   class?: HTMLAttributes['class']
 }>()

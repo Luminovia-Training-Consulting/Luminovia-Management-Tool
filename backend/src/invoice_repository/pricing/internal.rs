@@ -18,10 +18,15 @@ use std::collections::{BTreeMap, BTreeSet};
 #[cfg_attr(feature = "ts-bindings", ts(rename = "SaveInternalCoursePricesInput"))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Batch {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "Array<InternalCoursePriceChange>"))]
     p_prices: Vec<Value>,
 }
-struct Change {
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InternalCoursePriceChange"))]
+pub(crate) struct Change {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     amount: i128,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number | null"))]
     expected: Option<i128>,
     calculation: Option<Value>,
     fee: Option<Value>,
@@ -84,8 +89,10 @@ impl Batch {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InternalCoursePriceBreak"))]
 #[serde(deny_unknown_fields)]
-struct Break {
+pub(crate) struct Break {
     index: usize,
     start: String,
     end: String,

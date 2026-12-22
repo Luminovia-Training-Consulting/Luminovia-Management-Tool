@@ -166,3 +166,22 @@ export type QualificationPassport = {
 }
 
 export type QualificationPassportError = 'InvalidDocumentFacts'
+
+export type ErrorBody = {
+  code: string
+  request_id: number
+}
+
+export type WebsiteEnquiryReceiptBody = {
+  received: boolean
+  receipt: string
+}
+
+export type AnalyticsScope = 'personal' | 'company' | 'staff'
+
+export type AnalyticsReportInput = {
+  p_scope: AnalyticsScope
+  p_from: string
+  p_until: string
+  p_organisation_id: string | null
+}

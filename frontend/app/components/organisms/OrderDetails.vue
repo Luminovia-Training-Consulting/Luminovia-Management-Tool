@@ -2,7 +2,7 @@
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { RouterLink } from 'vue-router'
 import { money } from '~/lib/finance'
-import { Download, FilePlus2, FileText } from 'lucide-vue-next'
+import { Download, FilePlus2, FileText, Wallet } from 'lucide-vue-next'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -31,11 +31,11 @@ const date = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 
       Angenommen am {{ date.format(new Date(allocation.created_at)) }}
     </p>
     <div class="flex flex-wrap items-center gap-3">
-      <RouterLink
-        :to="{ path: '/finance', query: { claim: allocation.id } }"
-        class="text-sm text-primary underline"
-        >Honorar und Abrechnung</RouterLink
-      >
+      <Button as-child variant="outline" size="sm">
+        <RouterLink :to="{ path: '/finance', query: { claim: allocation.id } }">
+          <Wallet aria-hidden="true" />Honorar und Abrechnung
+        </RouterLink>
+      </Button>
       <Button
         v-if="allocation.total_amount !== undefined && allocation.total_amount > 0"
         as-child

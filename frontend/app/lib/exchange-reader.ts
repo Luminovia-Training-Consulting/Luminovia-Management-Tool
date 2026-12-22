@@ -1,34 +1,51 @@
-import { inspectPackages, type ReadResult } from './exchange-inspect'
+import {
+  hydrateWorkerReadPayload,
+  inspectPackages,
+  type ReadResult,
+  type WorkerReadPayload,
+} from './exchange-inspect'
+
+export const archiveWorkerTimeoutMs = 45_000
 
 // Large archives never need a round trip or a server-side extraction directory.
-// Termination also stops CPU-intensive decompression after leaving this page.
-export async function inspectInBrowser(files: File[], signal: AbortSignal): Promise<ReadResult> {
+// Termination also stops CPU-intensive decompression after leaving this page or on timeout.
+export async function inspectInBrowser(
+  files: File[],
+  signal: AbortSignal,
+  timeoutMs: number = archiveWorkerTimeoutMs,
+): Promise<ReadResult> {
   signal.throwIfAborted()
   if (typeof Worker === 'undefined') return inspectPackages(files, signal)
-  let worker: Worker
-  try {
-    worker = new Worker(new URL('../workers/course-archive.worker.ts', import.meta.url), { type: 'module' })
-  } catch {
-    return inspectPackages(files, signal)
-  }
+  const worker = new Worker(new URL('../workers/course-archive.worker.ts', import.meta.url), {
+    type: 'module',
+  })
   try {
     return await new Promise<ReadResult>((resolve, reject) => {
-      const cancel = () => reject(signal.reason)
-      signal.addEventListener('abort', cancel, { once: true })
-      worker.onmessage = (event: MessageEvent<ReadResult>) => {
+      const cleanup = () => {
+        clearTimeout(timer)
         signal.removeEventListener('abort', cancel)
-        resolve(event.data)
+      }
+      const cancel = () => {
+        cleanup()
+        reject(signal.reason)
+      }
+      const timer = setTimeout(() => {
+        cleanup()
+        reject(new Error('archive_worker_timeout'))
+      }, timeoutMs)
+      signal.addEventListener('abort', cancel, { once: true })
+      worker.onmessage = (event: MessageEvent<WorkerReadPayload | ReadResult>) => {
+        cleanup()
+        const data = event.data
+        resolve('result' in data ? hydrateWorkerReadPayload(data) : data)
       }
       worker.onerror = (event) => {
         event.preventDefault()
-        signal.removeEventListener('abort', cancel)
+        cleanup()
         reject(new Error('archive_worker'))
       }
       worker.postMessage(files)
     })
-  } catch {
-    signal.throwIfAborted()
-    return inspectPackages(files, signal)
   } finally {
     worker.terminate()
   }

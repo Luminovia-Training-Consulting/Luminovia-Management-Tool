@@ -12,13 +12,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 
-mod delivery;
+pub(crate) mod delivery;
 mod eligibility;
 mod filled_job_dao;
 pub use filled_job_dao::{filled_job_activity_hooks, filled_job_statement};
-mod materials;
+pub(crate) mod materials;
 mod materials_dao;
-mod package;
+pub(crate) mod package;
 mod targets;
 mod targets_dao;
 mod write;
@@ -90,6 +90,7 @@ pub(crate) struct Args {
     p_request_id: String,
     #[serde(deserialize_with = "Option::deserialize")]
     p_organisation_id: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "CourseJsonPackage"))]
     p_payload: Value,
     p_publish: bool,
     #[serde(default, deserialize_with = "required_bool")]
@@ -200,6 +201,12 @@ impl Import {
         if !allowed {
             return Err(DENIED);
         }
+        crate::invoice_repository::context_dao::Lock::actor(
+            "course-json:",
+            format!(":{}", self.request),
+        )
+        .acquire(&mut *db)
+        .await?;
         if let Some(result) = self.receipt(db).await? {
             return Ok(result);
         }
@@ -287,8 +294,8 @@ impl InvoiceRepository {
             "/rpc/import_course_json_batch_item"
         };
         // A concurrent receipt or scheduling change invalidates a serializable
-        // snapshot. Re-read everything once, with the original idempotency key.
-        for attempt in 0..2 {
+        // snapshot. Re-read everything up to three attempts with the original idempotency key.
+        for attempt in 0..super::super::SERIALIZABLE_RETRY_ATTEMPTS {
             let mut tx = self.transaction(&session, false, route, true).await?;
             let outcome = if let Some(request) = &request {
                 request.execute(&mut tx).await
@@ -311,7 +318,11 @@ impl InvoiceRepository {
                 }
             };
             match result {
-                Err(Failure::Storage(ReadError::Conflict)) if attempt == 0 => continue,
+                Err(Failure::Storage(error))
+                    if super::super::should_retry_conflict(error, attempt) =>
+                {
+                    continue;
+                }
                 other => return serde_json::to_vec(&other?).map_err(|_| BAD),
             }
         }

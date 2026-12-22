@@ -7,9 +7,9 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 mod dao;
 pub(super) mod document;
-mod posts;
+pub(crate) mod posts;
 pub use posts::{forum_creation_hooks, forum_edit_hooks};
-mod read;
+pub(crate) mod read;
 mod reports;
 mod threads;
 pub use threads::{
@@ -43,8 +43,10 @@ super::api_routes::api_routes! {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ForumThreadIdInput"))]
 #[serde(deny_unknown_fields)]
-struct Thread {
+pub(crate) struct Thread {
     p_thread_id: String,
 }
 

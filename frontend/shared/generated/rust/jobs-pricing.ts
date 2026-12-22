@@ -29,7 +29,21 @@ export type ConfigureCompensationPolicyInput = {
   p_expected_version: number
 }
 
-export type SaveInternalCoursePricesInput = { p_prices: Array<JsonValue> }
+export type InternalCoursePriceBreak = {
+  index: number
+  start: string
+  end: string
+}
+
+export type InternalCoursePriceChange = {
+  amount: number
+  expected: number | null
+  calculation: JsonValue | null
+  fee: JsonValue | null
+  expected_fee: JsonValue | null
+}
+
+export type SaveInternalCoursePricesInput = { p_prices: Array<InternalCoursePriceChange> }
 
 export type SaveLecturerCompensationInput = {
   p_user_id: string
@@ -65,6 +79,80 @@ export type JobsEmptyInput = Record<symbol, never>
 
 export type JobKeyInput = { p_job_id: string }
 
+export type JobViewFilters = {
+  q: string
+  customer: string
+  topic_ids: Array<string>
+  delivery: string
+  status: string
+  from: string
+  to: string
+  zone: string
+  currency: string
+  unit: string
+  min_total: number | null
+  max_total: number | null
+  min_rate: number | null
+  max_rate: number | null
+  min_hours: number | null
+  max_hours: number | null
+  available_only: boolean
+  include_history: boolean
+  sort: string
+}
+
+export type SaveJobViewInput = {
+  p_id: string
+  p_expected_version: number
+  p_name: string
+  p_filters: JobViewFilters
+}
+
+export type RemoveJobViewInput = {
+  p_id: string
+  p_expected_version: number
+}
+
+export type JobDiscoveryCursor = {
+  id: string
+  number: string
+  text: string
+  fingerprint: string
+  urgent?: boolean
+}
+
+export type JobDiscoveryInput = {
+  p_filters?: JobViewFilters
+  p_limit?: number
+  p_cursor: JobDiscoveryCursor | null
+  p_projection?: 'card'
+}
+
+export type JobSourceMetadataInput = {
+  p_job_id: string
+  p_source_id: string
+}
+
+export type JobDispatchOptionsInput = {
+  p_job_id: string
+  p_organisation_id: string
+}
+
+export type JobSubstitutionsInput = { p_job_id: string | null }
+
+export type JobPublicationActionInput = {
+  p_job_id: string
+  p_request_id: string
+  p_action: string
+  p_expected_version: number
+  p_payload: JsonValue
+}
+
+export type JobCandidatesSearchInput = {
+  p_job_id: string
+  p_search?: string
+}
+
 export type ApplyJobDirectEditInput = {
   p_job_id: string
   p_expected_version: number
@@ -97,6 +185,27 @@ export type SaveAssignmentChangeInput = {
   p_expected_version: number
 }
 
+export type ClaimJobInput = {
+  p_job_id: string
+  p_idempotency_key: string
+  p_terms_version: number
+}
+
+export type AssignmentWithdrawalsInput = { p_job_id: string | null }
+
+export type CancelJobAssignmentInput = {
+  p_claim_id: string
+  p_reason: string | null
+  p_request_id: string
+}
+
+export type ReviewAssignmentWithdrawalInput = {
+  p_withdrawal_id: string
+  p_approve: boolean
+  p_reason: string
+  p_request_id: string
+}
+
 export type AssignmentWithdrawalCasesInput = {
   p_history: boolean
   p_after_at: string | null
@@ -126,9 +235,43 @@ export type ReportAssignmentSickDayInput = {
   p_request_id: string
 }
 
+export type DecideCompanyLecturerInput = {
+  p_claim_id: string
+  p_decision: string
+}
+
+export type ReleaseCompanyRejectionInput = { p_claim: string }
+
 export type ResolveCompanyInvoiceRejectionInput = {
   p_claim: string
   p_note: string
+}
+
+export type JobReplacementCandidatesInput = {
+  p_claim_id: string
+  p_search?: string
+}
+
+export type RequestReplacementInput = {
+  p_claim_id: string
+  p_reason: string
+  p_mode: string
+  p_invited_user_ids: Array<string>
+  p_emergency: boolean
+  p_request_id: string
+}
+
+export type ClaimReplacementInput = {
+  p_offer_id: string
+  p_expected_version: number
+  p_request_id: string
+  p_terms_version: number
+}
+
+export type CancelReplacementInput = {
+  p_offer_id: string
+  p_expected_version: number
+  p_request_id: string
 }
 
 export type JobPickerCursor = {

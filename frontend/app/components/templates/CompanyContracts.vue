@@ -3,6 +3,8 @@ import { useRuntimeConfig } from '#app'
 import { ref, shallowRef, onScopeDispose } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ContractUpload from '~/components/molecules/ContractUpload.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import {
@@ -31,6 +33,12 @@ const notice = ref('')
 const revision = ref(0)
 const editing = shallowRef<CompanyContract>()
 const expiry = ref('')
+function formatDate(value: string) {
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value + 'T00:00:00Z' : value
+  const time = Date.parse(iso)
+  if (!Number.isFinite(time)) return value
+  return new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(time))
+}
 async function load(reset = false) {
   if (reset) {
     rows.value = []
@@ -117,7 +125,7 @@ function download(row: CompanyContract) {
 <template>
   <section class="grid min-w-0 gap-3 text-sm">
     <Button
-      class="whitespace-normal wrap-anywhere"
+      class="justify-self-start whitespace-normal wrap-anywhere"
       variant="outline"
       :disabled="busy"
       :aria-expanded="open"
@@ -125,44 +133,67 @@ function download(row: CompanyContract) {
       >{{ management ? 'Rahmenverträge' : company.name }}</Button
     >
     <template v-if="open">
-      <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
-      <p v-if="notice" role="status">{{ notice }}</p>
+      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+      <Alert v-if="notice" tone="success">{{ notice }}</Alert>
       <AsyncState v-if="busy && !loaded" state="loading" />
       <template v-if="loaded">
         <ContractUpload v-if="!company.archived_at" :key="revision" :busy="busy" @upload="upload" />
-        <p v-if="!rows.length">Keine Vertragsdateien hinterlegt.</p>
-        <article v-for="row in rows" :key="row.id" class="grid min-w-0 gap-2 border-t pt-3">
-          <Button
-            class="whitespace-normal wrap-anywhere"
-            variant="outline"
-            :disabled="busy"
-            @click="download(row)"
-            >{{ row.file_name }}</Button
-          >
-          <p>
-            {{ row.active ? 'Aktiv' : row.approved ? 'Abgelaufen' : 'Nicht freigegeben' }}
-            {{ row.valid_until ? '· bis ' + row.valid_until : '' }}
-          </p>
+        <AsyncState v-if="!rows.length" state="empty" message="Keine Vertragsdateien hinterlegt." />
+        <article v-for="row in rows" :key="row.id" class="grid min-w-0 gap-2 border-t border-hairline pt-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <Button
+              class="justify-self-start whitespace-normal wrap-anywhere"
+              variant="outline"
+              size="sm"
+              :disabled="busy"
+              @click="download(row)"
+              >{{ row.file_name }}</Button
+            >
+            <Badge :variant="row.active ? 'success' : row.approved ? 'warning' : 'secondary'">
+              {{ row.active ? 'Aktiv' : row.approved ? 'Abgelaufen' : 'Nicht freigegeben' }}
+            </Badge>
+            <span v-if="row.valid_until" class="text-xs text-muted-foreground">
+              Gültig bis {{ formatDate(row.valid_until) }}
+            </span>
+          </div>
           <template v-if="review && !company.archived_at">
             <Button
               v-if="editing?.id !== row.id"
               variant="ghost"
               size="sm"
+              class="justify-self-start"
               :disabled="busy"
               @click="edit(row)"
               >Freigabe bearbeiten</Button
             >
-            <template v-else>
-              <label>Gültig bis (optional)<Input v-model="expiry" type="date" :disabled="busy" /></label>
-              <Button :disabled="busy" @click="decide(true)">Freigabe speichern</Button>
-              <Button v-if="row.approved" variant="destructive" :disabled="busy" @click="decide(false)"
-                >Freigabe aufheben</Button
-              >
-              <Button variant="outline" :disabled="busy" @click="editing = undefined">Abbrechen</Button>
-            </template>
+            <div v-else class="grid gap-2">
+              <label class="grid gap-1 text-sm">
+                <span class="font-medium">Gültig bis (optional)</span>
+                <Input v-model="expiry" type="date" :disabled="busy" />
+              </label>
+              <div class="flex flex-wrap gap-2">
+                <Button size="sm" :disabled="busy" @click="decide(true)">Freigabe speichern</Button>
+                <Button
+                  v-if="row.approved"
+                  size="sm"
+                  variant="destructive"
+                  :disabled="busy"
+                  @click="decide(false)"
+                  >Freigabe aufheben</Button
+                >
+                <Button size="sm" variant="outline" :disabled="busy" @click="editing = undefined">
+                  Abbrechen
+                </Button>
+              </div>
+            </div>
           </template>
         </article>
-        <Button v-if="more" variant="outline" :disabled="busy" @click="run(() => load())"
+        <Button
+          v-if="more"
+          variant="outline"
+          class="justify-self-start"
+          :disabled="busy"
+          @click="run(() => load())"
           >Weitere Verträge laden</Button
         >
       </template>

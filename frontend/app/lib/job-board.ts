@@ -128,7 +128,7 @@ async function listWithdrawals(ctx: BoardContext, job?: string) {
         client,
         session,
         'assignment_withdrawals',
-        job ? { p_job_id: z.uuid().parse(job) } : {},
+        { p_job_id: job ? z.uuid().parse(job) : null },
         signal,
       ),
     )

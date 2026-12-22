@@ -171,7 +171,7 @@ async function command(
   key: string,
   revision: number,
   action: 'save' | 'create_course' | 'discard' | 'duplicate',
-  payload: Record<string, unknown>,
+  payload: { [key: string]: import('../../shared/generated/rust').JsonValue },
 ) {
   access(ctx)
   const row = receipt.parse(

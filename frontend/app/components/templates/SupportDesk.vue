@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArrowLeft, Plus } from 'lucide-vue-next'
 import { useRoute, useRouter } from '#app'
 import { useHead } from '#imports'
 import { ref, computed, shallowRef, watch } from 'vue'
@@ -52,10 +53,12 @@ watch(
     <header class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="text-xl font-semibold">{{ title }}</h2>
       <Button v-if="id || creating" variant="outline" as-child
-        ><NuxtLink :to="back">Zur Übersicht</NuxtLink></Button
+        ><NuxtLink :to="back"><ArrowLeft aria-hidden="true" />Zur Übersicht</NuxtLink></Button
       >
       <Button v-else-if="ctx && !staff" as-child
-        ><NuxtLink :to="{ path: base, query: { ...back.query, new: '1' } }">Neues Ticket</NuxtLink></Button
+        ><NuxtLink :to="{ path: base, query: { ...back.query, new: '1' } }"
+          ><Plus aria-hidden="true" />Neues Ticket</NuxtLink
+        ></Button
       >
     </header>
     <AsyncState v-if="failed" :state="failed" @retry="retry++" />

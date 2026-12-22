@@ -239,4 +239,47 @@ describe('generated ts-rs 12.0.1 Rust contracts', () => {
     } satisfies TaxonomyCatalogueInput
     expect(taxonomy.p_include_archived).toBe(false)
   })
+
+  it('covers every literal frontend .rpc, scopedRpc, sessionRequest, and exchangeRpc name in NativeRpcRequestMap', async () => {
+    const { readdir, readFile } = await import('node:fs/promises')
+    const { join } = await import('node:path')
+    const root = new URL('..', import.meta.url).pathname
+    const rpcMapSource = await readFile(join(root, 'shared/generated/rust/rpc-map.ts'), 'utf8')
+    const known = new Set([...rpcMapSource.matchAll(/^\s{2}([a-z0-9_]+):/gm)].map((match) => match[1]!))
+
+    async function walk(dir: string): Promise<string[]> {
+      const entries = await readdir(dir, { withFileTypes: true })
+      const files: string[] = []
+      for (const entry of entries) {
+        const full = join(dir, entry.name)
+        if (entry.isDirectory()) {
+          if (full.endsWith('shared/generated/rust')) continue
+          files.push(...(await walk(full)))
+        } else if (/\.(ts|vue)$/.test(entry.name)) {
+          files.push(full)
+        }
+      }
+      return files
+    }
+
+    const patterns = [
+      /\.rpc\(\s*['"]([a-z0-9_]+)['"]/g,
+      /\bscopedRpc\(\s*[^,]+,\s*['"]([a-z0-9_]+)['"]/g,
+      /\bsessionRequest\(\s*[^,]+,\s*[^,]+,\s*['"]([a-z0-9_]+)['"]/g,
+      /\bexchangeRpc\(\s*[^,]+,\s*['"]([a-z0-9_]+)['"]/g,
+    ]
+    const discovered = new Set<string>()
+    for (const file of [...(await walk(join(root, 'app'))), ...(await walk(join(root, 'shared')))]) {
+      const source = await readFile(file, 'utf8')
+      for (const pattern of patterns) {
+        for (const match of source.matchAll(pattern)) {
+          if (match[1]) discovered.add(match[1])
+        }
+      }
+    }
+
+    const missing = [...discovered].filter((name) => !known.has(name)).sort()
+    expect(discovered.size).toBeGreaterThan(0)
+    expect(missing).toEqual([])
+  })
 })

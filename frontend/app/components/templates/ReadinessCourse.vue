@@ -15,6 +15,7 @@ import {
 } from '~/lib/course-readiness'
 import { meetingHref } from '~/lib/agenda-command'
 import { courseTime } from '~/lib/course-library'
+import { invoiceDate } from '~/lib/finance'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -84,6 +85,9 @@ function statusVariant(state: string) {
   if (state === 'ready') return 'success'
   if (state === 'blocked') return 'destructive'
   return 'warning'
+}
+function formatDay(value: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? invoiceDate(value) : value
 }
 </script>
 <template>
@@ -158,6 +162,7 @@ function statusVariant(state: string) {
       <p class="whitespace-pre-wrap">{{ row.settings.instructions }}</p>
       <Button
         v-if="row.can_acknowledge && row.lecturers.some((item) => item.id === actor && !item.acknowledged)"
+        class="justify-self-start"
         @click="change({ kind: 'instructions' })"
         ><CheckCircle2 aria-hidden="true" />Hinweise gelesen</Button
       ></Card
@@ -212,7 +217,7 @@ function statusVariant(state: string) {
         class="flex flex-wrap items-center justify-between gap-2"
       >
         <div class="flex flex-wrap items-center gap-2">
-          <p>{{ day.display_name }} · {{ day.day }}</p>
+          <p>{{ day.display_name }} · {{ formatDay(day.day) }}</p>
           <Badge :variant="day.prepared ? 'success' : 'warning'">
             {{ day.prepared ? 'Vorbereitet' : 'Offen' }}
           </Badge>
@@ -230,7 +235,11 @@ function statusVariant(state: string) {
         class="grid min-w-0 gap-2 border-t pt-3"
       >
         <p>Unterrichtsplan · {{ plan.display_name }} · {{ plan.document?.name ?? 'Offen' }}</p>
-        <Button v-if="plan.document" variant="outline" @click="outline(plan.lecturer_id)"
+        <Button
+          v-if="plan.document"
+          variant="outline"
+          class="justify-self-start"
+          @click="outline(plan.lecturer_id)"
           ><Download aria-hidden="true" />Unterrichtsplan herunterladen</Button
         >
         <CourseAttachmentPicker
@@ -244,7 +253,9 @@ function statusVariant(state: string) {
       <template v-if="row.exam_decision"
         ><p>Prüfung · {{ examLabels[row.exam_decision.state] }}</p>
         <template v-if="row.exam_decision.can_confirm_none"
-          ><Button v-if="!confirm" variant="outline" @click="confirm = true">Keine Prüfung vorgesehen</Button>
+          ><Button v-if="!confirm" variant="outline" class="justify-self-start" @click="confirm = true"
+            >Keine Prüfung vorgesehen</Button
+          >
           <div v-else class="flex flex-wrap gap-2">
             <Button @click="change({ kind: 'noExam' })">Ohne Prüfung bestätigen</Button
             ><Button variant="outline" @click="confirm = false">Abbrechen</Button>
@@ -275,6 +286,8 @@ function statusVariant(state: string) {
         }}</Button>
       </div></Card
     >
-    <Button variant="outline" @click="reload"><RefreshCw aria-hidden="true" />Stand aktualisieren</Button>
+    <Button variant="outline" class="justify-self-start" @click="reload"
+      ><RefreshCw aria-hidden="true" />Stand aktualisieren</Button
+    >
   </fieldset>
 </template>

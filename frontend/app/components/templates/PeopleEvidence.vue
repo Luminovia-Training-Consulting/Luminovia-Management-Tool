@@ -6,6 +6,8 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileFileList from '~/components/molecules/ProfileFileList.vue'
 import ProfileUpload from '~/components/molecules/ProfileUpload.vue'
 import PeopleQualifications from '~/components/templates/PeopleQualifications.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import type { Person } from '~/lib/people-directory'
 import type { ProfileFile } from '~/lib/profile'
@@ -22,7 +24,8 @@ import { downloadDocument } from '~/lib/document-download'
 import { uploadFailure } from '~/lib/document-upload'
 import { companyFailure } from '~/lib/company-directory'
 
-const props = defineProps<{ ctx: PeopleContext; person: Person }>()
+const props = defineProps<{ ctx: PeopleContext; person: Person; hideHeading?: boolean }>()
+const emit = defineEmits<{ loaded: [details: PersonDetails] }>()
 const config = useRuntimeConfig().public
 type Kind = ProfileFile['kind']
 const labels = { cv: 'Lebenslauf', certificate: 'Zertifikate' }
@@ -79,7 +82,10 @@ watch(
         ])
       } else {
         const result = await personDetails(ctx, props.person.id)
-        if (!signal.aborted) details.value = result
+        if (!signal.aborted) {
+          details.value = result
+          emit('loaded', result)
+        }
       }
     } catch (error) {
       if (!signal.aborted) failure.value = companyFailure(error)
@@ -130,7 +136,7 @@ async function download(file: { id: string; current_version_id: string | null })
 <template>
   <section
     class="grid min-w-0 gap-4 bg-muted/40 p-5 text-sm"
-    :aria-label="'Details zu ' + person.display_name"
+    :aria-label="'Details zu ' + (details?.display_name || person.display_name)"
   >
     <AsyncState v-if="failure" :state="failure" @retry="retry++" />
     <template v-if="person.account">
@@ -164,7 +170,9 @@ async function download(file: { id: string; current_version_id: string | null })
       </div>
     </template>
     <template v-else-if="details">
-      <h3 class="wrap-anywhere font-semibold">{{ details.display_name || person.display_name }}</h3>
+      <h3 v-if="!hideHeading" class="wrap-anywhere font-semibold">
+        {{ details.display_name || person.display_name }}
+      </h3>
       <p v-if="details.bio_de || details.bio_en" class="whitespace-pre-wrap wrap-anywhere">
         {{ details.bio_de || details.bio_en }}
       </p>
@@ -177,12 +185,16 @@ async function download(file: { id: string; current_version_id: string | null })
       <p v-if="details.languages.length" class="wrap-anywhere">
         Sprachen · {{ details.languages.join(', ') }}
       </p>
-      <ul v-if="details.topics.length" class="grid gap-1">
-        <li v-for="topic in details.topics" :key="topic.id" class="wrap-anywhere">
-          {{ topic.label_de || topic.label_en }}
-          <span v-if="topic.verified" class="text-muted-foreground">· bestätigt</span>
-        </li>
-      </ul>
+      <div v-if="details.topics.length" class="flex flex-wrap gap-2">
+        <Badge
+          v-for="topic in details.topics"
+          :key="topic.id"
+          :variant="topic.verified ? 'success' : 'outline'"
+          class="whitespace-normal wrap-anywhere"
+        >
+          {{ topic.label_de || topic.label_en }}{{ topic.verified ? ' · bestätigt' : '' }}
+        </Badge>
+      </div>
       <Button
         v-if="details.cv"
         variant="outline"
@@ -191,9 +203,9 @@ async function download(file: { id: string; current_version_id: string | null })
         @click="download(details.cv)"
         ><Download aria-hidden="true" />Lebenslauf herunterladen</Button
       >
-      <p v-if="downloadError" role="alert" class="text-danger">
+      <Alert v-if="downloadError" tone="destructive">
         Download fehlgeschlagen. Öffne das Profil erneut.
-      </p>
+      </Alert>
     </template>
     <AsyncState v-else-if="!failure" state="loading" />
   </section>

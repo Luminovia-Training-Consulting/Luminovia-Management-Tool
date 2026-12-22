@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
 import { chatContext, chatPage, chatRequest, chatRooms, type ChatMessage } from './chat-history'
 import type { archiveRequest, preferenceRequest, readRequest, textRequest } from './chat-actions'
+import type { ScopedRpcArgTuple } from './scoped-rpc'
 
 type Context = { client: SupabaseClient; session: Session; signal: AbortSignal }
 type ChatCommand = ReturnType<
@@ -15,11 +16,12 @@ async function current({ client, session, signal }: Context) {
   signal.throwIfAborted()
 }
 
-async function request(
+async function request<R extends string>(
   { client, session, signal }: Context,
-  name: string,
-  args: Record<string, unknown> = {},
+  name: R,
+  ...rest: ScopedRpcArgTuple<R>
 ) {
+  const args = (rest[0] ?? {}) as Record<string, unknown>
   const { data, error, status } = await client
     .rpc(name, args)
     .setHeader('Authorization', 'Bearer ' + session.access_token)

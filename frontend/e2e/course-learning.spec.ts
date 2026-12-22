@@ -306,7 +306,7 @@ test('course directory, scoped roster correction, log signature and readiness li
   await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('excused')
   await page.getByLabel('Korrekturgrund').fill('Entschuldigung erhalten')
   await click('Anwesenheit speichern')
-  await expect(page.getByText('Kim Beispiel · Entschuldigt')).toBeVisible()
+  await expect(page.getByRole('group').filter({ hasText: 'Kim Beispiel' })).toContainText('Entschuldigt')
   await click('Lehrplan öffnen')
   await page.getByText('Lehrplan bearbeiten', { exact: true }).click()
   await page.getByLabel('Modultitel').fill('Entwurf')

@@ -1,10 +1,10 @@
 # Luminovia frontend
 
-This **Nuxt 4** (`4.7.1`) application (`frontend/`) is the sole production frontend for both the internal portal and the customer-managed Academy edition, built with Vue `3.5.48`, Vue Router `5.7.6`, TypeScript `6.0.3`, Tailwind CSS `4.3.5`, shadcn-vue (`shadcn-nuxt` `2.9.0`, `reka-ui` `2.12.0`), Zod `4.6.7`, and Atomic Design (69 route pages; 24 `ui`, 11 `atoms`, 83 `molecules`, 133 `organisms`, 184 `templates`).
+This **Nuxt 4** (`4.7.1`) application (`frontend/`) is the sole production frontend for both the internal portal and the customer-managed Academy edition, built with Vue `3.5.48`, Vue Router `5.7.6`, TypeScript `6.0.3`, Tailwind CSS `4.3.5`, shadcn-vue (`shadcn-nuxt` `2.9.0`, `reka-ui` `2.12.0`), Zod `4.6.7`, and Atomic Design (69 route pages; 440 components: 24 `ui`, 11 `atoms`, 85 `molecules`, 136 `organisms`, 184 `templates`). **Production runs 0 Node.js and 0 Deno** (100% compiled Rust binaries + Caddy + static Nuxt 4 SPA + Supabase); Node.js is strictly confined to Nuxt 4 / Vite / Vitest / Playwright / ESLint / Prettier dev and CI builds.
 
 ## Development
 
-Browser-only TypeScript schemas and helpers live in `shared/` and remain independent of the generated `.nuxt/` directory. Generated `ts-rs` `12.0.1` Rust RPC contracts live in `shared/generated/rust/` (13 files, 229 exported types/interfaces, 209 RPCs in `NativeRpcRequestMap`); regenerate them from the repository root with `npm run generate:ts-bindings` and verify drift with `npm run check:ts-bindings`. Run `npx tsc -p shared` from this directory to verify that the shared modules have no framework dependencies.
+Browser-only TypeScript schemas and helpers live in `shared/` and remain independent of the generated `.nuxt/` directory. Generated `ts-rs` `12.0.1` Rust RPC contracts live in `shared/generated/rust/` (13 files, 346 exported domain types plus `NativeRpcName`/`NativeRpcRequestMap`, 306 RPCs in `NativeRpcRequestMap`); regenerate them from the repository root with `npm run generate:ts-bindings` and verify drift with `npm run check:ts-bindings`. Run `npx tsc -p shared` from this directory to verify that the shared modules have no framework dependencies.
 
 Use the repository Node version `26.15.1` from [`.node-version`](../.node-version). Run `npm ci` here (or `npm ci && npm --prefix frontend ci` from the repository root). Configure only public values in the build environment:
 

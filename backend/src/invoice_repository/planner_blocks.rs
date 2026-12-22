@@ -17,7 +17,7 @@ mod documents;
 mod package;
 pub use package::{block_load_template_hooks, block_load_times_hooks};
 pub use review::block_edit_template_hooks;
-mod review;
+pub(crate) mod review;
 mod validation;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;

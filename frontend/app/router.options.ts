@@ -37,7 +37,11 @@ export default {
             ...to.query,
             run: to.params.id,
             view: 'course',
-            ...(to.hash === '#course-lti' ? { section: 'lti' } : {}),
+            ...(to.hash === '#course-lti'
+              ? { section: 'lti' }
+              : to.hash === '#course-closeout'
+                ? { section: 'teaching' }
+                : {}),
           },
           hash: to.hash,
         }),

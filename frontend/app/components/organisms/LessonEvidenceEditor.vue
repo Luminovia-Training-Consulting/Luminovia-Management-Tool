@@ -7,6 +7,7 @@ import {
   type DeliverySession,
   type DeliveryAction,
 } from '~/lib/session-delivery'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -49,7 +50,7 @@ function draft() {
     </div>
     <template v-else>
       <form v-if="item.can_edit" class="grid min-w-0 gap-3" @submit.prevent="draft">
-        <label
+        <label class="grid gap-1 text-sm"
           >Ergebnis<Select v-model="form.outcome"
             ><option v-for="(label, key) in outcomes" :key="key" :value="key">{{ label }}</option></Select
           ></label
@@ -57,20 +58,23 @@ function draft() {
         <template v-if="form.outcome !== 'cancelled'">
           <p>Unterrichtszeiten in der Ortszeit dieses Geräts</p>
           <div class="grid gap-3 md:grid-cols-2">
-            <label>Beginn<Input type="datetime-local" v-model="form.start" required /></label
-            ><label>Ende<Input type="datetime-local" v-model="form.end" required /></label>
+            <label class="grid gap-1 text-sm"
+              >Beginn<Input type="datetime-local" v-model="form.start" required /></label
+            ><label class="grid gap-1 text-sm"
+              >Ende<Input type="datetime-local" v-model="form.end" required
+            /></label>
           </div>
         </template>
-        <label
+        <label class="grid gap-1 text-sm"
           >Notizen<Textarea v-model="form.notes" maxlength="4000" :required="form.outcome !== 'completed'"
         /></label>
-        <label v-if="item.submission"
+        <label v-if="item.submission" class="grid gap-1 text-sm"
           >Korrekturgrund<Textarea v-model="form.correction_reason" maxlength="1000" minlength="5" required
         /></label>
-        <p v-if="invalid" class="text-danger" role="alert">
+        <Alert v-if="invalid" tone="destructive">
           Bitte Zeiten prüfen (höchstens 24 Stunden). Abweichungen und Korrekturen erfordern mindestens fünf
           Zeichen Begründung.
-        </p>
+        </Alert>
         <div class="flex flex-wrap gap-2">
           <Button type="submit">Entwurf speichern</Button
           ><Button
@@ -82,7 +86,9 @@ function draft() {
           >
         </div>
       </form>
-      <label v-if="item.can_review">Prüfvermerk<Textarea maxlength="2000" v-model="note" /></label>
+      <label v-if="item.can_review" class="grid gap-1 text-sm"
+        >Prüfvermerk<Textarea maxlength="2000" v-model="note"
+      /></label>
       <div class="flex flex-wrap gap-2">
         <template v-if="item.can_review"
           ><Button v-if="item.status === 'submitted'" @click="pending = { kind: 'confirm', note }"

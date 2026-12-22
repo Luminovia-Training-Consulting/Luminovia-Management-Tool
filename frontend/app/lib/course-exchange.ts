@@ -187,10 +187,12 @@ export async function importReviewed(
     const result = await exchangeRpc(ctx, 'company_import_course_json_batch_item', {
       p_request_id: z.uuid().parse(requestId),
       p_organisation_id: z.uuid().parse(organisationId),
+      // Generated CourseJsonPackage marks optional draft fields required for the internal-eur-v1 variant;
+      // keep the exact Zod-validated payload on the wire without fabricating omitted fields.
       p_payload: courseJsonImportPayloadSchema.parse({
         ...packageData,
         materials: [],
-      }),
+      }) as unknown as NativeRpcArgs<'company_import_course_json_batch_item'>['p_payload'],
       p_create_copy: !!createCopy,
     })
     return companyCourseJsonImportReceiptSchema.parse(result)
@@ -213,7 +215,11 @@ export async function importReviewed(
   const result = await exchangeRpc(
     ctx,
     'import_course_json_batch_item',
-    { ...args, p_create_copy: !!createCopy },
+    {
+      ...args,
+      p_payload: args.p_payload as unknown as NativeRpcArgs<'import_course_json_batch_item'>['p_payload'],
+      p_create_copy: !!createCopy,
+    },
     internal,
   )
   const receipt = courseJsonImportReceiptSchema.parse(result)

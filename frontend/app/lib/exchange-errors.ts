@@ -32,6 +32,9 @@ const reasons: Record<string, string> = {
   DOCUMENT_UNAVAILABLE: 'Die verknüpfte Datei ist nicht verfügbar. Prüfe Freigabe und Zugriff.',
   file_type: 'Dieses Dateiformat wird vom Dateidienst nicht akzeptiert.',
   file_size: 'Die Dateigröße liegt außerhalb des erlaubten Bereichs.',
+  archive_worker: 'Die Archivprüfung konnte im Hintergrund nicht abgeschlossen werden. Prüfe das ZIP-Archiv.',
+  archive_worker_timeout:
+    'Die Archivprüfung hat das Zeitlimit überschritten. Teile große ZIP-Archive in kleinere Pakete auf.',
 }
 export function exchangeError(
   error: unknown,

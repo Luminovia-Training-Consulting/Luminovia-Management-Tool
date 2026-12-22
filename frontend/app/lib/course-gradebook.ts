@@ -184,7 +184,7 @@ export async function changeGrade(
   guard(room)
   if (!room.access.staff || !book.can_manage || !room.writable) throw new Error('denied')
   const version = book.policy?.version ?? 0
-  const save = (payload: Record<string, unknown>) =>
+  const save = (payload: { [key: string]: import('../../shared/generated/rust').JsonValue }) =>
     courseRpc(ctx, room.academy ? 'academy_learning_action' : 'course_workspace_action', {
       p_run_id: room.id,
       p_action: 'gradebook_' + change.kind,
@@ -208,21 +208,20 @@ export async function changeGrade(
       .max(500)
       .parse(change.reason),
   }
-  if (change.kind === 'publish' && (!learner.best_attempt || !learner.preview)) throw new Error('denied')
+  if (change.kind === 'publish') {
+    if (!learner.best_attempt || !learner.preview) throw new Error('denied')
+    return z
+      .object({ revision: z.literal(revision + 1) })
+      .parse(await save({ ...common, attempt_id: learner.best_attempt.id }))
+  }
   if (
-    change.kind === 'correct' &&
-    (!learner.grade ||
-      (book.policy.scheme === 'percentage'
-        ? !/^(?:100|[0-9]{1,2})$/.test(change.value)
-        : !book.policy.bands.some((b) => b.label === change.value)))
+    !learner.grade ||
+    (book.policy.scheme === 'percentage'
+      ? !/^(?:100|[0-9]{1,2})$/.test(change.value)
+      : !book.policy.bands.some((b) => b.label === change.value))
   )
     throw new Error('invalid')
-  return z.object({ revision: z.literal(revision + 1) }).parse(
-    await save({
-      ...common,
-      ...(change.kind === 'publish'
-        ? { attempt_id: learner.best_attempt?.id }
-        : { grade_value: change.value }),
-    }),
-  )
+  return z
+    .object({ revision: z.literal(revision + 1) })
+    .parse(await save({ ...common, grade_value: change.value }))
 }

@@ -7,8 +7,10 @@ use std::collections::BTreeMap;
 #[path = "knowledge/dao.rs"]
 mod dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "KnowledgeCategoriesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Kind {
+pub(crate) struct Kind {
     p_kind: String,
 }
 #[derive(Deserialize)]

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import CourseDeliveryFacts from '~/components/molecules/CourseDeliveryFacts.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -146,18 +147,20 @@ async function save() {
 </script>
 <template>
   <div class="grid min-w-0 gap-4">
-    <p v-if="success" role="status" class="text-success">{{ success }}</p>
-    <p v-if="failure" role="alert" class="text-danger">{{ failure }}</p>
-    <Button v-if="locked" variant="outline" @click="emit('reload')">Kurs neu laden</Button>
+    <Alert v-if="success" tone="success">{{ success }}</Alert>
+    <Alert v-if="failure" tone="destructive">{{ failure }}</Alert>
+    <Button v-if="locked" variant="outline" class="justify-self-start" @click="emit('reload')"
+      >Kurs neu laden</Button
+    >
     <AsyncState v-if="view === undefined" :state="state" @retry="emit('reload')" />
     <p v-else-if="!view" class="text-muted-foreground">
       Für diesen Kurs sind keine Zugangsdaten freigegeben.
     </p>
     <CourseVenueForm v-else-if="venue" v-model="venue" :busy="busy" @cancel="cancel" @save="save" />
     <template v-else-if="draft">
-      <p v-if="venueUnavailable" role="alert">
+      <Alert v-if="venueUnavailable" tone="warning">
         Das Ortsverzeichnis konnte nicht geladen werden. Bereits gewählte Orte bleiben gespeichert.
-      </p>
+      </Alert>
       <CourseDeliveryForm
         v-model="draft"
         :view="view"
@@ -171,7 +174,7 @@ async function save() {
       />
     </template>
     <template v-else>
-      <Button v-if="editable" :disabled="busy" class="whitespace-normal" @click="edit">{{
+      <Button v-if="editable" :disabled="busy" class="justify-self-start whitespace-normal" @click="edit">{{
         busy ? 'Wird geladen …' : 'Ort und Meeting-Link einrichten'
       }}</Button>
       <p v-else-if="mayPlan(permissions)" class="text-muted-foreground">

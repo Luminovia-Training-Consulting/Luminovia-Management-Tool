@@ -30,8 +30,10 @@ pub(in crate::invoice_repository::jobs) async fn titles(
     ))
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobSourceMetadataInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Source {
+pub(crate) struct Source {
     p_job_id: String,
     p_source_id: String,
 }

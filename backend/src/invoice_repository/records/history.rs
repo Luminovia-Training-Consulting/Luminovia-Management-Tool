@@ -26,8 +26,10 @@ pub(in crate::invoice_repository) fn day(s: &str) -> Option<Date> {
 }
 
 #[derive(Default, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InvoiceHistoryFilters"))]
 #[serde(default, deny_unknown_fields)]
-struct Filters {
+pub(crate) struct Filters {
     search: String,
     status: String,
     currency: String,
@@ -35,23 +37,30 @@ struct Filters {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InvoiceHistoryCursor"))]
 #[serde(deny_unknown_fields)]
-struct Cursor {
+pub(crate) struct Cursor {
     rank: u8,
     due: String,
     created_at: String,
     id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InvoiceHistoryInput"))]
 #[serde(deny_unknown_fields)]
-struct Input {
+pub(crate) struct Input {
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_all: bool,
     p_today: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Filters>", optional))]
     p_filters: Filters,
     p_cursor: Option<Cursor>,
     #[serde(default = "default_limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<usize>", optional))]
     p_limit: usize,
 }
 

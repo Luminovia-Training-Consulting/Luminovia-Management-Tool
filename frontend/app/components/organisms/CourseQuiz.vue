@@ -15,6 +15,21 @@ const answers = ref(draft.answers.map((n) => (n === null ? '' : String(n))))
 const answeredCount = computed(() => answers.value.filter((value) => value !== '').length)
 const dirty = computed(() => draft.answers.some((value, i) => answers.value[i] !== String(value ?? '')))
 const review = ref(false)
+function safeSourceUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null
+  } catch {
+    return null
+  }
+}
+function formatChangeDate(value: string): string {
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value + 'T00:00:00Z' : value
+  const time = Date.parse(iso)
+  if (!Number.isFinite(time)) return value
+  return new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(time))
+}
 function respond(kind: 'save' | 'submit') {
   emit('action', {
     kind,
@@ -39,9 +54,7 @@ function respond(kind: 'save' | 'submit') {
           </Badge>
         </div>
       </div>
-      <p class="text-muted-foreground">
-        {{ quiz.attempts }} von {{ quiz.max_attempts }} Versuchen · Bestehensgrenze {{ quiz.pass_percent }} %
-      </p>
+      <p class="text-xs text-muted-foreground">Bestehensgrenze {{ quiz.pass_percent }} %</p>
       <div v-if="quiz.last_score !== null" class="flex flex-wrap items-center gap-2">
         <span class="tabular-nums">Letztes Ergebnis {{ quiz.last_score }} %</span>
         <Badge :variant="quiz.passed ? 'success' : 'destructive'">
@@ -49,7 +62,10 @@ function respond(kind: 'save' | 'submit') {
         </Badge>
       </div>
       <template v-if="!quiz.passed && quiz.attempts < quiz.max_attempts">
-        <Button v-if="quiz.pool && !quiz.pool.request_id" @click="emit('action', { kind: 'draw' })"
+        <Button
+          v-if="quiz.pool && !quiz.pool.request_id"
+          class="justify-self-start"
+          @click="emit('action', { kind: 'draw' })"
           >{{ quiz.pool.draw_count }} Fragen laden</Button
         >
         <template v-else-if="quiz.questions.length">
@@ -67,35 +83,44 @@ function respond(kind: 'save' | 'submit') {
                 </option></Select
               ></label
             >
-            <ol class="list-decimal ps-5 text-muted-foreground">
-              <li v-for="(answer, index) in question.options" :key="index">{{ answer }}</li>
-            </ol>
             <Disclosure v-if="question.h5p_attribution" label="Quellen und Lizenzen">
               <template
                 v-for="(source, index) in [question.h5p_attribution, question.h5p_attribution.subcontent]"
                 :key="index"
               >
-                <div v-if="source">
+                <div v-if="source" class="grid gap-1">
                   <p>{{ source.title }} · {{ source.authors.map((author) => author.name).join(', ') }}</p>
-                  <a
-                    :href="
-                      source.license === 'CC0-1.0'
-                        ? 'https://creativecommons.org/publicdomain/zero/1.0/'
-                        : 'https://creativecommons.org/licenses/by/4.0/'
-                    "
-                    rel="noopener noreferrer"
-                    target="_blank"
-                    class="underline"
-                    >{{ source.license }}</a
-                  >
-                  <p>{{ source.source_url }}</p>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <a
+                      :href="
+                        source.license === 'CC0-1.0'
+                          ? 'https://creativecommons.org/publicdomain/zero/1.0/'
+                          : 'https://creativecommons.org/licenses/by/4.0/'
+                      "
+                      rel="noopener noreferrer"
+                      target="_blank"
+                      class="underline"
+                      >{{ source.license }}</a
+                    >
+                    <a
+                      v-if="safeSourceUrl(source.source_url)"
+                      :href="safeSourceUrl(source.source_url)!"
+                      rel="noopener noreferrer"
+                      target="_blank"
+                      class="underline wrap-anywhere"
+                      >{{ source.source_url }}</a
+                    >
+                    <span v-else-if="source.source_url" class="text-muted-foreground wrap-anywhere">{{
+                      source.source_url
+                    }}</span>
+                  </div>
                   <p>{{ source.license_notice }}</p>
-                  <p v-for="(change, n) in source.changes" :key="n">
-                    {{ change.date }} · {{ change.author }} · {{ change.log }}
+                  <p v-for="(change, n) in source.changes" :key="n" class="text-xs text-muted-foreground">
+                    {{ formatChangeDate(change.date) }} · {{ change.author }} · {{ change.log }}
                   </p>
                 </div>
               </template>
-              <p>Aus H5P ins Kursformat übertragen.</p>
+              <p class="mt-1 text-xs text-muted-foreground">Aus H5P ins Kursformat übertragen.</p>
             </Disclosure>
           </div>
           <template v-if="review">

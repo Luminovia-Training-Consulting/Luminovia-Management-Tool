@@ -13,7 +13,13 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 pub(crate) struct Command {
     p_action: String,
     #[serde(default = "empty")]
-    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Value>", optional))]
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(
+            type = "AcademySupportGrant | { id: string } | Record<string, never>",
+            optional
+        )
+    )]
     p_payload: Value,
 }
 
@@ -24,7 +30,9 @@ fn empty() -> Value {
     json!({})
 }
 
-struct Subject {
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademySupportSubject"))]
+pub(crate) struct Subject {
     id: String,
     installation: String,
     edition: String,
@@ -45,7 +53,9 @@ impl Subject {
     }
 }
 
-struct Grant {
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademySupportGrant"))]
+pub(crate) struct Grant {
     id: String,
     recipient: String,
     email: String,
@@ -54,8 +64,11 @@ struct Grant {
     course: Option<String>,
     purpose: String,
     duration: i32,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "string"))]
     granted: Timestamp,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "string"))]
     expires: Timestamp,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "string | null"))]
     revoked: Option<Timestamp>,
     revoked_by: Option<String>,
 }

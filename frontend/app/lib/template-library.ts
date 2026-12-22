@@ -1,6 +1,17 @@
 import { z } from 'zod'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { assertCurrent } from './portal-setup'
+import type { NativeRpcArgs, NativeRpcName } from './scoped-rpc'
+
+type CourseLibraryRpc = Extract<NativeRpcName, 'course_library'>
+type TemplateLookupArgs = Omit<
+  Extract<NativeRpcArgs<CourseLibraryRpc>, { p_lookup: 'templates' }>,
+  'company' | 'after'
+> & { company?: string | null; after?: string | null }
+type LinkedLookupArgs = Omit<
+  Extract<NativeRpcArgs<CourseLibraryRpc>, { p_lookup: 'linked' }>,
+  'before_at' | 'before_id'
+> & { before_at?: string | null; before_id?: string | null }
 
 export type TemplateContext = { client: SupabaseClient; session: Session; signal: AbortSignal }
 const id = z.uuid()
@@ -32,11 +43,14 @@ export function templatePage(data: unknown, after?: string) {
   return rows
 }
 
-async function library({ client, session, signal }: TemplateContext, args: Record<string, unknown>) {
+async function library(
+  { client, session, signal }: TemplateContext,
+  args: TemplateLookupArgs | LinkedLookupArgs,
+) {
   await assertCurrent(client, session)
   signal.throwIfAborted()
   const { data, error } = await client
-    .rpc('course_library', args)
+    .rpc('course_library' satisfies CourseLibraryRpc, args)
     .setHeader('Authorization', 'Bearer ' + session.access_token)
     .abortSignal(signal)
   signal.throwIfAborted()

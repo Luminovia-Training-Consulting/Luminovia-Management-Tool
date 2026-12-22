@@ -5,20 +5,26 @@ use crate::invoice_repository::records::instant;
 use sqlx::postgres::PgRow;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ForumThreadsListInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct List {
+pub(crate) struct List {
     p_search: Option<String>,
     p_category_id: Option<String>,
     p_include_archived: Option<bool>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ForumKeyInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Key {
+pub(crate) struct Key {
     p_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ForumEmptyInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Empty {}
+pub(crate) struct Empty {}
 
 fn thread_item(r: &PgRow) -> Result<Value> {
     Ok(json!({
@@ -68,8 +74,10 @@ pub(super) async fn thread(db: &mut PgConnection, input: Key) -> Result<Value> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ForumQuoteInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Quote {
+pub(crate) struct Quote {
     p_thread_id: String,
     p_post_id: String,
 }

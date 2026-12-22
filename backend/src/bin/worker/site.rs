@@ -39,6 +39,12 @@ pub(super) fn connect(origin: &str) -> Result<(Url, Client), &'static str> {
 use reqwest::header::HeaderValue;
 use serde_json::Value;
 const MAX_HTTP_RESPONSE: usize = 1024 * 1024;
+const RESERVE_DOCUMENT_TIMEOUT: Duration = Duration::from_secs(42);
+
+fn operation_timeout(operation: &str) -> Option<Duration> {
+    (operation == "reserve_document").then_some(RESERVE_DOCUMENT_TIMEOUT)
+}
+
 pub(super) async fn post_user(
     client: &Client,
     root: &Url,
@@ -78,14 +84,15 @@ pub(super) async fn post_bounded(
     if payload.len() > 16 * 1024 {
         return Err(400);
     }
-    let response = client
+    let mut request = client
         .post(url)
         .header("authorization", authorization)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(payload)
-        .send()
-        .await
-        .map_err(|_| 503u16)?;
+        .body(payload);
+    if let Some(timeout) = operation_timeout(operation) {
+        request = request.timeout(timeout);
+    }
+    let response = request.send().await.map_err(|_| 503u16)?;
     // Keep the reservation timeout distinct from a generic service outage.
     // Do not forward the upstream response body or change unrelated RPCs.
     if operation == "reserve_document" && response.status().as_u16() == 408 {
@@ -118,4 +125,19 @@ pub(super) async fn post_bounded(
         .await
         .map_err(|_| 503u16)?;
     serde_json::from_slice(&bytes).map_err(|_| 503)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reserve_document_uses_42s_per_request_timeout_only() {
+        assert_eq!(
+            operation_timeout("reserve_document"),
+            Some(Duration::from_secs(42))
+        );
+        assert_eq!(operation_timeout("reserve_academy_account"), None);
+        assert_eq!(operation_timeout("other_rpc"), None);
+    }
 }

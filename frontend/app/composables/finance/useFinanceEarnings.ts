@@ -70,11 +70,12 @@ export function useFinanceEarnings(deps: FinanceEarningsDeps) {
     earningsError.value = undefined
     earningsLoading.value = true
     try {
+      const req = earningRequest(current, claim)
       const data = await sessionRequest(
         deps.client,
         owner,
         'finance_earnings_snapshot',
-        earningRequest(current, claim),
+        { p_all: req.p_all, p_claim_id: req.p_claim_id ?? null },
         signal,
       )
       if (!signal.aborted) earnings.value = parseEarnings(data, owner.user.id, current, claim)
@@ -100,7 +101,13 @@ export function useFinanceEarnings(deps: FinanceEarningsDeps) {
       try {
         const report = await reconciliation(
           (method, ...args) =>
-            sessionRequest(deps.client!, owner, method, (args[0] ?? {}) as Record<string, unknown>, signal),
+            sessionRequest(
+              deps.client!,
+              owner,
+              method,
+              (args[0] ?? {}) as import('~/lib/order-request').SessionRpcArgs<typeof method>,
+              signal,
+            ),
           row.claim_id,
         )
         if (!signal.aborted) reconciliationReport.value = report

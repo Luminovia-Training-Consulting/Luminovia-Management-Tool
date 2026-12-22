@@ -86,7 +86,9 @@ pub(super) async fn begin(
         .await?;
     Ok(tx)
 }
-pub(super) async fn extend_import_timeout(db: &mut PgConnection) -> Result<(), sqlx::Error> {
+pub(in crate::invoice_repository) async fn extend_import_timeout(
+    db: &mut PgConnection,
+) -> Result<(), sqlx::Error> {
     local_context!(db, "statement_timeout" => @fixed:"15000ms").await?;
     Ok(())
 }

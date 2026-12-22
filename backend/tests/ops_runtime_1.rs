@@ -1,7 +1,4 @@
-//! Batch-1 operational runtime tests ported from `scripts/runtime-*.test.mjs`.
-//!
-//! Purely frontend tests (`tests/frontend-checks/runtime-theme-contrast.test.mjs`,
-//! `tests/frontend-checks/runtime-vite-watch.test.mjs`) remain in Node.
+//! Batch-1 operational runtime tests for the Rust backend and deployment contracts.
 #![cfg(feature = "finance-db")]
 
 #[path = "ops_runtime_1/academy_browser.rs"]

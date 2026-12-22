@@ -6,6 +6,8 @@ use crate::invoice_repository::ReadError;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+const MAX_COURSE_JSONB_BYTES: usize = 524_288;
+
 pub(in crate::invoice_repository) struct CourseDigest {
     current: [u8; 32],
     previous: Option<[u8; 32]>,
@@ -45,7 +47,7 @@ impl CourseDigest {
                 .finalize()
                 .into()
         };
-        let normalized = jsonb(payload, 196_608).ok_or(ReadError::BadRequest)?;
+        let normalized = jsonb(payload, MAX_COURSE_JSONB_BYTES).ok_or(ReadError::BadRequest)?;
         let original = canonical(payload);
         Ok(Self {
             current: hash(&normalized),
@@ -63,5 +65,22 @@ impl CourseDigest {
                 .previous
                 .as_ref()
                 .is_some_and(|old| old.as_slice() == saved)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn course_digest_accepts_payloads_between_196kib_and_512kib() {
+        let mid = json!({ "course": { "syllabus": "a".repeat(220_000) } });
+        assert!(CourseDigest::company("org", &mid).is_ok());
+
+        let too_large = json!({ "course": { "syllabus": "a".repeat(MAX_COURSE_JSONB_BYTES) } });
+        assert_eq!(
+            CourseDigest::company("org", &too_large).err(),
+            Some(ReadError::BadRequest)
+        );
     }
 }

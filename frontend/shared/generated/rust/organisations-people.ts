@@ -103,6 +103,8 @@ export type SetAccountRolesCheckedInput = {
   p_participant_class_id: string | null
 }
 
+export type KnowledgeCategoriesInput = { p_kind: string }
+
 export type TaxonomyCatalogueInput = {
   p_search: string | null
   p_kind?: string
@@ -204,6 +206,8 @@ export type SessionDirectoryInput =
       parents: boolean
     }
 
+export type ParticipantsEmptyInput = Record<symbol, never>
+
 export type ParticipantsCompanyInput = { p_organisation_id: string }
 
 export type CompanyEmployeeAccountsInput = {
@@ -211,4 +215,51 @@ export type CompanyEmployeeAccountsInput = {
   p_before_at: string | null
   p_before_id: string | null
   p_limit?: number
+}
+
+export type CompanyParticipantAssignableCoursesInput = {
+  p_organisation_id: string
+  p_user_id: string
+  p_limit?: number
+  p_offset?: number
+  p_search?: string
+}
+
+export type SetCompanyParticipantReferenceInput = {
+  p_organisation_id: string
+  p_user_id: string
+  p_expected_version: number
+  p_reference: string | null
+}
+
+export type SetCompanyParticipantClassInput = {
+  p_organisation_id: string
+  p_user_id: string
+  p_expected_version: number
+  p_class_id: string | null
+}
+
+export type RequestCompanyParticipantLinkInput = {
+  p_organisation_id: string
+  p_luminovia_user_id: string
+  p_request_id: string
+}
+
+export type AcceptCompanyParticipantInvitationInput = {
+  p_organisation_id: string
+  p_request_id: string
+  p_expected_version: number
+}
+
+export type RemoveCompanyParticipantInput = {
+  p_organisation_id: string
+  p_user_id: string
+  p_request_id: string
+  p_expected_version: number
+}
+
+export type AssignCompanyParticipantCoursesInput = {
+  p_organisation_id: string
+  p_user_id: string
+  p_run_ids: Array<string>
 }

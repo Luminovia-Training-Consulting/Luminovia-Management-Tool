@@ -16,6 +16,9 @@ import {
   type IntakeCursor,
 } from '~/lib/finance-ledger-schema'
 import type { FinanceRequest } from '~/lib/finance-routes'
+import ExportButton from '~/components/atoms/ExportButton.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Select from '~/components/ui/Select.vue'
 import Button from '~/components/ui/Button.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -155,9 +158,8 @@ async function decide(row: IntakeRow, action: IntakeDecision) {
 onMounted(() => load())
 </script>
 <template>
-  <section class="space-y-4">
-    <div class="flex flex-wrap items-center gap-3">
-      <h2 class="flex-1 text-xl font-semibold">Eingangsprüfung</h2>
+  <section class="space-y-4" aria-label="Eingangsprüfung">
+    <div class="flex flex-wrap items-center justify-end gap-3">
       <Select
         class="max-w-52"
         :model-value="status"
@@ -170,19 +172,23 @@ onMounted(() => load())
     </div>
     <AsyncState v-if="failure" :state="failure" @retry="load()" />
     <template v-else>
-      <p v-if="message" role="status">{{ message }}</p>
-      <p v-if="errorText" role="alert" class="text-destructive">{{ errorText }}</p>
+      <Alert v-if="message" tone="success">{{ message }}</Alert>
+      <Alert v-if="errorText" tone="destructive">{{ errorText }}</Alert>
       <Card v-for="row in rows" :key="row.id" class="space-y-3 break-words">
-        <h3 class="font-semibold">
-          {{ row.organisation_name }} · {{ row.number }}
-          <span v-if="status === 'all'" class="font-normal text-muted-foreground">
-            · {{ labels[row.status] }}
-          </span>
-        </h3>
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="font-semibold">{{ row.organisation_name }} · {{ row.number }}</h3>
+          <Badge
+            :variant="
+              row.status === 'approved' ? 'success' : row.status === 'rejected' ? 'destructive' : 'warning'
+            "
+          >
+            {{ labels[row.status] }}
+          </Badge>
+        </div>
         <p class="text-sm text-muted-foreground">
           {{ invoiceDate(row.issued_on) }} · Fällig {{ invoiceDate(row.due_on) }}
         </p>
-        <p>
+        <p class="tabular-nums">
           Rechnung {{ money(row.total_amount, row.currency) }} · Vereinbart
           {{ money(row.accepted_amount, row.currency) }}
         </p>
@@ -194,12 +200,12 @@ onMounted(() => load())
           </li>
         </ul>
         <div class="flex flex-wrap gap-2">
-          <Button
+          <ExportButton
             v-if="row.document_id && row.document_version_id"
-            variant="outline"
+            format="pdf"
             :disabled="busy"
             @click="pdf(row)"
-            >Eingereichte PDF</Button
+            >Eingereichte PDF</ExportButton
           >
           <Button
             v-if="row.status === 'pending' && selected !== row.id"

@@ -10,7 +10,7 @@ pub(crate) mod venues;
 pub use delivery_view::DeliveryRequest;
 pub(crate) mod overview;
 pub use overview::PreparationRequest;
-mod readiness;
+pub(crate) mod readiness;
 pub(super) mod receipts;
 
 use super::{

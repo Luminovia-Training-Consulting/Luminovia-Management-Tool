@@ -52,7 +52,11 @@ function change(action: GradeChange) {
             >Veröffentlichte Noten als CSV</ExportButton
           >
           <Alert v-if="transferError" tone="destructive">{{ transferError }}</Alert>
-          <p v-if="!value.learners.length">Keine Teilnehmenden auf dieser Seite.</p>
+          <AsyncState
+            v-if="!value.learners.length"
+            state="empty"
+            message="Keine Teilnehmenden auf dieser Seite."
+          />
           <CourseGradeRow
             v-for="person in value.learners"
             :key="person.user_id"
@@ -79,7 +83,7 @@ function change(action: GradeChange) {
           ><p>Deine Note · {{ markText(value.own_grade) }}</p>
           <CourseGradeHistory :room="room" :user="null"
         /></template>
-        <p v-else>Noch keine Bewertung veröffentlicht.</p>
+        <AsyncState v-else state="empty" message="Noch keine Bewertung veröffentlicht." />
       </fieldset>
     </template>
   </Card>

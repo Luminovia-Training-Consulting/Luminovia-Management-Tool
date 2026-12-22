@@ -84,6 +84,7 @@ const instant = z
   .meta({ format: 'date-time' })
 export const jobSchema = z.object({
   id: z.uuid(),
+  course_run_id: z.uuid().nullish(),
   title: z.string(),
   description: z.string(),
   customer_name: z.string(),
@@ -213,6 +214,7 @@ export const jobDashboardSchema = z.object({
           ),
         job: z.object({
           id: z.uuid(),
+          course_run_id: z.uuid().nullish(),
           title: z.string(),
           company_internal: z.boolean().optional().meta({
             description: 'Internal billing. Only an explicit accepted fee is displayed.',

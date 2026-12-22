@@ -64,16 +64,17 @@ function evidence(key: string) {
 }
 </script>
 <template>
-  <section class="grid min-w-0 gap-3 border-t pt-4">
+  <section class="grid min-w-0 gap-3">
     <h3 class="font-semibold">Anwesenheitsliste</h3>
-    <label
-      >Termin<Select v-model="id" :disabled="busy"
-        ><option value="">Termin auswählen</option>
+    <label class="grid gap-1 text-sm">
+      <span class="font-medium">Termin</span>
+      <Select v-model="id" :disabled="busy">
+        <option value="">Termin auswählen</option>
         <option v-for="item in room.registerSessions" :key="item.id" :value="item.id">
           {{ courseTime(item.starts_at, zone) }} – {{ courseTime(item.ends_at, zone) }}
-        </option></Select
-      ></label
-    >
+        </option>
+      </Select>
+    </label>
     <template v-if="id">
       <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
       <AsyncState v-if="!value" :state="status" @retry="reload" />
@@ -84,6 +85,7 @@ function evidence(key: string) {
           <Button
             v-if="room.academy && entry.resource_id === null"
             variant="outline"
+            class="justify-self-start"
             :disabled="busy"
             @click="evidence(entry.id)"
             >Nachweis herunterladen</Button
@@ -96,6 +98,7 @@ function evidence(key: string) {
               ) && entry.resource_id
             "
             variant="outline"
+            class="justify-self-start"
             :disabled="busy"
             @click="$emit('download', entry.resource_id)"
             >Nachweis herunterladen</Button
@@ -117,7 +120,12 @@ function evidence(key: string) {
         </Disclosure>
         <Alert v-if="transferError" tone="destructive">{{ transferError }}</Alert>
       </template>
-      <Button v-if="value && !warning" variant="outline" :disabled="busy" @click="reload"
+      <Button
+        v-if="value && !warning"
+        variant="outline"
+        class="justify-self-start"
+        :disabled="busy"
+        @click="reload"
         >Liste aktualisieren</Button
       >
     </template>

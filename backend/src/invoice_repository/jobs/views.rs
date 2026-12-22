@@ -4,22 +4,28 @@ use jiff::{civil::Date, tz::TimeZone};
 use serde::Serialize;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveJobViewInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_id: String,
     p_expected_version: i32,
     p_name: String,
     p_filters: Filters,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RemoveJobViewInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Remove {
+pub(crate) struct Remove {
     p_id: String,
     p_expected_version: i32,
 }
 #[derive(Deserialize, Serialize, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobViewFilters"))]
 #[serde(default, deny_unknown_fields)]
-pub(super) struct Filters {
+pub(crate) struct Filters {
     pub q: String,
     pub customer: String,
     pub topic_ids: Vec<String>,

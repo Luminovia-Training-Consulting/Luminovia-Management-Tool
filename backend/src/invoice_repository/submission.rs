@@ -71,7 +71,19 @@ macro_rules! submission_args{
  struct $name{p_client_id:String,p_number:String,p_document_version_id:String,p_issued_on:String,$($field:$ty),+}
  }
 }
-submission_args!(Standard,p_claim_ids:Vec<String>,p_due_on:Option<String>);
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SubmitInvoiceInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Standard {
+    p_client_id: String,
+    p_number: String,
+    p_document_version_id: String,
+    p_issued_on: String,
+    p_claim_ids: Vec<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    p_due_on: Option<String>,
+}
 submission_args!(Exception,p_exception_id:String);
 submission_args!(Series,p_approval_id:String);
 

@@ -41,11 +41,18 @@ export function dashboardScope(roles: readonly string[], operations: boolean) {
     summary: client || staff,
   }
 }
-export async function readScope(rpc: ScopedRpc, actor: string, operations: boolean) {
-  const roles = z
-    .array(z.string())
-    .parse(await rpc('session_directory', { p_lookup: 'roles', user: z.uuid().parse(actor) }))
-  return dashboardScope(roles, operations)
+export async function readScope(
+  rpc: ScopedRpc,
+  actor: string,
+  operations: boolean,
+  roles?: readonly string[],
+) {
+  const resolved =
+    roles ??
+    z
+      .array(z.string())
+      .parse(await rpc('session_directory', { p_lookup: 'roles', user: z.uuid().parse(actor) }))
+  return dashboardScope(resolved, operations)
 }
 export async function readLayout(rpc: ScopedRpc) {
   return dashboardPreferencesSchema.parse(await rpc('dashboard_preferences', {}))

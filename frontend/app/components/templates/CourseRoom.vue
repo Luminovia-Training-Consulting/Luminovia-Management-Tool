@@ -195,13 +195,23 @@ async function download(id: string) {
       >
         Kein Zugriff auf die Kursaufgaben.
       </Alert>
-      <CourseAssignments
-        v-else-if="ctx"
-        :ctx="ctx"
-        :room="workspace"
-        :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
-        :disabled="busy || locked"
-      />
+      <template v-else-if="ctx">
+        <CourseAssignments
+          :ctx="ctx"
+          :room="workspace"
+          :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
+          :disabled="busy || locked"
+          :eager="hasAssignmentLink"
+        />
+        <CourseSubmissions
+          v-if="hasAssignmentLink"
+          :ctx="ctx"
+          :room="workspace"
+          :zone="zone ?? workspace.zone ?? null"
+          :disabled="busy || locked"
+          eager
+        />
+      </template>
     </template>
     <template v-else-if="section === 'submissions'">
       <Alert v-if="!workspace.lms" tone="info">

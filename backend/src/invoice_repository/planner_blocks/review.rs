@@ -10,8 +10,10 @@ pub(super) struct Offers {
     p_job_ids: Vec<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TrainingBlockReviewInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Job {
+pub(crate) struct Job {
     p_job_id: String,
 }
 #[derive(Deserialize)]

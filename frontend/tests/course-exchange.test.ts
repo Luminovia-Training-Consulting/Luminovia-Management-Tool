@@ -308,4 +308,105 @@ describe('nuxt course import and durable file references', () => {
     expect(callsByKey.get(plan[1]!.key)).toBe(3)
     expect(callsByKey.get(plan[2]!.key)).toBe(1)
   })
+  it('enforces the 120-course quota only for luminovia.course JSONs inside a ZIP archive', async () => {
+    const { BlobWriter, TextReader, ZipWriter } = await import('@zip.js/zip.js')
+    const writer = new ZipWriter(new BlobWriter('application/zip'))
+    const base = courseJsonExample('template')
+    for (let i = 0; i < 120; i++) {
+      const course = structuredClone(base)
+      course.course.title = 'Kurs ' + i
+      await writer.add(`courses/course-${i}.json`, new TextReader(JSON.stringify(course)))
+    }
+    await writer.add('manifest.json', new TextReader(JSON.stringify({ format: 'meta.manifest', count: 120 })))
+    await writer.add(
+      'schema.json',
+      new TextReader(JSON.stringify({ $schema: 'https://json-schema.org/draft/2020-12/schema' })),
+    )
+    const blob = await writer.close()
+    const entries = await readCourseJsonBatch([new File([blob], 'bundle.zip', { type: 'application/zip' })])
+    expect(entries).toHaveLength(120)
+    expect(entries.every((entry) => entry.status === 'ready')).toBe(true)
+
+    const overflowWriter = new ZipWriter(new BlobWriter('application/zip'))
+    for (let i = 0; i < 121; i++) {
+      const course = structuredClone(base)
+      course.course.title = 'Kurs ' + i
+      await overflowWriter.add(`courses/course-${i}.json`, new TextReader(JSON.stringify(course)))
+    }
+    const overflowBlob = await overflowWriter.close()
+    await expect(
+      readCourseJsonBatch([new File([overflowBlob], 'overflow.zip', { type: 'application/zip' })]),
+    ).rejects.toThrow('course_json_batch_file_count')
+  })
+  it('pauses remaining batch items after 3 consecutive transient failures', async () => {
+    const base = courseJsonExample('template')
+    const files = [0, 1, 2, 3].map((i) => {
+      const copy = structuredClone(base)
+      copy.course.title = 'Circuit ' + i
+      return new File([JSON.stringify(copy)], `circuit-${i}.json`)
+    })
+    const entries = await readCourseJsonBatch(files)
+    const ready = entries.filter((entry) => entry.status === 'ready')
+    const plan = await createCourseJsonBatchPlan(
+      ready.map((entry) => ({ entry, organisationId: company, publish: false, assign: false })),
+      actor,
+    )
+    const seen: string[] = []
+    const outcomes = await applyCourseJsonBatch(
+      plan,
+      async (attempt) => {
+        seen.push(attempt.key)
+        courseJsonFailure({ message: 'gateway timeout' }, { status: 504 })
+      },
+      { retryDelaysMs: [] },
+    )
+    expect(seen).toEqual([plan[0]!.key, plan[1]!.key, plan[2]!.key])
+    expect(outcomes.map((item) => item.status)).toEqual(['failed', 'failed', 'failed'])
+  })
+  it('hydrates worker-computed normalized hashes and verified material bytes without recomputing', async () => {
+    const { hydrateWorkerReadPayload, packWorkerReadPayload } = await import('../app/lib/exchange-inspect')
+    const { getCourseJsonNormalizedHash } = await import('../shared/courses/course-json-batch')
+    const { getVerifiedCourseJsonBytes } = await import('../shared/courses/course-json-package')
+    const sample = courseJsonExample('course')
+    const result = await inspectPackages([new File([JSON.stringify(sample)], 'worker.json')])
+    expect('entries' in result).toBe(true)
+    const packed = packWorkerReadPayload(result)
+    expect(packed.transfer).toHaveLength(1)
+    const cloned = structuredClone(packed.payload, { transfer: packed.transfer })
+    const hydrated = hydrateWorkerReadPayload(cloned)
+    expect('entries' in hydrated).toBe(true)
+    if (!('entries' in hydrated)) throw new Error('expected entries')
+    const first = hydrated.entries[0]
+    expect(first?.status).toBe('ready')
+    if (first?.status !== 'ready') throw new Error('expected ready')
+    expect(getCourseJsonNormalizedHash(first.packageData)).toMatch(/^[a-f0-9]{64}$/)
+    expect(getVerifiedCourseJsonBytes(first.packageData.materials![0]!)).toBeInstanceOf(Uint8Array)
+  })
+  it('rejects course JSON whose metadata without embedded materials exceeds 512 KiB', async () => {
+    const { maximumCourseJsonMetadataBytes } = await import('../shared/courses/course-json-package')
+    expect(maximumCourseJsonMetadataBytes).toBe(524_288)
+    const oversized = structuredClone(courseJsonExample('offer'))
+    // Control chars serialize as 6-byte JSON escapes (\u0001) while counting as 1 code unit in Zod max checks.
+    const esc = '\u0001'
+    oversized.course.syllabus = esc.repeat(30_000)
+    oversized.course.description = esc.repeat(12_000)
+    oversized.course.prerequisites = esc.repeat(8_000)
+    oversized.offer!.description = esc.repeat(12_000)
+    oversized.offer!.terms = esc.repeat(12_000)
+    const euroTopics = Array.from({ length: 50 }, (_, i) => ({
+      kind: 'topic',
+      label_de: '€'.repeat(190) + String(i).padStart(3, '0'),
+      label_en: '€'.repeat(190) + String(i).padStart(3, '0'),
+    }))
+    oversized.course.topics = euroTopics
+    oversized.offer!.topics = euroTopics
+    oversized.materials = []
+    expect(new TextEncoder().encode(JSON.stringify(oversized)).length).toBeGreaterThan(
+      maximumCourseJsonMetadataBytes,
+    )
+    const read = await inspectPackages([new File([JSON.stringify(oversized)], 'oversized.json')])
+    expect(read).toMatchObject({
+      entries: [{ status: 'invalid', diagnostic: { path: '$', code: 'SIZE' } }],
+    })
+  })
 })

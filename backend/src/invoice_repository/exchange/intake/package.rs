@@ -2,8 +2,10 @@ use super::{BAD, Deserialize, Failure, Result, Schedule, Value, id, rules::Publi
 use serde_json::Number;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseJsonPackage"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Package {
+pub(crate) struct Package {
     format: String,
     version: u8,
     organisation_name: Option<String>,
@@ -11,60 +13,87 @@ pub(super) struct Package {
     pub run: Run,
     pub offer: Offer,
     #[serde(default)]
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(as = "Option<Vec<super::materials::Material>>", optional)
+    )]
     pub materials: Vec<super::materials::Material>,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseJsonCourse"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Course {
+pub(crate) struct Course {
     pub title: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     pub description: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     pub syllabus: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     pub prerequisites: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     pub exam_required: bool,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Vec<Topic>>", optional))]
     pub topics: Vec<Topic>,
     pub planning_budget: Option<Budget>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseJsonTopic"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Topic {
+pub(crate) struct Topic {
     pub kind: String,
     pub label_de: String,
     pub label_en: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseJsonBudget"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Budget {
+pub(crate) struct Budget {
     pub currency: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub amount: Number,
     pub rate_unit: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseJsonRun"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Run {
+pub(crate) struct Run {
     pub time_zone: String,
     pub delivery_type: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     pub venue: String,
     pub teaching_language: Option<String>,
     pub exam_required: Option<bool>,
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(type = "Array<{ starts_at: string; ends_at: string }>")
+    )]
     pub sessions: Vec<Value>,
     pub delivery: Option<super::delivery::Delivery>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseJsonAssignee"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Assignee {
+pub(crate) struct Assignee {
     pub display_name: String,
     pub account_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseJsonOffer"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Offer {
+pub(crate) struct Offer {
     pub linked_course: bool,
     audience: String,
     pub title: Option<String>,
@@ -74,10 +103,13 @@ pub(super) struct Offer {
     pub location: Option<String>,
     pub claim_deadline: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     requires_contract: bool,
     #[serde(deserialize_with = "publication")]
+    #[cfg_attr(feature = "ts-bindings", ts(type = "'published' | 'recorded'"))]
     pub publication: Publication,
     pub assignee: Assignee,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     pub internal_customer_price: Number,
     pub existing_job_id: Option<String>,
     pricing: Option<Value>,

@@ -2,6 +2,8 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import CourseResourceList from '~/components/organisms/CourseResourceList.vue'
 import CourseMaterialShareForm from '~/components/organisms/CourseMaterialShareForm.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import { courseFailure } from '~/lib/course-library'
 import { uploadFailure } from '~/lib/document-upload'
@@ -140,12 +142,12 @@ async function execute(action: 'resource_remove' | 'resource_acknowledge' | 'sha
 </script>
 
 <template>
-  <p v-if="!workspace.lms && !workspace.academy" class="text-xs text-muted-foreground">
+  <Alert v-if="!workspace.lms && !workspace.academy" tone="info">
     Das LMS ist für diesen Kurs deaktiviert. Hier siehst du die für dich freigegebenen Kursmaterialien.
-  </p>
-  <p v-if="busy" role="status">Anfrage wird verarbeitet …</p>
-  <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
-  <p v-if="!groups.length" class="text-muted-foreground">Keine Kursmaterialien freigegeben.</p>
+  </Alert>
+  <Alert v-if="busy" tone="info">Anfrage wird verarbeitet …</Alert>
+  <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+  <AsyncState v-if="!groups.length" state="empty" message="Keine Kursmaterialien freigegeben." />
   <CourseResourceList
     v-for="group in groups"
     :key="group.title"
@@ -158,9 +160,9 @@ async function execute(action: 'resource_remove' | 'resource_acknowledge' | 'sha
     @ack="execute('resource_acknowledge', $event)"
     @remove="execute('resource_remove', $event)"
   />
-  <p v-if="mayShare(workspace) && !company" class="text-muted-foreground">
+  <Alert v-if="mayShare(workspace) && !company" tone="info">
     Für Materialfreigaben muss der Durchführung eine Firma zugeordnet sein.
-  </p>
+  </Alert>
   <CourseMaterialShareForm
     v-if="mayShare(workspace) && company"
     v-model:chosen="chosen"
@@ -174,5 +176,7 @@ async function execute(action: 'resource_remove' | 'resource_acknowledge' | 'sha
     @select="select"
     @submit="execute('share')"
   />
-  <Button variant="outline" :disabled="busy" @click="$emit('refresh')">Materialien aktualisieren</Button>
+  <Button variant="outline" class="justify-self-start" :disabled="busy" @click="$emit('refresh')"
+    >Materialien aktualisieren</Button
+  >
 </template>

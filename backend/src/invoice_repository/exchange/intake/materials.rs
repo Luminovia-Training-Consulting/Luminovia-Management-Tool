@@ -8,8 +8,10 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseJsonMaterial"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Material {
+pub(crate) struct Material {
     version_id: String,
     sha256: String,
     audience: String,

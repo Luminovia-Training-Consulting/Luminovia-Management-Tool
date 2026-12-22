@@ -48,10 +48,22 @@ export type AnnouncementRevisionInput = { p_revision_id: string }
 
 export type AdminAnnouncementKeyInput = { p_id: string }
 
+export type AnnouncementDraftPayload = {
+  title_de: string
+  title_en: string
+  body_de: string
+  body_en: string
+  important: boolean
+  audience_roles: Array<string>
+  starts_at: string
+  ends_at: string
+  time_zone: string
+}
+
 export type ManageAnnouncementInput = {
   p_id: string | null
   p_request_id: string
   p_expected_version: number
   p_action: string
-  p_payload?: JsonValue
+  p_payload?: AnnouncementDraftPayload | Record<string, never>
 }

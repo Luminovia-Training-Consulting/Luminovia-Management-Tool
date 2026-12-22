@@ -11,6 +11,7 @@ import {
   type ControlCenter,
 } from '~/lib/control'
 import { exportForecast } from '~/lib/finance-forecast'
+import { invoiceDate, money } from '~/lib/finance'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import OperationsQueue from '~/components/molecules/OperationsQueue.vue'
@@ -22,6 +23,16 @@ import Card from '~/components/ui/Card.vue'
 import StartPlanning from './StartPlanning.vue'
 import TrainingIndicators from './TrainingIndicators.vue'
 const props = defineProps<{ ctx: AdminContext }>()
+const monthFormatter = new Intl.DateTimeFormat('de-DE', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+})
+function formatMonth(value: string) {
+  const key = value.slice(0, 7)
+  const parsed = new Date(key + '-01T00:00:00Z')
+  return Number.isNaN(parsed.getTime()) ? key : monthFormatter.format(parsed)
+}
 const has = (permission: string) => props.ctx.permissions.includes(permission)
 const draft = ref(defaultPeriod(props.ctx.zone)),
   period = shallowRef({ ...draft.value }),
@@ -101,8 +112,9 @@ void refresh()
       </div>
     </header>
     <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="refresh">
-      <label>Von<Input v-model="draft.from" type="date" required /></label
-      ><label>Bis (exklusiv)<Input v-model="draft.until" type="date" required /></label
+      <label class="grid gap-1 text-sm">Von<Input v-model="draft.from" type="date" required /></label
+      ><label class="grid gap-1 text-sm"
+        >Bis (exklusiv)<Input v-model="draft.until" type="date" required /></label
       ><Button type="submit" :disabled="!validPeriod(draft) || exporting">Aktualisieren</Button>
     </form>
     <Alert v-if="!validPeriod(draft)" tone="warning" role="alert">
@@ -112,7 +124,7 @@ void refresh()
     <AsyncState v-else-if="!report" state="loading" />
     <template v-else>
       <p class="text-sm text-muted-foreground">
-        {{ report.from }} bis vor {{ report.until }} · {{ report.time_zone }}
+        {{ invoiceDate(report.from) }} bis vor {{ invoiceDate(report.until) }} · {{ report.time_zone }}
       </p>
       <div class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
         <OperationsQueue title="Unternehmensanfragen" :items="requests"
@@ -149,17 +161,27 @@ void refresh()
           ><div
             v-for="month in finance.months"
             :key="month.month + month.currency"
-            class="grid gap-2 border-t pt-2 md:grid-cols-2 xl:grid-cols-5"
+            class="grid gap-2 border-t pt-2 tabular-nums md:grid-cols-2 xl:grid-cols-5"
           >
-            <strong>{{ month.month.slice(0, 7) }} · {{ month.currency }}</strong>
-            <span>Honorare {{ month.accepted_lecturer_cost.toLocaleString('de') }}</span
-            ><span>Zahlungen {{ month.lecturer_invoice_payments.toLocaleString('de') }}</span>
+            <strong>{{ formatMonth(month.month) }} · {{ month.currency }}</strong>
+            <span>Honorare {{ money(month.accepted_lecturer_cost, month.currency) }}</span
+            ><span>Zahlungen {{ money(month.lecturer_invoice_payments, month.currency) }}</span>
             <template v-if="finance.gross_authorized"
               ><span
-                >Umsatz {{ month.accepted_gross_known?.toLocaleString('de') ?? 'unbekannt' }}
+                >Umsatz
+                {{
+                  month.accepted_gross_known !== null
+                    ? money(month.accepted_gross_known, month.currency)
+                    : 'unbekannt'
+                }}
                 {{ month.unknown_gross_claims ? '(' + month.unknown_gross_claims + ' offen)' : '' }}</span
               ><span
-                >Marge {{ month.accepted_margin_known?.toLocaleString('de') ?? 'unbekannt' }}</span
+                >Marge
+                {{
+                  month.accepted_margin_known !== null
+                    ? money(month.accepted_margin_known, month.currency)
+                    : 'unbekannt'
+                }}</span
               ></template
             >
           </div></template

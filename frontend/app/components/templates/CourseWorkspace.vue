@@ -1,15 +1,27 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from '#app'
 import CourseDelivery from '~/components/templates/CourseDelivery.vue'
 import JobPublishDraft from '~/components/templates/JobPublishDraft.vue'
 import CourseOrderRow from '~/components/molecules/CourseOrderRow.vue'
 import CourseSchedule from '~/components/molecules/CourseSchedule.vue'
+import CompanyLecturerDecisionsList from '~/components/organisms/CompanyLecturerDecisionsList.vue'
 import CourseOverview from '~/components/organisms/CourseOverview.vue'
 import CourseRoom from '~/components/templates/CourseRoom.vue'
 import CourseLtiTools from '~/components/templates/CourseLtiTools.vue'
 import CourseSeriesRevision from './CourseSeriesRevision.vue'
+import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
+import { hasJobStaffRole } from '../../../shared/auth/internal-capabilities'
+import {
+  decideCompanyLecturer,
+  readCompanyLecturerDecisions,
+  readCompanyRejectedLecturers,
+  releaseCompanyRejection,
+  type CompanyLecturerDecision,
+  type CompanyRejectedLecturer,
+} from '~/lib/company-lecturer-decisions'
 import Button from '~/components/ui/Button.vue'
 import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 import type { CourseDetail, PriceView } from '~/lib/course-library'
@@ -20,9 +32,11 @@ const props = defineProps<{
   showPrices: boolean
   price?: PriceView
 }>()
-defineEmits<{ priceRequest: [id: string]; reload: [] }>()
+const emit = defineEmits<{ priceRequest: [id: string]; reload: [] }>()
 const route = useRoute()
+const portal = usePortal()
 const { permissions, session } = usePortalAuth()
+const { roles, loaded: rolesLoaded } = useSessionRoles(() => false)
 const router = useRouter()
 const allowedSections = [
   'dates',
@@ -35,6 +49,120 @@ const allowedSections = [
   'lti',
 ] as const
 const roomSections = ['materials', 'teaching', 'assignments', 'submissions'] as const
+
+const isCompanyViewer = computed(
+  () =>
+    Boolean(props.course.organisation_id) &&
+    !props.manageOrders &&
+    rolesLoaded.value &&
+    roles.value.includes('client') &&
+    !hasJobStaffRole(roles.value),
+)
+
+type JobDecisionState = {
+  decisions?: CompanyLecturerDecision[]
+  rejected?: CompanyRejectedLecturer[]
+  loading: boolean
+  busy: boolean
+  error: string
+  notice: string
+}
+
+const decisionStates = shallowRef<Record<string, JobDecisionState>>({})
+let decisionController: AbortController | undefined
+
+function resetDecisions() {
+  decisionController?.abort()
+  decisionController = undefined
+  decisionStates.value = {}
+}
+
+watch([() => props.course.id, () => session.value?.access_token], resetDecisions)
+onScopeDispose(resetDecisions)
+
+function stateFor(jobId: string): JobDecisionState {
+  return decisionStates.value[jobId] ?? { loading: false, busy: false, error: '', notice: '' }
+}
+
+function patchDecisionState(jobId: string, patch: Partial<JobDecisionState>) {
+  decisionStates.value = {
+    ...decisionStates.value,
+    [jobId]: { ...stateFor(jobId), ...patch },
+  }
+}
+
+function decisionContext() {
+  const current = session.value
+  if (!portal || !current) return undefined
+  decisionController ??= new AbortController()
+  return {
+    client: portal,
+    session: current,
+    signal: decisionController.signal,
+    permissions: permissions.value,
+  }
+}
+
+async function loadDecisions(jobId: string, preserveNotice = false) {
+  const ctx = decisionContext()
+  if (!ctx) return
+  patchDecisionState(jobId, { loading: true, error: '', ...(preserveNotice ? {} : { notice: '' }) })
+  try {
+    const [decisions, rejected] = await Promise.all([
+      readCompanyLecturerDecisions(ctx, jobId),
+      readCompanyRejectedLecturers(ctx, jobId),
+    ])
+    if (ctx.signal.aborted) return
+    patchDecisionState(jobId, { decisions, rejected, loading: false })
+  } catch {
+    if (!ctx.signal.aborted)
+      patchDecisionState(jobId, {
+        loading: false,
+        error: 'Dozentenentscheidungen konnten nicht geladen werden.',
+      })
+  }
+}
+
+async function submitDecision(jobId: string, claimId: string, decision: 'accepted' | 'rejected') {
+  const ctx = decisionContext()
+  if (!ctx || stateFor(jobId).busy) return
+  patchDecisionState(jobId, { busy: true, error: '', notice: '' })
+  try {
+    await decideCompanyLecturer(ctx, claimId, decision)
+    if (ctx.signal.aborted) return
+    patchDecisionState(jobId, {
+      busy: false,
+      notice: decision === 'accepted' ? 'Lehrkraft wurde akzeptiert.' : 'Lehrkraft wurde abgelehnt.',
+    })
+    await loadDecisions(jobId, true)
+    emit('reload')
+  } catch {
+    if (!ctx.signal.aborted)
+      patchDecisionState(jobId, {
+        busy: false,
+        error: 'Entscheidung konnte nicht gespeichert werden. Bitte aktuellen Stand prüfen.',
+      })
+  }
+}
+
+async function undoRejection(jobId: string, claimId: string) {
+  const ctx = decisionContext()
+  if (!ctx || stateFor(jobId).busy) return
+  patchDecisionState(jobId, { busy: true, error: '', notice: '' })
+  try {
+    await releaseCompanyRejection(ctx, claimId)
+    if (ctx.signal.aborted) return
+    patchDecisionState(jobId, { busy: false, notice: 'Ablehnung wurde aufgehoben.' })
+    await loadDecisions(jobId, true)
+    emit('reload')
+  } catch {
+    if (!ctx.signal.aborted)
+      patchDecisionState(jobId, {
+        busy: false,
+        error: 'Ablehnung konnte nicht aufgehoben werden. Bitte aktuellen Stand prüfen.',
+      })
+  }
+}
 
 const section = computed({
   get: () => {
@@ -113,6 +241,18 @@ const tabs = computed<TabItem[]>(() => [
             :job-id="job.id"
             :published="job.status === 'published'"
             @changed="$emit('reload')"
+          />
+          <CompanyLecturerDecisionsList
+            v-if="isCompanyViewer"
+            :decisions="stateFor(job.id).decisions"
+            :rejected="stateFor(job.id).rejected"
+            :loading="stateFor(job.id).loading"
+            :busy="stateFor(job.id).busy"
+            :error="stateFor(job.id).error"
+            :notice="stateFor(job.id).notice"
+            @load="loadDecisions(job.id)"
+            @decide="(claimId, decision) => submitDecision(job.id, claimId, decision)"
+            @release="(claimId) => undoRejection(job.id, claimId)"
           />
         </CourseOrderRow>
       </ul>

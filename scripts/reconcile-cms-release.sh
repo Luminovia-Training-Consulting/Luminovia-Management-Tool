@@ -120,6 +120,7 @@ if [[ "$1" == --local ]]; then
   package_dir="$(mktemp -d)"
   trap 'rm -rf -- "$package_dir"' EXIT
   npm ci
+  npm --prefix frontend ci
   npm run build
   CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo run --locked --manifest-path backend/Cargo.toml --features release-pack --bin luminovia-package -- --package-release --commit "$TARGET_SHA" --output "$package_dir"
 else

@@ -12,16 +12,21 @@ const SLOT: Failure = Failure::Invalid("course_json_delivery_session_invalid");
 const PLACE: Failure = Failure::Invalid("course_json_delivery_venue_unavailable");
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseJsonDelivery"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Delivery {
+pub(crate) struct Delivery {
     defaults: Value,
     overrides_enabled: bool,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Vec<Override>>", optional))]
     overrides: Vec<Override>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseJsonDeliveryOverride"))]
 #[serde(deny_unknown_fields)]
-struct Override {
+pub(crate) struct Override {
     starts_at: String,
     ends_at: String,
     config: Value,

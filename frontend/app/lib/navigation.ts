@@ -85,7 +85,7 @@ const portal: Group[] = [
     items: [
       { to: '/readiness', label: 'Kursvorbereitung', icon: ListChecks },
       { to: '/lms', label: 'Lernplattform', icon: GraduationCap, learning: true },
-      { to: '/delivery', label: 'Klassenbuch', icon: BookMarked, learning: true },
+      { to: '/delivery', label: 'Klassenbuch', icon: BookMarked },
       { to: '/my-reviews', label: 'Meine Bewertungen', icon: Star, learning: true },
     ],
   },
@@ -153,6 +153,8 @@ const academyRoutes = new Set([
   '/notifications',
   '/analytics/learning',
   '/finance/analytics/learning',
+  '/admin/finance/analytics/learning',
+  '/client/finance/analytics/learning',
   '/administration',
   '/administration/audit',
   '/administration/mail',
@@ -186,6 +188,8 @@ const clientRoutes = new Set([
   '/templates',
   '/courses/exchange',
   '/readiness',
+  '/delivery',
+  '/my-reviews',
   '/companies',
   '/people',
   '/finance',
@@ -229,22 +233,30 @@ export function navigation(
   path: string,
   academyAdmin = false,
   roles?: readonly string[],
+  rolesLoaded = true,
 ) {
   const hasStaffOrAdmin =
     Boolean(roles?.some((r) => r === 'admin' || r === 'management')) || hasAdminAccess(permissions)
   const isClient = Boolean(roles?.includes('client'))
   const isLecturer = Boolean(roles?.some((r) => r === 'lecturer' || r === 'senior_lecturer'))
   const isParticipant = Boolean(roles?.includes('participant'))
+  const isParticipantOnly = isParticipant && !isClient && !isLecturer && !hasStaffOrAdmin && !academyAdmin
+  const waitingForRoles = !flags.academy && !hasStaffOrAdmin && !rolesLoaded
   const roleFiltered =
-    !flags.academy && Boolean(roles?.length) && !hasStaffOrAdmin && (isClient || isLecturer || isParticipant)
+    waitingForRoles ||
+    (!flags.academy &&
+      Boolean(roles?.length) &&
+      !hasStaffOrAdmin &&
+      (isClient || isLecturer || isParticipant))
   const allowedByRole = new Set(commonRoleRoutes)
-  if (roleFiltered) {
+  if (!waitingForRoles && roleFiltered) {
     if (isClient) for (const route of clientRoutes) allowedByRole.add(route)
     if (isLecturer) for (const route of lecturerRoutes) allowedByRole.add(route)
     if (isParticipant) for (const route of participantRoutes) allowedByRole.add(route)
   }
-  const clientOnly = roleFiltered && isClient && !isLecturer
+  const clientOnly = !waitingForRoles && roleFiltered && isClient && !isLecturer
   const labelFor = (link: Page) => {
+    if (link.to === '/delivery' && (clientOnly || !flags.lms)) return 'Leistungsnachweise'
     if (!clientOnly) return link.label
     if (link.to === '/companies') return 'Mein Unternehmen'
     if (link.to === '/people') return 'Dozenten & Bewertungen'
@@ -258,6 +270,7 @@ export function navigation(
         if (!paths.has(link.to)) return false
         if (link.learning && !flags.lms) return false
         if (link.academyAdmin && !academyAdmin) return false
+        if (flags.academy && link.to === '/analytics/learning' && isParticipantOnly) return false
         if (roleFiltered) return allowedByRole.has(link.to)
         return !link.any || link.any.some((p) => permissions.includes(p))
       }),

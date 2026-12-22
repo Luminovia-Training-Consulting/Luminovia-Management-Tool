@@ -132,7 +132,12 @@ function page(next: boolean) {
         }}</Badge>
       </NuxtLink></Card
     >
-    <ExportButton v-if="evidence && value.items.length" format="csv" :disabled="busy" @click="exportPage"
+    <ExportButton
+      v-if="evidence && value.items.length"
+      format="csv"
+      class="justify-self-start"
+      :disabled="busy"
+      @click="exportPage"
       >Aktuelle Seite als CSV</ExportButton
     >
     <Alert v-if="transferError" tone="destructive">{{ transferError }}</Alert>

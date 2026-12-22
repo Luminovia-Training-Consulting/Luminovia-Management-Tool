@@ -6,8 +6,10 @@ use crate::invoice_repository::canonical::canonical;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AccountingExportInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Read {
+pub(crate) struct Read {
     p_id: String,
 }
 #[derive(Deserialize)]

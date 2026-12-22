@@ -122,8 +122,26 @@ describe('Role-aware navigation and finance route resolution', () => {
     '/admin/audit',
   ])
 
-  it('allows /finance/analytics/learning in academy edition and highlights /finance for workspace prefixes', () => {
+  it('allows /finance/analytics/learning variants in academy edition and hides /analytics/learning from pure participants', () => {
     expect(editionAllows(academy, '/finance/analytics/learning')).toBe(true)
+    expect(editionAllows(academy, '/admin/finance/analytics/learning')).toBe(true)
+    expect(editionAllows(academy, '/client/finance/analytics/learning')).toBe(true)
+    const academyPages = new Set(['/learning', '/timetable', '/analytics/learning', '/settings'])
+    expect(
+      navigation(academy, [], academyPages, '/learning', false, ['participant']).flatMap((g) =>
+        g.items.map((i) => i.to),
+      ),
+    ).not.toContain('/analytics/learning')
+    expect(
+      navigation(academy, [], academyPages, '/learning', false, ['lecturer']).flatMap((g) =>
+        g.items.map((i) => i.to),
+      ),
+    ).toContain('/analytics/learning')
+    expect(
+      navigation(academy, [], academyPages, '/learning', true, ['participant']).flatMap((g) =>
+        g.items.map((i) => i.to),
+      ),
+    ).toContain('/analytics/learning')
     const clientFinance = navigation(internalLms, [], fullPortal, '/client/finance/accounting', false, [
       'client',
     ]).flatMap((g) => g.items)
@@ -141,6 +159,21 @@ describe('Role-aware navigation and finance route resolution', () => {
     expect(adminFinance.filter((item) => item.active).map((item) => [item.to, item.label])).toEqual([
       ['/finance', 'Finanzen'],
     ])
+  })
+
+  it('shows only common routes while session roles are still loading for non-admin users', () => {
+    const items = navigation(internalLms, [], fullPortal, '/', false, [], false).flatMap((g) => g.items)
+    const paths = items.map((item) => item.to)
+    expect(paths).toContain('/')
+    expect(paths).toContain('/calendar')
+    for (const restricted of ['/jobs', '/orders', '/courses', '/companies', '/people', '/finance']) {
+      expect(paths).not.toContain(restricted)
+    }
+    const adminItems = navigation(internalLms, ['users.manage'], fullPortal, '/admin', false, [], false)
+      .flatMap((g) => g.items)
+      .map((i) => i.to)
+    expect(adminItems).toContain('/admin')
+    expect(adminItems).toContain('/admin/accounts')
   })
 
   it('shows tailored Company navigation with dynamic labels and hides lecturer-only routes', () => {
@@ -161,6 +194,8 @@ describe('Role-aware navigation and finance route resolution', () => {
       '/notifications',
       '/announcements',
       '/readiness',
+      '/delivery',
+      '/my-reviews',
       '/companies',
       '/people',
       '/finance',
@@ -173,12 +208,19 @@ describe('Role-aware navigation and finance route resolution', () => {
     ]) {
       expect(paths).toContain(expected)
     }
-    for (const hidden of ['/jobs', '/orders', '/changes', '/delivery', '/my-reviews', '/lms', '/admin']) {
+    for (const hidden of ['/jobs', '/orders', '/changes', '/lms', '/admin']) {
       expect(paths).not.toContain(hidden)
     }
     expect(items.find((i) => i.to === '/companies')?.label).toBe('Mein Unternehmen')
     expect(items.find((i) => i.to === '/people')?.label).toBe('Dozenten & Bewertungen')
+    expect(items.find((i) => i.to === '/delivery')?.label).toBe('Leistungsnachweise')
     expect(items.find((i) => i.to === '/profile/contracts')?.label).toBe('Verträge')
+
+    const noLmsItems = navigation(internal, [], fullPortal, '/delivery', false, ['client']).flatMap(
+      (g) => g.items,
+    )
+    expect(noLmsItems.find((i) => i.to === '/delivery')?.label).toBe('Leistungsnachweise')
+    expect(noLmsItems.map((i) => i.to)).not.toContain('/my-reviews')
   })
 
   it('shows tailored Lecturer navigation and hides /people and /companies', () => {
@@ -218,6 +260,11 @@ describe('Role-aware navigation and finance route resolution', () => {
         expect(paths).not.toContain(hidden)
       }
     }
+    const noLmsLecturer = navigation(internal, [], fullPortal, '/delivery', false, ['lecturer']).flatMap(
+      (g) => g.items,
+    )
+    expect(noLmsLecturer.find((i) => i.to === '/delivery')?.label).toBe('Leistungsnachweise')
+    expect(noLmsLecturer.map((i) => i.to)).not.toContain('/lms')
   })
 
   it('shows clean Participant-only LMS navigation', () => {

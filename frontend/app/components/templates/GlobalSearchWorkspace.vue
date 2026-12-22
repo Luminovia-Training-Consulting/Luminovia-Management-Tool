@@ -1,14 +1,36 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PortalSearchForm from '~/components/molecules/PortalSearchForm.vue'
 import PortalSearchResults from '~/components/organisms/PortalSearchResults.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedRpc } from '~/composables/useScopedRpc'
-import { mergeResults, searchPortal, validSearch, type Criteria, type SearchPage } from '~/lib/portal-search'
+import { useSessionRoles } from '~/composables/useSessionRoles'
+import { hasAdminAccess } from '~/lib/navigation'
+import {
+  categories,
+  mergeResults,
+  searchPortal,
+  validSearch,
+  type Criteria,
+  type SearchPage,
+} from '~/lib/portal-search'
 import { accessDenied } from '~/lib/scoped-rpc'
+
+const participantCategories = ['courses', 'chats'] as const satisfies readonly (keyof typeof categories)[]
+const { permissions } = usePortalAuth()
+const { roles, loaded: rolesLoaded } = useSessionRoles(() => !hasAdminAccess(permissions.value))
+const participantOnly = computed(() => {
+  if (hasAdminAccess(permissions.value)) return false
+  if (!rolesLoaded.value || !roles.value.length) return false
+  return !roles.value.some((r) =>
+    ['admin', 'management', 'client', 'lecturer', 'senior_lecturer'].includes(r),
+  )
+})
+const allowedCategories = computed(() => (participantOnly.value ? participantCategories : undefined))
 
 const term = ref('')
 const category = ref('')
@@ -23,14 +45,28 @@ watch(
   () => {
     busy.value = false
     result.value = applied.value = error.value = undefined
-    term.value = category.value = ''
+    term.value = ''
+    category.value = participantOnly.value ? 'courses' : ''
   },
   { flush: 'sync' },
+)
+watch(
+  participantOnly,
+  (restricted) => {
+    if (restricted && category.value !== 'courses' && category.value !== 'chats') {
+      category.value = 'courses'
+    }
+  },
+  { immediate: true },
 )
 
 async function run(next = false) {
   const rpc = request.value
-  const criteria = next ? applied.value : { term: term.value.trim(), category: category.value }
+  const effectiveCategory =
+    participantOnly.value && category.value !== 'courses' && category.value !== 'chats'
+      ? 'courses'
+      : category.value
+  const criteria = next ? applied.value : { term: term.value.trim(), category: effectiveCategory }
   const old = next ? result.value : undefined
   if (!rpc || busy.value || !criteria || !validSearch(criteria) || (next && !old?.cursor)) return
   busy.value = true
@@ -54,10 +90,20 @@ async function run(next = false) {
 <template>
   <div class="mx-auto grid max-w-4xl gap-5">
     <p class="text-sm text-muted-foreground">
-      Durchsuche deine Kurse, Dateien, Nachrichten und weitere Bereiche.
+      {{
+        participantOnly
+          ? 'Durchsuche deine Kurse und Chats.'
+          : 'Durchsuche deine Kurse, Dateien, Nachrichten und weitere Bereiche.'
+      }}
     </p>
     <Card v-if="request">
-      <PortalSearchForm v-model:term="term" v-model:category="category" :busy="busy" @submit="run()" />
+      <PortalSearchForm
+        v-model:term="term"
+        v-model:category="category"
+        :busy="busy"
+        :allowed-categories="allowedCategories"
+        @submit="run()"
+      />
     </Card>
     <AsyncState
       v-if="!request"

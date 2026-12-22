@@ -3,6 +3,7 @@ import { computed, ref, onScopeDispose, defineAsyncComponent, watch } from 'vue'
 import { SlidersHorizontal, Wallet } from 'lucide-vue-next'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
+import { useInstallation } from '~/composables/useInstallation'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { hasAdminAccess } from '~/lib/navigation'
@@ -30,8 +31,9 @@ import TeachingDayPanel from '~/components/templates/TeachingDayPanel.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 const PersonalMonthPanel = defineAsyncComponent(() => import('./PersonalMonthPanel.vue'))
 const showMonth = ref(false)
+const { capabilities } = useInstallation()
 const { session, permissions } = usePortalAuth()
-const { roles } = useSessionRoles(() => !hasAdminAccess(permissions.value))
+const { roles, loaded: rolesLoaded } = useSessionRoles(() => !hasAdminAccess(permissions.value))
 const actor = computed(() => session.value?.user.id ?? '')
 // Navigation away immediately after login must not start a fleet of private reads.
 const settled = ref(false)
@@ -42,8 +44,14 @@ onScopeDispose(() => clearTimeout(delay))
 const { request, online, refresh } = useScopedRpc(() => settled.value)
 const { value: scope, state: scopeState } = useScopedRead(
   request,
-  () => actor.value,
-  (rpc, id) => readScope(rpc, id, permissions.value.includes('jobs.manage')),
+  () => (actor.value && (hasAdminAccess(permissions.value) || rolesLoaded.value) ? actor.value : ''),
+  (rpc, id) =>
+    readScope(
+      rpc,
+      id,
+      permissions.value.includes('jobs.manage'),
+      rolesLoaded.value ? roles.value : undefined,
+    ),
   60_000,
 )
 const {
@@ -94,16 +102,7 @@ const {
 )
 const dates = computed(() => (summary.value ? assignmentPreview(summary.value, feeMap.value) : []))
 const hasSide = computed(() => dates.value.length || summary.value?.suggestions.length)
-const showParticipantOverview = computed(() =>
-  Boolean(
-    scope.value &&
-    !scope.value.summary &&
-    !scope.value.teaching &&
-    !scope.value.company &&
-    !scope.value.manage &&
-    roles.value.includes('participant'),
-  ),
-)
+const showParticipantOverview = computed(() => Boolean(roles.value.includes('participant')))
 const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new Date())
 </script>
 <template>
@@ -136,6 +135,7 @@ const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new D
       v-if="scope && (scope.company || scope.teaching)"
       :company="scope.company"
       :teaching="scope.teaching"
+      :lms="Boolean(capabilities?.lms)"
     />
     <ParticipantOverviewPanel v-if="showParticipantOverview" />
     <AsyncState

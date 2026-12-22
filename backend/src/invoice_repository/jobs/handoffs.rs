@@ -18,8 +18,10 @@ pub(super) struct Leave {
     p_join: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobSubstitutionsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Filter {
+pub(crate) struct Filter {
     p_job_id: Option<String>,
 }
 

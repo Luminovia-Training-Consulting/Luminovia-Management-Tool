@@ -7,8 +7,10 @@ use super::{
 use jiff::Timestamp;
 mod dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobPublicationActionInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Action {
+pub(crate) struct Action {
     p_job_id: String,
     p_request_id: String,
     p_action: String,

@@ -83,11 +83,12 @@ export function useFinanceHistory(deps: FinanceHistoryDeps) {
         if (!signal.aborted) invoices.value = linkedInvoice(result, owner, current, id)
         return
       }
+      const req = invoiceRequest(current, filters, cursor.value)
       const data = await sessionRequest(
         deps.client,
         deps.session.value,
         'invoice_history',
-        invoiceRequest(current, filters, cursor.value),
+        { ...req, p_filters: { ...req.p_filters, label: '' } },
         signal,
       )
       if (signal.aborted) return

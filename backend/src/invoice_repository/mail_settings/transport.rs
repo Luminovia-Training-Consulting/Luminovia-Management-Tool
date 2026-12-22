@@ -7,17 +7,28 @@ mod wire_read_dao;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Input {
     p_expected_version: i32,
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(type = "MailTransportInput | { [key: string]: JsonValue }")
+    )]
     p_smtp: Value,
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(type = "MailTransportInput | { [key: string]: JsonValue }")
+    )]
     p_imap: Value,
 }
 
-struct Transport {
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "MailTransportInput"))]
+pub(crate) struct Transport {
     enabled: bool,
     host: Option<String>,
     port: Option<i32>,
     security: Option<String>,
     sender_email: Option<String>,
     sender_name: Option<String>,
+    #[cfg_attr(feature = "ts-bindings", ts(skip))]
     credentials: Option<Zeroizing<String>>,
 }
 

@@ -15,12 +15,104 @@ export type CourseJsonMarketplaceLecturerCandidatesInput = {
   p_limit?: number
 }
 
-export type CourseJsonBatchExistingInput = { p_items: Array<JsonValue> }
+export type CourseJsonExistingCandidate = {
+  key: string
+  kind: string
+  organisation_id: string | null
+  title: string
+  sessions: Array<{ starts_at: string; ends_at: string }>
+}
+
+export type CourseJsonBatchExistingInput = { p_items: Array<CourseJsonExistingCandidate> }
+
+export type CourseJsonMaterial = {
+  version_id: string
+  sha256: string
+  audience: string
+  category: string
+}
+
+export type CourseJsonDeliveryOverride = {
+  starts_at: string
+  ends_at: string
+  config: JsonValue
+}
+
+export type CourseJsonDelivery = {
+  defaults: JsonValue
+  overrides_enabled: boolean
+  overrides?: Array<CourseJsonDeliveryOverride>
+}
+
+export type CourseJsonTopic = {
+  kind: string
+  label_de: string
+  label_en: string
+}
+
+export type CourseJsonBudget = {
+  currency: string
+  amount: number
+  rate_unit: string | null
+}
+
+export type CourseJsonAssignee = {
+  display_name: string
+  account_id: string | null
+}
+
+export type CourseJsonCourse = {
+  title: string
+  description?: string
+  syllabus?: string
+  prerequisites?: string
+  exam_required?: boolean
+  topics?: Array<CourseJsonTopic>
+  planning_budget: CourseJsonBudget | null
+}
+
+export type CourseJsonRun = {
+  time_zone: string
+  delivery_type: string
+  venue?: string
+  teaching_language: string | null
+  exam_required: boolean | null
+  sessions: Array<{ starts_at: string; ends_at: string }>
+  delivery: CourseJsonDelivery | null
+}
+
+export type CourseJsonOffer = {
+  linked_course: boolean
+  audience: string
+  title: string | null
+  description: string | null
+  terms: string | null
+  topics: Array<CourseJsonTopic> | null
+  location: string | null
+  claim_deadline: string | null
+  requires_contract?: boolean
+  publication: 'published' | 'recorded'
+  assignee: CourseJsonAssignee
+  internal_customer_price: number
+  existing_job_id: string | null
+  pricing: JsonValue | null
+  training_components: JsonValue | null
+}
+
+export type CourseJsonPackage = {
+  format: string
+  version: number
+  organisation_name: string | null
+  course: CourseJsonCourse
+  run: CourseJsonRun
+  offer: CourseJsonOffer
+  materials?: Array<CourseJsonMaterial>
+}
 
 export type ImportCourseJsonInput = {
   p_request_id: string
   p_organisation_id: string | null
-  p_payload: JsonValue
+  p_payload: CourseJsonPackage
   p_publish: boolean
   p_create_copy?: boolean
 }
@@ -36,9 +128,15 @@ export type CourseJsonExportInput = {
 
 export type CourseOfferPublicationPreviewInput = { p_job_id: string }
 
+export type CompanyImportCourseJsonInput = {
+  p_request_id: string
+  p_organisation_id: string
+  p_payload: CourseJsonPackage
+}
+
 export type CompanyImportCourseJsonBatchItemInput = {
   p_request_id: string
   p_organisation_id: string
-  p_payload: JsonValue
+  p_payload: CourseJsonPackage
   p_create_copy: boolean
 }

@@ -11,6 +11,7 @@ import { readProfile } from '~/lib/profile'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import NotificationToolbar from '~/components/organisms/NotificationToolbar.vue'
 import NotificationGroupList from '~/components/organisms/NotificationGroupList.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Card from '~/components/ui/Card.vue'
 
 const { capabilities } = useInstallation()
@@ -55,7 +56,13 @@ async function act(change: NotificationAction) {
   try {
     await notificationAction(
       (name, ...args) =>
-        sessionRequest(client, actor, name, (args[0] ?? {}) as Record<string, unknown>, signal),
+        sessionRequest(
+          client,
+          actor,
+          name,
+          (args[0] ?? {}) as import('~/lib/order-request').SessionRpcArgs<typeof name>,
+          signal,
+        ),
       current,
       capabilities.value?.edition === 'internal',
       change,
@@ -153,7 +160,7 @@ onUnmounted(() => {
       @toggle-unread="toggleUnread"
       @action="act"
     />
-    <p v-if="actionError" role="alert">{{ actionError }}</p>
+    <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
     <AsyncState v-if="failure" :state="failure" @retry="load()" />
     <NotificationGroupList
       v-else-if="inbox"

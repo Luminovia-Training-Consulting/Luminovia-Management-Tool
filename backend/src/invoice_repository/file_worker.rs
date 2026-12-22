@@ -11,7 +11,7 @@ use sqlx::{PgConnection, Postgres, Row, Transaction};
 mod academy_asset_input;
 mod academy_public_asset;
 mod audit_dao;
-mod document_download;
+pub(crate) mod document_download;
 mod document_headers;
 mod document_input;
 mod evidence;

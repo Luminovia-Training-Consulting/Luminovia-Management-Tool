@@ -12,7 +12,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 mod dao;
 pub use dao::mark_signature;
 mod lessons;
-mod marks;
+pub(crate) mod marks;
 pub(super) use marks::AttendanceSnapshot;
 mod readiness;
 mod register;

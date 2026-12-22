@@ -6,30 +6,39 @@ use crate::invoice_repository::period::stamp;
 use jiff::{SignedDuration, Timestamp};
 const STALE: ReadError = ReadError::Conflict;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetInvoiceLabelsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Labels {
+pub(crate) struct Labels {
     p_invoice_id: String,
     p_labels: Vec<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReviewInvoiceInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Review {
+pub(crate) struct Review {
     p_invoice_id: String,
     p_status: String,
     p_note: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RecordInvoicePaymentInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Payment {
+pub(crate) struct Payment {
     p_invoice_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     p_amount: serde_json::Number,
     p_paid_at: String,
     p_reference: String,
     p_client_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "VoidInvoicePaymentInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Void {
+pub(crate) struct Void {
     p_payment_id: String,
     p_reason: String,
 }

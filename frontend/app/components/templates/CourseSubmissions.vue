@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import CourseSubmissionForm from '~/components/molecules/CourseSubmissionForm.vue'
 import CourseSubmissionWithdrawDialog from '~/components/molecules/CourseSubmissionWithdrawDialog.vue'
 import CourseSubmissionList from '~/components/organisms/CourseSubmissionList.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { useCourseSubmissions } from '~/composables/courses/useCourseSubmissions'
@@ -62,11 +63,11 @@ const {
         >Abgaben aktualisieren</Button
       >
     </div>
-    <p v-if="notice" role="status" class="text-success">{{ notice }}</p>
-    <p v-if="actionError" role="alert" class="text-danger">{{ actionError }}</p>
-    <p v-if="loading" role="status" class="text-muted-foreground">Abgaben werden geladen …</p>
-    <div v-if="loadError" role="alert" class="grid gap-2">
-      <p class="text-danger">{{ loadError }}</p>
+    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
+    <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
+    <Alert v-if="loading" tone="info">Abgaben werden geladen …</Alert>
+    <div v-if="loadError" class="grid gap-2">
+      <Alert tone="destructive">{{ loadError }}</Alert>
       <Button variant="outline" size="sm" class="justify-self-start" @click="refresh"
         >Erneut versuchen</Button
       >

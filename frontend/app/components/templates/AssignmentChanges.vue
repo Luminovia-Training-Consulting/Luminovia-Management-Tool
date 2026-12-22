@@ -39,6 +39,12 @@ const form = ref<ChangeForm>()
 const filter = ref('')
 const busy = ref(false)
 const failure = ref<ReturnType<typeof commandFailure>>()
+function statusVariant(status: keyof typeof changeStatus) {
+  if (status === 'accepted' || status === 'applied') return 'success'
+  if (status === 'rejected') return 'destructive'
+  if (status === 'withdrawn' || status === 'draft') return 'secondary'
+  return 'warning'
+}
 const picking = ref(props.begin)
 const releases = ref(false)
 const cursors = shallowRef<AssignmentChangeCaseCursor[]>([])
@@ -238,7 +244,7 @@ function location(all: boolean) {
         class="grid gap-1 p-4 hover:bg-accent wrap-anywhere first:rounded-t-xl last:rounded-b-xl"
       >
         <div class="flex flex-wrap items-center gap-2">
-          <Badge>{{ changeStatus[row.status] }}</Badge>
+          <Badge :variant="statusVariant(row.status)">{{ changeStatus[row.status] }}</Badge>
           <Badge v-if="row.proposed.cancel" variant="destructive">Stornierung</Badge>
           <Badge v-if="row.awaiting_coordination" variant="outline">Abstimmung offen</Badge>
           <span class="text-sm text-muted-foreground">{{

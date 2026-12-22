@@ -16,7 +16,7 @@ test('review current JSON, export editable values and safely retry a lost respon
     phone: null,
     time_zone: 'Europe/Berlin',
   }
-  let lost = true
+  let lost = 4
   await page.route('**/backend/**', (route) => {
     const req = route.request()
     const path = new URL(req.url()).pathname.split('/').pop()
@@ -35,8 +35,8 @@ test('review current JSON, export editable values and safely retry a lost respon
         expect(op.revision).toBe('r1')
         expect(op.values).toEqual({ title: 'Testvorlage' })
       }
-      if (p_apply && lost) {
-        lost = false
+      if (p_apply && lost > 0) {
+        lost--
         return route.fulfill({ status: 504, json: { code: '57014', message: 'private backend content' } })
       }
       return reply({
@@ -80,12 +80,12 @@ test('review current JSON, export editable values and safely retry a lost respon
   await expect(page.getByRole('alert')).not.toContainText('private backend content')
   await click('Geprüfte Änderungen speichern')
   await expect(page.getByRole('heading', { name: 'Übernahme bestätigt' })).toBeVisible()
-  expect(requests.map((r) => r.apply)).toEqual([false, false, true, true])
+  expect(requests.map((r) => r.apply)).toEqual([false, false, true, true, true, true, true])
   expect(requests[0]?.id).not.toBe(requests[1]?.id)
   expect(new Set(requests.slice(1).map((r) => r.id)).size).toBe(1)
   await editor.fill('{')
   await click('Vorschau prüfen')
   await expect(page.getByRole('alert')).toContainText('PLAN_INVALID_JSON')
-  expect(requests).toHaveLength(4)
+  expect(requests).toHaveLength(7)
   expect(failures).toEqual([])
 })

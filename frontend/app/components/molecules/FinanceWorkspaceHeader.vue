@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RefreshCw } from 'lucide-vue-next'
+import { FilePlus2, RefreshCw } from 'lucide-vue-next'
 import Button from '~/components/ui/Button.vue'
 import type { FinanceMode } from '~/lib/finance'
 
@@ -20,7 +20,9 @@ const emit = defineEmits<{
       {{ mode === 'personal' ? 'Meine Rechnungen' : 'Alle Rechnungen' }}
     </h2>
     <div class="flex flex-wrap items-center gap-2">
-      <Button v-if="canSubmit" @click="emit('submit')">Rechnung einreichen</Button>
+      <Button v-if="canSubmit" @click="emit('submit')"
+        ><FilePlus2 aria-hidden="true" />Rechnung einreichen</Button
+      >
       <template v-if="modes.length > 1">
         <Button
           v-for="item in modes"

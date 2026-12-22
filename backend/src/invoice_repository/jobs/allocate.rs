@@ -13,8 +13,10 @@ use jiff::Timestamp;
 use sqlx::{Connection, postgres::PgRow};
 mod save;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ClaimJobInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Claim {
+pub(crate) struct Claim {
     p_job_id: String,
     p_idempotency_key: String,
     p_terms_version: i32,

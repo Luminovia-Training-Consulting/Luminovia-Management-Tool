@@ -17,8 +17,10 @@ pub(super) mod rights;
 pub(super) use history::lifecycle;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobDispatchOptionsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Options {
+pub(crate) struct Options {
     p_job_id: String,
     p_organisation_id: String,
 }

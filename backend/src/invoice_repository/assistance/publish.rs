@@ -15,12 +15,17 @@ pub(crate) struct Input {
     p_expected_version: i32,
     p_action: String,
     #[serde(default = "empty")]
-    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Value>", optional))]
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(type = "AnnouncementDraftPayload | Record<string, never>", optional)
+    )]
     p_payload: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AnnouncementDraftPayload"))]
 #[serde(deny_unknown_fields)]
-struct Draft {
+pub(crate) struct Draft {
     title_de: String,
     title_en: String,
     body_de: String,

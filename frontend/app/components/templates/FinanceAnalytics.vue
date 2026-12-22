@@ -139,8 +139,8 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
 onMounted(() => load())
 </script>
 <template>
-  <section class="space-y-4">
-    <h2 class="text-xl font-semibold">{{ learning ? 'Lernbericht' : 'Aufträge und Zahlungen' }}</h2>
+  <section class="space-y-4" :aria-label="learning ? 'Lernbericht' : 'Aufträge und Zahlungen'">
+    <h3 v-if="!learning" class="text-base font-semibold">Aufträge und Zahlungen</h3>
     <FinanceAnalyticsFilters
       v-model:currency="currency"
       :scope="scope"

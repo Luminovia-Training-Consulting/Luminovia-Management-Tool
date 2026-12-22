@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Button from '~/components/ui/Button.vue'
 import { invoiceDate, money } from '~/lib/finance'
@@ -53,8 +54,8 @@ const totals = {
     </div>
   </dl>
   <template v-if="manager">
-    <Button v-if="showInvoicePdf" variant="outline" :disabled="busy" @click="emit('invoicePdf')"
-      >Rechnung als PDF</Button
+    <ExportButton v-if="showInvoicePdf" format="pdf" :disabled="busy" @click="emit('invoicePdf')"
+      >Rechnung als PDF</ExportButton
     >
     <div class="space-y-2 border-t pt-3">
       <h3 class="font-semibold">Gutschriften</h3>
@@ -63,7 +64,9 @@ const totals = {
           {{ note.reference }} · {{ invoiceDate(note.issued_on) }} · {{ money(note.amount, note.currency) }}
         </p>
         <p>{{ note.reason }}</p>
-        <Button variant="link" :disabled="busy" @click="emit('notePdf', note)">Gutschrift als PDF</Button>
+        <ExportButton format="pdf" variant="link" :disabled="busy" @click="emit('notePdf', note)"
+          >Gutschrift als PDF</ExportButton
+        >
       </div>
       <Button v-if="more" :disabled="busy" variant="outline" @click="emit('loadMore')"
         >Weitere Gutschriften</Button

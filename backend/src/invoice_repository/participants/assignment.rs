@@ -39,8 +39,13 @@ pub(crate) fn preserve_origin(active: bool, origin: Option<(bool, bool)>) -> Opt
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AssignCompanyParticipantCoursesInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Selection {
+pub(crate) struct Selection {
     p_organisation_id: String,
     p_user_id: String,
     p_run_ids: Vec<String>,

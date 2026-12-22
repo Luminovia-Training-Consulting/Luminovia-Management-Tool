@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { ArrowLeft } from 'lucide-vue-next'
 import { ref, shallowRef, watch, computed } from 'vue'
 import { useRouter } from '#app'
 import { RouterLink } from 'vue-router'
 import EnquiryInfo from '~/components/organisms/EnquiryInfo.vue'
 import EnquiryDecision from '~/components/organisms/EnquiryDecision.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { useScopedRead } from '~/composables/useScopedRead'
@@ -104,9 +106,9 @@ async function submit() {
 <template>
   <div class="grid min-w-0 gap-4">
     <Button as-child variant="link" class="justify-self-start p-0"
-      ><RouterLink to="/enquiries">Alle Anfragen</RouterLink></Button
+      ><RouterLink to="/enquiries"><ArrowLeft aria-hidden="true" />Alle Anfragen</RouterLink></Button
     >
-    <p v-if="notice" role="status" class="text-success">{{ notice }}</p>
+    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
     <AsyncState
       v-if="!online"
       state="unavailable"

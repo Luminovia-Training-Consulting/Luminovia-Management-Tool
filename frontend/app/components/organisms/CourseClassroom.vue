@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { CalendarCheck2, CheckCircle2, ContactRound, ListChecks, Video } from 'lucide-vue-next'
+import {
+  CalendarCheck2,
+  CheckCircle2,
+  ContactRound,
+  ListChecks,
+  MessageSquareText,
+  NotebookPen,
+  Star,
+  Video,
+} from 'lucide-vue-next'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -68,26 +77,34 @@ function statusVariant(value: string | null | undefined) {
             Dieser Link gilt für den LMS-Kursraum. Die Firmenplattform ersetzt auch hinterlegte Zugänge
             einzelner Termine.
           </p>
-          <Button variant="outline" :aria-pressed="company" @click="company = !company">{{
-            company ? 'Firmenplattform aktiv' : 'Firmenplattform verwenden'
-          }}</Button>
-          <label v-if="!company" class="grid min-w-0 gap-1"
-            >LMS-Meeting-URL<Input
+          <Button
+            variant="outline"
+            class="justify-self-start"
+            :aria-pressed="company"
+            @click="company = !company"
+            >{{ company ? 'Firmenplattform aktiv' : 'Firmenplattform verwenden' }}</Button
+          >
+          <label v-if="!company" class="grid min-w-0 gap-1 text-sm">
+            <span class="font-medium">LMS-Meeting-URL</span>
+            <Input
               v-model="url"
               autocomplete="off"
               type="url"
               maxlength="2048"
               placeholder="https://…"
               :spellcheck="false"
-          /></label>
-          <Button
-            type="submit"
-            :disabled="
-              company === !!room.link.company_platform && (company || url.trim() === (room.link.url ?? ''))
-            "
-            >{{ !company && !url.trim() ? 'LMS-Zugang entfernen' : 'LMS-Zugang speichern' }}</Button
-          >
-          <Button variant="ghost" @click="editing = false">Abbrechen</Button>
+            />
+          </label>
+          <div class="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              :disabled="
+                company === !!room.link.company_platform && (company || url.trim() === (room.link.url ?? ''))
+              "
+              >{{ !company && !url.trim() ? 'LMS-Zugang entfernen' : 'LMS-Zugang speichern' }}</Button
+            >
+            <Button variant="ghost" @click="editing = false">Abbrechen</Button>
+          </div>
         </form>
       </template>
     </Card>
@@ -119,8 +136,7 @@ function statusVariant(value: string | null | undefined) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="flex items-center gap-2 font-semibold">
           <ListChecks class="size-4 text-primary" aria-hidden="true" />
-          Vorbereitung · {{ room.preparation.filter((row) => row.done).length }} von
-          {{ room.preparation.length }}
+          Vorbereitung
         </h3>
         <Badge
           :variant="
@@ -154,11 +170,16 @@ function statusVariant(value: string | null | undefined) {
         class="grid gap-2"
         @submit.prevent="$emit('change', { kind: 'task', label, visible })"
       >
-        <label class="grid gap-1">Neue Aufgabe<Input v-model="label" required maxlength="300" /></label>
-        <Button variant="outline" :aria-pressed="visible" @click="visible = !visible">{{
-          visible ? 'Für die Firma sichtbar' : 'Nur für das Team'
-        }}</Button>
-        <Button type="submit" :disabled="!label.trim()">Aufgabe hinzufügen</Button>
+        <label class="grid gap-1 text-sm">
+          <span class="font-medium">Neue Aufgabe</span>
+          <Input v-model="label" required maxlength="300" />
+        </label>
+        <div class="flex flex-wrap gap-2">
+          <Button variant="outline" :aria-pressed="visible" @click="visible = !visible">{{
+            visible ? 'Für die Firma sichtbar' : 'Nur für das Team'
+          }}</Button>
+          <Button type="submit" :disabled="!label.trim()">Aufgabe hinzufügen</Button>
+        </div>
       </form>
     </Card>
     <Card v-if="room.sessions.length" class="grid min-w-0 gap-3 p-4">
@@ -197,44 +218,50 @@ function statusVariant(value: string | null | undefined) {
       <CheckCircle2 class="size-4 shrink-0" aria-hidden="true" />
       <span>Kurs abgeschlossen · {{ courseTime(room.completion.created_at, zone) }}</span>
     </Alert>
-    <Card v-if="room.notebook" class="min-w-0 p-4">
-      <Disclosure trigger-class="font-semibold" label="Mein Notizbuch">
-        <form class="mt-3 grid gap-2" @submit.prevent="$emit('change', { kind: 'notebook', body })">
-          <label>Persönliche Kursnotizen<Textarea v-model="body" maxlength="12000" rows="6" /></label
-          ><Button type="submit" :disabled="room.notebook.body === body">Notizen speichern</Button>
-        </form>
-      </Disclosure>
-    </Card>
-    <Card v-if="room.feedback !== undefined" class="min-w-0 p-4">
-      <Disclosure trigger-class="font-semibold" label="Kursfeedback">
-        <form
-          class="mt-3 grid gap-2"
-          @submit.prevent="$emit('change', { kind: 'feedback', rating: Number(rating), comment })"
-        >
-          <label
-            >Kurs bewerten<Select required v-model="rating"
-              ><option value="">Bitte wählen</option>
-              <option v-for="n in 5" :key="n" :value="String(n)">{{ n }} von 5</option></Select
-            ></label
-          >
-          <label>Kommentar<Textarea v-model="comment" maxlength="2000" /></label>
-          <Button type="submit" :disabled="!rating">Feedback speichern</Button>
-        </form>
-      </Disclosure>
-    </Card>
-    <Card v-if="room.summary" class="min-w-0 p-4">
-      <Disclosure trigger-class="font-semibold">
-        <template #summary>Rückmeldungen ({{ room.summary.count }})</template>
-        <p v-if="room.summary.average !== null">Durchschnitt {{ room.summary.average }} von 5</p>
-        <p
-          v-for="(text, index) in room.summary.comments"
-          :key="index"
-          class="mt-2 wrap-anywhere whitespace-pre-wrap"
-        >
-          {{ text }}
-        </p>
-      </Disclosure>
-    </Card>
+    <Disclosure v-if="room.notebook" trigger-class="font-semibold" label="Mein Notizbuch">
+      <template #icon><NotebookPen class="size-4 text-primary" aria-hidden="true" /></template>
+      <form class="grid gap-2" @submit.prevent="$emit('change', { kind: 'notebook', body })">
+        <label class="grid gap-1 text-sm">
+          <span class="font-medium">Persönliche Kursnotizen</span>
+          <Textarea v-model="body" maxlength="12000" rows="6" />
+        </label>
+        <Button type="submit" class="justify-self-start" :disabled="room.notebook.body === body">
+          Notizen speichern
+        </Button>
+      </form>
+    </Disclosure>
+    <Disclosure v-if="room.feedback !== undefined" trigger-class="font-semibold" label="Kursfeedback">
+      <template #icon><Star class="size-4 text-primary" aria-hidden="true" /></template>
+      <form
+        class="grid gap-2"
+        @submit.prevent="$emit('change', { kind: 'feedback', rating: Number(rating), comment })"
+      >
+        <label class="grid gap-1 text-sm">
+          <span class="font-medium">Kurs bewerten</span>
+          <Select required v-model="rating">
+            <option value="">Bitte wählen</option>
+            <option v-for="n in 5" :key="n" :value="String(n)">{{ n }} von 5</option>
+          </Select>
+        </label>
+        <label class="grid gap-1 text-sm">
+          <span class="font-medium">Kommentar</span>
+          <Textarea v-model="comment" maxlength="2000" />
+        </label>
+        <Button type="submit" class="justify-self-start" :disabled="!rating">Feedback speichern</Button>
+      </form>
+    </Disclosure>
+    <Disclosure v-if="room.summary" trigger-class="font-semibold">
+      <template #icon><MessageSquareText class="size-4 text-primary" aria-hidden="true" /></template>
+      <template #summary>Rückmeldungen ({{ room.summary.count }})</template>
+      <p v-if="room.summary.average !== null">Durchschnitt {{ room.summary.average }} von 5</p>
+      <p
+        v-for="(text, index) in room.summary.comments"
+        :key="index"
+        class="mt-2 wrap-anywhere whitespace-pre-wrap"
+      >
+        {{ text }}
+      </p>
+    </Disclosure>
     <Alert
       v-if="
         !room.registerSessions.length &&

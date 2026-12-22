@@ -66,9 +66,27 @@ pub(crate) struct Market {
 }
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CourseJsonExistingCandidate {
+    pub key: String,
+    pub kind: String,
+    pub organisation_id: Option<String>,
+    pub title: String,
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(type = "Array<{ starts_at: string; ends_at: string }>")
+    )]
+    pub sessions: Vec<Value>,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts-bindings", ts(rename = "CourseJsonBatchExistingInput"))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Batch {
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(type = "Array<CourseJsonExistingCandidate>")
+    )]
     p_items: Vec<Value>,
 }
 enum Query {
@@ -241,22 +259,22 @@ impl Review {
             if v.as_object().ok_or(BAD)?.len() != 5 {
                 return Err(BAD);
             }
-            let token = v["key"].as_str().ok_or(BAD)?;
-            let kind = v["kind"].as_str().ok_or(BAD)?;
-            let title = title(v["title"].as_str().ok_or(BAD)?);
-            let company = match v.get("organisation_id").ok_or(BAD)? {
-                Value::Null => None,
-                Value::String(id) => {
-                    parse_uuid_bytes(id).map_err(|_| BAD)?;
+            let item: CourseJsonExistingCandidate = serde_json::from_value(v).map_err(|_| BAD)?;
+            let token = item.key.as_str();
+            let kind = item.kind.as_str();
+            let title = title(&item.title);
+            let company = match item.organisation_id {
+                None => None,
+                Some(id) => {
+                    parse_uuid_bytes(&id).map_err(|_| BAD)?;
                     Some(id.to_ascii_lowercase())
                 }
-                _ => return Err(BAD),
             };
             let own = company.as_ref().is_some_and(|id| clients.contains(id));
             if !own && (!staff || (kind == "job" && !jobs)) {
                 return Err(ReadError::Denied);
             }
-            let slots = schedule(&v["sessions"], true)?;
+            let slots = schedule(&Value::Array(item.sessions), true)?;
             if !(1..=120).contains(&token.len())
                 || !token
                     .bytes()
@@ -364,7 +382,17 @@ impl Review {
                     .map_err(|_| BAD)
             })
             .collect::<Result<Vec<_>>>()?;
-        let mut rows = dao::candidates(db, kind, ids, unowned, starts)?;
+        let titles = self
+            .requests
+            .keys()
+            .filter(|k| k.kind == requested)
+            .map(|k| k.title.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        let Some(mut rows) = dao::candidates(db, kind, ids, unowned, starts, titles)? else {
+            return Ok(());
+        };
         let mut need = BTreeMap::new();
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let (id, label, company) = row?;

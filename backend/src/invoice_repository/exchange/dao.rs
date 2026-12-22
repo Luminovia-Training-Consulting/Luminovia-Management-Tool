@@ -6,13 +6,13 @@ use sea_query::{Expr, ExprTrait, Func, Order, Query, extension::postgres::PgFunc
 type Rows<'a, T> = BoxStream<'a, std::result::Result<T, sqlx::Error>>;
 type Candidate = (String, String, Option<String>);
 
-pub(super) fn candidates<'a>(
-    db: &'a mut PgConnection,
+fn candidates_query(
     kind: &str,
     ids: Vec<String>,
     unowned: bool,
     starts: Vec<String>,
-) -> Result<Rows<'a, Candidate>> {
+    titles: Vec<String>,
+) -> Result<Option<sea_query::SelectStatement>> {
     let (view, slots) = match kind {
         "course_template" => ("exchange_templates", None),
         "course_run" => ("exchange_runs", Some("exchange_run_slots")),
@@ -20,6 +20,9 @@ pub(super) fn candidates<'a>(
         "client_request" => ("exchange_requests", None),
         _ => return Err(BAD),
     };
+    if slots.is_none() && titles.is_empty() {
+        return Ok(None);
+    }
     let mut org = uuid_set("organisation_id", &ids);
     if unowned {
         org = org.or(Expr::col("organisation_id").is_null());
@@ -42,9 +45,28 @@ pub(super) fn candidates<'a>(
                 Expr::val(starts).cast_as("text[]").cast_as("timestamptz[]"),
             )));
         q.and_where(Expr::exists(first));
+    } else {
+        q.and_where(
+            Expr::from(Func::lower(Func::cust("btrim").arg(Expr::col("title"))))
+                .eq(PgFunc::any(Expr::val(titles).cast_as("text[]"))),
+        );
     }
+    Ok(Some(q))
+}
+
+pub(super) fn candidates<'a>(
+    db: &'a mut PgConnection,
+    kind: &str,
+    ids: Vec<String>,
+    unowned: bool,
+    starts: Vec<String>,
+    titles: Vec<String>,
+) -> Result<Option<Rows<'a, Candidate>>> {
+    let Some(q) = candidates_query(kind, ids, unowned, starts, titles)? else {
+        return Ok(None);
+    };
     let (sql, args) = statement(&q);
-    Ok(sqlx::query_as_with(sql, args).fetch(db))
+    Ok(Some(sqlx::query_as_with(sql, args).fetch(db)))
 }
 pub(super) async fn slots(
     db: &mut PgConnection,
@@ -90,4 +112,36 @@ pub(super) async fn lock_keys(db: &mut PgConnection, keys: Vec<String>) -> Resul
             .from_subquery(unpack, "keys"),
     );
     Ok(sqlx::query_scalar_with(sql, args).fetch_all(db).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_query::PostgresQueryBuilder;
+
+    #[test]
+    fn title_filter_applies_to_templates_and_requests_and_skips_empty() {
+        for kind in ["course_template", "client_request"] {
+            assert!(
+                candidates_query(kind, vec![], true, vec![], vec![])
+                    .unwrap()
+                    .is_none(),
+                "{kind} empty titles should skip query"
+            );
+            let sql = candidates_query(
+                kind,
+                vec![],
+                true,
+                vec![],
+                vec!["security basics".to_owned()],
+            )
+            .unwrap()
+            .unwrap()
+            .to_string(PostgresQueryBuilder);
+            assert!(
+                sql.contains(r#"LOWER(btrim("title")) = ANY(CAST("#),
+                "{kind}: {sql}"
+            );
+        }
+    }
 }

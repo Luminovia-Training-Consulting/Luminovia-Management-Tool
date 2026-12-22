@@ -4,26 +4,33 @@ use super::*;
 mod dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CreateInvitationOnlyTopicInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Restricted {
+pub(crate) struct Restricted {
     p_title: String,
     p_invitee_ids: Vec<String>,
 }
 
 #[derive(Deserialize, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ChatGroupKind"))]
 #[serde(rename_all = "snake_case")]
-enum Kind {
+pub(crate) enum Kind {
     #[default]
     Topic,
     ParticipantCourse,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CreateChatGroupInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Create {
+pub(crate) struct Create {
     p_title: String,
     p_member_ids: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Kind>", optional))]
     p_kind: Kind,
     p_job_id: Option<String>,
 }

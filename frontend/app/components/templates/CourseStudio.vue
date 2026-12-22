@@ -3,6 +3,7 @@ import { BookOpen } from 'lucide-vue-next'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Card from '~/components/ui/Card.vue'
 import { ref } from 'vue'
+import { useRoute } from '#app'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { readStudio, changeStudio, type StudioChange } from '~/lib/course-studio'
 import type { CourseWorkspace } from '~/lib/course-workspace'
@@ -13,7 +14,8 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import Button from '~/components/ui/Button.vue'
 const props = defineProps<{ room: CourseWorkspace; disabled: boolean }>()
 defineEmits<{ download: [id: string] }>()
-const open = ref(false)
+const route = useRoute()
+const open = ref(Boolean(props.room.access.learner && route.path === '/lms'))
 const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
   () => (open.value ? props.room.id : ''),
   (ctx) => readStudio(ctx, props.room),

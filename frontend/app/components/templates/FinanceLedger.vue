@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FilePlus2, Plus } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceLedgerRow from '~/components/molecules/FinanceLedgerRow.vue'
@@ -6,6 +7,7 @@ import FinanceLedgerToolbar from '~/components/molecules/FinanceLedgerToolbar.vu
 import FinanceSpending from '~/components/organisms/FinanceSpending.vue'
 import FinanceJournal from '~/components/templates/FinanceJournal.vue'
 import FinanceSettlement from '~/components/templates/FinanceSettlement.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import { ledgerSourceLabels, ledgerStatuses, useFinanceLedger } from '~/composables/useFinanceLedger'
 import type { FinanceRequest, FinanceScope } from '~/lib/finance-routes'
@@ -39,8 +41,8 @@ const {
 } = useFinanceLedger(props)
 </script>
 <template>
-  <section class="space-y-4">
-    <h2 class="text-xl font-semibold">{{ exportsOnly ? 'Rechnungen exportieren' : 'Rechnungsbuch' }}</h2>
+  <section class="space-y-4" :aria-label="exportsOnly ? 'Rechnungen exportieren' : 'Rechnungsbuch'">
+    <h3 v-if="exportsOnly" class="text-base font-semibold">Rechnungen exportieren</h3>
     <AsyncState v-if="linked && busy" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="load()" />
     <template v-else>
@@ -56,15 +58,17 @@ const {
         @saved="savedCustomer"
       />
       <template v-if="!linked">
-        <p v-if="saved" role="status">Buchung gespeichert.</p>
+        <Alert v-if="saved" tone="success">Buchung gespeichert.</Alert>
         <Button v-if="scope === 'personal' && !exportsOnly" variant="outline" as-child>
-          <RouterLink to="/finance?invoice=new">Eigene Rechnung einreichen</RouterLink>
+          <RouterLink to="/finance?invoice=new"
+            ><FilePlus2 aria-hidden="true" />Eigene Rechnung einreichen</RouterLink
+          >
         </Button>
         <Button
           v-if="manager && source === 'customer' && !exportsOnly"
           :disabled="busy"
           @click="panel = 'new'"
-          >Kundenrechnung erfassen</Button
+          ><Plus aria-hidden="true" />Kundenrechnung erfassen</Button
         >
         <FinanceJournal v-if="canJournal && exportsOnly" />
         <FinanceSpending

@@ -5,8 +5,10 @@ use super::super::calendar_effects;
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CalendarCommandScope"))]
 #[serde(rename_all = "lowercase")]
-enum Scope {
+pub(crate) enum Scope {
     Personal,
     Availability,
     Global,
@@ -86,20 +88,35 @@ pub(in super::super) async fn snapshot(db: &mut PgConnection, p: Snapshot) -> Re
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
     p_request_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "CalendarCommandPackage"))]
     p_payload: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CalendarCommandPackage"))]
 #[serde(deny_unknown_fields)]
-struct Package {
+pub(crate) struct Package {
     format: String,
     version: u8,
     scope: Scope,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "Array<CalendarCommandOperation>"))]
     operations: Vec<Value>,
 }
-struct Operation {
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CalendarCommandOperation"))]
+pub(crate) struct Operation {
     action: String,
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     id: Option<String>,
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(rename = "expected_version", as = "Option<i32>", optional)
+    )]
     expected: i32,
+    #[cfg_attr(
+        feature = "ts-bindings",
+        ts(rename = "values", type = "JsonValue", optional)
+    )]
     changes: Value,
 }
 impl Operation {

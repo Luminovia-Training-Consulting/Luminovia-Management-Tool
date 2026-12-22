@@ -57,7 +57,7 @@ const emit = defineEmits<{
             v-if="form[group.id] && !group.values.some(([id]) => id === form[group.id])"
             :value="form[group.id]"
           >
-            {{ form[group.id] }}
+            Ausgewählter Eintrag
           </option>
           <option v-for="[id, label] in group.values" :key="id" :value="id">{{ label }}</option>
         </Select>

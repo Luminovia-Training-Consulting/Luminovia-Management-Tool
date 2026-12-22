@@ -14,8 +14,10 @@ pub(super) struct Revoke {
     p_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RespondTopicInvitationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Response {
+pub(crate) struct Response {
     p_id: String,
     p_accept: bool,
 }

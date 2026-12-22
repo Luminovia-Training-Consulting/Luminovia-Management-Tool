@@ -15,7 +15,7 @@ This repository contains the application and its local/self-hosted tooling. The 
 
 The [browser configuration example](../deploy/local/.env.example) contains public settings only. Keep local overrides in the project root and out of Git.
 
-Use Linux, Rust `1.100.1`, Docker Engine and Docker Compose for the backend and local runtime, plus Node `26.15.1` (pinned in [.node-version](../.node-version)) and npm for the Nuxt 4 frontend and Playwright browser tests. Complete acceptance also requires util-linux `flock` and `age`/`age-keygen`. The backend is 100% Rust + Supabase (no Python, no Edge Functions, and no Node.js in the backend).
+Use Linux, Rust `1.100.1`, Docker Engine and Docker Compose for the backend and local runtime, plus Node `26.15.1` (pinned in [.node-version](../.node-version)) and npm strictly for Nuxt 4 / Vite / Vitest / Playwright / ESLint / Prettier dev and CI builds. Complete acceptance also requires util-linux `flock` and `age`/`age-keygen`. **Production runs 0 Node.js and 0 Deno**: production executes exclusively compiled Rust binaries, Caddy, the static Nuxt 4 SPA, and Supabase.
 
 ```sh
 git clone https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool.git

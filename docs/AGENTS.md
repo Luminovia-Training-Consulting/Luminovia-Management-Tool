@@ -12,8 +12,8 @@ This repository contains the **Luminovia Management Tool / Luminovia Portal**, a
 
 The platform runs on **100% Nuxt 4** (`frontend/`) and **100% Rust** (`backend/`) over **PostgreSQL/Supabase** (Auth, Storage, Realtime). The legacy React/Vite frontend (`src/`) and all Edge Functions/legacy backend Node and Python workers have been retired.
 
-- **Frontend (`frontend/`):** Nuxt `4.7.1`, Vue `3.5.48`, TypeScript `6.0.3` (`strict`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`), Tailwind CSS `4.3.5`, shadcn-vue (`shadcn-nuxt` `2.9.0`, `reka-ui` `2.12.0`), Zod `4.6.7`, and Luxon. Strict **Atomic Design** layers (`ui -> atoms -> molecules -> organisms -> templates -> pages`) are enforced by [conformance.ts](../frontend/scripts/conformance.ts) (`npm --prefix frontend run check`). Keep data fetching and routing hooks in `templates/` and `pages/`, and route backend calls through typed RPCs backed by generated `ts-rs` `12.0.1` contracts and the native Rust API (zero direct `.from("...")` table queries in `frontend/app/`). Production packaging uses `frontend/scripts/sync-dist.ts` (replacing the retired `sync-dist.mjs`). Editor-specific `.vscode/` configuration has been removed from the repository.
-- **Backend (`backend/`):** Rust `1.100.1` workspace (locked builds, rustfmt, strict Clippy lints, and Cargo integration tests). Rust owns application orchestration, domain rules, calculations, integrations, workers, HTTP APIs, and operational/deployment tooling. Do not add Node.js, Python, or Edge Functions to the backend.
+- **Frontend (`frontend/`):** Nuxt `4.7.1`, Vue `3.5.48`, TypeScript `6.0.3` (`strict`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`), Tailwind CSS `4.3.5`, shadcn-vue (`shadcn-nuxt` `2.9.0`, `reka-ui` `2.12.0`), Zod `4.6.7`, and Luxon. Strict **Atomic Design** layers (`ui -> atoms -> molecules -> organisms -> templates -> pages`) are enforced by [conformance.ts](../frontend/scripts/conformance.ts) (`npm --prefix frontend run check`). Keep data fetching and routing hooks in `templates/` and `pages/`, and route backend calls through typed RPCs backed by generated `ts-rs` `12.0.1` contracts and the native Rust API (zero direct `.from("...")` table queries in `frontend/app/`). Production packaging uses `frontend/scripts/sync-dist.ts` (replacing the retired `sync-dist.mjs`). **Production runs 0 Node.js and 0 Deno** — production consists exclusively of compiled Rust binaries, Caddy, the static Nuxt 4 SPA, and Supabase; Node.js is strictly confined to Nuxt 4 / Vite / Vitest / Playwright / ESLint / Prettier dev and CI builds. Editor-specific `.vscode/` configuration has been removed from the repository.
+- **Backend (`backend/`):** Rust `1.100.1` workspace (locked builds, rustfmt, strict Clippy lints, and Cargo integration tests). Rust owns application orchestration, domain rules, calculations, integrations, workers, HTTP APIs, and operational/deployment tooling. Do not add Node.js, Deno, Python, or Edge Functions to the backend.
 - **Database (`supabase/`):** PostgreSQL retains relational queries, aggregation, RLS, grants, constraints, locks, isolation, atomic invariants, and durable queue/outbox state. Released migrations remain **byte-identical** (`supabase/migration-history.gz`); add forward changes only through reviewed migrations in `supabase/migrations/`.
 - **Single authority:** Keep one authoritative implementation per business operation. Validate all external input, use explicit errors and strong domain types, and avoid unsafe Rust. Never run duplicate writers or duplicate external side effects.
 
@@ -22,10 +22,10 @@ The platform runs on **100% Nuxt 4** (`frontend/`) and **100% Rust** (`backend/`
 | Path | Responsibility and entry point |
 | --- | --- |
 | `frontend/app/pages/` | 69 thin Nuxt 4 route wrappers (internal portal and customer-managed Academy). |
-| `frontend/app/components/{ui,atoms,molecules,organisms,templates}/` | Atomic Design UI components (24 `ui`, 11 `atoms`, 83 `molecules`, 133 `organisms`, 184 `templates`). |
+| `frontend/app/components/{ui,atoms,molecules,organisms,templates}/` | Atomic Design UI components (440 total: 24 `ui`, 11 `atoms`, 85 `molecules`, 136 `organisms`, 184 `templates`). |
 | `frontend/app/composables/`, `frontend/app/lib/` | Session/auth guards (`portal-auth.ts`), typed scoped RPC wrappers (`scoped-rpc.ts`, `course-exchange.ts`), and domain API clients. |
 | `frontend/shared/` | Framework-independent Zod schemas and browser-only TypeScript helpers. |
-| `frontend/shared/generated/rust/` | Generated `ts-rs` `12.0.1` TypeScript contracts from Rust (13 files, 229 exported types/interfaces, 209 RPCs in `NativeRpcRequestMap`). Do not edit manually. |
+| `frontend/shared/generated/rust/` | Generated `ts-rs` `12.0.1` TypeScript contracts from Rust (13 files, 346 exported domain types plus `NativeRpcName`/`NativeRpcRequestMap`, 306 RPCs in `NativeRpcRequestMap`). Do not edit manually. |
 | `frontend/app/assets/main.css` | Central Tailwind CSS v4 semantic theme tokens and styling. |
 | `frontend/scripts/conformance.ts`, `frontend/scripts/sync-dist.ts` | Atomic Design, semantic color, raw-control, and layer-boundary enforcement plus TypeScript static distribution packaging. |
 | `frontend/tests/`, `frontend/e2e/`, `frontend/e2e-academy/`, `frontend/e2e-live/` | Vitest unit tests (including `rust-bindings.test.ts`) and Playwright desktop/mobile browser journeys. |
@@ -76,7 +76,7 @@ Check compatible peer families together during scheduled dependency updates; do 
 
 ## Rust → TypeScript Contract Generation (ts-rs)
 
-Rust request/response structs are the single source of truth for typed native RPC contracts in `frontend/shared/generated/rust/` (13 files, 229 exported types/interfaces, 209 RPCs in `NativeRpcRequestMap`).
+Rust request/response structs are the single source of truth for typed native RPC contracts in `frontend/shared/generated/rust/` (13 files, 346 exported domain types plus `NativeRpcName`/`NativeRpcRequestMap`, 306 RPCs in `NativeRpcRequestMap`).
 
 ```sh
 npm run generate:ts-bindings   # Regenerates and Prettier-formats frontend/shared/generated/rust/

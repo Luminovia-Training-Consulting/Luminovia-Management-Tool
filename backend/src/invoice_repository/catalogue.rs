@@ -36,7 +36,7 @@ pub(crate) mod profile;
 pub use profile::profile_activity_hooks;
 pub(crate) mod qualifications;
 mod ratings;
-pub(super) mod records;
+pub(crate) mod records;
 mod requests;
 pub use requests::{cancellation_hooks, cancellation_signature, submission_hooks};
 mod settings;
@@ -49,7 +49,7 @@ const INVALID: ReadError = ReadError::Invalid;
 const STALE: ReadError = ReadError::Conflict;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
- CATALOGUE_ROUTES,CatalogueRequest,catalogue;
+ CATALOGUE_ROUTES,CatalogueRequest,custom;
  ImportRow(table::RowInput),"import_table_row",true,table::import,table::needs_fresh_snapshot;
  Personal(account::Empty),"ui_preferences",false,settings::personal;
  PatchPersonal(settings::Patch),"save_ui_preferences",true,settings::patch;
@@ -129,6 +129,46 @@ Record(records::Target),"course_catalogue_json_read",false,records::read;
  SetProfile(profile::Update),"save_managed_profile",true,profile::save;
  OwnExpertise(profile::OwnExpertise),"save_own_expertise",true,profile::save_own;
  Expertise(profile::Expertise),"set_lecturer_expertise",true,profile::change;
+}
+impl InvoiceRepository {
+    pub async fn catalogue(
+        &self,
+        session: InvoiceSession,
+        req: CatalogueRequest,
+    ) -> Result<Vec<u8>> {
+        if let Endpoint::Patch(patch) = req.0 {
+            for attempt in 0..super::SERIALIZABLE_RETRY_ATTEMPTS {
+                let mut tx = self
+                    .request_transaction(
+                        &session,
+                        false,
+                        "/rpc/course_catalogue_json_apply",
+                        true,
+                        false,
+                    )
+                    .await?;
+                let outcome = match records::apply(&mut tx, patch.clone()).await {
+                    Ok(data) => tx.commit().await.map(|_| data).map_err(ReadError::from),
+                    Err(error) => {
+                        tx.rollback().await?;
+                        Err(error)
+                    }
+                };
+                match outcome {
+                    Err(error) if super::should_retry_conflict(error, attempt) => continue,
+                    other => return serde_json::to_vec(&other?).map_err(|_| INVALID),
+                }
+            }
+            return Err(STALE);
+        }
+        let (path, write, fresh) = req.route_meta();
+        let mut tx = self
+            .request_transaction(&session, false, path, write, fresh)
+            .await?;
+        let data = req.invoke(&mut tx).await?;
+        tx.commit().await?;
+        serde_json::to_vec(&data).map_err(|_| INVALID)
+    }
 }
 fn id(s: &str) -> Result<String> {
     parse_uuid_bytes(s).map_err(|_| BAD)?;

@@ -100,9 +100,17 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
   <AsyncState v-else-if="!list" state="loading" />
   <div v-else class="flex min-w-0 items-start gap-4 p-4">
     <div class="grid min-w-0 flex-1 gap-3">
-      <p class="text-sm text-muted-foreground">
-        Aktive Lehrkräfte mit bestätigten Qualifikationen und anonymen Bewertungen
-      </p>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-sm text-muted-foreground">
+          Aktive Lehrkräfte mit bestätigten Qualifikationen und anonymen Bewertungen
+        </p>
+        <Button as-child size="sm" variant="outline">
+          <NuxtLink to="/my-reviews">
+            <Star class="size-4" aria-hidden="true" />
+            Meine Bewertungen
+          </NuxtLink>
+        </Button>
+      </div>
       <AsyncState v-if="!list.lecturers.length" state="empty" />
       <ul class="divide-y">
         <li v-for="row in list.lecturers" :key="row.id" class="flex items-center justify-between gap-2 py-1">

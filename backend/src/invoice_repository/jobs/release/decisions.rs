@@ -4,14 +4,18 @@ use super::*;
 mod wire_read_dao;
 use std::collections::BTreeMap;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DecideCompanyLecturerInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Choice {
+pub(crate) struct Choice {
     p_claim_id: String,
     p_decision: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReleaseCompanyRejectionInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Target {
+pub(crate) struct Target {
     p_claim: String,
 }
 #[derive(Deserialize)]

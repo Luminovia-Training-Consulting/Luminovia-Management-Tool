@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from '#app'
-import { ArrowLeft, BookOpen, ClipboardList, FolderOpen, Inbox, Puzzle } from 'lucide-vue-next'
+import {
+  ArrowLeft,
+  BookOpen,
+  CalendarDays,
+  ClipboardList,
+  FolderOpen,
+  Inbox,
+  Puzzle,
+  Star,
+} from 'lucide-vue-next'
 import { z } from 'zod'
 import LearningDirectory from '~/components/templates/LearningDirectory.vue'
 import CourseRoom from '~/components/templates/CourseRoom.vue'
@@ -21,6 +30,7 @@ const section = computed<LmsSection>(() => {
   const raw = route.query.section
   if (raw === 'materials' || raw === 'assignments' || raw === 'submissions') return raw
   if (raw === 'lti' && capabilities.value?.lms) return 'lti'
+  if (typeof route.query.assignment === 'string' && route.query.assignment) return 'assignments'
   return 'teaching'
 })
 const tabs = computed(() => {
@@ -69,10 +79,18 @@ const tabs = computed(() => {
   <section v-else class="mx-auto grid max-w-6xl gap-5">
     <header class="flex flex-wrap items-center justify-between gap-2">
       <PageTitle title="Mein Lernbereich" :level="2" />
-      <Button v-if="!capabilities.academy" as-child variant="outline"
-        ><NuxtLink to="/my-reviews">Meine Bewertungen</NuxtLink></Button
-      >
-      <Button v-else as-child variant="outline"><NuxtLink to="/timetable">Stundenplan</NuxtLink></Button>
+      <Button v-if="!capabilities.academy" as-child variant="outline">
+        <NuxtLink to="/my-reviews">
+          <Star class="size-4" aria-hidden="true" />
+          Meine Bewertungen
+        </NuxtLink>
+      </Button>
+      <Button v-else as-child variant="outline">
+        <NuxtLink to="/timetable">
+          <CalendarDays class="size-4" aria-hidden="true" />
+          Stundenplan
+        </NuxtLink>
+      </Button>
     </header>
     <Alert v-if="!capabilities.writable" tone="info">Die Akademie befindet sich im Lesemodus.</Alert>
     <template v-if="run">
@@ -98,11 +116,11 @@ const tabs = computed(() => {
         </Button>
       </nav>
       <CourseRoom
-        :key="run + section + String(capabilities.writable) + String(capabilities.lms)"
+        :key="run + String(capabilities.writable) + String(capabilities.lms)"
         :installation="capabilities"
         :run="run"
         :teaching="section === 'teaching'"
-        :section="section === 'teaching' ? undefined : section"
+        :section="section"
         :zone="null"
         company
         standalone

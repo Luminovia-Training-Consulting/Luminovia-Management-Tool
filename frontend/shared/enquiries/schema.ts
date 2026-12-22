@@ -1,5 +1,6 @@
 /** Wire projections decoded by the portal and documented by OpenAPI. */
 import { z } from 'zod'
+import type { WebsiteEnquiryPayload } from '../generated/rust'
 
 const instant = z.iso.datetime({ offset: true })
 
@@ -26,6 +27,22 @@ export const enquiryPageSchema = z.object({
   has_more: z.boolean(),
   next_cursor: z.object({ at: instant, id: z.uuid() }).nullable(),
 })
+const websiteEnquiryPayloadSchema = z.object({
+  company_name: z.string(),
+  contact_name: z.string(),
+  email: z.email(),
+  phone: z.string(),
+  topic: z.string(),
+  message: z.string(),
+  preferred_dates: z.string(),
+  duration: z.string(),
+  delivery_type: z.enum(['online', 'onsite', 'flexible']),
+  time_zone: z.string(),
+  locale: z.enum(['de', 'en']),
+  privacy_notice_version: z.string(),
+  consent: z.literal(true),
+}) satisfies z.ZodType<WebsiteEnquiryPayload>
+
 export const enquiryDetailSchema = z.object({
   id: z.uuid(),
   status: z.enum(enquiryStatuses),
@@ -36,21 +53,7 @@ export const enquiryDetailSchema = z.object({
   version: z.number().int().positive(),
   received_at: instant,
   updated_at: instant,
-  payload: z.object({
-    company_name: z.string(),
-    contact_name: z.string(),
-    email: z.email(),
-    phone: z.string(),
-    topic: z.string(),
-    message: z.string(),
-    preferred_dates: z.string(),
-    duration: z.string(),
-    delivery_type: z.enum(['online', 'onsite', 'flexible']),
-    time_zone: z.string(),
-    locale: z.enum(['de', 'en']),
-    privacy_notice_version: z.string(),
-    consent: z.literal(true),
-  }),
+  payload: websiteEnquiryPayloadSchema,
   history: z.array(
     z.object({
       id: z.uuid(),

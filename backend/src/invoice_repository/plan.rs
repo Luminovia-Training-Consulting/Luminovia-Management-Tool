@@ -29,38 +29,48 @@ const DENIED: ReadError = ReadError::Denied;
 const INVALID: ReadError = ReadError::Invalid;
 const STALE: ReadError = ReadError::Conflict;
 
+const MAX_PLAN_CANONICAL_BYTES: usize = 655_360;
+
 super::api_routes::api_routes! {
- PLAN_ROUTES,PlanRequest,regular_plan;
+ PLAN_ROUTES,PlanRequest,custom;
  Plan(Input),"platform_json_plan",true,execute;
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts-bindings", ts(rename = "PlatformJsonPlanInput"))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Input {
+    #[cfg_attr(feature = "ts-bindings", ts(type = "PlatformJsonPlanDocument"))]
     p_document: Value,
     p_request_id: String,
     p_apply: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PlatformJsonPlanDocument"))]
 #[serde(deny_unknown_fields)]
-struct Document {
+pub(crate) struct Document {
     format: String,
     version: u32,
     operations: Vec<Step>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PlatformJsonPlanStep"))]
 #[serde(deny_unknown_fields)]
-struct Step {
+pub(crate) struct Step {
     key: String,
     kind: String,
     action: String,
     #[serde(default, deserialize_with = "some")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     id: Option<String>,
     #[serde(default, deserialize_with = "some")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     revision: Option<String>,
     #[serde(default = "empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(type = "JsonValue", optional))]
     values: Value,
 }
 fn some<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<String>, D::Error> {
@@ -240,6 +250,29 @@ pub(super) async fn execute_service(db: &mut PgConnection, args: Value) -> Resul
     execute(db, serde_json::from_value(args).map_err(|_| BAD)?).await
 }
 impl InvoiceRepository {
+    async fn regular_plan(&self, session: InvoiceSession, req: PlanRequest) -> Result<Vec<u8>> {
+        let Endpoint::Plan(input) = req.0;
+        for attempt in 0..super::SERIALIZABLE_RETRY_ATTEMPTS {
+            let req = PlanRequest(Endpoint::Plan(input.clone()));
+            let (path, write, fresh) = req.route_meta();
+            let mut tx = self
+                .request_transaction(&session, false, path, write, fresh)
+                .await?;
+            let outcome = match req.invoke(&mut tx).await {
+                Ok(data) => tx.commit().await.map(|_| data).map_err(ReadError::from),
+                Err(error) => {
+                    tx.rollback().await?;
+                    Err(error)
+                }
+            };
+            match outcome {
+                Err(error) if super::should_retry_conflict(error, attempt) => continue,
+                other => return serde_json::to_vec(&other?).map_err(|_| INVALID),
+            }
+        }
+        Err(STALE)
+    }
+
     pub async fn plan(&self, session: InvoiceSession, request: PlanRequest) -> Result<Vec<u8>> {
         let Endpoint::Plan(input) = &request.0;
         // A deletion must be the sole operation. Never execute ordinary
@@ -253,7 +286,7 @@ impl InvoiceRepository {
         let Endpoint::Plan(input) = request.0;
         let request = id(&input.p_request_id)?;
         let wire = canonical(&input.p_document);
-        if wire.len() > 524288 {
+        if wire.len() > MAX_PLAN_CANONICAL_BYTES {
             return Err(BAD);
         }
         let doc: Document = serde_json::from_value(input.p_document).map_err(|_| BAD)?;
@@ -293,7 +326,7 @@ async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
 async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
     let request = id(&p.p_request_id)?;
     let wire = canonical(&p.p_document);
-    if wire.len() > 524288 {
+    if wire.len() > MAX_PLAN_CANONICAL_BYTES {
         return Err(BAD);
     }
     let doc: Document = serde_json::from_value(p.p_document).map_err(|_| BAD)?;
@@ -479,4 +512,14 @@ async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
     Ok(
         json!({"format":"luminovia.platform.result","version":1,"applied":p.p_apply,"results":results}),
     )
+}
+
+#[cfg(test)]
+#[test]
+fn plan_canonical_cap_covers_640kib_within_768kib_body_limit() {
+    assert_eq!(MAX_PLAN_CANONICAL_BYTES, 655_360);
+    const {
+        assert!(MAX_PLAN_CANONICAL_BYTES > 524_288);
+        assert!(MAX_PLAN_CANONICAL_BYTES < 768 * 1024);
+    }
 }

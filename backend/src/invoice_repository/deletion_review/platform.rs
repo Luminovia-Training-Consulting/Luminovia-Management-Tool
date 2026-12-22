@@ -75,6 +75,7 @@ pub(in crate::invoice_repository) async fn execute(
             },
         )
         .await?;
+    crate::invoice_repository::session_dao::extend_import_timeout(&mut tx).await?;
     if !p.apply {
         local_context!(&mut *tx,
             "request.path" => @fixed: "/rpc/platform_json_plan",

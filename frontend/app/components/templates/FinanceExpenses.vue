@@ -2,7 +2,7 @@
 import { useRuntimeConfig } from '#app'
 import { DateTime } from 'luxon'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
-import { Wallet } from 'lucide-vue-next'
+import { Plus, Wallet } from 'lucide-vue-next'
 import ExportButton from '~/components/atoms/ExportButton.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
@@ -15,7 +15,7 @@ import Card from '~/components/ui/Card.vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { downloadExpenseReceipt, saveBlob } from '~/lib/document-download'
 import { uploadDocument } from '~/lib/document-upload'
-import type { FinanceMode } from '~/lib/finance'
+import { invoiceDate, type FinanceMode } from '~/lib/finance'
 import { financeGuard } from '~/lib/finance-actions'
 import {
   expenseActions,
@@ -72,20 +72,52 @@ watch(
 )
 
 const groups = computed(() => {
-  const pairs = (id: keyof Expense, name: keyof Expense) => [
+  const pairs = (id: keyof Expense, name: keyof Expense, fallback: string) => [
     ...new Map(
       dimensions.value.flatMap((row) =>
-        row[id] ? [[String(row[id]), String(row[name] || row[id])] as const] : [],
+        row[id] ? [[String(row[id]), String(row[name] || fallback)] as const] : [],
       ),
     ),
   ]
+  const courseEntries = new Map<string, { title: string; date: string }>()
+  for (const row of dimensions.value) {
+    if (!row.course_id || courseEntries.has(row.course_id)) continue
+    const date = (row.session_starts_at ?? row.spent_on ?? '').slice(0, 10)
+    courseEntries.set(row.course_id, {
+      title: row.title?.trim() || '',
+      date: date ? invoiceDate(date) : '',
+    })
+  }
+  const titleCounts = new Map<string, number>()
+  for (const entry of courseEntries.values()) {
+    if (entry.title) titleCounts.set(entry.title, (titleCounts.get(entry.title) ?? 0) + 1)
+  }
+  let unnamed = 0
+  const courseValues = [...courseEntries.entries()].map(([id, entry]) => {
+    let label = entry.title
+    if (!label) {
+      unnamed++
+      label = entry.date ? `Kurs · ${entry.date}` : `Kurs ${unnamed}`
+    } else if ((titleCounts.get(label) ?? 0) > 1 && entry.date) {
+      label = `${label} · ${entry.date}`
+    }
+    return [id, label] as const
+  })
   return [
-    { id: 'p_assignment', name: 'Auftrag', values: pairs('claim_id', 'title') },
+    { id: 'p_assignment', name: 'Auftrag', values: pairs('claim_id', 'title', 'Auftrag') },
     ...(props.mode === 'staff'
       ? ([
-          { id: 'p_customer', name: 'Kunde', values: pairs('customer_id', 'customer_name') },
-          { id: 'p_lecturer', name: 'Lehrkraft', values: pairs('lecturer_id', 'lecturer_name') },
-          { id: 'p_course', name: 'Kurs', values: pairs('course_id', 'course_id') },
+          {
+            id: 'p_customer',
+            name: 'Kunde',
+            values: pairs('customer_id', 'customer_name', 'Unbekannter Kunde'),
+          },
+          {
+            id: 'p_lecturer',
+            name: 'Lehrkraft',
+            values: pairs('lecturer_id', 'lecturer_name', 'Unbekannte Lehrkraft'),
+          },
+          { id: 'p_course', name: 'Kurs', values: courseValues },
         ] as const)
       : []),
   ] as const
@@ -204,7 +236,7 @@ function close() {
       <div class="flex flex-wrap items-center gap-2">
         <h2 class="me-auto font-semibold">{{ mode === 'staff' ? 'Auslagen prüfen' : 'Meine Auslagen' }}</h2>
         <Button v-if="data && mode === 'personal'" :disabled="busy" @click="edit()"
-          >Auslage einreichen</Button
+          ><Plus aria-hidden="true" />Auslage einreichen</Button
         >
         <ExportButton
           v-if="data"

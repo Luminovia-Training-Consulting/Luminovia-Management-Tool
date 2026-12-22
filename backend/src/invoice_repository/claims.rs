@@ -45,8 +45,10 @@ super::api_routes::api_routes! {
  Cancel(movements::Cancel),"reverse_customer_invoice_refund",true,movements::cancel;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ClaimsEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 fn id(s: &str) -> Result<String> {
     parse_uuid_bytes(s).map_err(|_| BAD)?;
     Ok(s.to_ascii_lowercase())

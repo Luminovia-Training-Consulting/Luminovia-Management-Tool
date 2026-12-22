@@ -68,7 +68,9 @@ function toggle(value: boolean) {
             >{{ formatLabel[format] }}</Button
           >
         </div>
-        <label>Sprachkürzel<Input v-model="languages" maxlength="60" placeholder="de, en" /></label>
+        <label class="grid gap-1 text-sm"
+          >Sprachkürzel<Input v-model="languages" maxlength="60" placeholder="de, en"
+        /></label>
         <div class="flex flex-wrap gap-2">
           <Button
             v-for="(label, i) in weekdays"
@@ -81,8 +83,12 @@ function toggle(value: boolean) {
           >
         </div>
         <div class="grid gap-3 sm:grid-cols-2">
-          <label>Unterricht ab<Input v-model="start" type="time" :required="!!end" /></label>
-          <label>Unterricht bis<Input v-model="end" type="time" :required="!!start" /></label>
+          <label class="grid gap-1 text-sm"
+            >Unterricht ab<Input v-model="start" type="time" :required="!!end"
+          /></label>
+          <label class="grid gap-1 text-sm"
+            >Unterricht bis<Input v-model="end" type="time" :required="!!start"
+          /></label>
         </div>
         <Alert v-if="start && end && start >= end" tone="warning" role="alert">
           Das Ende muss nach dem Beginn liegen.

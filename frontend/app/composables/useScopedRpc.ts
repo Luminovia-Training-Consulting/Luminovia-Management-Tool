@@ -54,7 +54,13 @@ export function useScopedRpc(allowed: () => boolean = () => true, includeAcademy
         const current = session.value
         if (!authenticated.value || !current || current.user.id !== actorId)
           return Promise.reject(new Error('session_changed'))
-        return sessionRequest(client, current, method, (args[0] ?? {}) as Record<string, unknown>, run.signal)
+        return sessionRequest(
+          client,
+          current,
+          method,
+          (args[0] ?? {}) as import('~/lib/order-request').SessionRpcArgs<typeof method>,
+          run.signal,
+        )
       }
     },
     { immediate: true, flush: 'sync' },

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { Save } from 'lucide-vue-next'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -81,8 +82,8 @@ const zones = computed(() =>
         </Select>
       </div>
     </div>
-    <p v-if="notice" role="status" class="text-sm text-success">{{ notice }}</p>
-    <p v-if="error" role="alert" class="text-sm text-danger">{{ error }}</p>
+    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
+    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     <div class="flex flex-wrap gap-3">
       <Button type="submit" :disabled="busy || !dirty || !fields.name.trim()">
         <Save aria-hidden="true" />{{ busy ? 'Wird gespeichert …' : 'Profil speichern' }}

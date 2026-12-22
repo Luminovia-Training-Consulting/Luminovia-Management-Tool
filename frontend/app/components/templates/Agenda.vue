@@ -23,6 +23,7 @@ import {
   eventRows,
   type Appointment,
 } from '~/lib/agenda'
+import Alert from '~/components/ui/Alert.vue'
 import DateToolbar from '~/components/molecules/DateToolbar.vue'
 import AgendaSearchBar from '~/components/molecules/AgendaSearchBar.vue'
 import AgendaCompactHeader from '~/components/molecules/AgendaCompactHeader.vue'
@@ -219,7 +220,7 @@ watch(
           />
         </AgendaSearchBar>
         <p class="text-xs text-muted-foreground">Zeitzone · {{ zone }}</p>
-        <p v-if="saved" role="status" class="text-sm text-success">Kalender aktualisiert.</p>
+        <Alert v-if="saved" tone="success">Kalender aktualisiert.</Alert>
       </template>
       <AgendaResults
         :status="status"

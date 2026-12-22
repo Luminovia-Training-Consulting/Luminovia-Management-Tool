@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { useRoute, useRouter } from '#app'
+import { ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
 import JobAcceptance from '~/components/organisms/JobAcceptance.vue'
 import JobBoardCard from '~/components/organisms/JobBoardCard.vue'
 import JobOverview from '~/components/organisms/JobOverview.vue'
+import JobReplacementPanel from '~/components/organisms/JobReplacementPanel.vue'
 import JobSearchBar from '~/components/organisms/JobSearchBar.vue'
 import JobBriefing from '~/components/templates/JobBriefing.vue'
 import JobCommission from '~/components/templates/JobCommission.vue'
@@ -17,7 +20,128 @@ import JobViews from '~/components/templates/JobViews.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import { useJobsBoard } from '~/composables/useJobsBoard'
+import { useScopedAction } from '~/composables/useScopedAction'
+import {
+  cancelReplacement,
+  claimReplacement,
+  loadReplacementBoard,
+  openReplacement,
+  replacementClaimMessage,
+  searchReplacementCandidates,
+  type ReplacementCandidate,
+  type ReplacementOffer,
+  type ReplacementRequestInput,
+} from '~/lib/job-replacements'
 import { jobStatus } from '~/lib/jobs'
+
+const route = useRoute()
+const router = useRouter()
+const replacementsOpen = ref(route.query.view === 'replacements')
+const replacementNotice = ref('')
+const replacementAlert = ref('')
+const replacementCandidates = shallowRef<ReplacementCandidate[]>([])
+const candidatesBusy = ref(false)
+const candidatesSearched = ref(false)
+
+watch(
+  () => route.query.view,
+  (value) => {
+    if (value === 'replacements') replacementsOpen.value = true
+  },
+)
+
+const {
+  data: replacementData,
+  state: replacementState,
+  error: replacementError,
+  busy: replacementBusy,
+  retry: replacementRetry,
+  run: runReplacement,
+} = useScopedAction(
+  () => (replacementsOpen.value ? 'replacements' : undefined),
+  (rpc) => loadReplacementBoard(rpc),
+)
+
+function toggleReplacements(open: boolean) {
+  replacementsOpen.value = open
+  replacementNotice.value = ''
+  replacementAlert.value = ''
+  if (!open) {
+    replacementCandidates.value = []
+    candidatesSearched.value = false
+  }
+  const nextView = open ? 'replacements' : undefined
+  if (route.query.view !== nextView) {
+    void router.replace({ query: { ...route.query, view: nextView } })
+  }
+}
+
+function refreshReplacements() {
+  replacementNotice.value = ''
+  replacementAlert.value = ''
+  replacementRetry.value++
+}
+
+function lookupCandidates(claimId: string, term: string) {
+  if (candidatesBusy.value) return
+  candidatesBusy.value = true
+  candidatesSearched.value = false
+  replacementAlert.value = ''
+  replacementCandidates.value = []
+  void runReplacement(
+    (rpc) => searchReplacementCandidates(rpc, claimId, term),
+    (rows) => {
+      replacementCandidates.value = rows
+      candidatesSearched.value = true
+    },
+  ).finally(() => {
+    candidatesBusy.value = false
+  })
+}
+
+function submitReplacementRequest(payload: ReplacementRequestInput) {
+  replacementNotice.value = ''
+  replacementAlert.value = ''
+  void runReplacement(
+    (rpc, _current, key) => openReplacement(rpc, payload, key),
+    () => {
+      replacementNotice.value = 'Vertretungsanfrage veröffentlicht.'
+      replacementCandidates.value = []
+      candidatesSearched.value = false
+      replacementRetry.value++
+    },
+  )
+}
+
+function acceptReplacement(offer: ReplacementOffer) {
+  replacementNotice.value = ''
+  replacementAlert.value = ''
+  void runReplacement(
+    (rpc, _current, key) => claimReplacement(rpc, offer, key),
+    (result) => {
+      const text = replacementClaimMessage(result.status)
+      if (result.status === 'confirmed' || result.status === 'already_assigned') {
+        replacementNotice.value = text
+        reload()
+      } else {
+        replacementAlert.value = text
+      }
+      replacementRetry.value++
+    },
+  )
+}
+
+function withdrawReplacement(offer: ReplacementOffer) {
+  replacementNotice.value = ''
+  replacementAlert.value = ''
+  void runReplacement(
+    (rpc, _current, key) => cancelReplacement(rpc, offer, key),
+    () => {
+      replacementNotice.value = 'Vertretungsangebot zurückgezogen.'
+      replacementRetry.value++
+    },
+  )
+}
 
 const {
   permissions,
@@ -70,6 +194,26 @@ const {
         :search="search"
         :history="history"
         @apply="restore"
+      />
+      <JobReplacementPanel
+        :open="replacementsOpen"
+        :offers="replacementData?.offers ?? []"
+        :assignments="replacementData?.assignments ?? []"
+        :candidates="replacementCandidates"
+        :candidates-busy="candidatesBusy"
+        :candidates-searched="candidatesSearched"
+        :state="replacementState"
+        :loaded="!!replacementData"
+        :busy="replacementBusy"
+        :notice="replacementNotice"
+        :error="replacementError || replacementAlert"
+        @toggle="toggleReplacements"
+        @retry="refreshReplacements"
+        @refresh="refreshReplacements"
+        @search-candidates="lookupCandidates"
+        @request="submitReplacementRequest"
+        @claim="acceptReplacement"
+        @cancel="withdrawReplacement"
       />
       <JobBoardCard
         :history="history"

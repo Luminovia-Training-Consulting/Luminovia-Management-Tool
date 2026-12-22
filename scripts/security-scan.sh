@@ -52,7 +52,11 @@ install_trivy() {
 }
 
 scan_dependencies() {
-  npm audit --package-lock-only --audit-level=low
+  local failed=0
+  npm audit --package-lock-only --audit-level=low || failed=1
+  npm --prefix frontend audit --omit=dev --package-lock-only --audit-level=low || failed=1
+  npm --prefix deploy/lms-content/h5p audit --omit=dev --package-lock-only --audit-level=low || failed=1
+  return "$failed"
 }
 
 scan_images() {

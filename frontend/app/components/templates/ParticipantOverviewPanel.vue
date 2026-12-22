@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import type { Component } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import {
+  ArrowUpRight,
   BookOpen,
   Building2,
   CalendarDays,
@@ -8,23 +10,89 @@ import {
   FolderOpen,
   GraduationCap,
   HelpCircle,
+  MessageSquareText,
+  MessagesSquare,
+  Star,
   UserRound,
 } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import ParticipantInvitationList from '~/components/molecules/ParticipantInvitationList.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { useInstallation } from '~/composables/useInstallation'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useScopedRpc } from '~/composables/useScopedRpc'
 import { readLearning } from '~/lib/course-learning'
 import { courseTime } from '~/lib/course-library'
+import {
+  acceptParticipantInvitation,
+  readMyParticipantInvitations,
+  type ParticipantInvitation,
+} from '~/lib/participant-invitations'
+import { accessDenied } from '~/lib/scoped-rpc'
+
+type Shortcut = { to: string; label: string; description: string; icon: Component }
 
 const { capabilities } = useInstallation()
+const { session } = usePortalAuth()
+const { request } = useScopedRpc(() => Boolean(capabilities.value?.lms))
 const { value, status, reload } = useCourseQuery(
   () => (capabilities.value?.lms ? 'participant-overview' : ''),
   (ctx) => readLearning(ctx, '', null, capabilities.value ?? undefined),
 )
+
+const invitations = shallowRef<ParticipantInvitation[]>([])
+const inviteBusyId = ref('')
+const inviteError = ref('')
+const inviteNotice = ref('')
+const inviteReload = ref(0)
+
+watch(
+  [request, () => capabilities.value?.lms, () => session.value?.user.id, inviteReload],
+  async ([rpc, lms, userId], _, cleanup) => {
+    inviteError.value = ''
+    if (!rpc || !lms || !userId) {
+      invitations.value = []
+      return
+    }
+    let active = true
+    cleanup(() => {
+      active = false
+    })
+    try {
+      const rows = await readMyParticipantInvitations(rpc)
+      if (active) invitations.value = rows
+    } catch (reason) {
+      if (active && !accessDenied(reason)) {
+        invitations.value = []
+      }
+    }
+  },
+  { immediate: true },
+)
+
+async function acceptInvite(invitation: ParticipantInvitation) {
+  const rpc = request.value
+  if (!rpc || inviteBusyId.value) return
+  inviteBusyId.value = invitation.organisation_id
+  inviteError.value = ''
+  inviteNotice.value = ''
+  try {
+    await acceptParticipantInvitation(rpc, invitation)
+    inviteNotice.value = `Einladung von ${invitation.organisation_name} wurde angenommen.`
+    inviteReload.value++
+    reload()
+  } catch (reason) {
+    inviteError.value = accessDenied(reason)
+      ? 'Die Einladung ist nicht mehr gültig oder wurde bereits bearbeitet.'
+      : 'Einladung konnte nicht bestätigt werden. Bitte versuche es erneut.'
+  } finally {
+    inviteBusyId.value = ''
+  }
+}
 
 const totalSessions = computed(() =>
   (value.value?.items ?? []).reduce((sum, row) => sum + row.session_count, 0),
@@ -33,24 +101,94 @@ const elapsedSessions = computed(() =>
   (value.value?.items ?? []).reduce((sum, row) => sum + row.elapsed_session_count, 0),
 )
 
-const shortcuts = [
-  { to: '/lms', label: 'Lernplattform', icon: GraduationCap },
-  { to: '/calendar', label: 'Kalender', icon: CalendarDays },
-  { to: '/files', label: 'Dateien', icon: FolderOpen },
-  { to: '/help', label: 'Hilfe', icon: HelpCircle },
-]
+const shortcuts = computed<Shortcut[]>(() => {
+  const list: Shortcut[] = [
+    {
+      to: '/lms',
+      label: 'Lernplattform',
+      description: 'Kurse, Unterricht und Materialien öffnen',
+      icon: GraduationCap,
+    },
+  ]
+  if (capabilities.value?.lms) {
+    list.push({
+      to: '/my-reviews',
+      label: 'Meine Bewertungen',
+      description: 'Dozenten und Kurse bewerten',
+      icon: Star,
+    })
+  }
+  list.push(
+    {
+      to: '/calendar?scope=courses',
+      label: 'Kalender',
+      description: 'Kurstermine und Veranstaltungen ansehen',
+      icon: CalendarDays,
+    },
+    {
+      to: '/files',
+      label: 'Dateien',
+      description: 'Freigegebene Unterlagen verwalten',
+      icon: FolderOpen,
+    },
+    {
+      to: '/chat',
+      label: 'Chats',
+      description: 'Direktnachrichten und Kurschats',
+      icon: MessagesSquare,
+    },
+    {
+      to: '/chats/forum',
+      label: 'Forum',
+      description: 'Fragen und Austausch mit der Gruppe',
+      icon: MessageSquareText,
+    },
+    {
+      to: '/help',
+      label: 'Hilfe',
+      description: 'Antworten und Support finden',
+      icon: HelpCircle,
+    },
+  )
+  return list
+})
 </script>
 
 <template>
   <section aria-label="Mein Lernbereich" class="grid min-w-0 gap-4">
-    <nav aria-label="Schnellzugriffe für Teilnehmende" class="flex flex-wrap gap-2">
-      <Button v-for="item in shortcuts" :key="item.to" as-child variant="outline" size="sm">
-        <NuxtLink :to="item.to">
-          <component :is="item.icon" class="size-4" aria-hidden="true" />
-          {{ item.label }}
+    <nav aria-label="Schnellzugriffe für Teilnehmende" class="grid min-w-0 gap-3">
+      <h3 class="text-sm font-semibold text-muted-foreground">Schnellzugriffe</h3>
+      <div class="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <NuxtLink
+          v-for="item in shortcuts"
+          :key="item.to"
+          :to="item.to"
+          class="group flex min-w-0 items-start gap-3 rounded-xl border border-hairline bg-card p-3.5 text-left transition-colors hover:border-primary/40 hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span
+            class="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground"
+          >
+            <component :is="item.icon" class="size-4" aria-hidden="true" />
+          </span>
+          <span class="grid min-w-0 flex-1 gap-0.5">
+            <span class="flex items-center justify-between gap-2 text-sm font-semibold wrap-anywhere">
+              <span>{{ item.label }}</span>
+              <ArrowUpRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </span>
+            <span class="text-xs text-muted-foreground wrap-anywhere">{{ item.description }}</span>
+          </span>
         </NuxtLink>
-      </Button>
+      </div>
     </nav>
+
+    <ParticipantInvitationList
+      v-if="capabilities?.lms"
+      :invitations="invitations"
+      :busy-id="inviteBusyId"
+      :error="inviteError"
+      :notice="inviteNotice"
+      @accept="acceptInvite"
+    />
 
     <Alert v-if="capabilities && !capabilities.lms" tone="info">
       Die Lernplattform ist für diese Installation derzeit deaktiviert. Kalender, Dateien und Hilfe bleiben

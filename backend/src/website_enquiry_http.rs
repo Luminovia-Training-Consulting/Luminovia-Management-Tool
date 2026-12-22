@@ -284,7 +284,9 @@ fn valid_uuid(value: &str) -> bool {
 }
 
 #[derive(serde::Serialize)]
-struct ReceiptBody<'a> {
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "WebsiteEnquiryReceiptBody"))]
+pub(crate) struct ReceiptBody<'a> {
     received: bool,
     receipt: &'a str,
 }

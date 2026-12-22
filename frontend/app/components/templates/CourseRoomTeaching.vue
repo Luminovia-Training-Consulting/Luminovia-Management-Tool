@@ -95,7 +95,7 @@ defineEmits<{
     :disabled="busy || locked"
     :eager="Boolean(eagerCoursework)"
   />
-  <Card
+  <CourseCloseout
     v-if="
       !workspace.academy &&
       workspace.lms &&
@@ -103,15 +103,11 @@ defineEmits<{
       permissions.includes('courses.manage') &&
       ctx
     "
-    class="min-w-0 p-4"
-  >
-    <CourseCloseout
-      :key="run"
-      :ctx="{ ...ctx, permissions }"
-      :run="run"
-      :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
-    />
-  </Card>
+    :key="run"
+    :ctx="{ ...ctx, permissions }"
+    :run="run"
+    :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
+  />
   <CourseGradebook
     v-if="workspace.lms && (workspace.access.staff || workspace.access.learner)"
     :room="workspace"

@@ -89,11 +89,15 @@ export const matchReasons: Record<string, string> = {
 }
 export async function inspectStaffing(request: ScopedRpc, job: StaffingJob, actor: string) {
   const info = lifecycle.parse(await request('job_lifecycle', { p_job_id: job.id }))
-  const options = assignmentRights(info, job, actor).dispatch
-    ? dispatch.parse(
-        await request('job_dispatch_options', { p_job_id: job.id, p_organisation_id: info.organisation_id }),
-      )
-    : undefined
+  const options =
+    assignmentRights(info, job, actor).dispatch && info.organisation_id
+      ? dispatch.parse(
+          await request('job_dispatch_options', {
+            p_job_id: job.id,
+            p_organisation_id: info.organisation_id,
+          }),
+        )
+      : undefined
   return { info, options, actor, job }
 }
 export type Staffing = Awaited<ReturnType<typeof inspectStaffing>>

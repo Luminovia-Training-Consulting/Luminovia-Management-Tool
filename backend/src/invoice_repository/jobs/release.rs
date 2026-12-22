@@ -11,7 +11,7 @@ mod cancel;
 mod dao;
 pub(crate) mod decisions;
 pub(crate) mod emergency;
-pub(super) mod handover;
+pub(crate) mod handover;
 pub(super) mod offers;
 mod review;
 pub(super) mod starts;
@@ -21,20 +21,29 @@ pub(super) use cancel::cancel;
 pub(super) use review::{review, withdraw};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AssignmentWithdrawalsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
     p_job_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CancelJobAssignmentInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Request {
+pub(crate) struct Request {
     p_claim_id: String,
     p_reason: Option<String>,
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ReviewAssignmentWithdrawalInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Review {
+pub(crate) struct Review {
     p_withdrawal_id: String,
     p_approve: bool,
     p_reason: String,

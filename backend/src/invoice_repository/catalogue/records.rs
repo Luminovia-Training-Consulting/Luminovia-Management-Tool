@@ -11,9 +11,11 @@ pub(super) struct Target {
     p_kind: String,
     p_id: String,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseCatalogueJsonApplyInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Patch {
+pub(crate) struct Patch {
     p_kind: String,
     p_id: String,
     p_revision: String,

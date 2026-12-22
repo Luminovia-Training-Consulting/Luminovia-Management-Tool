@@ -66,6 +66,26 @@ describe('course import upload retries', () => {
     }
   })
 
+  it('retries HTTP 429 upload_busy failures with the same request identity', async () => {
+    const plan = await attempts()
+    const identities: string[] = []
+    const importer = vi.fn(async (attempt: CourseJsonBatchAttempt) => {
+      identities.push(attempt.requestId)
+      if (identities.length === 1) courseJsonUploadFailure(new Error('HTTP 429'))
+      return 'saved'
+    })
+    const result = await applyCourseJsonBatch(plan, importer, { retryDelaysMs: [0, 0, 0] })
+    expect(result.map((row) => row.status)).toEqual(['imported', 'imported'])
+    expect(importer).toHaveBeenCalledTimes(3)
+    expect(identities[0]).toBe(identities[1])
+    try {
+      courseJsonUploadFailure(new Error('HTTP 429'))
+    } catch (error) {
+      expect(courseJsonContext(error).status).toBe(429)
+      expect(temporaryUploadFailure(error)).toBe(true)
+    }
+  })
+
   it('preserves cancellation and does not retry ordinary validation errors', () => {
     const controller = new AbortController()
     controller.abort(new Error('cancelled'))

@@ -296,16 +296,23 @@ export async function changeClassroom(ctx: WorkspaceContext, room: CourseWorkspa
 export function downloadable(row: CourseResource) {
   return row.can_download !== false && !!row.version_id && !!row.sha256 && /^[a-f0-9]{64}$/.test(row.sha256)
 }
-async function workspaceRpc(
+type WorkspaceRpcName = Extract<
+  import('./scoped-rpc').NativeRpcName,
+  | 'course_workspace'
+  | 'academy_learning_action'
+  | 'academy_course_material_action'
+  | 'course_workspace_action'
+  | 'set_course_meeting_link'
+  | 'set_course_company_platform'
+>
+type WorkspaceRpcArgs<K extends WorkspaceRpcName> = K extends 'academy_course_material_action'
+  ? Omit<import('./scoped-rpc').NativeRpcArgs<K>, 'p_run_id' | 'p_audience' | 'p_category'> &
+      Partial<Pick<import('./scoped-rpc').NativeRpcArgs<K>, 'p_audience' | 'p_category'>>
+  : Omit<import('./scoped-rpc').NativeRpcArgs<K>, 'p_run_id'>
+async function workspaceRpc<K extends WorkspaceRpcName>(
   ctx: WorkspaceContext,
-  name:
-    | 'course_workspace'
-    | 'academy_learning_action'
-    | 'academy_course_material_action'
-    | 'course_workspace_action'
-    | 'set_course_meeting_link'
-    | 'set_course_company_platform',
-  args: Record<string, unknown>,
+  name: K,
+  args: WorkspaceRpcArgs<K>,
 ) {
   const { client, session, signal } = ctx
   await assertCurrent(client, session)

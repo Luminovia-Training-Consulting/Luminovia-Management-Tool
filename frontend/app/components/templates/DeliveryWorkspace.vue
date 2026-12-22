@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArrowLeft, BookOpen, ClipboardCheck } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { useRoute } from '#app'
 import { z } from 'zod'
@@ -21,12 +22,16 @@ const run = computed(() => z.uuid().safeParse(route.query.run).data)
       <PageTitle :title="evidence ? 'Leistungsnachweise' : 'Unterrichtseinträge'" :level="2" />
       <nav class="flex flex-wrap gap-2" aria-label="Durchführung">
         <Button v-if="id" variant="outline" as-child
-          ><NuxtLink :to="evidence ? '/delivery?view=evidence' : '/delivery'">Zur Übersicht</NuxtLink></Button
+          ><NuxtLink :to="evidence ? '/delivery?view=evidence' : '/delivery'"
+            ><ArrowLeft aria-hidden="true" />Zur Übersicht</NuxtLink
+          ></Button
         >
         <Button variant="outline" as-child
-          ><NuxtLink :to="evidence ? '/delivery' : '/delivery?view=evidence'">{{
-            evidence ? 'Klassenbuch' : 'Leistungsnachweise'
-          }}</NuxtLink></Button
+          ><NuxtLink :to="evidence ? '/delivery' : '/delivery?view=evidence'"
+            ><BookOpen v-if="evidence" aria-hidden="true" /><ClipboardCheck v-else aria-hidden="true" />{{
+              evidence ? 'Klassenbuch' : 'Leistungsnachweise'
+            }}</NuxtLink
+          ></Button
         >
       </nav>
     </header>

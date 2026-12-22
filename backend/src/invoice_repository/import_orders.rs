@@ -18,18 +18,21 @@ const DENIED: ReadError = ReadError::Denied;
 const INVALID: ReadError = ReadError::Invalid;
 const STALE: ReadError = ReadError::Conflict;
 super::api_routes::api_routes! {
-IMPORT_ORDERS_ROUTES,ImportOrdersRequest,import_orders;
+IMPORT_ORDERS_ROUTES,ImportOrdersRequest,custom;
 Single(Input),"company_import_course_json",true,single;
 Batch(BatchItem),"company_import_course_json_batch_item",true,batch;
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CompanyImportCourseJsonInput"))]
 #[serde(deny_unknown_fields)]
-struct Input {
+pub(crate) struct Input {
     p_request_id: String,
     p_organisation_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "CourseJsonPackage"))]
     p_payload: Value,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[cfg_attr(
     feature = "ts-bindings",
@@ -39,8 +42,46 @@ struct Input {
 pub(crate) struct BatchItem {
     p_request_id: String,
     p_organisation_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "CourseJsonPackage"))]
     p_payload: Value,
     p_create_copy: bool,
+}
+impl ImportOrdersRequest {
+    fn clone_request(&self) -> Self {
+        match &self.0 {
+            Endpoint::Single(input) => Self(Endpoint::Single(input.clone())),
+            Endpoint::Batch(item) => Self(Endpoint::Batch(item.clone())),
+        }
+    }
+}
+impl InvoiceRepository {
+    // Re-read the committed receipt if a concurrent duplicate hits a
+    // serialization or unique-key collision during invoke or commit.
+    pub async fn import_orders(
+        &self,
+        session: InvoiceSession,
+        req: ImportOrdersRequest,
+    ) -> Result<Vec<u8>> {
+        let (path, write, fresh) = req.route_meta();
+        for attempt in 0..super::SERIALIZABLE_RETRY_ATTEMPTS {
+            let mut tx = self
+                .request_transaction(&session, false, path, write, fresh)
+                .await?;
+            let current = req.clone_request();
+            let outcome = match current.invoke(&mut tx).await {
+                Ok(data) => tx.commit().await.map(|_| data).map_err(ReadError::from),
+                Err(error) => {
+                    tx.rollback().await?;
+                    Err(error)
+                }
+            };
+            match outcome {
+                Err(error) if super::should_retry_conflict(error, attempt) => continue,
+                other => return serde_json::to_vec(&other?).map_err(|_| INVALID),
+            }
+        }
+        Err(STALE)
+    }
 }
 async fn single(db: &mut PgConnection, p: Input) -> Result<Value> {
     p.execute(db, None).await

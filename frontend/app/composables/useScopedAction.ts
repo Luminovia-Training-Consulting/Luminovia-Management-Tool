@@ -44,7 +44,13 @@ export function useScopedAction<T>(
       const { signal } = controller
       cleanup(() => controller.abort())
       request = (route, ...args) =>
-        sessionRequest(client, actor, route, (args[0] ?? {}) as Record<string, unknown>, signal)
+        sessionRequest(
+          client,
+          actor,
+          route,
+          (args[0] ?? {}) as import('~/lib/order-request').SessionRpcArgs<typeof route>,
+          signal,
+        )
       try {
         const value = await load(request, { client, session: actor, signal, permissions: permissions.value })
         if (!signal.aborted) data.value = value

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Award, FileCheck2 } from 'lucide-vue-next'
+import { Award, CheckCircle2, Download, FileCheck2, RefreshCw } from 'lucide-vue-next'
 import { ref, shallowRef } from 'vue'
 import { downloadCourseDocument } from '~/lib/document-download'
 import {
@@ -86,7 +86,8 @@ function download(id: string, kind: 'exam' | 'completion') {
           variant="outline"
           class="min-w-0 justify-self-start wrap-anywhere"
           @click="download(document.id, 'exam')"
-          >{{ document.name }} · Version {{ document.version }}</Button
+          ><Download class="size-4" aria-hidden="true" />{{ document.name }} · Version
+          {{ document.version }}</Button
         >
       </Card>
       <Card v-if="room.access.learner && !room.access.staff" class="grid min-w-0 gap-3 p-4">
@@ -105,11 +106,11 @@ function download(id: string, kind: 'exam' | 'completion') {
           variant="outline"
           class="justify-self-start"
           @click="download(room.completion.id, 'completion')"
-          >Bescheinigung herunterladen</Button
+          ><Download class="size-4" aria-hidden="true" />Bescheinigung herunterladen</Button
         >
         <template v-else>
           <Button variant="outline" class="justify-self-start" @click="check"
-            >Abschlussvoraussetzungen prüfen</Button
+            ><CheckCircle2 class="size-4" aria-hidden="true" />Abschlussvoraussetzungen prüfen</Button
           >
           <template v-if="status">
             <div class="grid gap-1.5">
@@ -124,12 +125,14 @@ function download(id: string, kind: 'exam' | 'completion') {
                 class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
               />
             </div>
-            <p>
-              {{ status.verified_count }} von {{ status.session_count }} Terminen bestätigt ·
-              {{ status.enrolment_completed ? 'Teilnahme abgeschlossen' : 'Teilnahme noch offen' }}
-            </p>
-            <div v-if="status.quiz_version !== null" class="flex flex-wrap items-center gap-2">
-              <Badge :variant="status.quiz_passed ? 'success' : 'secondary'">
+            <div class="flex flex-wrap items-center gap-2">
+              <Badge :variant="status.enrolment_completed ? 'success' : 'secondary'">
+                {{ status.enrolment_completed ? 'Teilnahme abgeschlossen' : 'Teilnahme noch offen' }}
+              </Badge>
+              <Badge
+                v-if="status.quiz_version !== null"
+                :variant="status.quiz_passed ? 'success' : 'secondary'"
+              >
                 {{ status.quiz_passed ? 'Wissenscheck bestanden' : 'Wissenscheck noch offen' }}
               </Badge>
             </div>
@@ -140,14 +143,14 @@ function download(id: string, kind: 'exam' | 'completion') {
               v-if="room.writable && status.state === 'ready'"
               class="justify-self-start"
               @click="perform(() => issueCompletion(ctx, room), true)"
-              >Bescheinigung ausstellen</Button
+              ><Award class="size-4" aria-hidden="true" />Bescheinigung ausstellen</Button
             >
             <Button
               v-if="status.state === 'issued'"
               variant="outline"
               class="justify-self-start"
               @click="emit('reload')"
-              >Bescheinigung laden</Button
+              ><RefreshCw class="size-4" aria-hidden="true" />Bescheinigung laden</Button
             >
           </template>
         </template>

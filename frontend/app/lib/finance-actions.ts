@@ -57,7 +57,7 @@ export async function invoiceChoices(ctx: FinanceContext) {
   const { client, session, signal } = ctx
   await financeGuard(ctx, 'personal', true)
   const [rows, series] = await Promise.all([
-    sessionRequest(client, session, 'finance_earnings_snapshot', { p_all: false }, signal),
+    sessionRequest(client, session, 'finance_earnings_snapshot', { p_all: false, p_claim_id: null }, signal),
     sessionRequest(client, session, 'invoice_series_records', { p_all: false }, signal),
   ])
   return readyInvoices(parseEarnings(rows, session.user.id, 'personal'), series, session.user.id)

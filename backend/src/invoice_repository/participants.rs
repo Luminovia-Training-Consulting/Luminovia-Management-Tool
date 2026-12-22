@@ -10,13 +10,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 
-mod assignment;
+pub(crate) mod assignment;
 mod dao;
 pub use dao::participant_membership_hooks;
-mod changes;
-mod courses;
-mod links;
-mod reference;
+pub(crate) mod changes;
+pub(crate) mod courses;
+pub(crate) mod links;
+pub(crate) mod reference;
 mod timeline;
 pub(crate) use assignment::{MembershipSource, membership_state, preserve_origin};
 
@@ -46,8 +46,10 @@ Save(changes::Profile),"save_company_participant_profile",true,changes::save;
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ParticipantsEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts-bindings", ts(rename = "ParticipantsCompanyInput"))]

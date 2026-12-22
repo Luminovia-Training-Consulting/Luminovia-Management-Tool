@@ -4,15 +4,19 @@ use crate::invoice_repository::write_limits::{Capacity, Rate};
 pub use wire_read_dao::{forum_creation_hooks, forum_edit_hooks};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CreateForumThreadInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Create {
+pub(crate) struct Create {
     p_category_id: String,
     p_title: String,
     p_content: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AddForumPostInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Add {
+pub(crate) struct Add {
     p_thread_id: String,
     p_content: Value,
     p_client_id: String,

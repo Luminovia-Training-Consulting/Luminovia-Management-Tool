@@ -23,14 +23,22 @@ const labels = {
   analytics: 'Auswertung',
   learning: 'Lernbericht',
 }
+const access = computed(() => financeWorkspaceAccess(props.roles, props.permissions))
 const links = computed(() => {
-  const allowed = financeWorkspaceAccess(props.roles, props.permissions)[props.scope]
+  const allowed = access.value[props.scope]
   return (Object.keys(financeSections) as FinanceSection[]).filter(
     (section) =>
       allowed[section] &&
       (section !== 'learning' || props.learning) &&
       (section !== 'overview' || props.scope !== 'staff' || props.permissions.includes('finance.manage')),
   )
+})
+const staffTarget = computed(() => {
+  const staff = access.value.staff
+  if (staff.overview) return financeRoots.staff
+  if (staff.incoming) return financeRoots.staff + financeSections.incoming
+  if (staff.analytics) return financeRoots.staff + financeSections.analytics
+  return null
 })
 </script>
 <template>
@@ -51,6 +59,18 @@ const links = computed(() => {
       :to="financeRoots.company"
       class="rounded-md px-3 py-3 font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
       >Firmenkonto</RouterLink
+    >
+    <RouterLink
+      v-if="scope === 'company' && access.personal.overview"
+      :to="financeRoots.personal"
+      class="rounded-md px-3 py-3 font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+      >Mein Konto</RouterLink
+    >
+    <RouterLink
+      v-if="scope === 'company' && staffTarget"
+      :to="staffTarget"
+      class="rounded-md px-3 py-3 font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+      >Verwaltung</RouterLink
     >
   </nav>
 </template>

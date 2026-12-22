@@ -18,10 +18,13 @@ use std::cmp::Reverse;
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobCandidatesSearchInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Search {
+pub(crate) struct Search {
     p_job_id: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
 }
 pub(super) async fn manual(db: &mut PgConnection, p: Search) -> Result<Value> {

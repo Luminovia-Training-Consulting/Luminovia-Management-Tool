@@ -53,6 +53,14 @@ export type CourseCreatorDraftActionInput = {
   p_payload: JsonValue
 }
 
+export type CourseCatalogueJsonApplyInput = {
+  p_kind: string
+  p_id: string
+  p_revision: string
+  p_patch: JsonValue
+  p_request_id: string
+}
+
 export type ImportTableRowInput = {
   p_row_key: string
   p_kind: string
@@ -60,11 +68,24 @@ export type ImportTableRowInput = {
   p_payload: JsonValue
 }
 
+export type CourseSeriesPresetSelection = {
+  id: string
+  revision: number
+  apply_delivery: boolean
+}
+
 export type PlanCourseSeriesInput = {
   p_organisation_id: string
   p_template_id: string
   p_time_zone: string
-  p_runs: Array<JsonValue>
+  p_runs: Array<{
+    delivery_type: string
+    venue?: string
+    class_id?: string | null
+    sessions?: JsonValue
+    operational_preset?: CourseSeriesPresetSelection | null
+    pattern?: JsonValue
+  }>
   p_request_id: string | null
 }
 
@@ -99,7 +120,7 @@ export type CourseWorkspaceRunInput = { p_run_id: string }
 export type CourseWorkspaceNavigationInput =
   | {
       p_run_id: string
-      p_include_syllabus: JsonValue
+      p_include_syllabus: boolean | null
     }
   | CourseWorkspaceRunInput
 
@@ -188,6 +209,21 @@ export type CourseCloseoutFollowupsInput = {
   p_limit?: number
 }
 
+export type TrainingBlockReviewInput = { p_job_id: string }
+
+export type AttendanceSnapshot = {
+  session_id: string | null
+  user_id: string | null
+  state: string | null
+  minutes: number | null
+  version: number | null
+  updated_at: string | null
+  register_status: string | null
+  arrival_at: string | null
+  departure_at: string | null
+  staff_note: string | null
+}
+
 export type TrainingControlCenterInput = {
   p_from: string
   p_until: string
@@ -216,6 +252,13 @@ export type CourseCardReadinessInput = { p_course_run_ids: Array<string> }
 export type CourseReadinessOverviewInput = { p_include_past: boolean | null }
 
 export type DashboardNextCoursePreparationInput = { p_job_id: string }
+
+export type TrainingReadinessCheck = {
+  code: string
+  applicable: boolean
+  complete: boolean
+  responsible: string
+}
 
 export type TrainingVenuePayload = {
   details: { [key in string]: string }
@@ -258,8 +301,23 @@ export type AcademyLearningActionInput = {
   p_expected_version?: number
 }
 
+export type PlatformJsonPlanStep = {
+  key: string
+  kind: string
+  action: string
+  id?: string
+  revision?: string
+  values?: JsonValue
+}
+
+export type PlatformJsonPlanDocument = {
+  format: string
+  version: number
+  operations: Array<PlatformJsonPlanStep>
+}
+
 export type PlatformJsonPlanInput = {
-  p_document: JsonValue
+  p_document: PlatformJsonPlanDocument
   p_request_id: string
   p_apply: boolean
 }

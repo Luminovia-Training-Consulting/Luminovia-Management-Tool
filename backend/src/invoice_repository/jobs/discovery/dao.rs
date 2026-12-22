@@ -529,37 +529,55 @@ pub(super) async fn has_role(db: &mut PgConnection, role: &str) -> Result<bool> 
         .is_some())
 }
 
+fn company_jobs_query() -> sea_query::SelectStatement {
+    let mut q = Query::select();
+    q.expr_as(Expr::col(("j", "id")).cast_as("text"), "id")
+        .column(("j", "title"))
+        .column(("j", "description"))
+        .column(("j", "delivery_type"))
+        .column(("j", "time_zone"))
+        .column(("j", "status"))
+        .column(("j", "currency"))
+        .expr_as(Expr::col(("j", "capacity")).cast_as("int"), "capacity")
+        .column(("j", "capacity_basis"))
+        .column(("j", "rate_unit"))
+        .expr_as(Expr::col(("j", "created_at")).cast_as("text"), "created_at")
+        .column(("j", "terms_version"))
+        .column(("j", "company_internal"))
+        .column(("c", "customer_name"))
+        .column(("c", "location"))
+        .expr_as(
+            Expr::col(("c", "course_run_id")).cast_as("text"),
+            "course_run_id",
+        )
+        .from_as(("private", "discovery_jobs"), "j")
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "discovery_customers"),
+            "c",
+            Expr::col(("j", "id")).equals(("c", "id")),
+        )
+        .and_where(Expr::col(("j", "company")))
+        .order_by(("j", "created_at"), Order::Desc)
+        .order_by(("j", "id"), Order::Asc)
+        .limit(LIMIT as u64);
+    q
+}
+
 pub(super) async fn company_jobs(db: &mut PgConnection) -> Result<Vec<PgRow>> {
-    let (sql, args) = statement(
-        Query::select()
-            .expr_as(Expr::col(("j", "id")).cast_as("text"), "id")
-            .column(("j", "title"))
-            .column(("j", "description"))
-            .column(("j", "delivery_type"))
-            .column(("j", "time_zone"))
-            .column(("j", "status"))
-            .column(("j", "currency"))
-            .expr_as(Expr::col(("j", "capacity")).cast_as("int"), "capacity")
-            .column(("j", "capacity_basis"))
-            .column(("j", "rate_unit"))
-            .expr_as(Expr::col(("j", "created_at")).cast_as("text"), "created_at")
-            .column(("j", "terms_version"))
-            .column(("j", "company_internal"))
-            .column(("c", "customer_name"))
-            .column(("c", "location"))
-            .from_as(("private", "discovery_jobs"), "j")
-            .join_as(
-                JoinType::LeftJoin,
-                ("private", "discovery_customers"),
-                "c",
-                Expr::col(("j", "id")).equals(("c", "id")),
-            )
-            .and_where(Expr::col(("j", "company")))
-            .order_by(("j", "created_at"), Order::Desc)
-            .order_by(("j", "id"), Order::Asc)
-            .limit(LIMIT as u64),
-    );
+    let (sql, args) = statement(&company_jobs_query());
     bounded(sqlx::query_with(sql, args).fetch_all(db).await?)
+}
+
+#[cfg(test)]
+#[test]
+fn company_jobs_selects_course_run_id_from_discovery_customers() {
+    let sql = company_jobs_query().to_string(sea_query::PostgresQueryBuilder);
+    assert!(
+        sql.contains(r#"CAST("c"."course_run_id" AS text) AS "course_run_id""#),
+        "{sql}"
+    );
+    assert!(!sql.contains(r#""j"."course_run_id""#), "{sql}");
 }
 
 pub(super) async fn pending_company_requests(db: &mut PgConnection) -> Result<usize> {

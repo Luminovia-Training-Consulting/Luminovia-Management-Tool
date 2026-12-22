@@ -7,10 +7,13 @@ use std::collections::BTreeSet;
 mod wire_read_dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobReplacementCandidatesInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Search {
+pub(crate) struct Search {
     p_claim_id: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
 }
 #[derive(Deserialize)]

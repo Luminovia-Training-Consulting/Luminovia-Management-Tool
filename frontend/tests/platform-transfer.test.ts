@@ -125,5 +125,38 @@ describe('server-backed platform exchange', () => {
       code: '40001',
       status: 409,
     })
+    expect(planError({ status: 408, message: 'timeout' }, 'apply').message).toContain('Zeit für die Anfrage')
+  })
+  it('retries transient HTTP 408 responses in executePlan with the same request ID', async () => {
+    const { executePlan } = await import('../app/lib/platform-transfer')
+    const doc = resourcePlan(template, 'read', id)
+    const calls: { name: string; args: Record<string, unknown> }[] = []
+    const session = { access_token: 'tok', user: { id } }
+    const client = {
+      auth: { getSession: async () => ({ data: { session }, error: null }) },
+      rpc: (name: string, args: Record<string, unknown>) => {
+        calls.push({ name, args })
+        const builder = {
+          setHeader: () => builder,
+          abortSignal: async () =>
+            calls.length < 3
+              ? { data: null, error: { message: 'request timeout', code: '' }, status: 408 }
+              : { data: initial, error: null, status: 200 },
+        }
+        return builder
+      },
+    }
+    const ctx = {
+      client: client as never,
+      session: session as never,
+      signal: new AbortController().signal,
+      permissions: ['courses.manage'],
+    }
+    const result = await executePlan(ctx, doc, id, false, [0, 0, 0])
+    expect(result.applied).toBe(false)
+    expect(calls).toHaveLength(3)
+    expect(calls.every((call) => call.name === 'platform_json_plan' && call.args.p_request_id === id)).toBe(
+      true,
+    )
   })
 })

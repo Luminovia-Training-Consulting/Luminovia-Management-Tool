@@ -37,7 +37,8 @@ struct Mark {
 // Both writers record the same audit contract. The initial state is an
 // object with ten nulls, never SQL NULL or an empty object.
 #[derive(Default, serde::Serialize)]
-pub(in crate::invoice_repository) struct AttendanceSnapshot {
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+pub(crate) struct AttendanceSnapshot {
     session_id: Option<String>,
     user_id: Option<String>,
     pub(in crate::invoice_repository) state: Option<String>,

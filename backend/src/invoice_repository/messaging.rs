@@ -52,8 +52,10 @@ super::api_routes::api_routes! {
 pub(crate) struct Empty {}
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "MessagingRoomInput"))]
 #[serde(deny_unknown_fields)]
-struct Room {
+pub(crate) struct Room {
     p_room_id: String,
 }
 

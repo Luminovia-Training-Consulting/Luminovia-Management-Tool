@@ -106,6 +106,7 @@ export async function acceptOffer(ctx: ClaimContext, job: JobDetail, consent: st
   const review = await inspectOffer(ctx, latest)
   if (review.state === 'accepted') return 'already_assigned'
   if (review.state !== 'ready') return review.state === 'conflict' ? 'conflict' : 'unavailable'
+  if (job.terms_version === undefined) return 'unavailable'
   const result = z.object({ status: z.enum(claimMessagesKeys), claim_id: z.uuid().optional() }).parse(
     await sessionRequest(
       client,

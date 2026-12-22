@@ -16,7 +16,7 @@ export type DocumentDiscoveryInput = {
 
 export type RenameDocumentInput = {
   p_id: string
-  p_name: JsonValue
+  p_name: string | null
   p_delete: boolean | null
 }
 
@@ -72,7 +72,25 @@ export type DocumentIndexInput =
       scope: string
     }
 
+export type DocumentDownloadEnvelope = {
+  request: JsonValue
+  facts: JsonValue
+}
+
+export type DeletionPreviewInput = {
+  p_kind: string
+  p_id: string
+}
+
+export type DeletionConfirmInput = {
+  p_plan_id: string
+  p_request_id: string
+  p_confirmation: string
+}
+
 export type MessagingEmptyInput = Record<symbol, never>
+
+export type MessagingRoomInput = { p_room_id: string }
 
 export type ChatRetentionPolicyInput = { p_room_id: string | null }
 
@@ -80,6 +98,88 @@ export type SetChatRetentionPolicyInput = {
   p_room_id: string | null
   p_hours: number | null
   p_expected_version: number
+}
+
+export type ChatHistoryEmptyInput = Record<symbol, never>
+
+export type ChatHistoryRoomInput = { p_room_id: string }
+
+export type ChatHistoryContextInput = {
+  p_room_id: string
+  p_message_id: string
+}
+
+export type ChatHistoryPageInput = {
+  p_room_id: string
+  p_before_at: string | null
+  p_before_id: string | null
+  p_search: string | null
+}
+
+export type ChatMessagesInput = {
+  p_room_id: string
+  p_before_at: string | null
+  p_before_id: string | null
+  p_search: string | null
+  p_limit?: number
+}
+
+export type ChatReplyPreviewsInput = {
+  p_room_id: string
+  p_message_ids: Array<string>
+  p_versions: Array<number>
+}
+
+export type TopicsEmptyInput = Record<symbol, never>
+
+export type TopicsRoomInput = { p_room_id: string }
+
+export type ChatGroupKind = 'topic' | 'participant_course'
+
+export type CreateChatGroupInput = {
+  p_title: string
+  p_member_ids: Array<string>
+  p_kind?: ChatGroupKind
+  p_job_id: string | null
+}
+
+export type CreateInvitationOnlyTopicInput = {
+  p_title: string
+  p_invitee_ids: Array<string>
+}
+
+export type RespondTopicInvitationInput = {
+  p_id: string
+  p_accept: boolean
+}
+
+export type ForumThreadIdInput = { p_thread_id: string }
+
+export type ForumEmptyInput = Record<symbol, never>
+
+export type ForumThreadsListInput = {
+  p_search: string | null
+  p_category_id: string | null
+  p_include_archived: boolean | null
+}
+
+export type ForumKeyInput = { p_id: string }
+
+export type ForumQuoteInput = {
+  p_thread_id: string
+  p_post_id: string
+}
+
+export type CreateForumThreadInput = {
+  p_category_id: string
+  p_title: string
+  p_content: JsonValue
+}
+
+export type AddForumPostInput = {
+  p_thread_id: string
+  p_content: JsonValue
+  p_client_id: string
 }
 
 export type OversightEmptyInput = Record<symbol, never>
@@ -119,6 +219,15 @@ export type MarkNotificationsInput = {
 
 export type InvoiceExceptionOptionsInput = { p_request_id: string }
 
+export type InvoiceSeriesOptionsInput = { p_claim_id: string }
+
+export type InvoiceSeriesRecordsInput = { p_all: boolean }
+
+export type InvoiceSeriesCorrectionsInput = {
+  p_all: boolean
+  p_claim_id: string | null
+}
+
 export type ApproveInvoiceExceptionInput = {
   p_request_id: string
   p_contract_id: string
@@ -132,9 +241,25 @@ export type RevokeInvoiceExceptionInput = {
   p_note: string
 }
 
+export type CalendarCommandScope = 'personal' | 'availability' | 'global'
+
+export type CalendarCommandOperation = {
+  action: string
+  id?: string
+  expected_version?: number
+  values?: JsonValue
+}
+
+export type CalendarCommandPackage = {
+  format: string
+  version: number
+  scope: CalendarCommandScope
+  operations: Array<CalendarCommandOperation>
+}
+
 export type ApplyJsonCalendarCommandsInput = {
   p_request_id: string
-  p_payload: JsonValue
+  p_payload: CalendarCommandPackage
 }
 
 export type PushSubscriptionKeys = {

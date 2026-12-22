@@ -68,6 +68,7 @@ pub(crate) struct Run {
 pub(crate) enum Navigation {
     Course {
         p_run_id: String,
+        #[cfg_attr(feature = "ts-bindings", ts(type = "boolean | null"))]
         p_include_syllabus: Value,
     },
     Basic(Run),

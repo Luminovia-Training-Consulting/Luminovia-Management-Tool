@@ -24,11 +24,15 @@ const router = useRouter()
 const { name: brandName, logo: brandLogo } = usePortalBrand()
 const { capabilities, state, refresh } = useInstallation()
 const { directory } = useAcademyAuthority()
-const { roles } = useSessionRoles(
-  () => Boolean(capabilities.value && !capabilities.value.academy) && !hasAdminAccess(permissions.value),
+const publicPaths = ['/login', '/auth/callback', '/auth/password', '/help', '/support/access']
+const path = computed(() => route.path.replace(/\/$/, '') || '/')
+const { roles, loaded: rolesLoaded } = useSessionRoles(
+  () =>
+    !publicPaths.includes(path.value) &&
+    Boolean(capabilities.value && !capabilities.value.academy) &&
+    !hasAdminAccess(permissions.value),
 )
 const routes = new Set(router.getRoutes().map((r) => r.path.replace(/\/:id\?$/, '')))
-const path = computed(() => route.path.replace(/\/$/, '') || '/')
 const current = computed(() => {
   if (capabilities.value?.academy && path.value === '/lms') return '/learning'
   return route.matched.at(-1)?.aliasOf?.path ?? path.value
@@ -42,6 +46,7 @@ const groups = computed(() =>
         current.value,
         Boolean(directory.value),
         roles.value,
+        rolesLoaded.value,
       )
     : [],
 )
@@ -59,10 +64,7 @@ const accessible = computed(() => capabilities.value && editionAllows(capabiliti
 </script>
 <template>
   <NuxtPage v-slot="{ Component, route: page }">
-    <component
-      :is="Component"
-      v-if="['/login', '/auth/callback', '/auth/password', '/help', '/support/access'].includes(page.path)"
-    />
+    <component :is="Component" v-if="publicPaths.includes(page.path)" />
     <AppShell
       v-else-if="ready && authenticated"
       v-model:theme="theme"

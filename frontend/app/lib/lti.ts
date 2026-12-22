@@ -173,7 +173,8 @@ export async function loadCourseLtiTools(
   signal?: AbortSignal,
 ): Promise<LtiToolList> {
   requireOnline()
-  const request = client.rpc('course_lti_tools', { p_run_id: runId })
+  const args: import('./scoped-rpc').NativeRpcArgs<'course_lti_tools'> = { p_run_id: runId }
+  const request = client.rpc('course_lti_tools' satisfies import('./scoped-rpc').NativeRpcName, args)
   const { data, error } = signal ? await request.abortSignal(signal) : await request
   if (error) throw error
   return data as LtiToolList
@@ -182,7 +183,7 @@ export async function loadCourseLtiTools(
 /** Save one deployment against the manager's reviewed revision. */
 export async function saveCourseLtiTool(client: SupabaseClient, input: SaveLtiToolInput): Promise<void> {
   requireOnline()
-  const { error } = await client.rpc('save_course_lti_tool', {
+  const args: import('./scoped-rpc').NativeRpcArgs<'save_course_lti_tool'> = {
     p_id: input.id,
     p_run_id: input.run_id,
     p_expected_version: input.expected_version,
@@ -192,7 +193,11 @@ export async function saveCourseLtiTool(client: SupabaseClient, input: SaveLtiTo
     p_redirect_uri: input.redirect_uri,
     p_target_uri: input.target_uri,
     p_active: input.active,
-  })
+  }
+  const { error } = await client.rpc(
+    'save_course_lti_tool' satisfies import('./scoped-rpc').NativeRpcName,
+    args,
+  )
   if (error) throw error
 }
 
@@ -202,10 +207,14 @@ export async function reviewLtiSelection(
   action: 'read' | 'publish' | 'withdraw',
 ): Promise<LtiSelection> {
   requireOnline()
-  const { data, error } = await client.rpc('lti_deep_link_review', {
+  const args: import('./scoped-rpc').NativeRpcArgs<'lti_deep_link_review'> = {
     p_id: id,
     p_action: action,
-  })
+  }
+  const { data, error } = await client.rpc(
+    'lti_deep_link_review' satisfies import('./scoped-rpc').NativeRpcName,
+    args,
+  )
   if (error) throw error
   return data as LtiSelection
 }

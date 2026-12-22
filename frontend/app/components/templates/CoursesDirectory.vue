@@ -4,7 +4,9 @@ import CourseArchive from '~/components/templates/CourseArchive.vue'
 import CourseCatalogueExportDialog from '~/components/templates/CourseCatalogueExportDialog.vue'
 import { useRoute, useRouter } from '#app'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { FileJson, Layers, Plus } from 'lucide-vue-next'
 import { useCourseRemoval } from '~/composables/useCourseRemoval'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseRemovalBanner from '~/components/molecules/CourseRemovalBanner.vue'
 import CourseDirectoryPanel from '~/components/templates/CourseDirectoryPanel.vue'
@@ -13,50 +15,26 @@ import CoursePlanner from '~/components/templates/CoursePlanner.vue'
 import CourseLinkedSchedule from '~/components/templates/CourseLinkedSchedule.vue'
 import { mayPlan } from '~/lib/course-planning'
 import Button from '~/components/ui/Button.vue'
-import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useInstallation } from '~/composables/useInstallation'
-import { readProfileRoles } from '~/lib/profile'
 import type { CourseDetail } from '~/lib/course-library'
 
-const portal = usePortal()
 const { session, permissions, authenticated } = usePortalAuth()
 const route = useRoute()
 const router = useRouter()
 const { capabilities, state: installationState, refresh: refreshInstallation } = useInstallation()
-const directory = ref<'pending' | 'learning' | 'courses' | 'denied'>('pending')
-const isCompany = ref(false)
-watch(
-  [() => session.value?.access_token, () => capabilities.value?.academy, () => permissions.value.join(',')],
-  (_, __, cleanup) => {
-    const controller = new AbortController()
-    cleanup(() => controller.abort())
-    directory.value = 'pending'
-    isCompany.value = false
-    if (!capabilities.value || !portal || !session.value) return
-    if (capabilities.value.academy) {
-      directory.value = 'learning'
-      return
-    }
-    if (permissions.value.includes('courses.manage') || !capabilities.value.lms) {
-      directory.value = 'courses'
-      return
-    }
-    void readProfileRoles(portal, session.value, controller.signal)
-      .then((roles) => {
-        if (controller.signal.aborted) return
-        isCompany.value = roles.includes('client')
-        directory.value =
-          roles.includes('participant') && roles.every((role) => role === 'participant' || role === 'guest')
-            ? 'learning'
-            : 'courses'
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) directory.value = 'courses'
-      })
-  },
-  { immediate: true, flush: 'sync' },
-)
+const { roles, loaded: rolesLoaded } = useSessionRoles(() => !mayPlan(permissions.value))
+const isCompany = computed(() => roles.value.includes('client'))
+const directory = computed<'pending' | 'learning' | 'courses'>(() => {
+  if (!capabilities.value || !session.value) return 'pending'
+  if (capabilities.value.academy) return 'learning'
+  if (permissions.value.includes('courses.manage') || !capabilities.value.lms) return 'courses'
+  if (!rolesLoaded.value) return 'pending'
+  return roles.value.includes('participant') &&
+    roles.value.every((role) => role === 'participant' || role === 'guest')
+    ? 'learning'
+    : 'courses'
+})
 const actor = computed(() =>
   authenticated.value && directory.value === 'courses' ? session.value?.user.id : undefined,
 )
@@ -148,15 +126,24 @@ function saved(ids: string[]) {
         />
       </template>
       <template #actions="{ rows }">
-        <Button @click="planning = { mode: 'single' }">Durchführung planen</Button>
-        <Button variant="outline" @click="planning = { mode: 'series' }">Kursserie planen</Button>
+        <Button @click="planning = { mode: 'single' }">
+          <Plus class="size-4" aria-hidden="true" />
+          Durchführung planen
+        </Button>
+        <Button variant="outline" @click="planning = { mode: 'series' }">
+          <Layers class="size-4" aria-hidden="true" />
+          Kursserie planen
+        </Button>
         <CourseCreator v-if="capabilities" :flags="capabilities" @created="refreshCourse" />
         <CourseArchive :rows="rows" @changed="refreshCourse" />
       </template>
       <template #export>
-        <Button v-if="canPlan || isCompany" variant="outline" as-child
-          ><NuxtLink to="/courses/exchange">JSON-Import / Export</NuxtLink></Button
-        >
+        <Button v-if="canPlan || isCompany" variant="outline" as-child>
+          <NuxtLink to="/courses/exchange">
+            <FileJson class="size-4" aria-hidden="true" />
+            JSON-Import / Export
+          </NuxtLink>
+        </Button>
         <CourseCatalogueExportDialog :actor="actor" />
       </template>
     </CourseDirectoryPanel>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Filter } from 'lucide-vue-next'
 import { useRoute } from '#app'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -63,6 +64,13 @@ function turn(next: boolean) {
   if ((next && !inbox.value?.next) || (!next && pages.length === 1)) return
   filter.value = { ...filter.value, pages: next ? [...pages, inbox.value!.next] : pages.slice(0, -1) }
 }
+
+function statusVariant(value: keyof typeof statuses) {
+  if (value === 'converted') return 'success'
+  if (value === 'closed') return 'secondary'
+  if (value === 'reviewing') return 'info'
+  return 'warning'
+}
 </script>
 
 <template>
@@ -84,7 +92,7 @@ function turn(next: boolean) {
             <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
           </Select>
         </FieldLabel>
-        <Button type="submit" :disabled="!request">Filtern</Button>
+        <Button type="submit" :disabled="!request"><Filter aria-hidden="true" />Filtern</Button>
       </form>
     </Card>
     <AsyncState
@@ -110,7 +118,7 @@ function turn(next: boolean) {
             }}</span>
           </div>
           <div class="flex flex-col items-start gap-1 sm:items-end">
-            <Badge>{{ statuses[row.status] }}</Badge>
+            <Badge :variant="statusVariant(row.status)">{{ statuses[row.status] }}</Badge>
             <time class="text-sm text-muted-foreground" :datetime="row.received_at">{{
               shortInstant(row.received_at)
             }}</time>

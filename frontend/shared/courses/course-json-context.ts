@@ -21,7 +21,7 @@ export function courseJsonFailure(error: unknown, detail: FailureContext): never
 export function temporaryUploadFailure(error: unknown) {
   const { step, status } = courseJsonContext(error)
   if (step !== 'upload') return false
-  if (status) return [408, 502, 503, 504].includes(status)
+  if (status) return [408, 429, 502, 503, 504].includes(status)
   return (
     error instanceof Error &&
     'transport' in error &&

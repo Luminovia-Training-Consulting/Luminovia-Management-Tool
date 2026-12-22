@@ -24,13 +24,17 @@ pub(crate) struct Organisation {
     p_organisation_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CompanyLecturerDecisionsInput"))]
 #[serde(deny_unknown_fields)]
-struct Decisions {
+pub(crate) struct Decisions {
     p_job_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CompanyRejectedLecturersInput"))]
 #[serde(deny_unknown_fields)]
-struct Rejected {
+pub(crate) struct Rejected {
     p_job: String,
 }
 #[derive(Deserialize)]

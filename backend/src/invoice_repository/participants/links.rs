@@ -6,8 +6,13 @@ use super::{
 use jiff::{SignedDuration, Timestamp};
 const WINDOW: SignedDuration = SignedDuration::from_hours(14 * 24);
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "RequestCompanyParticipantLinkInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Link {
+pub(crate) struct Link {
     p_organisation_id: String,
     p_luminovia_user_id: String,
     p_request_id: String,
@@ -89,15 +94,22 @@ pub(super) async fn link(db: &mut PgConnection, p: Link) -> Result<Value> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AcceptCompanyParticipantInvitationInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Accept {
+pub(crate) struct Accept {
     p_organisation_id: String,
     p_request_id: String,
     p_expected_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RemoveCompanyParticipantInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Remove {
+pub(crate) struct Remove {
     p_organisation_id: String,
     p_user_id: String,
     p_request_id: String,

@@ -27,9 +27,13 @@ const certificates = z.object({
 export type Review = z.infer<typeof reviewSchema>
 export type Certificate = z.infer<typeof certificates>['items'][number]
 
+type EvidenceRpcName = Extract<
+  import('./scoped-rpc').NativeRpcName,
+  'qualification_review' | 'own_qualification_certificates' | 'save_qualification_evidence'
+>
 export function evidenceApi(client: SupabaseClient, session: Session, signal: AbortSignal) {
   const actor = session.user.id
-  async function rpc(name: string, params: Record<string, unknown>) {
+  async function rpc<K extends EvidenceRpcName>(name: K, params: import('./scoped-rpc').NativeRpcArgs<K>) {
     signal.throwIfAborted()
     const { data, error } = await client
       .rpc(name, params)

@@ -136,11 +136,14 @@ export function deliveryRequest(run: Run, view: DeliveryView, draft: DeliveryDra
     },
   }
 }
-async function rpc(
+type DeliveryRpcName = Extract<
+  import('./scoped-rpc').NativeRpcName,
+  'training_delivery_view' | 'save_training_delivery' | 'training_venue_directory' | 'save_training_venue'
+>
+async function rpc<K extends DeliveryRpcName>(
   ctx: PlannerContext,
-  name:
-    'training_delivery_view' | 'save_training_delivery' | 'training_venue_directory' | 'save_training_venue',
-  args: Record<string, unknown>,
+  name: K,
+  args: import('./scoped-rpc').NativeRpcArgs<K>,
 ) {
   if (name !== 'training_delivery_view' && !mayPlan(ctx.permissions)) throw new Error('denied')
   const { client, session, signal } = ctx

@@ -27,18 +27,24 @@ pub(crate) struct Exception {
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InvoiceSeriesOptionsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Claim {
+pub(crate) struct Claim {
     p_claim_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InvoiceSeriesRecordsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Scope {
+pub(crate) struct Scope {
     p_all: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InvoiceSeriesCorrectionsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Corrections {
+pub(crate) struct Corrections {
     p_all: bool,
     p_claim_id: Option<String>,
 }

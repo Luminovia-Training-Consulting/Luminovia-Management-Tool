@@ -135,10 +135,31 @@ export function companyFailure(error: unknown) {
     : 'unavailable'
 }
 
-async function rpc(
+type CompanyRpcName = Extract<
+  import('./scoped-rpc').NativeRpcName,
+  | 'organisation_directory'
+  | 'company_participant_access'
+  | 'company_participants'
+  | 'commission_access'
+  | 'company_employee_accounts'
+>
+type CompanyRpcArgs<K extends CompanyRpcName> = K extends 'organisation_directory'
+  ? | (Omit<Extract<import('./scoped-rpc').NativeRpcArgs<K>, { p_lookup: 'companies' }>, 'after'> & {
+        after?: string | null
+      })
+    | (Omit<Extract<import('./scoped-rpc').NativeRpcArgs<K>, { p_lookup: 'contacts' }>, 'after'> & {
+        after?: string | null
+      })
+    | Exclude<import('./scoped-rpc').NativeRpcArgs<K>, { p_lookup: 'companies' | 'contacts' }>
+  : K extends 'company_employee_accounts'
+    ? Omit<import('./scoped-rpc').NativeRpcArgs<K>, 'p_before_at' | 'p_before_id'> &
+        Partial<Pick<import('./scoped-rpc').NativeRpcArgs<K>, 'p_before_at' | 'p_before_id'>>
+    : import('./scoped-rpc').NativeRpcArgs<K>
+
+async function rpc<K extends CompanyRpcName>(
   ctx: CompanyContext,
-  route: string,
-  args: Record<string, unknown>,
+  route: K,
+  args: CompanyRpcArgs<K>,
   allowSelfService = false,
 ) {
   const { client, session, signal } = ctx

@@ -12,6 +12,7 @@ import {
   FileSignature,
   ListChecks,
   ReceiptText,
+  Star,
   UserRound,
   Users,
   Wallet,
@@ -24,51 +25,72 @@ type QuickAction = {
   icon: Component
 }
 
-const props = defineProps<{
-  company: boolean
-  teaching: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    company: boolean
+    teaching: boolean
+    lms?: boolean
+  }>(),
+  { lms: true },
+)
 
-const companyActions: readonly QuickAction[] = [
-  {
-    to: '/courses',
-    label: 'Kurse & Planung',
-    description: 'Durchführungen und Termine verwalten',
-    icon: BookOpen,
-  },
-  {
-    to: '/courses/exchange',
-    label: 'ZIP/JSON Import & Export',
-    description: 'Kurspakete sicher übertragen',
-    icon: FileJson,
-  },
-  {
-    to: '/companies',
-    label: 'Unternehmensverwaltung',
-    description: 'Dozenten, Sperren, Klassen und Teilnehmende',
-    icon: Building2,
-  },
-  {
-    to: '/profile/contracts',
-    label: 'Verträge',
-    description: 'Rahmenverträge einsehen und hochladen',
-    icon: FileSignature,
-  },
-  {
-    to: '/client/finance/accounting',
-    label: 'Finanzen',
-    description: 'Abrechnungen und Auswertungen prüfen',
-    icon: Wallet,
-  },
-  {
-    to: '/people',
-    label: 'Dozenten & Bewertungen',
-    description: 'Qualifikationen und Rückmeldungen ansehen',
-    icon: Users,
-  },
-]
+const companyActions = computed<QuickAction[]>(() => {
+  const list: QuickAction[] = [
+    {
+      to: '/courses',
+      label: 'Kurse & Planung',
+      description: 'Durchführungen und Termine verwalten',
+      icon: BookOpen,
+    },
+    {
+      to: '/courses/exchange',
+      label: 'ZIP/JSON Import & Export',
+      description: 'Kurspakete sicher übertragen',
+      icon: FileJson,
+    },
+    {
+      to: '/companies',
+      label: 'Unternehmensverwaltung',
+      description: 'Dozenten, Sperren, Klassen und Teilnehmende',
+      icon: Building2,
+    },
+    {
+      to: '/delivery?view=evidence',
+      label: 'Leistungsnachweise',
+      description: 'Durchführungen und Nachweise einsehen',
+      icon: BookMarked,
+    },
+    {
+      to: '/profile/contracts',
+      label: 'Verträge',
+      description: 'Rahmenverträge einsehen und hochladen',
+      icon: FileSignature,
+    },
+    {
+      to: '/client/finance/accounting',
+      label: 'Finanzen',
+      description: 'Abrechnungen und Auswertungen prüfen',
+      icon: Wallet,
+    },
+    {
+      to: '/people',
+      label: 'Dozenten & Bewertungen',
+      description: 'Qualifikationen und Rückmeldungen ansehen',
+      icon: Users,
+    },
+  ]
+  if (props.lms) {
+    list.push({
+      to: '/my-reviews',
+      label: 'Meine Bewertungen',
+      description: 'Eigene Kursbewertungen verwalten',
+      icon: Star,
+    })
+  }
+  return list
+})
 
-const teachingActions: readonly QuickAction[] = [
+const teachingActions = computed<QuickAction[]>(() => [
   {
     to: '/jobs',
     label: 'Stellenbörse',
@@ -88,9 +110,9 @@ const teachingActions: readonly QuickAction[] = [
     icon: ListChecks,
   },
   {
-    to: '/delivery',
-    label: 'Klassenbuch',
-    description: 'Unterrichtsprotokolle signieren',
+    to: props.lms ? '/delivery' : '/delivery?view=evidence',
+    label: props.lms ? 'Klassenbuch' : 'Leistungsnachweise',
+    description: props.lms ? 'Unterrichtsprotokolle signieren' : 'Durchführungen und Nachweise einsehen',
     icon: BookMarked,
   },
   {
@@ -105,12 +127,15 @@ const teachingActions: readonly QuickAction[] = [
     description: 'Expertisen und Nachweise pflegen',
     icon: UserRound,
   },
-]
+])
 
 const actions = computed<QuickAction[]>(() => {
   const seen = new Set<string>()
   const list: QuickAction[] = []
-  const sources = [...(props.company ? companyActions : []), ...(props.teaching ? teachingActions : [])]
+  const sources = [
+    ...(props.company ? companyActions.value : []),
+    ...(props.teaching ? teachingActions.value : []),
+  ]
   for (const item of sources) {
     if (seen.has(item.to)) continue
     seen.add(item.to)

@@ -1,29 +1,36 @@
 use super::*;
 use std::collections::BTreeMap;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ChatHistoryPageInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
     p_room_id: String,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     p_search: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ChatMessagesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct List {
+pub(crate) struct List {
     p_room_id: String,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     p_search: Option<String>,
     #[serde(default = "default_limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 fn default_limit() -> i64 {
     50
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ChatHistoryContextInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Context {
+pub(crate) struct Context {
     p_room_id: String,
     p_message_id: String,
 }

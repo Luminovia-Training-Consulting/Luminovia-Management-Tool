@@ -48,11 +48,17 @@ pub(super) async fn client_lock(db: &mut PgConnection) -> Result<()> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SetCompanyParticipantClassInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Class {
+pub(crate) struct Class {
     p_organisation_id: String,
     p_user_id: String,
     p_expected_version: i32,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "string | null"))]
     p_class_id: Value,
 }
 pub(super) async fn class(db: &mut PgConnection, p: Class) -> Result<Value> {

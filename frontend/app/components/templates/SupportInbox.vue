@@ -49,6 +49,13 @@ function apply() {
   if ((query.q ?? '') === search && query.status === status) void load([])
   else void router.replace({ path: props.base, query })
 }
+function statusVariant(state: keyof typeof states) {
+  if (state === 'resolved') return 'success'
+  if (state === 'closed') return 'secondary'
+  if (state === 'waiting_for_user') return 'warning'
+  if (state === 'in_progress') return 'info'
+  return 'default'
+}
 </script>
 <template>
   <Disclosure
@@ -90,7 +97,7 @@ function apply() {
               <span v-if="ctx.staff && item.assigned_name" class="text-sm">{{
                 item.assigned_name
               }}</span> </span
-            ><Badge variant="secondary">{{ states[item.status] }}</Badge>
+            ><Badge :variant="statusVariant(item.status)">{{ states[item.status] }}</Badge>
           </NuxtLink></Button
         >
       </li>

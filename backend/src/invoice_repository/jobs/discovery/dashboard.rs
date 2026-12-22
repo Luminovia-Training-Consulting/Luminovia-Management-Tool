@@ -251,6 +251,7 @@ async fn client_dashboard(db: &mut PgConnection, now: Timestamp) -> Result<Value
         starts_at: Timestamp,
         ends_at: Timestamp,
         job_id: String,
+        course_run_id: Option<String>,
         title: String,
         company_internal: bool,
         session_id: String,
@@ -265,6 +266,7 @@ async fn client_dashboard(db: &mut PgConnection, now: Timestamp) -> Result<Value
 
     for job in &jobs {
         let id = job.try_get::<String, _>("id")?;
+        let course_run_id: Option<String> = job.try_get("course_run_id")?;
         let status: &str = job.try_get("status")?;
         let title: &str = job.try_get("title")?;
         let company_internal: bool = job.try_get("company_internal")?;
@@ -287,6 +289,7 @@ async fn client_dashboard(db: &mut PgConnection, now: Timestamp) -> Result<Value
                         starts_at,
                         ends_at,
                         job_id: id.clone(),
+                        course_run_id: course_run_id.clone(),
                         title: title.to_owned(),
                         company_internal,
                         session_id: slot.try_get::<String, _>("id")?,
@@ -354,6 +357,7 @@ async fn client_dashboard(db: &mut PgConnection, now: Timestamp) -> Result<Value
                 "accepted_fee": Value::Null,
                 "job": {
                     "id": run.job_id,
+                    "course_run_id": run.course_run_id,
                     "title": run.title,
                     "company_internal": run.company_internal,
                 }
@@ -383,6 +387,7 @@ async fn client_dashboard(db: &mut PgConnection, now: Timestamp) -> Result<Value
         let row = open.row;
         suggestions.push(json!({
             "id": open.id,
+            "course_run_id": row.try_get::<Option<&str>, _>("course_run_id")?,
             "title": row.try_get::<&str, _>("title")?,
             "description": row.try_get::<&str, _>("description")?,
             "customer_name": row.try_get::<Option<&str>, _>("customer_name")?.unwrap_or_default(),

@@ -84,10 +84,14 @@ test('company self-service hub, exchange link, and /client/finance/accounting he
             display_name: 'Kim Lernend',
             luminovia_user_id: 'L-42',
             joined_at: now,
+            version: 1,
             company_reference: 'REF-42',
+            class_id: classId,
             class_name: 'Klasse Nord',
           },
         ])
+      case 'request_company_participant_link':
+        return reply({ status: 'request_submitted' })
       case 'accounting_access':
       case 'finance_access':
         return reply({ can_manage: false, can_view: true })
@@ -106,6 +110,11 @@ test('company self-service hub, exchange link, and /client/finance/accounting he
     'href',
     '/courses/exchange',
   )
+  await expect(quick.getByRole('link', { name: /Leistungsnachweise/ })).toHaveAttribute(
+    'href',
+    '/delivery?view=evidence',
+  )
+  await expect(quick.getByRole('link', { name: /Meine Bewertungen/ })).toHaveAttribute('href', '/my-reviews')
   await checkNoOverflow(page)
 
   await page.goto('/companies')
@@ -114,17 +123,18 @@ test('company self-service hub, exchange link, and /client/finance/accounting he
     'href',
     '/courses/exchange',
   )
-  await expect(page.getByText(/Dr\. Clara Muster/)).toBeVisible()
+  await expect(page.getByText(/Dr\. Clara Muster/).first()).toBeVisible()
   await checkNoOverflow(page)
 
   await page.getByRole('tab', { name: 'Klassen & Standardkontakt' }).click()
-  await page.getByRole('button', { name: 'Standardkontakt und Klassen' }).click()
   await expect(page.getByText('Klasse Nord')).toBeVisible()
   await checkNoOverflow(page)
 
   await page.getByRole('tab', { name: 'Teilnehmende' }).click()
-  await page.getByRole('button', { name: 'Teilnehmende anzeigen' }).click()
   await expect(page.getByText('Kim Lernend')).toBeVisible()
+  await page.getByLabel('Person per Luminovia-ID einladen').fill('LUM-99')
+  await page.getByRole('button', { name: 'Einladung senden' }).click()
+  await expect(page.getByText('Einladung wurde übermittelt.')).toBeVisible()
   await checkNoOverflow(page)
 
   await page.goto('/client/finance/accounting')
@@ -172,6 +182,7 @@ test('lecturer dashboard shows quick actions linking directly to new invoice and
 test('participant overview panel and modernized tabbed LMS course room', async ({ page }) => {
   const errors = attachErrorCollector(page)
   const now = new Date().toISOString()
+  let invitationAccepted = false
   const courseItem = {
     id: runId,
     title: 'TypeScript Praxis',
@@ -196,6 +207,23 @@ test('participant overview panel and modernized tabbed LMS course room', async (
         return reply(defaultDashboardPreferences)
       case 'personal_calendar_window':
         return reply({ items: [], has_more: false })
+      case 'my_company_participant_invitations':
+        return reply(
+          invitationAccepted
+            ? []
+            : [
+                {
+                  organisation_id: orgId,
+                  organisation_name: 'Nordlicht GmbH',
+                  version: 1,
+                  source: 'luminovia_user_id',
+                  expires_at: '2027-01-10T10:00:00Z',
+                },
+              ],
+        )
+      case 'accept_company_participant_invitation':
+        invitationAccepted = true
+        return reply({ status: 'accepted', organisation_id: orgId, version: 2 })
       case 'my_course_workspaces':
         return reply({ items: [courseItem], next_cursor: null })
       case 'course_workspace':
@@ -220,6 +248,12 @@ test('participant overview panel and modernized tabbed LMS course room', async (
           resources: [],
           preparation: [],
         })
+      case 'course_content_studio':
+        return reply({
+          published_version: 1,
+          published_content: { modules: [] },
+          can_edit: false,
+        })
       case 'course_assignments':
         return reply([])
       case 'course_lti_tools':
@@ -232,6 +266,15 @@ test('participant overview panel and modernized tabbed LMS course room', async (
   await signIn(page, [], true, 'Übersicht', true)
   const overview = page.getByRole('region', { name: 'Mein Lernbereich' })
   await expect(overview.getByRole('heading', { name: 'TypeScript Praxis' })).toBeVisible()
+  await expect(overview.getByRole('link', { name: /Meine Bewertungen/ })).toHaveAttribute(
+    'href',
+    '/my-reviews',
+  )
+  await expect(overview.getByRole('link', { name: /Chats/ })).toHaveAttribute('href', '/chat')
+  await expect(overview.getByRole('link', { name: /Forum/ })).toHaveAttribute('href', '/chats/forum')
+  await expect(overview.getByText('Offene Unternehmenseinladungen')).toBeVisible()
+  await overview.getByRole('button', { name: 'Einladung annehmen' }).click()
+  await expect(overview.getByText('Einladung von Nordlicht GmbH wurde angenommen.')).toBeVisible()
   await expect(overview.locator('progress')).toHaveAttribute('value', '2')
   await expect(overview.getByRole('link', { name: 'Aufgaben' })).toHaveAttribute(
     'href',
@@ -251,6 +294,8 @@ test('participant overview panel and modernized tabbed LMS course room', async (
   await expect(nav.getByRole('link', { name: 'Materialien' })).toBeVisible()
   await expect(nav.getByRole('link', { name: 'Externe Tools' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'TypeScript Praxis' })).toBeVisible()
+  await expect(page.locator('#course-assignments')).toHaveCount(0)
+  await expect(page.locator('#course-submissions')).toHaveCount(0)
   await checkNoOverflow(page)
 
   expect(actor).toBeTruthy()

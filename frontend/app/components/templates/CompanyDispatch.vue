@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, onScopeDispose, computed } from 'vue'
+import { ref, shallowRef, onMounted, onScopeDispose, computed } from 'vue'
 import { useInstallation } from '~/composables/useInstallation'
 import type { CompanyContext, Company } from '~/lib/company-directory'
 import {
@@ -11,10 +11,14 @@ import {
   type DispatchAction,
   type ClassDraft,
 } from '~/lib/company-dispatch'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
 import Input from '~/components/ui/Input.vue'
-const props = defineProps<{ ctx: CompanyContext; company: Company }>()
+const props = withDefaults(
+  defineProps<{ ctx: CompanyContext; company: Company; autoLoad?: boolean; embedded?: boolean }>(),
+  { autoLoad: false, embedded: false },
+)
 const emit = defineEmits<{ changed: [] }>()
 const { capabilities } = useInstallation()
 const lms = computed(() => !!capabilities.value?.lms && !capabilities.value.academy)
@@ -27,7 +31,8 @@ const current = shallowRef<Dispatch>(),
 const contact = ref(''),
   newContact = ref({ name: '', phone: '', email: '' }),
   busy = ref(false),
-  notice = ref('')
+  notice = ref(''),
+  noticeTone = ref<'success' | 'destructive'>('success')
 const automatic = computed(() =>
   current.value?.contact_source === 'company_single'
     ? current.value.contacts.find((row) => row.id === current.value?.contact_id)
@@ -48,9 +53,13 @@ async function load(action?: DispatchAction) {
     editing.value = undefined
     adding.value = false
     newContact.value = { name: '', phone: '', email: '' }
-    if (action) notice.value = 'Einstellung gespeichert.'
+    if (action) {
+      notice.value = 'Einstellung gespeichert.'
+      noticeTone.value = 'success'
+    }
     if (action?.kind === 'create') emit('changed')
   } catch (error) {
+    noticeTone.value = 'destructive'
     if (error instanceof Error && error.message === 'meeting')
       notice.value = 'Bitte einen gültigen HTTPS-Link zur Teilnahme eingeben.'
     else {
@@ -61,79 +70,117 @@ async function load(action?: DispatchAction) {
     busy.value = false
   }
 }
+onMounted(() => {
+  if (props.autoLoad) void load()
+})
 </script>
 <template>
-  <section class="grid min-w-0 gap-3 border-t pt-3 text-sm">
-    <Button variant="outline" :disabled="busy" @click="load()">{{
-      current ? 'Einstellungen aktualisieren' : lms ? 'Standardkontakt und Klassen' : 'Standardkontakt'
-    }}</Button>
-    <p v-if="notice" role="status">{{ notice }}</p>
+  <section class="grid min-w-0 gap-4 text-sm" :class="embedded ? '' : 'border-t border-hairline pt-3'">
+    <div class="flex flex-wrap items-center gap-2">
+      <Button variant="outline" size="sm" :disabled="busy" @click="load()">{{
+        current ? 'Einstellungen aktualisieren' : lms ? 'Standardkontakt und Klassen' : 'Standardkontakt'
+      }}</Button>
+    </div>
+    <Alert v-if="notice" :tone="noticeTone">{{ notice }}</Alert>
     <template v-if="current">
       <form class="grid gap-2" @submit.prevent="load({ kind: 'select', id: contact })">
-        <label
-          >Standardkontakt für Aufträge<Select v-model="contact" :disabled="busy"
-            ><option value="">
+        <label class="grid gap-1 text-sm">
+          <span class="font-medium">Standardkontakt für Aufträge</span>
+          <Select v-model="contact" :disabled="busy">
+            <option value="">
               {{ automatic ? 'Automatisch · ' + automatic.name : 'Kein Standardkontakt' }}
             </option>
             <option v-for="row in current.contacts" :key="row.id" :value="row.id">
               {{ row.name }} {{ row.email ? ' · ' + row.email : '' }}
             </option>
-            <option v-if="automatic" value="none">Keinen Standardkontakt verwenden</option></Select
-          ></label
-        >
-        <p v-if="automatic">
+            <option v-if="automatic" value="none">Keinen Standardkontakt verwenden</option>
+          </Select>
+        </label>
+        <p v-if="automatic" class="text-xs text-muted-foreground">
           Wähle die Person ausdrücklich aus, damit sie auch bei weiteren Kontakten Standard bleibt.
         </p>
-        <Button type="submit" :disabled="busy || contact === initialContact(current)"
-          >Standardkontakt speichern</Button
-        >
+        <div class="flex flex-wrap gap-2">
+          <Button type="submit" :disabled="busy || contact === initialContact(current)">
+            Standardkontakt speichern
+          </Button>
+          <Button v-if="!adding" variant="outline" :disabled="busy" @click="adding = true">
+            Neuen Standardkontakt anlegen
+          </Button>
+        </div>
       </form>
-      <Button v-if="!adding" variant="outline" :disabled="busy" @click="adding = true"
-        >Neuen Standardkontakt anlegen</Button
+      <form
+        v-if="adding"
+        class="grid gap-2 rounded-lg border border-hairline bg-surface-muted/30 p-3"
+        @submit.prevent="load({ kind: 'create', contact: newContact })"
       >
-      <form v-else class="grid gap-2" @submit.prevent="load({ kind: 'create', contact: newContact })">
-        <label>Name<Input v-model="newContact.name" required maxlength="120" /></label>
-        <label>E-Mail<Input v-model="newContact.email" type="email" maxlength="254" /></label>
-        <label>Telefon<Input v-model="newContact.phone" maxlength="50" /></label>
-        <Button type="submit" :disabled="busy || !newContact.name.trim()">Anlegen und auswählen</Button>
-        <Button variant="ghost" :disabled="busy" @click="adding = false">Abbrechen</Button>
+        <label class="grid gap-1 text-sm">
+          <span class="font-medium">Name</span>
+          <Input v-model="newContact.name" required maxlength="120" />
+        </label>
+        <label class="grid gap-1 text-sm">
+          <span class="font-medium">E-Mail</span>
+          <Input v-model="newContact.email" type="email" maxlength="254" />
+        </label>
+        <label class="grid gap-1 text-sm">
+          <span class="font-medium">Telefon</span>
+          <Input v-model="newContact.phone" maxlength="50" />
+        </label>
+        <div class="flex flex-wrap gap-2">
+          <Button type="submit" :disabled="busy || !newContact.name.trim()">Anlegen und auswählen</Button>
+          <Button variant="ghost" :disabled="busy" @click="adding = false">Abbrechen</Button>
+        </div>
       </form>
       <template v-if="lms">
-        <h3 class="font-semibold">Klassen</h3>
-        <ul class="divide-y">
-          <li
-            v-for="row in current.classes"
-            :key="row.id"
-            class="flex flex-wrap items-center justify-between gap-2 py-2 wrap-anywhere"
-          >
-            {{ row.name
-            }}<Button
+        <div class="grid gap-3 border-t border-hairline pt-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-semibold">Klassen</h3>
+            <Button
+              v-if="!editing"
               size="sm"
               variant="outline"
               :disabled="busy"
-              @click="editing = { id: row.id, name: row.name, meeting_url: row.meeting_url ?? '' }"
-              >Klasse bearbeiten</Button
+              @click="editing = { id: null, name: '', meeting_url: '' }"
             >
-          </li>
-        </ul>
-        <Button
-          v-if="!editing"
-          variant="outline"
-          :disabled="busy"
-          @click="editing = { id: null, name: '', meeting_url: '' }"
-          >Klasse anlegen</Button
-        >
-        <form v-else class="grid gap-2" @submit.prevent="load({ kind: 'class', draft: editing })">
-          <label>Klassenname<Input v-model="editing.name" maxlength="100" required /></label>
-          <label
-            >Teilnahmelink (HTTPS)<Input
-              v-model="editing.meeting_url"
-              type="url"
-              :maxlength="maxMeetingUrlLength"
-          /></label>
-          <Button type="submit" :disabled="busy || !editing.name.trim()">Klasse speichern</Button>
-          <Button variant="ghost" :disabled="busy" @click="editing = undefined">Abbrechen</Button>
-        </form>
+              Klasse anlegen
+            </Button>
+          </div>
+          <ul v-if="current.classes.length" class="divide-y">
+            <li
+              v-for="row in current.classes"
+              :key="row.id"
+              class="flex flex-wrap items-center justify-between gap-2 py-2.5 wrap-anywhere"
+            >
+              <span class="font-medium">{{ row.name }}</span>
+              <Button
+                size="sm"
+                variant="outline"
+                :disabled="busy"
+                @click="editing = { id: row.id, name: row.name, meeting_url: row.meeting_url ?? '' }"
+              >
+                Klasse bearbeiten
+              </Button>
+            </li>
+          </ul>
+          <p v-else class="text-xs text-muted-foreground">Noch keine Klassen angelegt.</p>
+          <form
+            v-if="editing"
+            class="grid gap-2 rounded-lg border border-hairline bg-surface-muted/30 p-3"
+            @submit.prevent="load({ kind: 'class', draft: editing })"
+          >
+            <label class="grid gap-1 text-sm">
+              <span class="font-medium">Klassenname</span>
+              <Input v-model="editing.name" maxlength="100" required />
+            </label>
+            <label class="grid gap-1 text-sm">
+              <span class="font-medium">Teilnahmelink (HTTPS)</span>
+              <Input v-model="editing.meeting_url" type="url" :maxlength="maxMeetingUrlLength" />
+            </label>
+            <div class="flex flex-wrap gap-2">
+              <Button type="submit" :disabled="busy || !editing.name.trim()">Klasse speichern</Button>
+              <Button variant="ghost" :disabled="busy" @click="editing = undefined">Abbrechen</Button>
+            </div>
+          </form>
+        </div>
       </template>
     </template>
   </section>

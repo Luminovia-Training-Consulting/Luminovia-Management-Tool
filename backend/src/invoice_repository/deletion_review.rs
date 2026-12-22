@@ -50,14 +50,18 @@ struct Selection {
     p_ids: Vec<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DeletionPreviewInput"))]
 #[serde(deny_unknown_fields)]
-struct Target {
+pub(crate) struct Target {
     p_kind: String,
     p_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DeletionConfirmInput"))]
 #[serde(deny_unknown_fields)]
-struct Confirmation {
+pub(crate) struct Confirmation {
     p_plan_id: String,
     p_request_id: String,
     p_confirmation: String,

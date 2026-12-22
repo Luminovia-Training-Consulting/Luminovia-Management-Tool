@@ -108,6 +108,7 @@ pub(super) async fn discover(db: &mut PgConnection, p: Search) -> Result<Value> 
 #[serde(deny_unknown_fields)]
 pub(crate) struct Rename {
     p_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "string | null"))]
     p_name: Value,
     p_delete: Option<bool>,
 }

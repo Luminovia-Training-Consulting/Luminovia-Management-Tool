@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FilePlus2 } from 'lucide-vue-next'
 import { useRoute, useRuntimeConfig } from '#app'
 import { ref, computed, shallowRef, watch } from 'vue'
 import { z } from 'zod'
@@ -8,6 +9,7 @@ import ContractFilesCard from '~/components/molecules/ContractFilesCard.vue'
 import ContractToolbar from '~/components/molecules/ContractToolbar.vue'
 import ContractRegistration from '~/components/templates/ContractRegistration.vue'
 import CompanyContracts from '~/components/templates/CompanyContracts.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { usePortal } from '~/composables/usePortal'
@@ -195,7 +197,7 @@ function downloadFile(file: ContractFile) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-lg font-semibold">{{ manager ? 'Vertragsverwaltung' : 'Meine Verträge' }}</h2>
         <Button v-if="manager && !registration" :disabled="busy" @click="registration = true"
-          >Vertrag registrieren</Button
+          ><FilePlus2 aria-hidden="true" />Vertrag registrieren</Button
         >
       </div>
       <ContractRegistration
@@ -218,8 +220,8 @@ function downloadFile(file: ContractFile) {
         @toggle-mine="mine = !mine"
         @retry="retry++"
       />
-      <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
-      <p v-if="notice" role="status">{{ notice }}</p>
+      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+      <Alert v-if="notice" tone="success">{{ notice }}</Alert>
     </Card>
     <template v-if="!registration">
       <ContractFilesCard
@@ -253,7 +255,7 @@ function downloadFile(file: ContractFile) {
         @update="update"
         @cancel-confirm="confirm = ''"
       />
-      <Button v-if="filtered.length > limit" variant="outline" @click="limit += 25"
+      <Button v-if="filtered.length > limit" variant="outline" class="justify-self-start" @click="limit += 25"
         >Weitere Verträge laden</Button
       >
     </template>

@@ -17,10 +17,19 @@ export type RetryCourseMailDeliveryInput = {
   p_request_id: string
 }
 
+export type MailTransportInput = {
+  enabled: boolean
+  host: string | null
+  port: number | null
+  security: string | null
+  sender_email: string | null
+  sender_name: string | null
+}
+
 export type SaveMailConfigurationInput = {
   p_expected_version: number
-  p_smtp: JsonValue
-  p_imap: JsonValue
+  p_smtp: MailTransportInput | { [key: string]: JsonValue }
+  p_imap: MailTransportInput | { [key: string]: JsonValue }
 }
 
 export type AcademyProfileEmptyInput = Record<symbol, never>
@@ -33,9 +42,35 @@ export type AcademyCustomerSetupInput = {
 
 export type AcademySaveDisplayNameInput = { p_display_name: string | null }
 
+export type AcademySupportSubject = {
+  id: string
+  installation: string
+  edition: string
+  email: string | null
+  release: string | null
+  admin: boolean
+  recipient: boolean
+  licensed: boolean
+}
+
+export type AcademySupportGrant = {
+  id: string
+  recipient: string
+  email: string
+  granted_by: string
+  scope: string
+  course: string | null
+  purpose: string
+  duration: number
+  granted: string
+  expires: string
+  revoked: string | null
+  revoked_by: string | null
+}
+
 export type AcademySupportAccessInput = {
   p_action: string
-  p_payload?: JsonValue
+  p_payload?: AcademySupportGrant | { id: string } | Record<string, never>
 }
 
 export type SaveAcademyWhiteLabelInput = {

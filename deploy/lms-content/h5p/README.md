@@ -27,7 +27,6 @@ Restart the service after replacing the static asset directory. The runtime veri
 ## Local verification
 
 - `cargo test --locked --manifest-path backend/Cargo.toml --features finance-db --test ops_runtime_1 migrations_and_h5p` verifies the isolated H5P runtime contract checks.
-- `npx --no-install vitest run src/features/learning/h5p-runtime-package.test.ts` checks exact ZIP selection, digest calculation, available libraries and input limits.
 - `PORTAL_DB_CONTAINER=<owned-local-test-db> cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db course_h5p_playback` covers the internal edition and both Academy editions against an isolated PostgreSQL fixture.
 - Set `LUMINOVIA_H5P_BINARY` to the absolute path of the compiled Rust server for browser checks and run the runtime fixture through `luminovia-ops --runtime-test` against a disposable portal.
 - The native course-workspace test uses a disposable portal, authenticated file gateway and dedicated loopback TLS runtime. Set `VITE_H5P_CONTENT_HOST` in the running portal and match it in `E2E_H5P_CONTENT_HOST`. Set `E2E_H5P_SAMPLE` to the True/False release archive. Launch the player with `PORTAL_TEST_MODE=1` and the loopback portal origin as `LUMINOVIA_H5P_PORTAL_ORIGIN`. Run Playwright with `--grep 'native workspace publishes, plays and withdraws'` against the disposable portal.

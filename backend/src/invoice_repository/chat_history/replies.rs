@@ -1,8 +1,10 @@
 use super::*;
 use std::collections::BTreeMap;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ChatReplyPreviewsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Selection {
+pub(crate) struct Selection {
     p_room_id: String,
     p_message_ids: Vec<String>,
     p_versions: Vec<i32>,

@@ -113,8 +113,13 @@ pub(super) async fn summary(db: &mut PgConnection) -> Result<Value> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CompanyMonthlySpendingWindowInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Period {
+pub(crate) struct Period {
     p_organisation_id: Option<String>,
     p_as_of: String,
 }

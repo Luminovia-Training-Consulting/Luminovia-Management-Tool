@@ -21,17 +21,14 @@ const props = defineProps<{
   next?: DashboardStep
 }>()
 const offers = computed(() =>
-  props.summary.suggestions.map((job) => {
-    const candidate = (job as { course_run_id?: unknown }).course_run_id
-    return {
-      id: job.id,
-      runId: typeof candidate === 'string' && candidate ? candidate : undefined,
-      title: job.title,
-      at: job.job_sessions[0]?.starts_at,
-      zone: job.time_zone,
-      available: job.open_positions,
-    }
-  }),
+  props.summary.suggestions.map((job) => ({
+    id: job.id,
+    runId: job.course_run_id || undefined,
+    title: job.title,
+    at: job.job_sessions[0]?.starts_at,
+    zone: job.time_zone,
+    available: job.open_positions,
+  })),
 )
 </script>
 <template>

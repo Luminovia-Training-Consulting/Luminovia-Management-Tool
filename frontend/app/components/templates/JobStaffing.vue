@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import JobStaffingCandidateForm from '~/components/organisms/JobStaffingCandidateForm.vue'
 import JobStaffingOverview from '~/components/organisms/JobStaffingOverview.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -145,7 +146,7 @@ const operations = {
   >
     <AsyncState v-if="!data || !result || !rights" :state="state" @retry="retry++" />
     <template v-else>
-      <p v-if="refusal" role="alert">{{ refusal }}</p>
+      <Alert v-if="refusal" tone="destructive">{{ refusal }}</Alert>
       <JobStaffingCandidateForm
         v-if="people"
         v-model:search="search"
@@ -166,7 +167,7 @@ const operations = {
       />
       <form v-else-if="operation" class="grid gap-3" @submit.prevent="confirm">
         <p>{{ operations[operation.action] }} · {{ job.title }}</p>
-        <label v-if="operation.action === 'cancel'">
+        <label v-if="operation.action === 'cancel'" class="grid gap-1 text-sm">
           Stornierung begründen
           <Textarea v-model="reason" minlength="5" maxlength="1000" required />
         </label>
@@ -194,7 +195,7 @@ const operations = {
         @operate="operation = $event"
         @retry="retry++"
       />
-      <p v-if="error" role="alert">{{ error }}</p>
+      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     </template>
   </Disclosure>
 </template>
