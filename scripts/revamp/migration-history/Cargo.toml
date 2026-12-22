@@ -22,7 +22,7 @@ serde = { version = "1", features = ["derive"] }
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
 tempfile = "3.27"
 tar = { version = "0.4", default-features = false }
-redb = { version = "3", default-features = false }
+redb = { version = "5", default-features = false }
 time = { version = "0.3", features = ["formatting", "parsing"] }
 
 [target.'cfg(unix)'.dependencies]
