@@ -59,7 +59,7 @@ pub fn blob_id(bytes: &[u8]) -> String {
     let mut hash = Sha1::new();
     hash.update(format!("blob {}\0", bytes.len()));
     hash.update(bytes);
-    format!("{:x}", hash.finalize())
+    crate::hex_lower(&hash.finalize())
 }
 
 fn release_files(raw: &[u8]) -> Result<BTreeMap<&str, &str>> {

@@ -52,6 +52,22 @@ updates:
     groups:
       frontend-latest:
         patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /deploy/lms-content/h5p
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: "04:47"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 1
+    labels:
+      - type:dependencies
+      - risk:medium
+      - area:frontend
+      - area:devops
+    groups:
+      h5p-latest:
+        patterns: ["*"]
   # Keep the application, monitoring and migration tool lockfiles in scope.
   # Major upgrades and security fixes stay separate from routine updates.
   - package-ecosystem: cargo
@@ -75,12 +91,14 @@ updates:
         patterns:
           - "aes"
           - "aes-gcm"
+          - "bcrypt"
           - "cfb-mode"
           - "ed25519-dalek"
           - "hkdf"
           - "hmac"
           - "md-5"
           - "p256"
+          - "pbkdf2"
           - "rsa"
           - "sha1"
           - "sha2"

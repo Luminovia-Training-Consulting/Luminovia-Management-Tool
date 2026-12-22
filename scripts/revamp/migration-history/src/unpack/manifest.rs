@@ -153,7 +153,7 @@ pub(super) fn open(backup: &Path, name: &str, part: &Value) -> io::Result<File> 
         }
         hash.update(&buffer[..size]);
     }
-    if format!("{:x}", hash.finalize()) != expected_hash {
+    if migration_history::hex_lower(&hash.finalize()) != expected_hash {
         return Err(error(CHECKSUM));
     }
     let after = file.metadata()?;

@@ -50,8 +50,18 @@ const CHECKOUT_MAX_PAYLOAD: usize = 10 << 20;
 mod portable;
 pub mod sources;
 
+pub fn hex_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
 pub fn sha256(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex_lower(&Sha256::digest(bytes))
 }
 
 fn invalid() -> io::Error {
@@ -323,7 +333,7 @@ impl History {
         serde_json::json!({
             "count": self.count(),
             "last_version": last_version,
-            "sha256": format!("{:x}", digest.finalize())
+            "sha256": hex_lower(&digest.finalize())
         })
     }
 
@@ -383,7 +393,7 @@ impl History {
     pub fn migration_inventory_sha256(&self) -> String {
         let mut digest = Sha256::new();
         self.write_inventory(|chunk| digest.update(chunk.as_bytes()));
-        format!("{:x}", digest.finalize())
+        hex_lower(&digest.finalize())
     }
 
     /// Hash the exact inventory bytes sent to the maintenance caller.

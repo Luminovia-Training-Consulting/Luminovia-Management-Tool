@@ -72,7 +72,7 @@ export default defineNuxtConfig({
     '/academy-mail/**': { ssr: false },
   },
   devtools: { enabled: false },
-  experimental: { entryImportMap: false },
+  experimental: { entryImportMap: false, appManifest: false },
   modules: ['shadcn-nuxt'],
   shadcn: { prefix: 'Ui', componentDir: './app/components/shadcn' },
   components: false,

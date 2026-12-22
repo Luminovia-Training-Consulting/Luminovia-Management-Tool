@@ -46,7 +46,7 @@ pub(crate) fn digest(root: &Path) -> io::Result<String> {
         digest.update(name.as_bytes());
         digest.update(source.as_bytes());
     }
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(migration_history::hex_lower(&digest.finalize()))
 }
 
 #[cfg(test)]

@@ -3,7 +3,6 @@
 //! cannot substitute installer bytes or version metadata at runtime.
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     io::{self, Cursor},
@@ -87,7 +86,7 @@ pub(super) fn archive(
         if STANDARD.encode(&contents) != encoded
             || contents.len() >= MAX_FILE
             || metadata["bytes"].as_u64() != Some(contents.len() as u64)
-            || metadata["sha256"].as_str() != Some(&format!("{:x}", Sha256::digest(&contents)))
+            || metadata["sha256"].as_str() != Some(&migration_history::sha256(&contents))
         {
             return Err(invalid());
         }

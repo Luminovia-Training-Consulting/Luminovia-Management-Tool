@@ -33,7 +33,7 @@ export default tseslint.config(
         languageOptions: {globals: globals.node},
     },
     {
-        files: ["frontend/public/push-sw.js"],
+        files: ["frontend/public/push-sw.js", "frontend/public/sw.js"],
         languageOptions: {globals: globals.serviceworker},
     },
     {

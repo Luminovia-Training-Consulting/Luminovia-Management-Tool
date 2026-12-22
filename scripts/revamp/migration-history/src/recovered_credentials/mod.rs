@@ -6,7 +6,6 @@ mod proof;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     io::{self, Read},
@@ -53,7 +52,7 @@ struct Context {
 
 fn accounts(raw: &str, service: &str) -> Option<Vec<Account>> {
     let ledger: Ledger = serde_json::from_str(raw).ok()?;
-    let fingerprint = format!("{:x}", Sha256::digest(service.as_bytes()));
+    let fingerprint = migration_history::sha256(service.as_bytes());
     if ledger.backend.fingerprint != fingerprint {
         return None;
     }
@@ -204,7 +203,7 @@ mod tests {
     use super::*;
     #[test]
     fn verifies_unique_runtime_roles_and_three_distinct_auth_accounts() {
-        let mut ledger = json!({"backend":{"serviceRoleFingerprint":format!("{:x}",Sha256::digest(b"fictional-key"))},"accounts":{}});
+        let mut ledger = json!({"backend":{"serviceRoleFingerprint":migration_history::sha256(b"fictional-key")},"accounts":{}});
         let mut rows = dao::ROLES
             .iter()
             .map(|role| format!("{role}|{}\n", proof::tests::FIXTURE))

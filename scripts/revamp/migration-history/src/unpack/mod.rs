@@ -135,7 +135,7 @@ fn verified<T>(
     let mut extra = [0; 1];
     if reader.read(&mut extra)? != 0
         || reader.count != length
-        || part["plaintextSha256"] != format!("{:x}", reader.digest.finalize())
+        || part["plaintextSha256"] != migration_history::hex_lower(&reader.digest.finalize())
     {
         return Err(io::Error::other("decrypted recovery part mismatch"));
     }

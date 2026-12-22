@@ -328,7 +328,7 @@ pub(super) fn extract(reader: impl Read, filesystem: &Path, items: &[Value]) -> 
                         digest.update(&buffer[..read]);
                     }
                     if bytes != size
-                        || format!("{:x}", digest.finalize())
+                        || migration_history::hex_lower(&digest.finalize())
                             != item["sha256"].as_str().ok_or_else(invalid)?
                     {
                         return Err(invalid());
@@ -361,7 +361,7 @@ pub(super) fn extract(reader: impl Read, filesystem: &Path, items: &[Value]) -> 
                         hash.update(&buffer[..count]);
                     }
                     if copied != number(target_item, "bytes")?
-                        || format!("{:x}", hash.finalize())
+                        || migration_history::hex_lower(&hash.finalize())
                             != target_item["sha256"].as_str().ok_or_else(invalid)?
                     {
                         return Err(invalid());
@@ -460,7 +460,7 @@ mod tests {
             json!({
                 "path":"a.txt", "mode":0o644, "uid":0, "gid":0,
                 "type":"file", "bytes":3, "link":"",
-                "sha256":format!("{:x}", Sha256::digest(b"abc")), "xattrs":xattrs
+                "sha256": migration_history::sha256(b"abc"), "xattrs":xattrs
             }),
             json!({
                 "path":"b.txt", "mode":0o644, "uid":0, "gid":0,

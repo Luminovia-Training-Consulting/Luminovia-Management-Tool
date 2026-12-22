@@ -59,8 +59,17 @@ impl Part {
     fn check_dump(&self, file: &mut File) -> io::Result<()> {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
-        let size = io::copy(file, &mut hash)?;
-        self.check(size, &format!("{:x}", hash.finalize()))?;
+        let mut buffer = [0u8; 8192];
+        let mut size = 0u64;
+        loop {
+            let count = file.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            size = size.saturating_add(count as u64);
+            hash.update(&buffer[..count]);
+        }
+        self.check(size, &migration_history::hex_lower(&hash.finalize()))?;
         file.rewind()
     }
 }

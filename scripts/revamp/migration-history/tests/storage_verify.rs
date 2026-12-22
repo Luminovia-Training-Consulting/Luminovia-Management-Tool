@@ -2,7 +2,6 @@
 //! Exercise the reviewed Storage archive interface with local synthetic objects.
 
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     fs,
     path::Path,
@@ -33,7 +32,7 @@ fn entry(path: &str, bytes: &[u8]) -> Value {
     json!({
         "path": path,
         "bytes": bytes.len(),
-        "sha256": format!("{:x}", Sha256::digest(bytes)),
+        "sha256": migration_history::sha256(bytes),
     })
 }
 

@@ -49,8 +49,15 @@ fn check_blobs(root: &Path, commit: &str) -> io::Result<()> {
         let mut file = fs::File::open(path)?;
         let mut sha = Sha1::new();
         sha.update(format!("blob {}\0", file.metadata()?.len()));
-        io::copy(&mut file, &mut sha)?;
-        if format!("{:x}", sha.finalize()) != oid {
+        let mut buffer = [0u8; 8192];
+        loop {
+            let count = io::Read::read(&mut file, &mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            sha.update(&buffer[..count]);
+        }
+        if migration_history::hex_lower(&sha.finalize()) != oid {
             return Err(invalid());
         }
     }
