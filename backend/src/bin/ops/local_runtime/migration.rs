@@ -357,7 +357,7 @@ pub fn migration_digest(root: &Path) -> Result<String, RuntimeError> {
         hasher.update(name.as_bytes());
         hasher.update(&bytes);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(luminovia_backend::hex::encode_lower(&hasher.finalize()))
 }
 
 fn write_staged_file_with_mode(path: &Path, bytes: &[u8], mode: u32) -> Result<(), RuntimeError> {

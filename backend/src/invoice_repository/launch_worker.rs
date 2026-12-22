@@ -82,7 +82,7 @@ fn proof(s: &str) -> bool {
             .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
 }
 fn hash(s: &str) -> String {
-    format!("{:x}", Sha256::digest(s.as_bytes()))
+    crate::hex::encode_lower(&Sha256::digest(s.as_bytes()))
 }
 fn valid_title(s: &str, n: usize) -> bool {
     (1..=n).contains(&s.trim_matches(' ').chars().count()) && !s.chars().any(char::is_control)
@@ -234,7 +234,7 @@ pub async fn issue(
     }
     let mut entropy = [0u8; 32];
     getrandom::fill(&mut entropy).map_err(|_| INVALID)?;
-    let token = format!("{:x}", Sha256::digest(entropy));
+    let token = crate::hex::encode_lower(&Sha256::digest(entropy));
     const TOKEN_SECONDS: i64 = 300;
     let end = now
         .checked_add(jiff::SignedDuration::from_secs(TOKEN_SECONDS))

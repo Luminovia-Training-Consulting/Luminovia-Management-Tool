@@ -92,10 +92,9 @@ async fn snapshot(
         }
         Value::Object(pairs)
     };
-    let digest = format!(
-        "{:x}",
-        Sha256::digest(canonical(&json!([kind, actor, key, version, values])).as_bytes())
-    );
+    let digest = crate::hex::encode_lower(&Sha256::digest(
+        canonical(&json!([kind, actor, key, version, values])).as_bytes(),
+    ));
     let mut result = json!({"values":values,"revision":digest});
     if let Some(key) = key {
         result["id"] = json!(key);

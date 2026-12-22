@@ -142,7 +142,7 @@ fn daily_rates_match_the_reference_matrix() {
     }
     assert_eq!((count, invalid), (5768, 16));
     assert_eq!(
-        format!("{:x}", checksum.finalize()),
+        luminovia_backend::hex::encode_lower(&checksum.finalize()),
         "750f4e488e5d335ba294469c431989d25a4309a3d9ba9e57e0d4a0a1dd68a7b2"
     );
 }

@@ -52,7 +52,7 @@ fn valid(s: &str, max: usize) -> bool {
     (1..=max).contains(&s.chars().count()) && !s.chars().any(char::is_control)
 }
 fn digest(s: &str) -> String {
-    format!("{:x}", Sha256::digest(s.as_bytes()))
+    crate::hex::encode_lower(&Sha256::digest(s.as_bytes()))
 }
 pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<Value> {
     if !hint(&q.p_login_hint)

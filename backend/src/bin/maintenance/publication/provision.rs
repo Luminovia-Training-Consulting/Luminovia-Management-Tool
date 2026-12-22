@@ -130,7 +130,7 @@ fn refresh_keeps_legacy_and_bound_receipts_without_touching_scheduler_state() {
     let script = String::from_utf8(bytes).unwrap();
     let current =
         luminovia_backend::invoice_repository::worker_receipts_dao::publication_audit_signature();
-    let current_hash = format!("{:x}", Sha256::digest(current.as_bytes()));
+    let current_hash = luminovia_backend::hex::encode_lower(&Sha256::digest(current.as_bytes()));
     for hash in [
         "6dadae54882eceacd0b2be5673f7c75ccbb4d2fa9f6e093b413c701bc1014a48",
         current_hash.as_str(),

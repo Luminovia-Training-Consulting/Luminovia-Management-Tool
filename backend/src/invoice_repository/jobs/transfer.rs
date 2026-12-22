@@ -261,7 +261,7 @@ pub(super) async fn propose(db: &mut PgConnection, p: Proposal) -> Result<Value>
     crate::invoice_repository::jobs::decision_dao::expire(&claim, &utc(now))
         .apply(db)
         .await?;
-    let hash = format!("{:x}", Sha256::digest(canonical(&quote.terms).as_bytes()));
+    let hash = crate::hex::encode_lower(&Sha256::digest(canonical(&quote.terms).as_bytes()));
     let key = changes_dao::Transfer {
         claim: &claim,
         job: &job,

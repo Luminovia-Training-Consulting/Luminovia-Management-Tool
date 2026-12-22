@@ -35,7 +35,7 @@ const filter = reactive({
   search: '',
 })
 const currency = ref<AnalyticsCurrency>('EUR')
-const orgs = ref<{ id: string; name: string }[]>([])
+const orgs = shallowRef<{ id: string; name: string }[]>([])
 const busy = ref(false)
 const failure = ref<FinanceError>()
 const page = ref(1)

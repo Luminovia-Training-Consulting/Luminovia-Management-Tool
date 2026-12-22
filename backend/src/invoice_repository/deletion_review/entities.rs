@@ -32,11 +32,15 @@ pub(super) async fn authorize(
         }
         "course_template" => {
             if !actor.admin {
-                let Some(org) = template_company(db, id).await? else {
-                    return Ok(false);
-                };
-                actor.mode = "company";
-                actor.organisation = Some(org);
+                if actor.has("courses.manage") {
+                    actor.mode = "scoped";
+                } else {
+                    let Some(org) = template_company(db, id).await? else {
+                        return Ok(false);
+                    };
+                    actor.mode = "company";
+                    actor.organisation = Some(org);
+                }
             }
             roots_dao::Label::Template
         }
@@ -51,6 +55,8 @@ pub(super) async fn authorize(
 pub(super) fn context(kind: &str, a: &Actor) -> Value {
     if kind == "organisation_contact" && a.mode == "scoped" {
         json!({"permission":"organisations.manage"})
+    } else if kind == "course_template" && a.mode == "scoped" {
+        json!({"permission":"courses.manage"})
     } else {
         json!({})
     }
@@ -75,6 +81,13 @@ pub(super) async fn replay(
             if org.is_none()
                 && a.has("organisations.manage")
                 && saved == json!({"permission":"organisations.manage"}) =>
+        {
+            Ok(())
+        }
+        ("course_template", "scoped")
+            if org.is_none()
+                && a.has("courses.manage")
+                && saved == json!({"permission":"courses.manage"}) =>
         {
             Ok(())
         }
@@ -109,7 +122,11 @@ pub(super) async fn build(
         "organisation_contact" if a.admin || a.has("organisations.manage") => {
             Scope::base(c, kind, &id)
         }
-        "course_template" if a.admin || (a.mode == "company" && a.organisation.is_some()) => {
+        "course_template"
+            if a.admin
+                || a.has("courses.manage")
+                || (a.mode == "company" && a.organisation.is_some()) =>
+        {
             Scope::base(c, kind, &id)
         }
         _ => Err(DENIED),

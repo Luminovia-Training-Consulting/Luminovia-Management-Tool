@@ -64,7 +64,7 @@ pub fn is_hex_key64(bytes: &[u8]) -> bool {
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
 
-    format!("{:x}", Sha256::digest(bytes))
+    encode_lower(&Sha256::digest(bytes))
 }
 
 /// Generate `num_bytes` cryptographically random bytes encoded as lowercase hexadecimal.

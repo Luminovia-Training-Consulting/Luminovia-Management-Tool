@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
 import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Select from '~/components/ui/Select.vue'
 import type { Booking, StaffAction, assignmentRights, inspectStaffing } from '~/lib/job-staffing'
 import { jobTime, type JobDetail } from '~/lib/jobs'
@@ -56,15 +57,30 @@ const emit = defineEmits<{
     </template>
     <template v-if="!job.dispatch_only">
       <Button v-if="rights.assign" @click="emit('start')">Lehrkraft zuweisen</Button>
-      <Button v-if="rights.reopen" variant="outline" @click="emit('operate', { action: 'reopen' })"
-        >Erneut ausschreiben</Button
+      <Disclosure
+        v-if="rights.reopen || rights.duplicate || result.can_manage"
+        label="Weitere Auftragsaktionen"
+        trigger-class="text-xs text-muted-foreground"
+        content-class="flex flex-wrap gap-2 pt-2"
       >
-      <Button v-if="rights.duplicate" variant="outline" @click="emit('operate', { action: 'duplicate' })"
-        >Angebot duplizieren</Button
-      >
-      <Button v-if="result.can_manage" variant="link" as-child>
-        <RouterLink :to="{ path: '/changes', query: { job: job.id } }">Änderungen ansehen</RouterLink>
-      </Button>
+        <Button
+          v-if="rights.reopen"
+          size="sm"
+          variant="outline"
+          @click="emit('operate', { action: 'reopen' })"
+          >Erneut ausschreiben</Button
+        >
+        <Button
+          v-if="rights.duplicate"
+          size="sm"
+          variant="outline"
+          @click="emit('operate', { action: 'duplicate' })"
+          >Angebot duplizieren</Button
+        >
+        <Button v-if="result.can_manage" size="sm" variant="link" as-child>
+          <RouterLink :to="{ path: '/changes', query: { job: job.id } }">Änderungen ansehen</RouterLink>
+        </Button>
+      </Disclosure>
       <p v-if="!result.claims.length">Keine Zuweisungen.</p>
       <section v-for="claim in result.claims" :key="claim.id" class="space-y-2 border-t pt-2">
         <strong>{{ claim.lecturer_name }}</strong>

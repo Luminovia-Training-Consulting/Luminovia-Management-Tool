@@ -355,7 +355,7 @@ pub(super) fn queue(out: &mut impl Write, summary: bool) -> io::Result<()> {
     }
     let public_group = report.group("public", &routes, public::MAX_BATCH);
     let private_group = report.group("private", &pinned, private::BATCH);
-    let digest = format!("{:x}", fingerprint.finalize());
+    let digest = luminovia_backend::hex::encode_lower(&fingerprint.finalize());
     let data = if summary {
         let mut languages = BTreeMap::new();
         let mut triggers = 0usize;

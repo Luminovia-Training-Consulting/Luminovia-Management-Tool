@@ -103,7 +103,10 @@ fn transition_upgrade_preserves_prior_guards_and_scopes_typed_writers() {
     ] {
         let hook = HOOKS.iter().find(|h| h.routine == routine).unwrap();
         let upgraded = super::writers::activity_guard(hook.guard);
-        let fingerprint = format!("'{:x}'", Sha256::digest(query.as_bytes()));
+        let fingerprint = format!(
+            "'{}'",
+            luminovia_backend::hex::encode_lower(&Sha256::digest(query.as_bytes()))
+        );
         assert!(upgraded.contains(&fingerprint));
         assert!(script.contains(hook.guard));
         assert!(script.contains(&upgraded));

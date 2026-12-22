@@ -633,6 +633,7 @@ pub const RPC_MAP: &[(&str, &str)] = &[
     ("import_course_json_batch_item", "ImportCourseJsonInput"),
     ("import_table_row", "ImportTableRowInput"),
     ("installation_capabilities", "PortalEmptyInput"),
+    ("internal_course_price", "PricingJobKeyInput"),
     ("invoice_exception_options", "InvoiceExceptionOptionsInput"),
     ("invoice_payments", "InvoicePaymentsInput"),
     ("invoice_record", "InvoiceRecordInput"),

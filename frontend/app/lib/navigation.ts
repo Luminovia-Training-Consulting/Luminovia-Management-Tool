@@ -255,8 +255,10 @@ export function navigation(
     if (isParticipant) for (const route of participantRoutes) allowedByRole.add(route)
   }
   const clientOnly = !waitingForRoles && roleFiltered && isClient && !isLecturer
+  const lecturerOnly = !waitingForRoles && roleFiltered && isLecturer && !isClient
   const labelFor = (link: Page) => {
     if (link.to === '/delivery' && (clientOnly || !flags.lms)) return 'Leistungsnachweise'
+    if (lecturerOnly && link.to === '/courses') return 'Meine Kurse'
     if (!clientOnly) return link.label
     if (link.to === '/companies') return 'Mein Unternehmen'
     if (link.to === '/people') return 'Dozenten & Bewertungen'

@@ -48,10 +48,11 @@ export function runAttempt(review: RunPlan, target: string, acknowledged: boolea
   return deletionAttempt(parseRunPlan(review, target), target, acknowledged, text)
 }
 
-export function mayReview(access: TemplateAccess | undefined, row: CourseTemplate) {
+export function mayReview(access: TemplateAccess | undefined, row: CourseTemplate, canManageCourses = false) {
   return (
     !!access?.kinds.includes(kind) &&
     (access.can_admin ||
+      canManageCourses ||
       Boolean(row.owner_organisation_id && !row.building_block_id && !row.building_block_source_id))
   )
 }

@@ -1,7 +1,12 @@
 use super::*;
 mod dao;
 type History = BTreeMap<String, Vec<Value>>;
-async fn bookings(db: &mut PgConnection, key: &str, now: Timestamp) -> Result<Vec<Value>> {
+async fn bookings(
+    db: &mut PgConnection,
+    key: &str,
+    now: Timestamp,
+    manager: bool,
+) -> Result<Vec<Value>> {
     let rows = bounded(dao::bookings(db, key).await?)?;
     if rows.is_empty() {
         return Ok(vec![]);
@@ -24,8 +29,15 @@ async fn bookings(db: &mut PgConnection, key: &str, now: Timestamp) -> Result<Ve
     rows.iter().map(|r|{
  let id=text(r,"id")?;
  let state=text(r,"status")?;
+ let can_cancel = state == "confirmed"
+     && !flag(r, "invoiced")?
+     && if manager {
+         starts.contains_key(id)
+     } else {
+         starts.get(id).is_some_and(|t| *t > now)
+     };
  Ok(json!({"id":id,"lecturer_id":text(r,"lecturer_id")?,"lecturer_name":text(r,"display_name")?,"status":state,
- "created_at":instant(text(r,"created_at")?)?,"can_cancel":state=="confirmed"&&!flag(r,"invoiced")?&&starts.get(id).is_some_and(|t|*t>now),
+ "created_at":instant(text(r,"created_at")?)?,"can_cancel":can_cancel,
  "sessions":sessions.remove(id).unwrap_or_default(),"events":events.remove(id).unwrap_or_default()}))
  }).collect()
 }
@@ -97,7 +109,7 @@ pub(in crate::invoice_repository::jobs) async fn lifecycle(
         Value::Null
     };
     let (gross, net) = budgets(db, &key, &s, capacity).await?;
-    let claims = bookings(db, &key, now).await?;
+    let claims = bookings(db, &key, now, manager).await?;
     Ok(
         json!({"class_id":column("class_id")?,"class_name":column("class_name")?,"meeting_url":column("meeting_url")?,"dispatch_contact":contact,
  "can_edit_dispatch":editable(&s)?&&flag(&s,"active")?,"version":s.try_get::<i32,_>("lifecycle_version")?,"capacity":capacity,

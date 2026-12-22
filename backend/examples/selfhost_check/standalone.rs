@@ -85,9 +85,11 @@ pub(super) fn check(bin: &Path, here: &Path, env: &Path, dir: &Path, legacy: &Va
     let proof = invoke(bin, &["--verify-native-compose"], &plan)?;
     let gateway = templates.join("native-gateway.yml");
     let admin = templates.join("native-mail-admin.yml");
-    let digest = |p: &Path| file(p).map(|s| Sha256::digest(s.as_bytes()));
+    let digest = |p: &Path| {
+        file(p).map(|s| luminovia_backend::hex::encode_lower(&Sha256::digest(s.as_bytes())))
+    };
     let expected = format!(
-        "native-compose-v1 {:x} {:x}\n",
+        "native-compose-v1 {} {}\n",
         digest(&gateway)?,
         digest(&admin)?
     );

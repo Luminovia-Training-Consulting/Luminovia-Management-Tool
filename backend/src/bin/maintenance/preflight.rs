@@ -73,7 +73,7 @@ impl Fingerprint {
         if !self.complete {
             return Err(INVALID);
         }
-        Ok(format!("{:x}", self.hash.finalize()))
+        Ok(luminovia_backend::hex::encode_lower(&self.hash.finalize()))
     }
 }
 
@@ -109,7 +109,7 @@ mod tests {
         let sample = format!("{sections}table:{row}\n{row}\nend\n");
         assert_eq!(
             digest(sample.as_bytes()).unwrap(),
-            format!("{:x}", Sha256::digest(sample.as_bytes()))
+            luminovia_backend::hex::encode_lower(&Sha256::digest(sample.as_bytes()))
         );
         for invalid in [
             String::new(),

@@ -9,16 +9,29 @@ const KEY: &str = "sb_publishable_fictional";
 #[tokio::test]
 async fn short_panel_bursts_wait_without_exceeding_active_capacity() {
     let slots = Arc::new(Semaphore::new(1));
-    let first = request_slot(slots.clone()).await.unwrap();
-    let next = tokio::spawn(request_slot(slots.clone()));
+    let wait = std::time::Duration::from_millis(200);
+    let first = request_slot_for(slots.clone(), wait).await.unwrap();
+    let next = tokio::spawn(request_slot_for(slots.clone(), wait));
     tokio::task::yield_now().await;
     assert!(!next.is_finished());
     assert_eq!(slots.available_permits(), 0);
     drop(first);
     let second = next.await.unwrap().unwrap();
-    assert!(request_slot(slots.clone()).await.is_none());
+    assert!(request_slot_for(slots.clone(), wait).await.is_none());
     drop(second);
     assert_eq!(slots.available_permits(), 1);
+}
+
+#[tokio::test]
+async fn busy_error_sets_retry_after_header() {
+    let response = busy_error("finance_busy", RequestId(42));
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.headers()[header::RETRY_AFTER], "1");
+    let bytes = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body, json!({"code": "finance_busy", "request_id": 42}));
 }
 
 #[tokio::test]

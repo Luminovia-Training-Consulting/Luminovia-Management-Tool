@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useInstallation } from '~/composables/useInstallation'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useRoute, useRouter } from '#app'
 import { z } from 'zod'
@@ -12,12 +12,16 @@ import { financeError, type FinanceError } from '~/lib/finance'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceNavigation from '~/components/organisms/FinanceNavigation.vue'
-import FinanceLecturer from '~/components/templates/FinanceLecturer.vue'
-import FinanceAnalytics from '~/components/templates/FinanceAnalytics.vue'
-import FinanceAnalyticsExports from '~/components/templates/FinanceAnalyticsExports.vue'
-import FinanceAssignmentExports from '~/components/templates/FinanceAssignmentExports.vue'
-import FinanceLedger from '~/components/templates/FinanceLedger.vue'
-import FinanceIncoming from '~/components/templates/FinanceIncoming.vue'
+const FinanceLecturer = defineAsyncComponent(() => import('~/components/templates/FinanceLecturer.vue'))
+const FinanceAnalytics = defineAsyncComponent(() => import('~/components/templates/FinanceAnalytics.vue'))
+const FinanceAnalyticsExports = defineAsyncComponent(
+  () => import('~/components/templates/FinanceAnalyticsExports.vue'),
+)
+const FinanceAssignmentExports = defineAsyncComponent(
+  () => import('~/components/templates/FinanceAssignmentExports.vue'),
+)
+const FinanceLedger = defineAsyncComponent(() => import('~/components/templates/FinanceLedger.vue'))
+const FinanceIncoming = defineAsyncComponent(() => import('~/components/templates/FinanceIncoming.vue'))
 
 const installation = useInstallation()
 const lms = computed(() => installation.capabilities.value?.lms === true)

@@ -47,7 +47,7 @@ pub async fn fingerprint(db: &mut PgConnection, login: &str) -> Result<String> {
     let new = condition(login).ok_or(DENIED)?;
     let policy = policy_dao::policy_body(db).await?;
     if policy.matches(&new).count() != 1
-        || format!("{:x}", Sha256::digest(policy.replace(&new, ORIGINAL))) != BASE
+        || crate::hex::encode_lower(&Sha256::digest(policy.replace(&new, ORIGINAL))) != BASE
     {
         return Err(DENIED);
     }
@@ -67,7 +67,7 @@ pub async fn fingerprint(db: &mut PgConnection, login: &str) -> Result<String> {
             add(&mut hash, &body);
         }
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(crate::hex::encode_lower(&hash.finalize()))
 }
 
 pub async fn inspect(db: &mut PgConnection, login: &str) -> Result<String> {

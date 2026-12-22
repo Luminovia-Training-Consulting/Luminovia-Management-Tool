@@ -33,7 +33,7 @@ pub(super) fn plan(input: &Value) -> Option<Value> {
         let mut id = Sha256::digest(format!("Luminovia Academy Draft Identity v1\n{request}"));
         id[6] = (id[6] & 15) | 128;
         id[8] = (id[8] & 63) | 128;
-        let hex = format!("{:x}", id);
+        let hex = luminovia_backend::hex::encode_lower(&id);
         let installation = format!(
             "{}-{}-{}-{}-{}",
             &hex[..8],
@@ -45,7 +45,7 @@ pub(super) fn plan(input: &Value) -> Option<Value> {
         let mut sha = Sha256::new();
         sha.update(b"Luminovia Academy Draft Approval v1\n");
         sha.update(wire.as_bytes());
-        let approval = format!("{:x}", sha.finalize());
+        let approval = luminovia_backend::hex::encode_lower(&sha.finalize());
         let args = [
             directory,
             target["portal_origin"].as_str()?,

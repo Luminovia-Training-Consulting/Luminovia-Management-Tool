@@ -72,9 +72,7 @@ fn subscriber_decrypts_only_binding_and_verifies_provider_scoped_vapid() {
         .unwrap();
     hk.expand(b"Content-Encoding: nonce\0", &mut nonce).unwrap();
     let cipher = Aes128Gcm::new_from_slice(&cek).unwrap();
-    let mut payload = cipher
-        .decrypt(Nonce::from_slice(&nonce), &body[86..])
-        .unwrap();
+    let mut payload = cipher.decrypt(&Nonce::from(nonce), &body[86..]).unwrap();
     assert_eq!(payload.pop(), Some(2));
     assert_eq!(
         serde_json::from_slice::<Value>(&payload).unwrap(),
@@ -84,7 +82,7 @@ fn subscriber_decrypts_only_binding_and_verifies_provider_scoped_vapid() {
     tampered[0] ^= 1;
     assert!(
         cipher
-            .decrypt(Nonce::from_slice(&nonce), tampered.as_slice())
+            .decrypt(&Nonce::from(nonce), tampered.as_slice())
             .is_err()
     );
 }

@@ -53,7 +53,7 @@ fn approval(draft: &Value, domain: &str, wire: &str) -> Option<Value> {
         "Luminovia Academy {domain} Approval v1\n{parent}\n"
     ));
     sha.update(wire.as_bytes());
-    Some(json!(format!("{:x}", sha.finalize())))
+    Some(json!(luminovia_backend::hex::encode_lower(&sha.finalize())))
 }
 
 fn handoff(draft: &Value, wire: &str, plan: &Value) -> Option<Value> {

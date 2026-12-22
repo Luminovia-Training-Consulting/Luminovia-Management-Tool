@@ -133,7 +133,7 @@ pub(super) async fn read(
     } else {
         canonical(&json!([kind, target, owner, number, values]))
     };
-    let revision = format!("{:x}", Sha256::digest(source.as_bytes()));
+    let revision = crate::hex::encode_lower(&Sha256::digest(source.as_bytes()));
     Ok(Snapshot {
         values,
         version: number,

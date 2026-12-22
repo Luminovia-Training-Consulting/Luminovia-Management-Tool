@@ -24,24 +24,38 @@ use repository::DashboardRepository;
 
 // Limit simultaneously buffered snapshots per router, including CPU work
 // that may outlive a disconnected client.
-const IN_FLIGHT: usize = 24;
+const IN_FLIGHT: usize = 128;
+const MAX_WAITING: usize = 128;
+const SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
+
+fn busy_error(code: &'static str, id: RequestId) -> Response {
+    let mut response = api_error(StatusCode::SERVICE_UNAVAILABLE, code, id);
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+    response
+}
 
 // Several panels can arrive together on navigation. Queue at most one more
 // wave briefly before starting any work. Dropping the request releases its
 // place and never replays a command or holds a database connection.
-async fn request_slot(capacity: Arc<Semaphore>) -> Option<tokio::sync::OwnedSemaphorePermit> {
-    static WAITING: Semaphore = Semaphore::const_new(IN_FLIGHT);
+async fn request_slot_for(
+    capacity: Arc<Semaphore>,
+    wait: std::time::Duration,
+) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    static WAITING: Semaphore = Semaphore::const_new(MAX_WAITING);
     if let Ok(permit) = capacity.clone().try_acquire_owned() {
         return Some(permit);
     }
     let _waiting = WAITING.try_acquire().ok()?;
-    tokio::time::timeout(
-        std::time::Duration::from_millis(2000),
-        capacity.acquire_owned(),
-    )
-    .await
-    .ok()?
-    .ok()
+    tokio::time::timeout(wait, capacity.acquire_owned())
+        .await
+        .ok()?
+        .ok()
+}
+
+async fn request_slot(capacity: Arc<Semaphore>) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    request_slot_for(capacity, SLOT_WAIT).await
 }
 use luminovia_backend::invoice_repository::routes::*;
 use luminovia_backend::invoice_repository::{
@@ -127,7 +141,7 @@ pub(super) async fn configured_routes(
     if !enabled {
         return Err("Invoice database requires finance authentication");
     }
-    let mut repository = direct::connect(config.clone(), 6).await?;
+    let mut repository = direct::connect(config.clone(), 16).await?;
     if let [Some(login), Some(secret)] = xapi {
         let [socket, db, _, _] = config.clone();
         let options = crate::storage::options(
@@ -164,7 +178,7 @@ pub(super) async fn configured_routes(
     if let [Some(login), Some(secret)] = command {
         let [socket, db, _, _] = config;
         repository = repository
-            .with_commands(direct::connect([socket, db, Some(login), Some(secret)], 3).await?);
+            .with_commands(direct::connect([socket, db, Some(login), Some(secret)], 8).await?);
     }
     Ok((
         router.layer(Extension(repository.clone())),
@@ -531,7 +545,7 @@ async fn summary(
                 return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
             }
             let Some(_permit) = request_slot(capacity).await else {
-                return api_error(StatusCode::SERVICE_UNAVAILABLE, "import_busy", id);
+                return busy_error("import_busy", id);
             };
             let session = match repository.direct_session(authorization).await {
                 Ok(session) => session,
@@ -661,7 +675,7 @@ async fn summary(
             return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
         };
         let Some(_permit) = request_slot(capacity).await else {
-            return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
+            return busy_error("finance_busy", id);
         };
         let session = match repository.direct_session(authorization).await {
             Ok(s) => s,
@@ -688,7 +702,7 @@ async fn summary(
         return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
     };
     let Some(_permit) = request_slot(capacity).await else {
-        return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
+        return busy_error("finance_busy", id);
     };
     match repository.direct_read(reader, authorization, query).await {
         Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),

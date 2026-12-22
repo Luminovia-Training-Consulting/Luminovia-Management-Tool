@@ -26,7 +26,7 @@ pub(super) async fn check(
     probe.verify(
         response.status().as_u16(),
         total,
-        &format!("{:x}", hash.finalize()),
+        &luminovia_backend::hex::encode_lower(&hash.finalize()),
         response.headers(),
     )
 }

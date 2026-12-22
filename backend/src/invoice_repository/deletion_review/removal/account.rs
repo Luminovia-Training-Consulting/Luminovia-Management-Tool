@@ -158,7 +158,7 @@ async fn uncovered_auth_references(
         let reviewed = selection_dao::record_keys(db, cat, &table, &predicate, false)
             .await?
             .into_iter()
-            .map(|key| format!("{:x}", Sha256::digest(key.as_bytes())))
+            .map(|key| crate::hex::encode_lower(&Sha256::digest(key.as_bytes())))
             .collect::<BTreeSet<_>>();
         unresolved += hashes.iter().filter(|key| !reviewed.contains(*key)).count();
     }

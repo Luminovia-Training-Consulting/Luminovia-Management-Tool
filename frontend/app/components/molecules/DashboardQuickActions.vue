@@ -153,7 +153,7 @@ const actions = computed<QuickAction[]>(() => {
         v-for="item in actions"
         :key="item.to"
         :to="item.to"
-        class="group flex min-w-0 items-start gap-3 rounded-xl border border-hairline bg-card p-3.5 text-left transition-colors hover:border-primary/40 hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="group flex min-w-0 items-start gap-3 rounded-xl border border-hairline bg-card p-3.5 text-left shadow-2xs transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-surface-muted/70 hover:shadow-sm motion-reduce:hover:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span
           class="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground"
@@ -163,7 +163,10 @@ const actions = computed<QuickAction[]>(() => {
         <span class="grid min-w-0 flex-1 gap-0.5">
           <span class="flex items-center justify-between gap-2 text-sm font-semibold wrap-anywhere">
             <span>{{ item.label }}</span>
-            <ArrowUpRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <ArrowUpRight
+              class="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary"
+              aria-hidden="true"
+            />
           </span>
           <span class="text-xs text-muted-foreground wrap-anywhere">{{ item.description }}</span>
         </span>

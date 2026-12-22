@@ -129,8 +129,8 @@ impl Decision {
             .await?;
         Ok(())
     }
-    async fn future(&self, db: &mut PgConnection) -> Result<Timestamp> {
-        dao::future(db).await
+    async fn first_session(&self, db: &mut PgConnection) -> Result<Timestamp> {
+        dao::first_active_session(db).await
     }
     async fn cancel(&self, db: &mut PgConnection, first: Timestamp, why: &str) -> Result<bool> {
         if self.emergency {
@@ -197,7 +197,7 @@ pub(in crate::invoice_repository::jobs) async fn decide(
     }
     let mut cleared = false;
     if choice == "rejected" {
-        let first = d.future(db).await?;
+        let first = d.first_session(db).await?;
         if d.billed {
             d.save(db, "review_required").await?;
             d.audit(db, "company.lecturer_rejection_finance_review", json!({}))
@@ -262,7 +262,7 @@ pub(in crate::invoice_repository::jobs) async fn resolve(
     if d.previous.as_deref() != Some("review_required") || d.status != "confirmed" || !d.billed {
         return Err(STALE);
     }
-    let first = d.future(db).await?;
+    let first = d.first_session(db).await?;
     let bills = bounded(
         crate::invoice_repository::projection_dao::decision_write_invoices()
             .row_all(&mut *db)

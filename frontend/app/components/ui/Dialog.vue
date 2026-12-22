@@ -28,16 +28,20 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 <template>
   <DialogRoot :open="props.open" @update:open="emit('update:open', $event)">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-50 bg-foreground/30 backdrop-blur-xs" />
+      <DialogOverlay
+        class="fixed inset-0 z-50 bg-foreground/35 backdrop-blur-xs transition-opacity duration-150"
+      />
       <DialogContent
         :class="
           cn(
-            'fixed top-1/2 left-1/2 z-50 flex max-h-[min(90dvh,48rem)] w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-hairline bg-elevated text-foreground shadow-xl focus:outline-none',
+            'fixed top-1/2 left-1/2 z-50 flex max-h-[min(90dvh,48rem)] w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-hairline bg-elevated text-foreground shadow-xl ring-1 ring-hairline/60 focus:outline-none',
             props.class,
           )
         "
       >
-        <div class="flex shrink-0 items-start justify-between gap-4 border-b border-hairline px-5 py-4">
+        <div
+          class="flex shrink-0 items-start justify-between gap-4 rounded-t-xl border-b border-hairline bg-surface-muted/35 px-5 py-4"
+        >
           <div class="min-w-0 pt-1">
             <DialogTitle class="text-base font-semibold wrap-anywhere">
               {{ props.title }}
@@ -55,7 +59,10 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
         <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
           <slot />
         </div>
-        <div v-if="$slots.footer" class="shrink-0 border-t border-hairline px-5 py-4">
+        <div
+          v-if="$slots.footer"
+          class="shrink-0 rounded-b-xl border-t border-hairline bg-surface-muted/35 px-5 py-4"
+        >
           <slot name="footer" />
         </div>
       </DialogContent>

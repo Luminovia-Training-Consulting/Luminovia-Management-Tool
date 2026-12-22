@@ -28,10 +28,9 @@ pub(super) async fn read(db: &mut PgConnection, p: Target) -> Result<Value> {
     let mut student = "preview".to_owned();
     let mut saved = None;
     if a.learner {
-        student = format!(
-            "{:x}",
-            Sha256::digest(format!("scorm-v1:{}:{key}:{}", a.run, a.actor).as_bytes())
-        );
+        student = crate::hex::encode_lower(&Sha256::digest(
+            format!("scorm-v1:{}:{key}:{}", a.run, a.actor).as_bytes(),
+        ));
         saved = runtime_dao::resume(db, &key, p.p_item_id).await?;
     }
     let (revision, cmi, total) = saved.unwrap_or_else(|| (0, "{}".into(), 0));

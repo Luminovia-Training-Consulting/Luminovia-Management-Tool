@@ -6,7 +6,7 @@ import Button from './Button.vue'
 import { cn } from '~/lib/utils'
 
 const variants = cva(
-  'flex items-start gap-3 rounded-xl border p-3.5 text-sm leading-relaxed shadow-md wrap-anywhere',
+  'flex items-start gap-3 rounded-xl border p-3.5 text-sm leading-relaxed shadow-lg ring-1 ring-hairline/60 wrap-anywhere',
   {
     variants: {
       variant: {

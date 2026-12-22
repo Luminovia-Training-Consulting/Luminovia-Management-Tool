@@ -410,9 +410,6 @@ fn guarded_job_effects_keep_legacy_paths_and_match_each_typed_writer() {
         let old = format!("starts_with(current_query(),'{prefix}')");
         let guarded = activity_guard(&old);
         assert!(guarded.contains(&old));
-        assert!(guarded.contains(&format!(
-            "{:x}",
-            Sha256::digest(writer.signature().as_bytes())
-        )));
+        assert!(guarded.contains(&luminovia_backend::hex::encode_lower(&Sha256::digest(writer.signature().as_bytes()))));
     }
 }

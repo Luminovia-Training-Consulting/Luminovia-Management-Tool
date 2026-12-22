@@ -62,7 +62,7 @@ impl LoginAttempt {
         if identifier.encode_utf16().count() > 254 || !valid_email(&identifier) {
             return None;
         }
-        let digest = format!("{:x}", Sha256::digest(identifier.as_bytes()));
+        let digest = crate::hex::encode_lower(&Sha256::digest(identifier.as_bytes()));
         Some(Self { identifier, digest })
     }
 

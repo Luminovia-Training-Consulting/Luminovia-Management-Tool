@@ -62,7 +62,7 @@ fn file(id: &str, data: &[u8]) -> Value {
         "id": id, "document_id": DOC, "version": if id == FIRST {1} else {2},
         "object_path": format!("{OWNER}/{DOC}/{id}"),
         "original_name": "../../original.pdf", "mime_type": "application/pdf",
-        "sha256": format!("{:x}", Sha256::digest(data)), "size_bytes": data.len()
+        "sha256": luminovia_backend::hex::encode_lower(&Sha256::digest(data)), "size_bytes": data.len()
     })
 }
 

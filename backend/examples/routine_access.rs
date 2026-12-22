@@ -20,7 +20,7 @@ const USAGE: &str = "Usage: routine_access <before-directory> <after-directory>"
 type Checked<T> = Result<T, String>;
 
 fn sha256(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    luminovia_backend::hex::encode_lower(&Sha256::digest(bytes))
 }
 
 fn read_export(path: &Path) -> Checked<(Value, String)> {

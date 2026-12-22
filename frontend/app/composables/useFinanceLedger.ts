@@ -49,11 +49,11 @@ export function useFinanceLedger(props: {
   const failure = ref<FinanceError>()
   const search = ref('')
   const applied = ref('')
-  const sources = ref<AccountingRequestSource[]>([])
+  const sources = shallowRef<AccountingRequestSource[]>([])
   const source = ref<AccountingRequestSource>()
   const rows = shallowRef<LedgerRow[]>([])
   const more = ref(false)
-  const selected = ref<string[]>([])
+  const selected = shallowRef<string[]>([])
   const success = ref('')
   const errorText = ref('')
   const canJournal = ref(false)
@@ -145,7 +145,7 @@ export function useFinanceLedger(props: {
     if (busy.value) return
     success.value = ''
     if (selected.value.includes(id)) selected.value = selected.value.filter((item) => item !== id)
-    else if (selected.value.length < 100) selected.value.push(id)
+    else if (selected.value.length < 100) selected.value = [...selected.value, id]
   }
   async function exportSelection(format: 'csv' | 'json') {
     const current = source.value

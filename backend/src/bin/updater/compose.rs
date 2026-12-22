@@ -322,7 +322,7 @@ pub(super) fn digest_file(path: &Path) -> Result<String, ComposeError> {
         }
         hasher.update(&buf[..n]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(luminovia_backend::hex::encode_lower(&hasher.finalize()))
 }
 
 #[cfg(test)]

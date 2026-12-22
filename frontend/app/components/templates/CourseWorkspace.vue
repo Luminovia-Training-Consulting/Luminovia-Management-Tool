@@ -22,6 +22,8 @@ import {
   type CompanyLecturerDecision,
   type CompanyRejectedLecturer,
 } from '~/lib/company-lecturer-decisions'
+import { blockLecturerForCompany } from '~/lib/company-roster'
+import { scopedRpc } from '~/lib/scoped-rpc'
 import Button from '~/components/ui/Button.vue'
 import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 import type { CourseDetail, PriceView } from '~/lib/course-library'
@@ -123,18 +125,50 @@ async function loadDecisions(jobId: string, preserveNotice = false) {
   }
 }
 
-async function submitDecision(jobId: string, claimId: string, decision: 'accepted' | 'rejected') {
+async function submitDecision(
+  jobId: string,
+  claimId: string,
+  decision: 'accepted' | 'rejected',
+  options?: { block: boolean; lecturerId: string; lecturerName: string },
+) {
   const ctx = decisionContext()
   if (!ctx || stateFor(jobId).busy) return
   patchDecisionState(jobId, { busy: true, error: '', notice: '' })
   try {
     await decideCompanyLecturer(ctx, claimId, decision)
     if (ctx.signal.aborted) return
-    patchDecisionState(jobId, {
-      busy: false,
-      notice: decision === 'accepted' ? 'Lehrkraft wurde akzeptiert.' : 'Lehrkraft wurde abgelehnt.',
-    })
+    let blockSuffix = ''
+    if (decision === 'rejected' && options?.block && props.course.organisation_id) {
+      try {
+        const outcome = await blockLecturerForCompany(
+          (route, ...args) => scopedRpc(ctx, route, ...args),
+          props.course.organisation_id,
+          options.lecturerId,
+          options.lecturerName,
+        )
+        if (outcome === 'blocked') blockSuffix = ' Die Lehrkraft wurde auch für weitere Kurse gesperrt.'
+        else if (outcome === 'already_blocked')
+          blockSuffix = ' Die Lehrkraft war bereits für weitere Kurse gesperrt.'
+        else
+          blockSuffix =
+            ' Hinweis: Die Sperre für weitere Kurse konnte hier nicht gesetzt werden (bitte unter Unternehmen → Dozenten & Sperren prüfen).'
+      } catch {
+        blockSuffix =
+          ' Hinweis: Die Sperre für weitere Kurse konnte hier nicht gesetzt werden (bitte unter Unternehmen → Dozenten & Sperren prüfen).'
+      }
+    }
+    if (ctx.signal.aborted) return
     await loadDecisions(jobId, true)
+    if (ctx.signal.aborted) return
+    const updated = stateFor(jobId).decisions?.find((item) => item.claim_id === claimId)
+    const notice =
+      decision === 'accepted'
+        ? 'Lehrkraft wurde akzeptiert.'
+        : updated?.status === 'review_required'
+          ? 'Für diese Zuweisung bestehen bereits Rechnungen. Die Finanzprüfung zur Entfernung wurde ausgelöst.' +
+            blockSuffix
+          : 'Lehrkraft wurde entfernt.' + blockSuffix
+    patchDecisionState(jobId, { busy: false, notice })
     emit('reload')
   } catch {
     if (!ctx.signal.aborted)
@@ -250,8 +284,9 @@ const tabs = computed<TabItem[]>(() => [
             :busy="stateFor(job.id).busy"
             :error="stateFor(job.id).error"
             :notice="stateFor(job.id).notice"
+            :can-block="Boolean(course.organisation_id)"
             @load="loadDecisions(job.id)"
-            @decide="(claimId, decision) => submitDecision(job.id, claimId, decision)"
+            @decide="(claimId, decision, options) => submitDecision(job.id, claimId, decision, options)"
             @release="(claimId) => undoRejection(job.id, claimId)"
           />
         </CourseOrderRow>
@@ -268,7 +303,7 @@ const tabs = computed<TabItem[]>(() => [
         :section="area"
         :zone="course.time_zone"
         :run="course.id"
-        :company="!!course.organisation_id"
+        :company="Boolean(course.organisation_id) || (!manageOrders && !isCompanyViewer)"
       />
     </template>
     <template #lti>

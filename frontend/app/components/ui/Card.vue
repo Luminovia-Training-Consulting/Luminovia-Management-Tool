@@ -7,7 +7,7 @@ const props = defineProps<{ class?: HTMLAttributes['class'] }>()
   <div
     :class="
       cn(
-        'rounded-xl border border-hairline bg-card p-5 text-card-foreground shadow-sm transition-colors duration-150',
+        'rounded-xl border border-hairline/90 bg-card p-5 text-card-foreground shadow-xs transition-colors duration-150',
         props.class,
       )
     "

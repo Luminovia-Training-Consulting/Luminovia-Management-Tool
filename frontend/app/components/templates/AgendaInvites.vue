@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import Button from '~/components/ui/Button.vue'
@@ -23,7 +23,7 @@ const labels = { pending: 'Offen', accepted: 'Zugesagt', tentative: 'Vielleicht'
 const answers = { accepted: 'Zusagen', tentative: 'Vielleicht', declined: 'Absagen' }
 const search = ref(''),
   filter = ref('')
-const pages = ref<Cursor[]>([])
+const pages = shallowRef<Cursor[]>([])
 const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
   () =>
     JSON.stringify([props.event?.id, props.event?.version, search.value, pages.value.at(-1), props.direct]),
@@ -92,8 +92,8 @@ function update(row: { user_code: string; revision: number }, enabled: boolean) 
             >
           </div>
         </article>
-        <Button v-if="pages.length" variant="outline" @click="pages.pop()">Zurück</Button>
-        <Button v-if="value.next_cursor" variant="outline" @click="pages.push(value.next_cursor)"
+        <Button v-if="pages.length" variant="outline" @click="pages = pages.slice(0, -1)">Zurück</Button>
+        <Button v-if="value.next_cursor" variant="outline" @click="pages = [...pages, value.next_cursor]"
           >Weiter</Button
         >
       </template>

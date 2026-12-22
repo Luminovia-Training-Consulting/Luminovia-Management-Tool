@@ -30,9 +30,9 @@ onUnmounted(() => query?.removeEventListener('change', resize))
     :class="['sticky top-20 max-w-full shrink-0 self-start', props.wide ? 'w-80 xl:w-[28rem]' : 'w-80']"
   >
     <Card
-      class="flex max-h-[calc(100dvh-6.25rem)] flex-col overflow-hidden rounded-xl border border-hairline bg-surface p-0 shadow-none"
+      class="flex max-h-[calc(100dvh-6.25rem)] flex-col overflow-hidden rounded-xl border border-hairline bg-surface p-0 shadow-xs"
     >
-      <header class="flex items-start justify-between gap-3 border-b border-hairline p-5">
+      <header class="flex items-start justify-between gap-3 border-b border-hairline bg-surface-muted/30 p-5">
         <div class="min-w-0">
           <h2 class="text-base font-semibold wrap-anywhere">{{ title }}</h2>
           <p v-if="description" class="mt-1 text-sm text-muted-foreground">{{ description }}</p>
@@ -54,7 +54,9 @@ onUnmounted(() => query?.removeEventListener('change', resize))
         </div>
         <slot />
       </div>
-      <footer v-if="$slots.footer" class="border-t border-hairline p-5"><slot name="footer" /></footer>
+      <footer v-if="$slots.footer" class="border-t border-hairline bg-surface-muted/30 p-5">
+        <slot name="footer" />
+      </footer>
     </Card>
   </aside>
   <PanelDrawer

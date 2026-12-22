@@ -256,7 +256,7 @@ fn resources() -> SelectStatement {
         .from_as(("public", "course_templates"), "t")
         .and_where(Expr::col(("a", "kind")).eq("course_template"))
         .and_where(
-            Expr::col(("a", "manager")).or(Expr::exists(
+            Expr::col(("a", "manager")).or(Expr::col(("a", "courses")).or(Expr::exists(
                 Query::select()
                     .expr(Expr::val(1))
                     .from_as(("private", "reader_deletion_courses"), "d")
@@ -266,7 +266,7 @@ fn resources() -> SelectStatement {
                         Expr::col(("d", "organisation_id")).equals(("t", "owner_organisation_id")),
                     )
                     .take(),
-            )),
+            ))),
         )
         .take();
     let organisations = Query::select()

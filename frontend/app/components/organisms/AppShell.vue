@@ -93,7 +93,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           <img v-if="brandLogo" :src="brandLogo" class="size-9 shrink-0 object-contain" alt="" />
           <span
             v-else
-            class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground"
+            class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-xs"
           >
             <Layers class="size-5" aria-hidden="true" />
           </span>
@@ -134,7 +134,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
 
     <div class="min-w-0 flex-1">
       <header
-        class="sticky top-0 z-30 flex min-h-16 flex-wrap items-center gap-2 border-b border-hairline bg-surface/95 px-2 py-2 backdrop-blur-md sm:px-5 lg:px-6"
+        class="sticky top-0 z-30 flex min-h-16 flex-wrap items-center gap-2 border-b border-hairline bg-surface/90 px-2 py-2 shadow-2xs backdrop-blur-md sm:px-5 lg:px-6"
       >
         <Button
           type="button"
@@ -172,7 +172,9 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
         >
           <slot name="actions" />
         </div>
-        <slot name="user" />
+        <div v-if="$slots.user" class="flex shrink-0 items-center gap-2">
+          <slot name="user" />
+        </div>
       </header>
       <div class="mx-auto flex w-full max-w-[100rem] items-start gap-6 p-4 sm:p-6 lg:p-8">
         <main

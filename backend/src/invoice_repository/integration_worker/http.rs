@@ -43,7 +43,7 @@ fn bearer(value: &str) -> Option<(String, String)> {
     }
     Some((
         id.to_owned(),
-        format!("{:x}", Sha256::digest(secret.as_bytes())),
+        crate::hex::encode_lower(&Sha256::digest(secret.as_bytes())),
     ))
 }
 fn mapped(value: Value, operation: Operation) -> Value {

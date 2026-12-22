@@ -50,7 +50,7 @@ pub fn encrypt(p256dh: &str, auth: &str, payload: &[u8]) -> Result<Vec<u8>, ()> 
     plaintext.push(2); // final record delimiter
     let cipher = Aes128Gcm::new_from_slice(&cek[..]).map_err(|_| ())?;
     let ciphertext = cipher
-        .encrypt(Nonce::from_slice(&nonce[..]), plaintext.as_slice())
+        .encrypt(&Nonce::from(*nonce), plaintext.as_slice())
         .map_err(|_| ())?;
 
     let mut body = Vec::with_capacity(21 + 65 + ciphertext.len());

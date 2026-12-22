@@ -12,7 +12,7 @@ use axum::{
     http::{HeaderMap, StatusCode, Uri, header},
     routing::{get, post},
 };
-use hmac::{Hmac, Mac as _};
+use hmac::{Hmac, KeyInit, Mac as _};
 use jiff::Timestamp;
 use luminovia_backend::canonical_json::canonical_digest;
 use luminovia_backend::company_integration::{

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check, Plus, RefreshCw, Repeat2, Search, X } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -55,7 +55,7 @@ const mode = ref<ReplacementMode>('open')
 const reason = ref('')
 const emergency = ref(false)
 const candidateQuery = ref('')
-const invitedUserIds = ref<string[]>([])
+const invitedUserIds = shallowRef<string[]>([])
 const claimingId = ref('')
 const agreed = ref(false)
 const cancellingId = ref('')

@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import { validZone } from '../courses/dates.ts'
+import type { JobPickerCursor } from '../generated/rust/jobs-pricing.ts'
+export type { JobPickerCursor }
 const pickerOptionSchema = z
   .object({
     id: z.uuid(),
@@ -17,8 +19,7 @@ const cursorSchema = z
     id: z.uuid(),
     fingerprint: z.string().regex(/^[0-9a-f]{32}$/),
   })
-  .strict()
-export type JobPickerCursor = z.infer<typeof cursorSchema>
+  .strict() satisfies z.ZodType<JobPickerCursor>
 export const pageSchema = z
   .object({
     items: z.array(pickerOptionSchema).max(100),

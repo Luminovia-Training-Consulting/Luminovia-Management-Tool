@@ -49,7 +49,7 @@ async fn storage(reply: &'static [u8]) -> (Service, tokio::task::JoinHandle<Stri
 #[tokio::test]
 async fn only_the_requested_range_and_matching_digest_are_released() {
     let selected = &b"prefixabcsuffix"[6..9];
-    let hash = format!("{:x}", Sha256::digest(selected));
+    let hash = luminovia_backend::hex::encode_lower(&Sha256::digest(selected));
     const REPLY: &[u8] =
         b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n2\r\nbc\r\n0\r\n\r\n";
     let (service, peer) = storage(REPLY).await;
@@ -69,7 +69,11 @@ async fn only_the_requested_range_and_matching_digest_are_released() {
         (3, hash.clone(), Ok(true)),
         (4, hash.clone(), Err(409)),
         (2, hash, Err(409)),
-        (3, format!("{:x}", Sha256::digest(b"abd")), Err(409)),
+        (
+            3,
+            luminovia_backend::hex::encode_lower(&Sha256::digest(b"abd")),
+            Err(409),
+        ),
     ] {
         let (service, peer) = storage(REPLY).await;
         assert_eq!(
@@ -82,7 +86,7 @@ async fn only_the_requested_range_and_matching_digest_are_released() {
 
 #[tokio::test]
 async fn overflow_aborts_an_unfinished_transfer_and_truncation_is_never_success() {
-    let hash = format!("{:x}", Sha256::digest(b"abc"));
+    let hash = luminovia_backend::hex::encode_lower(&Sha256::digest(b"abc"));
     for (reply, status) in [
         (
             b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nab\r\n7\r\npending\r\n"

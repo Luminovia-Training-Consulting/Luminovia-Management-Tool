@@ -410,6 +410,7 @@ export interface NativeRpcRequestMap {
   import_course_json_batch_item: ImportCourseJsonInput
   import_table_row: ImportTableRowInput
   installation_capabilities: PortalEmptyInput
+  internal_course_price: PricingJobKeyInput
   invoice_browser_inputs: InvoiceBrowserInputsInput
   invoice_exception_options: InvoiceExceptionOptionsInput
   invoice_history: InvoiceHistoryInput

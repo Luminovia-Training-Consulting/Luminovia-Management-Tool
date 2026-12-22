@@ -11,11 +11,12 @@ defineEmits<{ select: [id: string] }>()
 <template>
   <Button
     variant="ghost"
-    class="flex h-auto w-full justify-start gap-3 rounded-none p-4 text-left whitespace-normal"
-    :class="{ 'bg-accent': active }"
+    class="group relative flex h-auto w-full justify-start gap-3 rounded-none p-4 text-left whitespace-normal transition-colors duration-150 hover:bg-surface-muted/60"
+    :class="{ 'bg-accent/70 text-foreground hover:bg-accent/80': active }"
     :aria-current="active ? 'true' : undefined"
     @click="$emit('select', entry.row.id)"
   >
+    <span v-if="active" aria-hidden="true" class="absolute inset-y-2 start-0 w-1 rounded-full bg-primary" />
     <span class="min-w-0 flex-1 space-y-2">
       <span class="flex flex-wrap items-center gap-2">
         <span class="font-semibold wrap-anywhere">{{ entry.title }}</span>
@@ -44,6 +45,9 @@ defineEmits<{ select: [id: string] }>()
         </span>
       </span>
     </span>
-    <ChevronRight class="text-muted-foreground" aria-hidden="true" />
+    <ChevronRight
+      class="shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+      aria-hidden="true"
+    />
   </Button>
 </template>

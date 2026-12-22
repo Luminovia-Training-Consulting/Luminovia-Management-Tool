@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { onMounted, ref, shallowRef } from 'vue'
 import { authenticatorAvailable, type SettingsContext } from '~/lib/account-settings'
 import { assertCurrent, enrollAuthenticator } from '~/lib/portal-setup'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -15,8 +15,8 @@ const allowed = ref(false),
   message = ref(''),
   code = ref(''),
   factor = ref('')
-const devices = ref<{ id: string; label: string }[]>([])
-const enrollment = ref<Awaited<ReturnType<typeof enrollAuthenticator>>>()
+const devices = shallowRef<{ id: string; label: string }[]>([])
+const enrollment = shallowRef<Awaited<ReturnType<typeof enrollAuthenticator>>>()
 onMounted(async () => {
   try {
     if (!(await authenticatorAvailable(ctx))) return

@@ -113,6 +113,8 @@
   }
   * {
     @apply border-hairline;
+    scrollbar-width: thin;
+    scrollbar-color: var(--hairline) transparent;
   }
   ::selection {
     @apply bg-primary/20 text-foreground;
@@ -122,6 +124,8 @@
   }
   body {
     @apply bg-canvas text-foreground font-sans antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    text-rendering: optimizeLegibility;
   }
   code,
   time {

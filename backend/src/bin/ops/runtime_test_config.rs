@@ -72,7 +72,7 @@ pub fn hash_source_tree(root: &Path) -> Result<String, String> {
         Ok(())
     }
     visit(root, "", &mut hasher)?;
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(luminovia_backend::hex::encode_lower(&hasher.finalize()))
 }
 
 /// Rewrites `supabase/config.toml` for the isolated test stack.
@@ -176,7 +176,7 @@ mod tests {
         h.update(format!(r#"["source.fixture.ts",{}]"#, bytes.len()).as_bytes());
         h.update(b"\n");
         h.update(bytes);
-        assert_eq!(actual, format!("{:x}", h.finalize()));
+        assert_eq!(actual, luminovia_backend::hex::encode_lower(&h.finalize()));
     }
 
     #[test]

@@ -324,7 +324,7 @@ async fn decisions(db: &mut PgConnection, id: &str, rejected: bool) -> Result<Va
                 "pending"
             });
         let claim_id: &str = r.try_get("id")?;
-        let can_reject = first.get(claim_id).map(|t| *t > now);
+        let can_reject = first.get(claim_id).map(|_| true);
         list.push(json!({"claim_id":r.try_get::<&str,_>("id")?,"lecturer_id":r.try_get::<&str,_>("lecturer_id")?,
             "lecturer_name":r.try_get::<&str,_>("display_name")?,"status":state,"deadline":utc(deadline),"can_reject":can_reject}));
     }

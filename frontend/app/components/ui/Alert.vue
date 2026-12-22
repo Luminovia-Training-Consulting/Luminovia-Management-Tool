@@ -3,7 +3,7 @@ import type { HTMLAttributes } from 'vue'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '~/lib/utils'
 
-const variants = cva('rounded-xl border p-3 text-sm leading-relaxed wrap-anywhere', {
+const variants = cva('rounded-xl border px-4 py-3 text-sm leading-relaxed shadow-2xs wrap-anywhere', {
   variants: {
     tone: {
       default: 'border-hairline bg-card text-foreground',

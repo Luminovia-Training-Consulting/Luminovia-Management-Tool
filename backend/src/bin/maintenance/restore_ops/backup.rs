@@ -361,7 +361,7 @@ pub(crate) fn file_digest_sync(path: &Path) -> Result<FileDigest, String> {
             .ok_or_else(|| "File size overflow".to_string())?;
     }
     Ok(FileDigest {
-        sha256: format!("{:x}", hasher.finalize()),
+        sha256: luminovia_backend::hex::encode_lower(&hasher.finalize()),
         bytes,
     })
 }

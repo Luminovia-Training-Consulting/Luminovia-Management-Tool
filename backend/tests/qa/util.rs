@@ -145,7 +145,7 @@ pub fn random_uuid() -> String {
 
 /// Computes lowercase hexadecimal SHA-256 of `bytes`.
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    luminovia_backend::hex::encode_lower(&Sha256::digest(bytes))
 }
 
 /// Resolves the repository root directory from `CARGO_MANIFEST_DIR` or cwd.

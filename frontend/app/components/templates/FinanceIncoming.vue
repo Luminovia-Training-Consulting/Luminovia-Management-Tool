@@ -159,7 +159,8 @@ onMounted(() => load())
 </script>
 <template>
   <section class="space-y-4" aria-label="Eingangsprüfung">
-    <div class="flex flex-wrap items-center justify-end gap-3">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h3 class="flex-1 text-base font-semibold">Eingangsprüfung</h3>
       <Select
         class="max-w-52"
         :model-value="status"

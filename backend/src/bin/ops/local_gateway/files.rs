@@ -655,7 +655,7 @@ async fn process_upload(
         {
             return Err((400, "avatar_image_invalid"));
         }
-        let digest = format!("{:x}", Sha256::digest(&bytes));
+        let digest = luminovia_backend::hex::encode_lower(&Sha256::digest(&bytes));
         Ok((bytes, name, digest, mime))
     })
     .await
@@ -1866,7 +1866,7 @@ async fn object_matches(
         }
         hasher.update(&chunk);
     }
-    let actual = format!("{:x}", hasher.finalize());
+    let actual = luminovia_backend::hex::encode_lower(&hasher.finalize());
     if total != size || !actual.eq_ignore_ascii_case(expected) {
         return Err(409);
     }
@@ -1923,7 +1923,7 @@ pub(super) async fn download_verified_object(
         return Err(409);
     }
     if let Some((h, sha)) = hasher {
-        let actual = format!("{:x}", h.finalize());
+        let actual = luminovia_backend::hex::encode_lower(&h.finalize());
         if !actual.eq_ignore_ascii_case(sha) {
             return Err(409);
         }

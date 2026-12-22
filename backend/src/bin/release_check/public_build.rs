@@ -55,7 +55,9 @@ fn verify(value: &Value) -> Check<()> {
         .get("publishableKeySha256")
         .and_then(Value::as_str)
         .ok_or(INVALID_INPUT)?;
-    if api_url != url || key_hash != format!("{:x}", Sha256::digest(key.as_bytes())) {
+    if api_url != url
+        || key_hash != luminovia_backend::hex::encode_lower(&Sha256::digest(key.as_bytes()))
+    {
         return Err("release_public_configuration_mismatch");
     }
     Ok(())
@@ -109,7 +111,7 @@ mod tests {
             "sb_publishable_fake",
             "https://a.example",
             "https://b.example",
-            &format!("{:x}", Sha256::digest(b"sb_publishable_fake")),
+            &luminovia_backend::hex::encode_lower(&Sha256::digest(b"sb_publishable_fake")),
         );
         assert_eq!(verify(&value), Err("release_public_configuration_mismatch"));
         value["manifest"]["publicBuild"]["apiUrl"] = serde_json::json!("https://a.example");

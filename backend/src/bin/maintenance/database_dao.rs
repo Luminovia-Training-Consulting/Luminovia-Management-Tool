@@ -75,7 +75,7 @@ mod tests {
     fn controller_pins_both_probes() {
         use sha2::{Digest, Sha256};
         assert_eq!(
-            format!("{:x}", Sha256::digest(probes())),
+            luminovia_backend::hex::encode_lower(&Sha256::digest(probes())),
             "c51a919c05470702089d193dbbe8c450810d1f6002eea536d0faf88abc4a055d"
         );
     }

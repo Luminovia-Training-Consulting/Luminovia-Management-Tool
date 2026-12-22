@@ -166,7 +166,7 @@ async fn process(
         {
             return Err((400, "avatar_image_invalid"));
         }
-        let digest = format!("{:x}", Sha256::digest(&bytes));
+        let digest = luminovia_backend::hex::encode_lower(&Sha256::digest(&bytes));
         Ok((bytes, name, digest, mime))
     })
     .await

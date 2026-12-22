@@ -1,7 +1,7 @@
 //! The xAPI pool is never used by authenticated sessions. The only query
 //! returns the site's existing pseudonym key, never a fallback or new identity.
 use super::*;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
 use sqlx::{
@@ -75,6 +75,6 @@ impl Key {
     pub(super) fn pseudonym(&self, clear: &str) -> Result<String> {
         let mut mac = Hmac::<Sha256>::new_from_slice(self.key.as_slice()).map_err(|_| INVALID)?;
         mac.update(clear.as_bytes());
-        Ok(format!("{:x}", mac.finalize().into_bytes()))
+        Ok(crate::hex::encode_lower(&mac.finalize().into_bytes()))
     }
 }

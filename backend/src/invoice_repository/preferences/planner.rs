@@ -28,7 +28,7 @@ fn date(r: &PgRow, key: &str) -> Result<Option<String>> {
     r.try_get::<Option<&str>, _>(key)?.map(instant).transpose()
 }
 fn digest(value: &str) -> String {
-    format!("{:x}", Sha256::digest(value.as_bytes()))
+    crate::hex::encode_lower(&Sha256::digest(value.as_bytes()))
 }
 fn span(start: &str, end: &str) -> Result<(Timestamp, Timestamp)> {
     let (a, b) = (moment(start)?, moment(end)?);

@@ -136,9 +136,17 @@ struct Locked {
 }
 impl Locked {
     async fn load(db: &mut PgConnection, claim: String) -> Result<Self> {
-        Self::acquire(db, claim, false).await
+        Self::acquire(db, claim, false, false).await
     }
-    async fn acquire(db: &mut PgConnection, claim: String, day: bool) -> Result<Self> {
+    async fn load_allow_started(db: &mut PgConnection, claim: String) -> Result<Self> {
+        Self::acquire(db, claim, false, true).await
+    }
+    async fn acquire(
+        db: &mut PgConnection,
+        claim: String,
+        day: bool,
+        allow_started: bool,
+    ) -> Result<Self> {
         local_context!(&mut *db, "release_id" => &claim).await?;
         let (job, teacher): (String, String) =
             crate::invoice_repository::projection_dao::release_target()
@@ -163,7 +171,9 @@ impl Locked {
             .await?;
         let first = starts::one(db, &claim).await?.ok_or(BAD)?;
         if !day
-            && (flag(&row, "invoiced")? || flag(&row, "emergency")? || first <= Timestamp::now())
+            && (flag(&row, "invoiced")?
+                || flag(&row, "emergency")?
+                || (!allow_started && first <= Timestamp::now()))
         {
             return Err(BAD);
         }

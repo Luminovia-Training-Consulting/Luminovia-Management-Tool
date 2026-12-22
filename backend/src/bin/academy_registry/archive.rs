@@ -121,7 +121,7 @@ fn split<'a>(rows: &'a [Entry], raw: &'a [u8]) -> Option<Vec<(&'a str, &'a [u8])
     let mut files = Vec::with_capacity(rows.len());
     for row in rows {
         let (body, next) = rest.split_at_checked(row.bytes as usize)?;
-        if format!("{:x}", Sha256::digest(body)) != row.sha256 {
+        if luminovia_backend::hex::encode_lower(&Sha256::digest(body)) != row.sha256 {
             return None;
         }
         files.push((row.path.as_str(), body));

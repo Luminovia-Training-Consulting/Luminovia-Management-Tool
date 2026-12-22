@@ -49,10 +49,9 @@ pub(super) fn command_filter<'a>(
     queries: impl Iterator<Item = &'a str>,
 ) -> sea_query::Expr {
     use sea_query::{ExprTrait, Func};
-    let hashes = pins
-        .iter()
-        .map(|pin| pin.to_string())
-        .chain(queries.map(|q| format!("{:x}", Sha256::digest(q.as_bytes()))));
+    let hashes = pins.iter().map(|pin| pin.to_string()).chain(
+        queries.map(|q| luminovia_backend::hex::encode_lower(&Sha256::digest(q.as_bytes()))),
+    );
     crate::statement_digest::signature_hash(Func::cust("pg_catalog.current_query").into())
         .is_in(hashes)
 }
@@ -74,7 +73,11 @@ pub(super) fn signature_with_pins<'a>(
         let _ = write!(gate, "'{pin}',");
     }
     for query in queries {
-        let _ = write!(gate, "'{:x}',", Sha256::digest(query.as_bytes()));
+        let _ = write!(
+            gate,
+            "'{}',",
+            luminovia_backend::hex::encode_lower(&Sha256::digest(query.as_bytes()))
+        );
     }
     assert_eq!(gate.pop(), Some(','), "empty audit signature list");
     gate.push(')');
@@ -353,11 +356,14 @@ fn signed_scan_and_assignment_receipts_are_scoped_to_their_producers() {
         (FILES, scoped_worker_dao::scan_audit_signatures().to_vec()),
         (REMOVAL, vec![scoped_worker_dao::assignment_signature()]),
     ] {
-        let hashes = producer.pins.iter().map(|hash| (*hash).to_owned()).chain(
-            queries
-                .into_iter()
-                .map(|query| format!("{:x}", Sha256::digest(query.as_bytes()))),
-        );
+        let hashes =
+            producer
+                .pins
+                .iter()
+                .map(|hash| (*hash).to_owned())
+                .chain(queries.into_iter().map(|query| {
+                    luminovia_backend::hex::encode_lower(&Sha256::digest(query.as_bytes()))
+                }));
         for hash in hashes {
             for other in WORKERS {
                 assert_eq!(
@@ -419,7 +425,10 @@ fn journal_sources_pin_role_projection_and_command_per_producer() {
         result.unwrap();
         let rows = String::from_utf8(bytes).unwrap();
         let current = Sha256::digest(producer.service_signature().unwrap().as_bytes());
-        assert!(rows.contains(&format!("'{current:x}'")));
+        assert!(rows.contains(&format!(
+            "'{}'",
+            luminovia_backend::hex::encode_lower(&current)
+        )));
         for other in WORKERS {
             for pin in other.pins {
                 assert_eq!(rows.contains(pin), other.view == producer.view);

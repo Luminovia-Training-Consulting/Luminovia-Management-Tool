@@ -1,7 +1,7 @@
 use super::{Result, Row};
 use crate::valid_version;
 
-pub(super) const MANIFESTS: [&str; 8] = [
+pub(super) const MANIFESTS: [&str; 9] = [
     "scripts/revamp/migration-history/manifests/migration-sources.tsv",
     "scripts/revamp/migration-history/manifests/main-c83799ef-migration-additions.tsv",
     "scripts/revamp/migration-history/manifests/main-26ee25ff-migration-additions.tsv",
@@ -10,6 +10,7 @@ pub(super) const MANIFESTS: [&str; 8] = [
     "scripts/revamp/migration-history/manifests/main-a4580aa5-migration-additions.tsv",
     "scripts/revamp/migration-history/manifests/main-dc95c03c-migration-additions.tsv",
     "scripts/revamp/migration-history/manifests/main-d9d0bed6-migration-additions.tsv",
+    "scripts/revamp/migration-history/manifests/main-20261222-migration-additions.tsv",
 ];
 const HEADER: &str = "version\tpath\tgit_blob\tsha256";
 

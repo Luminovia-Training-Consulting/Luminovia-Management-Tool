@@ -387,14 +387,14 @@ impl InvoiceRepository {
     /// Use a dedicated NOINHERIT login whose only membership is authenticated.
     /// Reject privileged or unrelated roles on every new physical connection.
     pub async fn connect(options: PgConnectOptions, connections: u32) -> Result<Self, ReadError> {
-        if !(1..=12).contains(&connections) {
+        if !(1..=20).contains(&connections) {
             return Err(ReadError::Invalid);
         }
         let pool = PgPoolOptions::new()
             .max_connections(connections)
-            .acquire_timeout(Duration::from_secs(5))
-            .idle_timeout(Some(Duration::from_secs(60)))
-            .max_lifetime(Some(Duration::from_secs(900)))
+            .acquire_timeout(Duration::from_secs(10))
+            .idle_timeout(Some(Duration::from_secs(300)))
+            .max_lifetime(Some(Duration::from_secs(1800)))
             .test_before_acquire(false)
             .after_connect(|conn, _| {
                 Box::pin(async move {
@@ -494,8 +494,7 @@ impl InvoiceRepository {
         } else {
             (&self.reader, session_dao::Isolation::Read)
         };
-        let mut tx = session_dao::begin(pool, isolation).await?;
-        if matches!(
+        let timeout_ms = if matches!(
             path,
             "/rpc/import_course_json"
                 | "/rpc/import_course_json_batch_item"
@@ -509,11 +508,13 @@ impl InvoiceRepository {
                 | "/rpc/import_table_row"
                 | "/rpc/reserve_document"
         ) {
-            session_dao::extend_import_timeout(&mut tx).await?;
-        }
+            "15000ms"
+        } else {
+            "3000ms"
+        };
         let id = session.actor.to_string();
         let claims = serde_json::json!({"sub":id,"role":"authenticated","aal":session.assurance,"session_id":session.session_id}).to_string();
-        crate::invoice_repository::session_dao::request(&mut tx, claims, path).await?;
+        let mut tx = session_dao::begin_request(pool, isolation, timeout_ms, claims, path).await?;
         access::authorize(&mut tx, &id, path, all).await?;
         Ok(tx)
     }

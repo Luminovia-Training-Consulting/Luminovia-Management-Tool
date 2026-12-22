@@ -54,12 +54,22 @@ fn publish_ciphertext(staged: NamedTempFile, destination: &Path) -> io::Result<S
     }
     let mut digest = Sha256::new();
     digest.update(header);
-    let bytes = io::copy(&mut encrypted, &mut digest)?;
+    struct HashWriter<'a>(&'a mut Sha256);
+    impl io::Write for HashWriter<'_> {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.update(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let bytes = io::copy(&mut encrypted, &mut HashWriter(&mut digest))?;
     if bytes == 0 || bytes + HEADER.len() as u64 != meta.len() {
         return Err(invalid());
     }
     staged.persist_noclobber(destination).map_err(|e| e.error)?;
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(luminovia_backend::hex::encode_lower(&digest.finalize()))
 }
 
 pub(super) fn publish(
@@ -149,7 +159,10 @@ mod tests {
         assert!(publish_ciphertext(stage(b"plaintext"), &target).is_err());
         assert!(!target.exists());
         let hash = publish_ciphertext(stage(body), &target).unwrap();
-        assert_eq!(hash, format!("{:x}", Sha256::digest(body)));
+        assert_eq!(
+            hash,
+            luminovia_backend::hex::encode_lower(&Sha256::digest(body))
+        );
         let replacement = stage(b"age-encryption.org/v1\nreplacement");
         assert_eq!(
             publish_ciphertext(replacement, &target).unwrap_err().kind(),

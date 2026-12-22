@@ -120,7 +120,7 @@ pub(super) async fn calculate(
             ("percent", number(percent)),
         ],
     )?;
-    let fingerprint = format!("{:x}", Sha256::digest(body.as_bytes()));
+    let fingerprint = crate::hex::encode_lower(&Sha256::digest(body.as_bytes()));
     let mut preview = parse(&body)?;
     preview.as_object_mut().ok_or(INVALID)?.remove("basis");
     Ok(Snapshot {

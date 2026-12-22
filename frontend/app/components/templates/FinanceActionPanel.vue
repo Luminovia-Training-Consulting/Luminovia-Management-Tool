@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
-import { onMounted, onScopeDispose, ref, shallowRef } from 'vue'
+import { defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import FinanceInvoiceEditor from '~/components/organisms/FinanceInvoiceEditor.vue'
+const FinanceInvoiceEditor = defineAsyncComponent(
+  () => import('~/components/organisms/FinanceInvoiceEditor.vue'),
+)
 import FinanceInvoiceReview from '~/components/organisms/FinanceInvoiceReview.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'

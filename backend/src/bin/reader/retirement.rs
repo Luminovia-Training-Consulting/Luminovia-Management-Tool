@@ -24,7 +24,7 @@ pub(super) fn require(check: bool) -> io::Result<()> {
     if check { Ok(()) } else { Err(reject()) }
 }
 pub(super) fn sha(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    luminovia_backend::hex::encode_lower(&Sha256::digest(bytes))
 }
 pub(super) fn digest(s: &str) -> bool {
     s.len() == 64

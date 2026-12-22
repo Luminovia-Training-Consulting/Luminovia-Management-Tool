@@ -328,7 +328,7 @@ pub(in crate::invoice_repository::jobs) async fn report(
     let request = id(&p.p_request_id)?;
     authorize(db, Scope::Teacher, true).await?;
     request_lock(db, &request).await?;
-    let source = Locked::acquire(db, claim, true).await?;
+    let source = Locked::acquire(db, claim, true, false).await?;
     if !source.own {
         return Err(DENIED);
     }

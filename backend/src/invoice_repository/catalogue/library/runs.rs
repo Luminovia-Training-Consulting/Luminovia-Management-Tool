@@ -151,10 +151,12 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
 
 async fn metadata(db: &mut PgConnection, items: &mut [Value], full: bool) -> Result<()> {
     let mut companies = HashMap::new();
-    let company_ids = items
+    let mut company_ids = items
         .iter()
         .filter_map(|row| row["organisation_id"].as_str().map(str::to_owned))
         .collect::<Vec<_>>();
+    company_ids.sort_unstable();
+    company_ids.dedup();
     if !company_ids.is_empty() {
         for company in
             crate::invoice_repository::projection_dao::library_customers_for_many_id(&company_ids)
@@ -167,19 +169,47 @@ async fn metadata(db: &mut PgConnection, items: &mut [Value], full: bool) -> Res
             );
         }
     }
-    let keys = items
+    let mut keys = items
         .iter()
         .filter_map(|row| row["template_id"].as_str().map(str::to_owned))
         .collect::<Vec<_>>();
-    let rows = wire_read_dao::templates(db, &keys).await?;
+    keys.sort_unstable();
+    keys.dedup();
     let mut templates = HashMap::new();
-    for mut template in super::templates(db, rows).await? {
-        if !full {
-            let fields = template.as_object_mut().ok_or(INVALID)?;
-            fields.remove("syllabus");
-            fields.remove("prerequisites");
+    if !keys.is_empty() {
+        for row in wire_read_dao::templates(db, &keys, full).await? {
+            let key = text(&row, "id")?;
+            let mut item = json!({
+                "id": key,
+                "exam_required": flag(&row, "exam_required")?,
+                "archived_at": time(&row, "archived_at")?,
+            });
+            let fields = if full {
+                [
+                    "title",
+                    "description",
+                    "syllabus",
+                    "prerequisites",
+                    "owner_organisation_id",
+                    "building_block_id",
+                    "building_block_source_id",
+                ]
+                .as_slice()
+            } else {
+                [
+                    "title",
+                    "description",
+                    "owner_organisation_id",
+                    "building_block_id",
+                    "building_block_source_id",
+                ]
+                .as_slice()
+            };
+            for k in fields {
+                item[k] = json!(row.try_get::<Option<&str>, _>(k)?);
+            }
+            templates.insert(key.to_owned(), item);
         }
-        templates.insert(template["id"].as_str().ok_or(INVALID)?.to_owned(), template);
     }
     let field = if full {
         "course_templates"

@@ -260,7 +260,7 @@ fn parse_lvp_credential(bearer: &str) -> Option<(String, String)> {
     {
         return None;
     }
-    let digest = format!("{:x}", Sha256::digest(secret.as_bytes()));
+    let digest = luminovia_backend::hex::encode_lower(&Sha256::digest(secret.as_bytes()));
     Some((id.to_owned(), digest))
 }
 

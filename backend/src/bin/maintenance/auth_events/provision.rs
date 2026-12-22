@@ -36,7 +36,7 @@ fn begin(w: &mut impl Write, refresh: bool) -> io::Result<()> {
     verify_activity(w, LOGIN)
 }
 fn rolling_gate(previous: &'static str, current: &str) -> Expr {
-    let digest = format!("{:x}", Sha256::digest(current.as_bytes()));
+    let digest = luminovia_backend::hex::encode_lower(&Sha256::digest(current.as_bytes()));
     let source = Func::cust("pg_catalog.convert_to")
         .arg(Func::cust("pg_catalog.current_query"))
         .arg("UTF8");
@@ -103,7 +103,7 @@ fn refresh_keeps_each_pair_of_grants_and_all_receipts() {
     let script = String::from_utf8(bytes).unwrap();
     let previous = [PRIOR_READ, PRIOR_ACK, PRIOR_WRITE, PRIOR_CONSUME];
     assert_eq!(
-        format!("{:x}", Sha256::digest(previous.concat())),
+        luminovia_backend::hex::encode_lower(&Sha256::digest(previous.concat())),
         "7acfd1ccdc52462e21224ced279575f26b5b43caded58e17aba35fc77b133b0f"
     );
     let current = dao::signatures()
@@ -123,7 +123,10 @@ fn refresh_keeps_each_pair_of_grants_and_all_receipts() {
             .next()
             .unwrap();
         assert!(body.contains(&format!("'{prior}'")));
-        assert!(body.contains(&format!("'{:x}'", Sha256::digest(current.as_bytes()))));
+        assert!(body.contains(&format!(
+            "'{}'",
+            luminovia_backend::hex::encode_lower(&Sha256::digest(current.as_bytes()))
+        )));
         assert_eq!(body.matches("pg_catalog.current_query()").count(), 1);
     }
     for forbidden in [

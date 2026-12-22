@@ -4,11 +4,8 @@
 use super::{INVALID, Key, Result};
 use crate::hex::encode_lower;
 use aes::{Aes128, Aes192, Aes256};
-use cfb_mode::{
-    Decryptor, Encryptor,
-    cipher::{AsyncStreamCipher, KeyIvInit},
-};
-use hmac::{Hmac, Mac};
+use cfb_mode::{Decryptor, Encryptor, cipher::KeyIvInit};
+use hmac::{Hmac, KeyInit, Mac};
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use subtle::ConstantTimeEq;

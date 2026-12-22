@@ -93,7 +93,10 @@ fn artifact_digest(path: &Path) -> Option<(String, u64)> {
     {
         return None;
     }
-    Some((format!("{:x}", hash.finalize()), total))
+    Some((
+        luminovia_backend::hex::encode_lower(&hash.finalize()),
+        total,
+    ))
 }
 
 fn plain_runtime(path: &Path, root: &Path, files_expected: &BTreeSet<PathBuf>) -> bool {
@@ -364,7 +367,7 @@ mod tests {
             let content = format!("fixture {name}").into_bytes();
             fs::write(path.join(name), &content).unwrap();
             fs::set_permissions(path.join(name), fs::Permissions::from_mode(0o600)).unwrap();
-            artifacts.insert(name.to_owned(), serde_json::json!({"size":content.len(),"sha256":format!("{:x}",Sha256::digest(&content))}));
+            artifacts.insert(name.to_owned(), serde_json::json!({"size":content.len(),"sha256":luminovia_backend::hex::encode_lower(&Sha256::digest(&content))}));
         }
         let manifest = serde_json::json!({
             "format":FORMAT,"status":"complete","commit":"a".repeat(40),

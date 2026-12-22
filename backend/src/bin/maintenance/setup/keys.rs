@@ -3,7 +3,7 @@ use base64::{
     Engine as _,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use luminovia_backend::hex::encode_lower;
 use p256::ecdsa::{SigningKey, signature::Signer};
 use serde_json::{Value, json};

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRuntimeConfig } from '#app'
 import { downloadCourseDocument } from '~/lib/document-download'
 import { uploadOutline, type CourseAttachment } from '~/lib/course-attachment'
 import CourseAttachmentPicker from '~/components/molecules/CourseAttachmentPicker.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
+import { useInstallation } from '~/composables/useInstallation'
+import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import {
   readReadiness,
@@ -13,6 +15,12 @@ import {
   checkLabels,
   type ReadinessChange,
 } from '~/lib/course-readiness'
+import {
+  changeClassroom,
+  readWorkspace,
+  type CourseWorkspace,
+  type WorkspaceContext,
+} from '~/lib/course-workspace'
 import { meetingHref } from '~/lib/agenda-command'
 import { courseTime } from '~/lib/course-library'
 import { invoiceDate } from '~/lib/finance'
@@ -25,11 +33,25 @@ import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Input from '~/components/ui/Input.vue'
+
 const props = defineProps<{ id: string }>()
 const config = useRuntimeConfig().public
+const client = usePortal()
 const { session } = usePortalAuth()
+const { capabilities } = useInstallation()
 const actor = computed(() => session.value?.user.id)
 const confirm = ref(false)
+const examMarked = ref(false)
+const workspace = shallowRef<CourseWorkspace | null>(null)
+const companyPlatform = ref(false)
+const meetingUrl = ref('')
+const accessBusy = ref(false)
+const accessNotice = ref('')
+const accessError = ref('')
+let accessController: AbortController | undefined
+
 const {
   value: row,
   status,
@@ -44,13 +66,150 @@ const {
   () => props.id,
   (ctx) => {
     confirm.value = false
+    examMarked.value = false
     return readReadiness(ctx, props.id)
   },
 )
+
+onScopeDispose(() => {
+  accessController?.abort()
+})
+
+watch(
+  [row, () => session.value?.access_token, () => capabilities.value?.lms],
+  async ([current]) => {
+    accessController?.abort()
+    accessNotice.value = ''
+    accessError.value = ''
+    workspace.value = null
+    if (
+      !current ||
+      !(current.company_preparation || current.can_manage) ||
+      !client ||
+      !session.value ||
+      !capabilities.value
+    ) {
+      return
+    }
+    if (!capabilities.value.lms && !capabilities.value.academy) return
+    const controller = new AbortController()
+    accessController = controller
+    const ctx: WorkspaceContext = {
+      client,
+      session: session.value,
+      signal: controller.signal,
+      run: current.id,
+      installation: capabilities.value,
+      config,
+    }
+    try {
+      const ws = await readWorkspace(ctx)
+      if (controller.signal.aborted || !ws) return
+      workspace.value = ws
+      companyPlatform.value = Boolean(ws.link?.company_platform)
+      meetingUrl.value = ws.link?.url ?? ''
+    } catch {
+      // Optional access-link panel; readiness view remains usable without LMS link metadata.
+    }
+  },
+  { immediate: true },
+)
+
 const link = computed(() => meetingHref(row.value?.meeting_url ?? ''))
+const isAssignedLecturer = computed(() =>
+  Boolean(actor.value && row.value?.lecturers.some((item) => item.id === actor.value)),
+)
+const canEditCompanyAccess = computed(() =>
+  Boolean(
+    row.value &&
+    (row.value.company_preparation || row.value.can_manage) &&
+    workspace.value?.lms &&
+    workspace.value.writable &&
+    workspace.value.link?.can_edit,
+  ),
+)
+const accessTaskExists = computed(() =>
+  Boolean(row.value?.tasks.some((task) => task.title.toLowerCase().includes('zugang') && !task.completed_at)),
+)
+const canMarkExam = computed(() =>
+  Boolean(
+    row.value?.exam_decision &&
+    (row.value.exam_decision.state === 'required' || row.value.exam_decision.state === 'prepared') &&
+    (row.value.can_manage || isAssignedLecturer.value),
+  ),
+)
+
 function change(action: ReadinessChange) {
-  void save((ctx, data) => changeReadiness(ctx, data, action))
+  void save(async (ctx, data) => {
+    const result = await changeReadiness(ctx, data, action)
+    if (action.kind === 'prepareExam') examMarked.value = true
+    return result
+  })
 }
+
+function onMarkExam(checked: boolean) {
+  if (checked && row.value?.exam_decision?.state !== 'prepared' && !examMarked.value)
+    change({ kind: 'prepareExam' })
+}
+
+async function savePlatformAccess() {
+  const current = row.value
+  const ws = workspace.value
+  if (!current || !ws || !client || !session.value || accessBusy.value) return
+  accessError.value = ''
+  accessNotice.value = ''
+  if (!companyPlatform.value && meetingUrl.value.trim() && !meetingHref(meetingUrl.value.trim())) {
+    accessError.value = 'Bitte einen gültigen HTTPS-Link ohne Zugangsdaten eingeben.'
+    return
+  }
+  accessBusy.value = true
+  const controller = new AbortController()
+  accessController?.abort()
+  accessController = controller
+  try {
+    await changeClassroom(
+      {
+        client,
+        session: session.value,
+        signal: controller.signal,
+        run: current.id,
+        installation: capabilities.value ?? undefined,
+        config,
+      },
+      ws,
+      {
+        kind: 'meeting',
+        company: companyPlatform.value,
+        url: companyPlatform.value ? '' : meetingUrl.value.trim(),
+      },
+    )
+    if (controller.signal.aborted) return
+    accessNotice.value = 'Zugangseinstellung gespeichert.'
+    reload()
+  } catch {
+    if (!controller.signal.aborted) {
+      accessError.value = 'Zugangseinstellung konnte nicht gespeichert werden. Bitte erneut laden.'
+    }
+  } finally {
+    if (!controller.signal.aborted) accessBusy.value = false
+  }
+}
+
+function createAccessTask() {
+  const current = row.value
+  if (!current || !current.can_manage || !actor.value) return
+  change({
+    kind: 'assign',
+    task: {
+      title: 'Dozent hat Zugang (z. B. MS Teams / Firmenportal)',
+      responsible_user_id: actor.value,
+      required: true,
+      archived: false,
+      due_at: current.effective_deadline ?? null,
+    },
+  })
+}
+
 function outline(lecturer: string) {
   void transfer(async (ctx, course) => {
     const document = course.teaching_outlines?.find((plan) => plan.lecturer_id === lecturer)?.document
@@ -157,6 +316,44 @@ function formatDay(value: string) {
       </div>
       <ReadinessSettings v-if="row.can_manage" :course="row" @change="change" />
     </Card>
+    <Card v-if="canEditCompanyAccess || (row.can_manage && !accessTaskExists)" class="grid gap-3">
+      <div class="space-y-1">
+        <h3 class="font-semibold">Zugang für Lehrkraft (Unternehmen &amp; Management)</h3>
+        <p class="text-xs text-muted-foreground">
+          Markiere, ob die Lehrkraft bereits Zugang zur Firmenplattform bzw. zu benötigten Konten (z. B. MS
+          Teams, Kundenportal) hat, oder hinterlege den Kurslink.
+        </p>
+      </div>
+      <template v-if="canEditCompanyAccess">
+        <Checkbox v-model="companyPlatform" :disabled="accessBusy">
+          Zugang über Firmenplattform / eigenes Portal (z. B. MS Teams, Kundenkonto — Dozent hat Zugang)
+        </Checkbox>
+        <label v-if="!companyPlatform" class="grid gap-1">
+          Meeting- oder Kurslink (HTTPS)
+          <Input
+            v-model="meetingUrl"
+            type="url"
+            maxlength="2000"
+            placeholder="https://..."
+            :disabled="accessBusy"
+          />
+        </label>
+        <Alert v-if="accessError" tone="destructive">{{ accessError }}</Alert>
+        <Alert v-if="accessNotice" tone="success">{{ accessNotice }}</Alert>
+        <Button class="justify-self-start" :disabled="accessBusy" @click="savePlatformAccess">
+          {{ accessBusy ? 'Wird gespeichert …' : 'Zugang speichern' }}
+        </Button>
+      </template>
+      <Button
+        v-if="row.can_manage && !accessTaskExists"
+        variant="outline"
+        class="justify-self-start"
+        :disabled="busy"
+        @click="createAccessTask"
+      >
+        Aufgabe anlegen: Dozenten-Zugang (Teams / Portal)
+      </Button>
+    </Card>
     <Card v-if="row.settings.instructions" class="grid gap-3"
       ><h3 class="font-semibold">Hinweise · Version {{ row.settings.instruction_version }}</h3>
       <p class="whitespace-pre-wrap">{{ row.settings.instructions }}</p>
@@ -196,38 +393,42 @@ function formatDay(value: string) {
       <div
         v-for="access in row.access_checks"
         :key="access.id"
-        class="flex flex-wrap items-center justify-between gap-2"
+        class="flex flex-wrap items-center justify-between gap-2 border-t pt-2 first-of-type:border-t-0 first-of-type:pt-0"
       >
-        <div class="flex flex-wrap items-center gap-2">
-          <p>{{ access.display_name }}</p>
-          <Badge :variant="access.prepared ? 'success' : 'warning'">
-            {{ access.prepared ? 'Zugang geprüft' : 'Zugang offen' }}
-          </Badge>
-        </div>
-        <Button
+        <Checkbox
           v-if="actor === access.id && access.access_key"
-          variant="outline"
-          @click="change({ kind: 'access' })"
-          >{{ access.prepared ? 'Bestätigung zurücknehmen' : 'Zugang bestätigen' }}</Button
+          :model-value="access.prepared"
+          :disabled="busy"
+          @update:model-value="change({ kind: 'access' })"
         >
+          {{ access.display_name }} · Zugang geprüft &amp; vorhanden (z. B. Teams / Portal / Link)
+        </Checkbox>
+        <p v-else>{{ access.display_name }} · Zugang</p>
+        <Badge :variant="access.prepared ? 'success' : 'warning'">
+          {{ access.prepared ? 'Zugang geprüft' : 'Zugang offen' }}
+        </Badge>
       </div>
       <div
         v-for="day in row.prepared_days"
         :key="day.lecturer_id + day.day"
-        class="flex flex-wrap items-center justify-between gap-2"
+        class="flex flex-wrap items-center justify-between gap-2 border-t pt-2"
       >
-        <div class="flex flex-wrap items-center gap-2">
-          <p>{{ day.display_name }} · {{ formatDay(day.day) }}</p>
-          <Badge :variant="day.prepared ? 'success' : 'warning'">
-            {{ day.prepared ? 'Vorbereitet' : 'Offen' }}
-          </Badge>
-        </div>
-        <Button
-          v-if="actor === day.lecturer_id && !day.prepared"
-          variant="outline"
-          @click="change({ kind: 'day', day: day.day })"
-          ><CheckCircle2 aria-hidden="true" />Tag vorbereitet</Button
+        <Checkbox
+          v-if="actor === day.lecturer_id"
+          :model-value="day.prepared"
+          :disabled="busy || day.prepared"
+          @update:model-value="
+            (checked) => {
+              if (checked && !day.prepared) change({ kind: 'day', day: day.day })
+            }
+          "
         >
+          {{ day.display_name }} · {{ formatDay(day.day) }} vorbereitet
+        </Checkbox>
+        <p v-else>{{ day.display_name }} · {{ formatDay(day.day) }}</p>
+        <Badge :variant="day.prepared ? 'success' : 'warning'">
+          {{ day.prepared ? 'Vorbereitet' : 'Offen' }}
+        </Badge>
       </div>
       <div
         v-for="plan in row.teaching_outlines"
@@ -250,18 +451,42 @@ function formatDay(value: string) {
         />
       </div>
       <Alert v-if="transferError" tone="destructive">{{ transferError }}</Alert>
-      <template v-if="row.exam_decision"
-        ><p>Prüfung · {{ examLabels[row.exam_decision.state] }}</p>
-        <template v-if="row.exam_decision.can_confirm_none"
-          ><Button v-if="!confirm" variant="outline" class="justify-self-start" @click="confirm = true"
+      <div v-if="row.exam_decision" class="grid gap-2 border-t pt-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="font-medium">Prüfung / Klausur</p>
+          <Badge
+            :variant="
+              row.exam_decision.state === 'prepared' || row.exam_decision.state === 'none'
+                ? 'success'
+                : 'warning'
+            "
+          >
+            {{ examLabels[row.exam_decision.state] }}
+          </Badge>
+        </div>
+        <Checkbox
+          v-if="canMarkExam"
+          :model-value="row.exam_decision.state === 'prepared' || examMarked"
+          :disabled="busy || row.exam_decision.state === 'prepared' || examMarked"
+          @update:model-value="onMarkExam"
+        >
+          Klausur erstellt / Prüfung vorbereitet
+        </Checkbox>
+        <p v-if="examMarked && row.exam_decision.state !== 'prepared'" class="text-xs text-muted-foreground">
+          Vorbereitung vermerkt. Falls eine schriftliche/zeitgesteuerte Klausur erforderlich ist, lege sie
+          zusätzlich
+          <NuxtLink :to="{ path: '/lms', query: { run: id } }" class="underline">im Kursraum</NuxtLink> ab.
+        </p>
+        <template v-if="row.exam_decision.can_confirm_none">
+          <Button v-if="!confirm" variant="outline" class="justify-self-start" @click="confirm = true"
             >Keine Prüfung vorgesehen</Button
           >
           <div v-else class="flex flex-wrap gap-2">
-            <Button @click="change({ kind: 'noExam' })">Ohne Prüfung bestätigen</Button
-            ><Button variant="outline" @click="confirm = false">Abbrechen</Button>
-          </div></template
-        ></template
-      >
+            <Button @click="change({ kind: 'noExam' })">Ohne Prüfung bestätigen</Button>
+            <Button variant="outline" @click="confirm = false">Abbrechen</Button>
+          </div>
+        </template>
+      </div>
     </Card>
     <Card v-if="row.tasks.length" class="grid gap-3"
       ><h3 class="font-semibold">Aufgaben</h3>

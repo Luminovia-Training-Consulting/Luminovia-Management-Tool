@@ -15,7 +15,7 @@ use axum::{
     http::{HeaderMap, Method, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use luminovia_backend::hex::is_lower_hex;
 use luminovia_backend::identifiers::is_uuid_lower;
 use serde_json::{Value, json};

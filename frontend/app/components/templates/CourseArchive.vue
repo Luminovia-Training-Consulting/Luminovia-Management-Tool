@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { archivePage, applyArchive } from '~/lib/course-archive'
 import { courseTime, type CourseSummary } from '~/lib/course-library'
@@ -15,7 +15,7 @@ const open = ref(false)
 const source = ref('active')
 const archived = computed(() => source.value === 'archive')
 const offset = ref(0)
-const selected = ref<string[]>([])
+const selected = shallowRef<string[]>([])
 const review = ref(false)
 watch([open, source], () => (offset.value = 0), { flush: 'sync' })
 const { value, status, reload, save, busy, notice, warning } = useCourseQuery(

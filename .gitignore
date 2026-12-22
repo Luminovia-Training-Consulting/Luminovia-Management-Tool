@@ -30,3 +30,7 @@ frontend/playwright-report/
 # Local editor and planning state
 /.idea/
 /.junie/plans/
+
+# Rust build artifacts
+target/
+backend/target/

@@ -40,7 +40,9 @@ defineEmits<{
           :class="
             cn(
               'w-full justify-start gap-3 px-3 py-4 text-left whitespace-normal',
-              selectedId === company.id && 'bg-primary/5',
+              company.archived_at && 'bg-danger/5 hover:bg-danger/10',
+              selectedId === company.id &&
+                (company.archived_at ? 'ring-1 ring-inset ring-primary/30' : 'bg-primary/5'),
             )
           "
           @click="$emit('select', company)"
@@ -52,7 +54,7 @@ defineEmits<{
               [company.city, company.country, company.industry].filter(Boolean).join(' · ')
             }}</span>
           </span>
-          <Badge v-if="company.archived_at" variant="secondary">Archiviert</Badge>
+          <Badge v-if="company.archived_at" variant="destructive">Gesperrt</Badge>
           <ChevronRight class="shrink-0 text-muted-foreground" aria-hidden="true" />
         </Button>
       </li>

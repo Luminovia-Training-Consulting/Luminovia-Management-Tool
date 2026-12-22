@@ -416,7 +416,7 @@ fn git_blob_oid(data: &[u8]) -> String {
     let mut hasher = sha1::Sha1::new();
     hasher.update(format!("blob {}\0", data.len()).as_bytes());
     hasher.update(data);
-    format!("{:x}", hasher.finalize())
+    luminovia_backend::hex::encode_lower(&hasher.finalize())
 }
 
 fn random_hex(bytes_len: usize) -> Result<String, String> {
@@ -2970,7 +2970,7 @@ fn archive_digest(file: &mut File) -> Result<String, String> {
             .read(&mut buf)
             .map_err(|e| format!("Failed to read release archive digest: {e}"))?;
         if count == 0 {
-            return Ok(format!("{:x}", hasher.finalize()));
+            return Ok(luminovia_backend::hex::encode_lower(&hasher.finalize()));
         }
         hasher.update(&buf[..count]);
     }

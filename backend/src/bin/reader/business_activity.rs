@@ -148,7 +148,7 @@ fn registered_signatures_keep_original_table_scope_and_order() {
     }
     assert_eq!(count, 291);
     assert_eq!(
-        format!("{:x}", snapshot.finalize()),
+        luminovia_backend::hex::encode_lower(&snapshot.finalize()),
         "007fab8458feaa3819014c76e4fd149b187531dee5c037efc7e18a608e38f11d"
     );
 }

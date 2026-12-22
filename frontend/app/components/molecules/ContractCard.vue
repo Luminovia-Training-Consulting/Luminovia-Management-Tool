@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Trash2 } from 'lucide-vue-next'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -12,11 +13,13 @@ defineProps<{
   isOwn: boolean
   busy: boolean
   confirmKey: string
+  deletable?: boolean
 }>()
 const emit = defineEmits<{
   download: [contract: Contract]
   update: [contract: Contract, action: 'status' | 'receipt']
   cancelConfirm: []
+  remove: [contract: Contract]
 }>()
 
 const date = new Intl.DateTimeFormat('de', {
@@ -81,6 +84,15 @@ const display = (instant: string) => date.format(new Date(instant))
             ? 'Ich bestätige den Empfang dieser Version'
             : 'Empfang bestätigen'
         }}</Button
+      >
+      <Button
+        v-if="deletable"
+        size="sm"
+        variant="outline"
+        class="border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
+        :disabled="busy"
+        @click="emit('remove', contract)"
+        ><Trash2 aria-hidden="true" />Vertrag löschen</Button
       >
       <Button
         v-if="confirmKey.endsWith(contract.id)"

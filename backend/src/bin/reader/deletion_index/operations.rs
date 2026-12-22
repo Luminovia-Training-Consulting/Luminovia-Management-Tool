@@ -133,7 +133,7 @@ pub(super) fn rows() -> SelectStatement {
         Expr::col(("a", "companies")),
     )
     .case(
-        Expr::col(("o", "kind")).eq("course_run"),
+        Expr::col(("o", "kind")).is_in(["course_run", "course_template"]),
         Expr::col(("a", "courses")),
     )
     .case(

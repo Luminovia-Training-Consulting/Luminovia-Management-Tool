@@ -158,7 +158,7 @@ fn sha_file(path: &Path, expected: &fs::Metadata) -> Result<(u64, String), &'sta
     {
         return Err(FINGERPRINT_ERROR);
     }
-    Ok((size, format!("{:x}", hash.finalize())))
+    Ok((size, luminovia_backend::hex::encode_lower(&hash.finalize())))
 }
 
 fn record_content(
@@ -230,7 +230,7 @@ pub(super) fn fingerprint(root: &Path) -> Result<Fingerprint, &'static str> {
     }
     encoded.update(b"]");
     Ok(Fingerprint {
-        sha256: format!("{:x}", encoded.finalize()),
+        sha256: luminovia_backend::hex::encode_lower(&encoded.finalize()),
         bytes,
         entries: records.len() as u64,
     })
@@ -281,7 +281,7 @@ mod tests {
         let record = format!(r#"[[".",{mode},{uid},{gid},"directory"]]"#);
         assert_eq!(
             fingerprint(root).unwrap().sha256,
-            format!("{:x}", Sha256::digest(record))
+            luminovia_backend::hex::encode_lower(&Sha256::digest(record))
         );
         fs::write(root.join("ä"), b"abc").unwrap();
         let first = fingerprint(root).unwrap();

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import CompanyListCard from '~/components/organisms/CompanyListCard.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
@@ -6,19 +7,25 @@ import CompanyEdit from '~/components/templates/CompanyEdit.vue'
 import CompanyInspectorBody from '~/components/templates/CompanyInspectorBody.vue'
 import CompanySelfService from '~/components/templates/CompanySelfService.vue'
 import CompanyTransfer from '~/components/templates/CompanyTransfer.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import { useCompanyDirectory } from '~/composables/company/useCompanyDirectory'
 
 const {
   session,
   permissions,
   search,
+  statusFilter,
+  blockedCount,
   selected,
   create,
   edit,
   contact,
   notice,
+  blocking,
+  blockError,
   canView,
   canViewMembers,
   states,
@@ -35,19 +42,39 @@ const {
   loadCompanies,
   loadContacts,
   loadMembers,
+  toggleCompanyBlock,
   setup,
 } = useCompanyDirectory()
+
+const statusItems = computed<ToggleGroupChoice[]>(() => [
+  { value: 'all', label: 'Alle' },
+  { value: 'active', label: 'Aktiv' },
+  { value: 'blocked', label: blockedCount.value > 0 ? `Gesperrt (${blockedCount.value})` : 'Gesperrt' },
+])
+
+function onStatusChange(value: unknown) {
+  if (value === 'all' || value === 'active' || value === 'blocked') statusFilter.value = value
+}
 </script>
 
 <template>
   <CompanySelfService v-if="!canView" />
   <div v-else class="flex items-start gap-6">
     <section class="grid min-w-0 flex-1 gap-4" aria-label="Unternehmensverzeichnis">
-      <SearchField
-        v-model="search"
-        label="Geladene Unternehmen durchsuchen"
-        placeholder="Name, Ort oder Branche"
-      />
+      <div class="flex flex-wrap items-center gap-3">
+        <SearchField
+          v-model="search"
+          class="min-w-56 flex-1"
+          label="Geladene Unternehmen durchsuchen"
+          placeholder="Name, Ort oder Branche"
+        />
+        <ToggleGroup
+          :model-value="statusFilter"
+          :items="statusItems"
+          label="Unternehmensstatus filtern"
+          @update:model-value="onStatusChange"
+        />
+      </div>
       <CompanyListCard
         :filtered="filtered"
         :total-loaded="page.rows.length"
@@ -60,7 +87,7 @@ const {
         @load-more="loadCompanies"
       >
         <template #header-actions>
-          <p v-if="notice" role="status" class="text-sm">{{ notice }}</p>
+          <Alert v-if="notice" tone="success">{{ notice }}</Alert>
           <Button v-if="!create" :disabled="page.loading" @click="create = true">Unternehmen anlegen</Button>
           <CompanyEdit v-else-if="directory" :ctx="directory" @cancel="closeEdit" @saved="saved" />
           <CompanyTransfer v-if="directory && !create" :ctx="directory" @changed="saved" />
@@ -75,8 +102,8 @@ const {
       @update:open="!$event && (selected = undefined)"
     >
       <template v-if="selected" #metadata>
-        <Badge :variant="selected.archived_at ? 'secondary' : 'success'">{{
-          selected.archived_at ? 'Archiviert' : 'Aktiv'
+        <Badge :variant="selected.archived_at ? 'destructive' : 'success'">{{
+          selected.archived_at ? 'Gesperrt' : 'Aktiv'
         }}</Badge>
         <Badge v-for="tag in selected.tags" :key="tag" variant="outline" class="wrap-anywhere">{{
           tag
@@ -95,9 +122,12 @@ const {
         :members-state="members.props.value"
         :states="states"
         :busy="busy"
+        :blocking="blocking"
+        :block-error="blockError"
         @cancel="closeEdit"
         @saved="saved"
         @start-edit="edit = true"
+        @toggle-block="toggleCompanyBlock(selected)"
         @refresh-contacts="refreshContacts"
         @load-contacts="loadContacts"
         @edit-contact="contact = $event"

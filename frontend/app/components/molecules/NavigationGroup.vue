@@ -35,7 +35,10 @@ function navigate(event: MouseEvent, to: string) {
   <section :aria-label="group.label" :class="collapsed && 'not-first:border-t not-first:pt-3'">
     <h2
       :class="
-        cn('mb-2 px-3 text-xs font-semibold tracking-wide text-muted-foreground', collapsed && 'sr-only')
+        cn(
+          'mb-2 px-3 text-[0.6875rem] font-semibold tracking-wider text-muted-foreground/80 uppercase',
+          collapsed && 'sr-only',
+        )
       "
     >
       {{ group.label }}
@@ -48,7 +51,8 @@ function navigate(event: MouseEvent, to: string) {
           :class="
             cn(
               'relative min-h-11 w-full justify-start gap-3 rounded-lg px-3 text-sm text-muted-foreground lg:min-h-10 [&_svg]:size-4.5',
-              item.active && 'bg-accent font-semibold text-primary hover:text-primary',
+              item.active &&
+                'bg-accent/85 font-semibold text-primary shadow-2xs hover:bg-accent hover:text-primary',
               collapsed && 'justify-center px-0',
             )
           "

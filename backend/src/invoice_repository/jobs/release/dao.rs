@@ -256,17 +256,18 @@ pub(super) async fn directed(
     );
     sqlx::query_as_with(sql, args).fetch_optional(db).await
 }
-pub(super) async fn future(db: &mut PgConnection) -> super::Result<jiff::Timestamp> {
+pub(super) async fn first_active_session(db: &mut PgConnection) -> super::Result<jiff::Timestamp> {
     let (sql, args) = statement(
         Query::select()
             .expr_as(text("starts_at"), "starts_at")
             .from(("private", "decision_sessions")),
     );
-    crate::invoice_repository::period::future_session_start(
+    crate::invoice_repository::period::first_session_start(
         db,
         sqlx::query_with(sql, args.into_arguments()),
     )
-    .await
+    .await?
+    .ok_or(super::BAD)
 }
 pub(super) async fn reject(db: &mut PgConnection) -> Result<()> {
     let (sql, args) = statement(

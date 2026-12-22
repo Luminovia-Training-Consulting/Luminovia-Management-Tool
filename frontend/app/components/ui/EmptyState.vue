@@ -19,13 +19,18 @@ const props = withDefaults(
     :role="props.role"
     :class="
       cn(
-        'flex flex-col items-center justify-center gap-3 rounded-xl border border-hairline bg-surface p-6 text-center text-muted-foreground',
+        'flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-hairline bg-surface/70 px-6 py-8 text-center text-muted-foreground',
         props.class,
       )
     "
   >
     <slot name="icon">
-      <component :is="props.icon" v-if="props.icon" class="size-6 shrink-0" aria-hidden="true" />
+      <span
+        v-if="props.icon"
+        class="grid size-12 shrink-0 place-items-center rounded-full bg-surface-muted text-muted-foreground ring-1 ring-hairline/70"
+      >
+        <component :is="props.icon" class="size-5" aria-hidden="true" />
+      </span>
     </slot>
     <p v-if="props.title" class="text-sm font-semibold text-foreground">{{ props.title }}</p>
     <p v-if="props.message || $slots.default" class="max-w-md text-sm wrap-anywhere">

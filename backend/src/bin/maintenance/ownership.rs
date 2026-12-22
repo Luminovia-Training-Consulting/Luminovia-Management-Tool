@@ -67,7 +67,7 @@ fn source_digest(hex: &str) -> Option<String> {
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
         .collect::<Result<Vec<_>, _>>()
         .ok()?;
-    Some(format!("{:x}", Sha256::digest(bytes)))
+    Some(luminovia_backend::hex::encode_lower(&Sha256::digest(bytes)))
 }
 
 // Already installed controllers use v2 while checking their first new release.
@@ -147,7 +147,9 @@ mod tests {
         }
         assert_eq!(
             source_digest("610a"),
-            Some(format!("{:x}", Sha256::digest(b"a\n")))
+            Some(luminovia_backend::hex::encode_lower(&Sha256::digest(
+                b"a\n"
+            )))
         );
     }
 }

@@ -54,7 +54,7 @@ fn parse<T: serde::de::DeserializeOwned>(v: Value) -> Result<T> {
     serde_json::from_value(v).map_err(|_| BAD)
 }
 fn revision(v: Value) -> String {
-    format!("{:x}", Sha256::digest(canonical(&v).as_bytes()))
+    crate::hex::encode_lower(&Sha256::digest(canonical(&v).as_bytes()))
 }
 fn valid(s: &str) -> bool {
     s.len() == 64

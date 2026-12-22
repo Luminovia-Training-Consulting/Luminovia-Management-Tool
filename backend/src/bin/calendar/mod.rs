@@ -124,7 +124,7 @@ fn parse_token(query: Option<&str>) -> Option<String> {
 }
 
 fn token_hash(token: &str) -> String {
-    format!("{:x}", Sha256::digest(token.as_bytes()))
+    luminovia_backend::hex::encode_lower(&Sha256::digest(token.as_bytes()))
 }
 
 fn now_millis() -> Option<i64> {

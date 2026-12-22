@@ -281,7 +281,7 @@ export async function readReadiness(ctx: TemplateContext, id: string) {
 export type ReadinessChange =
   | { kind: 'settings'; settings: SettingsInput }
   | { kind: 'task'; id: string }
-  | { kind: 'access' | 'instructions' | 'sessions' | 'noExam' }
+  | { kind: 'access' | 'instructions' | 'sessions' | 'noExam' | 'prepareExam' }
   | { kind: 'day'; day: string }
   | { kind: 'assign'; task: TaskInput }
 export async function changeReadiness(ctx: TemplateContext, row: CourseReadiness, action: ReadinessChange) {
@@ -366,6 +366,20 @@ export async function changeReadiness(ctx: TemplateContext, row: CourseReadiness
         await courseRpc(ctx, 'confirm_course_without_exam', {
           p_run_id: row.id,
           p_expected_version: row.exam_decision.version,
+        }),
+      )
+  if (
+    action.kind === 'prepareExam' &&
+    row.exam_decision &&
+    (row.exam_decision.state === 'required' || row.exam_decision.state === 'undecided')
+  )
+    return z
+      .int()
+      .positive()
+      .parse(
+        await courseRpc(ctx, 'mark_course_exam_prepared', {
+          p_run_id: row.id,
+          p_version: row.exam_decision.version,
         }),
       )
   throw new Error('denied')

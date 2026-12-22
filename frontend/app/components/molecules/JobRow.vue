@@ -18,8 +18,8 @@ const fee = computed(() => jobTotal(props.job))
       :aria-expanded="selected"
       :class="
         cn(
-          'h-auto w-full justify-start gap-4 rounded-lg p-4 text-left whitespace-normal',
-          selected && 'bg-primary/5 ring-1 ring-primary/25',
+          'group h-auto w-full justify-start gap-4 rounded-lg p-4 text-left whitespace-normal transition-all duration-150 hover:bg-surface-muted/60',
+          selected && 'bg-primary/5 shadow-2xs ring-1 ring-primary/25',
         )
       "
       @click="$emit('select', job.id)"
@@ -45,7 +45,10 @@ const fee = computed(() => jobTotal(props.job))
           <span v-if="fee" class="ml-auto font-semibold text-foreground tabular-nums">{{ fee }}</span>
         </span>
       </span>
-      <ChevronRight class="shrink-0 text-muted-foreground" aria-hidden="true" />
+      <ChevronRight
+        class="shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+        aria-hidden="true"
+      />
     </Button>
   </li>
 </template>

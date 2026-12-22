@@ -77,7 +77,9 @@ async function inspect() {
   const { signal } = detailRequest
   try {
     const args = courseRequest(props.actor, requested, props.manageOrders)
-    const { data, error } = await portal.rpc('course_library', args).abortSignal(signal)
+    const coursePromise = portal.rpc('course_library', args).abortSignal(signal)
+    const accessPromise = props.manageOrders ? portal.rpc('commission_access').abortSignal(signal) : undefined
+    const [{ data, error }, access] = await Promise.all([coursePromise, accessPromise])
     if (signal.aborted) return
     if (error) throw error
     const result = courseDetail(data, requested)
@@ -87,10 +89,9 @@ async function inspect() {
     }
     course.value = result
     emit('loaded', result)
-    if (!props.manageOrders || !result.jobs.some((job) => !job.company_internal)) return
-    const access = await portal.rpc('commission_access').abortSignal(signal)
-    if (!signal.aborted && !access.error)
+    if (props.manageOrders && result.jobs.some((job) => !job.company_internal) && access && !access.error) {
       showPrices.value = priceAccess.safeParse(access.data).data?.can_manage_gross === true
+    }
   } catch (error) {
     if (!signal.aborted) detailState.value = courseFailure(error)
   }

@@ -332,4 +332,72 @@ describe('company participant management, invitations, and lecturer decisions', 
     await decisionMod.releaseCompanyRejection(ctx, claimId)
     expect(rpc).toHaveBeenLastCalledWith('release_company_rejection', { p_claim: claimId })
   })
+
+  it('supports removing accepted lecturers, parsing review_required, and blocking via versioned API', async () => {
+    const decisionMod = await import('../app/lib/company-lecturer-decisions')
+    const rosterMod = await import('../app/lib/company-roster')
+    const { ctx, rpc, responses } = makeFixture(true)
+
+    responses.company_lecturer_decisions = {
+      data: [
+        {
+          claim_id: claimId,
+          lecturer_id: lecturerId,
+          lecturer_name: 'Dr. Clara Muster',
+          status: 'accepted',
+          deadline: '2020-01-01T10:00:00Z',
+          can_reject: true,
+        },
+      ],
+    }
+    const accepted = await decisionMod.readCompanyLecturerDecisions(ctx, jobId)
+    expect(accepted[0]!.status).toBe('accepted')
+    expect(accepted[0]!.can_reject).toBe(true)
+
+    responses.decide_company_lecturer = { data: null }
+    await decisionMod.decideCompanyLecturer(ctx, claimId, 'rejected')
+    expect(rpc).toHaveBeenLastCalledWith('decide_company_lecturer', {
+      p_claim_id: claimId,
+      p_decision: 'rejected',
+    })
+
+    responses.company_lecturer_decisions = {
+      data: [
+        {
+          claim_id: claimId,
+          lecturer_id: lecturerId,
+          lecturer_name: 'Dr. Clara Muster',
+          status: 'review_required',
+          deadline: '2020-01-01T10:00:00Z',
+          can_reject: true,
+        },
+      ],
+    }
+    const review = await decisionMod.readCompanyLecturerDecisions(ctx, jobId)
+    expect(review[0]!.status).toBe('review_required')
+
+    const blockRpc = vi
+      .fn()
+      .mockResolvedValueOnce({
+        organisation_id: companyId,
+        can_write: true,
+        more: false,
+        rows: [{ lecturer_id: lecturerId, display_name: 'Dr. Clara Muster', blocked: false, version: 0 }],
+      })
+      .mockResolvedValueOnce({
+        lecturer_id: lecturerId,
+        display_name: 'Dr. Clara Muster',
+        blocked: true,
+        version: 1,
+      })
+    await expect(
+      rosterMod.blockLecturerForCompany(blockRpc, companyId, lecturerId, 'Dr. Clara Muster'),
+    ).resolves.toBe('blocked')
+    expect(blockRpc).toHaveBeenLastCalledWith('set_company_lecturer_block', {
+      p_organisation_id: companyId,
+      p_lecturer_id: lecturerId,
+      p_blocked: true,
+      p_expected_version: 0,
+    })
+  })
 })

@@ -63,5 +63,7 @@ pub(super) fn verify(input: &Value) -> Option<Value> {
         &envelope.signature,
         contents.as_bytes(),
     )?;
-    Some(json!({"wire":target, "sha256":format!("{:x}",Sha256::digest(contents.as_bytes()))}))
+    Some(
+        json!({"wire":target, "sha256":luminovia_backend::hex::encode_lower(&Sha256::digest(contents.as_bytes()))}),
+    )
 }

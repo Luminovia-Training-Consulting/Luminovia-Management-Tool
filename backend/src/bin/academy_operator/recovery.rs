@@ -1748,8 +1748,18 @@ fn extract_tar_gz_stream(
 }
 
 fn sha256_hex_reader(mut reader: impl Read) -> io::Result<String> {
+    struct HashWriter<'a>(&'a mut Sha256);
+    impl io::Write for HashWriter<'_> {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.update(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
     let mut hasher = Sha256::new();
-    io::copy(&mut reader, &mut hasher)?;
+    io::copy(&mut reader, &mut HashWriter(&mut hasher))?;
     Ok(encode_lower(hasher.finalize().as_slice()))
 }
 

@@ -82,8 +82,45 @@ pub(super) async fn begin(
         Isolation::Read => TxProfile::Snapshot,
     };
     let mut tx = profile.pool(pool).await?;
-    local_context!(&mut *tx,"role"=>@fixed:"authenticated","statement_timeout"=>@fixed:"3000ms","DateStyle"=>@fixed:"ISO, YMD")
-        .await?;
+    local_context!(
+        &mut *tx,
+        "role" => @fixed:"authenticated",
+        "statement_timeout" => @fixed:"3000ms",
+        "DateStyle" => @fixed:"ISO, YMD",
+        "jit" => @fixed:"off",
+        "random_page_cost" => @fixed:"1.1",
+        "work_mem" => @fixed:"8MB"
+    )
+    .await?;
+    Ok(tx)
+}
+pub(super) async fn begin_request(
+    pool: &PgPool,
+    isolation: Isolation,
+    timeout_ms: &'static str,
+    claims: impl AsRef<str>,
+    path: &str,
+) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
+    let profile = match isolation {
+        Isolation::Fresh => TxProfile::Fresh,
+        Isolation::Write => TxProfile::Serializable,
+        Isolation::Read => TxProfile::Snapshot,
+    };
+    let mut tx = profile.pool(pool).await?;
+    local_context!(
+        &mut *tx,
+        "role" => @fixed:"authenticated",
+        "statement_timeout" => @fixed:timeout_ms,
+        "DateStyle" => @fixed:"ISO, YMD",
+        "TimeZone" => @fixed:"UTC",
+        "jit" => @fixed:"off",
+        "random_page_cost" => @fixed:"1.1",
+        "work_mem" => @fixed:"8MB",
+        "request.jwt.claims" => @fixed:claims,
+        "request.path" => @fixed:path,
+        "request.method" => @fixed:"POST"
+    )
+    .await?;
     Ok(tx)
 }
 pub(in crate::invoice_repository) async fn extend_import_timeout(

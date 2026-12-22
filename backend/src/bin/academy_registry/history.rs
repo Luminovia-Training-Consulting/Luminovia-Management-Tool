@@ -49,7 +49,9 @@ pub(super) fn evaluate(input: &Value) -> Option<Value> {
             || row["tier"] != plan["tier"]
             || row["approval_sha256"] != plan["approval_sha256"]
             || row["licence_sha256"]
-                != format!("{:x}", Sha256::digest(row["envelope"].as_str()?.as_bytes()))
+                != luminovia_backend::hex::encode_lower(&Sha256::digest(
+                    row["envelope"].as_str()?.as_bytes(),
+                ))
             || (!request["existing_licence_sha256"].is_null()
                 && request["existing_licence_sha256"] != row["licence_sha256"])
         {

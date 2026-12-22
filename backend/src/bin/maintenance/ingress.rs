@@ -111,9 +111,11 @@ pub(crate) fn verify_native_compose() -> Result<(), &'static str> {
     validate_native_compose(&raw)?;
     use sha2::{Digest, Sha256};
     println!(
-        "native-compose-v1 {:x} {:x}",
-        Sha256::digest(include_bytes!("native-gateway.yml")),
-        Sha256::digest(include_bytes!("native-mail-admin.yml"))
+        "native-compose-v1 {} {}",
+        luminovia_backend::hex::encode_lower(&Sha256::digest(include_bytes!("native-gateway.yml"))),
+        luminovia_backend::hex::encode_lower(&Sha256::digest(include_bytes!(
+            "native-mail-admin.yml"
+        )))
     );
     Ok(())
 }

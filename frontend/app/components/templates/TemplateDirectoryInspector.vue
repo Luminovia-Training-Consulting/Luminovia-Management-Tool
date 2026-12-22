@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useRouter } from '#app'
-import CoursePlanner from './CoursePlanner.vue'
-import TemplateEditor from './TemplateEditor.vue'
+import { defineAsyncComponent } from 'vue'
+const CoursePlanner = defineAsyncComponent(() => import('./CoursePlanner.vue'))
+const TemplateEditor = defineAsyncComponent(() => import('./TemplateEditor.vue'))
 import { templateName, type CourseTemplate } from '~/lib/template-library'
 import type { TemplatePlan } from '~/lib/template-removal'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'

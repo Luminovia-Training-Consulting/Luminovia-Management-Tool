@@ -171,10 +171,9 @@ async fn inspect(
     }
     let blocks = blocks.into_values().collect::<Vec<_>>();
     let planning = planning.into_values().collect::<Vec<_>>();
-    let token = format!(
-        "{:x}",
-        Sha256::digest(canonical(&json!([org, p, blocks, planning])).as_bytes())
-    );
+    let token = crate::hex::encode_lower(&Sha256::digest(
+        canonical(&json!([org, p, blocks, planning])).as_bytes(),
+    ));
     Ok(
         json!({"review_token":token,"blocks":blocks,"internal_rows":planning.len(),"internal_changes":planning}),
     )

@@ -3,7 +3,7 @@
 mod credential;
 mod provider;
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use luminovia_backend::identifiers::UserId;
 use serde::Deserialize;
 use sha2::Sha256;

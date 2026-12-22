@@ -810,7 +810,7 @@ fn extract_member_to_file(
             .flush()
             .map_err(|e| TarballError::new("extraction_io_error", format!("flush failed: {e}")))?;
 
-        let actual_sha256 = format!("{:x}", hasher.finalize());
+        let actual_sha256 = luminovia_backend::hex::encode_lower(&hasher.finalize());
         if actual_sha256 != expected.sha256 {
             return Err(TarballError::new(
                 "archive_member_hash_mismatch",

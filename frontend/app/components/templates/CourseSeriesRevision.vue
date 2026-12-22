@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
-import { ref, watch } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import {
   readSeries,
@@ -23,9 +23,9 @@ const { value, status, reload, busy, transfer, transferError } = useCourseQuery(
   (ctx) => readSeries(ctx, props.run),
 )
 const edits = ref<ReturnType<typeof editPatterns>>([])
-const review = ref<Revision>()
+const review = shallowRef<Revision>()
 const invalid = ref(false)
-const conflicts = ref<Conflict[]>([])
+const conflicts = shallowRef<Conflict[]>([])
 watch(value, (series) => {
   edits.value = series ? editPatterns(series) : []
   review.value = undefined

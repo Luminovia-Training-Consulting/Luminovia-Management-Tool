@@ -25,7 +25,7 @@ pub(super) fn write(
                 remaining -= count as u64;
             }
             if input.read(&mut buffer[..1])? != 0
-                || format!("{:x}", digest.finalize()) != file.sha256
+                || luminovia_backend::hex::encode_lower(&digest.finalize()) != file.sha256
             {
                 return Err(invalid());
             }

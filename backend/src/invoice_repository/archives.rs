@@ -54,7 +54,7 @@ fn optional_time(row: &PgRow, key: &str) -> Result<Option<String>> {
         .transpose()
 }
 fn digest(s: &str) -> String {
-    format!("{:x}", Sha256::digest(s.as_bytes()))
+    crate::hex::encode_lower(&Sha256::digest(s.as_bytes()))
 }
 fn version(s: &str) -> Result<i32> {
     let (prefix, hash) = s

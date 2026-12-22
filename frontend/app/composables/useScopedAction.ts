@@ -82,10 +82,30 @@ export function useScopedAction<T>(
         state.value = 'denied'
         request = undefined
         busy.value = false
-      } else error.value = 'Aktion nicht bestätigt. Bitte Eingaben und aktuellen Stand prüfen.'
+      } else error.value = actionError(reason)
     } finally {
       if (request === rpc) busy.value = false
     }
   }
   return { busy, retry, error, state, data, run }
+}
+
+function actionError(reason: unknown): string {
+  const code = typeof reason === 'object' && reason !== null && 'code' in reason ? String(reason.code) : ''
+  const message =
+    reason instanceof Error
+      ? reason.message
+      : typeof reason === 'object' && reason !== null && 'message' in reason
+        ? String(reason.message)
+        : ''
+  if (/invoiced|rechnung/i.test(message)) {
+    return 'Für diese Zuweisung bestehen bereits Rechnungen. Bitte zuerst die Finanzprüfung abschließen.'
+  }
+  if (code === '409' || code === '40001' || code === 'PT409') {
+    return 'Der Stand hat sich inzwischen geändert. Bitte neu laden und erneut prüfen.'
+  }
+  if (code === '22023') {
+    return 'Die Aktion ist für den aktuellen Status oder Zeitraum nicht zulässig. Bitte Eingaben und Status prüfen.'
+  }
+  return 'Aktion nicht bestätigt. Bitte Eingaben und aktuellen Stand prüfen.'
 }

@@ -25,7 +25,7 @@ pub(super) struct Plan {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    luminovia_backend::hex::encode_lower(&Sha256::digest(bytes))
 }
 
 pub(super) fn load(tree: &Path) -> Result<Plan, &'static str> {

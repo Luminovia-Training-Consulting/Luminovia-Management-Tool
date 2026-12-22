@@ -436,12 +436,9 @@ async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
                 return Err(DENIED);
             }
         }
-        let digest = format!(
-            "{:x}",
-            Sha256::digest(format!(
-                "platform-json-plan-operation:{actor}:{request}:{key}"
-            ))
-        );
+        let digest = crate::hex::encode_lower(&Sha256::digest(format!(
+            "platform-json-plan-operation:{actor}:{request}:{key}"
+        )));
         let op_request = format!(
             "{}-{}-{}-{}-{}",
             &digest[..8],

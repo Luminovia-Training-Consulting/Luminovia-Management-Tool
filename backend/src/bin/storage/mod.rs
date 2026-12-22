@@ -45,6 +45,7 @@ pub(crate) fn options(
         .port(5432)
         .username(user)
         .database(db)
-        .password(password);
+        .password(password)
+        .statement_cache_capacity(512);
     Ok(options)
 }

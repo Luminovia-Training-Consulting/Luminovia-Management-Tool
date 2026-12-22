@@ -49,7 +49,7 @@ export function useCoursePlanner(opts: CoursePlannerOptions) {
   const count = ref('2')
   const weeks = ref('1')
   const preset = ref<Selection>()
-  const classes = ref<string[]>([])
+  const classes = shallowRef<string[]>([])
   const pickClasses = ref(false)
   const { capabilities } = useInstallation()
   const {
@@ -98,7 +98,7 @@ export function useCoursePlanner(opts: CoursePlannerOptions) {
   const uncertain = ref(false)
   const failure = ref('')
   type Source = 'companies' | 'templates'
-  const loadErrors = ref<Source[]>([])
+  const loadErrors = shallowRef<Source[]>([])
   const review = shallowRef<{ body: SeriesDraft; request: string; result: SeriesResult }>()
   let templateCursor: string | undefined
   let companyCursor: string | undefined
@@ -120,7 +120,7 @@ export function useCoursePlanner(opts: CoursePlannerOptions) {
         moreCompanies.value = rows.length === companyLimit
       }
     } catch {
-      if (!signal.aborted) loadErrors.value.push(kind)
+      if (!signal.aborted) loadErrors.value = [...loadErrors.value, kind]
     } finally {
       loading.value--
     }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ArrowRight, Eye, EyeOff, LoaderCircle, ShieldCheck } from 'lucide-vue-next'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
@@ -80,7 +81,7 @@ function submit() {
 </script>
 
 <template>
-  <Card class="space-y-6 p-6 sm:p-8">
+  <Card class="space-y-6 p-6 shadow-md sm:p-8">
     <header class="space-y-2">
       <h1 class="text-2xl font-semibold tracking-tight">
         {{ title }}
@@ -95,8 +96,8 @@ function submit() {
         Verwende die E-Mail-Adresse deines Luminovia-Kontos.
       </p>
     </header>
-    <p v-if="notice && recover" role="status" class="text-sm text-success">{{ notice }}</p>
-    <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+    <Alert v-if="notice && recover" tone="success">{{ notice }}</Alert>
+    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     <p v-if="!ready" role="status" class="flex items-center gap-2 text-sm text-muted-foreground">
       <LoaderCircle aria-hidden="true" class="size-4 animate-spin" /> Zugriff wird geprüft …
     </p>
@@ -119,13 +120,7 @@ function submit() {
         <AuthenticatorSetup v-if="enrollment" :enrollment="enrollment" />
         <div v-if="factors.length > 1" class="space-y-2">
           <label for="factor" class="text-sm font-medium">Gerät</label>
-          <Select
-            id="factor"
-            v-model="selected"
-            class="min-h-11 w-full rounded-md border border-input bg-card px-3"
-            :disabled="busy"
-            @change="code = ''"
-          >
+          <Select id="factor" v-model="selected" :disabled="busy" @change="code = ''">
             <option v-for="factor in factors" :key="factor.id" :value="factor.id">{{ factor.label }}</option>
           </Select>
         </div>

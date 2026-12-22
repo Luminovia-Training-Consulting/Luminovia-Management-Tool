@@ -36,6 +36,22 @@ updates:
       npm-security:
         applies-to: security-updates
         patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: "04:47"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 1
+    labels:
+      - type:dependencies
+      - risk:medium
+      - area:frontend
+      - area:devops
+    groups:
+      frontend-latest:
+        patterns: ["*"]
   # Keep the application, monitoring and migration tool lockfiles in scope.
   # Major upgrades and security fixes stay separate from routine updates.
   - package-ecosystem: cargo
@@ -54,6 +70,20 @@ updates:
       - risk:medium
       - area:backend
     groups:
+      rustcrypto:
+        applies-to: version-updates
+        patterns:
+          - "aes"
+          - "aes-gcm"
+          - "cfb-mode"
+          - "ed25519-dalek"
+          - "hkdf"
+          - "hmac"
+          - "md-5"
+          - "p256"
+          - "rsa"
+          - "sha1"
+          - "sha2"
       rust-compatible:
         applies-to: version-updates
         patterns: ["*"]

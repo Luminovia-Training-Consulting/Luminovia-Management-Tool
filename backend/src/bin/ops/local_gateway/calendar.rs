@@ -52,7 +52,9 @@ pub async fn handle(state: Arc<GatewayState>, request: Request<Incoming>) -> Res
         return unavailable();
     };
     drop(request);
-    let hash = Zeroizing::new(format!("{:x}", Sha256::digest(token.as_bytes())));
+    let hash = Zeroizing::new(luminovia_backend::hex::encode_lower(&Sha256::digest(
+        token.as_bytes(),
+    )));
     let deadline = Instant::now() + REQUEST_BUDGET;
 
     let Some(first) = read_snapshot(&state, &hash, deadline).await else {

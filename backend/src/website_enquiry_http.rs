@@ -13,7 +13,7 @@ use axum::{
     response::Response,
     routing::any,
 };
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use http_body_util::LengthLimitError;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -163,10 +163,8 @@ where
         return json_response(StatusCode::BAD_REQUEST, json!({"error":"invalid_request"}));
     }
 
-    let sender = format!(
-        "{:x}",
-        Sha256::digest(configuration.integration_token.as_bytes())
-    );
+    let sender =
+        crate::hex::encode_lower(&Sha256::digest(configuration.integration_token.as_bytes()));
     let payload = match serde_json::to_value(input.payload) {
         Ok(payload) => payload,
         Err(_) => return delivery_unavailable(),
@@ -391,7 +389,10 @@ mod tests {
                         observed.fetch_add(1, Ordering::SeqCst);
                         assert_eq!(submission, ID);
                         assert_eq!(payload["email"], "contact@example.invalid");
-                        assert_eq!(sender, format!("{:x}", Sha256::digest(TOKEN.as_bytes())));
+                        assert_eq!(
+                            sender,
+                            crate::hex::encode_lower(&Sha256::digest(TOKEN.as_bytes()))
+                        );
                         ReceiveResult {
                             data: Some(RECEIPT.into()),
                             ..Default::default()

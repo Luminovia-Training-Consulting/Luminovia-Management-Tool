@@ -937,7 +937,7 @@ pub(crate) fn verify_archive_digest(archive: &Path, expected_sha256: &str) -> Mi
         }
         hasher.update(&buf[..n]);
     }
-    if format!("{:x}", hasher.finalize()) != expected_sha256 {
+    if luminovia_backend::hex::encode_lower(&hasher.finalize()) != expected_sha256 {
         return Err("archive_hash_or_size_mismatch");
     }
     Ok(())

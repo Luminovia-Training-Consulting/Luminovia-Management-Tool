@@ -2961,6 +2961,58 @@ async fn db_api_surface() {
         );
         println!("PASS Every private application table retains RLS defense in depth");
 
+        assert_eq!(
+            db.sql(
+                "select coalesce(string_agg(c.relname, ', ' order by c.relname), '')
+             from pg_class c
+             join pg_namespace n on n.oid = c.relnamespace
+             where n.nspname = 'public'
+               and c.relkind in ('r', 'p')
+               and (
+                 has_table_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                 or has_any_column_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+                 or has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                 or has_any_column_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,REFERENCES')
+               )
+               and not exists (
+                 select 1 from pg_policies p
+                 where p.schemaname = 'public' and p.tablename = c.relname
+               )"
+            )
+            .await?,
+            "",
+            "Every public table accessible to authenticated or anon must define explicit RLS policies"
+        );
+        println!("PASS Every accessible public table defines explicit RLS policies");
+
+        assert_eq!(
+            db.sql(
+                "select coalesce(string_agg(p.schemaname || '.' || p.tablename || ':' || p.policyname, ', ' order by p.schemaname, p.tablename, p.policyname), '')
+             from pg_policies p
+             where p.schemaname in ('public', 'private')
+               and (
+                 (
+                   p.cmd in ('INSERT', 'UPDATE', 'DELETE', 'ALL')
+                   and (
+                     lower(btrim(coalesce(p.qual, ''))) = 'true'
+                     or lower(btrim(coalesce(p.with_check, ''))) = 'true'
+                   )
+                 )
+                 or (
+                   (p.roles && array['anon'::name, 'public'::name])
+                   and (
+                     lower(btrim(coalesce(p.qual, ''))) = 'true'
+                     or lower(btrim(coalesce(p.with_check, ''))) = 'true'
+                   )
+                 )
+               )"
+            )
+            .await?,
+            "",
+            "No policy in public/private may allow unrestricted true write or anon/public access"
+        );
+        println!("PASS No policy in public/private grants unrestricted true writes or anon/public access");
+
         // A view otherwise evaluates underlying relations with its owner's access.
         assert_eq!(
             db.sql(
@@ -3081,7 +3133,7 @@ async fn db_api_surface() {
             "PASS Obsolete private routines are absent and their active entry points remain registered"
         );
         println!(
-            "\n11 API-surface PostgreSQL checks passed (source binding, OpenAPI catalogue, payload keys, invoker boundaries, public/private RLS, anonymous grants, definer search paths and routine cleanup)."
+            "\n13 API-surface PostgreSQL checks passed (source binding, OpenAPI catalogue, payload keys, invoker boundaries, public/private RLS, pg_policies coverage & predicate hygiene, anonymous grants, definer search paths and routine cleanup)."
         );
         Ok(())
     })

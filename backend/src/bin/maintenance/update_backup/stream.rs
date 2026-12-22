@@ -116,7 +116,7 @@ async fn stream_and_wait(
         }
         output.flush().await.map_err(|_| ERROR)?;
         output.sync_all().await.map_err(|_| ERROR)?;
-        Ok(json!({"sha256": format!("{:x}", hash.finalize()), "size": bytes}))
+        Ok(json!({"sha256": luminovia_backend::hex::encode_lower(&hash.finalize()), "size": bytes}))
     })
     .await
     .unwrap_or(Err(ERROR))
@@ -272,7 +272,7 @@ mod tests {
         assert_eq!(artifact["size"], 12);
         assert_eq!(
             artifact["sha256"],
-            format!("{:x}", Sha256::digest(b"fixture-data"))
+            luminovia_backend::hex::encode_lower(&Sha256::digest(b"fixture-data"))
         );
         assert_eq!(fs::read(output).unwrap(), b"fixture-data");
         use std::os::unix::fs::PermissionsExt;

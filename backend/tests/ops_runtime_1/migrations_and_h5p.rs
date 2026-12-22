@@ -348,3 +348,553 @@ fn h5p_serve_rust_binary_preserves_headers_routing_and_bounded_streaming() {
     temp.write_all(b"console.log('fixture');").unwrap();
     assert!(temp.path().exists());
 }
+
+fn strip_sql_comments(sql: &str) -> String {
+    let bytes = sql.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\'' {
+            let start = i;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\'' {
+                    if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
+                        i += 2;
+                        continue;
+                    }
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            out.extend_from_slice(&bytes[start..i]);
+        } else if i + 1 < bytes.len() && bytes[i] == b'-' && bytes[i + 1] == b'-' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+        } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            let mut depth = 1usize;
+            i += 2;
+            while i < bytes.len() && depth > 0 {
+                if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                    depth += 1;
+                    i += 2;
+                } else if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            out.push(b' ');
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn is_ident_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn tokenize_sql_clause(s: &str) -> Vec<&str> {
+    let bytes = s.as_bytes();
+    let mut tokens = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if b == b'\'' {
+            let start = i;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\'' {
+                    if i + 1 < bytes.len() && bytes[i + 1] == b'\'' {
+                        i += 2;
+                        continue;
+                    }
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            tokens.push(&s[start..i]);
+            continue;
+        }
+        if b == b'"' {
+            let start = i;
+            i += 1;
+            while i < bytes.len() && bytes[i] != b'"' {
+                i += 1;
+            }
+            if i < bytes.len() {
+                i += 1;
+            }
+            tokens.push(&s[start..i]);
+            continue;
+        }
+        if is_ident_char(b) || b == b'%' {
+            let start = i;
+            i += 1;
+            while i < bytes.len() && is_ident_char(bytes[i]) {
+                i += 1;
+            }
+            tokens.push(&s[start..i]);
+            continue;
+        }
+        let ch_len = s[i..].chars().next().map_or(1, char::len_utf8);
+        tokens.push(&s[i..i + ch_len]);
+        i += ch_len;
+    }
+    tokens
+}
+
+fn parse_qualified_name(tokens: &[&str], idx: usize) -> Option<((String, String), usize)> {
+    let first = tokens.get(idx)?;
+    let first_clean = first.trim_matches('"').to_ascii_lowercase();
+    if first_clean.is_empty() || !first_clean.bytes().all(is_ident_char) {
+        return None;
+    }
+    if tokens.get(idx + 1) == Some(&".")
+        && let Some(second) = tokens.get(idx + 2)
+    {
+        let second_clean = second.trim_matches('"').to_ascii_lowercase();
+        if !second_clean.is_empty() && second_clean.bytes().all(is_ident_char) {
+            return Some(((first_clean, second_clean), idx + 3));
+        }
+    }
+    Some((("public".to_owned(), first_clean), idx + 1))
+}
+
+fn is_true_predicate(tokens: &[&str], start: usize) -> bool {
+    tokens.get(start) == Some(&"(")
+        && tokens
+            .get(start + 1)
+            .is_some_and(|t| t.eq_ignore_ascii_case("true"))
+        && tokens.get(start + 2) == Some(&")")
+}
+
+/// Verifies every active `public` and `private` table declared in the immutable
+/// `supabase/migration-history.gz` archive and any forward `supabase/migrations/*.sql`
+/// files enables Row Level Security (directly or via `foreach ... execute format(...)`),
+/// every active `public` table defines at least one explicit RLS policy, and no
+/// policy uses an unrestricted `USING (true)` or `WITH CHECK (true)` predicate.
+#[test]
+fn supabase_migrations_enforce_rls_and_least_privilege_policies()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::BTreeMap;
+    use std::io::Read as _;
+
+    let root = repo_root();
+    let archive_bytes = fs::read(root.join("supabase/migration-history.gz"))?;
+    let mut sql = String::new();
+    flate2::read::GzDecoder::new(archive_bytes.as_slice()).read_to_string(&mut sql)?;
+
+    let forward_dir = root.join("supabase/migrations");
+    if forward_dir.is_dir() {
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(&forward_dir)? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == "sql") {
+                paths.push(path);
+            }
+        }
+        paths.sort();
+        for path in paths {
+            sql.push('\n');
+            sql.push_str(&fs::read_to_string(path)?);
+        }
+    }
+
+    let cleaned = strip_sql_comments(&sql);
+    let tokens = tokenize_sql_clause(&cleaned);
+    let mut tables = BTreeSet::new();
+    let mut rls_enabled = BTreeSet::new();
+    let mut policy_counts: BTreeMap<(String, String), usize> = BTreeMap::new();
+    let mut unrestricted_policies = Vec::new();
+
+    let mut i = 0;
+    while i < tokens.len() {
+        let tok = tokens[i];
+        if tok.eq_ignore_ascii_case("create")
+            && tokens
+                .get(i + 1)
+                .is_some_and(|t| t.eq_ignore_ascii_case("table"))
+        {
+            let mut j = i + 2;
+            if tokens.get(j).is_some_and(|t| t.eq_ignore_ascii_case("if"))
+                && tokens
+                    .get(j + 1)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("not"))
+                && tokens
+                    .get(j + 2)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("exists"))
+            {
+                j += 3;
+            }
+            if let Some((name, next)) = parse_qualified_name(&tokens, j) {
+                if name.0 == "public" || name.0 == "private" {
+                    tables.insert(name);
+                }
+                i = next;
+                continue;
+            }
+        } else if tok.eq_ignore_ascii_case("drop")
+            && tokens
+                .get(i + 1)
+                .is_some_and(|t| t.eq_ignore_ascii_case("table"))
+        {
+            let mut j = i + 2;
+            if tokens.get(j).is_some_and(|t| t.eq_ignore_ascii_case("if"))
+                && tokens
+                    .get(j + 1)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("exists"))
+            {
+                j += 2;
+            }
+            if let Some((name, next)) = parse_qualified_name(&tokens, j) {
+                tables.remove(&name);
+                i = next;
+                continue;
+            }
+        } else if tok.eq_ignore_ascii_case("alter")
+            && tokens
+                .get(i + 1)
+                .is_some_and(|t| t.eq_ignore_ascii_case("table"))
+        {
+            let mut j = i + 2;
+            if tokens.get(j).is_some_and(|t| t.eq_ignore_ascii_case("if"))
+                && tokens
+                    .get(j + 1)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("exists"))
+            {
+                j += 2;
+            }
+            if tokens
+                .get(j)
+                .is_some_and(|t| t.eq_ignore_ascii_case("only"))
+            {
+                j += 1;
+            }
+            if let Some((name, next)) = parse_qualified_name(&tokens, j)
+                && tokens
+                    .get(next)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("enable"))
+                && tokens
+                    .get(next + 1)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("row"))
+                && tokens
+                    .get(next + 2)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("level"))
+                && tokens
+                    .get(next + 3)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("security"))
+            {
+                rls_enabled.insert(name);
+                i = next + 4;
+                continue;
+            }
+        } else if tok.eq_ignore_ascii_case("foreach")
+            && tokens
+                .get(i + 2)
+                .is_some_and(|t| t.eq_ignore_ascii_case("in"))
+            && tokens
+                .get(i + 3)
+                .is_some_and(|t| t.eq_ignore_ascii_case("array"))
+            && tokens
+                .get(i + 4)
+                .is_some_and(|t| t.eq_ignore_ascii_case("array"))
+            && tokens.get(i + 5) == Some(&"[")
+        {
+            let mut j = i + 6;
+            let mut array_tables = Vec::new();
+            while j < tokens.len() && tokens[j] != "]" {
+                if let Some(quoted) = tokens[j]
+                    .strip_prefix('\'')
+                    .and_then(|s| s.strip_suffix('\''))
+                {
+                    array_tables.push(quoted.to_ascii_lowercase());
+                }
+                j += 1;
+            }
+            if tokens
+                .get(j + 1)
+                .is_some_and(|t| t.eq_ignore_ascii_case("loop"))
+            {
+                let mut k = j + 2;
+                while k < tokens.len() {
+                    if tokens[k].eq_ignore_ascii_case("end")
+                        && tokens
+                            .get(k + 1)
+                            .is_some_and(|t| t.eq_ignore_ascii_case("loop"))
+                    {
+                        break;
+                    }
+                    if let Some(literal) = tokens[k]
+                        .strip_prefix('\'')
+                        .and_then(|s| s.strip_suffix('\''))
+                    {
+                        let inner_tokens = tokenize_sql_clause(literal);
+                        for p in 0..inner_tokens.len() {
+                            if inner_tokens[p].eq_ignore_ascii_case("alter")
+                                && inner_tokens
+                                    .get(p + 1)
+                                    .is_some_and(|t| t.eq_ignore_ascii_case("table"))
+                            {
+                                let mut q = p + 2;
+                                if inner_tokens
+                                    .get(q)
+                                    .is_some_and(|t| t.eq_ignore_ascii_case("if"))
+                                    && inner_tokens
+                                        .get(q + 1)
+                                        .is_some_and(|t| t.eq_ignore_ascii_case("exists"))
+                                {
+                                    q += 2;
+                                }
+                                if inner_tokens
+                                    .get(q)
+                                    .is_some_and(|t| t.eq_ignore_ascii_case("only"))
+                                {
+                                    q += 1;
+                                }
+                                let (schema, after_schema) =
+                                    if inner_tokens.get(q + 1) == Some(&".") {
+                                        (inner_tokens[q].to_ascii_lowercase(), q + 2)
+                                    } else {
+                                        ("public".to_owned(), q)
+                                    };
+                                if inner_tokens.get(after_schema) == Some(&"%I")
+                                    && inner_tokens
+                                        .get(after_schema + 1)
+                                        .is_some_and(|t| t.eq_ignore_ascii_case("enable"))
+                                    && inner_tokens
+                                        .get(after_schema + 2)
+                                        .is_some_and(|t| t.eq_ignore_ascii_case("row"))
+                                    && inner_tokens
+                                        .get(after_schema + 3)
+                                        .is_some_and(|t| t.eq_ignore_ascii_case("level"))
+                                    && inner_tokens
+                                        .get(after_schema + 4)
+                                        .is_some_and(|t| t.eq_ignore_ascii_case("security"))
+                                {
+                                    for table in &array_tables {
+                                        rls_enabled.insert((schema.clone(), table.clone()));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    k += 1;
+                }
+                i = k;
+                continue;
+            }
+        } else if tok.eq_ignore_ascii_case("create")
+            && tokens
+                .get(i + 1)
+                .is_some_and(|t| t.eq_ignore_ascii_case("policy"))
+            && let Some(policy_name) = tokens.get(i + 2)
+            && tokens
+                .get(i + 3)
+                .is_some_and(|t| t.eq_ignore_ascii_case("on"))
+            && let Some((table_name, mut j)) = parse_qualified_name(&tokens, i + 4)
+        {
+            if table_name.0 == "public" || table_name.0 == "private" {
+                *policy_counts.entry(table_name.clone()).or_insert(0) += 1;
+            }
+            while j < tokens.len() && tokens[j] != ";" {
+                if (tokens[j].eq_ignore_ascii_case("using") && is_true_predicate(&tokens, j + 1))
+                    || (tokens[j].eq_ignore_ascii_case("with")
+                        && tokens
+                            .get(j + 1)
+                            .is_some_and(|t| t.eq_ignore_ascii_case("check"))
+                        && is_true_predicate(&tokens, j + 2))
+                {
+                    unrestricted_policies
+                        .push(format!("{}.{}:{}", table_name.0, table_name.1, policy_name));
+                }
+                j += 1;
+            }
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+
+    let public_count = tables.iter().filter(|(s, _)| s == "public").count();
+    let private_count = tables.iter().filter(|(s, _)| s == "private").count();
+    assert!(
+        public_count >= 50,
+        "expected >=50 public tables, saw {public_count}"
+    );
+    assert!(
+        private_count >= 300,
+        "expected >=300 private tables, saw {private_count}"
+    );
+
+    let missing_rls: Vec<_> = tables
+        .iter()
+        .filter(|name| !rls_enabled.contains(*name))
+        .map(|(s, t)| format!("{s}.{t}"))
+        .collect();
+    assert!(
+        missing_rls.is_empty(),
+        "tables missing ENABLE ROW LEVEL SECURITY: {missing_rls:?}"
+    );
+
+    let public_without_policy: Vec<_> = tables
+        .iter()
+        .filter(|(s, _)| s == "public")
+        .filter(|name| policy_counts.get(*name).copied().unwrap_or(0) == 0)
+        .map(|(s, t)| format!("{s}.{t}"))
+        .collect();
+    assert!(
+        public_without_policy.is_empty(),
+        "public tables missing explicit CREATE POLICY: {public_without_policy:?}"
+    );
+
+    assert!(
+        unrestricted_policies.is_empty(),
+        "unrestricted USING (true) / WITH CHECK (true) policies found: {unrestricted_policies:?}"
+    );
+    Ok(())
+}
+
+/// Ensures every active `CREATE POLICY` across the immutable migration archive and
+/// forward `supabase/migrations/*.sql` files wraps `auth.uid()`, `auth.jwt()`, and
+/// `auth.role()` inside `(select auth.<fn>())` so PostgreSQL evaluates them once
+/// per statement via an InitPlan instead of once per scanned row.
+#[test]
+fn supabase_rls_policies_wrap_auth_helpers_for_initplan() -> Result<(), Box<dyn std::error::Error>>
+{
+    use std::collections::BTreeMap;
+    use std::io::Read as _;
+
+    let root = repo_root();
+    let archive_bytes = fs::read(root.join("supabase/migration-history.gz"))?;
+    let mut sql = String::new();
+    flate2::read::GzDecoder::new(archive_bytes.as_slice()).read_to_string(&mut sql)?;
+
+    let forward_dir = root.join("supabase/migrations");
+    if forward_dir.is_dir() {
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(&forward_dir)? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|ext| ext == "sql") {
+                paths.push(path);
+            }
+        }
+        paths.sort();
+        for path in paths {
+            sql.push('\n');
+            sql.push_str(&fs::read_to_string(path)?);
+        }
+    }
+
+    let cleaned = strip_sql_comments(&sql);
+    let tokens = tokenize_sql_clause(&cleaned);
+    let mut active_policies: BTreeMap<(String, String, String), Vec<&str>> = BTreeMap::new();
+
+    let mut i = 0;
+    while i < tokens.len() {
+        let tok = tokens[i];
+        if tok.eq_ignore_ascii_case("drop")
+            && tokens
+                .get(i + 1)
+                .is_some_and(|t| t.eq_ignore_ascii_case("policy"))
+        {
+            let mut j = i + 2;
+            if tokens.get(j).is_some_and(|t| t.eq_ignore_ascii_case("if"))
+                && tokens
+                    .get(j + 1)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("exists"))
+            {
+                j += 2;
+            }
+            if let Some(policy_name) = tokens.get(j)
+                && tokens
+                    .get(j + 1)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("on"))
+                && let Some((table_name, next)) = parse_qualified_name(&tokens, j + 2)
+            {
+                let key = (
+                    table_name.0,
+                    table_name.1,
+                    policy_name.trim_matches('"').to_ascii_lowercase(),
+                );
+                active_policies.remove(&key);
+                i = next;
+                continue;
+            }
+        } else if tok.eq_ignore_ascii_case("create")
+            && tokens
+                .get(i + 1)
+                .is_some_and(|t| t.eq_ignore_ascii_case("policy"))
+            && let Some(policy_name) = tokens.get(i + 2)
+            && tokens
+                .get(i + 3)
+                .is_some_and(|t| t.eq_ignore_ascii_case("on"))
+            && let Some((table_name, mut j)) = parse_qualified_name(&tokens, i + 4)
+        {
+            let start = j;
+            while j < tokens.len() && tokens[j] != ";" {
+                j += 1;
+            }
+            let key = (
+                table_name.0,
+                table_name.1,
+                policy_name.trim_matches('"').to_ascii_lowercase(),
+            );
+            active_policies.insert(key, tokens[start..j].to_vec());
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+
+    assert!(
+        active_policies.len() >= 50,
+        "expected >=50 active policies, saw {}",
+        active_policies.len()
+    );
+
+    let mut bare_helpers = Vec::new();
+    for ((schema, table, policy), body) in &active_policies {
+        for idx in 0..body.len() {
+            let is_auth_helper = body[idx].eq_ignore_ascii_case("auth")
+                && body.get(idx + 1) == Some(&".")
+                && body.get(idx + 2).is_some_and(|f| {
+                    f.eq_ignore_ascii_case("uid")
+                        || f.eq_ignore_ascii_case("jwt")
+                        || f.eq_ignore_ascii_case("role")
+                })
+                && body.get(idx + 3) == Some(&"(")
+                && body.get(idx + 4) == Some(&")");
+            if !is_auth_helper {
+                continue;
+            }
+            let wrapped = idx >= 2
+                && body[idx - 2] == "("
+                && body[idx - 1].eq_ignore_ascii_case("select")
+                && body.get(idx + 5) == Some(&")");
+            if !wrapped {
+                bare_helpers.push(format!(
+                    "{schema}.{table}:{policy}:auth.{}()",
+                    body[idx + 2]
+                ));
+            }
+        }
+    }
+
+    assert!(
+        bare_helpers.is_empty(),
+        "active RLS policies contain unwrapped auth helper calls (wrap in (select auth.<fn>())): {bare_helpers:?}"
+    );
+    Ok(())
+}

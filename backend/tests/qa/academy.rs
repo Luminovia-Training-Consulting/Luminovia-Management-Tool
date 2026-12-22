@@ -658,7 +658,7 @@ pub async fn read_academy_installation_status(
             count,
             last_version,
             sha256: if opts.operational_inventory && count > 0 {
-                Some(format!("{:x}", hasher.finalize()))
+                Some(luminovia_backend::hex::encode_lower(&hasher.finalize()))
             } else {
                 None
             },

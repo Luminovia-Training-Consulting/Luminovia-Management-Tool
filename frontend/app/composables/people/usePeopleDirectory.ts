@@ -3,6 +3,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { deletionAccess } from '~/lib/entity-removal'
 import {
   activationAllowed,
   changeActivation,
@@ -20,7 +21,7 @@ import {
 import { canEditRoles } from '~/lib/people-management'
 import { readProfileRoles } from '~/lib/profile'
 
-/** Manages directory/account search, pagination, activation, and invite resend actions. */
+/** Manages directory/account search, filtering, pagination, activation, deletion, and invite resend actions. */
 export function usePeopleDirectory() {
   const client = usePortal()
   const { session, permissions } = usePortalAuth()
@@ -32,8 +33,12 @@ export function usePeopleDirectory() {
   const ctx = shallowRef<PeopleContext>()
   const selected = ref('')
   const accounts = ref(false)
+  const statusFilter = ref<'all' | 'active' | 'blocked'>('all')
   const editing = ref('')
   const roleBusy = ref(false)
+  const deletingAccount = shallowRef<Person>()
+  const canDeleteAccounts = ref(false)
+  const notice = ref('')
   const companyId = computed(() =>
     route.query.company === 'new' && permissions.value.includes('organisations.manage')
       ? 'new'
@@ -44,6 +49,12 @@ export function usePeopleDirectory() {
   const total = ref(0)
   const search = ref('')
   const rows = shallowRef<Person[]>([])
+  const filteredRows = computed(() => {
+    if (!accounts.value || statusFilter.value === 'all') return rows.value
+    const wantActive = statusFilter.value === 'active'
+    return rows.value.filter((row) => row.account?.active === wantActive)
+  })
+  const blockedCount = computed(() => rows.value.filter((row) => row.account && !row.account.active).length)
   const loading = ref(false)
   const failure = ref<'unavailable' | 'denied'>()
   const sending = ref('')
@@ -52,7 +63,16 @@ export function usePeopleDirectory() {
   const blocked = computed(() => !!sending.value || !!changing.value || roleBusy.value)
   const status = ref<Record<string, SendResult>>({})
   let controller: AbortController | undefined
+  let probeController: AbortController | undefined
+  let probedDeletionKey = ''
   let timer: ReturnType<typeof setTimeout> | undefined
+
+  function resetDeletionProbe() {
+    probeController?.abort()
+    probeController = undefined
+    probedDeletionKey = ''
+    canDeleteAccounts.value = false
+  }
 
   function cancel() {
     clearTimeout(timer)
@@ -62,8 +82,34 @@ export function usePeopleDirectory() {
     sending.value = ''
     changing.value = ''
     editing.value = ''
+    deletingAccount.value = undefined
     roleBusy.value = false
     activationErrors.value = {}
+  }
+
+  function probeAccountDeletion(currentCtx: PeopleContext) {
+    const hasDeletionRole = currentCtx.roles.some((role) => role === 'admin' || role === 'owner')
+    if (!hasDeletionRole) {
+      resetDeletionProbe()
+      return
+    }
+    const probeKey = `${currentCtx.session.user.id}:${currentCtx.roles.join(',')}`
+    if (probedDeletionKey === probeKey) return
+    probeController?.abort()
+    probeController = new AbortController()
+    const probeSignal = probeController.signal
+    probedDeletionKey = probeKey
+    void deletionAccess({ ...currentCtx, signal: probeSignal })
+      .then((info) => {
+        if (!probeSignal.aborted && probedDeletionKey === probeKey) {
+          canDeleteAccounts.value = info.kinds.includes('account')
+        }
+      })
+      .catch(() => {
+        if (!probeSignal.aborted && probedDeletionKey === probeKey) {
+          canDeleteAccounts.value = false
+        }
+      })
   }
 
   async function load() {
@@ -103,6 +149,7 @@ export function usePeopleDirectory() {
         if (signal.aborted) return
         rows.value = pageData.rows
         total.value = pageData.total
+        probeAccountDeletion(ctx.value)
         if (companyId.value && canEditRoles(ctx.value)) editing.value = 'invite'
         if (
           route.query.user === search.value &&
@@ -127,6 +174,9 @@ export function usePeopleDirectory() {
     [session, permissions, () => route.fullPath],
     () => {
       roles.value = undefined
+      resetDeletionProbe()
+      notice.value = ''
+      statusFilter.value = 'all'
       accounts.value =
         route.path === '/admin/accounts' || (route.path === '/admin/people' && !!route.query.user)
       search.value = accounts.value
@@ -146,7 +196,10 @@ export function usePeopleDirectory() {
     loading.value = true
     timer = setTimeout(load, 300)
   })
-  onScopeDispose(cancel)
+  onScopeDispose(() => {
+    cancel()
+    resetDeletionProbe()
+  })
 
   function page(next: number) {
     offset.value = next
@@ -161,7 +214,21 @@ export function usePeopleDirectory() {
   }
   function changeView() {
     accounts.value = !accounts.value
+    statusFilter.value = 'all'
+    notice.value = ''
     page(0)
+  }
+  function openBlockedAccounts() {
+    accounts.value = true
+    statusFilter.value = 'blocked'
+    notice.value = ''
+    offset.value = 0
+    void load()
+  }
+  function onAccountDeleted() {
+    deletingAccount.value = undefined
+    notice.value = 'Account endgültig gelöscht.'
+    void load()
   }
   async function activate(person: Person) {
     const context = ctx.value
@@ -213,14 +280,20 @@ export function usePeopleDirectory() {
     ctx,
     selected,
     accounts,
+    statusFilter,
     editing,
     roleBusy,
+    deletingAccount,
+    canDeleteAccounts,
+    notice,
     companyId,
     canManage,
     offset,
     total,
     search,
     rows,
+    filteredRows,
+    blockedCount,
     loading,
     failure,
     sending,
@@ -231,6 +304,8 @@ export function usePeopleDirectory() {
     page,
     refresh,
     changeView,
+    openBlockedAccounts,
+    onAccountDeleted,
     activate,
     resend,
   }

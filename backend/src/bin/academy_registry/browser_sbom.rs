@@ -20,7 +20,7 @@ pub(super) fn validate(
     let props = doc
         .pointer("/metadata/properties")
         .and_then(Value::as_array);
-    let digest = format!("{:x}", Sha256::digest(notices));
+    let digest = luminovia_backend::hex::encode_lower(&Sha256::digest(notices));
     if doc["bomFormat"] != "CycloneDX"
         || doc["specVersion"] != "1.6"
         || doc["version"] != 1

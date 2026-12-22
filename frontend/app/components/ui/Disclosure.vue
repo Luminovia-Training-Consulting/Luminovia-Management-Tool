@@ -38,7 +38,12 @@ function onUpdateOpen(value: boolean) {
   <CollapsibleRoot
     :open="localOpen"
     :disabled="props.disabled"
-    :class="cn('min-w-0 rounded-xl border border-hairline bg-card', props.class)"
+    :class="
+      cn(
+        'min-w-0 rounded-xl border border-hairline bg-card shadow-2xs transition-colors hover:border-input/80',
+        props.class,
+      )
+    "
     @update:open="onUpdateOpen"
   >
     <CollapsibleTrigger as-child>
@@ -51,7 +56,7 @@ function onUpdateOpen(value: boolean) {
           ><slot name="summary">{{ props.label }}</slot></span
         >
         <ChevronDown
-          class="shrink-0 text-muted-foreground motion-safe:transition-transform"
+          class="shrink-0 text-muted-foreground motion-safe:transition-transform duration-200"
           :class="{ 'rotate-180': localOpen }"
           aria-hidden="true"
         />

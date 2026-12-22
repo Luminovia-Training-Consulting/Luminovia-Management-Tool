@@ -100,7 +100,7 @@ async fn access(db: &mut PgConnection, _: Empty) -> Result<Value> {
         if client || a.try_get("courses")? {
             choices.push("course_run")
         }
-        if client {
+        if client || a.try_get("courses")? {
             choices.push("course_template")
         }
         choices

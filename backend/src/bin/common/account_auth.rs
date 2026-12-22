@@ -61,6 +61,10 @@ pub(crate) fn client() -> Option<Client> {
         .no_proxy()
         .redirect(Policy::none())
         .timeout(Duration::from_secs(4))
+        .pool_max_idle_per_host(16)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .tcp_keepalive(Duration::from_secs(30))
+        .tcp_nodelay(true)
         .build()
         .ok()
 }

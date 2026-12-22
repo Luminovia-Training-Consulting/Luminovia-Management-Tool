@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ArrowLeftRight, ChevronRight } from 'lucide-vue-next'
-import { ref, watch } from 'vue'
+import { defineAsyncComponent, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+const InternalCoursePricesCard = defineAsyncComponent(
+  () => import('~/components/templates/InternalCoursePricesCard.vue'),
+)
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import OrderHistorySection from '~/components/molecules/OrderHistorySection.vue'
 import OrderListHeader from '~/components/molecules/OrderListHeader.vue'
@@ -20,6 +23,7 @@ import { useOrdersWorkspace } from '~/composables/useOrdersWorkspace'
 const { capabilities } = useInstallation()
 const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const sickDayNotice = ref('')
+const pricesNotice = ref('')
 
 const {
   month,
@@ -68,51 +72,58 @@ function released() {
 
 <template>
   <div class="flex items-start gap-5">
-    <Card class="min-w-0 flex-1 overflow-hidden p-0">
-      <OrderListHeader
-        v-model:query="query"
-        :receipt="receipt"
-        :month="month"
-        :month-label="monthLabel"
-        :show-limit-notice="!month && rows.length === 100"
-        @refresh="refresh++"
-        @upcoming="upcoming"
-        @move="move"
+    <div class="grid min-w-0 flex-1 gap-4">
+      <Alert v-if="pricesNotice" tone="success">{{ pricesNotice }}</Alert>
+      <InternalCoursePricesCard
+        v-if="currentUserId"
+        @saved="(count) => (pricesNotice = `${count} Kundenpreise wurden gespeichert.`)"
       />
-      <AsyncState v-if="status" :state="status" @retry="refresh++" />
-      <AsyncState
-        v-else-if="!filtered.length"
-        state="empty"
-        message="Keine bestätigten Aufträge für diese Auswahl."
-      />
-      <ul v-else class="divide-y">
-        <li v-for="order in filtered" :key="order.id">
-          <Button
-            variant="ghost"
-            class="w-full justify-between rounded-none px-5 py-4 text-left whitespace-normal"
-            :aria-pressed="selected?.id === order.id"
-            @click="choose(order.id)"
-          >
-            <span class="min-w-0 wrap-anywhere">{{ order.title }}</span><ChevronRight
-              aria-hidden="true"
-              class="shrink-0"
-            />
-          </Button>
-        </li>
-      </ul>
-      <OrderHistorySection
-        v-if="!status"
-        :open="historyOpen"
-        :can-manage-jobs="canManageJobs"
-        :status="historyStatus"
-        :rows="historyRows"
-        :page="historyPage"
-        :more="historyMore"
-        @toggle="historyOpen = !historyOpen"
-        @retry="historyRetry++"
-        @page-change="historyPage += $event"
-      />
-    </Card>
+      <Card class="min-w-0 overflow-hidden p-0">
+        <OrderListHeader
+          v-model:query="query"
+          :receipt="receipt"
+          :month="month"
+          :month-label="monthLabel"
+          :show-limit-notice="!month && rows.length === 100"
+          @refresh="refresh++"
+          @upcoming="upcoming"
+          @move="move"
+        />
+        <AsyncState v-if="status" :state="status" @retry="refresh++" />
+        <AsyncState
+          v-else-if="!filtered.length"
+          state="empty"
+          message="Keine bestätigten Aufträge für diese Auswahl."
+        />
+        <ul v-else class="divide-y">
+          <li v-for="order in filtered" :key="order.id">
+            <Button
+              variant="ghost"
+              class="w-full justify-between rounded-none px-5 py-4 text-left whitespace-normal"
+              :aria-pressed="selected?.id === order.id"
+              @click="choose(order.id)"
+            >
+              <span class="min-w-0 wrap-anywhere">{{ order.title }}</span><ChevronRight
+                aria-hidden="true"
+                class="shrink-0"
+              />
+            </Button>
+          </li>
+        </ul>
+        <OrderHistorySection
+          v-if="!status"
+          :open="historyOpen"
+          :can-manage-jobs="canManageJobs"
+          :status="historyStatus"
+          :rows="historyRows"
+          :page="historyPage"
+          :more="historyMore"
+          @toggle="historyOpen = !historyOpen"
+          @retry="historyRetry++"
+          @page-change="historyPage += $event"
+        />
+      </Card>
+    </div>
     <DetailInspector
       :open="!!selected"
       :title="selected?.title ?? 'Auftrag'"

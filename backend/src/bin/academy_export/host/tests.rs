@@ -41,7 +41,7 @@ fn path() -> String {
     format!("{OWNER}/{DOC}/{FILE}")
 }
 fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    luminovia_backend::hex::encode_lower(&Sha256::digest(bytes))
 }
 fn evidence() -> Value {
     json!({"source":"academy_scan","resource_id":null,"version_id":FILE})

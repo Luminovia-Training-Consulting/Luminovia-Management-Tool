@@ -5,11 +5,21 @@ import { scopedRpc } from './scoped-rpc'
 import { readProfileRoles } from './profile'
 import { assertCurrent } from './portal-setup'
 export type TakeoverKind = TakeoverTargetKind
+export function canManageTakeover(
+  roles: readonly string[],
+  permissions: readonly string[],
+  kind: TakeoverKind,
+): boolean {
+  return (
+    (roles.includes('admin') || roles.includes('owner')) &&
+    permissions.includes(kind === 'lecturer' ? 'users.manage' : 'organisations.manage')
+  )
+}
 export async function takeover(ctx: RequestContext, kind: TakeoverKind, id: string, expected?: boolean) {
   if (!ctx.permissions.includes(kind === 'lecturer' ? 'users.manage' : 'organisations.manage'))
     throw new Error('denied')
   const roles = await readProfileRoles(ctx.client, ctx.session, ctx.signal)
-  if (!roles.includes('admin')) throw new Error('denied')
+  if (!canManageTakeover(roles, ctx.permissions, kind)) throw new Error('denied')
   const target = { p_id: z.uuid().parse(id), p_kind: kind }
   const data =
     expected === undefined

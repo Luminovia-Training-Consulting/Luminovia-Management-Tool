@@ -13,8 +13,8 @@ import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ ctx: AdminContext }>()
 const draft = ref(initialFilter(props.ctx.zone))
-const applied = ref({ ...draft.value })
-const stack = ref<DocumentCursor[]>([])
+const applied = shallowRef({ ...draft.value })
+const stack = shallowRef<DocumentCursor[]>([])
 const data = shallowRef<AuditPage>()
 const error = ref<'unavailable' | 'denied'>()
 const warning = ref('')

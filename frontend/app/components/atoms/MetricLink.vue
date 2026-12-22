@@ -31,7 +31,7 @@ const props = defineProps<{
     as-child
     :class="
       cn(
-        'group h-full w-full min-w-0 flex-col items-start justify-start gap-2 rounded-xl border-hairline bg-card p-3 text-left shadow-xs sm:gap-3 sm:p-4 xl:flex-row xl:items-center',
+        'group h-full w-full min-w-0 flex-col items-start justify-start gap-2 rounded-xl border-hairline bg-card p-3 text-left shadow-xs transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-sm motion-reduce:hover:translate-y-0 sm:gap-3 sm:p-4 xl:flex-row xl:items-center',
         props.class,
       )
     "
@@ -50,7 +50,7 @@ const props = defineProps<{
       </span>
       <ArrowUpRight
         aria-hidden="true"
-        class="shrink-0 text-muted-foreground group-hover:text-primary hidden xl:block"
+        class="hidden shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary xl:block"
       />
     </NuxtLink>
   </Button>

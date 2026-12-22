@@ -55,9 +55,9 @@ async fn check_policy(db: &mut PgConnection) -> Result<()> {
     }
     for (stamp, definition) in hooks {
         let expected = format!(
-            "native-cleanup-v1:{}:{:x}",
+            "native-cleanup-v1:{}:{}",
             approval.login,
-            Sha256::digest(definition.as_bytes())
+            crate::hex::encode_lower(&Sha256::digest(definition.as_bytes()))
         );
         if stamp.as_deref() != Some(expected.as_str()) {
             return Err(DENIED);

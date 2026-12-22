@@ -31,6 +31,33 @@ export type RequestContext = {
   permissions: readonly string[]
 }
 
+const BUSY_RETRY_DELAYS_MS = [250, 750] as const
+
+export function isBusyRpcError(error: unknown, status?: number): boolean {
+  if (typeof error !== 'object' || error === null) return false
+  const effectiveStatus = status ?? ('status' in error ? Number(error.status) : undefined)
+  if (effectiveStatus !== 503) return false
+  const code = 'code' in error && typeof error.code === 'string' ? error.code : ''
+  if (code === 'finance_busy' || code === 'import_busy') return true
+  const message = 'message' in error && typeof error.message === 'string' ? error.message : ''
+  return message.includes('finance_busy') || message.includes('import_busy')
+}
+
+export function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 export async function scopedRpc<R extends string>(
   ctx: RequestContext,
   route: R,
@@ -40,13 +67,19 @@ export async function scopedRpc<R extends string>(
   const { client, session, signal } = ctx
   await assertCurrent(client, session)
   signal.throwIfAborted()
-  const { data, error } = await client
-    .rpc(route, args)
-    .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
-  return data
+  for (let attempt = 0; ; attempt++) {
+    const { data, error, status } = await client
+      .rpc(route, args)
+      .setHeader('Authorization', 'Bearer ' + session.access_token)
+      .abortSignal(signal)
+    signal.throwIfAborted()
+    if (!error) return data
+    const delay = BUSY_RETRY_DELAYS_MS[attempt]
+    if (delay === undefined || !isBusyRpcError(error, status)) throw error
+    await sleepAbortable(delay, signal)
+    await assertCurrent(client, session)
+    signal.throwIfAborted()
+  }
 }
 
 export type ScopedRpc = <R extends string>(method: R, ...args: ScopedRpcArgTuple<R>) => Promise<unknown>

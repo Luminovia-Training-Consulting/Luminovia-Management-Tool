@@ -1,7 +1,8 @@
 import { z } from 'zod'
+import type { AnalyticsScope } from '../../shared/generated/rust'
 
-export const analyticsScopes = ['personal', 'company', 'staff'] as const
-export type AnalyticsScope = (typeof analyticsScopes)[number]
+export type { AnalyticsScope }
+export const analyticsScopes = ['personal', 'company', 'staff'] as const satisfies readonly AnalyticsScope[]
 
 export const analyticsAccessSchema = z.object({
   personal: z.boolean(),

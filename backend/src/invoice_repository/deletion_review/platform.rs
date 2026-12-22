@@ -30,12 +30,9 @@ fn native(kind: &str) -> Result<&'static str> {
     })
 }
 fn request_id(actor: &str, request: &str, key: &str) -> String {
-    let digest = format!(
-        "{:x}",
-        Sha256::digest(format!(
-            "platform-json-plan-operation:{actor}:{request}:{key}"
-        ))
-    );
+    let digest = crate::hex::encode_lower(&Sha256::digest(format!(
+        "platform-json-plan-operation:{actor}:{request}:{key}"
+    )));
     format!(
         "{}-{}-{}-{}-{}",
         &digest[..8],
@@ -127,7 +124,7 @@ pub(in crate::invoice_repository) async fn execute(
             .ok_or(DENIED)?;
         let plan = uuid(review["plan_id"].as_str().ok_or(INVALID)?)?;
         let snapshot = confirm_dao::snapshot(&mut tx, &plan, kind, p.target).await?;
-        let revision = format!("{:x}", Sha256::digest(snapshot.as_bytes()));
+        let revision = crate::hex::encode_lower(&Sha256::digest(snapshot.as_bytes()));
         if p.revision.is_some_and(|given| given != revision) {
             return Err(CHANGED);
         }

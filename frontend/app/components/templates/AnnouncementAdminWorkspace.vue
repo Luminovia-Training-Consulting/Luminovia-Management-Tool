@@ -25,7 +25,7 @@ const { request, online, failed, allowed, retry } = useNotices(true)
 const revision = useNoticeRevision()
 const page = shallowRef<Awaited<ReturnType<typeof adminNotices>>>()
 const source = shallowRef<AdminAnnouncement>()
-const cursors = ref<AnnouncementCursor[]>([])
+const cursors = shallowRef<AnnouncementCursor[]>([])
 const filter = ref('')
 const state = ref('')
 const search = ref('')
@@ -76,8 +76,8 @@ watch(
 
 function go(direction: number) {
   success.value = ''
-  if (direction > 0 && page.value?.next_cursor) cursors.value.push(page.value.next_cursor)
-  else if (direction < 0) cursors.value.pop()
+  if (direction > 0 && page.value?.next_cursor) cursors.value = [...cursors.value, page.value.next_cursor]
+  else if (direction < 0) cursors.value = cursors.value.slice(0, -1)
   else {
     state.value = selected.value
     filter.value = search.value

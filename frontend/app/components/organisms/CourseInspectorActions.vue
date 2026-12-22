@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Trash2 } from 'lucide-vue-next'
 import type { CourseDetail } from '~/lib/course-library'
 import type { RunPlan } from '~/lib/template-removal'
 import TemplateReview from '~/components/organisms/TemplateReview.vue'
@@ -69,7 +70,16 @@ defineEmits<{
   <p v-else-if="canPlan && course?.jobs.length" class="text-sm text-muted-foreground">
     Änderungen an verknüpften Durchführungen erfordern eine Prüfung der Aufträge.
   </p>
-  <Button v-if="allowed && !reviewing" variant="outline" class="text-danger" @click="$emit('review')"
-    >Durchführung löschen</Button
+  <Button v-if="!reviewing && canPlan && course?.template_id" variant="link" class="px-0" as-child>
+    <NuxtLink to="/templates">Kursvorlagen verwalten</NuxtLink>
+  </Button>
+  <Button
+    v-if="allowed && !reviewing"
+    variant="outline"
+    class="border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
+    @click="$emit('review')"
   >
+    <Trash2 class="size-4" aria-hidden="true" />
+    Durchführung löschen
+  </Button>
 </template>

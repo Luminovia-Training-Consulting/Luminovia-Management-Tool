@@ -24,7 +24,7 @@ const emit = defineEmits<{ changed: [] }>()
 const { permissions } = usePortalAuth()
 const query = ref(''),
   filter = ref('')
-const pages = ref<Cursor[]>([])
+const pages = shallowRef<Cursor[]>([])
 const { value, status, reload, save, busy, notice, warning } = useCourseQuery(
   () => JSON.stringify([props.from, props.to, query.value, pages.value.at(-1)]),
   (ctx) =>
@@ -142,8 +142,8 @@ function replay() {
             >
           </div>
         </article>
-        <Button v-if="pages.length" variant="outline" @click="pages.pop()">Zurück</Button>
-        <Button v-if="value.next_cursor" variant="outline" @click="pages.push(value.next_cursor)"
+        <Button v-if="pages.length" variant="outline" @click="pages = pages.slice(0, -1)">Zurück</Button>
+        <Button v-if="value.next_cursor" variant="outline" @click="pages = [...pages, value.next_cursor]"
           >Weiter</Button
         >
       </template>

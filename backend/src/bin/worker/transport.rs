@@ -1,7 +1,7 @@
 //! Exactly one request per Unix stream. Server-generated challenges bind the
 //! payload to this connection. The response is authenticated independently.
 use super::dispatch::Worker;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use std::{
     fs,

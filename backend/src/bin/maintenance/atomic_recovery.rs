@@ -924,7 +924,10 @@ fn sha_file(path: &Path) -> Result<(u64, String), RecoveryError> {
         }
         digest.update(&buf[..read]);
     }
-    Ok((size, format!("{:x}", digest.finalize())))
+    Ok((
+        size,
+        luminovia_backend::hex::encode_lower(&digest.finalize()),
+    ))
 }
 
 /// Hash bytes and file metadata without following any symbolic link.
@@ -991,7 +994,7 @@ fn tree_fingerprint(root: &Path) -> Result<Fingerprint, RecoveryError> {
     encoded.update(b"]");
 
     Ok(Fingerprint {
-        sha256: format!("{:x}", encoded.finalize()),
+        sha256: luminovia_backend::hex::encode_lower(&encoded.finalize()),
         bytes: byte_count,
         entries: records.len(),
     })

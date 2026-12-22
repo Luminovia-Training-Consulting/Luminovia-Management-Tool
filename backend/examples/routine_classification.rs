@@ -137,7 +137,7 @@ fn decode(bytes: &[u8]) -> Checked<Value> {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    luminovia_backend::hex::encode_lower(&Sha256::digest(bytes))
 }
 
 fn version(doc: &Value, label: &str) -> Checked<()> {

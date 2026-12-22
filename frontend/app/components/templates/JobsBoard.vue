@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from '#app'
-import { ref, shallowRef, watch } from 'vue'
+import { defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
 import JobAcceptance from '~/components/organisms/JobAcceptance.vue'
 import JobBoardCard from '~/components/organisms/JobBoardCard.vue'
 import JobOverview from '~/components/organisms/JobOverview.vue'
-import JobReplacementPanel from '~/components/organisms/JobReplacementPanel.vue'
+const JobReplacementPanel = defineAsyncComponent(
+  () => import('~/components/organisms/JobReplacementPanel.vue'),
+)
 import JobSearchBar from '~/components/organisms/JobSearchBar.vue'
 import JobBriefing from '~/components/templates/JobBriefing.vue'
 import JobCommission from '~/components/templates/JobCommission.vue'

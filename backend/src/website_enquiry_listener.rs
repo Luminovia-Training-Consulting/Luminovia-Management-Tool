@@ -105,7 +105,7 @@ where
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use hmac::{Hmac, Mac};
+    use hmac::{Hmac, KeyInit, Mac};
     use sha2::Sha256;
     use std::{
         os::unix::fs::DirBuilderExt,

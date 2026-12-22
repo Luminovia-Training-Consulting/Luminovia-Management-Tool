@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useHead, useRoute, useRouter, useRuntimeConfig } from '#imports'
 import { z } from 'zod'
 import { useInstallation } from '~/composables/useInstallation'
@@ -101,7 +101,7 @@ onMounted(() => {
 })
 
 const word = (de: string, en: string) => (lang.value === 'de' ? de : en)
-const roles = ref<string[]>([])
+const roles = shallowRef<string[]>([])
 let roleController: AbortController | undefined
 
 watch(

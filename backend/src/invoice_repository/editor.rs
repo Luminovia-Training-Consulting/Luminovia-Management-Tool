@@ -123,7 +123,7 @@ async fn snapshot(db: &mut PgConnection, org: &str, run: &str, only_access: bool
         "venue":row.try_get::<Option<&str>,_>("venue")?,"teaching_language":row.try_get::<Option<&str>,_>("teaching_language")?,
         "published":false,"archived_at":row.try_get::<Option<&str>,_>("archived_at")?.map(instant).transpose()?,
         "creation_origin":"company","course_sessions":sessions});
-    let revision = format!("{:x}", Sha256::digest(canonical(&value).as_bytes()));
+    let revision = crate::hex::encode_lower(&Sha256::digest(canonical(&value).as_bytes()));
     Ok(json!({"run":value,"revision":revision}))
 }
 

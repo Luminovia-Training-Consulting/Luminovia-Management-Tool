@@ -159,7 +159,7 @@ async fn passport(db: &mut PgConnection, p: Passport) -> Result<Value> {
     let facts = json!({"type":"qualification_passport","schema_version":1,"locale":p.p_locale,"issued_at":issued_at,
  "display_name":owner.try_get::<Option<&str>,_>("display_name")?,"time_zone":owner.try_get::<Option<&str>,_>("time_zone")?,
  "self_declared":declared,"qualifications":qualifications});
-    let hash = format!("{:x}", Sha256::digest(canonical(&facts).as_bytes()));
+    let hash = crate::hex::encode_lower(&Sha256::digest(canonical(&facts).as_bytes()));
     let lines = if p.p_render_lines {
         Some(render_passport(&facts, &hash)?)
     } else {

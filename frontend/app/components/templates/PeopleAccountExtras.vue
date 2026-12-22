@@ -7,6 +7,7 @@ import PeopleRoles from '~/components/templates/PeopleRoles.vue'
 import TakeoverExemption from '~/components/templates/TakeoverExemption.vue'
 import type { PeopleContext } from '~/lib/people-details'
 import type { Person } from '~/lib/people-directory'
+import { canManageTakeover } from '~/lib/takeover'
 
 defineProps<{
   ctx: PeopleContext
@@ -24,14 +25,18 @@ defineEmits<{
 <template>
   <TakeoverExemption
     v-if="
-      person.account?.active &&
-      ctx.roles.includes('admin') &&
-      ctx.permissions.includes('users.manage') &&
-      person.account.roles.some((role) => role === 'lecturer' || role === 'senior_lecturer')
+      canManageTakeover(ctx.roles, ctx.permissions, 'lecturer') &&
+      ((person.account?.active &&
+        person.account.roles.some((role) => role === 'lecturer' || role === 'senior_lecturer') &&
+        (editing === 'takeover-' + person.id || selected)) ||
+        (!person.account && selected))
     "
+    class="mx-5 mb-4"
     :ctx="ctx"
     kind="lecturer"
     :id="person.id"
+    :silent-denied="!person.account"
+    @saved="$emit('saved')"
   />
   <PeopleManaged
     v-if="editing === 'profile-' + person.id"

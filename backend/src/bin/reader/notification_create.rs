@@ -59,7 +59,9 @@ fn reminder_gates_keep_their_own_prior_and_dao_signatures() {
         let gate = write.gate();
         let (_, condition) = gate.split_once("||session_user::text and ").unwrap();
         assert_eq!(
-            format!("{:x}", Sha256::digest(condition.lines().next().unwrap())),
+            luminovia_backend::hex::encode_lower(&Sha256::digest(
+                condition.lines().next().unwrap()
+            )),
             expected
         );
     }

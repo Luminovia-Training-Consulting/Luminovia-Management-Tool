@@ -16,6 +16,7 @@ import {
   type CompanyEmployee,
   type CompanySetup,
 } from '~/lib/company-directory'
+import { freshFields, saveCompanyFields } from '~/lib/company-edits'
 
 function pager<T>() {
   const rows = shallowRef<T[]>([])
@@ -56,16 +57,19 @@ function pager<T>() {
   return { rows, props, load, clear }
 }
 
-/** Manages company directory pagination, contacts, employees, inspector editing, and setup invites. */
+/** Manages company directory pagination, contacts, employees, inspector editing, blocking, and setup invites. */
 export function useCompanyDirectory() {
   const client = usePortal()
   const { session, permissions } = usePortalAuth()
   const search = ref('')
+  const statusFilter = ref<'all' | 'active' | 'blocked'>('all')
   const selected = shallowRef<Company>()
   const create = ref(false)
   const edit = ref(false)
   const contact = shallowRef<CompanyContact | null>()
   const notice = ref('')
+  const blocking = ref(false)
+  const blockError = ref('')
   const canView = computed(() => !!client && !!session.value && companyAccess(permissions.value))
   const canViewMembers = computed(() => canView.value && rosterAccess(permissions.value))
   const states = ref<Record<string, CompanySetup>>({})
@@ -100,14 +104,17 @@ export function useCompanyDirectory() {
   const contacts = pager<CompanyContact>()
   const members = pager<CompanyEmployee>()
   const page = companies.props
+  const blockedCount = computed(() => companies.rows.value.filter((row) => !!row.archived_at).length)
   const filtered = computed(() => {
     const term = search.value.trim().toLocaleLowerCase('de')
     return companies.rows.value
-      .filter((row) =>
-        [row.name, row.country, row.city, row.industry, ...row.tags].some((field) =>
+      .filter((row) => {
+        if (statusFilter.value === 'active' && row.archived_at) return false
+        if (statusFilter.value === 'blocked' && !row.archived_at) return false
+        return [row.name, row.country, row.city, row.industry, ...row.tags].some((field) =>
           field?.toLocaleLowerCase('de').includes(term),
-        ),
-      )
+        )
+      })
       .sort((a, b) => a.name.localeCompare(b.name, 'de'))
   })
 
@@ -136,6 +143,31 @@ export function useCompanyDirectory() {
     void members.load(ctx, () => readCompanyEmployees(ctx, id, members.rows.value))
   }
 
+  async function toggleCompanyBlock(company: Company) {
+    const ctx = directory.value
+    if (!ctx || blocking.value) return
+    blocking.value = true
+    blockError.value = ''
+    try {
+      const original = await freshFields(ctx, company)
+      if (ctx.signal.aborted) return
+      await saveCompanyFields(ctx, { ...original, archived: !company.archived_at }, original, company)
+      if (ctx.signal.aborted) return
+      notice.value = company.archived_at ? 'Unternehmen entsperrt.' : 'Unternehmen gesperrt.'
+      selected.value = undefined
+      companies.clear()
+      await loadCompanies()
+    } catch (error) {
+      if (!ctx.signal.aborted)
+        blockError.value =
+          error instanceof Error && error.message === 'changed'
+            ? 'Unternehmensdaten wurden geändert. Bitte aktualisiere die Liste.'
+            : 'Statusänderung nicht bestätigt. Bitte prüfe den aktuellen Stand.'
+    } finally {
+      if (!ctx.signal.aborted) blocking.value = false
+    }
+  }
+
   watch(
     [() => session.value?.user.id, () => session.value?.access_token, () => permissions.value.join(',')],
     (_, __, cleanup) => {
@@ -143,7 +175,10 @@ export function useCompanyDirectory() {
       directory.value = undefined
       closeEdit()
       notice.value = ''
+      blockError.value = ''
+      blocking.value = false
       search.value = ''
+      statusFilter.value = 'all'
       companies.clear()
       if (!client || !session.value || !canView.value) return
       const controller = new AbortController()
@@ -162,6 +197,7 @@ export function useCompanyDirectory() {
     selected,
     (row, _, cleanup) => {
       closeEdit()
+      blockError.value = ''
       contacts.clear()
       members.clear()
       states.value = {}
@@ -197,11 +233,15 @@ export function useCompanyDirectory() {
     session,
     permissions,
     search,
+    statusFilter,
+    blockedCount,
     selected,
     create,
     edit,
     contact,
     notice,
+    blocking,
+    blockError,
     canView,
     canViewMembers,
     states,
@@ -218,6 +258,7 @@ export function useCompanyDirectory() {
     loadCompanies,
     loadContacts,
     loadMembers,
+    toggleCompanyBlock,
     setup,
   }
 }

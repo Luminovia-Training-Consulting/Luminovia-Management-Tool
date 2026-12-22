@@ -139,7 +139,8 @@ pub(in crate::invoice_repository::jobs) async fn action(
         }
         return Err(DENIED);
     };
-    let digest = (op == "commit").then(|| format!("{:x}", Sha256::digest(encoded.as_bytes())));
+    let digest =
+        (op == "commit").then(|| crate::hex::encode_lower(&Sha256::digest(encoded.as_bytes())));
     if (draft.revision == version || draft.revision == version.saturating_add(1))
         && match op {
             "save" => draft.state == "editing" && draft.payload == data,

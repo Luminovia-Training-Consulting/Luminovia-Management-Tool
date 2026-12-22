@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { BookPlus, Check, GraduationCap, Hash, Trash2, UserRoundCog } from 'lucide-vue-next'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -32,7 +32,7 @@ const confirmingRemove = ref(false)
 const classChoice = ref(props.participant.class_id ?? '')
 const referenceInput = ref(props.participant.company_reference ?? '')
 const courseSearch = ref('')
-const selectedRuns = ref<string[]>([])
+const selectedRuns = shallowRef<string[]>([])
 
 watch(
   () => [props.participant.class_id, props.participant.company_reference, props.participant.version],

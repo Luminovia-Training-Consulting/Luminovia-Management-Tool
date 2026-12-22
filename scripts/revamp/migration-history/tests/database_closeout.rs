@@ -39,6 +39,7 @@ fn loose_sql_is_confined_to_reviewed_supabase_bootstrap() {
         "deploy/hostinger/supabase/upstream/volumes/db/realtime.sql",
         "deploy/hostinger/supabase/upstream/volumes/db/roles.sql",
         "deploy/hostinger/supabase/upstream/volumes/db/webhooks.sql",
+        "supabase/migrations/20261222103000_optimize_course_library_indexes.sql",
     ]);
     assert_eq!(
         seen, reviewed,
@@ -54,7 +55,7 @@ fn loose_sql_is_confined_to_reviewed_supabase_bootstrap() {
     }
     assert_eq!(
         sha256(inventory.as_bytes()),
-        "dcdb06cf3cb516f3c594bd67601e67326bae670b966728286b04357d4192a3ae",
+        "966687c5603a5186a957781eef74104ef2cec5981206ae3d401d3cc74916c0bc",
         "review SQL content changes before updating the fingerprint"
     );
 }
@@ -73,14 +74,14 @@ fn archived_sources_match_committed_manifests_and_the_checkout() {
     );
     let proof: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(proof["verified"], true);
-    assert_eq!(proof["manifest_count"], 8);
-    assert_eq!(proof["migration_count"], 784);
+    assert_eq!(proof["manifest_count"], 9);
+    assert_eq!(proof["migration_count"], 785);
     // Verify the actual checkout too. check-sources deliberately reads HEAD.
     let loaded = History::from_checkout(root()).unwrap();
-    assert_eq!(loaded.count(), 784);
+    assert_eq!(loaded.count(), 785);
     assert_eq!(
         loaded.migration_inventory_sha256(),
-        "0fb36a6501960888456504782d5cae634b06ce7127e0a1099ab7e91bbe2c3f3b"
+        "acb46d690af456d30425674c40f2ea439a23692925d8a88f6d7ffc5568bad9a6"
     );
     let files = tracked();
     assert!(files.contains("supabase/migration-history.gz"));
@@ -91,9 +92,9 @@ fn archived_sources_match_committed_manifests_and_the_checkout() {
                 && p.ends_with("-migration-additions.tsv")
         })
         .count();
-    // Seven additions in the archive and two additional historical replay records.
+    // Seven additions in the archive, one forward migration, and two additional historical replay records.
     assert_eq!(
-        manifests, 9,
+        manifests, 10,
         "classify new manifests before extending the baseline"
     );
     for (revision, version, digest) in [

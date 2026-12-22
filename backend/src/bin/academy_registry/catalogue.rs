@@ -38,14 +38,17 @@ impl Contract {
         let proof = self.release.as_ref()?;
         signature::release(proof)?;
         let wire = proof["manifest"].as_str()?;
-        if format!("{:x}", Sha256::digest(wire.as_bytes())) != proof["manifest_sha256"].as_str()? {
+        if luminovia_backend::hex::encode_lower(&Sha256::digest(wire.as_bytes()))
+            != proof["manifest_sha256"].as_str()?
+        {
             return None;
         }
         let m: Value = serde_json::from_str(wire.strip_prefix('\u{feff}').unwrap_or(wire)).ok()?;
         if ["installationId", "edition", "sourceRevision", "name"]
             .iter()
             .any(|key| m[*key] != brand[*key])
-            || m["archive"]["sha256"] != format!("{:x}", Sha256::digest(bytes))
+            || m["archive"]["sha256"]
+                != luminovia_backend::hex::encode_lower(&Sha256::digest(bytes))
         {
             return None;
         }

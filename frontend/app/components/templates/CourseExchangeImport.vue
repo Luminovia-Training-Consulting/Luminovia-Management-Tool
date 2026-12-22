@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import ExchangeImportCard from '~/components/organisms/ExchangeImportCard.vue'
+import { computed, defineAsyncComponent } from 'vue'
 import ExchangeReviewSection from '~/components/organisms/ExchangeReviewSection.vue'
+const ExchangeImportCard = defineAsyncComponent(() => import('~/components/organisms/ExchangeImportCard.vue'))
 import { useCourseExchangeImport } from '~/composables/courses/useCourseExchangeImport'
 import type { ExchangeContext } from '~/lib/course-exchange'
 import type { Access } from '~/lib/exchange-review'

@@ -534,7 +534,10 @@ async fn stream_verified_to_file(
         hasher.update(&chunk);
         total = next_total;
     }
-    Ok((total, format!("{:x}", hasher.finalize())))
+    Ok((
+        total,
+        luminovia_backend::hex::encode_lower(&hasher.finalize()),
+    ))
 }
 
 #[cfg(test)]
@@ -796,7 +799,7 @@ mod tests {
     #[tokio::test]
     async fn download_release_archive_verifies_sha256_and_allows_safe_redirects() {
         let payload = b"luminovia-verified-tarball-bytes";
-        let expected_sha = format!("{:x}", Sha256::digest(payload));
+        let expected_sha = luminovia_backend::hex::encode_lower(&Sha256::digest(payload));
         let (origin, handle) = spawn_mock_server(vec![
             MockRoute {
                 expected_path: "/start.tar.gz".to_owned(),
@@ -897,7 +900,7 @@ mod tests {
                 .download_release_archive(
                     &format!("{origin}/big.tar.gz"),
                     &dest2,
-                    &format!("{:x}", Sha256::digest([b'x'; 32])),
+                    &luminovia_backend::hex::encode_lower(&Sha256::digest([b'x'; 32])),
                     16,
                 )
                 .await

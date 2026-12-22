@@ -10,10 +10,17 @@ defineEmits<{ select: []; review: [] }>()
 </script>
 
 <template>
-  <li :class="cn('flex flex-wrap items-center gap-2 rounded-lg py-2', selected && 'bg-primary/5')">
+  <li
+    :class="
+      cn(
+        'flex flex-wrap items-center gap-2 rounded-lg px-1 py-2 transition-colors duration-150 hover:bg-surface-muted/40',
+        selected && 'bg-primary/5 ring-1 ring-primary/20',
+      )
+    "
+  >
     <Button
       variant="ghost"
-      class="min-w-40 flex-1 justify-between px-3 text-left whitespace-normal"
+      class="group min-w-40 flex-1 justify-between px-3 text-left whitespace-normal"
       :aria-expanded="selected"
       @click="$emit('select')"
     >
@@ -25,12 +32,15 @@ defineEmits<{ select: []; review: [] }>()
           <Badge v-if="item.exam_required" variant="outline">Prüfung</Badge>
         </span>
       </span>
-      <ChevronRight class="shrink-0 text-muted-foreground" aria-hidden="true" />
+      <ChevronRight
+        class="shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+        aria-hidden="true"
+      />
     </Button>
     <Button
       v-if="removable"
       variant="ghost"
-      class="text-danger hover:text-danger"
+      class="text-danger hover:bg-danger/10 hover:text-danger"
       :disabled="busy"
       :aria-label="'Löschen: ' + templateName(item)"
       @click="$emit('review')"

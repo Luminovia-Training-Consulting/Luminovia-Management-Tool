@@ -65,7 +65,7 @@ pub(crate) fn verify() -> Result<(), &'static str> {
         let (version, source) = serde_json::from_slice::<Stored>(&line)
             .map_err(|_| BAD)?
             .into_parts();
-        let sha256 = format!("{:x}", sha2::Sha256::digest(source.as_bytes()));
+        let sha256 = luminovia_backend::hex::encode_lower(&sha2::Sha256::digest(source.as_bytes()));
         expected.push(&version, &sha256)?;
     }
     if !expected.matches() {

@@ -44,7 +44,8 @@ const EFFECTS: &[Effect] = &[
 /// Pin the full activity statement, including its receipt and audit CTE.
 /// A withdrawal never needs a valid source and keeps the legacy exception.
 pub(super) fn command(predicate: &str) -> String {
-    let digest = |query: &str| format!("{:x}", Sha256::digest(query.as_bytes()));
+    let digest =
+        |query: &str| luminovia_backend::hex::encode_lower(&Sha256::digest(query.as_bytes()));
     let key = "encode(sha256(convert_to(current_query(),'UTF8')),'hex')";
     let share = digest(sql::SHARE);
     let typed_share = digest(luminovia_backend::invoice_repository::workspace_share_signature());

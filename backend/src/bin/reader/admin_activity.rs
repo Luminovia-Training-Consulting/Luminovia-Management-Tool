@@ -265,7 +265,7 @@ pub(super) fn upload(out: &mut impl Write, login: &str) -> io::Result<()> {
 fn historical_activity_pins_precede_current_statements_without_rehashing() {
     use sha2::{Digest, Sha256};
     let query = luminovia_backend::invoice_repository::scoped_worker_dao::scan_signature();
-    let current = format!("{:x}", Sha256::digest(query.as_bytes()));
+    let current = luminovia_backend::hex::encode_lower(&Sha256::digest(query.as_bytes()));
     let rendered = dao::gate(
         "source_guard",
         "service_role",

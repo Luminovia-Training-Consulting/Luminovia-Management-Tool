@@ -5,7 +5,7 @@ use std::{sync::OnceLock, time::Duration};
 use tokio::time::timeout;
 
 #[cfg(unix)]
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 #[cfg(unix)]
 use sha2::Sha256;
 #[cfg(unix)]

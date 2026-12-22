@@ -40,8 +40,10 @@ impl Ledger {
     pub(super) fn receipt(self, operational: bool) -> Value {
         let mut result = json!({"count":self.count,"last_version":self.last});
         if operational {
-            result["sha256"] =
-                json!((!self.incomplete).then(|| format!("{:x}", self.hash.finalize())));
+            result["sha256"] = json!(
+                (!self.incomplete)
+                    .then(|| luminovia_backend::hex::encode_lower(&self.hash.finalize()))
+            );
         }
         result
     }

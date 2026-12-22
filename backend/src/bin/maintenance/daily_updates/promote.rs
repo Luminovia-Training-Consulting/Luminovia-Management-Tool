@@ -389,7 +389,7 @@ pub(crate) fn git_blob_sha(base64_contents: &str) -> Result<String, String> {
     let mut hasher = Sha1::new();
     hasher.update(header.as_bytes());
     hasher.update(&bytes);
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(luminovia_backend::hex::encode_lower(&hasher.finalize()))
 }
 
 pub(crate) trait GitHubApi {

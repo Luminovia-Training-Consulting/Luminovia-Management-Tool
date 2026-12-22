@@ -5,10 +5,13 @@ import JobStaffingCandidateForm from '~/components/organisms/JobStaffingCandidat
 import JobStaffingOverview from '~/components/organisms/JobStaffingOverview.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Textarea from '~/components/ui/Textarea.vue'
+import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { meetingHref } from '~/lib/agenda-command'
+import { blockLecturerForCompany } from '~/lib/company-roster'
 import {
   assign,
   assignmentCommand,
@@ -25,6 +28,7 @@ import type { JobDetail } from '~/lib/jobs'
 
 const props = defineProps<{ job: JobDetail }>()
 const emit = defineEmits<{ changed: [job: string] }>()
+const { permissions } = usePortalAuth()
 const open = ref(false)
 const { run, data, state, error, retry, busy } = useScopedAction(
   () => (open.value ? props.job.id : undefined),
@@ -32,6 +36,11 @@ const { run, data, state, error, retry, busy } = useScopedAction(
 )
 const result = computed(() => data.value?.info)
 const rights = computed(() => data.value && assignmentRights(data.value.info, props.job, data.value.actor))
+const canOfferBlock = computed(
+  () =>
+    Boolean(result.value?.organisation_id) &&
+    (permissions.value.includes('organisations.manage') || permissions.value.includes('jobs.manage')),
+)
 const contact = computed(() => result.value?.dispatch_contact ?? data.value?.options?.contact)
 const meeting = computed(() => meetingHref(result.value?.meeting_url ?? ''))
 const classId = ref('')
@@ -40,6 +49,8 @@ const search = ref('')
 const term = ref('')
 const chosen = ref('')
 const exception = ref(false)
+const blockCompany = ref(false)
+const blockNotice = ref('')
 const people = shallowRef<Candidate[]>()
 const selected = computed(() => people.value?.find((c) => c.id === chosen.value))
 const replacement = shallowRef<Booking>()
@@ -62,6 +73,7 @@ function reset() {
   operation.value = pending.value = replacement.value = people.value = undefined
   refusal.value = reason.value = search.value = term.value = chosen.value = error.value = ''
   exception.value = false
+  blockCompany.value = false
   classId.value = result.value?.class_id ?? ''
 }
 watch(data, reset)
@@ -70,6 +82,7 @@ watch(chosen, () => {
 })
 function toggle(value: boolean) {
   open.value = value
+  if (!value) blockNotice.value = ''
 }
 function lookup() {
   const value = search.value.trim()
@@ -117,15 +130,43 @@ function submit() {
 function confirm() {
   const action = operation.value
   if (!action) return
+  const shouldBlock = action.action === 'cancel' && blockCompany.value
+  const orgId = result.value?.organisation_id ?? ''
+  const targetClaim =
+    action.action === 'cancel' ? result.value?.claims.find((c) => c.id === action.claim) : undefined
+  blockNotice.value = ''
   void run(
-    (rpc, current, key) =>
-      changeStaffing(
+    async (rpc, current, key) => {
+      const id = await changeStaffing(
         rpc,
         current,
         action.action === 'cancel' ? { ...action, why: reason.value } : action,
         key,
-      ),
-    (id) => emit('changed', id),
+      )
+      let warning = ''
+      if (shouldBlock && orgId && targetClaim) {
+        try {
+          const outcome = await blockLecturerForCompany(
+            rpc,
+            orgId,
+            targetClaim.lecturer_id,
+            targetClaim.lecturer_name,
+          )
+          if (outcome === 'unavailable') {
+            warning =
+              'Zuweisung wurde entfernt. Die Sperre für weitere Kurse konnte hier nicht gesetzt werden – bitte unter Unternehmen → Dozenten & Sperren prüfen.'
+          }
+        } catch {
+          warning =
+            'Zuweisung wurde entfernt. Die Sperre für weitere Kurse konnte hier nicht gesetzt werden – bitte unter Unternehmen → Dozenten & Sperren prüfen.'
+        }
+      }
+      return { id, warning }
+    },
+    ({ id, warning }) => {
+      blockNotice.value = warning
+      emit('changed', id)
+    },
   )
 }
 const operations = {
@@ -146,6 +187,7 @@ const operations = {
   >
     <AsyncState v-if="!data || !result || !rights" :state="state" @retry="retry++" />
     <template v-else>
+      <Alert v-if="blockNotice" tone="info">{{ blockNotice }}</Alert>
       <Alert v-if="refusal" tone="destructive">{{ refusal }}</Alert>
       <JobStaffingCandidateForm
         v-if="people"
@@ -167,10 +209,23 @@ const operations = {
       />
       <form v-else-if="operation" class="grid gap-3" @submit.prevent="confirm">
         <p>{{ operations[operation.action] }} · {{ job.title }}</p>
-        <label v-if="operation.action === 'cancel'" class="grid gap-1 text-sm">
-          Stornierung begründen
-          <Textarea v-model="reason" minlength="5" maxlength="1000" required />
-        </label>
+        <template v-if="operation.action === 'cancel'">
+          <p class="text-xs text-muted-foreground">
+            Das Entfernen der Lehrkraft gibt zukünftige Termine und Kurschats frei. Dies funktioniert für
+            kommende sowie laufende, noch nicht abgerechnete Kurse. Bereits abgerechnete Kurse erfordern zuvor
+            eine Finanzprüfung.
+          </p>
+          <label class="grid gap-1 text-sm">
+            Stornierung begründen
+            <Textarea v-model="reason" minlength="5" maxlength="1000" required />
+          </label>
+          <div v-if="canOfferBlock" class="grid gap-1">
+            <Checkbox v-model="blockCompany"
+              >Lehrkraft zusätzlich für weitere Kurse dieses Unternehmens sperren</Checkbox
+            >
+            <p class="text-xs text-muted-foreground">Es wird kein separater Sperrgrund gespeichert.</p>
+          </div>
+        </template>
         <p v-if="operation.action === 'dispatch'">
           {{ data.options?.classes.find((item) => item.id === classId)?.name || 'Keine Klasse' }}
         </p>

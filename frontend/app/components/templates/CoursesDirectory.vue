@@ -1,20 +1,25 @@
 <script setup lang="ts">
-import CourseCreator from '~/components/templates/CourseCreator.vue'
-import CourseArchive from '~/components/templates/CourseArchive.vue'
-import CourseCatalogueExportDialog from '~/components/templates/CourseCatalogueExportDialog.vue'
 import { useRoute, useRouter } from '#app'
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue'
 import { FileJson, Layers, Plus } from 'lucide-vue-next'
+const CourseCatalogueExportDialog = defineAsyncComponent(
+  () => import('~/components/templates/CourseCatalogueExportDialog.vue'),
+)
+const CourseCreator = defineAsyncComponent(() => import('~/components/templates/CourseCreator.vue'))
+const CourseArchive = defineAsyncComponent(() => import('~/components/templates/CourseArchive.vue'))
+const CoursePlanner = defineAsyncComponent(() => import('~/components/templates/CoursePlanner.vue'))
+const CourseLinkedSchedule = defineAsyncComponent(
+  () => import('~/components/templates/CourseLinkedSchedule.vue'),
+)
 import { useCourseRemoval } from '~/composables/useCourseRemoval'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseRemovalBanner from '~/components/molecules/CourseRemovalBanner.vue'
 import CourseDirectoryPanel from '~/components/templates/CourseDirectoryPanel.vue'
 import CourseDirectoryInspector from '~/components/templates/CourseDirectoryInspector.vue'
-import CoursePlanner from '~/components/templates/CoursePlanner.vue'
-import CourseLinkedSchedule from '~/components/templates/CourseLinkedSchedule.vue'
 import { mayPlan } from '~/lib/course-planning'
 import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useInstallation } from '~/composables/useInstallation'
 import type { CourseDetail } from '~/lib/course-library'
@@ -60,6 +65,7 @@ watch(
 )
 const planning = shallowRef<{ mode: 'single' | 'series'; run?: CourseDetail }>()
 const canPlan = computed(() => !!actor.value && mayPlan(permissions.value))
+const canRemoveCourse = computed(() => Boolean(actor.value && (canPlan.value || isCompany.value)))
 watch([actor, selected, canPlan], () => {
   planning.value = undefined
 })
@@ -82,7 +88,7 @@ function select(id: string) {
 const refreshTick = ref(0)
 const course = shallowRef<CourseDetail>()
 const removal = reactive(
-  useCourseRemoval(canPlan, course, (id) => {
+  useCourseRemoval(canRemoveCourse, course, (id) => {
     if (selected.value === id) inspectorOpen.value = false
     refreshTick.value++
   }),
@@ -130,7 +136,7 @@ function saved(ids: string[]) {
           <Plus class="size-4" aria-hidden="true" />
           Durchführung planen
         </Button>
-        <Button variant="outline" @click="planning = { mode: 'series' }">
+        <Button variant="outline" size="sm" @click="planning = { mode: 'series' }">
           <Layers class="size-4" aria-hidden="true" />
           Kursserie planen
         </Button>
@@ -138,13 +144,24 @@ function saved(ids: string[]) {
         <CourseArchive :rows="rows" @changed="refreshCourse" />
       </template>
       <template #export>
-        <Button v-if="canPlan || isCompany" variant="outline" as-child>
-          <NuxtLink to="/courses/exchange">
-            <FileJson class="size-4" aria-hidden="true" />
-            JSON-Import / Export
-          </NuxtLink>
-        </Button>
         <CourseCatalogueExportDialog :actor="actor" />
+        <Disclosure
+          v-if="canPlan || isCompany"
+          label="Weitere Aktionen"
+          class="w-full"
+          trigger-class="text-xs text-muted-foreground"
+          content-class="flex flex-wrap gap-2 pt-2"
+        >
+          <Button variant="outline" size="sm" as-child>
+            <NuxtLink to="/templates">Kursvorlagen</NuxtLink>
+          </Button>
+          <Button variant="outline" size="sm" as-child>
+            <NuxtLink to="/courses/exchange">
+              <FileJson class="size-4" aria-hidden="true" />
+              JSON-Import / Export
+            </NuxtLink>
+          </Button>
+        </Disclosure>
       </template>
     </CourseDirectoryPanel>
     <CourseDirectoryInspector

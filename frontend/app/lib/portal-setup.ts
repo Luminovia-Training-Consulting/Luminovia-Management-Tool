@@ -34,8 +34,18 @@ export function validPassword(value: string) {
   )
 }
 
+type SessionResult = Awaited<ReturnType<SupabaseClient['auth']['getSession']>>
+const inflightSessions = new WeakMap<SupabaseClient, Promise<SessionResult>>()
+
 export async function assertCurrent(client: SupabaseClient, expected: Session) {
-  const { data, error } = await client.auth.getSession()
+  let pending = inflightSessions.get(client)
+  if (!pending) {
+    pending = client.auth.getSession().finally(() => {
+      if (inflightSessions.get(client) === pending) inflightSessions.delete(client)
+    })
+    inflightSessions.set(client, pending)
+  }
+  const { data, error } = await pending
   if (
     error ||
     data.session?.user.id !== expected.user.id ||

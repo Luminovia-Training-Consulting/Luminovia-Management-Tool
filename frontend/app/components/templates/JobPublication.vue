@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useScopedAction } from '~/composables/useScopedAction'
 import {
   publication,
@@ -28,9 +28,9 @@ const audience = ref('marketplace'),
   opens = ref(''),
   until = ref(''),
   search = ref('')
-const choices = ref<Person[]>([]),
-  people = ref<Person[]>([])
-const review = ref<Action>(),
+const choices = shallowRef<Person[]>([]),
+  people = shallowRef<Person[]>([])
+const review = shallowRef<Action>(),
   invalid = ref(false)
 const restricted = computed(() => audience.value !== 'marketplace')
 const names = computed(() => people.value.map((p) => p.name).join(', '))
@@ -168,7 +168,7 @@ function submit() {
                   size="sm"
                   variant="outline"
                   :disabled="people.length >= 40"
-                  @click="people.push(person)"
+                  @click="people = [...people, person]"
                   ><span class="truncate">+ {{ person.name }}</span></Button
                 >
               </div>

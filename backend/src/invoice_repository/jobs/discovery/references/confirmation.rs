@@ -114,7 +114,7 @@ pub(in crate::invoice_repository::jobs) async fn confirmation(
     if r.try_get::<bool, _>("fee_visible")? {
         fees(&r, &mut data, amended.is_some())?;
     }
-    let hash = format!("{:x}", Sha256::digest(canonical(&data).as_bytes()));
+    let hash = crate::hex::encode_lower(&Sha256::digest(canonical(&data).as_bytes()));
     let lines = p
         .p_render_lines
         .then(|| crate::document_lines::assignment(&data, &hash, p.p_render_locale.as_deref()));

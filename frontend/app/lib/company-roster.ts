@@ -12,7 +12,7 @@ import {
   type CompanyLecturerBlock,
 } from '../../shared/operations/company-lecturer-block-schema'
 import { companyAccess, type CompanyContext, type ActiveCompany } from './company-directory'
-import { scopedRpc } from './scoped-rpc'
+import { scopedRpc, type ScopedRpc } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 const lecturer = z.object({ id: z.uuid(), display_name: z.string() })
 const roster = z.object({ can_add: z.boolean(), members: z.array(lecturer), candidates: z.array(lecturer) })
@@ -114,4 +114,33 @@ export async function setRestriction(
   )
     throw new Error('changed')
   await assertCurrent(ctx.client, ctx.session)
+}
+export type LecturerBlockOutcome = 'blocked' | 'already_blocked' | 'unavailable'
+export async function blockLecturerForCompany(
+  rpc: ScopedRpc,
+  organisationId: string,
+  lecturerId: string,
+  lecturerName: string,
+): Promise<LecturerBlockOutcome> {
+  const org = z.uuid().parse(organisationId)
+  const target = z.uuid().parse(lecturerId)
+  const search = lecturerBlockSearch.parse(lecturerName.trim().slice(0, 120))
+  const list = companyLecturerBlocks.parse(
+    await rpc('company_lecturer_blocks', { p_organisation_id: org, p_search: search }),
+  )
+  if (!list.can_write || list.organisation_id !== org) return 'unavailable'
+  const entry = list.rows.find((row) => row.lecturer_id === target)
+  if (!entry) return 'unavailable'
+  if (entry.blocked) return 'already_blocked'
+  const saved = companyLecturerBlock.parse(
+    await rpc('set_company_lecturer_block', {
+      p_organisation_id: org,
+      p_lecturer_id: entry.lecturer_id,
+      p_blocked: true,
+      p_expected_version: entry.version,
+    }),
+  )
+  if (saved.lecturer_id !== target || saved.version !== entry.version + 1 || !saved.blocked)
+    throw new Error('changed')
+  return 'blocked'
 }

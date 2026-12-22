@@ -173,6 +173,10 @@ fn calendar_wire_pairs_match_f72e0e8() {
         digest.update(previous_wire(command));
         digest.update([0]);
         digest.update(command.signature());
-        assert_eq!(format!("{:x}", digest.finalize()), expected, "{command:?}");
+        assert_eq!(
+            luminovia_backend::hex::encode_lower(&digest.finalize()),
+            expected,
+            "{command:?}"
+        );
     }
 }

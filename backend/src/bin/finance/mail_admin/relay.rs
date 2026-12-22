@@ -1,4 +1,4 @@
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use reqwest::Client;
 #[cfg(unix)]
 use reqwest::redirect::Policy;
@@ -123,7 +123,7 @@ impl Relay {
         let mut mac = Hmac::<Sha256>::new_from_slice(self.token.as_slice()).map_err(|_| ())?;
         mac.update(b"mail-check-v1\0");
         mac.update(&body);
-        let tag = format!("{:x}", mac.finalize().into_bytes());
+        let tag = luminovia_backend::hex::encode_lower(&mac.finalize().into_bytes());
         let response = self
             .client
             .post(ENDPOINT)

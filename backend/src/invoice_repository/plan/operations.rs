@@ -74,7 +74,7 @@ impl Record {
     }
     fn revision(&self, kind: &str, key: &str) -> String {
         let source = canonical(&json!([kind, key, self.version, self.values]));
-        format!("{:x}", Sha256::digest(source.as_bytes()))
+        crate::hex::encode_lower(&Sha256::digest(source.as_bytes()))
     }
     fn receipt(self, kind: &str, key: &str) -> Value {
         json!({"id":key,"revision":self.revision(kind,key),"values":self.values})

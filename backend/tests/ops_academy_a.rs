@@ -109,7 +109,7 @@ fn write_private_file(path: &Path, contents: &[u8], mode: u32) {
 
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(bytes))
+    luminovia_backend::hex::encode_lower(&Sha256::digest(bytes))
 }
 
 #[test]

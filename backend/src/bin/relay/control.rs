@@ -10,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use luminovia_backend::hex::is_lower_hex;
 use serde::Deserialize;
 use serde_json::{Value, json};

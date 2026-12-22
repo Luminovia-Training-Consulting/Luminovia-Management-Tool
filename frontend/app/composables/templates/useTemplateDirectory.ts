@@ -154,7 +154,9 @@ export function useTemplateDirectory() {
   )
   function removable(row: CourseTemplate) {
     return (
-      mayReview(authority.value, row) && !uncertain.value && !pending.value.some((op) => op.id === row.id)
+      mayReview(authority.value, row, mayPlan(permissions.value)) &&
+      !uncertain.value &&
+      !pending.value.some((op) => op.id === row.id)
     )
   }
   async function preview(row: CourseTemplate) {

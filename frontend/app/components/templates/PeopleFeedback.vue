@@ -17,10 +17,10 @@ import DetailInspector from '~/components/organisms/DetailInspector.vue'
 const props = defineProps<{ ctx: PeopleContext; search: string }>()
 const list = shallowRef<CompanyLecturers>()
 const details = shallowRef<CompanyFeedback>()
-const ratings = ref<Record<string, { avg: string; count: number }>>({})
+const ratings = shallowRef<Record<string, { avg: string; count: number }>>({})
 const selected = ref('')
-const pages = ref<string[]>([])
-const reviews = ref<string[]>([])
+const pages = shallowRef<string[]>([])
+const reviews = shallowRef<string[]>([])
 const failure = ref<'unavailable' | 'denied'>()
 const unavailable = ref<'unavailable' | 'denied'>()
 const reload = ref(0)
@@ -128,11 +128,13 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
         </li>
       </ul>
       <div v-if="pages.length || list.next" class="flex flex-wrap gap-2">
-        <Button variant="outline" :disabled="!pages.length" @click="pages.pop()">Zurück</Button>
+        <Button variant="outline" :disabled="!pages.length" @click="pages = pages.slice(0, -1)"
+          >Zurück</Button
+        >
         <Button
           variant="outline"
           :disabled="!list.next || pages.includes(list.next)"
-          @click="list.next && pages.push(list.next)"
+          @click="list.next && (pages = [...pages, list.next])"
           >Weiter</Button
         >
       </div>
@@ -175,11 +177,13 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
           </li>
         </ul>
         <div v-if="reviews.length || details.next" class="flex flex-wrap gap-2">
-          <Button variant="outline" :disabled="!reviews.length" @click="reviews.pop()">Zurück</Button>
+          <Button variant="outline" :disabled="!reviews.length" @click="reviews = reviews.slice(0, -1)"
+            >Zurück</Button
+          >
           <Button
             variant="outline"
             :disabled="!details.next || reviews.includes(details.next)"
-            @click="details.next && reviews.push(details.next)"
+            @click="details.next && (reviews = [...reviews, details.next])"
             >Weiter</Button
           >
         </div>

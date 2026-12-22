@@ -1,0 +1,14 @@
+target/
+backend/target/
+frontend/.nuxt/
+frontend/.nuxt-*/
+frontend/.output/
+frontend/dist/
+node_modules/
+frontend/node_modules/
+.local/
+coverage/
+playwright-report/
+test-results/
+frontend/playwright-report/
+frontend/test-results/

@@ -9,6 +9,7 @@ import ContractFilesCard from '~/components/molecules/ContractFilesCard.vue'
 import ContractToolbar from '~/components/molecules/ContractToolbar.vue'
 import ContractRegistration from '~/components/templates/ContractRegistration.vue'
 import CompanyContracts from '~/components/templates/CompanyContracts.vue'
+import PermanentDeletionDialog from '~/components/templates/PermanentDeletionDialog.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -27,7 +28,9 @@ import {
 } from '~/lib/contracts'
 import { downloadContract, downloadDocument } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
+import { deletionAccess } from '~/lib/entity-removal'
 import { readProfileRoles } from '~/lib/profile'
+import { scopedRpc } from '~/lib/scoped-rpc'
 
 const route = useRoute()
 const client = usePortal()
@@ -48,6 +51,8 @@ const filesFailed = ref(false)
 const companyFailed = ref(false)
 const busy = ref(false)
 const registration = ref(false)
+const canDeleteContract = ref(false)
+const deletingContract = shallowRef<Contract>()
 const query = ref('')
 const limit = ref(25)
 const mine = ref(false)
@@ -55,6 +60,7 @@ const confirm = ref('')
 const error = ref('')
 const notice = ref('')
 const retry = ref(0)
+let nextNotice = ''
 const receipts = new Map<string, string>()
 const filtered = computed(() => {
   const term = query.value.trim().toLocaleLowerCase('de')
@@ -74,8 +80,17 @@ watch(
     records.value = files.value = undefined
     companies.value = []
     failure.value = undefined
-    registration.value = busy.value = filesFailed.value = companyFailed.value = mine.value = false
-    confirm.value = error.value = notice.value = query.value = ''
+    registration.value =
+      busy.value =
+      filesFailed.value =
+      companyFailed.value =
+      mine.value =
+      canDeleteContract.value =
+        false
+    deletingContract.value = undefined
+    confirm.value = error.value = query.value = ''
+    notice.value = nextNotice
+    nextNotice = ''
     limit.value = 25
     receipts.clear()
     if (!client || !session.value) {
@@ -89,10 +104,25 @@ watch(
       if (signal.aborted) return
       records.value = rows
     } catch (cause) {
-      if (!signal.aborted) failure.value = companyFailure(cause)
+      if (!signal.aborted) {
+        notice.value = ''
+        failure.value = companyFailure(cause)
+      }
       return
     }
-    if (manager.value) return
+    if (manager.value) {
+      try {
+        const roles = await readProfileRoles(client, context.session, signal)
+        if (signal.aborted) return
+        if (roles.some((role) => role === 'admin' || role === 'owner')) {
+          const access = await deletionAccess(context)
+          if (!signal.aborted) canDeleteContract.value = access.kinds.includes('contract')
+        }
+      } catch {
+        if (!signal.aborted) canDeleteContract.value = false
+      }
+      return
+    }
     try {
       const roles = await readProfileRoles(client, context.session, signal)
       if (signal.aborted) return
@@ -188,6 +218,40 @@ function downloadFile(file: ContractFile) {
     }),
   )
 }
+function removeContractFile(file: ContractFile) {
+  void run(async (context) => {
+    if (!files.value || manager.value) return
+    try {
+      await scopedRpc(context, 'rename_document', {
+        p_id: file.id,
+        p_name: file.original_name,
+        p_delete: true,
+      })
+    } catch {
+      if (!context.signal.aborted) {
+        error.value =
+          'Die Datei konnte nicht gelöscht werden. Verknüpfte Vertragsdateien können nicht entfernt werden.'
+      }
+      return
+    }
+    const rows = await ownContractFiles(context)
+    if (!context.signal.aborted) {
+      files.value = rows
+      notice.value = 'Vertragsdatei gelöscht.'
+    }
+  })
+}
+function openContractDeletion(row: Contract) {
+  if (!canDeleteContract.value || mine.value || busy.value) return
+  confirm.value = ''
+  error.value = notice.value = ''
+  deletingContract.value = row
+}
+function onContractDeleted() {
+  deletingContract.value = undefined
+  nextNotice = 'Vertrag endgültig gelöscht.'
+  retry.value++
+}
 </script>
 <template>
   <AsyncState v-if="failure" :state="failure" @retry="retry++" />
@@ -229,8 +293,10 @@ function downloadFile(file: ContractFile) {
         :key="files.length"
         :files="files"
         :busy="busy"
+        :deletable="true"
         @upload="upload"
         @download-file="downloadFile"
+        @remove-file="removeContractFile"
       />
       <Card v-if="companies.length" class="grid min-w-0 gap-3"
         ><h3 class="font-semibold">Rahmenverträge meiner Unternehmen</h3>
@@ -251,13 +317,29 @@ function downloadFile(file: ContractFile) {
         :is-own="row.user_id === session?.user.id"
         :busy="busy"
         :confirm-key="confirm"
+        :deletable="canDeleteContract && !mine"
         @download="download"
         @update="update"
         @cancel-confirm="confirm = ''"
+        @remove="openContractDeletion"
       />
       <Button v-if="filtered.length > limit" variant="outline" class="justify-self-start" @click="limit += 25"
         >Weitere Verträge laden</Button
       >
     </template>
+    <PermanentDeletionDialog
+      v-if="ctx && deletingContract"
+      :open="!!deletingContract"
+      :ctx="ctx"
+      kind="contract"
+      :target-id="deletingContract.id"
+      :target-label="deletingContract.title"
+      @update:open="
+        (value) => {
+          if (!value) deletingContract = undefined
+        }
+      "
+      @deleted="onContractDeleted"
+    />
   </div>
 </template>

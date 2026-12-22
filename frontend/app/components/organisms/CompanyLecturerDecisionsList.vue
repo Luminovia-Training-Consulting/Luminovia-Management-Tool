@@ -4,6 +4,7 @@ import { CheckCircle2, RotateCcw, XCircle } from 'lucide-vue-next'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import type { CompanyLecturerDecision, CompanyRejectedLecturer } from '~/lib/company-lecturer-decisions'
 
 defineProps<{
@@ -13,15 +14,21 @@ defineProps<{
   busy: boolean
   error: string
   notice: string
+  canBlock?: boolean
 }>()
 
 const emit = defineEmits<{
   load: []
-  decide: [claimId: string, decision: 'accepted' | 'rejected']
+  decide: [
+    claimId: string,
+    decision: 'accepted' | 'rejected',
+    options?: { block: boolean; lecturerId: string; lecturerName: string },
+  ]
   release: [claimId: string]
 }>()
 
 const confirmingReject = ref('')
+const blockForCompany = ref(false)
 
 const statusLabels: Record<CompanyLecturerDecision['status'], string> = {
   pending: 'Entscheidung offen',
@@ -44,9 +51,24 @@ function formatDeadline(value: string) {
   return new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(time))
 }
 
-function confirmRejection(claimId: string) {
+function startRejection(claimId: string) {
+  confirmingReject.value = claimId
+  blockForCompany.value = false
+}
+
+function cancelRejection() {
   confirmingReject.value = ''
-  emit('decide', claimId, 'rejected')
+  blockForCompany.value = false
+}
+
+function confirmRejection(item: CompanyLecturerDecision) {
+  const block = blockForCompany.value
+  cancelRejection()
+  emit('decide', item.claim_id, 'rejected', {
+    block,
+    lecturerId: item.lecturer_id,
+    lecturerName: item.lecturer_name,
+  })
 }
 </script>
 
@@ -79,7 +101,7 @@ function confirmRejection(claimId: string) {
             Entscheidungsfrist bis {{ formatDeadline(item.deadline) }}
           </p>
           <div
-            v-if="item.status === 'pending' || item.status === 'auto_accepted'"
+            v-if="item.status === 'pending' || item.status === 'auto_accepted' || item.status === 'accepted'"
             class="flex flex-wrap items-center gap-2"
           >
             <Button
@@ -93,30 +115,40 @@ function confirmRejection(claimId: string) {
               Akzeptieren
             </Button>
             <template v-if="item.can_reject !== false">
-              <template v-if="confirmingReject === item.claim_id">
-                <span class="text-muted-foreground">Lehrkraft wirklich ablehnen?</span>
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  :disabled="busy"
-                  @click="confirmRejection(item.claim_id)"
-                >
-                  Ablehnung bestätigen
-                </Button>
-                <Button size="sm" variant="ghost" :disabled="busy" @click="confirmingReject = ''">
-                  Abbrechen
-                </Button>
-              </template>
+              <div v-if="confirmingReject === item.claim_id" class="grid w-full gap-2 pt-1">
+                <span class="text-muted-foreground">
+                  {{
+                    item.status === 'accepted'
+                      ? 'Lehrkraft wirklich aus diesem Kurs entfernen?'
+                      : 'Lehrkraft wirklich ablehnen?'
+                  }}
+                </span>
+                <div v-if="canBlock" class="grid gap-1">
+                  <Checkbox v-model="blockForCompany">Auch für weitere Kurse sperren</Checkbox>
+                  <p class="text-muted-foreground">
+                    Es wird kein separater Sperrgrund gespeichert. Bestehende Rechnungen lösen zuerst eine
+                    Finanzprüfung aus.
+                  </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="destructive" :disabled="busy" @click="confirmRejection(item)">
+                    {{ item.status === 'accepted' ? 'Entfernung bestätigen' : 'Ablehnung bestätigen' }}
+                  </Button>
+                  <Button size="sm" variant="ghost" :disabled="busy" @click="cancelRejection">
+                    Abbrechen
+                  </Button>
+                </div>
+              </div>
               <Button
                 v-else
                 size="sm"
                 variant="ghost"
                 class="text-danger"
                 :disabled="busy"
-                @click="confirmingReject = item.claim_id"
+                @click="startRejection(item.claim_id)"
               >
                 <XCircle class="size-4" aria-hidden="true" />
-                Ablehnen
+                {{ item.status === 'accepted' ? 'Lehrkraft entfernen' : 'Ablehnen' }}
               </Button>
             </template>
           </div>

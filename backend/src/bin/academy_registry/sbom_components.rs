@@ -110,7 +110,7 @@ pub(super) fn render(
                 .collect(),
         });
     }
-    let digest = format!("{:x}", Sha256::digest(font));
+    let digest = luminovia_backend::hex::encode_lower(&Sha256::digest(font));
     notices.push(format!(
         "### Space Grotesk — OFL-1.1 — space-grotesk-OFL.txt\n\n{}",
         font_notice.trim()
@@ -130,7 +130,7 @@ pub(super) fn render(
         }],
     });
     let notice = notices.join("\n\n") + "\n";
-    let notice_hash = format!("{:x}", Sha256::digest(notice.as_bytes()));
+    let notice_hash = luminovia_backend::hex::encode_lower(&Sha256::digest(notice.as_bytes()));
     let bom = Bom {
         bom_format: "CycloneDX",
         spec_version: "1.6",

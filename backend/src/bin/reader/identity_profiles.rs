@@ -23,7 +23,7 @@ fn signatures() -> [String; 2] {
         luminovia_backend::invoice_repository::identity_worker::identity_profile_signature();
     [
         PRIOR_INITIALIZE.to_owned(),
-        format!("{:x}", Sha256::digest(current.as_bytes())),
+        luminovia_backend::hex::encode_lower(&Sha256::digest(current.as_bytes())),
     ]
 }
 

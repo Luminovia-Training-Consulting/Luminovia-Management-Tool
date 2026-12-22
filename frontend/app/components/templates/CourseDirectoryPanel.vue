@@ -42,17 +42,15 @@ async function load(append = false) {
   listRequest = new AbortController()
   const { signal } = listRequest
   failure.value = undefined
-  if (!append) {
+  if (!portal || !props.actor) {
     entries.value = []
     more.value = false
-  }
-  if (!portal || !props.actor) {
     loading.value = false
     failure.value = 'denied'
     return
   }
   loading.value = true
-  const cursor = entries.value.at(-1)?.row
+  const cursor = append ? entries.value.at(-1)?.row : undefined
   try {
     const { data, error } = await portal
       .rpc('course_library', courseRequest(props.actor, cursor))
@@ -60,9 +58,10 @@ async function load(append = false) {
     if (signal.aborted) return
     if (error) throw error
     const page = coursePage(data, cursor)
-    const previous = new Set(entries.value.map((entry) => entry.row.id))
+    const previous = new Set(append ? entries.value.map((entry) => entry.row.id) : [])
     if (page.some((row) => previous.has(row.id))) throw new Error('COURSE_DUPLICATE')
-    entries.value = [...entries.value, ...page.map(indexCourse)]
+    const mapped = page.map(indexCourse)
+    entries.value = append ? [...entries.value, ...mapped] : mapped
     more.value = page.length === coursePageSize
   } catch (error) {
     if (!signal.aborted) {
@@ -77,6 +76,8 @@ async function load(append = false) {
 watch(
   () => props.actor,
   () => {
+    entries.value = []
+    more.value = false
     search.value = ''
     status.value = 'all'
     offer.value = 'all'

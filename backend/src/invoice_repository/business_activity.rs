@@ -511,7 +511,7 @@ pub fn activity_fingerprint(value: &str) -> String {
     if value.len() == 64 && PRIOR.contains(value) {
         return value.to_owned();
     }
-    format!("{:x}", Sha256::digest(value.as_bytes()))
+    crate::hex::encode_lower(&Sha256::digest(value.as_bytes()))
 }
 #[test]
 fn only_known_fingerprints_are_passed_through() {

@@ -11,7 +11,7 @@ pub mod prior;
 type Result<T> = std::result::Result<T, ReadError>;
 
 pub(super) async fn arm(db: &mut PgConnection, statement: &'static str) -> Result<&'static str> {
-    local_context!(db,"taxonomy_statement" => format!("{:x}", Sha256::digest(statement.as_bytes()))).await?;
+    local_context!(db,"taxonomy_statement" => crate::hex::encode_lower(&Sha256::digest(statement.as_bytes()))).await?;
     Ok(statement)
 }
 

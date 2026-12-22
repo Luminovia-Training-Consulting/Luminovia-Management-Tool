@@ -354,6 +354,10 @@ fn transition_views_keep_the_exact_c01753d_writer_lists() {
             "encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({})",
             pins.replace(", ", ",")
         );
-        assert_eq!(format!("{:x}", Sha256::digest(gate)), expected, "{view}");
+        assert_eq!(
+            luminovia_backend::hex::encode_lower(&Sha256::digest(gate)),
+            expected,
+            "{view}"
+        );
     }
 }

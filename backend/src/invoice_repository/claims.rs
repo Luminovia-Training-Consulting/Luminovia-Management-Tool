@@ -60,7 +60,7 @@ fn parse(s: &str) -> Result<Value> {
     serde_json::from_str(s).map_err(|_| INVALID)
 }
 fn digest(v: &Value) -> String {
-    format!("{:x}", Sha256::digest(canonical(v).as_bytes()))
+    crate::hex::encode_lower(&Sha256::digest(canonical(v).as_bytes()))
 }
 fn money(s: &str) -> Result<i128> {
     if !s

@@ -154,7 +154,7 @@ async fn snapshot(db: &mut PgConnection, kind: &str, key: &str) -> Result<Value>
         _ => return Err(BAD),
     };
     let encoded = canonical(&json!([kind, key, revision, values]));
-    let hash = format!("{:x}", Sha256::digest(encoded.as_bytes()));
+    let hash = crate::hex::encode_lower(&Sha256::digest(encoded.as_bytes()));
     Ok(json!({"id":key,"revision":hash,"values":values}))
 }
 

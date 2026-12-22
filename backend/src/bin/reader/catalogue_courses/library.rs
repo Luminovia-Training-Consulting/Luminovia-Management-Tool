@@ -47,7 +47,7 @@ fn teacher_template() -> Expr {
                     .and(Expr::col(("s", "teacher"))),
             )
             .join_as(
-                JoinType::InnerJoin,
+                JoinType::LeftJoin,
                 ("private", "reader_customer_runs"),
                 "v",
                 Expr::col(("v", "id")).equals(("r", "id")),
@@ -63,6 +63,22 @@ fn teacher_template() -> Expr {
 }
 
 pub(super) fn library_templates() -> SelectStatement {
+    let disclosed_owner = grant("courses.manage")
+        .or(super::lms_company(Expr::col((
+            "t",
+            "owner_organisation_id",
+        ))))
+        .or(Expr::exists(
+            one("private", "reader_customer_runs", "v")
+                .join_as(
+                    JoinType::InnerJoin,
+                    ("public", "course_runs"),
+                    "r",
+                    Expr::col(("r", "id")).equals(("v", "id")),
+                )
+                .and_where(Expr::col(("r", "template_id")).equals(("t", "id")))
+                .take(),
+        ));
     Query::select()
         .columns([
             ("t", "id"),
@@ -72,7 +88,12 @@ pub(super) fn library_templates() -> SelectStatement {
             ("t", "prerequisites"),
             ("t", "exam_required"),
             ("t", "archived_at"),
-            ("t", "owner_organisation_id"),
+        ])
+        .expr_as(
+            Expr::case(disclosed_owner, Expr::col(("t", "owner_organisation_id"))),
+            "owner_organisation_id",
+        )
+        .columns([
             ("t", "building_block_id"),
             ("t", "building_block_source_id"),
         ])
@@ -106,14 +127,16 @@ pub(super) fn library_topics() -> SelectStatement {
 }
 
 pub(super) fn library_runs() -> SelectStatement {
+    let disclosed = Expr::col(("v", "id")).is_not_null();
     Query::select()
+        .columns([("r", "id"), ("r", "template_id")])
+        .expr_as(
+            Expr::case(disclosed.clone(), Expr::col(("r", "organisation_id"))),
+            "organisation_id",
+        )
+        .columns([("r", "time_zone"), ("r", "delivery_type")])
+        .expr_as(Expr::case(disclosed, Expr::col(("r", "venue"))), "venue")
         .columns([
-            ("r", "id"),
-            ("r", "template_id"),
-            ("r", "organisation_id"),
-            ("r", "time_zone"),
-            ("r", "delivery_type"),
-            ("r", "venue"),
             ("r", "published"),
             ("r", "teaching_language"),
             ("r", "creation_origin"),
@@ -123,7 +146,7 @@ pub(super) fn library_runs() -> SelectStatement {
         ])
         .from_as(("public", "course_runs"), "r")
         .join_as(
-            JoinType::InnerJoin,
+            JoinType::LeftJoin,
             ("private", "reader_customer_runs"),
             "v",
             Expr::col(("v", "id")).equals(("r", "id")),
@@ -278,10 +301,18 @@ fn library_projections_keep_course_company_and_offer_fences() {
     assert!(templates.contains("course_library") && templates.contains("courses.manage"));
     assert!(runs.contains("courses.manage"));
     assert!(
-        templates.contains("owner_organisation_id") && templates.contains("reader_customer_runs")
+        templates.contains("owner_organisation_id")
+            && templates.contains("reader_customer_runs")
+            && templates.contains("CASE WHEN")
+            && templates.contains(r#"LEFT JOIN "private"."reader_customer_runs""#)
     );
     assert!(topics.contains("library_templates") && topics.contains("topic_id"));
-    assert!(runs.contains("reader_customer_runs") && runs.contains("delivery_scope"));
+    assert!(
+        runs.contains("reader_customer_runs")
+            && runs.contains("delivery_scope")
+            && runs.contains(r#"LEFT JOIN "private"."reader_customer_runs""#)
+            && runs.contains("CASE WHEN")
+    );
     assert!(customers.contains("library_runs") && customers.contains("archived_at"));
     assert!(slots.contains("course_sessions") && slots.contains("library_runs"));
     assert!(offers.contains("reader_visible_jobs") && offers.contains("reader_customer_jobs"));

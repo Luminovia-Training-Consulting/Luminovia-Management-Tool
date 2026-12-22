@@ -88,7 +88,7 @@ async function submit() {
           :model-value="draft.archived ? 'archived' : 'active'"
           @update:model-value="draft.archived = $event === 'archived'"
           ><option value="active">Aktiv</option>
-          <option value="archived">Archiviert</option></Select
+          <option value="archived">Gesperrt / Archiviert</option></Select
         ></label
       >
     </fieldset>

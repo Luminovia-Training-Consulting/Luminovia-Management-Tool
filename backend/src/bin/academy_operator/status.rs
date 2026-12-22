@@ -80,7 +80,7 @@ async fn ledger(db: &mut PgConnection, inventory: bool) -> Result<(Value, Option
         let version: &str = row.try_get("version")?;
         let hash = if inventory {
             row.try_get::<Option<&str>, _>("source")?
-                .map(|s| format!("{:x}", Sha256::digest(s.as_bytes())))
+                .map(|s| luminovia_backend::hex::encode_lower(&Sha256::digest(s.as_bytes())))
         } else {
             None
         };

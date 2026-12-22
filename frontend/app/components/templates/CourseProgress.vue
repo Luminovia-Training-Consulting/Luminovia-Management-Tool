@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Award, CheckCircle2, Download, FileCheck2, RefreshCw } from 'lucide-vue-next'
-import { ref, shallowRef } from 'vue'
+import { defineAsyncComponent, ref, shallowRef } from 'vue'
 import { downloadCourseDocument } from '~/lib/document-download'
 import {
   readCompletion,
@@ -10,7 +10,7 @@ import {
   type QuizAction,
 } from '~/lib/course-quiz'
 import type { CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
-import CourseQuiz from '~/components/organisms/CourseQuiz.vue'
+const CourseQuiz = defineAsyncComponent(() => import('~/components/organisms/CourseQuiz.vue'))
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'

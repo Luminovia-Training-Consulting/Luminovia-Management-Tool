@@ -141,7 +141,7 @@ pub(super) async fn dispatch(config: &Path, path: &Path) -> Result<()> {
         &lrs.username,
     ])
     .map_err(|_| ())?;
-    let destination = format!("{:x}", Sha256::digest(&binding));
+    let destination = luminovia_backend::hex::encode_lower(&Sha256::digest(&binding));
     if state
         .destination
         .as_ref()

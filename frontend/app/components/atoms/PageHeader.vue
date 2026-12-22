@@ -15,7 +15,7 @@ const props = defineProps<{
   <header
     :class="
       cn(
-        'flex min-w-0 flex-wrap items-start justify-between gap-3 rounded-xl border border-hairline bg-card p-5',
+        'flex min-w-0 flex-wrap items-start justify-between gap-3 rounded-xl border border-hairline bg-card p-5 shadow-2xs',
         props.class,
       )
     "
@@ -34,7 +34,7 @@ const props = defineProps<{
         {{ description }}
       </p>
     </div>
-    <div v-if="$slots.actions" class="flex flex-wrap items-center gap-2">
+    <div v-if="$slots.actions" class="flex max-w-full min-w-0 flex-wrap items-center gap-2">
       <slot name="actions" />
     </div>
   </header>

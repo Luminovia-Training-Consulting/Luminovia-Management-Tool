@@ -44,7 +44,7 @@ impl Record {
             self.values,
             self.dependencies
         ]));
-        let revision = format!("{:x}", Sha256::digest(token));
+        let revision = crate::hex::encode_lower(&Sha256::digest(token));
         json!({"kind":kind,"id":key,"revision":revision,"editable":self.editable,"values":self.values})
     }
 }

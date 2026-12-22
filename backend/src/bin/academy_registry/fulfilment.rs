@@ -89,7 +89,8 @@ pub(super) fn artifacts(input: &Value) -> Option<Value> {
                 "public_key":input.get("public_key")?,
             }))?;
             let actual: Value = serde_json::from_str(verified["wire"].as_str()?).ok()?;
-            (&actual == target).then(|| format!("{:x}", Sha256::digest(&bytes)))
+            (&actual == target)
+                .then(|| luminovia_backend::hex::encode_lower(&Sha256::digest(&bytes)))
         };
         let Some(hash) = check() else {
             return Some(json!({"error":"handoff"}));

@@ -6,6 +6,7 @@ import { courseStarts, setStart, type StartPlan } from '~/lib/control'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import Select from '~/components/ui/Select.vue'
 const props = defineProps<{ ctx: AdminContext }>()
 const controller = new AbortController()
@@ -62,6 +63,10 @@ void load()
 <template>
   <Card id="course-starts" class="grid gap-3 p-4 text-sm">
     <h2 class="font-semibold">Kursstart und Zuständigkeiten</h2>
+    <p class="text-xs text-muted-foreground">
+      Standardmäßig übernimmt das Management-Team die Kursbereitschaft gemeinsam. Eine einzelne Zuordnung ist
+      optional.
+    </p>
     <AsyncState v-if="error" state="unavailable" @retry="load()" />
     <AsyncState v-else-if="!plan" state="loading" />
     <p v-else-if="!plan.items.length">Keine anstehenden Kursstarts.</p>
@@ -76,13 +81,19 @@ void load()
           >
         </div>
         <p>
-          {{ course.responsible ?? 'Management' }} {{ course.backup ? ' · Vertretung ' + course.backup : '' }}
+          {{ course.responsible ?? 'Management (Team)' }}
+          {{ course.backup ? ' · Vertretung ' + course.backup : '' }}
           {{ course.deadline ? ' · Frist ' + dateTime(course.deadline, 'de', course.time_zone) : '' }}
         </p>
         <p v-if="course.missing.length">
           Offen · {{ course.missing.map((item) => checks[item]).join(', ') }}
         </p>
-        <template v-if="plan.can_manage">
+        <Disclosure
+          v-if="plan.can_manage"
+          label="Optionale Einzelzuständigkeit"
+          trigger-class="text-xs text-muted-foreground"
+          content-class="pt-2"
+        >
           <Button
             v-if="run !== course.id"
             class="justify-self-start"
@@ -114,10 +125,10 @@ void load()
                 </option></Select
               ></label
             >
-            <Button type="submit" :disabled="busy || !owner || owner === backup">Speichern</Button
-            ><Button variant="ghost" :disabled="busy" @click="run = ''">Abbrechen</Button>
+            <Button type="submit" :disabled="busy || !owner || owner === backup">Speichern</Button>
+            <Button variant="ghost" :disabled="busy" @click="run = ''">Abbrechen</Button>
           </form>
-        </template>
+        </Disclosure>
       </div>
     </template>
   </Card>

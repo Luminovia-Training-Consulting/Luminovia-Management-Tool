@@ -39,6 +39,8 @@ impl Baseline {
     pub(crate) fn matches(&self) -> bool {
         self.count == PREFIX_COUNT
             && self.last == PREFIX_THROUGH
-            && format!("{:x}", self.digest.clone().chain_update(b"]").finalize()) == PREFIX_HASH
+            && luminovia_backend::hex::encode_lower(
+                &self.digest.clone().chain_update(b"]").finalize(),
+            ) == PREFIX_HASH
     }
 }

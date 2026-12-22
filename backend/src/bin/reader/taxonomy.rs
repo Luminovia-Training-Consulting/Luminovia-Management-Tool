@@ -253,7 +253,7 @@ fn previous_topic_writes_keep_their_scope_and_order() {
         }
     }
     assert_eq!(
-        format!("{:x}", snapshot.finalize()),
+        luminovia_backend::hex::encode_lower(&snapshot.finalize()),
         "2bdaaa49ffd62084ac57b9e9883df87cd5af4805463e7189507821f1083908cd"
     );
 }

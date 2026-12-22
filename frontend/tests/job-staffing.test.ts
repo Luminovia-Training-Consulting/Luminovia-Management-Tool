@@ -98,6 +98,68 @@ describe('staffing', () => {
       changeStaffing(request, occupied, { action: 'cancel', claim, why: 'Nicht da' }, retries()),
     ).resolves.toBe(id)
   })
+  it('allows manager cancellation of started confirmed claims and blocks without sending p_reason', async () => {
+    const { blockLecturerForCompany } = await import('../app/lib/company-roster')
+    const orgId = crypto.randomUUID()
+    const started = {
+      ...booking,
+      created_at: '2020-01-01T08:00:00Z',
+      can_cancel: true,
+    }
+    const startedState: Staffing = {
+      ...state,
+      info: { ...info, organisation_id: orgId, claims: [started] },
+    }
+    expect(assignmentRights(startedState.info, job, actor).cancel(started)).toBe(true)
+
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(claim)
+      .mockResolvedValueOnce({
+        organisation_id: orgId,
+        can_write: true,
+        more: false,
+        rows: [{ lecturer_id: lecturer, display_name: 'Mia', blocked: false, version: 2 }],
+      })
+      .mockResolvedValueOnce({
+        lecturer_id: lecturer,
+        display_name: 'Mia',
+        blocked: true,
+        version: 3,
+      })
+
+    await expect(
+      changeStaffing(
+        request,
+        startedState,
+        { action: 'cancel', claim, why: 'Nicht mehr im Kurs' },
+        retries(),
+      ),
+    ).resolves.toBe(id)
+    await expect(blockLecturerForCompany(request, orgId, lecturer, 'Mia')).resolves.toBe('blocked')
+    expect(request).toHaveBeenLastCalledWith('set_company_lecturer_block', {
+      p_organisation_id: orgId,
+      p_lecturer_id: lecturer,
+      p_blocked: true,
+      p_expected_version: 2,
+    })
+
+    const already = vi.fn().mockResolvedValueOnce({
+      organisation_id: orgId,
+      can_write: true,
+      more: false,
+      rows: [{ lecturer_id: lecturer, display_name: 'Mia', blocked: true, version: 3 }],
+    })
+    await expect(blockLecturerForCompany(already, orgId, lecturer, 'Mia')).resolves.toBe('already_blocked')
+
+    const readOnly = vi.fn().mockResolvedValueOnce({
+      organisation_id: orgId,
+      can_write: false,
+      more: false,
+      rows: [],
+    })
+    await expect(blockLecturerForCompany(readOnly, orgId, lecturer, 'Mia')).resolves.toBe('unavailable')
+  })
   it('does not expose LMS destinations without LMS access', async () => {
     const request = vi.fn().mockResolvedValue({
       course_id: id,

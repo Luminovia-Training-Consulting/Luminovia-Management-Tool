@@ -6,7 +6,7 @@ use super::{
 };
 mod dao;
 pub use dao::webhook_finish_signature;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -225,7 +225,10 @@ fn signed_delivery(
     mac.update(timestamp.as_bytes());
     mac.update(b".");
     mac.update(body.as_bytes());
-    let signature = format!("v1={:x}", mac.finalize().into_bytes());
+    let signature = format!(
+        "v1={}",
+        crate::hex::encode_lower(&mac.finalize().into_bytes())
+    );
     Ok(json!({
         "destination": destination,
         "body": body,

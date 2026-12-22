@@ -78,8 +78,8 @@ bytes = { version = "1", optional = true }
 http-body = { version = "1", optional = true }
 url = { version = "2", optional = true }
 percent-encoding = { version = "2", optional = true }
-aes-gcm = { version = "=0.10.3", optional = true }
-hkdf = { version = "=0.13.0", optional = true }
+aes-gcm = { version = "0.11", optional = true }
+hkdf = { version = "0.13", optional = true }
 httpdate = { version = "1", optional = true }
 krilla = { version = "=0.8.2", default-features = false, features = ["simple-text"], optional = true }
 rustybuzz = { version = "=0.20.1", optional = true }
@@ -87,9 +87,9 @@ unicode-normalization = { version = "=0.1.26", optional = true }
 flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"], optional = true }
 p256 = { version = "=0.14.0", default-features = false, features = ["arithmetic", "ecdh", "ecdsa"], optional = true }
 rsa = { version = "=0.10.0", default-features = false, features = ["getrandom", "pkcs1v15"], optional = true }
-aes = { version = "=0.8.4", optional = true }
-cfb-mode = { version = "=0.9.1", optional = true }
-hmac = { version = "=0.12.1", optional = true }
+aes = { version = "0.9", optional = true }
+cfb-mode = { version = "0.9", optional = true }
+hmac = { version = "0.13", optional = true }
 zeroize = { version = "1.9", features=["derive"], optional = true }
 md-5 = { version = "=0.11.0", default-features = false, optional = true }
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"], optional = true }
@@ -104,8 +104,8 @@ form_urlencoded = { version = "1.2", optional = true }
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "json", "query"], optional = true }
 serde_json = { version = "1", optional = true }
 ts-rs = { version = "=12.0.1", features = ["serde-json-impl"], optional = true }
-sha1 = { version = "=0.10.7", optional = true }
-sha2 = { version = "0.10", optional = true }
+sha1 = { version = "0.11", optional = true }
+sha2 = { version = "0.11", optional = true }
 # Axum provides the Tower-backed middleware interfaces used by this binary.
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"], optional = true }
 # Use the typed length-limit error to distinguish 413 from other body failures.
@@ -257,6 +257,18 @@ test = true
 name = "qa_load"
 required-features = ["finance-db"]
 test = true
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.test]
+debug = "line-tables-only"
+
+[profile.test.package."*"]
+debug = false
 
 [profile.release]
 opt-level = 3

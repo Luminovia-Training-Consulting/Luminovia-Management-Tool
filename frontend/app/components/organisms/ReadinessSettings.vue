@@ -92,6 +92,20 @@ function assign() {
   </Disclosure>
   <Disclosure v-if="course.responsible_people.length" trigger-class="font-semibold" label="Aufgabe zuweisen">
     <form class="mt-3 grid min-w-0 gap-3" @submit.prevent="assign">
+      <div class="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          @click="
+            () => {
+              title = 'Dozent hat Zugang (z. B. MS Teams / Firmenportal)'
+              required = true
+            }
+          "
+          >Vorlage: Dozent hat Zugang (Teams / Portal)</Button
+        >
+      </div>
       <label>Aufgabe<Input required v-model="title" maxlength="500" /></label>
       <label
         >Verantwortlich<Select v-model="user" required

@@ -60,7 +60,9 @@ pub(super) async fn source(db: &mut PgConnection, key: &str) -> Result<Value> {
         format!("[{}]", tokens.join(", "))
     };
     let encoded = format!(r#"{{"source": {}, "sessions": {dates}}}"#, canonical(&body));
-    body["source_revision"] = json!(format!("{:x}", Sha256::digest(encoded.as_bytes())));
+    body["source_revision"] = json!(crate::hex::encode_lower(&Sha256::digest(
+        encoded.as_bytes()
+    )));
     body["sessions"] = Value::Array(rows);
     body["company_only_course"] = json!(r.try_get::<bool, _>("own_lecturers_only")?);
     body["has_company_lecturers"] = json!(r.try_get::<bool, _>("roster")?);

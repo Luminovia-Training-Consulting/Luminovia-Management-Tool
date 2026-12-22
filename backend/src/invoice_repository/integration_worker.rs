@@ -52,7 +52,7 @@ async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Res
     {
         return Ok(Access::Denied);
     }
-    let proof = format!("{:x}", Sha256::digest(k.hash.as_bytes()));
+    let proof = crate::hex::encode_lower(&Sha256::digest(k.hash.as_bytes()));
     local_context!(&mut *db,
         "ciw_installation" => installation,
         "ciw_key" => k.id,

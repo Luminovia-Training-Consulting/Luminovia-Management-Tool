@@ -1,14 +1,20 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PeoplePagination from '~/components/molecules/PeoplePagination.vue'
 import PeopleDirectoryHeader from '~/components/organisms/PeopleDirectoryHeader.vue'
 import PeopleFeedback from '~/components/templates/PeopleFeedback.vue'
 import PeopleResultsList from '~/components/templates/PeopleResultsList.vue'
 import PeopleRoles from '~/components/templates/PeopleRoles.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Card from '~/components/ui/Card.vue'
 import { usePeopleDirectory } from '~/composables/people/usePeopleDirectory'
 import { accountLimit, peopleLimit } from '~/lib/people-directory'
 import { canEditRoles } from '~/lib/people-management'
+
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
 
 const {
   actor,
@@ -18,14 +24,20 @@ const {
   ctx,
   selected,
   accounts,
+  statusFilter,
   editing,
   roleBusy,
+  deletingAccount,
+  canDeleteAccounts,
+  notice,
   companyId,
   canManage,
   offset,
   total,
   search,
   rows,
+  filteredRows,
+  blockedCount,
   loading,
   failure,
   sending,
@@ -36,6 +48,8 @@ const {
   page,
   refresh,
   changeView,
+  openBlockedAccounts,
+  onAccountDeleted,
   activate,
   resend,
 } = usePeopleDirectory()
@@ -45,6 +59,7 @@ const {
   <Card class="overflow-hidden p-0">
     <PeopleDirectoryHeader
       v-model:search="search"
+      v-model:status-filter="statusFilter"
       :accounts="accounts"
       :feedback="access.feedback"
       :loading="loading"
@@ -54,6 +69,7 @@ const {
       :total="total"
       :people-limit="peopleLimit"
       :blocked="blocked"
+      :blocked-count="blockedCount"
       :can-manage="canManage"
       :can-invite="accounts && !!ctx && canEditRoles(ctx)"
       :invite-open="editing === 'invite'"
@@ -66,6 +82,7 @@ const {
       @refresh="refresh"
       @change-view="changeView"
       @toggle-invite="editing = editing === 'invite' ? '' : 'invite'"
+      @open-blocked="openBlockedAccounts"
     >
       <template #invite>
         <PeopleRoles
@@ -76,16 +93,23 @@ const {
         />
       </template>
     </PeopleDirectoryHeader>
+    <Alert v-if="notice" tone="success" class="mx-5 mt-4">{{ notice }}</Alert>
     <AsyncState v-if="loading" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="load" />
     <PeopleFeedback v-else-if="ctx && access.feedback && !accounts" :ctx="ctx" :search="search" />
     <AsyncState v-else-if="!rows.length" state="empty" />
+    <AsyncState
+      v-else-if="!filteredRows.length"
+      state="empty"
+      message="Keine Konten für diesen Filter auf dieser Seite."
+    />
     <PeopleResultsList
       v-else
-      :rows="rows"
+      :rows="filteredRows"
       :ctx="ctx"
       :inspect="inspect"
       :can-resend-allowed="access.resend"
+      :can-delete-accounts="canDeleteAccounts"
       :actor="actor"
       :permissions="permissions"
       :selected="selected"
@@ -98,6 +122,7 @@ const {
       @activate="activate"
       @resend="resend"
       @toggle-edit="editing = $event"
+      @delete-account="deletingAccount = $event"
       @busy="roleBusy = $event"
       @saved="load"
     />
@@ -109,6 +134,16 @@ const {
       :account-limit="accountLimit"
       :disabled="blocked"
       @page="page"
+    />
+    <PermanentDeletionDialog
+      v-if="ctx && deletingAccount"
+      :open="!!deletingAccount"
+      :ctx="ctx"
+      kind="account"
+      :target-id="deletingAccount.id"
+      :target-label="deletingAccount.display_name || deletingAccount.id"
+      @update:open="!$event && (deletingAccount = undefined)"
+      @deleted="onAccountDeleted"
     />
   </Card>
 </template>

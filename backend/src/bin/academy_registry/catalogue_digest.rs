@@ -24,10 +24,22 @@ fn key_order(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+struct HashWriter<'a>(&'a mut Sha256);
+
+impl std::io::Write for HashWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.update(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn write_value(value: &Value, out: &mut Sha256) -> Result<(), ()> {
     match value {
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
-            serde_json::to_writer(out, value).map_err(|_| ())
+            serde_json::to_writer(HashWriter(out), value).map_err(|_| ())
         }
         Value::Array(values) => {
             out.update(b"[");
@@ -48,7 +60,7 @@ fn write_value(value: &Value, out: &mut Sha256) -> Result<(), ()> {
                 if index > 0 {
                     out.update(b",");
                 }
-                serde_json::to_writer(&mut *out, key).map_err(|_| ())?;
+                serde_json::to_writer(HashWriter(&mut *out), key).map_err(|_| ())?;
                 out.update(b":");
                 write_value(&object[key], out)?;
             }
@@ -61,5 +73,5 @@ fn write_value(value: &Value, out: &mut Sha256) -> Result<(), ()> {
 pub(super) fn digest(document: &Value) -> Option<String> {
     let mut canonical = Sha256::new();
     write_value(document, &mut canonical).ok()?;
-    Some(format!("{:x}", canonical.finalize()))
+    Some(luminovia_backend::hex::encode_lower(&canonical.finalize()))
 }

@@ -235,7 +235,7 @@ fn validate_archive<R: Read>(mut reader: R, expected: &str) -> Check<()> {
         }
         digest.update(&buffer[..count]);
     }
-    if format!("{:x}", digest.finalize()) != expected {
+    if luminovia_backend::hex::encode_lower(&digest.finalize()) != expected {
         return err("archive_hash_or_size_mismatch");
     }
     Ok(())
@@ -313,14 +313,14 @@ fn migration_ledger(value: &Value) -> Check<Value> {
         .iter()
         .map(|(version, source)| {
             serde_json::json!({
-                "sha256": format!("{:x}", Sha256::digest(source.as_bytes())),
+                "sha256": luminovia_backend::hex::encode_lower(&Sha256::digest(source.as_bytes())),
                 "version": version
             })
         })
         .collect();
     let canonical =
         serde_json::to_vec(&inventory).map_err(|_| "invalid_reviewed_plan_history_input")?;
-    let digest = format!("{:x}", Sha256::digest(canonical));
+    let digest = luminovia_backend::hex::encode_lower(&Sha256::digest(canonical));
     let through = history.keys().next_back().copied().unwrap_or("");
     Ok(serde_json::json!({"count": history.len(), "through": through, "sha256": digest}))
 }
@@ -420,7 +420,7 @@ mod tests {
             digest.update(&block[..count]);
             remaining -= count;
         }
-        format!("{:x}", digest.finalize())
+        luminovia_backend::hex::encode_lower(&digest.finalize())
     }
     fn fixture() -> Value {
         let files = json!([
@@ -575,7 +575,7 @@ mod tests {
     #[test]
     fn archive_sha256_mode_checks_digest_size_and_read_errors() {
         let payload = b"reviewed release archive";
-        let digest = format!("{:x}", Sha256::digest(payload));
+        let digest = luminovia_backend::hex::encode_lower(&Sha256::digest(payload));
         assert!(
             run_with_args(
                 &["--archive-sha256".into(), digest.clone().into()],

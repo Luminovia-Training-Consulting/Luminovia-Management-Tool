@@ -24,7 +24,7 @@ fn decode(s: &str) -> Result<Value> {
     serde_json::from_str(s).map_err(|_| INVALID)
 }
 fn digest(data: &Value) -> String {
-    format!("{:x}", Sha256::digest(canonical(data).as_bytes()))
+    crate::hex::encode_lower(&Sha256::digest(canonical(data).as_bytes()))
 }
 fn verified(keys: &[String], records: &Value) -> Result<()> {
     let rows = records.as_array().ok_or(INVALID)?;

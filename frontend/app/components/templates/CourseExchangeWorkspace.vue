@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch, onScopeDispose } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch, onScopeDispose } from 'vue'
 import { useRuntimeConfig, useRoute } from '#app'
 import { ArrowLeft } from 'lucide-vue-next'
 import { usePortal } from '~/composables/usePortal'
@@ -9,7 +9,9 @@ import Card from '~/components/ui/Card.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseExchangeImport from '~/components/templates/CourseExchangeImport.vue'
 import ExchangeExport from '~/components/templates/ExchangeExport.vue'
-import CourseCatalogueExportDialog from '~/components/templates/CourseCatalogueExportDialog.vue'
+const CourseCatalogueExportDialog = defineAsyncComponent(
+  () => import('~/components/templates/CourseCatalogueExportDialog.vue'),
+)
 import { exchangeAccess, type ExchangeContext } from '~/lib/course-exchange'
 import { exchangeError } from '~/lib/exchange-errors'
 import type { Access } from '~/lib/exchange-review'

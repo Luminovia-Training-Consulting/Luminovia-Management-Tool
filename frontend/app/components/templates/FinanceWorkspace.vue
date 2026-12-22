@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import { Coins, ReceiptText } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceWorkspaceHeader from '~/components/molecules/FinanceWorkspaceHeader.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
-import FinanceEarnings from '~/components/organisms/FinanceEarnings.vue'
+const FinanceEarnings = defineAsyncComponent(() => import('~/components/organisms/FinanceEarnings.vue'))
 import FinanceInvoiceList from '~/components/organisms/FinanceInvoiceList.vue'
 import FinanceNavigation from '~/components/organisms/FinanceNavigation.vue'
 import FinanceReconciliation from '~/components/organisms/FinanceReconciliation.vue'

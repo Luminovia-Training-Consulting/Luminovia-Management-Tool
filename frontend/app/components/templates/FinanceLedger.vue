@@ -1,12 +1,13 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import { FilePlus2, Plus } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceLedgerRow from '~/components/molecules/FinanceLedgerRow.vue'
 import FinanceLedgerToolbar from '~/components/molecules/FinanceLedgerToolbar.vue'
-import FinanceSpending from '~/components/organisms/FinanceSpending.vue'
-import FinanceJournal from '~/components/templates/FinanceJournal.vue'
-import FinanceSettlement from '~/components/templates/FinanceSettlement.vue'
+const FinanceSpending = defineAsyncComponent(() => import('~/components/organisms/FinanceSpending.vue'))
+const FinanceJournal = defineAsyncComponent(() => import('~/components/templates/FinanceJournal.vue'))
+const FinanceSettlement = defineAsyncComponent(() => import('~/components/templates/FinanceSettlement.vue'))
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import { ledgerSourceLabels, ledgerStatuses, useFinanceLedger } from '~/composables/useFinanceLedger'
@@ -42,7 +43,7 @@ const {
 </script>
 <template>
   <section class="space-y-4" :aria-label="exportsOnly ? 'Rechnungen exportieren' : 'Rechnungsbuch'">
-    <h3 v-if="exportsOnly" class="text-base font-semibold">Rechnungen exportieren</h3>
+    <h3 class="text-base font-semibold">{{ exportsOnly ? 'Rechnungen exportieren' : 'Rechnungsbuch' }}</h3>
     <AsyncState v-if="linked && busy" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="load()" />
     <template v-else>

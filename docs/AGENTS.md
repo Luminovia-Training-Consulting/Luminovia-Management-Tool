@@ -25,7 +25,7 @@ The platform runs on **100% Nuxt 4** (`frontend/`) and **100% Rust** (`backend/`
 | `frontend/app/components/{ui,atoms,molecules,organisms,templates}/` | Atomic Design UI components (440 total: 24 `ui`, 11 `atoms`, 85 `molecules`, 136 `organisms`, 184 `templates`). |
 | `frontend/app/composables/`, `frontend/app/lib/` | Session/auth guards (`portal-auth.ts`), typed scoped RPC wrappers (`scoped-rpc.ts`, `course-exchange.ts`), and domain API clients. |
 | `frontend/shared/` | Framework-independent Zod schemas and browser-only TypeScript helpers. |
-| `frontend/shared/generated/rust/` | Generated `ts-rs` `12.0.1` TypeScript contracts from Rust (13 files, 346 exported domain types plus `NativeRpcName`/`NativeRpcRequestMap`, 306 RPCs in `NativeRpcRequestMap`). Do not edit manually. |
+| `frontend/shared/generated/rust/` | Generated `ts-rs` TypeScript contracts from Rust (domain types plus `NativeRpcName`/`NativeRpcRequestMap`). Do not edit manually. |
 | `frontend/app/assets/main.css` | Central Tailwind CSS v4 semantic theme tokens and styling. |
 | `frontend/scripts/conformance.ts`, `frontend/scripts/sync-dist.ts` | Atomic Design, semantic color, raw-control, and layer-boundary enforcement plus TypeScript static distribution packaging. |
 | `frontend/tests/`, `frontend/e2e/`, `frontend/e2e-academy/`, `frontend/e2e-live/` | Vitest unit tests (including `rust-bindings.test.ts`) and Playwright desktop/mobile browser journeys. |
@@ -41,49 +41,54 @@ The platform runs on **100% Nuxt 4** (`frontend/`) and **100% Rust** (`backend/`
 
 ## Mandatory Quality Gate (Before Finishing Any Task)
 
-1. Run `cargo clippy --all-targets --all-features -- -D warnings` — fix ALL errors.
-2. Run `cargo test` — all tests must pass.
-3. Run `npx nuxt typecheck` (with `strict`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`) and `npm run lint` — zero unused variables or warnings.
-4. Never use `#[allow(dead_code)]`, `#[allow(unused)]`, or `// eslint-disable` to bypass checks — delete the unused code instead.
+See also repo-root [AGENTS.md](../AGENTS.md) and [Makefile](../Makefile). Run `make check` before finishing any task and ensure zero errors and zero warnings:
+
+1. `cargo fmt --manifest-path backend/Cargo.toml --all -- --check` and `cargo clippy --locked --manifest-path backend/Cargo.toml --all-targets --all-features -- -D warnings` (plus `migration-history` and `monitoring` crates) — fix ALL errors.
+2. `cargo test` (`--all-features --lib --bins --tests`, `data_access_inventory`, `native_routes`, `migration-history`) — all tests must pass.
+3. `npm run check:ts-bindings`, `npm --prefix frontend run check`, `npx nuxt typecheck` (with `strict`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`), `npm run lint`, `npm run format:check`, and `npm test` — zero unused variables or warnings.
+4. Never use `#[allow(dead_code)]`, `#[allow(unused)]`, `@ts-ignore`, `@ts-expect-error`, or `// eslint-disable` to bypass checks — delete the unused code instead.
+5. Every new Supabase migration MUST include `ALTER TABLE ... ENABLE ROW LEVEL SECURITY;` and explicit, least-privilege RLS policies (enforced offline by `supabase_migrations_enforce_rls_and_least_privilege_policies` and live by `api_surface::db_api_surface`).
 
 All three Rust manifests (`backend/Cargo.toml`, `scripts/revamp/migration-history/Cargo.toml`, and `deploy/hostinger/monitoring/Cargo.toml`) enforce strict lint tables: `[lints.rust]` sets `unsafe_code = "forbid"` and denies `dead_code`, `unused_variables`, `unused_imports`, and `unused_mut`; `[lints.clippy]` denies `all`, `unwrap_used`, `expect_used`, `dbg_macro`, `todo`, `unimplemented`, `await_holding_lock`, and `await_holding_refcell_ref`. Frontend linting runs `eslint . --max-warnings 0`, and `frontend/nuxt.config.ts` enables `strict`, `noUnusedLocals`, `noUnusedParameters`, and `noImplicitReturns` across app, shared, and node TypeScript configs.
 
 ## Latest Stable Versions Policy
 
-Check and pin the latest stable compatible releases across the stack instead of floating ranges or unreviewed prereleases:
+Track the latest stable compatible releases across the stack instead of unreviewed prereleases:
 
-| Component | Pinned stable version | Notes |
+- Root `package.json` keeps exact stable pins required by `daily-maintenance.yml` daily auto-promotion against npm `latest`.
+- `frontend/package.json` keeps exact pins synchronized with `frontend/package-lock.json` (checked by `backend/src/bin/ops/local_runtime/helpers.rs`); `.github/dependabot.yml` updates `/frontend` weekly as a grouped PR.
+- `backend/Cargo.toml` (including the RustCrypto family) uses SemVer caret ranges with lockfiles verified in CI (`cargo ... --locked`).
+- `.github/dependabot.yml` groups RustCrypto crates (`aes`, `aes-gcm`, `cfb-mode`, `ed25519-dalek`, `hkdf`, `hmac`, `md-5`, `p256`, `rsa`, `sha1`, `sha2`) together so `digest`/`cipher` trait generations always advance in lockstep.
+- The Rust toolchain stays on the latest stable release verified in CI (`rust-version` across all three `Cargo.toml` manifests and `RUSTUP_TOOLCHAIN` in `Makefile` / workflows).
+
+| Component | Version policy | Source of truth |
 | --- | --- | --- |
-| Rust | `1.100.1` | `rust-version` in all three `Cargo.toml` manifests |
-| Node.js | `26.15.1` | Pinned in `.node-version` (frontend tooling only) |
-| Nuxt | `4.7.1` | `frontend/package.json` |
-| Vue / Vue Router | `3.5.48` / `5.7.6` | `frontend/package.json` |
-| Tailwind CSS / `@tailwindcss/vite` | `4.3.5` | `frontend/package.json` |
-| shadcn-vue (`shadcn-nuxt`) / Reka UI | `2.9.0` / `2.12.0` | `frontend/package.json` |
-| Lucide Vue Next | `1.0.0` | `frontend/package.json` |
-| Zod | `4.6.7` | `frontend/package.json` |
-| Vite / Vitest | `8.4.5` / `5.1.2` | `frontend/package.json` |
-| Playwright | `1.66.1` | `frontend/package.json` |
-| `@supabase/supabase-js` | `2.121.0` | `frontend/package.json` |
-| TypeScript | `6.0.3` | Held on `6.0.x` because `typescript-eslint@8.77.0` requires peer `typescript: ">=4.8.4 <6.1.0"` |
-| ESLint / Prettier | `10.17.0` / `3.10.3` | Root `package.json` |
-| `typescript-eslint` / `globals` | `8.77.0` / `17.15.1` | Root `package.json` |
-| Supabase CLI | `3.7.0` | Root `package.json` |
-| `ts-rs` | `12.0.1` | Optional Rust feature `ts-bindings` in `backend/Cargo.toml` |
-| `zip` / `base64` / `tar` / `reqwest` | `9.10.0` / `0.23.1` / `0.4.47` / `0.13.5` | Rust crates; `redb` stays on `3.x` to preserve the on-disk database format |
+| Rust | Latest stable (CI-verified) | `rust-version` in all three `Cargo.toml` manifests |
+| Node.js | Latest LTS/stable (frontend tooling only) | `.node-version` |
+| Nuxt / Vue / Vue Router | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
+| Tailwind CSS / `@tailwindcss/vite` | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
+| shadcn-vue (`shadcn-nuxt`) / Reka UI | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
+| Lucide Vue Next / Zod | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
+| Vite / Vitest / Playwright | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
+| `@supabase/supabase-js` | Latest stable (weekly Dependabot) | `frontend/package.json` & `frontend/package-lock.json` |
+| TypeScript | Latest peer-compatible with `typescript-eslint` | `frontend/package.json` |
+| ESLint / Prettier / `typescript-eslint` / `globals` | Latest stable (`daily-maintenance.yml`) | Root `package.json` |
+| Supabase CLI | Latest stable (`daily-maintenance.yml`) | Root `package.json` |
+| `ts-rs` | Latest stable (optional `ts-bindings` feature) | `backend/Cargo.toml` |
+| Rust crates (`zip`, `base64`, `tar`, `reqwest`, RustCrypto) | SemVer caret latest stable (`Cargo.lock` verified via `--locked`) | `backend/Cargo.toml` (`redb` stays on its major format line to preserve on-disk DB files) |
 
 Check compatible peer families together during scheduled dependency updates; do not mix unrelated upgrades into feature PRs or run blanket `audit fix --force`.
 
 ## Rust → TypeScript Contract Generation (ts-rs)
 
-Rust request/response structs are the single source of truth for typed native RPC contracts in `frontend/shared/generated/rust/` (13 files, 346 exported domain types plus `NativeRpcName`/`NativeRpcRequestMap`, 306 RPCs in `NativeRpcRequestMap`).
+Rust request/response structs are the single source of truth for typed native RPC contracts in `frontend/shared/generated/rust/` (exported domain types plus `NativeRpcName`/`NativeRpcRequestMap`).
 
 ```sh
 npm run generate:ts-bindings   # Regenerates and Prettier-formats frontend/shared/generated/rust/
 npm run check:ts-bindings      # Fails if generated contracts drift from Rust structs (enforced in CI)
 ```
 
-We use `ts-rs` `12.0.1` (stable) rather than pre-1.0 `specta` (`2.0.0-rc`), and keep it feature-gated behind `ts-bindings` in `backend/Cargo.toml` so `default = []` stays empty and production binaries carry zero binding-generation dependencies. Do not edit files under `frontend/shared/generated/rust/` by hand; update the Rust type, rerun `npm run generate:ts-bindings`, and verify `frontend/app/lib/scoped-rpc.ts`, `frontend/app/lib/course-exchange.ts`, and `frontend/tests/rust-bindings.test.ts`.
+We use stable `ts-rs` rather than pre-1.0 `specta`, and keep it feature-gated behind `ts-bindings` in `backend/Cargo.toml` so `default = []` stays empty and production binaries carry zero binding-generation dependencies. Do not edit files under `frontend/shared/generated/rust/` by hand; update the Rust type, rerun `npm run generate:ts-bindings`, and verify `frontend/app/lib/scoped-rpc.ts`, `frontend/app/lib/course-exchange.ts`, and `frontend/tests/rust-bindings.test.ts`.
 
 ## Rules the code already follows
 
@@ -139,6 +144,8 @@ npm run lint
 npm run format:check
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test ops_runtime_1 docs_and_policy
 ```
+
+Local Rust builds can optionally enable `mold`/`lld` and `sccache` in the developer's personal `~/.cargo/config.toml` (do not commit them to a repo `.cargo/config.toml`, because CI runners and offline `packer.rs` builds do not preinstall those binaries). Production release binaries use `backend/Cargo.toml` `[profile.release]` (`opt-level = 3`, `lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`).
 
 Static builds require public `NUXT_PUBLIC_SUPABASE_URL` / `NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or compatibility `VITE_SUPABASE_*`) values. Synthetic values verify compilation only. Do not point mutating SQL/API/Playwright checks at ordinary development data.
 

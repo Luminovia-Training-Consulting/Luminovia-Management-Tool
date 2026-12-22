@@ -140,7 +140,7 @@ fn ece_encrypt_aes128gcm(
     let cipher = Aes128Gcm::new_from_slice(&cek)
         .map_err(|e| QaError::new(format!("AES-128-GCM key error: {e}")))?;
     let ciphertext = cipher
-        .encrypt(Nonce::from_slice(&nonce), plaintext.as_slice())
+        .encrypt(&Nonce::from(nonce), plaintext.as_slice())
         .map_err(|e| QaError::new(format!("AES-128-GCM encrypt error: {e}")))?;
 
     let mut body = Vec::with_capacity(21 + 65 + ciphertext.len());
@@ -194,7 +194,7 @@ fn ece_decrypt_aes128gcm(
     let cipher = Aes128Gcm::new_from_slice(&cek)
         .map_err(|e| QaError::new(format!("AES-128-GCM key error: {e}")))?;
     let mut plaintext = cipher
-        .decrypt(Nonce::from_slice(&nonce), ciphertext)
+        .decrypt(&Nonce::from(nonce), ciphertext)
         .map_err(|e| QaError::new(format!("AES-128-GCM decrypt error: {e}")))?;
     while plaintext.last() == Some(&0) {
         plaintext.pop();

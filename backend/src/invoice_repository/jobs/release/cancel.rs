@@ -29,11 +29,13 @@ pub(in crate::invoice_repository::jobs) async fn cancel(
             Err(DENIED)
         };
     }
-    let source = Locked::load(db, key).await?;
-    if source.own && short(source.first, Timestamp::now()) {
+    let source = Locked::load_allow_started(db, key).await?;
+    if source.own && (source.first <= Timestamp::now() || short(source.first, Timestamp::now())) {
         return Err(BAD);
     }
-    source.release(db, &request, why, true).await?;
+    source
+        .finish(db, Some(&request), why, true, !source.own)
+        .await?;
     Ok(Value::String(source.claim))
 }
 impl Locked {
@@ -44,10 +46,10 @@ impl Locked {
         why: &str,
         reopen: bool,
     ) -> Result<()> {
-        self.finish(db, Some(request), why, reopen).await
+        self.finish(db, Some(request), why, reopen, false).await
     }
     pub(super) async fn company_release(&self, db: &mut PgConnection, why: &str) -> Result<()> {
-        self.finish(db, None, why, true).await
+        self.finish(db, None, why, true, true).await
     }
     async fn finish(
         &self,
@@ -55,8 +57,9 @@ impl Locked {
         request: Option<&str>,
         why: &str,
         reopen: bool,
+        allow_started: bool,
     ) -> Result<()> {
-        if self.first <= Timestamp::now() {
+        if !allow_started && self.first <= Timestamp::now() {
             return Err(BAD);
         }
         close_assignment(db, &self.claim).await?;
