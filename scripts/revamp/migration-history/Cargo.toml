@@ -10,7 +10,7 @@ sea-query = { version = "=1.0.2", default-features = false, features = ["backend
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 sha2 = "0.11"
 base64 = "0.23"
-bcrypt = { version = "0.17", default-features = false, features = ["std", "zeroize"] }
+bcrypt = { version = "0.19", default-features = false, features = ["std", "zeroize"] }
 hmac = "0.13"
 pbkdf2 = "0.12"
 subtle = "2"
