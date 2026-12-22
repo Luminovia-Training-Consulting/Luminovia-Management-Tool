@@ -121,7 +121,7 @@ const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new D
   <div class="mx-auto grid min-w-0 max-w-screen-2xl gap-5">
     <PageHeader
       accent="blue"
-      :level="1"
+      :level="2"
       :eyebrow="day"
       :title="greeting"
       description="Kurse, Aufträge und Zusammenarbeit – dein Überblick für heute."

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Search } from 'lucide-vue-next'
-import { ref, type HTMLAttributes } from 'vue'
+import { computed, ref, type HTMLAttributes } from 'vue'
+import { RouterLink } from 'vue-router'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import { cn } from '~/lib/utils'
@@ -11,9 +12,11 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ submit: [term: string] }>()
 const term = ref('')
+const hasTerm = computed(() => term.value.trim().length > 0)
 
 function submit() {
   const value = term.value.trim()
+  term.value = ''
   emit('submit', value)
 }
 </script>
@@ -32,7 +35,7 @@ function submit() {
   >
     <Input
       v-model="term"
-      type="search"
+      type="text"
       name="q"
       autocomplete="off"
       maxlength="100"
@@ -42,15 +45,21 @@ function submit() {
       class="min-h-11 flex-1 rounded-none border-0 bg-transparent px-0 shadow-none hover:border-0 focus-visible:ring-0 md:text-sm"
     />
     <Button
+      v-if="hasTerm"
       type="submit"
       variant="tinted"
       size="icon"
       shape="pill"
       class="shrink-0 [&_svg]:size-5"
-      aria-label="Suchen"
-      title="Suchen"
+      :aria-label="props.label"
+      :title="props.label"
     >
       <Search aria-hidden="true" />
+    </Button>
+    <Button v-else as-child variant="tinted" size="icon" shape="pill" class="shrink-0 [&_svg]:size-5">
+      <RouterLink to="/search" aria-label="Portal durchsuchen" title="Portal durchsuchen">
+        <Search aria-hidden="true" />
+      </RouterLink>
     </Button>
   </form>
 </template>

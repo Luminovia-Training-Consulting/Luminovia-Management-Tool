@@ -37,8 +37,9 @@ watch(
   <section v-if="ctx" :key="revision" class="mx-auto grid w-full max-w-5xl min-w-0 gap-5">
     <PageHeader
       accent="lilac"
-      :level="1"
-      title="Einstellungen"
+      :level="2"
+      eyebrow="Einstellungen"
+      title="Konto & Darstellung"
       description="Konto, Darstellung, Sicherheit, Übersicht und Benachrichtigungen anpassen."
     >
       <template v-if="!ctx.academy" #actions>

@@ -103,7 +103,16 @@ function open(item: Appointment) {
   if (item.run && !item.job) void router.push({ path: '/courses', query: { run: item.run, view: 'course' } })
   else selected.value = item
 }
-const display = computed(() => (monthly.value ? (monthRows.value.get(day.value) ?? []) : visible.value))
+const hasMonthRows = computed(() => {
+  for (const list of monthRows.value.values()) if (list.length) return true
+  return false
+})
+const display = computed(() => {
+  if (!monthly.value) return visible.value
+  const dayItems = monthRows.value.get(day.value) ?? []
+  if (dayItems.length || hasMonthRows.value) return dayItems
+  return visible.value
+})
 const status = ref<'loading' | 'unavailable' | 'denied' | 'empty'>()
 const refresh = ref(0)
 const date = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })

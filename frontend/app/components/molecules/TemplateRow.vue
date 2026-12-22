@@ -28,7 +28,12 @@ const accent = computed(() => featureAccent(props.item.id))
       :aria-expanded="selected"
       @click="$emit('select')"
     >
-      <span class="flex items-start justify-between gap-2">
+      <strong
+        class="order-2 font-display text-base leading-snug font-bold tracking-tight wrap-anywhere text-foreground"
+      >
+        {{ templateName(item) }}
+      </strong>
+      <span class="order-1 flex items-start justify-between gap-2">
         <span :class="cn('grid size-10 shrink-0 place-items-center rounded-xl', accent.chip)">
           <Layers class="size-5" aria-hidden="true" />
         </span>
@@ -40,12 +45,7 @@ const accent = computed(() => featureAccent(props.item.id))
           <Badge v-if="item.exam_required" variant="warning">Prüfung</Badge>
         </span>
       </span>
-      <strong
-        class="font-display text-base leading-snug font-bold tracking-tight wrap-anywhere text-foreground"
-      >
-        {{ templateName(item) }}
-      </strong>
-      <span class="mt-auto flex items-center justify-between gap-2 border-t border-hairline pt-3">
+      <span class="order-3 mt-auto flex items-center justify-between gap-2 border-t border-hairline pt-3">
         <span class="text-xs font-medium text-muted-foreground">Vorlage öffnen</span>
         <span
           aria-hidden="true"

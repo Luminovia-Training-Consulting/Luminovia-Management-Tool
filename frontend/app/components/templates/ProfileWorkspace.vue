@@ -111,8 +111,9 @@ const showRightColumn = computed(
   <div v-else class="grid min-w-0 gap-5">
     <PageHeader
       accent="blue"
-      :level="1"
-      title="Mein Profil"
+      :level="2"
+      eyebrow="Mein Profil"
+      title="Profil & Qualifikationen"
       description="Pflege deine persönlichen Angaben, Qualifikationen und Nachweise."
     >
       <template #actions>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { useRoute } from '#app'
+import { useState } from '#app'
 import { RouterLink } from 'vue-router'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PortalSearchForm from '~/components/molecules/PortalSearchForm.vue'
@@ -86,12 +86,13 @@ async function run(next = false) {
     if (request.value === rpc) busy.value = false
   }
 }
-// The global header search hands its term over as ?q=; apply it once the RPC is available.
-const route = useRoute()
+// The global header search hands its term over in memory so private queries never enter URLs.
+const pendingSearch = useState<string>('portal-header-search', () => '')
 watch(
-  () => [route.query.q, request.value] as const,
+  () => [pendingSearch.value, request.value] as const,
   ([q, rpc]) => {
-    if (typeof q !== 'string' || !rpc) return
+    if (!q || !rpc) return
+    pendingSearch.value = ''
     term.value = q
     if (validSearch({ term: q.trim(), category: category.value })) void run()
   },

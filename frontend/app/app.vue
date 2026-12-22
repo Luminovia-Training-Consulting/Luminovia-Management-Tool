@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useHead, useRoute, useRuntimeConfig, useRouter } from '#app'
+import { computed, ref, watch } from 'vue'
+import { useHead, useRoute, useRuntimeConfig, useRouter, useState } from '#app'
 import { RouterLink } from 'vue-router'
 import { Bell } from 'lucide-vue-next'
 import { useAcademyAuthority } from '~/composables/useAcademyAuthority'
@@ -63,8 +63,13 @@ const documentTitle = computed(() => {
 useHead({ title: documentTitle })
 const accessible = computed(() => capabilities.value && editionAllows(capabilities.value, path.value))
 const portalSearch = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
+const pendingSearch = useState<string>('portal-header-search', () => '')
+watch(authenticated, (ok) => {
+  if (!ok) pendingSearch.value = ''
+})
 function search(term: string) {
-  void router.push(term ? { path: '/search', query: { q: term } } : '/search')
+  pendingSearch.value = term
+  void router.push('/search')
 }
 </script>
 <template>

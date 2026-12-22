@@ -83,8 +83,8 @@ useHead(() => ({ title: word('Hilfe & Support', 'Help & support') }))
     </nav>
     <PageHeader
       accent="mint"
-      :level="1"
-      :title="word('Hilfe & Anleitungen', 'Help & guides')"
+      :level="2"
+      :title="word('Hilfe & Support', 'Help & support')"
       :description="
         isInternal
           ? word(

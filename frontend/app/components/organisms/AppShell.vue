@@ -190,7 +190,7 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
           </Button>
           <div class="min-w-0 flex-1 lg:max-w-xs lg:flex-none xl:max-w-sm">
             <h1
-              class="truncate font-display text-base font-semibold tracking-tight max-lg:sr-only sm:text-lg"
+              class="truncate font-display text-base font-semibold tracking-tight sm:text-lg"
               :title="title"
             >
               {{ title }}

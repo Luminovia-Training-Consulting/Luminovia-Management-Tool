@@ -80,6 +80,7 @@ const word = (de: string, en: string) => (props.lang === 'de' ? de : en)
       <li v-for="({ item }, index) in results" :key="item.id">
         <a
           :href="linkHref({ area: activeArea || undefined, topic: item.id })"
+          :aria-label="item.title[lang]"
           :aria-current="normalizedTopic === item.id ? 'page' : undefined"
           :class="
             cn(

@@ -55,7 +55,7 @@ const isCompany = computed(() => roles.value.includes('client'))
     <section class="grid min-w-0 flex-1 gap-5" aria-label="Kursvorlagen">
       <PageHeader
         accent="lilac"
-        :level="1"
+        :level="2"
         title="Kursvorlagen"
         description="Vorlagen anlegen, strukturieren und für neue Durchführungen wiederverwenden."
       >
