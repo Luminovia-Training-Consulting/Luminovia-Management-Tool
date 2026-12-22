@@ -38,15 +38,14 @@ fn assert_rejected_any<T: std::fmt::Debug>(res: Result<T, QaError>, patterns: &[
     );
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Calls `copy_training_course` with the optional `(revision, request)` token pair.
 async fn call_copy(
     db: &TestDatabase,
     source: &str,
     person: &str,
     action: &str,
     plan: &Value,
-    revision: Option<&str>,
-    request: Option<&str>,
+    (revision, request): (Option<&str>, Option<&str>),
     zone: &str,
 ) -> Result<Value, QaError> {
     let rev_sql = match revision {
@@ -196,23 +195,14 @@ async fn db_training_course_reuse() {
         });
 
         assert_rejected_any(
-            call_copy(&db, &source, &lecturer, "preview", &options, None, None, "UTC").await,
+            call_copy(&db, &source, &lecturer, "preview", &options, (None, None), "UTC").await,
             &["insufficient_privilege", "42501"],
         );
 
         let review =
-            call_copy(&db, &source, &admin, "preview", &options, None, None, "UTC").await?;
+            call_copy(&db, &source, &admin, "preview", &options, (None, None), "UTC").await?;
         assert_eq!(
-            call_copy(
-                &db,
-                &source,
-                &admin,
-                "preview",
-                &options,
-                None,
-                None,
-                "Australia/Brisbane",
-            )
+            call_copy(&db, &source, &admin, "preview", &options, (None, None), "Australia/Brisbane")
             .await?,
             review
         );
@@ -260,16 +250,7 @@ async fn db_training_course_reuse() {
         let request = random_uuid();
         let review_rev = review["revision"].as_str().expect("review.revision");
         assert_rejected(
-            call_copy(
-                &db,
-                &source,
-                &admin,
-                "save",
-                &options,
-                Some(review_rev),
-                Some(&request),
-                "UTC",
-            )
+            call_copy(&db, &source, &admin, "save", &options, (Some(review_rev), Some(&request)), "UTC")
             .await,
             "review the new preview",
         );
@@ -279,46 +260,19 @@ async fn db_training_course_reuse() {
         );
 
         let fresh =
-            call_copy(&db, &source, &admin, "preview", &options, None, None, "UTC").await?;
+            call_copy(&db, &source, &admin, "preview", &options, (None, None), "UTC").await?;
         let fresh_rev = fresh["revision"].as_str().expect("fresh.revision");
-        let copied = call_copy(
-            &db,
-            &source,
-            &admin,
-            "save",
-            &options,
-            Some(fresh_rev),
-            Some(&request),
-            "Europe/Berlin",
-        )
+        let copied = call_copy(&db, &source, &admin, "save", &options, (Some(fresh_rev), Some(&request)), "Europe/Berlin")
         .await?;
         assert_eq!(
-            call_copy(
-                &db,
-                &source,
-                &admin,
-                "save",
-                &options,
-                Some(fresh_rev),
-                Some(&request),
-                "UTC",
-            )
+            call_copy(&db, &source, &admin, "save", &options, (Some(fresh_rev), Some(&request)), "UTC")
             .await?,
             copied
         );
         let mut modified_options = options.clone();
         modified_options["contact"] = json!(false);
         assert_rejected(
-            call_copy(
-                &db,
-                &source,
-                &admin,
-                "save",
-                &modified_options,
-                Some(fresh_rev),
-                Some(&request),
-                "UTC",
-            )
+            call_copy(&db, &source, &admin, "save", &modified_options, (Some(fresh_rev), Some(&request)), "UTC")
             .await,
             "committed values",
         );
@@ -442,22 +396,13 @@ async fn db_training_course_reuse() {
         none["venue"] = json!(false);
 
         let blank_review =
-            call_copy(&db, &source, &admin, "preview", &none, None, None, "UTC").await?;
+            call_copy(&db, &source, &admin, "preview", &none, (None, None), "UTC").await?;
         assert_eq!(blank_review["contact"], false);
         let blank_rev = blank_review["revision"]
             .as_str()
             .expect("blank_review.revision");
         let blank_req = random_uuid();
-        let blank = call_copy(
-            &db,
-            &source,
-            &admin,
-            "save",
-            &none,
-            Some(blank_rev),
-            Some(&blank_req),
-            "UTC",
-        )
+        let blank = call_copy(&db, &source, &admin, "save", &none, (Some(blank_rev), Some(&blank_req)), "UTC")
         .await?;
         let blank_id = blank["course_run_id"]
             .as_str()
@@ -580,7 +525,7 @@ async fn db_training_course_reuse() {
         .await?;
 
         let finance_options =
-            call_copy(&db, &source, &admin, "options", &json!({}), None, None, "UTC").await?;
+            call_copy(&db, &source, &admin, "options", &json!({}), (None, None), "UTC").await?;
         assert_eq!(
             finance_options,
             json!([
@@ -588,16 +533,7 @@ async fn db_training_course_reuse() {
             ])
         );
         assert_eq!(
-            call_copy(
-                &db,
-                &source,
-                &management,
-                "options",
-                &json!({}),
-                None,
-                None,
-                "UTC"
-            )
+            call_copy(&db, &source, &management, "options", &json!({}), (None, None), "UTC")
             .await?,
             json!([])
         );
@@ -606,45 +542,18 @@ async fn db_training_course_reuse() {
         offer_plan["offer_id"] = json!(source_job);
         offer_plan["offer_requirements"] = json!(true);
         assert_rejected_any(
-            call_copy(
-                &db,
-                &source,
-                &management,
-                "preview",
-                &offer_plan,
-                None,
-                None,
-                "UTC",
-            )
+            call_copy(&db, &source, &management, "preview", &offer_plan, (None, None), "UTC")
             .await,
             &["insufficient_privilege", "42501"],
         );
-        let offer_review = call_copy(
-            &db,
-            &source,
-            &admin,
-            "preview",
-            &offer_plan,
-            None,
-            None,
-            "UTC",
-        )
+        let offer_review = call_copy(&db, &source, &admin, "preview", &offer_plan, (None, None), "UTC")
         .await?;
         assert_eq!(offer_review["offer"]["base_total"].as_f64(), Some(200.0));
         let offer_rev = offer_review["revision"]
             .as_str()
             .expect("offer_review.revision");
         let offer_req = random_uuid();
-        let copied_offer_run = call_copy(
-            &db,
-            &source,
-            &admin,
-            "save",
-            &offer_plan,
-            Some(offer_rev),
-            Some(&offer_req),
-            "UTC",
-        )
+        let copied_offer_run = call_copy(&db, &source, &admin, "save", &offer_plan, (Some(offer_rev), Some(&offer_req)), "UTC")
         .await?;
         let copied_offer_run_id = copied_offer_run["course_run_id"]
             .as_str()

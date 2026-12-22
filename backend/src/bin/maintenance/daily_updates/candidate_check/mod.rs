@@ -523,7 +523,6 @@ mod migrations {
                     false,
                 )
                 .await?;
-                #[cfg_attr(not(unix), allow(unused_variables))]
                 let db_bytes: u128 = db_bytes_str
                     .parse()
                     .map_err(|_| "Invalid database size response.".to_owned())?;
@@ -533,7 +532,7 @@ mod migrations {
                         .map_err(|_| "Failed to stat postgres headroom.".to_owned())?;
                     let avail =
                         u128::from(stats.f_bavail).saturating_mul(u128::from(stats.f_frsize));
-                    if avail < db_bytes + MIGRATION_RESERVE_BYTES {
+                    if avail < db_bytes.saturating_add(MIGRATION_RESERVE_BYTES) {
                         return Err(
                             "Insufficient candidate database migration headroom.".to_owned()
                         );

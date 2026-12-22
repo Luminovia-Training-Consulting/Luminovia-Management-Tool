@@ -5422,9 +5422,11 @@ async fn academy_installation_impl(args: &[String]) -> Result<Value, String> {
             &pem,
             licence_path,
             key_path,
-            installation_id,
-            edition,
-            release,
+            super::academy_a::installation::ReleaseIdentity {
+                installation_id,
+                edition,
+                release_commit: release,
+            },
         )
         .await;
     }

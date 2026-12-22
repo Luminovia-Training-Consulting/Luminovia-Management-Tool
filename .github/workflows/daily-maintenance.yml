@@ -28,7 +28,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
@@ -67,7 +67,7 @@ jobs:
       matrix: ${{ steps.scan.outputs.matrix }}
       has_candidates: ${{ steps.scan.outputs.has_candidates }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
@@ -98,7 +98,7 @@ jobs:
       max-parallel: 4
       matrix: ${{ fromJSON(needs.discover.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.discover.outputs.base }}
           persist-credentials: false
@@ -109,7 +109,7 @@ jobs:
           cargo +1.100.1 build --locked --manifest-path scripts/revamp/migration-history/Cargo.toml --bin migration-history --target-dir "$RUNNER_TEMP/proof-verifier"
           echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
           echo "LUMINOVIA_PG_PROOF_VERIFIER=$RUNNER_TEMP/proof-verifier/debug/migration-history" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".node-version"
           cache: npm
@@ -131,7 +131,7 @@ jobs:
           git archive HEAD | tar -x -C "$RUNNER_TEMP/selfhost-baseline"
           cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates apply --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --component "$COMPONENT_ID"
       - if: steps.apply.outputs.changed == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".node-version"
           cache: npm
@@ -163,7 +163,7 @@ jobs:
           CANDIDATE_STATUS: ${{ steps.apply.outcome == 'success' && (steps.apply.outputs.changed != 'true' || (steps.dependencies.outcome == 'success' && steps.application.outcome == 'success' && steps.selfhost.outcome == 'success')) && 'passed' || 'failed' }}
         run: cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates export --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --component "$COMPONENT_ID" --status "$CANDIDATE_STATUS" --output "$RUNNER_TEMP/maintenance-result/result.json"
       - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: maintenance-component-${{ matrix.id }}
           path: ${{ runner.temp }}/maintenance-result/result.json
@@ -178,24 +178,24 @@ jobs:
     outputs:
       changed: ${{ steps.assemble.outputs.changed }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.discover.outputs.base }}
           persist-credentials: false
       - *build-pg-proof-verifier
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".node-version"
           cache: npm
           cache-dependency-path: |
             package-lock.json
             frontend/package-lock.json
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: maintenance-plan
           path: ${{ runner.temp }}/maintenance-plan
       - if: needs.discover.outputs.has_candidates == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: maintenance-component-*
           path: ${{ runner.temp }}/maintenance-components
@@ -205,7 +205,7 @@ jobs:
           git archive HEAD | tar -x -C "$RUNNER_TEMP/selfhost-baseline"
           cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates assemble --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --results "$RUNNER_TEMP/maintenance-components"
       - if: steps.assemble.outputs.changed == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".node-version"
           cache: npm
@@ -230,7 +230,7 @@ jobs:
       - if: steps.assemble.outputs.changed == 'true'
         run: cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates export --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --component combined --output "$RUNNER_TEMP/maintenance-combined/result.json"
       - if: steps.assemble.outputs.changed == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: maintenance-combined
           path: ${{ runner.temp }}/maintenance-combined/result.json
@@ -246,24 +246,24 @@ jobs:
     outputs:
       changed: ${{ steps.assemble.outputs.changed }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.discover.outputs.base }}
           persist-credentials: false
       - *build-pg-proof-verifier
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".node-version"
           cache: npm
           cache-dependency-path: |
             package-lock.json
             frontend/package-lock.json
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: maintenance-plan
           path: ${{ runner.temp }}/maintenance-plan
       - if: needs.discover.outputs.has_candidates == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: maintenance-component-*
           path: ${{ runner.temp }}/maintenance-components
@@ -274,7 +274,7 @@ jobs:
           git archive HEAD | tar -x -C "$RUNNER_TEMP/selfhost-baseline"
           cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates assemble --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --results "$RUNNER_TEMP/maintenance-components" --selection first
       - if: steps.assemble.outputs.changed == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".node-version"
           cache: npm
@@ -299,7 +299,7 @@ jobs:
       - if: steps.assemble.outputs.changed == 'true'
         run: cargo run --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --bin luminovia-maintenance -- --daily-updates export --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --component combined --output "$RUNNER_TEMP/maintenance-fallback/result.json"
       - if: steps.assemble.outputs.changed == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: maintenance-fallback
           path: ${{ runner.temp }}/maintenance-fallback/result.json
@@ -315,18 +315,18 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.discover.outputs.base }}
           persist-credentials: false
       - *build-pg-proof-verifier
       - if: needs.combined.result == 'success' && needs.combined.outputs.changed == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: maintenance-combined
           path: ${{ runner.temp }}/maintenance-selected
       - if: needs.combined.result == 'failure' && needs.fallback.result == 'success' && needs.fallback.outputs.changed == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: maintenance-fallback
           path: ${{ runner.temp }}/maintenance-selected

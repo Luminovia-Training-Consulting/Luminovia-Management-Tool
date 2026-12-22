@@ -63,26 +63,6 @@ fn validate_container(container: &str) -> Result<(), QaError> {
     Ok(())
 }
 
-fn validate_template_container(container: &str) -> Result<(), QaError> {
-    let valid = container
-        .strip_prefix("supabase_db_luminovia-portal-test")
-        .is_some_and(|suffix| {
-            suffix.is_empty()
-                || suffix.strip_prefix('-').is_some_and(|tag| {
-                    !tag.is_empty()
-                        && tag
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-                })
-        });
-    if !valid {
-        return Err(QaError::new(
-            "Only an owned isolated portal test database is permitted.",
-        ));
-    }
-    Ok(())
-}
-
 fn validate_owned_template(value: &str) -> Result<&str, QaError> {
     let valid = value
         .strip_prefix("portal_test_template_")
@@ -762,52 +742,6 @@ async fn initialize_database(
         replay_migrations_list(container, database, database_url, &files, None, None).await
     })
     .await
-}
-
-/// Replays the exact checked-in migration set once into a uniquely owned
-/// disposable template database, mirroring `prepareTestDatabaseTemplate`.
-pub async fn prepare_test_database_template(
-    container: &str,
-    template: &str,
-    database_url: Option<&str>,
-) -> Result<String, QaError> {
-    let name = validate_owned_template(template)?;
-    validate_template_container(container)?;
-    let backend = SqlBackend::from_env(container.to_owned(), true, database_url.map(str::to_owned));
-    if let Err(err) = initialize_database(name, &backend, None, container, database_url).await {
-        backend.close_pool(name).await;
-        let _ = backend
-            .execute(
-                "postgres",
-                &format!("drop database if exists {name} with (force)"),
-            )
-            .await;
-        backend.close_all_pools().await;
-        return Err(err);
-    }
-    backend.close_all_pools().await;
-    Ok(name.to_owned())
-}
-
-/// Drops an owned template database inside the isolated test container,
-/// mirroring `dropTestDatabaseTemplate`.
-pub async fn drop_test_database_template(
-    container: &str,
-    template: &str,
-    database_url: Option<&str>,
-) -> Result<(), QaError> {
-    let name = validate_owned_template(template)?;
-    validate_template_container(container)?;
-    let backend = SqlBackend::from_env(container.to_owned(), true, database_url.map(str::to_owned));
-    let res = backend
-        .execute(
-            "postgres",
-            &format!("drop database if exists {name} with (force)"),
-        )
-        .await;
-    backend.close_all_pools().await;
-    res?;
-    Ok(())
 }
 
 /// Configuration options for [`TestDatabase`] / [`with_test_database`].

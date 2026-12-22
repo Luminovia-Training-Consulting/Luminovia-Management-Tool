@@ -22,18 +22,17 @@ pub(super) async fn publish(
     );
     Ok(sqlx::query_with(s, a).fetch_optional(db).await?)
 }
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn paper(
-    db: &mut PgConnection,
-    run: &str,
-    revision: i32,
-    title: &str,
-    opens: String,
-    closes: String,
-    threshold: i32,
-    questions: String,
-    second: bool,
-) -> Result<()> {
+pub(super) struct PaperRow<'a> {
+    pub(super) run: &'a str,
+    pub(super) revision: i32,
+    pub(super) title: &'a str,
+    pub(super) opens: String,
+    pub(super) closes: String,
+    pub(super) threshold: i32,
+    pub(super) questions: String,
+    pub(super) second: bool,
+}
+pub(super) async fn paper(db: &mut PgConnection, row: PaperRow<'_>) -> Result<()> {
     let (s, a) = statement(
         Query::insert()
             .into_table(("private", "assess_text_papers"))
@@ -48,14 +47,14 @@ pub(super) async fn paper(
                 "second_reviewer_required",
             ])
             .values_panic([
-                uuid(run),
-                Expr::val(revision),
-                Expr::val(title),
-                timestamp(opens),
-                timestamp(closes),
-                Expr::val(threshold),
-                json(questions),
-                Expr::val(second),
+                uuid(row.run),
+                Expr::val(row.revision),
+                Expr::val(row.title),
+                timestamp(row.opens),
+                timestamp(row.closes),
+                Expr::val(row.threshold),
+                json(row.questions),
+                Expr::val(row.second),
             ]),
     );
     sqlx::query_with(s, a).execute(db).await?;

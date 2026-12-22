@@ -560,10 +560,12 @@ impl UploadLeaseDependencies for UploadVersion<'_> {
                 scan,
                 self.doc,
                 self.version,
-                "begin",
-                None,
-                Some(self.digest),
-                None,
+                ScanStep {
+                    action: "begin",
+                    lease_id: None,
+                    sha256: Some(self.digest),
+                    scanner_version: None,
+                },
             )
             .await
             .map_err(LeaseError)
@@ -589,10 +591,12 @@ impl UploadLeaseDependencies for UploadVersion<'_> {
                 scan,
                 self.doc,
                 self.version,
-                "end",
-                Some(&lease),
-                None,
-                None,
+                ScanStep {
+                    action: "end",
+                    lease_id: Some(&lease),
+                    sha256: None,
+                    scanner_version: None,
+                },
             )
             .await
             .map(|_| ())
@@ -789,10 +793,12 @@ impl UploadVersion<'_> {
                 scan,
                 self.doc,
                 self.version,
-                action,
-                Some(lease),
-                hash,
-                scanner,
+                ScanStep {
+                    action,
+                    lease_id: Some(lease),
+                    sha256: hash,
+                    scanner_version: scanner,
+                },
             )
             .await?;
         } else {
@@ -924,17 +930,27 @@ impl UploadVersion<'_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// One protected-scan lifecycle step for a document version.
+struct ScanStep<'a> {
+    action: &'a str,
+    lease_id: Option<&'a str>,
+    sha256: Option<&'a str>,
+    scanner_version: Option<&'a str>,
+}
+
 async fn protected_scan(
     state: &GatewayState,
     operation: &str,
     document_id: &str,
     version_id: &str,
-    action: &str,
-    lease_id: Option<&str>,
-    sha256: Option<&str>,
-    scanner_version: Option<&str>,
+    step: ScanStep<'_>,
 ) -> Result<String, Failure> {
+    let ScanStep {
+        action,
+        lease_id,
+        sha256,
+        scanner_version,
+    } = step;
     if !matches!(
         operation,
         "learning_upload_scan" | "course_submission_scan" | "academy_course_material_scan"

@@ -234,7 +234,8 @@ async fn read(db: &TestDatabase, id: &str, who: &str) -> Result<Value, QaError> 
         .ok_or_else(|| QaError::new("missing assignment_changes[0]"))
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Runs `assignment_change_action` with the `(idempotency_key, version)` pair;
+/// a `None` version is read as `manager` first.
 async fn act(
     db: &TestDatabase,
     manager: &str,
@@ -242,8 +243,7 @@ async fn act(
     id: &str,
     action: &str,
     note: &str,
-    key: &str,
-    version: Option<i64>,
+    (key, version): (&str, Option<i64>),
 ) -> Result<Value, QaError> {
     let effective_version = match version {
         Some(v) => v,
@@ -290,11 +290,19 @@ async fn approve(
         root,
         "accept",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
-    act(db, manager, first, root, "accept", "", &random_uuid(), None).await?;
+    act(
+        db,
+        manager,
+        first,
+        root,
+        "accept",
+        "",
+        (&random_uuid(), None),
+    )
+    .await?;
     act(
         db,
         manager,
@@ -302,8 +310,7 @@ async fn approve(
         sibling,
         "accept",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     act(
@@ -313,8 +320,7 @@ async fn approve(
         sibling,
         "accept",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     Ok(())
@@ -656,8 +662,7 @@ async fn verify_schedule(
             &partial,
             "submit",
             "",
-            &random_uuid(),
-            None,
+            (&random_uuid(), None),
         )
         .await?;
         assert_eq!(
@@ -671,8 +676,7 @@ async fn verify_schedule(
             &partial,
             "accept",
             "",
-            &random_uuid(),
-            None,
+            (&random_uuid(), None),
         )
         .await?;
         act(
@@ -682,8 +686,7 @@ async fn verify_schedule(
             &partial,
             "accept",
             "",
-            &random_uuid(),
-            None,
+            (&random_uuid(), None),
         )
         .await?;
         act(
@@ -693,8 +696,7 @@ async fn verify_schedule(
             &partial,
             "apply",
             "",
-            &random_uuid(),
-            None,
+            (&random_uuid(), None),
         )
         .await?;
         assert_eq!(
@@ -725,8 +727,7 @@ async fn verify_schedule(
             &stale_proposal,
             "submit",
             "",
-            &random_uuid(),
-            None,
+            (&random_uuid(), None),
         )
         .await?;
         act(
@@ -736,8 +737,7 @@ async fn verify_schedule(
             &stale_proposal,
             "accept",
             "",
-            &random_uuid(),
-            None,
+            (&random_uuid(), None),
         )
         .await?;
         act(
@@ -747,8 +747,7 @@ async fn verify_schedule(
             &stale_proposal,
             "accept",
             "",
-            &random_uuid(),
-            None,
+            (&random_uuid(), None),
         )
         .await?;
 
@@ -780,8 +779,7 @@ async fn verify_schedule(
             &stale_proposal,
             "apply",
             "",
-            &random_uuid(),
-            None,
+            (&random_uuid(), None),
         )
         .await
         .expect_err("expected linked offers changed error");
@@ -797,8 +795,7 @@ async fn verify_schedule(
             &stale_proposal,
             "withdraw",
             "Fictional newly staffed position",
-            &random_uuid(),
-            None,
+            (&random_uuid(), None),
         )
         .await?;
         println!(
@@ -948,8 +945,7 @@ async fn verify_schedule(
             &rejected,
             "submit",
             "",
-            &submit_key,
-            Some(1)
+            (&submit_key, Some(1))
         )
         .await?,
         json!(rejected)
@@ -962,8 +958,7 @@ async fn verify_schedule(
             &rejected,
             "submit",
             "",
-            &submit_key,
-            Some(1)
+            (&submit_key, Some(1))
         )
         .await?,
         json!(rejected)
@@ -993,8 +988,7 @@ async fn verify_schedule(
         &rejected,
         "coordinate",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await
     .expect_err("expected 42501 on customer coordinate");
@@ -1006,8 +1000,7 @@ async fn verify_schedule(
         &rejected,
         "accept",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await
     .expect_err("expected first coordinate error");
@@ -1022,8 +1015,7 @@ async fn verify_schedule(
             &rejected,
             "coordinate",
             "",
-            &coordinate_key,
-            Some(2)
+            (&coordinate_key, Some(2))
         )
         .await?,
         json!(rejected)
@@ -1036,8 +1028,7 @@ async fn verify_schedule(
             &rejected,
             "coordinate",
             "",
-            &coordinate_key,
-            Some(2)
+            (&coordinate_key, Some(2))
         )
         .await?,
         json!(rejected)
@@ -1088,8 +1079,7 @@ async fn verify_schedule(
         &duplicate,
         "submit",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await
     .expect_err("expected already open for this course error");
@@ -1102,8 +1092,7 @@ async fn verify_schedule(
         &rejected_sibling,
         "reject",
         "Fictional lecturer could not attend.",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     assert_eq!(
@@ -1117,8 +1106,7 @@ async fn verify_schedule(
         &rejected,
         "accept",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await
     .expect_err("expected no longer awaits consent error");
@@ -1168,8 +1156,7 @@ async fn verify_schedule(
         &root,
         "submit",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     let sibling = sibling_of(db, &root, &second_claim).await?;
@@ -1202,8 +1189,7 @@ async fn verify_schedule(
             &root,
             "accept",
             "",
-            &random_uuid(),
-            None,
+            (&random_uuid(), None),
         )
         .await
         .expect_err("expected finance authority error");
@@ -1216,8 +1202,7 @@ async fn verify_schedule(
         &root,
         "accept",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     act(
@@ -1227,8 +1212,7 @@ async fn verify_schedule(
         &root,
         "accept",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     assert_eq!(read(db, &root, &manager).await?["can_apply"], false);
@@ -1239,8 +1223,7 @@ async fn verify_schedule(
         &root,
         "apply",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await
     .expect_err("expected requires consent to the same shared schedule");
@@ -1260,8 +1243,7 @@ async fn verify_schedule(
         &sibling,
         "accept",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     act(
@@ -1271,8 +1253,7 @@ async fn verify_schedule(
         &sibling,
         "accept",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     assert_json_eq(
@@ -1290,8 +1271,7 @@ async fn verify_schedule(
         &sibling,
         "apply",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await
     .expect_err("expected 42501 on lecturer apply");
@@ -1305,8 +1285,7 @@ async fn verify_schedule(
             &sibling,
             "apply",
             "",
-            &random_uuid(),
-            None,
+            (&random_uuid(), None),
         )
         .await
         .expect_err("expected Current finance authority error");
@@ -1338,8 +1317,7 @@ async fn verify_schedule(
         &root,
         "apply",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await
     .expect_err("expected conflict with current commitments");
@@ -1379,8 +1357,7 @@ async fn verify_schedule(
             &root,
             "apply",
             "",
-            &apply_key,
-            Some(root_version)
+            (&apply_key, Some(root_version))
         ),
         act(
             db,
@@ -1389,8 +1366,7 @@ async fn verify_schedule(
             &sibling,
             "apply",
             "",
-            &sibling_apply_key,
-            Some(sibling_version)
+            (&sibling_apply_key, Some(sibling_version))
         ),
     );
     match (&app0, &app1) {
@@ -1404,8 +1380,7 @@ async fn verify_schedule(
                     &root,
                     "apply",
                     "",
-                    &apply_key,
-                    Some(root_version)
+                    (&apply_key, Some(root_version))
                 )
                 .await?,
                 json!(root)
@@ -1659,8 +1634,7 @@ async fn verify_schedule(
         &added,
         "submit",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     let added_sibling = sibling_of(db, &added, &second_claim).await?;
@@ -1672,8 +1646,7 @@ async fn verify_schedule(
         &added,
         "apply",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     let expanded = schedule(db, &run).await?;
@@ -1729,8 +1702,7 @@ async fn verify_schedule(
         &remove,
         "submit",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     let remove_sibling = sibling_of(db, &remove, &second_claim).await?;
@@ -1742,8 +1714,7 @@ async fn verify_schedule(
         &remove,
         "apply",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     assert_json_eq(
@@ -1834,8 +1805,7 @@ async fn verify_schedule(
         &later,
         "submit",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     let later_sibling = sibling_of(db, &later, &second_claim).await?;
@@ -1848,8 +1818,7 @@ async fn verify_schedule(
         &later,
         "apply",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await
     .expect_err("expected changed session has retained attendance evidence");
@@ -1871,8 +1840,7 @@ async fn verify_schedule(
         &later,
         "withdraw",
         "Fictional replacement of a blocked proposal.",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     let first_slot = &keep[0];
@@ -2044,8 +2012,7 @@ async fn verify_schedule(
         &remainder,
         "submit",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     let remainder_sibling = sibling_of(db, &remainder, &second_claim).await?;
@@ -2089,8 +2056,7 @@ async fn verify_schedule(
         &remainder,
         "apply",
         "",
-        &random_uuid(),
-        None,
+        (&random_uuid(), None),
     )
     .await?;
     let extended = schedule(db, &run).await?;

@@ -128,20 +128,33 @@ async fn create_file(
     Ok(FileFixture { id, version })
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Contract details passed to `register_executed_contract`.
+struct ContractRegistration<'a> {
+    owner: &'a str,
+    document: &'a FileFixture,
+    title: &'a str,
+    kind: &'a str,
+    parent: Option<&'a str>,
+    ends: &'a str,
+    key: &'a str,
+}
+
 async fn register_contract(
     db: &TestDatabase,
     admin: &str,
     effective: &str,
-    owner: &str,
-    document: &FileFixture,
-    title: &str,
-    kind: &str,
-    parent: Option<&str>,
-    ends: &str,
-    key: &str,
+    contract: ContractRegistration<'_>,
     aal: &str,
 ) -> Result<String, QaError> {
+    let ContractRegistration {
+        owner,
+        document,
+        title,
+        kind,
+        parent,
+        ends,
+        key,
+    } = contract;
     let parent_arg = match parent {
         Some(p) => SqlArg::Str(p),
         None => SqlArg::Null,
@@ -287,70 +300,22 @@ async fn db_commercial() {
                 &mut checks,
                 || async {
                     master_file = create_file(&db, &admin, &sha, &a, "contract", true).await?;
-                    let err = register_contract(
-                        &db,
-                        &admin,
-                        effective,
-                        &b,
-                        &master_file,
-                        "Executed fictional contract",
-                        "master",
-                        None,
-                        &expiry,
-                        &random_uuid(),
-                        "aal1",
-                    )
+                    let err = register_contract(&db, &admin, effective, ContractRegistration { owner: &b, document: &master_file, title: "Executed fictional contract", kind: "master", parent: None, ends: &expiry, key: &random_uuid() }, "aal1")
                     .await
                     .expect_err("expected wrong-owner rejection");
                     assert!(err.matches("owned by the lecturer"), "{err}");
 
                     let quarantine = create_file(&db, &admin, &sha, &a, "contract", false).await?;
-                    let err = register_contract(
-                        &db,
-                        &admin,
-                        effective,
-                        &a,
-                        &quarantine,
-                        "Executed fictional contract",
-                        "master",
-                        None,
-                        &expiry,
-                        &random_uuid(),
-                        "aal1",
-                    )
+                    let err = register_contract(&db, &admin, effective, ContractRegistration { owner: &a, document: &quarantine, title: "Executed fictional contract", kind: "master", parent: None, ends: &expiry, key: &random_uuid() }, "aal1")
                     .await
                     .expect_err("expected quarantined rejection");
                     assert!(err.matches("clean executed-contract"), "{err}");
 
                     let key = random_uuid();
-                    master = register_contract(
-                        &db,
-                        &admin,
-                        effective,
-                        &a,
-                        &master_file,
-                        "Executed master",
-                        "master",
-                        None,
-                        &expiry,
-                        &key,
-                        "aal1",
-                    )
+                    master = register_contract(&db, &admin, effective, ContractRegistration { owner: &a, document: &master_file, title: "Executed master", kind: "master", parent: None, ends: &expiry, key: &key }, "aal1")
                     .await?;
                     assert_eq!(
-                        register_contract(
-                            &db,
-                            &admin,
-                            effective,
-                            &a,
-                            &master_file,
-                            "Executed master",
-                            "master",
-                            None,
-                            &expiry,
-                            &key,
-                            "aal1",
-                        )
+                        register_contract(&db, &admin, effective, ContractRegistration { owner: &a, document: &master_file, title: "Executed master", kind: "master", parent: None, ends: &expiry, key: &key }, "aal1")
                         .await?,
                         master
                     );
@@ -463,53 +428,17 @@ async fn db_commercial() {
                 || async {
                     let short = create_file(&db, &admin, &sha, &a, "contract", true).await?;
                     let short_ends = qa::academy::format_utc_millis(now_ms + 30 * 86_400_000)?;
-                    register_contract(
-                        &db,
-                        &admin,
-                        effective,
-                        &a,
-                        &short,
-                        "Shorter replacement",
-                        "master",
-                        None,
-                        &short_ends,
-                        &random_uuid(),
-                        "aal1",
-                    )
+                    register_contract(&db, &admin, effective, ContractRegistration { owner: &a, document: &short, title: "Shorter replacement", kind: "master", parent: None, ends: &short_ends, key: &random_uuid() }, "aal1")
                     .await?;
                     let j = create_job(&db, &admin, start_ms, 0, 100, "EUR", true).await?;
                     assert_eq!(claim_job(&db, &a, &j).await?["status"], "prerequisite_missing");
 
                     master_file = create_file(&db, &admin, &sha, &a, "contract", true).await?;
-                    master = register_contract(
-                        &db,
-                        &admin,
-                        effective,
-                        &a,
-                        &master_file,
-                        "Renewed executed master",
-                        "master",
-                        None,
-                        &expiry,
-                        &random_uuid(),
-                        "aal1",
-                    )
+                    master = register_contract(&db, &admin, effective, ContractRegistration { owner: &a, document: &master_file, title: "Renewed executed master", kind: "master", parent: None, ends: &expiry, key: &random_uuid() }, "aal1")
                     .await?;
                     let amendment_file =
                         create_file(&db, &admin, &sha, &a, "contract", true).await?;
-                    addendum = register_contract(
-                        &db,
-                        &admin,
-                        effective,
-                        &a,
-                        &amendment_file,
-                        "Executed addendum",
-                        "addendum",
-                        Some(&master),
-                        &expiry,
-                        &random_uuid(),
-                        "aal1",
-                    )
+                    addendum = register_contract(&db, &admin, effective, ContractRegistration { owner: &a, document: &amendment_file, title: "Executed addendum", kind: "addendum", parent: Some(&master), ends: &expiry, key: &random_uuid() }, "aal1")
                     .await?;
                     let result = claim_job(&db, &a, &j).await?;
                     assert_eq!(result["status"], "confirmed");

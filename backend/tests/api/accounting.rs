@@ -38,7 +38,6 @@ fn build_http_client() -> Result<reqwest::Client, QaError> {
     Ok(builder.build()?)
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn upload_accounting_pdf(
     http: &reqwest::Client,
     base_url: &str,

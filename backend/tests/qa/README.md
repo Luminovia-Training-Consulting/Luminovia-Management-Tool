@@ -5,12 +5,12 @@ Shared integration-test harness for Rust database and API integration tests unde
 ## 1. File Conventions & Boilerplate
 
 - Name ported DB suites `backend/tests/db_<slug>.rs` and API checks `backend/tests/api_<slug>.rs` (or keep grouped tests in a single file with multiple `#[tokio::test]` functions).
-- Every integration test file using `mod qa;` must start with:
+- Every integration test file using `pub mod qa;` must start with:
 
 ```rust
 #![cfg(feature = "finance-db")]
 
-mod qa;
+pub mod qa;
 ```
 
 - **No `#[ignore]` on infra tests.** Guard every test that requires PostgreSQL or the local Supabase API with `qa::require_portal_test_mode`:
@@ -94,8 +94,6 @@ PORTAL_TEST_MODE=1 PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-<hex> \
   - `db.apply_password_only_permission_policy() -> Result<(), QaError>`
   - `db.database() -> &str`, `db.container() -> &str`
 - Cluster & fixture helpers:
-  - `prepare_test_database_template(container, template, database_url: Option<&str>) -> Result<String, QaError>`
-  - `drop_test_database_template(container, template, database_url: Option<&str>) -> Result<(), QaError>`
   - `with_migration_replay_lock(container, database_url: Option<&str>, || async { ... }) -> Result<T, QaError>`
   - `replay_fixture_history(container, database, sources: Option<&BTreeMap<String, String>>, before: Option<&str>, setup: Option<FixtureSetupFn>) -> Result<(), QaError>`
   - `container_sql(container, database, text, verbose) -> Result<String, QaError>`

@@ -1396,7 +1396,15 @@ fn match_node(
             min,
             max,
             lazy,
-        } => match_quant(inner, *min, *max, *lazy, 0, pos, chars, steps, cont),
+        } => {
+            let spec = QuantSpec {
+                inner,
+                min: *min,
+                max: *max,
+                lazy: *lazy,
+            };
+            match_quant(&spec, 0, pos, chars, steps, cont)
+        }
     }
 }
 
@@ -1416,18 +1424,28 @@ fn match_seq(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn match_quant(
-    inner: &RegexNode,
+/// Borrowed view of a `RegexNode::Quant` used while backtracking repetitions.
+struct QuantSpec<'a> {
+    inner: &'a RegexNode,
     min: usize,
     max: Option<usize>,
     lazy: bool,
+}
+
+fn match_quant(
+    spec: &QuantSpec<'_>,
     count: usize,
     pos: usize,
     chars: &[char],
     steps: &mut usize,
     cont: &dyn Fn(usize, &mut usize) -> bool,
 ) -> bool {
+    let &QuantSpec {
+        inner,
+        min,
+        max,
+        lazy,
+    } = spec;
     *steps += 1;
     if *steps > MAX_REGEX_STEPS {
         return false;
@@ -1443,7 +1461,7 @@ fn match_quant(
                 // Prevent zero-width repetition spin after satisfying `min`.
                 cont(next_pos, st)
             } else {
-                match_quant(inner, min, max, lazy, count + 1, next_pos, chars, st, cont)
+                match_quant(spec, count + 1, next_pos, chars, st, cont)
             }
         })
     {

@@ -364,19 +364,34 @@ pub fn sign_academy_browser_release(
     Ok(URL_SAFE_NO_PAD.encode(key.sign(msg.as_bytes()).to_bytes()))
 }
 
+/// Inputs for verifying one staged Academy browser release.
+pub struct BrowserReleaseCheck<'a> {
+    pub directory: &'a Path,
+    pub licence: &'a str,
+    pub licence_public_key: &'a [u8],
+    pub release_public_key: &'a [u8],
+    pub signature: &'a str,
+    pub expected_installation_id: &'a str,
+    pub expected_edition: &'a str,
+    pub expected_release_commit: &'a str,
+    pub now_ms: Option<i64>,
+}
+
 /// Verify the release signature, licence binding, and archive bytes.
-#[allow(clippy::too_many_arguments)]
 pub fn verify_academy_browser_release(
-    directory: &Path,
-    licence: &str,
-    licence_public_key: &[u8],
-    release_public_key: &[u8],
-    signature: &str,
-    expected_installation_id: &str,
-    expected_edition: &str,
-    expected_release_commit: &str,
-    now_ms: Option<i64>,
+    check: &BrowserReleaseCheck<'_>,
 ) -> Result<VerifiedRelease, AcademyError> {
+    let &BrowserReleaseCheck {
+        directory,
+        licence,
+        licence_public_key,
+        release_public_key,
+        signature,
+        expected_installation_id,
+        expected_edition,
+        expected_release_commit,
+        now_ms,
+    } = check;
     let (manifest, bytes) = read_academy_manifest(directory)?;
     let verified = verify_licence_offline(
         licence,

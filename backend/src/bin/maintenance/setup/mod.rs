@@ -14,6 +14,12 @@ pub(crate) mod academy {
             .and_then(|v| v.parse().ok())
             .ok_or("academy_runtime_bind_address")?;
         let project = identity.compose_project;
+        // `describe` only admits `https://<domain>` origins without a port.
+        let domain = identity
+            .portal_origin
+            .strip_prefix("https://")
+            .ok_or("academy_runtime_origin")?
+            .to_owned();
         let options = vec![
             "--output".into(),
             format!("{root}/runtime.env").into(),
@@ -26,7 +32,7 @@ pub(crate) mod academy {
             "--network".into(),
             identity.backend_network.into(),
         ];
-        let parsed = super::options::parse(&options)?;
+        let (output, parsed) = super::options::parse(&options)?;
         let mut server = super::settings::server(&parsed)?;
         server.extend([
             ("COMPOSE_PROJECT_NAME".to_owned(), project.clone()),
@@ -36,7 +42,7 @@ pub(crate) mod academy {
             ),
             ("ACADEMY_EDITION".to_owned(), identity.edition.to_owned()),
             ("ACADEMY_BIND_ADDRESS".to_owned(), bind.to_string()),
-            ("PORTAL_DOMAIN".to_owned(), identity.host),
+            ("PORTAL_DOMAIN".to_owned(), domain),
             ("PORTAL_WWW_DIR".to_owned(), identity.browser_directory),
             ("PORTAL_INVITES_ENABLED".to_owned(), "false".to_owned()),
             (
@@ -47,7 +53,7 @@ pub(crate) mod academy {
             ("STORAGE_TENANT_ID".to_owned(), project),
             ("SMTP_SENDER_NAME".to_owned(), "Academy".to_owned()),
         ]);
-        super::emit(&parsed, server)
+        super::emit(&output, &parsed, server)
     }
 }
 #[cfg(target_os = "linux")]
@@ -223,13 +229,10 @@ mod keys {
 }
 mod options {
     use reqwest::Url;
-    use std::path::PathBuf;
     #[cfg(target_os = "linux")]
-    use std::{collections::HashSet, ffi::OsString};
+    use std::{collections::HashSet, ffi::OsString, path::PathBuf};
 
     pub(super) struct Options {
-        #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-        pub(super) output: PathBuf,
         pub(super) portal: String,
         pub(super) api: String,
         pub(super) verify_path: String,
@@ -280,7 +283,6 @@ mod options {
     }
 
     pub(super) struct BuildRequest<'a> {
-        pub(super) output: PathBuf,
         pub(super) portal_raw: &'a str,
         pub(super) api_raw: &'a str,
         pub(super) data: String,
@@ -292,7 +294,6 @@ mod options {
 
     pub(super) fn build(req: BuildRequest<'_>) -> Result<Options, &'static str> {
         let BuildRequest {
-            output,
             portal_raw,
             api_raw,
             data,
@@ -325,7 +326,6 @@ mod options {
         let path = api_url.path().trim_end_matches('/');
         let verify_path = format!("{path}/auth/v1/verify");
         Ok(Options {
-            output,
             portal: portal.origin().ascii_serialization(),
             api,
             verify_path,
@@ -336,8 +336,9 @@ mod options {
         })
     }
 
+    /// Parse `--generate-env` arguments into the private output path and options.
     #[cfg(target_os = "linux")]
-    pub(super) fn parse(args: &[OsString]) -> Result<Options, &'static str> {
+    pub(super) fn parse(args: &[OsString]) -> Result<(PathBuf, Options), &'static str> {
         let mut values = std::collections::HashMap::<String, String>::new();
         let mut flags = HashSet::new();
         let mut i = 0;
@@ -380,8 +381,7 @@ mod options {
             .unwrap_or_else(|| "luminovia-portal-backend".into());
         let authenticator = flags.contains("--enable-authenticator");
         let security_notices = flags.contains("--enable-authenticator-security-notices");
-        build(BuildRequest {
-            output,
+        let options = build(BuildRequest {
             portal_raw: portal,
             api_raw: api,
             data,
@@ -389,7 +389,8 @@ mod options {
             authenticator,
             security_notices,
             allow_platform_absolute: false,
-        })
+        })?;
+        Ok((output, options))
     }
 }
 mod settings {
@@ -491,14 +492,12 @@ pub(crate) struct CandidateEnvConfig {
 /// Generate an isolated in-memory self-host server and notification configuration
 /// without spawning an external process.
 pub(crate) fn candidate_configuration(
-    output: &std::path::Path,
     portal_origin: &str,
     api_origin: &str,
     data_dir: &str,
     network: &str,
 ) -> Result<CandidateEnvConfig, &'static str> {
     let opts = options::build(options::BuildRequest {
-        output: output.to_path_buf(),
         portal_raw: portal_origin,
         api_raw: api_origin,
         data: data_dir.to_owned(),
@@ -524,8 +523,8 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), &'static str> {
         );
         return Ok(());
     }
-    let o = options::parse(args)?;
-    emit(&o, settings::server(&o)?)?;
+    let (output, o) = options::parse(args)?;
+    emit(&output, &o, settings::server(&o)?)?;
     println!("Private server, browser and notification settings created.");
     Ok(())
 }
@@ -543,7 +542,11 @@ fn render(values: &BTreeMap<String, String>) -> Result<String, &'static str> {
 }
 
 #[cfg(target_os = "linux")]
-fn emit(o: &options::Options, server: BTreeMap<String, String>) -> Result<(), &'static str> {
+fn emit(
+    output: &std::path::Path,
+    o: &options::Options,
+    server: BTreeMap<String, String>,
+) -> Result<(), &'static str> {
     let notification = super::relay_env::notification(&server)?;
     let public = BTreeMap::from([
         ("VITE_SUPABASE_URL".into(), o.api.clone()),
@@ -555,10 +558,5 @@ fn emit(o: &options::Options, server: BTreeMap<String, String>) -> Result<(), &'
                 .clone(),
         ),
     ]);
-    files::write(
-        &o.output,
-        &render(&server)?,
-        &render(&public)?,
-        &notification,
-    )
+    files::write(output, &render(&server)?, &render(&public)?, &notification)
 }

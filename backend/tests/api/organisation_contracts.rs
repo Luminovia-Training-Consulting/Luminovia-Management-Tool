@@ -54,14 +54,13 @@ async fn send_files_raw(
     Ok((status, resp_headers, resp_bytes))
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Uploads the `(bytes, file_name)` PDF as an organisation contract.
 async fn upload_contract_pdf(
     http: &reqwest::Client,
     url: &str,
     origin: &str,
     who: &TestActor,
-    bytes: &[u8],
-    name: &str,
+    (bytes, name): (&[u8], &str),
     request_id: &str,
     organisation_id: &str,
 ) -> Result<(u16, Value), QaError> {
@@ -199,16 +198,7 @@ async fn api_organisation_contracts() {
             json!({ "items": [], "has_more": false, "can_review": true })
         );
 
-        let (member_status, member_payload) = upload_contract_pdf(
-            &http,
-            &fixture.url,
-            origin,
-            &client,
-            &bytes,
-            name,
-            &request_id,
-            &company,
-        )
+        let (member_status, member_payload) = upload_contract_pdf(&http, &fixture.url, origin, &client, (&bytes, name), &request_id, &company)
         .await?;
         assert_eq!(
             member_status, 200,
@@ -221,32 +211,14 @@ async fn api_organisation_contracts() {
             .ok_or_else(|| QaError::new("member upload missing document.id"))?
             .to_owned();
 
-        let (cross_tenant_status, _) = upload_contract_pdf(
-            &http,
-            &fixture.url,
-            origin,
-            &client,
-            &bytes,
-            name,
-            &request_id,
-            &other_company,
-        )
+        let (cross_tenant_status, _) = upload_contract_pdf(&http, &fixture.url, origin, &client, (&bytes, name), &request_id, &other_company)
         .await?;
         assert_eq!(
             cross_tenant_status, 403,
             "A member cannot upload into another tenant"
         );
 
-        let (outsider_status, _) = upload_contract_pdf(
-            &http,
-            &fixture.url,
-            origin,
-            &outsider,
-            &bytes,
-            name,
-            &request_id,
-            &other_company,
-        )
+        let (outsider_status, _) = upload_contract_pdf(&http, &fixture.url, origin, &outsider, (&bytes, name), &request_id, &other_company)
         .await?;
         assert_eq!(
             outsider_status, 200,
@@ -335,16 +307,7 @@ async fn api_organisation_contracts() {
         )?;
         assert!(!ready().await?);
 
-        let (filed_status, filed_payload) = upload_contract_pdf(
-            &http,
-            &fixture.url,
-            origin,
-            &manager,
-            &bytes,
-            name,
-            &request_id,
-            &company,
-        )
+        let (filed_status, filed_payload) = upload_contract_pdf(&http, &fixture.url, origin, &manager, (&bytes, name), &request_id, &company)
         .await?;
         assert_eq!(
             filed_status, 200,
@@ -357,16 +320,7 @@ async fn api_organisation_contracts() {
             .ok_or_else(|| QaError::new("staff upload missing document.id"))?
             .to_owned();
 
-        let (replay_status, replay_payload) = upload_contract_pdf(
-            &http,
-            &fixture.url,
-            origin,
-            &manager,
-            &bytes,
-            name,
-            &request_id,
-            &company,
-        )
+        let (replay_status, replay_payload) = upload_contract_pdf(&http, &fixture.url, origin, &manager, (&bytes, name), &request_id, &company)
         .await?;
         assert_eq!(replay_status, 200);
         assert_eq!(replay_payload["document"]["id"], document_id);
@@ -484,16 +438,7 @@ async fn api_organisation_contracts() {
             "Membership revocation blocks existing downloads"
         );
         assert_eq!(
-            upload_contract_pdf(
-                &http,
-                &fixture.url,
-                origin,
-                &client,
-                &bytes,
-                name,
-                &request_id,
-                &company,
-            )
+            upload_contract_pdf(&http, &fixture.url, origin, &client, (&bytes, name), &request_id, &company)
             .await?
             .0,
             403,

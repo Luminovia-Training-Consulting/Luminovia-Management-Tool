@@ -11,7 +11,8 @@ use super::crypto_tools::{
     verify_licence_offline,
 };
 use super::customer_fulfilment::{
-    fulfilment_action, fulfilment_status, handoff_filename, licence_filename, review_licence,
+    LicenceReview, fulfilment_action, fulfilment_status, handoff_filename, licence_filename,
+    review_licence,
 };
 use super::draft_registry::{
     handoff_target, history_input, load_plan, public_review, read_private_json,
@@ -107,8 +108,7 @@ fn execute_command(args: &[String]) -> Result<Value, AcademyError> {
             require_registry_root(root)?;
             let req = parse_licence_request(&read_private_json(Path::new(&rest[0]), 16 * 1024)?)?;
             let (registry, _) = read_registry(root, None)?;
-            let (_, _, _, _, _, _, summary) = review_licence(&registry, &req)?;
-            Ok(summary)
+            Ok(review_licence(&registry, &req)?.summary)
         }
         "issue-licence" => {
             require_registry_root(root)?;
@@ -124,8 +124,15 @@ fn execute_command(args: &[String]) -> Result<Value, AcademyError> {
             }
             with_registry_lock(root, || {
                 let (mut registry, _) = read_registry(root, None)?;
-                let (terms, tier, approval_sha256, existing, previous, previous_terms, summary) =
-                    review_licence(&registry, &req)?;
+                let LicenceReview {
+                    terms,
+                    tier,
+                    approval_sha256,
+                    existing,
+                    previous,
+                    previous_terms,
+                    summary,
+                } = review_licence(&registry, &req)?;
                 if approval != &format!("ISSUE {approval_sha256}") {
                     return Err(AcademyError::new(
                         "academy_approval_mismatch",

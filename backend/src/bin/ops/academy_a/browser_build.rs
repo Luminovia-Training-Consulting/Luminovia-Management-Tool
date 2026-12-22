@@ -4,10 +4,10 @@ use super::AcademyError;
 use super::brand_assets::{extract_git_archive, load_academy_brand, read_bounded_regular};
 use super::browser_inventory::write_academy_browser_inventory;
 use super::browser_package::{
-    ArchiveEntry, BrowserManifest, BrowserMetadata, MANIFEST_NAME, MAX_FILE_BYTES, MAX_FILES,
-    MAX_TOTAL_BYTES, PACKAGE_NAME, approved_path, browser_archive, inventory, match_browser_key,
-    parse_manifest, sign_academy_browser_release, verify_academy_browser_package,
-    verify_academy_browser_release,
+    ArchiveEntry, BrowserManifest, BrowserMetadata, BrowserReleaseCheck, MANIFEST_NAME,
+    MAX_FILE_BYTES, MAX_FILES, MAX_TOTAL_BYTES, PACKAGE_NAME, approved_path, browser_archive,
+    inventory, match_browser_key, parse_manifest, sign_academy_browser_release,
+    verify_academy_browser_package, verify_academy_browser_release,
 };
 use super::common::{academy_operator_bin, checkout_root, validate_public_config};
 use super::contract::{build_catalogue, normalize_backend_url};
@@ -451,17 +451,17 @@ fn execute_package_cli(args: &[String]) -> Result<String, AcademyError> {
             .map_err(|_| AcademyError::new("academy_utf8", "Invalid licence UTF-8"))?;
             let l_key = read_bounded_regular(Path::new(lic_key), MAX_RELEASE_INPUT_BYTES)?;
             let r_key = read_bounded_regular(Path::new(rel_key), MAX_RELEASE_INPUT_BYTES)?;
-            let verified = verify_academy_browser_release(
-                Path::new(dir),
-                licence.trim(),
-                &l_key,
-                &r_key,
-                signature.trim(),
-                inst_id,
-                ed,
-                commit,
-                None,
-            )?;
+            let verified = verify_academy_browser_release(&BrowserReleaseCheck {
+                directory: Path::new(dir),
+                licence: licence.trim(),
+                licence_public_key: &l_key,
+                release_public_key: &r_key,
+                signature: signature.trim(),
+                expected_installation_id: inst_id,
+                expected_edition: ed,
+                expected_release_commit: commit,
+                now_ms: None,
+            })?;
             if let Some(key) = match_key {
                 match_browser_key(&verified.files, key)?;
             }

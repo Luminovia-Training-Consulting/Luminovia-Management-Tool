@@ -298,15 +298,19 @@ where
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Per-run identifiers and fixture values for one persistence probe.
+pub(super) struct ProbeFixture<'a> {
+    pub(super) initial_e2e_password: &'a str,
+    pub(super) id: &'a str,
+    pub(super) bucket: &'a str,
+    pub(super) payload: &'a str,
+}
+
 pub(super) async fn run_probe_body<FRun, FutRun>(
     checkout: &Path,
     service: &ApiCtx,
     anon: &ApiCtx,
-    initial_e2e_password: &str,
-    id: &str,
-    bucket: &str,
-    payload: &str,
+    fixture: ProbeFixture<'_>,
     state: &mut ProbeState,
     run_ops: &mut FRun,
 ) -> Result<(), RuntimeError>
@@ -314,6 +318,12 @@ where
     FRun: FnMut(Vec<String>) -> FutRun,
     FutRun: Future<Output = Result<(), RuntimeError>>,
 {
+    let ProbeFixture {
+        initial_e2e_password,
+        id,
+        bucket,
+        payload,
+    } = fixture;
     if std::env::var("PORTAL_TEST_MODE").as_deref() == Ok("1") {
         check_test_mode_seed_preservation(
             checkout,

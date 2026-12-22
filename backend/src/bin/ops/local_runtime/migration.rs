@@ -382,13 +382,15 @@ fn write_staged_file(path: &Path, bytes: &[u8]) -> Result<(), RuntimeError> {
 }
 
 fn create_private_dir(path: &Path) -> Result<(), RuntimeError> {
-    #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let builder = {
         use std::os::unix::fs::DirBuilderExt;
+        let mut builder = fs::DirBuilder::new();
         builder.mode(0o700);
-    }
+        builder
+    };
+    #[cfg(not(unix))]
+    let builder = fs::DirBuilder::new();
     builder.create(path).map_err(err_io)
 }
 

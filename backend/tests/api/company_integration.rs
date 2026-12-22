@@ -37,7 +37,7 @@ fn build_http_client() -> Result<reqwest::Client, QaError> {
     Ok(builder.build()?)
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Sends an HTTP request with the optional `(content_type, body)` payload pair.
 async fn send_raw(
     http: &reqwest::Client,
     base_url: &str,
@@ -45,8 +45,7 @@ async fn send_raw(
     path_and_query: &str,
     credential: Option<&str>,
     origin: Option<&str>,
-    content_type: Option<&str>,
-    body: Option<&str>,
+    (content_type, body): (Option<&str>, Option<&str>),
 ) -> Result<RawHttpResponse, QaError> {
     let endpoint = format!("{}{path_and_query}", base_url.trim_end_matches('/'));
     let mut headers = HeaderMap::new();
@@ -267,16 +266,7 @@ async fn api_company_integration() {
         )?;
 
         let default_index_path = format!("{INDEX_PATH}?limit=1");
-        let index_ok = send_raw(
-            &http,
-            &fixture.url,
-            Method::GET,
-            &default_index_path,
-            Some(cred_str(&initial)?),
-            None,
-            None,
-            None,
-        )
+        let index_ok = send_raw(&http, &fixture.url, Method::GET, &default_index_path, Some(cred_str(&initial)?), None, (None, None))
         .await?;
         assert_eq!(
             check_response(INDEX_PATH, "get", &index_ok, 200, None)?,
@@ -292,16 +282,7 @@ async fn api_company_integration() {
             })
         );
 
-        let browser_origin = send_raw(
-            &http,
-            &fixture.url,
-            Method::GET,
-            &default_index_path,
-            Some(cred_str(&initial)?),
-            Some("http://127.0.0.1:5273"),
-            None,
-            None,
-        )
+        let browser_origin = send_raw(&http, &fixture.url, Method::GET, &default_index_path, Some(cred_str(&initial)?), Some("http://127.0.0.1:5273"), (None, None))
         .await?;
         check_response(
             INDEX_PATH,
@@ -311,29 +292,11 @@ async fn api_company_integration() {
             Some("browser_origin_denied"),
         )?;
 
-        let no_cred = send_raw(
-            &http,
-            &fixture.url,
-            Method::GET,
-            &default_index_path,
-            None,
-            None,
-            None,
-            None,
-        )
+        let no_cred = send_raw(&http, &fixture.url, Method::GET, &default_index_path, None, None, (None, None))
         .await?;
         check_response(INDEX_PATH, "get", &no_cred, 401, Some("invalid_credential"))?;
 
-        let invalid_method = send_raw(
-            &http,
-            &fixture.url,
-            Method::POST,
-            &default_index_path,
-            Some(cred_str(&initial)?),
-            None,
-            None,
-            None,
-        )
+        let invalid_method = send_raw(&http, &fixture.url, Method::POST, &default_index_path, Some(cred_str(&initial)?), None, (None, None))
         .await?;
         assert_eq!(header_str(&invalid_method, "allow"), Some("GET"));
         check_response(
@@ -351,16 +314,7 @@ async fn api_company_integration() {
             "after=invalid",
             "sort=asc",
         ] {
-            let bad_query = send_raw(
-                &http,
-                &fixture.url,
-                Method::GET,
-                &format!("{INDEX_PATH}?{query}"),
-                Some(cred_str(&initial)?),
-                None,
-                None,
-                None,
-            )
+            let bad_query = send_raw(&http, &fixture.url, Method::GET, &format!("{INDEX_PATH}?{query}"), Some(cred_str(&initial)?), None, (None, None))
             .await?;
             check_response(INDEX_PATH, "get", &bad_query, 400, Some("invalid_query"))?;
         }
@@ -378,29 +332,11 @@ async fn api_company_integration() {
             ))
             .await?;
 
-        let at_limit = send_raw(
-            &http,
-            &fixture.url,
-            Method::GET,
-            &default_index_path,
-            Some(cred_str(&initial)?),
-            None,
-            None,
-            None,
-        )
+        let at_limit = send_raw(&http, &fixture.url, Method::GET, &default_index_path, Some(cred_str(&initial)?), None, (None, None))
         .await?;
         check_response(INDEX_PATH, "get", &at_limit, 200, None)?;
 
-        let limited = send_raw(
-            &http,
-            &fixture.url,
-            Method::GET,
-            &default_index_path,
-            Some(cred_str(&initial)?),
-            None,
-            None,
-            None,
-        )
+        let limited = send_raw(&http, &fixture.url, Method::GET, &default_index_path, Some(cred_str(&initial)?), None, (None, None))
         .await?;
         check_response(INDEX_PATH, "get", &limited, 429, Some("rate_limited"))?;
         assert_eq!(header_str(&limited, "retry-after"), Some("60"));
@@ -409,16 +345,7 @@ async fn api_company_integration() {
             issue_key(&admin.client, &company_a, Some(&initial)).await?,
             "Rotate fictional organisation key",
         )?;
-        let old_after_rotate = send_raw(
-            &http,
-            &fixture.url,
-            Method::GET,
-            &default_index_path,
-            Some(cred_str(&initial)?),
-            None,
-            None,
-            None,
-        )
+        let old_after_rotate = send_raw(&http, &fixture.url, Method::GET, &default_index_path, Some(cred_str(&initial)?), None, (None, None))
         .await?;
         check_response(
             INDEX_PATH,
@@ -427,16 +354,7 @@ async fn api_company_integration() {
             401,
             Some("invalid_credential"),
         )?;
-        let rotated_ok = send_raw(
-            &http,
-            &fixture.url,
-            Method::GET,
-            &default_index_path,
-            Some(cred_str(&rotated)?),
-            None,
-            None,
-            None,
-        )
+        let rotated_ok = send_raw(&http, &fixture.url, Method::GET, &default_index_path, Some(cred_str(&rotated)?), None, (None, None))
         .await?;
         check_response(INDEX_PATH, "get", &rotated_ok, 200, None)?;
 
@@ -501,16 +419,7 @@ async fn api_company_integration() {
             })
             .to_string();
             async move {
-                send_raw(
-                    &http,
-                    &base_url,
-                    Method::POST,
-                    ENROL_PATH,
-                    Some(&cred),
-                    None,
-                    Some("application/json"),
-                    Some(&payload),
-                )
+                send_raw(&http, &base_url, Method::POST, ENROL_PATH, Some(&cred), None, (Some("application/json"), Some(&payload)))
                 .await
             }
         };
@@ -520,30 +429,12 @@ async fn api_company_integration() {
             let cred = key["credential"].as_str().unwrap_or_default().to_owned();
             let path = format!("{REPORT_PATH}?course_id={course}");
             async move {
-                send_raw(
-                    &http,
-                    &base_url,
-                    Method::GET,
-                    &path,
-                    Some(&cred),
-                    None,
-                    None,
-                    None,
-                )
+                send_raw(&http, &base_url, Method::GET, &path, Some(&cred), None, (None, None))
                 .await
             }
         };
 
-        let wrong_enrol_method = send_raw(
-            &http,
-            &fixture.url,
-            Method::GET,
-            ENROL_PATH,
-            Some(cred_str(&writer)?),
-            None,
-            None,
-            None,
-        )
+        let wrong_enrol_method = send_raw(&http, &fixture.url, Method::GET, ENROL_PATH, Some(cred_str(&writer)?), None, (None, None))
         .await?;
         assert_eq!(header_str(&wrong_enrol_method, "allow"), Some("POST"));
         check_response(
@@ -561,30 +452,12 @@ async fn api_company_integration() {
         })
         .to_string();
         for body in ["{", "[]", extra_role_body.as_str()] {
-            let bad_enrol = send_raw(
-                &http,
-                &fixture.url,
-                Method::POST,
-                ENROL_PATH,
-                Some(cred_str(&writer)?),
-                None,
-                Some("application/json"),
-                Some(body),
-            )
+            let bad_enrol = send_raw(&http, &fixture.url, Method::POST, ENROL_PATH, Some(cred_str(&writer)?), None, (Some("application/json"), Some(body)))
             .await?;
             check_response(ENROL_PATH, "post", &bad_enrol, 400, Some("invalid_request"))?;
         }
 
-        let dup_course_report = send_raw(
-            &http,
-            &fixture.url,
-            Method::GET,
-            &format!("{REPORT_PATH}?course_id={course_a}&course_id={course_b}"),
-            Some(cred_str(&reader)?),
-            None,
-            None,
-            None,
-        )
+        let dup_course_report = send_raw(&http, &fixture.url, Method::GET, &format!("{REPORT_PATH}?course_id={course_a}&course_id={course_b}"), Some(cred_str(&reader)?), None, (None, None))
         .await?;
         check_response(
             REPORT_PATH,
@@ -595,16 +468,7 @@ async fn api_company_integration() {
         )?;
 
         assert_eq!(
-            send_raw(
-                &http,
-                &fixture.url,
-                Method::GET,
-                &default_index_path,
-                Some(cred_str(&reader)?),
-                None,
-                None,
-                None,
-            )
+            send_raw(&http, &fixture.url, Method::GET, &default_index_path, Some(cred_str(&reader)?), None, (None, None))
             .await?
             .status,
             401
@@ -727,16 +591,7 @@ async fn api_company_integration() {
             .await?;
         assert_eq!(report(&reader, &course_a).await?.status, 404);
         assert_eq!(
-            send_raw(
-                &http,
-                &fixture.url,
-                Method::GET,
-                &default_index_path,
-                Some(cred_str(&rotated)?),
-                None,
-                None,
-                None,
-            )
+            send_raw(&http, &fixture.url, Method::GET, &default_index_path, Some(cred_str(&rotated)?), None, (None, None))
             .await?
             .status,
             200,
@@ -757,16 +612,7 @@ async fn api_company_integration() {
             "Revoke fictional organisation key",
         )?;
         assert_eq!(
-            send_raw(
-                &http,
-                &fixture.url,
-                Method::GET,
-                &default_index_path,
-                Some(cred_str(&rotated)?),
-                None,
-                None,
-                None,
-            )
+            send_raw(&http, &fixture.url, Method::GET, &default_index_path, Some(cred_str(&rotated)?), None, (None, None))
             .await?
             .status,
             401
@@ -818,16 +664,7 @@ async fn api_company_integration() {
             Some("42501")
         );
 
-        let own_index = send_raw(
-            &http,
-            &fixture.url,
-            Method::GET,
-            &default_index_path,
-            Some(cred_str(&own_key)?),
-            None,
-            None,
-            None,
-        )
+        let own_index = send_raw(&http, &fixture.url, Method::GET, &default_index_path, Some(cred_str(&own_key)?), None, (None, None))
         .await?;
         let own_items = check_response(INDEX_PATH, "get", &own_index, 200, None)?;
         let own_ids: Vec<&str> = own_items["items"]
@@ -838,16 +675,7 @@ async fn api_company_integration() {
             .collect();
         assert_eq!(own_ids, vec![course_a.as_str()]);
 
-        let managed_index = send_raw(
-            &http,
-            &fixture.url,
-            Method::GET,
-            &default_index_path,
-            Some(cred_str(&managed_key)?),
-            None,
-            None,
-            None,
-        )
+        let managed_index = send_raw(&http, &fixture.url, Method::GET, &default_index_path, Some(cred_str(&managed_key)?), None, (None, None))
         .await?;
         let managed_items = check_response(INDEX_PATH, "get", &managed_index, 200, None)?;
         let managed_ids: Vec<&str> = managed_items["items"]
@@ -866,16 +694,7 @@ async fn api_company_integration() {
                 q(&company.id)
             ))
             .await?;
-        let after_member_removal = send_raw(
-            &http,
-            &fixture.url,
-            Method::GET,
-            &default_index_path,
-            Some(cred_str(&own_key)?),
-            None,
-            None,
-            None,
-        )
+        let after_member_removal = send_raw(&http, &fixture.url, Method::GET, &default_index_path, Some(cred_str(&own_key)?), None, (None, None))
         .await?;
         check_response(
             INDEX_PATH,

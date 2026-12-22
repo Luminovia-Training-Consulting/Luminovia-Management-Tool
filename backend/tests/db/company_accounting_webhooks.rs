@@ -955,17 +955,26 @@ type NextFn = Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = Result<(), QaError
 type RevokeFn =
     Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = Result<(), QaError>> + Send>> + Send>;
 
-#[allow(clippy::too_many_arguments)]
+/// Deferred actions [`verify_webhook_delivery_http`] triggers mid-verification.
+struct WebhookDeliverySteps {
+    publish_followups: FollowupFn,
+    publish_next: NextFn,
+    revoke: RevokeFn,
+}
+
 async fn verify_webhook_delivery_http(
     db: Arc<TestDatabase>,
     destination: &str,
     subscription: &Value,
     invoice: &str,
     event_type: &str,
-    publish_followups: FollowupFn,
-    publish_next: NextFn,
-    revoke: RevokeFn,
+    steps: WebhookDeliverySteps,
 ) -> Result<(), QaError> {
+    let WebhookDeliverySteps {
+        publish_followups,
+        publish_next,
+        revoke,
+    } = steps;
     let sub_id = subscription["id"]
         .as_str()
         .ok_or_else(|| QaError::new("subscription missing id"))?
@@ -1774,13 +1783,7 @@ async fn db_company_accounting_webhooks() {
         let company_for_revoke = company.clone();
         let receiver_id_for_revoke = receiver_id.clone();
 
-        verify_webhook_delivery_http(
-            db.clone(),
-            &dest_alias,
-            &receiver,
-            &http_invoice,
-            "invoice.registered",
-            Box::new(move || {
+        verify_webhook_delivery_http(db.clone(), &dest_alias, &receiver, &http_invoice, "invoice.registered", WebhookDeliverySteps { publish_followups: Box::new(move || {
                 Box::pin(async move {
                     settle_and_reverse(
                         &db_for_followups,
@@ -1797,8 +1800,7 @@ async fn db_company_accounting_webhooks() {
                         "credit_note.reversed",
                     ])
                 })
-            }),
-            Box::new(move || {
+            }), publish_next: Box::new(move || {
                 Box::pin(async move {
                     register_invoice(
                         &db_for_next,
@@ -1809,8 +1811,7 @@ async fn db_company_accounting_webhooks() {
                     .await?;
                     Ok(())
                 })
-            }),
-            Box::new(move || {
+            }), revoke: Box::new(move || {
                 Box::pin(async move {
                     rpc(
                         &db_for_revoke,
@@ -1821,8 +1822,7 @@ async fn db_company_accounting_webhooks() {
                     .await?;
                     Ok(())
                 })
-            }),
-        )
+            }) })
         .await?;
 
         let rotated: Value =

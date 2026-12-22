@@ -2,6 +2,7 @@
 //! Only the version re-read from quarantine may be promoted.
 use super::{
     document_http::Service,
+    upload_lease::ScanStep,
     upload_status::{current, terminal},
     uuid,
 };
@@ -53,10 +54,12 @@ impl UploadLeaseDependencies for Version<'_> {
                     scan,
                     self.doc,
                     self.version,
-                    "begin",
-                    None,
-                    Some(self.digest),
-                    None,
+                    ScanStep {
+                        action: "begin",
+                        lease_id: None,
+                        sha256: Some(self.digest),
+                        scanner_version: None,
+                    },
                 )
                 .await
                 .map_err(LeaseError)
@@ -74,10 +77,12 @@ impl UploadLeaseDependencies for Version<'_> {
                     scan,
                     self.doc,
                     self.version,
-                    "end",
-                    Some(&lease),
-                    None,
-                    None,
+                    ScanStep {
+                        action: "end",
+                        lease_id: Some(&lease),
+                        sha256: None,
+                        scanner_version: None,
+                    },
                 )
                 .await
                 .map(|_| ())
@@ -270,10 +275,12 @@ impl Version<'_> {
                     scan,
                     self.doc,
                     self.version,
-                    action,
-                    Some(lease),
-                    hash,
-                    scanner,
+                    ScanStep {
+                        action,
+                        lease_id: Some(lease),
+                        sha256: hash,
+                        scanner_version: scanner,
+                    },
                 )
                 .await?;
         } else {

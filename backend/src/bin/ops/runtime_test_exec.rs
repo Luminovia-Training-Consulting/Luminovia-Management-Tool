@@ -207,7 +207,7 @@ pub async fn run_command(
         buf
     });
 
-    #[cfg_attr(not(unix), allow(unused_variables))]
+    #[cfg(unix)]
     let pid = child.id();
     let mut termination: Option<&'static str> = None;
 

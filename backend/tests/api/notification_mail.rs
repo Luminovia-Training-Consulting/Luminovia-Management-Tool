@@ -452,16 +452,15 @@ struct CompanyScope {
     run: String,
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Asserts one accepted delivery whose body omits every `forbidden` fragment
+/// (template source, private question, private answer).
 fn verify_delivery(
     result: &Value,
     delivery_id: &str,
     learner_email: &str,
     subject: &str,
     body_start: &str,
-    template: &str,
-    private_question: &str,
-    private_answer: &str,
+    forbidden: [&str; 3],
 ) {
     assert_eq!(result["counts"]["accepted"], 1);
     assert_eq!(result["counts"]["rpc_errors"], 0);
@@ -479,9 +478,9 @@ fn verify_delivery(
         .expect("Expected string email body");
     assert!(body.starts_with(body_start));
     assert!(body.contains("http://127.0.0.1:5273/notifications"));
-    assert!(!body.contains(template));
-    assert!(!body.contains(private_question));
-    assert!(!body.contains(private_answer));
+    for fragment in forbidden {
+        assert!(!body.contains(fragment));
+    }
 }
 
 async fn set_company_premium(
@@ -978,16 +977,7 @@ async fn api_notification_mail() {
         assert_eq!(off_result["counts"]["suppressed"], 1);
         assert_eq!(outbox_state(&fixture, &pending_a_notif).await?, "suppressed");
         assert_eq!(outbox_state(&fixture, &pending_b_notif).await?, "accepted");
-        verify_delivery(
-            &off_result,
-            &pending_b_delivery,
-            &learner.email,
-            "Luminovia: Reply to a course question",
-            "Reply to a course question",
-            &template,
-            private_question,
-            private_answer,
-        );
+        verify_delivery(&off_result, &pending_b_delivery, &learner.email, "Luminovia: Reply to a course question", "Reply to a course question", [&template, private_question, private_answer]);
 
         set_company_premium(&admin, &company_a, true, 2).await?;
         assert!(learner_inbox_ids(&learner).await?.contains(&pending_a_notif));
@@ -1015,16 +1005,7 @@ async fn api_notification_mail() {
         )
         .await?;
         let fresh_result = run_worker(&fixture.service, "accepted").await?;
-        verify_delivery(
-            &fresh_result,
-            &fresh_a_delivery,
-            &learner.email,
-            "Luminovia: Antwort auf eine Kursfrage",
-            "Antwort auf eine Kursfrage",
-            &template,
-            private_question,
-            private_answer,
-        );
+        verify_delivery(&fresh_result, &fresh_a_delivery, &learner.email, "Luminovia: Antwort auf eine Kursfrage", "Antwort auf eine Kursfrage", [&template, private_question, private_answer]);
         assert_ne!(fresh_result["ids"][0], off_result["ids"][0]);
         assert_eq!(outbox_state(&fixture, &fresh_a_notif).await?, "accepted");
         assert_eq!(

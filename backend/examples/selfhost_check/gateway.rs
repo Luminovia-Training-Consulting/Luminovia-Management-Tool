@@ -108,13 +108,15 @@ fn write_private(path: &Path, contents: &str) -> Result<(), &'static str> {
 }
 
 fn prepare(here: &Path, directory: &Path, server: &Env) -> Result<(), &'static str> {
-    #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut builder = DirBuilder::new();
     #[cfg(unix)]
-    {
+    let builder = {
         use std::os::unix::fs::DirBuilderExt;
+        let mut builder = DirBuilder::new();
         builder.mode(0o700);
-    }
+        builder
+    };
+    #[cfg(not(unix))]
+    let builder = DirBuilder::new();
     builder
         .create(directory)
         .map_err(|_| "Could not create private gateway configuration directory.")?;

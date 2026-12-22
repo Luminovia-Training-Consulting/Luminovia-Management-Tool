@@ -120,23 +120,20 @@ impl GitHubPreview {
                 let pid = state["pid"].as_i64().unwrap_or(0);
                 let session = state["session"].as_str().unwrap_or("");
                 let state_phase = state["phase"].as_str().unwrap_or("stopped");
-                #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
-                let mut alive = false;
                 #[cfg(target_os = "linux")]
-                if pid > 1
+                let alive = pid > 1
                     && session.len() == 36
-                    && let Ok(cmd_bytes) = fs::read(format!("/proc/{pid}/cmdline"))
-                {
-                    let cmd = String::from_utf8_lossy(&cmd_bytes);
-                    if cmd.contains("--runtime-supervisor")
-                        && cmd.contains("luminovia-ops")
-                        && cmd.contains(session)
-                    {
-                        alive = true;
-                    }
-                }
+                    && fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|cmd_bytes| {
+                        let cmd = String::from_utf8_lossy(&cmd_bytes);
+                        cmd.contains("--runtime-supervisor")
+                            && cmd.contains("luminovia-ops")
+                            && cmd.contains(session)
+                    });
                 #[cfg(not(target_os = "linux"))]
-                let _ = (pid, session, state_phase);
+                let alive = {
+                    let _ = (pid, session);
+                    false
+                };
                 phase = if alive {
                     state_phase.to_owned()
                 } else {

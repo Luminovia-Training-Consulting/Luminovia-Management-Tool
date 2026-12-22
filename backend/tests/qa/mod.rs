@@ -4,9 +4,13 @@
 //! Integration test files in `backend/tests/` declare:
 //! ```ignore
 //! #![cfg(feature = "finance-db")]
-//! mod qa;
+//! pub mod qa;
 //! ```
-#![allow(dead_code)]
+//!
+//! The module is declared `pub` so each test crate exports the harness as its
+//! public API: every binary uses a different subset, and `pub` keeps unused
+//! public helpers from tripping `dead_code` without lint suppressions. Private
+//! items must still be used.
 
 pub mod academy;
 pub mod api;
@@ -15,7 +19,6 @@ pub mod db;
 pub mod takeover;
 pub mod util;
 
-#[allow(unused_imports)]
 pub use util::QaError;
 
 /// Returns `true` when `PORTAL_TEST_MODE=1` is set in the environment.

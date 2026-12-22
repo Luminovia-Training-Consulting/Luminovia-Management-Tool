@@ -120,18 +120,28 @@ pub fn replay_expected_ledger() -> Result<Value, String> {
     serde_json::from_str(&out).map_err(|_| "academy_migration_database_rejected".to_owned())
 }
 
+/// The installation, edition, and release commit a licence is bound to.
+#[derive(Clone, Copy)]
+pub struct ReleaseIdentity<'a> {
+    pub installation_id: &'a str,
+    pub edition: &'a str,
+    pub release_commit: &'a str,
+}
+
 /// Run `academy-installation --migrate` against a clean release checkout.
-#[allow(clippy::too_many_arguments)]
 pub async fn migrate_academy_installation(
     operator_bin: &Path,
     envelope: &str,
     public_key_pem: &str,
     licence_path: &Path,
     key_path: &Path,
-    installation_id: &str,
-    edition: &str,
-    release: &str,
+    identity: ReleaseIdentity<'_>,
 ) -> Result<Value, String> {
+    let ReleaseIdentity {
+        installation_id,
+        edition,
+        release_commit: release,
+    } = identity;
     require_replay_mode()?;
     let root = std::env::var("PORTAL_ACADEMY_RUNTIME_ROOT")
         .map_err(|_| "academy_migration_requires_private_compose_runtime".to_owned())?;
@@ -218,17 +228,19 @@ pub async fn migrate_academy_installation(
 }
 
 /// Apply a verified successor licence to the running database under the compose witness.
-#[allow(clippy::too_many_arguments)]
 pub fn renew_academy_licence_in_runtime(
     root: &Path,
     previous_envelope: &str,
     envelope: &str,
     public_key_bytes: &[u8],
-    installation_id: &str,
-    edition: &str,
-    release_commit: &str,
+    identity: ReleaseIdentity<'_>,
     now_ms: Option<i64>,
 ) -> Result<(), AcademyError> {
+    let ReleaseIdentity {
+        installation_id,
+        edition,
+        release_commit,
+    } = identity;
     let renewal = verify_licence_renewal_offline(
         previous_envelope,
         envelope,

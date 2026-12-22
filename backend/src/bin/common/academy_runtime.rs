@@ -17,10 +17,6 @@ pub(crate) struct Runtime<'a> {
     pub data_directory: String,
     backup_directory: String,
     pub browser_directory: String,
-    #[serde(skip)]
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    // Used by academy_registry and Linux-only setup::academy.
-    pub host: String,
 }
 
 pub(crate) fn describe(args: &[OsString]) -> Result<Runtime<'_>, &'static str> {
@@ -74,7 +70,6 @@ pub(crate) fn describe(args: &[OsString]) -> Result<Runtime<'_>, &'static str> {
         version: 1,
         installation_id: installation,
         edition,
-        host: host.to_owned(),
         api_base_url: format!("{origin}/backend"),
         portal_origin: origin,
         backend_network: format!("{project}-backend"),

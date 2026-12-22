@@ -3,13 +3,13 @@
 //! Ported from `scripts/academy-install-browser.mjs`.
 
 use super::AcademyError;
-use super::check_public::plan_academy_staging;
+use super::check_public::{SignedRelease, plan_academy_staging};
 use super::common::{
     academy_mail_overlay, academy_operator_bin, academy_plan, parse_env_bytes,
     read_handoff_bounded, require_private_directory,
 };
 use super::crypto_tools::{verify_licence_offline, verify_licence_renewal_offline};
-use super::installation::renew_academy_licence_in_runtime;
+use super::installation::{ReleaseIdentity, renew_academy_licence_in_runtime};
 use super::maintenance_lock::{
     acquire_academy_browser_maintenance_lock, require_stopped_academy_ingress,
     write_public_browser_file,
@@ -40,19 +40,19 @@ fn pick_keys(val: &Value, keys: &[&str]) -> Value {
     Value::Object(map)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn install_academy_browser(
     root: &Path,
     config: &Value,
-    directory: &Path,
-    signature: &str,
-    licence: &str,
-    licence_public_key: &[u8],
-    release_public_key: &[u8],
+    release: SignedRelease<'_>,
     replace_revision: Option<&str>,
     previous_licence: Option<&str>,
     now_ms: Option<i64>,
 ) -> Result<Value, AcademyError> {
+    let SignedRelease {
+        licence,
+        licence_public_key,
+        ..
+    } = release;
     if !root.is_absolute() || !same_canonical_path(root) {
         return Err(AcademyError::new(
             "academy_install_runtime_path",
@@ -149,17 +149,7 @@ pub fn install_academy_browser(
         ));
     }
 
-    let staging = plan_academy_staging(
-        config,
-        &public_values,
-        directory,
-        signature,
-        licence,
-        licence_public_key,
-        release_public_key,
-        now_ms,
-        renewal,
-    )?;
+    let staging = plan_academy_staging(config, &public_values, release, now_ms, renewal)?;
 
     let inst_id = staging.plan["release"]["installation_id"]
         .as_str()
@@ -363,9 +353,11 @@ pub fn install_academy_browser(
                     prev_lic,
                     licence,
                     licence_public_key,
-                    inst_id,
-                    edition,
-                    commit,
+                    ReleaseIdentity {
+                        installation_id: inst_id,
+                        edition,
+                        release_commit: commit,
+                    },
                     now_ms,
                 )?;
                 if already_staged {
@@ -499,11 +491,13 @@ fn execute_cli(args: &[String]) -> Result<Value, AcademyError> {
     install_academy_browser(
         root,
         &config,
-        directory,
-        sig.trim(),
-        lic.trim(),
-        &lic_key,
-        &rel_key,
+        SignedRelease {
+            directory,
+            signature: sig.trim(),
+            licence: lic.trim(),
+            licence_public_key: &lic_key,
+            release_public_key: &rel_key,
+        },
         replace_rev,
         prev_lic_owned.as_deref(),
         None,

@@ -6,7 +6,7 @@
 
 #![cfg(feature = "finance-db")]
 
-mod qa;
+pub mod qa;
 
 #[path = "ops_academy_cli_b/client_assets.rs"]
 mod client_assets;

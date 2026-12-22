@@ -75,7 +75,7 @@ Track the latest stable compatible releases across the stack instead of unreview
 | ESLint / Prettier / `typescript-eslint` / `globals` | Latest stable (`daily-maintenance.yml`) | Root `package.json` |
 | Supabase CLI | Latest stable (`daily-maintenance.yml`) | Root `package.json` |
 | `ts-rs` | Latest stable (optional `ts-bindings` feature) | `backend/Cargo.toml` |
-| Rust crates (`zip`, `base64`, `tar`, `reqwest`, RustCrypto) | SemVer caret latest stable (`Cargo.lock` verified via `--locked`) | `backend/Cargo.toml` (`redb` stays on its major format line to preserve on-disk DB files) |
+| Rust crates (`zip`, `base64`, `tar`, `reqwest`, RustCrypto) | SemVer caret latest stable (`Cargo.lock` verified via `--locked`) | `backend/Cargo.toml`, `scripts/revamp/migration-history/Cargo.toml`, `deploy/hostinger/monitoring/Cargo.toml` (`redb` only backs the migration-history Storage drill's anonymous temp index, so its major can advance without an on-disk format migration) |
 
 Check compatible peer families together during scheduled dependency updates; do not mix unrelated upgrades into feature PRs or run blanket `audit fix --force`.
 

@@ -281,7 +281,6 @@ fn publish_encrypted_archive(source: &Path, destination: &Path) -> RecoveryResul
     Ok(())
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn is_valid_posix_runtime_path(value: &str) -> bool {
     value.starts_with('/')
         && (value == "/" || !value.ends_with('/'))
@@ -291,7 +290,6 @@ fn is_valid_posix_runtime_path(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'-'))
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn root_directory(value: &str, existing: bool) -> RecoveryResult<PathBuf> {
     if !is_valid_posix_runtime_path(value) {
         return fail("give the exact absolute academy runtime path");
@@ -321,7 +319,6 @@ fn is_digest(value: &str) -> bool {
     })
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn is_age_recipient(value: &str) -> bool {
     value.strip_prefix("age1").is_some_and(|key| {
         key.len() == 58
@@ -567,7 +564,6 @@ fn resolve_like_python(path: &Path) -> PathBuf {
 }
 
 impl Docker<RealDockerCommand> {
-    #[cfg(target_os = "linux")]
     fn new(project: String) -> RecoveryResult<Self> {
         let cmd = RealDockerCommand;
         let info = cmd.run(&["info", "--format", "{{json .DockerRootDir}}"])?;
@@ -1538,7 +1534,6 @@ impl Drop for EncryptorChild {
     }
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn encrypt_with_process(
     output: &Path,
     recipient: &str,
@@ -1583,7 +1578,6 @@ fn encrypt_with_process(
     Ok(())
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn pack(
     root: &Path,
     output: &Path,
@@ -1763,7 +1757,6 @@ fn sha256_hex_reader(mut reader: impl Read) -> io::Result<String> {
     Ok(encode_lower(hasher.finalize().as_slice()))
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn unpack(
     bundle: &Path,
     key: &Path,
@@ -1817,7 +1810,6 @@ fn create_private_dir(path: &Path) -> RecoveryResult<()> {
     Ok(())
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn create_private_tempdir(prefix: &str, dir: &Path) -> RecoveryResult<TempDir> {
     let mut builder = Builder::new();
     builder.prefix(prefix);
@@ -1829,7 +1821,6 @@ fn create_private_tempdir(prefix: &str, dir: &Path) -> RecoveryResult<TempDir> {
     Ok(builder.tempdir_in(dir)?)
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn backup(
     root: &Path,
     expected: &ExpectedIdentity,
@@ -1879,7 +1870,6 @@ fn backup(
     }))
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn restore(
     root: &Path,
     expected: &ExpectedIdentity,
@@ -1965,7 +1955,6 @@ struct ParsedArgs {
     sha256: Option<String>,
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn parse_cli_args(args: &[OsString]) -> RecoveryResult<ParsedArgs> {
     if args.len() < 4 {
         return fail(
@@ -2042,7 +2031,6 @@ fn parse_cli_args(args: &[OsString]) -> RecoveryResult<ParsedArgs> {
     })
 }
 
-#[cfg(target_os = "linux")]
 fn make_absolute(path: &Path) -> io::Result<PathBuf> {
     if path.is_absolute() {
         Ok(path.to_path_buf())
@@ -2052,41 +2040,33 @@ fn make_absolute(path: &Path) -> io::Result<PathBuf> {
 }
 
 fn run_inner(args: &[OsString]) -> RecoveryResult<String> {
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = args;
-        fail("run recovery as the Linux installation administrator with sudo")
+    if !rustix::process::geteuid().is_root() {
+        return fail("run recovery as the Linux installation administrator with sudo");
     }
-    #[cfg(target_os = "linux")]
-    {
-        if !rustix::process::geteuid().is_root() {
-            return fail("run recovery as the Linux installation administrator with sudo");
-        }
-        let parsed = parse_cli_args(args)?;
-        let root = root_directory(&parsed.runtime_root, parsed.saving)?;
-        let expected = identity_for(&root, &parsed.installation_id, &parsed.release)?;
-        let docker = Docker::new(expected.compose_project.clone())?;
-        let result = if parsed.saving {
-            backup(
-                &root,
-                &expected,
-                parsed.recipient.as_deref().unwrap_or_default(),
-                &docker,
-            )?
-        } else {
-            let bundle = make_absolute(parsed.bundle.as_deref().unwrap_or(Path::new("")))?;
-            let identity = make_absolute(parsed.identity.as_deref().unwrap_or(Path::new("")))?;
-            restore(
-                &root,
-                &expected,
-                &bundle,
-                &identity,
-                parsed.sha256.as_deref().unwrap_or_default(),
-                &docker,
-            )?
-        };
-        Ok(serde_json::to_string(&result)?)
-    }
+    let parsed = parse_cli_args(args)?;
+    let root = root_directory(&parsed.runtime_root, parsed.saving)?;
+    let expected = identity_for(&root, &parsed.installation_id, &parsed.release)?;
+    let docker = Docker::new(expected.compose_project.clone())?;
+    let result = if parsed.saving {
+        backup(
+            &root,
+            &expected,
+            parsed.recipient.as_deref().unwrap_or_default(),
+            &docker,
+        )?
+    } else {
+        let bundle = make_absolute(parsed.bundle.as_deref().unwrap_or(Path::new("")))?;
+        let identity = make_absolute(parsed.identity.as_deref().unwrap_or(Path::new("")))?;
+        restore(
+            &root,
+            &expected,
+            &bundle,
+            &identity,
+            parsed.sha256.as_deref().unwrap_or_default(),
+            &docker,
+        )?
+    };
+    Ok(serde_json::to_string(&result)?)
 }
 
 pub(crate) fn run(args: &[OsString]) -> std::result::Result<String, String> {

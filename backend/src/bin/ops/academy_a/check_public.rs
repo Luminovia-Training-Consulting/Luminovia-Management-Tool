@@ -5,7 +5,9 @@
 
 use super::AcademyError;
 use super::browser_inventory::{ACADEMY_NOTICES_PATH, ACADEMY_SBOM_PATH};
-use super::browser_package::{VerifiedRelease, match_browser_key, verify_academy_browser_release};
+use super::browser_package::{
+    BrowserReleaseCheck, VerifiedRelease, match_browser_key, verify_academy_browser_release,
+};
 use super::common::{
     RESERVED_ORIGINS, academy_operator_bin, academy_plan, parse_env_bytes, read_handoff_bounded,
     run_binary_clean, validate_public_config,
@@ -113,19 +115,32 @@ fn validate_config_and_public(
     Ok((inst_id, edition, commit))
 }
 
+/// A staged browser package directory with its detached signature, licence
+/// envelope, and the trusted licence/release verification keys.
+#[derive(Clone, Copy)]
+pub struct SignedRelease<'a> {
+    pub directory: &'a Path,
+    pub signature: &'a str,
+    pub licence: &'a str,
+    pub licence_public_key: &'a [u8],
+    pub release_public_key: &'a [u8],
+}
+
 /// Plan staging and verify the signed browser package against the target config.
-#[allow(clippy::too_many_arguments)]
 pub fn plan_academy_staging(
     config: &Value,
     public_config: &BTreeMap<String, String>,
-    directory: &Path,
-    signature: &str,
-    licence: &str,
-    licence_public_key: &[u8],
-    release_public_key: &[u8],
+    release: SignedRelease<'_>,
     now_ms: Option<i64>,
     verify_inactive_renewal: bool,
 ) -> Result<StagingResult, AcademyError> {
+    let SignedRelease {
+        directory,
+        signature,
+        licence,
+        licence_public_key,
+        release_public_key,
+    } = release;
     let (inst_id, edition, commit) = validate_config_and_public(config, public_config)?;
     let pub_url = public_config
         .get("VITE_SUPABASE_URL")
@@ -151,17 +166,17 @@ pub fn plan_academy_staging(
         files,
         limits,
         first_module,
-    } = verify_academy_browser_release(
+    } = verify_academy_browser_release(&BrowserReleaseCheck {
         directory,
         licence,
         licence_public_key,
         release_public_key,
         signature,
-        &inst_id,
-        &edition,
-        &commit,
+        expected_installation_id: &inst_id,
+        expected_edition: &edition,
+        expected_release_commit: &commit,
         now_ms,
-    )?;
+    })?;
     match_browser_key(&files, pub_key)?;
     let mut final_req = staging;
     final_req["verified"] = json!({
@@ -262,18 +277,20 @@ pub fn build_public_probes(files: &BTreeMap<String, Vec<u8>>) -> Result<Vec<Valu
     Ok(probes)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn check_academy_public(
     handoff: &[u8],
     handoff_public_key: &[u8],
     config: &Value,
     public_config: &BTreeMap<String, String>,
-    directory: &Path,
-    signature: &str,
-    licence: &str,
-    licence_public_key: &[u8],
-    release_public_key: &[u8],
+    release: SignedRelease<'_>,
 ) -> Result<Value, AcademyError> {
+    let SignedRelease {
+        directory,
+        signature,
+        licence,
+        licence_public_key,
+        release_public_key,
+    } = release;
     let handoff_owned = handoff.to_vec();
     let hk_owned = handoff_public_key.to_vec();
     let config_owned = config.clone();
@@ -322,11 +339,13 @@ pub async fn check_academy_public(
         let staging = plan_academy_staging(
             &config_owned,
             &pub_owned,
-            &dir_owned,
-            &sig_owned,
-            &lic_owned,
-            &lk_owned,
-            &rk_owned,
+            SignedRelease {
+                directory: &dir_owned,
+                signature: &sig_owned,
+                licence: &lic_owned,
+                licence_public_key: &lk_owned,
+                release_public_key: &rk_owned,
+            },
             None,
             false,
         )
@@ -490,8 +509,17 @@ pub async fn run(args: &[String]) -> ExitCode {
         }
     };
     match check_academy_public(
-        &inputs.0, &inputs.1, &inputs.2, &inputs.3, &inputs.4, &inputs.5, &inputs.6, &inputs.7,
-        &inputs.8,
+        &inputs.0,
+        &inputs.1,
+        &inputs.2,
+        &inputs.3,
+        SignedRelease {
+            directory: &inputs.4,
+            signature: &inputs.5,
+            licence: &inputs.6,
+            licence_public_key: &inputs.7,
+            release_public_key: &inputs.8,
+        },
     )
     .await
     {

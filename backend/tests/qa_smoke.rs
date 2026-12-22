@@ -7,7 +7,7 @@
 //! `PORTAL_TEST_MODE=1` is set.
 #![cfg(feature = "finance-db")]
 
-mod qa;
+pub mod qa;
 
 use serde_json::{Value, json};
 

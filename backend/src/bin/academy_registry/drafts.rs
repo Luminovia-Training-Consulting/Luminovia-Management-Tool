@@ -65,7 +65,9 @@ pub(super) fn plan(input: &Value) -> Option<Value> {
             break;
         }
         if !requests.insert(request.to_owned())
-            || !domains.insert(runtime.host.clone())
+            // `describe` only admits `https://<domain>` origins without a
+            // port, so origin uniqueness is exactly domain uniqueness.
+            || !domains.insert(runtime.portal_origin.clone())
             || !roots.insert((host.to_owned(), directory.to_owned()))
         {
             return None;

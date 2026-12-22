@@ -31,9 +31,7 @@ pub mod qa_memory {
     use std::path::{Path, PathBuf};
 
     const GIB: u64 = 1024 * 1024 * 1024;
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     const TMPFS_MAGIC: u64 = 0x0102_1994;
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     const RAMFS_MAGIC: u64 = 0x8584_58f6;
 
     /// Selects a writable disk-backed temporary directory with injectable filesystem probes.
@@ -112,7 +110,7 @@ pub mod qa_memory {
     }
 
     /// Evaluates effective cgroup v2 or v1 memory headroom in bytes when a finite limit is active.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg(any(target_os = "linux", test))]
     pub fn cgroup_available_bytes_in(cgroup_v2_dir: &Path, cgroup_v1_dir: &Path) -> Option<u64> {
         // Check cgroup v2 (`memory.max` + `memory.current`).
         if let Ok(max_raw) = fs::read_to_string(cgroup_v2_dir.join("memory.max")) {

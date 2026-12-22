@@ -97,7 +97,13 @@ async fn rpc(db: &TestDatabase, who: &str, name: &str, args: &str) -> Result<Val
     Ok(serde_json::from_str(&raw)?)
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Import flags for [`load`]: batch-item RPC variant and publish-on-import.
+#[derive(Clone, Copy)]
+struct LoadMode {
+    batch: bool,
+    publish: bool,
+}
+
 async fn load(
     db: &TestDatabase,
     customer: &str,
@@ -105,8 +111,7 @@ async fn load(
     who: &str,
     org: &str,
     request: &str,
-    batch: bool,
-    publish: bool,
+    LoadMode { batch, publish }: LoadMode,
 ) -> Result<Value, QaError> {
     let company = who == customer;
     let name = format!(
@@ -229,16 +234,7 @@ async fn db_course_json_rate_totals() {
             },
         );
         let daily_key = random_uuid();
-        let daily = load(
-            &db,
-            &customer,
-            &daily_package,
-            &manager,
-            &provider,
-            &daily_key,
-            false,
-            true,
-        )
+        let daily = load(&db, &customer, &daily_package, &manager, &provider, &daily_key, LoadMode { batch: false, publish: true })
         .await?;
         assert_eq!(daily["published"], true);
         let daily_job_id = daily["job_id"]
@@ -249,42 +245,21 @@ async fn db_course_json_rate_totals() {
             250.02,
         );
         assert_eq!(
-            load(
-                &db,
-                &customer,
-                &daily_package,
-                &manager,
-                &provider,
-                &daily_key,
-                false,
-                true,
-            )
+            load(&db, &customer, &daily_package, &manager, &provider, &daily_key, LoadMode { batch: false, publish: true })
             .await?,
             daily
         );
 
         let mut explicit_equivalent = daily_package.clone();
         explicit_equivalent["offer"]["pricing"]["total_amount"] = json!(250.02);
-        let conflict_err = load(
-            &db,
-            &customer,
-            &explicit_equivalent,
-            &manager,
-            &provider,
-            &daily_key,
-            false,
-            true,
-        )
+        let conflict_err = load(&db, &customer, &explicit_equivalent, &manager, &provider, &daily_key, LoadMode { batch: false, publish: true })
         .await
         .expect_err("expected PT409 on explicit equivalent");
         assert!(conflict_err.matches("PT409"), "{conflict_err}");
 
         let mut legacy_pricing = Map::new();
         legacy_pricing.insert("total_amount".to_owned(), json!(199.99));
-        let explicit_legacy = load(
-            &db,
-            &customer,
-            &pack(
+        let explicit_legacy = load(&db, &customer, &pack(
                 "per_day",
                 125.01,
                 PackOptions {
@@ -292,13 +267,7 @@ async fn db_course_json_rate_totals() {
                     pricing: Some(legacy_pricing),
                     ..Default::default()
                 },
-            ),
-            &admin,
-            &provider,
-            &random_uuid(),
-            false,
-            false,
-        )
+            ), &admin, &provider, &random_uuid(), LoadMode { batch: false, publish: false })
         .await?;
         let explicit_legacy_job_id = explicit_legacy["job_id"]
             .as_str()
@@ -345,16 +314,7 @@ async fn db_course_json_rate_totals() {
                 ..Default::default()
             },
         );
-        let linked = load(
-            &db,
-            &customer,
-            &training_package,
-            &admin,
-            &provider,
-            &random_uuid(),
-            true,
-            false,
-        )
+        let linked = load(&db, &customer, &training_package, &admin, &provider, &random_uuid(), LoadMode { batch: true, publish: false })
         .await?;
         assert!(
             linked["course_run_id"]
@@ -369,32 +329,14 @@ async fn db_course_json_rate_totals() {
             exported_price(&db, &admin, linked_job_id).await?["total_amount"].as_f64(),
             70.04,
         );
-        let manager_err = load(
-            &db,
-            &customer,
-            &training_package,
-            &manager,
-            &provider,
-            &random_uuid(),
-            false,
-            false,
-        )
+        let manager_err = load(&db, &customer, &training_package, &manager, &provider, &random_uuid(), LoadMode { batch: false, publish: false })
         .await
         .expect_err("expected 42501 for manager on training package");
         assert!(manager_err.matches("42501"), "{manager_err}");
 
         let mut bad_break = training_package.clone();
         bad_break["offer"]["training_components"]["unpaid_breaks"][0]["minutes"] = json!(91);
-        let bad_break_err = load(
-            &db,
-            &customer,
-            &bad_break,
-            &admin,
-            &provider,
-            &random_uuid(),
-            false,
-            false,
-        )
+        let bad_break_err = load(&db, &customer, &bad_break, &admin, &provider, &random_uuid(), LoadMode { batch: false, publish: false })
         .await
         .expect_err("expected 22023 course_json_price_quantity_invalid");
         assert!(
@@ -416,16 +358,7 @@ async fn db_course_json_rate_totals() {
             .as_object_mut()
             .and_then(|obj| obj.remove("offer"))
             .ok_or_else(|| QaError::new("pack missing offer"))?;
-        let saved_course = load(
-            &db,
-            &customer,
-            &course_only,
-            &admin,
-            &provider,
-            &random_uuid(),
-            false,
-            false,
-        )
+        let saved_course = load(&db, &customer, &course_only, &admin, &provider, &random_uuid(), LoadMode { batch: false, publish: false })
         .await?;
         let saved_course_run_id = saved_course["course_run_id"]
             .as_str()
@@ -482,16 +415,7 @@ async fn db_course_json_rate_totals() {
             },
         );
         let company_key = random_uuid();
-        let customer_draft = load(
-            &db,
-            &customer,
-            &hourly_package,
-            &customer,
-            &provider,
-            &company_key,
-            true,
-            false,
-        )
+        let customer_draft = load(&db, &customer, &hourly_package, &customer, &provider, &company_key, LoadMode { batch: true, publish: false })
         .await?;
         assert_eq!(customer_draft["job_id"], Value::Null);
         assert_eq!(customer_draft["published"], false);
@@ -500,44 +424,17 @@ async fn db_course_json_rate_totals() {
             .ok_or_else(|| QaError::new("customer_draft.client_request_id must be string"))?;
         assert_cents_eq(Some(customer_price(&db, draft_request_id).await?), 74.99);
         assert_eq!(
-            load(
-                &db,
-                &customer,
-                &hourly_package,
-                &customer,
-                &provider,
-                &company_key,
-                true,
-                false,
-            )
+            load(&db, &customer, &hourly_package, &customer, &provider, &company_key, LoadMode { batch: true, publish: false })
             .await?,
             customer_draft
         );
 
-        let other_org_err = load(
-            &db,
-            &customer,
-            &hourly_package,
-            &customer,
-            &other_provider,
-            &random_uuid(),
-            false,
-            false,
-        )
+        let other_org_err = load(&db, &customer, &hourly_package, &customer, &other_provider, &random_uuid(), LoadMode { batch: false, publish: false })
         .await
         .expect_err("expected 42501 for customer on other provider");
         assert!(other_org_err.matches("42501"), "{other_org_err}");
 
-        let customer_units = load(
-            &db,
-            &customer,
-            &pack("per_teaching_unit", 19.99, PackOptions::default()),
-            &customer,
-            &provider,
-            &random_uuid(),
-            false,
-            false,
-        )
+        let customer_units = load(&db, &customer, &pack("per_teaching_unit", 19.99, PackOptions::default()), &customer, &provider, &random_uuid(), LoadMode { batch: false, publish: false })
         .await?;
         let units_request_id = customer_units["client_request_id"]
             .as_str()
@@ -546,23 +443,14 @@ async fn db_course_json_rate_totals() {
 
         let mut override_pricing = Map::new();
         override_pricing.insert("total_amount".to_owned(), json!(99.02));
-        let customer_override = load(
-            &db,
-            &customer,
-            &pack(
+        let customer_override = load(&db, &customer, &pack(
                 "per_hour",
                 49.99,
                 PackOptions {
                     pricing: Some(override_pricing),
                     ..Default::default()
                 },
-            ),
-            &customer,
-            &provider,
-            &random_uuid(),
-            false,
-            false,
-        )
+            ), &customer, &provider, &random_uuid(), LoadMode { batch: false, publish: false })
         .await?;
         let override_request_id = customer_override["client_request_id"]
             .as_str()
@@ -570,53 +458,26 @@ async fn db_course_json_rate_totals() {
         assert_cents_eq(Some(customer_price(&db, override_request_id).await?), 99.02);
 
         for who in [&admin, &customer] {
-            let fixed_err = load(
-                &db,
-                &customer,
-                &pack("fixed_total", 200.0, PackOptions::default()),
-                who,
-                &provider,
-                &random_uuid(),
-                false,
-                false,
-            )
+            let fixed_err = load(&db, &customer, &pack("fixed_total", 200.0, PackOptions::default()), who, &provider, &random_uuid(), LoadMode { batch: false, publish: false })
             .await
             .expect_err("expected 22023 for fixed_total without total_amount");
             assert!(fixed_err.matches("22023"), "{fixed_err}");
 
             let mut null_pricing = Map::new();
             null_pricing.insert("total_amount".to_owned(), Value::Null);
-            let null_total_err = load(
-                &db,
-                &customer,
-                &pack(
+            let null_total_err = load(&db, &customer, &pack(
                     "per_hour",
                     49.99,
                     PackOptions {
                         pricing: Some(null_pricing),
                         ..Default::default()
                     },
-                ),
-                who,
-                &provider,
-                &random_uuid(),
-                false,
-                false,
-            )
+                ), who, &provider, &random_uuid(), LoadMode { batch: false, publish: false })
             .await
             .expect_err("expected 22023 for null total_amount");
             assert!(null_total_err.matches("22023"), "{null_total_err}");
 
-            let overflow_err = load(
-                &db,
-                &customer,
-                &pack("per_hour", 9_999_999_999.99, PackOptions::default()),
-                who,
-                &provider,
-                &random_uuid(),
-                false,
-                false,
-            )
+            let overflow_err = load(&db, &customer, &pack("per_hour", 9_999_999_999.99, PackOptions::default()), who, &provider, &random_uuid(), LoadMode { batch: false, publish: false })
             .await
             .expect_err("expected 22023 course_json_price_total_invalid");
             assert!(
@@ -629,23 +490,14 @@ async fn db_course_json_rate_totals() {
                 "starts_at": "2064-05-04T10:00:00+02:00",
                 "ends_at": "2064-05-04T11:30:00.0000001+02:00",
             });
-            let precision_err = load(
-                &db,
-                &customer,
-                &pack(
+            let precision_err = load(&db, &customer, &pack(
                     "per_hour",
                     49.99,
                     PackOptions {
                         sessions: Some(vec![excess_precision]),
                         ..Default::default()
                     },
-                ),
-                who,
-                &provider,
-                &random_uuid(),
-                false,
-                false,
-            )
+                ), who, &provider, &random_uuid(), LoadMode { batch: false, publish: false })
             .await
             .expect_err("expected 22023 course_json_price_quantity_invalid");
             assert!(

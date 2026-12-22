@@ -5,7 +5,7 @@
 use super::super::local_ops::{self, new_uuid_v4, project_config, read_env_file};
 use super::command::{CommandOptions, run_command};
 use super::helpers::clean_environment;
-use super::persistence_probe::{ApiCtx, ProbeState, run_probe_body};
+use super::persistence_probe::{ApiCtx, ProbeFixture, ProbeState, run_probe_body};
 use super::{RuntimeError, RuntimeErrorKind};
 use reqwest::{Client, Method};
 use serde_json::{Value, json};
@@ -100,10 +100,12 @@ where
         checkout,
         &service,
         &anon,
-        &initial_pw,
-        &id,
-        &bucket,
-        &payload,
+        ProbeFixture {
+            initial_e2e_password: &initial_pw,
+            id: &id,
+            bucket: &bucket,
+            payload: &payload,
+        },
         &mut state,
         &mut run_ops,
     )

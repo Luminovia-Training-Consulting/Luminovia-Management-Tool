@@ -22,7 +22,7 @@ fn merge_patch(base: &Value, patch: Value) -> Value {
     Value::Object(map)
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Calls `manage_global_event` as `actor`, given as `(user_id, aal)`.
 async fn mutate_event(
     db: &TestDatabase,
     id: Option<&str>,
@@ -30,8 +30,7 @@ async fn mutate_event(
     version: i64,
     payload: &Value,
     key: &str,
-    who: &str,
-    aal: &str,
+    (who, aal): (&str, &str),
 ) -> Result<Value, QaError> {
     let id_sql = match id {
         Some(v) => q(v),
@@ -139,30 +138,12 @@ async fn db_calendar_global() {
         let mut event: Value;
         {
             for who in [&teacher, &peer, &learner, &client] {
-                let err = mutate_event(
-                    &db,
-                    None,
-                    "save",
-                    0,
-                    &body,
-                    &random_uuid(),
-                    who,
-                    "aal1",
-                )
+                let err = mutate_event(&db, None, "save", 0, &body, &random_uuid(), (who, "aal1"))
                 .await
                 .expect_err("expected 42501");
                 assert!(err.matches("42501"), "{err}");
             }
-            event = mutate_event(
-                &db,
-                None,
-                "save",
-                0,
-                &body,
-                &random_uuid(),
-                &admin,
-                "aal1",
-            )
+            event = mutate_event(&db, None, "save", 0, &body, &random_uuid(), (&admin, "aal1"))
             .await?;
             for who in [&teacher, &client] {
                 let page = list_events(&db, who, false, default_from, default_to, "").await?;
@@ -206,13 +187,13 @@ async fn db_calendar_global() {
         {
             let key = random_uuid();
             let draft_payload = merge_patch(&body, json!({ "title": "Fictional idempotent draft" }));
-            let saved = mutate_event(&db, None, "save", 0, &draft_payload, &key, &admin, "aal1").await?;
+            let saved = mutate_event(&db, None, "save", 0, &draft_payload, &key, (&admin, "aal1")).await?;
             assert_eq!(
-                mutate_event(&db, None, "save", 0, &draft_payload, &key, &admin, "aal1").await?,
+                mutate_event(&db, None, "save", 0, &draft_payload, &key, (&admin, "aal1")).await?,
                 saved
             );
             let changed_payload = merge_patch(&body, json!({ "title": "Changed" }));
-            let err = mutate_event(&db, None, "save", 0, &changed_payload, &key, &admin, "aal1")
+            let err = mutate_event(&db, None, "save", 0, &changed_payload, &key, (&admin, "aal1"))
                 .await
                 .expect_err("expected 22023");
             assert!(err.matches("22023"), "{err}");
@@ -230,31 +211,13 @@ async fn db_calendar_global() {
 
             let event_id = event["id"].as_str().expect("event id").to_owned();
             let event_ver = event["version"].as_i64().expect("event version");
-            event = mutate_event(
-                &db,
-                Some(&event_id),
-                "publish",
-                event_ver,
-                &json!({}),
-                &random_uuid(),
-                &admin,
-                "aal1",
-            )
+            event = mutate_event(&db, Some(&event_id), "publish", event_ver, &json!({}), &random_uuid(), (&admin, "aal1"))
             .await?;
             let list_page =
                 list_events(&db, &teacher, false, default_from, default_to, "").await?;
             assert_eq!(list_page["items"][0]["description"], body["description"]);
 
-            let err = mutate_event(
-                &db,
-                Some(&event_id),
-                "archive",
-                1,
-                &json!({}),
-                &random_uuid(),
-                &admin,
-                "aal1",
-            )
+            let err = mutate_event(&db, Some(&event_id), "archive", 1, &json!({}), &random_uuid(), (&admin, "aal1"))
             .await
             .expect_err("expected 40001");
             assert!(err.matches("40001"), "{err}");
@@ -276,16 +239,7 @@ async fn db_calendar_global() {
                 &body,
                 json!({ "description": "Fictional unpublished replacement" }),
             );
-            event = mutate_event(
-                &db,
-                Some(&event_id),
-                "save",
-                event["version"].as_i64().expect("version"),
-                &replaced,
-                &random_uuid(),
-                &admin,
-                "aal1",
-            )
+            event = mutate_event(&db, Some(&event_id), "save", event["version"].as_i64().expect("version"), &replaced, &random_uuid(), (&admin, "aal1"))
             .await?;
             assert_eq!(event["published"], false);
             assert_eq!(
@@ -296,16 +250,7 @@ async fn db_calendar_global() {
                 0
             );
 
-            event = mutate_event(
-                &db,
-                Some(&event_id),
-                "publish",
-                event["version"].as_i64().expect("version"),
-                &json!({}),
-                &random_uuid(),
-                &admin,
-                "aal1",
-            )
+            event = mutate_event(&db, Some(&event_id), "publish", event["version"].as_i64().expect("version"), &json!({}), &random_uuid(), (&admin, "aal1"))
             .await?;
             assert_eq!(
                 list_events(&db, &teacher, false, default_from, default_to, "").await?["items"][0]
@@ -313,16 +258,7 @@ async fn db_calendar_global() {
                 "Fictional unpublished replacement"
             );
 
-            event = mutate_event(
-                &db,
-                Some(&event_id),
-                "unpublish",
-                event["version"].as_i64().expect("version"),
-                &json!({}),
-                &random_uuid(),
-                &admin,
-                "aal1",
-            )
+            event = mutate_event(&db, Some(&event_id), "unpublish", event["version"].as_i64().expect("version"), &json!({}), &random_uuid(), (&admin, "aal1"))
             .await?;
             assert_eq!(
                 list_events(&db, &teacher, false, default_from, default_to, "").await?["items"]
@@ -332,41 +268,14 @@ async fn db_calendar_global() {
                 0
             );
 
-            event = mutate_event(
-                &db,
-                Some(&event_id),
-                "archive",
-                event["version"].as_i64().expect("version"),
-                &json!({}),
-                &random_uuid(),
-                &admin,
-                "aal1",
-            )
+            event = mutate_event(&db, Some(&event_id), "archive", event["version"].as_i64().expect("version"), &json!({}), &random_uuid(), (&admin, "aal1"))
             .await?;
-            let err = mutate_event(
-                &db,
-                Some(&event_id),
-                "publish",
-                event["version"].as_i64().expect("version"),
-                &json!({}),
-                &random_uuid(),
-                &admin,
-                "aal1",
-            )
+            let err = mutate_event(&db, Some(&event_id), "publish", event["version"].as_i64().expect("version"), &json!({}), &random_uuid(), (&admin, "aal1"))
             .await
             .expect_err("expected 22023");
             assert!(err.matches("22023"), "{err}");
 
-            event = mutate_event(
-                &db,
-                Some(&event_id),
-                "recover",
-                event["version"].as_i64().expect("version"),
-                &json!({}),
-                &random_uuid(),
-                &admin,
-                "aal1",
-            )
+            event = mutate_event(&db, Some(&event_id), "recover", event["version"].as_i64().expect("version"), &json!({}), &random_uuid(), (&admin, "aal1"))
             .await?;
             assert_eq!(event["archived_at"], Value::Null);
             assert_eq!(event["published"], false);
@@ -399,16 +308,7 @@ async fn db_calendar_global() {
             ];
             for patch in patches {
                 let merged = merge_patch(&body, patch);
-                let err = mutate_event(
-                    &db,
-                    Some(&event_id),
-                    "save",
-                    event_ver,
-                    &merged,
-                    &random_uuid(),
-                    &admin,
-                    "aal1",
-                )
+                let err = mutate_event(&db, Some(&event_id), "save", event_ver, &merged, &random_uuid(), (&admin, "aal1"))
                 .await
                 .expect_err("expected 22023");
                 assert!(err.matches("22023"), "{err}");
@@ -545,26 +445,8 @@ async fn db_calendar_global() {
             let key_a = random_uuid();
             let key_b = random_uuid();
             let (ra, rb) = tokio::join!(
-                mutate_event(
-                    &db,
-                    Some(event_id),
-                    "save",
-                    event_ver,
-                    &payload_a,
-                    &key_a,
-                    &admin,
-                    "aal1",
-                ),
-                mutate_event(
-                    &db,
-                    Some(event_id),
-                    "save",
-                    event_ver,
-                    &payload_b,
-                    &key_b,
-                    &manager,
-                    "aal1",
-                ),
+                mutate_event(&db, Some(event_id), "save", event_ver, &payload_a, &key_a, (&admin, "aal1")),
+                mutate_event(&db, Some(event_id), "save", event_ver, &payload_b, &key_b, (&manager, "aal1")),
             );
             let (ok_count, err) = match (ra, rb) {
                 (Ok(_), Err(e)) | (Err(e), Ok(_)) => (1_usize, e),

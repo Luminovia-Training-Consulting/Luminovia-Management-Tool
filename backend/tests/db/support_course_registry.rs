@@ -28,13 +28,15 @@ fn assert_rejects_42501<T: std::fmt::Debug>(res: Result<T, QaError>) {
     assert!(err.matches("42501"), "expected 42501, got: {err}");
 }
 
-#[allow(clippy::large_enum_variant)]
+/// `psql` child process holding the gate transaction open inside Docker.
+struct DockerGate {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    stderr_task: JoinHandle<Result<String, QaError>>,
+}
+
 enum HeldGateBackend {
-    Docker {
-        child: Child,
-        stdin: Option<ChildStdin>,
-        stderr_task: JoinHandle<Result<String, QaError>>,
-    },
+    Docker(Box<DockerGate>),
     Sqlx {
         release_tx: oneshot::Sender<bool>,
         done_rx: oneshot::Receiver<Result<(), QaError>>,
@@ -177,11 +179,11 @@ impl HeldGate {
 
         Ok(Self {
             pid,
-            backend: Some(HeldGateBackend::Docker {
+            backend: Some(HeldGateBackend::Docker(Box::new(DockerGate {
                 child,
                 stdin: Some(stdin),
                 stderr_task,
-            }),
+            }))),
         })
     }
 
@@ -199,11 +201,12 @@ impl HeldGate {
                     .await
                     .map_err(|_| QaError::new("Owned support/course transaction cancelled"))?
             }
-            HeldGateBackend::Docker {
-                mut child,
-                mut stdin,
-                stderr_task,
-            } => {
+            HeldGateBackend::Docker(gate) => {
+                let DockerGate {
+                    mut child,
+                    mut stdin,
+                    stderr_task,
+                } = *gate;
                 if let Some(mut s) = stdin.take() {
                     s.write_all(b"commit;\n\\q\n").await?;
                     s.shutdown().await?;

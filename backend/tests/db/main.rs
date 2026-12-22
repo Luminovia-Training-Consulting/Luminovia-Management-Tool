@@ -1,6 +1,6 @@
 //! Rust port of the former Node `db` suites. Needs PORTAL_TEST_MODE=1 and a disposable Supabase stack.
 #[path = "../qa/mod.rs"]
-mod qa;
+pub mod qa;
 
 mod academy_administration;
 mod academy_attendance;

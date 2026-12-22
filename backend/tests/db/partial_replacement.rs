@@ -9,12 +9,11 @@ use crate::qa::db::{TestDatabase, TestDatabaseOptions, q, with_test_database};
 use crate::qa::takeover::takeover_lecturer_fixtures;
 use crate::qa::util::{random_uuid, read_migration_text};
 
-#[allow(clippy::too_many_arguments)]
+/// Calls `replace_teaching_sessions` for the `(claim_id, expected_version)` pair.
 async fn replace_sessions(
     db: &TestDatabase,
     who: &str,
-    claim: &str,
-    version: &str,
+    (claim, version): (&str, &str),
     ids: &[&str],
     target: &str,
     fee: &str,
@@ -170,44 +169,17 @@ async fn db_partial_replacement() {
             assert!(err.matches("42501"), "{err}");
 
             assert_eq!(
-                replace_sessions(
-                    &db,
-                    &manager,
-                    &claim,
-                    &version,
-                    &[&already_past],
-                    &target,
-                    "220.42",
-                    &random_uuid(),
-                )
+                replace_sessions(&db, &manager, (&claim, &version), &[&already_past], &target, "220.42", &random_uuid())
                 .await?["status"],
                 "unavailable"
             );
             let random_slot = random_uuid();
             assert_eq!(
-                replace_sessions(
-                    &db,
-                    &manager,
-                    &claim,
-                    &version,
-                    &[&random_slot],
-                    &target,
-                    "220.42",
-                    &random_uuid(),
-                )
+                replace_sessions(&db, &manager, (&claim, &version), &[&random_slot], &target, "220.42", &random_uuid())
                 .await?["status"],
                 "unavailable"
             );
-            let err = replace_sessions(
-                &db,
-                &owner,
-                &claim,
-                &version,
-                &[&selected],
-                &target,
-                "220.42",
-                &random_uuid(),
-            )
+            let err = replace_sessions(&db, &owner, (&claim, &version), &[&selected], &target, "220.42", &random_uuid())
             .await
             .expect_err("expected 42501");
             assert!(err.matches("42501"), "{err}");
@@ -226,16 +198,7 @@ async fn db_partial_replacement() {
             .await?;
 
             assert_eq!(
-                replace_sessions(
-                    &db,
-                    &manager,
-                    &claim,
-                    &version,
-                    &[&selected],
-                    &target,
-                    "220.42",
-                    &random_uuid(),
-                )
+                replace_sessions(&db, &manager, (&claim, &version), &[&selected], &target, "220.42", &random_uuid())
                 .await?["status"],
                 "unavailable"
             );
@@ -261,16 +224,7 @@ async fn db_partial_replacement() {
             ))
             .await?;
             assert_eq!(
-                replace_sessions(
-                    &db,
-                    &manager,
-                    &claim,
-                    &version,
-                    &[&selected],
-                    &target,
-                    "220.42",
-                    &random_uuid(),
-                )
+                replace_sessions(&db, &manager, (&claim, &version), &[&selected], &target, "220.42", &random_uuid())
                 .await?["status"],
                 "conflict"
             );
@@ -305,24 +259,15 @@ async fn db_partial_replacement() {
             let key = random_uuid();
             let selected_ids = [selected.as_str()];
             let (res_a, res_b) = tokio::join!(
-                replace_sessions(&db, &manager, &claim, &version, &selected_ids, &target, "220.42", &key),
-                replace_sessions(&db, &manager, &claim, &version, &selected_ids, &target, "220.42", &key),
+                replace_sessions(&db, &manager, (&claim, &version), &selected_ids, &target, "220.42", &key),
+                replace_sessions(&db, &manager, (&claim, &version), &selected_ids, &target, "220.42", &key),
             );
             let result = res_a?;
             let replay = res_b?;
             assert_eq!(result, replay);
             assert_eq!(result["status"], "confirmed");
 
-            let err = replace_sessions(
-                &db,
-                &manager,
-                &claim,
-                &version,
-                &[&selected],
-                &target,
-                "221.42",
-                &key,
-            )
+            let err = replace_sessions(&db, &manager, (&claim, &version), &[&selected], &target, "221.42", &key)
             .await
             .expect_err("expected PT409");
             assert!(err.matches("PT409"), "{err}");
@@ -529,16 +474,7 @@ async fn db_partial_replacement() {
                 kept
             );
 
-            let err = replace_sessions(
-                &db,
-                &manager,
-                &claim,
-                &version,
-                &[&remaining],
-                &target,
-                "220.42",
-                &random_uuid(),
-            )
+            let err = replace_sessions(&db, &manager, (&claim, &version), &[&remaining], &target, "220.42", &random_uuid())
             .await
             .expect_err("expected 42883");
             assert!(err.matches("42883"), "{err}");

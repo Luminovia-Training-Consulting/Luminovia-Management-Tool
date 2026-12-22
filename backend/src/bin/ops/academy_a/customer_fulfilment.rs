@@ -26,22 +26,21 @@ pub fn handoff_filename(installation_id: &str) -> String {
     format!("runtime-handoff-{installation_id}.signed")
 }
 
-#[allow(clippy::type_complexity)]
+/// A reviewed licence request with the registry rows it supersedes or reuses.
+pub struct LicenceReview<'a> {
+    pub terms: Value,
+    pub tier: String,
+    pub approval_sha256: String,
+    pub existing: Option<&'a LicenceReceipt>,
+    pub previous: Option<&'a LicenceReceipt>,
+    pub previous_terms: Option<Value>,
+    pub summary: Value,
+}
+
 pub fn review_licence<'a>(
     registry: &'a DraftRegistry,
     request: &LicenceRequest,
-) -> Result<
-    (
-        Value,
-        String,
-        String,
-        Option<&'a LicenceReceipt>,
-        Option<&'a LicenceReceipt>,
-        Option<Value>,
-        Value,
-    ),
-    AcademyError,
-> {
+) -> Result<LicenceReview<'a>, AcademyError> {
     let mut input = history_input(registry);
     input["wire"] = Value::String(serde_json::to_string(request).unwrap_or_default());
     let res = decide_registry("licence-review", input, None)?;
@@ -88,7 +87,7 @@ pub fn review_licence<'a>(
             "Invalid Academy licence summary.",
         ));
     }
-    Ok((
+    Ok(LicenceReview {
         terms,
         tier,
         approval_sha256,
@@ -96,7 +95,7 @@ pub fn review_licence<'a>(
         previous,
         previous_terms,
         summary,
-    ))
+    })
 }
 
 fn read_optional_export(root: &Path, filename: &str) -> Result<Option<Vec<u8>>, AcademyError> {

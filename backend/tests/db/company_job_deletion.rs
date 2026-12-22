@@ -59,18 +59,28 @@ fn matches_denied(err: &QaError) -> bool {
     err.matches("42501") || err.message.to_ascii_lowercase().contains("denied")
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Organisations that optionally own a job through its course run, client
+/// request, or commission offer.
+struct JobOwners<'a> {
+    run_org: Option<&'a str>,
+    request_org: Option<&'a str>,
+    commission_org: Option<&'a str>,
+}
+
 async fn create_job(
     db: &TestDatabase,
     template: &str,
     company: &str,
     other_company: &str,
     teacher: &str,
-    run_org: Option<&str>,
-    request_org: Option<&str>,
-    commission_org: Option<&str>,
+    owners: JobOwners<'_>,
     historical: bool,
 ) -> Result<String, QaError> {
+    let JobOwners {
+        run_org,
+        request_org,
+        commission_org,
+    } = owners;
     let id = random_uuid();
     let run = run_org.map(|_| random_uuid());
     if let (Some(run_id), Some(r_org)) = (run.as_deref(), run_org) {
@@ -140,22 +150,39 @@ async fn list_for_deletion(db: &TestDatabase, who: &str, aal: &str) -> Result<Ve
         .ok_or_else(|| QaError::new("expected array from company_jobs_for_deletion"))
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Row identifiers whose visibility [`read_history`] counts.
+struct HistoryIds<'a> {
+    accepted_claim: &'a str,
+    allocation: &'a str,
+    claim_event: &'a str,
+    accepted_run: &'a str,
+    course_session: &'a str,
+    template: &'a str,
+    foreign_run: &'a str,
+    foreign_claim: &'a str,
+    foreign_allocation: &'a str,
+    foreign_claim_event: &'a str,
+    private_event: &'a str,
+}
+
 async fn read_history(
     db: &TestDatabase,
     who: &str,
-    accepted_claim: &str,
-    allocation: &str,
-    claim_event: &str,
-    accepted_run: &str,
-    course_session: &str,
-    template: &str,
-    foreign_run: &str,
-    foreign_claim: &str,
-    foreign_allocation: &str,
-    foreign_claim_event: &str,
-    private_event: &str,
+    ids: &HistoryIds<'_>,
 ) -> Result<Value, QaError> {
+    let &HistoryIds {
+        accepted_claim,
+        allocation,
+        claim_event,
+        accepted_run,
+        course_session,
+        template,
+        foreign_run,
+        foreign_claim,
+        foreign_allocation,
+        foreign_claim_event,
+        private_event,
+    } = ids;
     db.actor_json(
         who,
         &format!(
@@ -295,113 +322,23 @@ async fn db_company_job_deletion() {
         ))
         .await?;
 
-        let run_only = create_job(
-            &db,
-            &template,
-            &company,
-            &other_company,
-            &teacher,
-            Some(&org),
-            None,
-            None,
-            false,
-        )
+        let run_only = create_job(&db, &template, &company, &other_company, &teacher, JobOwners { run_org: Some(&org), request_org: None, commission_org: None }, false)
         .await?;
-        let request_only = create_job(
-            &db,
-            &template,
-            &company,
-            &other_company,
-            &teacher,
-            None,
-            Some(&org),
-            None,
-            false,
-        )
+        let request_only = create_job(&db, &template, &company, &other_company, &teacher, JobOwners { run_org: None, request_org: Some(&org), commission_org: None }, false)
         .await?;
-        let commission_only = create_job(
-            &db,
-            &template,
-            &company,
-            &other_company,
-            &teacher,
-            None,
-            None,
-            Some(&org),
-            false,
-        )
+        let commission_only = create_job(&db, &template, &company, &other_company, &teacher, JobOwners { run_org: None, request_org: None, commission_org: Some(&org) }, false)
         .await?;
-        let consistent = create_job(
-            &db,
-            &template,
-            &company,
-            &other_company,
-            &teacher,
-            Some(&org),
-            Some(&org),
-            Some(&org),
-            false,
-        )
+        let consistent = create_job(&db, &template, &company, &other_company, &teacher, JobOwners { run_org: Some(&org), request_org: Some(&org), commission_org: Some(&org) }, false)
         .await?;
-        let foreign = create_job(
-            &db,
-            &template,
-            &company,
-            &other_company,
-            &teacher,
-            Some(&other_org),
-            None,
-            None,
-            false,
-        )
+        let foreign = create_job(&db, &template, &company, &other_company, &teacher, JobOwners { run_org: Some(&other_org), request_org: None, commission_org: None }, false)
         .await?;
-        let unowned = create_job(
-            &db,
-            &template,
-            &company,
-            &other_company,
-            &teacher,
-            None,
-            None,
-            None,
-            false,
-        )
+        let unowned = create_job(&db, &template, &company, &other_company, &teacher, JobOwners { run_org: None, request_org: None, commission_org: None }, false)
         .await?;
-        let conflict = create_job(
-            &db,
-            &template,
-            &company,
-            &other_company,
-            &teacher,
-            Some(&org),
-            Some(&other_org),
-            Some(&org),
-            false,
-        )
+        let conflict = create_job(&db, &template, &company, &other_company, &teacher, JobOwners { run_org: Some(&org), request_org: Some(&other_org), commission_org: Some(&org) }, false)
         .await?;
-        let accepted = create_job(
-            &db,
-            &template,
-            &company,
-            &other_company,
-            &teacher,
-            Some(&other_org),
-            None,
-            None,
-            true,
-        )
+        let accepted = create_job(&db, &template, &company, &other_company, &teacher, JobOwners { run_org: Some(&other_org), request_org: None, commission_org: None }, true)
         .await?;
-        let own_accepted = create_job(
-            &db,
-            &template,
-            &company,
-            &other_company,
-            &teacher,
-            Some(&org),
-            None,
-            None,
-            true,
-        )
+        let own_accepted = create_job(&db, &template, &company, &other_company, &teacher, JobOwners { run_org: Some(&org), request_org: None, commission_org: None }, true)
         .await?;
 
         let attachment = random_uuid();
@@ -708,21 +645,7 @@ async fn db_company_job_deletion() {
 
         // Check 5
         {
-            let h = read_history(
-                &db,
-                &teacher,
-                &accepted_claim,
-                &allocation,
-                &claim_event,
-                &accepted_run,
-                &course_session,
-                &template,
-                &foreign_run,
-                &foreign_claim,
-                &foreign_allocation,
-                &foreign_claim_event,
-                &private_event,
-            )
+            let h = read_history(&db, &teacher, &HistoryIds { accepted_claim: &accepted_claim, allocation: &allocation, claim_event: &claim_event, accepted_run: &accepted_run, course_session: &course_session, template: &template, foreign_run: &foreign_run, foreign_claim: &foreign_claim, foreign_allocation: &foreign_allocation, foreign_claim_event: &foreign_claim_event, private_event: &private_event })
             .await?;
             assert_json_eq(&h, &readable_history);
             let teacher_titles: Vec<String> = read_titles(&db, &teacher, &accepted, &foreign)
@@ -868,21 +791,7 @@ async fn db_company_job_deletion() {
             ] {
                 expected_empty_history[key] = json!(0);
             }
-            let h_after = read_history(
-                &db,
-                &teacher,
-                &accepted_claim,
-                &allocation,
-                &claim_event,
-                &accepted_run,
-                &course_session,
-                &template,
-                &foreign_run,
-                &foreign_claim,
-                &foreign_allocation,
-                &foreign_claim_event,
-                &private_event,
-            )
+            let h_after = read_history(&db, &teacher, &HistoryIds { accepted_claim: &accepted_claim, allocation: &allocation, claim_event: &claim_event, accepted_run: &accepted_run, course_session: &course_session, template: &template, foreign_run: &foreign_run, foreign_claim: &foreign_claim, foreign_allocation: &foreign_allocation, foreign_claim_event: &foreign_claim_event, private_event: &private_event })
             .await?;
             assert_json_eq(&h_after, &expected_empty_history);
             assert_eq!(
@@ -961,21 +870,7 @@ async fn db_company_job_deletion() {
                 .await?,
                 "1"
             );
-            let h_restored = read_history(
-                &db,
-                &teacher,
-                &accepted_claim,
-                &allocation,
-                &claim_event,
-                &accepted_run,
-                &course_session,
-                &template,
-                &foreign_run,
-                &foreign_claim,
-                &foreign_allocation,
-                &foreign_claim_event,
-                &private_event,
-            )
+            let h_restored = read_history(&db, &teacher, &HistoryIds { accepted_claim: &accepted_claim, allocation: &allocation, claim_event: &claim_event, accepted_run: &accepted_run, course_session: &course_session, template: &template, foreign_run: &foreign_run, foreign_claim: &foreign_claim, foreign_allocation: &foreign_allocation, foreign_claim_event: &foreign_claim_event, private_event: &private_event })
             .await?;
             assert_json_eq(&h_restored, &readable_history);
             let restored_titles: Vec<String> = read_titles(&db, &teacher, &accepted, &foreign)
@@ -1176,29 +1071,9 @@ async fn db_company_job_deletion() {
             ))
             .await?;
 
-            let role_priced = create_job(
-                &db,
-                &template,
-                &company,
-                &other_company,
-                &teacher,
-                Some(&org),
-                None,
-                Some(&org),
-                false,
-            )
+            let role_priced = create_job(&db, &template, &company, &other_company, &teacher, JobOwners { run_org: Some(&org), request_org: None, commission_org: Some(&org) }, false)
             .await?;
-            let legacy = create_job(
-                &db,
-                &template,
-                &company,
-                &other_company,
-                &teacher,
-                None,
-                None,
-                None,
-                false,
-            )
+            let legacy = create_job(&db, &template, &company, &other_company, &teacher, JobOwners { run_org: None, request_org: None, commission_org: None }, false)
             .await?;
             db.sql(&format!(
                 "update public.jobs set status='published',capacity_basis='per_position' where id in({},{});

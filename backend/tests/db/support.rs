@@ -82,16 +82,15 @@ async fn list_tickets(
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Calls `update_support_ticket` as `actor`, given as `(user_id, aal)`.
 async fn change_ticket(
     db: &TestDatabase,
-    who: &str,
+    (who, aal): (&str, &str),
     id: &str,
     action: &str,
     body: &Value,
     version: i64,
     key: &str,
-    aal: &str,
 ) -> Result<String, QaError> {
     let body_str = body.to_string();
     success_text(
@@ -481,16 +480,7 @@ async fn db_support() {
                 let admin = admin.clone();
                 let focused = focused.clone();
                 async move {
-                    change_ticket(
-                        &db,
-                        &admin,
-                        &focused,
-                        "assign",
-                        &json!({ "user_id": user_id }),
-                        version,
-                        &random_uuid(),
-                        "aal1",
-                    )
+                    change_ticket(&db, (&admin, "aal1"), &focused, "assign", &json!({ "user_id": user_id }), version, &random_uuid())
                     .await
                 }
             };
@@ -527,16 +517,7 @@ async fn db_support() {
                 .await
                 .unwrap_err();
             assert_err_matches(&err, "Support access denied");
-            change_ticket(
-                &db,
-                &owner,
-                &focused,
-                "reply",
-                &json!({ "body": "Fictional public follow-up" }),
-                5,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&owner, "aal1"), &focused, "reply", &json!({ "body": "Fictional public follow-up" }), 5, &random_uuid())
             .await?;
             assert_eq!(
                 get_ticket(&db, &admin, &focused, "aal1").await?["assigned_to"],
@@ -546,16 +527,7 @@ async fn db_support() {
             expected.sort();
             assert_eq!(unread().await?, json!(expected));
             clear().await?;
-            change_ticket(
-                &db,
-                &admin,
-                &focused,
-                "internal_note",
-                &json!({ "body": "Fictional private note" }),
-                6,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&admin, "aal1"), &focused, "internal_note", &json!({ "body": "Fictional private note" }), 6, &random_uuid())
             .await?;
             assert_eq!(unread().await?, json!([]));
             checks += 1;
@@ -598,42 +570,15 @@ async fn db_support() {
                 get_ticket(&db, &editor, &linked, "aal1").await?["organisation_id"],
                 Value::Null
             );
-            let err = change_ticket(
-                &db,
-                &editor,
-                &linked,
-                "links",
-                &json!({ "partial": true, "organisation_id": null }),
-                1,
-                &random_uuid(),
-                "aal1",
-            )
+            let err = change_ticket(&db, (&editor, "aal1"), &linked, "links", &json!({ "partial": true, "organisation_id": null }), 1, &random_uuid())
             .await
             .unwrap_err();
             assert_err_matches(&err, "Related resource access denied");
-            let err = change_ticket(
-                &db,
-                &editor,
-                &linked,
-                "links",
-                &json!({ "course_run_id": course }),
-                1,
-                &random_uuid(),
-                "aal1",
-            )
+            let err = change_ticket(&db, (&editor, "aal1"), &linked, "links", &json!({ "course_run_id": course }), 1, &random_uuid())
             .await
             .unwrap_err();
             assert_err_matches(&err, "Related resource access denied");
-            let err = change_ticket(
-                &db,
-                &editor,
-                &linked,
-                "links",
-                &json!({ "partial": true, "course_run_id": "" }),
-                1,
-                &random_uuid(),
-                "aal1",
-            )
+            let err = change_ticket(&db, (&editor, "aal1"), &linked, "links", &json!({ "partial": true, "course_run_id": "" }), 1, &random_uuid())
             .await
             .unwrap_err();
             assert_err_matches(&err, "Invalid support links");
@@ -641,12 +586,12 @@ async fn db_support() {
             let addition = json!({ "partial": true, "course_run_id": course });
             let request = random_uuid();
             assert_eq!(
-                change_ticket(&db, &editor, &linked, "links", &addition, 1, &request, "aal1")
+                change_ticket(&db, (&editor, "aal1"), &linked, "links", &addition, 1, &request)
                     .await?,
                 linked
             );
             assert_eq!(
-                change_ticket(&db, &editor, &linked, "links", &addition, 1, &request, "aal1")
+                change_ticket(&db, (&editor, "aal1"), &linked, "links", &addition, 1, &request)
                     .await?,
                 linked
             );
@@ -655,30 +600,12 @@ async fn db_support() {
             assert_eq!(current["course_run_id"], course);
             assert_eq!(current["organisation_id"], organisation);
 
-            let err = change_ticket(
-                &db,
-                &editor,
-                &linked,
-                "links",
-                &json!({ "partial": true, "course_run_id": null }),
-                1,
-                &random_uuid(),
-                "aal1",
-            )
+            let err = change_ticket(&db, (&editor, "aal1"), &linked, "links", &json!({ "partial": true, "course_run_id": null }), 1, &random_uuid())
             .await
             .unwrap_err();
             assert_err_matches(&err, "Support ticket changed; reload");
 
-            change_ticket(
-                &db,
-                &editor,
-                &linked,
-                "links",
-                &json!({ "partial": true, "course_run_id": null }),
-                2,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&editor, "aal1"), &linked, "links", &json!({ "partial": true, "course_run_id": null }), 2, &random_uuid())
             .await?;
             current = get_ticket(&db, &admin, &linked, "aal1").await?;
             assert_eq!(current["version"], 3);
@@ -691,16 +618,7 @@ async fn db_support() {
             legacy_payload["organisation_id"] = json!(organisation);
             let legacy =
                 create_ticket(&db, &admin, &legacy_payload, &random_uuid(), "aal1").await?;
-            change_ticket(
-                &db,
-                &admin,
-                &legacy,
-                "links",
-                &json!({ "course_run_id": "" }),
-                1,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&admin, "aal1"), &legacy, "links", &json!({ "course_run_id": "" }), 1, &random_uuid())
             .await?;
             let replaced = get_ticket(&db, &admin, &legacy, "aal1").await?;
             assert_eq!(replaced["course_run_id"], Value::Null);
@@ -715,8 +633,8 @@ async fn db_support() {
         {
             let key = random_uuid();
             let reply_body = json!({ "body": "A fictional update <script>safe text</script>" });
-            change_ticket(&db, &owner, &ticket, "reply", &reply_body, 1, &key, "aal1").await?;
-            change_ticket(&db, &owner, &ticket, "reply", &reply_body, 1, &key, "aal1").await?;
+            change_ticket(&db, (&owner, "aal1"), &ticket, "reply", &reply_body, 1, &key).await?;
+            change_ticket(&db, (&owner, "aal1"), &ticket, "reply", &reply_body, 1, &key).await?;
             assert_eq!(
                 get_ticket(&db, &owner, &ticket, "aal1").await?["messages"]
                     .as_array()
@@ -742,16 +660,7 @@ async fn db_support() {
                 .await?,
                 "1"
             );
-            let err = change_ticket(
-                &db,
-                &owner,
-                &ticket,
-                "reply",
-                &json!({ "body": "Different retry" }),
-                1,
-                &key,
-                "aal1",
-            )
+            let err = change_ticket(&db, (&owner, "aal1"), &ticket, "reply", &json!({ "body": "Different retry" }), 1, &key)
             .await
             .unwrap_err();
             assert_err_matches(&err, "retry conflict");
@@ -776,16 +685,7 @@ async fn db_support() {
                     "select coalesce(max(created_at)::text, '')\n                 from public.notifications\n                 where user_id = '{owner}'\n                   and resource_id = '{ticket}'"
                 ))
                 .await?;
-            change_ticket(
-                &db,
-                &support,
-                &ticket,
-                "internal_note",
-                &json!({ "body": "Restricted fictional internal note" }),
-                2,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&support, "aal1"), &ticket, "internal_note", &json!({ "body": "Restricted fictional internal note" }), 2, &random_uuid())
             .await?;
             let own = get_ticket(&db, &owner, &ticket, "aal1").await?;
             let staff = get_ticket(&db, &support, &ticket, "aal1").await?;
@@ -806,16 +706,7 @@ async fn db_support() {
                 .await?,
                 before
             );
-            let err = change_ticket(
-                &db,
-                &owner,
-                &ticket,
-                "internal_note",
-                &json!({ "body": "Attempted internal note" }),
-                3,
-                &random_uuid(),
-                "aal1",
-            )
+            let err = change_ticket(&db, (&owner, "aal1"), &ticket, "internal_note", &json!({ "body": "Attempted internal note" }), 3, &random_uuid())
             .await
             .unwrap_err();
             assert_err_matches(&err, "Support management required");
@@ -827,117 +718,36 @@ async fn db_support() {
 
         // 10. Versioned status transitions preserve reasons; requester cannot approve or silently close
         {
-            let err = change_ticket(
-                &db,
-                &owner,
-                &ticket,
-                "status",
-                &json!({ "status": "in_progress", "reason": "Start" }),
-                3,
-                &random_uuid(),
-                "aal1",
-            )
+            let err = change_ticket(&db, (&owner, "aal1"), &ticket, "status", &json!({ "status": "in_progress", "reason": "Start" }), 3, &random_uuid())
             .await
             .unwrap_err();
             assert_err_matches(&err, "Support management required");
 
-            let err = change_ticket(
-                &db,
-                &support,
-                &ticket,
-                "status",
-                &json!({ "status": "closed", "reason": "Skip" }),
-                3,
-                &random_uuid(),
-                "aal1",
-            )
+            let err = change_ticket(&db, (&support, "aal1"), &ticket, "status", &json!({ "status": "closed", "reason": "Skip" }), 3, &random_uuid())
             .await
             .unwrap_err();
             assert_err_matches(&err, "Invalid support status transition");
 
-            change_ticket(
-                &db,
-                &support,
-                &ticket,
-                "status",
-                &json!({ "status": "in_progress", "reason": "Investigating fictional problem" }),
-                3,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&support, "aal1"), &ticket, "status", &json!({ "status": "in_progress", "reason": "Investigating fictional problem" }), 3, &random_uuid())
             .await?;
-            change_ticket(
-                &db,
-                &support,
-                &ticket,
-                "status",
-                &json!({ "status": "waiting_for_user", "reason": "Need a reproduction" }),
-                4,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&support, "aal1"), &ticket, "status", &json!({ "status": "waiting_for_user", "reason": "Need a reproduction" }), 4, &random_uuid())
             .await?;
-            change_ticket(
-                &db,
-                &owner,
-                &ticket,
-                "reply",
-                &json!({ "body": "Reproduction supplied" }),
-                5,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&owner, "aal1"), &ticket, "reply", &json!({ "body": "Reproduction supplied" }), 5, &random_uuid())
             .await?;
-            change_ticket(
-                &db,
-                &support,
-                &ticket,
-                "status",
-                &json!({ "status": "resolved", "reason": "Fictional fix verified" }),
-                6,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&support, "aal1"), &ticket, "status", &json!({ "status": "resolved", "reason": "Fictional fix verified" }), 6, &random_uuid())
             .await?;
-            let err = change_ticket(
-                &db,
-                &owner,
-                &ticket,
-                "reply",
-                &json!({ "body": "Cannot reply while resolved" }),
-                7,
-                &random_uuid(),
-                "aal1",
-            )
+            let err = change_ticket(&db, (&owner, "aal1"), &ticket, "reply", &json!({ "body": "Cannot reply while resolved" }), 7, &random_uuid())
             .await
             .unwrap_err();
             assert_err_matches(&err, "Reopen ticket");
 
-            change_ticket(
-                &db,
-                &support,
-                &ticket,
-                "status",
-                &json!({ "status": "closed", "reason": "Resolution accepted" }),
-                7,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&support, "aal1"), &ticket, "status", &json!({ "status": "closed", "reason": "Resolution accepted" }), 7, &random_uuid())
             .await?;
             assert_eq!(
                 get_ticket(&db, &owner, &ticket, "aal1").await?["status"],
                 "closed"
             );
-            change_ticket(
-                &db,
-                &owner,
-                &ticket,
-                "reopen",
-                &json!({ "reason": "A fictional regression remains" }),
-                8,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&owner, "aal1"), &ticket, "reopen", &json!({ "reason": "A fictional regression remains" }), 8, &random_uuid())
             .await?;
             let current = get_ticket(&db, &owner, &ticket, "aal1").await?;
             assert_eq!(current["status"], "open");
@@ -963,26 +773,8 @@ async fn db_support() {
             let key_support = random_uuid();
             let key_admin = random_uuid();
             let (r_support, r_admin) = tokio::join!(
-                change_ticket(
-                    &db,
-                    &support,
-                    &ticket,
-                    "priority",
-                    &body_high,
-                    9,
-                    &key_support,
-                    "aal1",
-                ),
-                change_ticket(
-                    &db,
-                    &admin,
-                    &ticket,
-                    "priority",
-                    &body_urgent,
-                    9,
-                    &key_admin,
-                    "aal1",
-                ),
+                change_ticket(&db, (&support, "aal1"), &ticket, "priority", &body_high, 9, &key_support),
+                change_ticket(&db, (&admin, "aal1"), &ticket, "priority", &body_urgent, 9, &key_admin),
             );
             let outcomes = [r_support, r_admin];
             let fulfilled = outcomes.iter().filter(|r| r.is_ok()).count();
@@ -1010,45 +802,18 @@ async fn db_support() {
 
         // 12. Assignments validate current active support capability and preserve ordinary user isolation
         {
-            let err = change_ticket(
-                &db,
-                &support,
-                &ticket,
-                "assign",
-                &json!({ "user_id": peer }),
-                10,
-                &random_uuid(),
-                "aal1",
-            )
+            let err = change_ticket(&db, (&support, "aal1"), &ticket, "assign", &json!({ "user_id": peer }), 10, &random_uuid())
             .await
             .unwrap_err();
             assert_err_matches(&err, "assignee unavailable");
 
-            change_ticket(
-                &db,
-                &support,
-                &ticket,
-                "assign",
-                &json!({ "user_id": support }),
-                10,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&support, "aal1"), &ticket, "assign", &json!({ "user_id": support }), 10, &random_uuid())
             .await?;
             assert_eq!(
                 get_ticket(&db, &owner, &ticket, "aal1").await?["assigned_to"],
                 support
             );
-            let err = change_ticket(
-                &db,
-                &peer,
-                &ticket,
-                "reply",
-                &json!({ "body": "Cross-user attempt" }),
-                11,
-                &random_uuid(),
-                "aal1",
-            )
+            let err = change_ticket(&db, (&peer, "aal1"), &ticket, "reply", &json!({ "body": "Cross-user attempt" }), 11, &random_uuid())
             .await
             .unwrap_err();
             assert_err_matches(&err, "Support access denied");
@@ -1066,31 +831,13 @@ async fn db_support() {
                 make_file(&db, &owner, "material", "quarantined").await?,
             ];
             for (doc_id, _) in &invalid_files {
-                let err = change_ticket(
-                    &db,
-                    &owner,
-                    &ticket,
-                    "attach",
-                    &json!({ "document_id": doc_id, "internal": false }),
-                    11,
-                    &random_uuid(),
-                    "aal1",
-                )
+                let err = change_ticket(&db, (&owner, "aal1"), &ticket, "attach", &json!({ "document_id": doc_id, "internal": false }), 11, &random_uuid())
                 .await
                 .unwrap_err();
                 assert_err_matches(&err, "Dedicated clean attachment required");
             }
             let attachment = make_file(&db, &owner, "material", "clean").await?;
-            change_ticket(
-                &db,
-                &owner,
-                &ticket,
-                "attach",
-                &json!({ "document_id": attachment.0, "internal": false }),
-                11,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&owner, "aal1"), &ticket, "attach", &json!({ "document_id": attachment.0, "internal": false }), 11, &random_uuid())
             .await?;
             assert_eq!(
                 get_ticket(&db, &owner, &ticket, "aal1").await?["attachments"]
@@ -1162,16 +909,7 @@ async fn db_support() {
         // 14. Restricted attachments remain hidden from requester and ordinary support tokens
         let internal_attachment = {
             let file = make_file(&db, &support, "material", "clean").await?;
-            change_ticket(
-                &db,
-                &support,
-                &ticket,
-                "attach",
-                &json!({ "document_id": file.0, "internal": true }),
-                12,
-                &random_uuid(),
-                "aal1",
-            )
+            change_ticket(&db, (&support, "aal1"), &ticket, "attach", &json!({ "document_id": file.0, "internal": true }), 12, &random_uuid())
             .await?;
             assert_eq!(
                 get_ticket(&db, &owner, &ticket, "aal1").await?["attachments"]

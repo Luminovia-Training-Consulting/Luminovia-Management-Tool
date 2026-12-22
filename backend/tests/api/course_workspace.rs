@@ -162,7 +162,6 @@ async fn workspace(who: &TestActor, run: &str) -> Result<Value, qa::QaError> {
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn upload_file(
     who: &TestActor,
     origin: &str,
@@ -228,19 +227,30 @@ async fn download_with_origin(
         .await
 }
 
+/// Actors that take part in the private course submission check.
+struct SubmissionActors<'a> {
+    admin: &'a TestActor,
+    teacher: &'a TestActor,
+    learner: &'a TestActor,
+    client: &'a TestActor,
+    peer: &'a TestActor,
+}
+
 /// Ported from `scripts/testing/private-course-submission-check.mjs`.
-#[allow(clippy::too_many_arguments)]
 async fn check_private_course_submissions(
-    admin: &TestActor,
-    teacher: &TestActor,
-    learner: &TestActor,
-    client: &TestActor,
-    peer: &TestActor,
+    actors: SubmissionActors<'_>,
     run: &str,
     other_run: &str,
     origin: &str,
     bytes: &[u8],
 ) -> Result<(), qa::QaError> {
+    let SubmissionActors {
+        admin,
+        teacher,
+        learner,
+        client,
+        peer,
+    } = actors;
     let submission_list = |who: &TestActor| {
         let client_ref = who.client.clone();
         let run_id = run.to_owned();
@@ -924,17 +934,7 @@ async fn api_course_workspace() {
             .expect("resource id")
             .to_owned();
 
-        check_private_course_submissions(
-            &admin,
-            &teacher,
-            &learner,
-            &client,
-            &peer,
-            &run,
-            &other_run,
-            &origin,
-            bytes,
-        )
+        check_private_course_submissions(SubmissionActors { admin: &admin, teacher: &teacher, learner: &learner, client: &client, peer: &peer }, &run, &other_run, &origin, bytes)
         .await?;
 
         let (mat_status, mat_headers, mat_bytes) =

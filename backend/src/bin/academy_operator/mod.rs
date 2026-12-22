@@ -14,8 +14,19 @@ use contract::{Result, Terms, require, validate_terms};
 mod licence;
 mod licence_dao;
 mod profile_dao;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(target_os = "linux")]
 pub(crate) mod recovery;
+/// Recovery drives the Linux installation's Docker runtime as root; other
+/// hosts only report the rejection instead of compiling unused helpers.
+#[cfg(not(target_os = "linux"))]
+pub(crate) mod recovery {
+    pub(crate) fn run(_args: &[std::ffi::OsString]) -> std::result::Result<String, String> {
+        Err(
+            "Academy recovery rejected: run recovery as the Linux installation administrator with sudo"
+                .to_owned(),
+        )
+    }
+}
 mod session_dao;
 mod status;
 mod status_dao;

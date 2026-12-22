@@ -139,14 +139,16 @@ async fn author(
     }
     wire_read_dao::paper(
         db,
-        run,
-        next,
-        title,
-        utc(opens),
-        utc(closes),
-        threshold,
-        clean.to_string(),
-        second,
+        wire_read_dao::PaperRow {
+            run,
+            revision: next,
+            title,
+            opens: utc(opens),
+            closes: utc(closes),
+            threshold,
+            questions: clean.to_string(),
+            second,
+        },
     )
     .await?;
     Ok(next)

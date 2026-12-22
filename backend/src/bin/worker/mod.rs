@@ -341,6 +341,14 @@ mod upload_lease {
     use super::uuid as valid_uuid;
     use serde_json::{Value, json};
 
+    /// One protected-scan lifecycle step for a document version.
+    pub(super) struct ScanStep<'a> {
+        pub(super) action: &'a str,
+        pub(super) lease_id: Option<&'a str>,
+        pub(super) sha256: Option<&'a str>,
+        pub(super) scanner_version: Option<&'a str>,
+    }
+
     impl super::document_http::Service {
         pub(super) async fn deletion_upload_begin(
             &self,
@@ -372,17 +380,19 @@ mod upload_lease {
                 .map_err(worker_error)
         }
 
-        #[allow(clippy::too_many_arguments)]
         pub(super) async fn protected_scan(
             &self,
             operation: &str,
             document_id: &str,
             version_id: &str,
-            action: &str,
-            lease_id: Option<&str>,
-            sha256: Option<&str>,
-            scanner_version: Option<&str>,
+            step: ScanStep<'_>,
         ) -> Result<String, (u16, &'static str)> {
+            let ScanStep {
+                action,
+                lease_id,
+                sha256,
+                scanner_version,
+            } = step;
             if !matches!(
                 operation,
                 "learning_upload_scan" | "course_submission_scan" | "academy_course_material_scan"

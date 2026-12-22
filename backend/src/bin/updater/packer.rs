@@ -156,8 +156,7 @@ struct ReleaseManifest {
     runtime: Value,
 }
 
-// Fields are asserted in unit tests while CLI `run_package` discards the value.
-#[cfg_attr(not(test), allow(dead_code))]
+/// Paths and manifest of a freshly created release; `run_package` reports them.
 #[derive(Debug)]
 struct ReleaseResult {
     archive_path: PathBuf,
@@ -403,9 +402,13 @@ pub(super) fn run_package(args: &[OsString]) -> Result<(), String> {
         hooks: None,
     };
 
-    create_release(options)?;
+    let release = create_release(options)?;
     println!(
-        "Created immutable CMS release archive and hash manifest; no credential values printed."
+        "Created immutable CMS release archive {} (sha256 {}, commit {}) and hash manifest {}; no credential values printed.",
+        release.archive_path.display(),
+        release.manifest.archive_sha256,
+        release.manifest.commit,
+        release.manifest_path.display(),
     );
     Ok(())
 }

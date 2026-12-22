@@ -28,16 +28,15 @@ async fn actor_json_aal(
     Ok(serde_json::from_str(&raw)?)
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Calls `save_wiki_page` as `actor`, given as `(user_id, aal)`.
 async fn save_wiki_page(
     db: &TestDatabase,
-    who: &str,
+    (who, aal): (&str, &str),
     category: &str,
     content_q: &str,
     id: Option<&str>,
     version: Option<i64>,
     status: &str,
-    aal: &str,
 ) -> Result<Value, QaError> {
     let id_sql = id.map(q).unwrap_or_else(|| "null".to_owned());
     let ver_sql = version
@@ -171,7 +170,7 @@ async fn db_wiki_attachments() {
         })
         .to_string());
 
-        let page = save_wiki_page(&db, &author, &category, &content_q, None, None, "draft", "aal1")
+        let page = save_wiki_page(&db, (&author, "aal1"), &category, &content_q, None, None, "draft")
             .await?["page_id"]
             .as_str()
             .expect("page_id")
@@ -220,16 +219,7 @@ async fn db_wiki_attachments() {
             "42501",
         );
 
-        let published = save_wiki_page(
-            &db,
-            &admin,
-            &category,
-            &content_q,
-            Some(&page),
-            Some(1),
-            "published",
-            "aal2",
-        )
+        let published = save_wiki_page(&db, (&admin, "aal2"), &category, &content_q, Some(&page), Some(1), "published")
         .await?;
         assert_eq!(published["version"], 2);
 
@@ -300,16 +290,7 @@ async fn db_wiki_attachments() {
             "40001",
         );
 
-        let next = save_wiki_page(
-            &db,
-            &author,
-            &category,
-            &content_q,
-            Some(&page),
-            Some(2),
-            "draft",
-            "aal1",
-        )
+        let next = save_wiki_page(&db, (&author, "aal1"), &category, &content_q, Some(&page), Some(2), "draft")
         .await?;
         assert_eq!(next["version"], 3);
         manage_wiki_attachment(&db, &author, &page, &own.1, 3, true, "aal1").await?;
@@ -326,16 +307,7 @@ async fn db_wiki_attachments() {
         // the link is copied into the published revision if and only if its add won.
         let (addition, publication) = tokio::join!(
             manage_wiki_attachment(&db, &author, &page, &own.1, 3, false, "aal1"),
-            save_wiki_page(
-                &db,
-                &admin,
-                &category,
-                &content_q,
-                Some(&page),
-                Some(3),
-                "published",
-                "aal2",
-            ),
+            save_wiki_page(&db, (&admin, "aal2"), &category, &content_q, Some(&page), Some(3), "published"),
         );
         assert!(
             publication.is_ok(),
@@ -380,7 +352,7 @@ async fn db_wiki_attachments() {
         // A manager who contributed an attachment is not the article owner. Their
         // account must remain a protected blocker, never a cascade into that page.
         let other_page =
-            save_wiki_page(&db, &author, &category, &content_q, None, None, "draft", "aal1")
+            save_wiki_page(&db, (&author, "aal1"), &category, &content_q, None, None, "draft")
                 .await?["page_id"]
                 .as_str()
                 .expect("other_page id")
@@ -396,16 +368,7 @@ async fn db_wiki_attachments() {
             "aal2",
         )
         .await?;
-        save_wiki_page(
-            &db,
-            &admin,
-            &category,
-            &content_q,
-            Some(&other_page),
-            Some(1),
-            "published",
-            "aal2",
-        )
+        save_wiki_page(&db, (&admin, "aal2"), &category, &content_q, Some(&other_page), Some(1), "published")
         .await?;
 
         let published_before = db

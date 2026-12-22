@@ -341,7 +341,6 @@ pub(super) fn generate_candidate_env(
     let data_dir = scratch.join("runtime-data");
     let data_dir_str = data_dir.to_string_lossy().into_owned();
     let mut cfg = setup::candidate_configuration(
-        env_file,
         origin,
         &format!("{origin}/backend"),
         &data_dir_str,

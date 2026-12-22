@@ -1,5 +1,5 @@
 //! Private offline Storage drill. Only aggregate counts may leave this process.
-use redb::{Database, Durability, TableDefinition};
+use redb::{Database, Durability, TableDefinition, backends::FileBackend};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -149,7 +149,7 @@ fn check(archive: &Path, inventory: &Path, destination: Option<&Path>) -> Result
     let parent = archive.parent().ok_or("archive path")?;
     let db = Database::builder()
         .set_cache_size(16 << 20)
-        .create_file(tempfile::tempfile_in(parent)?)?;
+        .create_with_backend(FileBackend::new(tempfile::tempfile_in(parent)?))?;
     let (count, bytes) = index(&db, input(inventory)?)?;
     let stage = destination
         .map(|dest| {
@@ -294,7 +294,8 @@ mod tests {
             )?;
         }
         file.seek(SeekFrom::Start(0))?;
-        let db = Database::builder().create_file(tempfile::tempfile()?)?;
+        let db =
+            Database::builder().create_with_backend(FileBackend::new(tempfile::tempfile()?))?;
         index(&db, file)
     }
 

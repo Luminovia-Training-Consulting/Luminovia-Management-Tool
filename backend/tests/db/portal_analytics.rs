@@ -85,7 +85,6 @@ async fn db_portal_analytics() {
         ))
         .await?;
 
-        #[allow(clippy::too_many_arguments)]
         let make_assignment = |course: &str,
                                lecturer: &str,
                                currency: &str,

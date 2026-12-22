@@ -104,7 +104,6 @@ fn commission_payload(
 }
 
 /// Sends real fixture bytes through the authenticated `/functions/v1/files` endpoint.
-#[allow(clippy::too_many_arguments)]
 async fn upload(
     actor: &TestActor,
     origin: &str,

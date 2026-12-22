@@ -74,8 +74,6 @@ pub(super) struct ExpectedEntry {
 pub(super) type ExpectedFiles = BTreeMap<String, ExpectedEntry>;
 
 /// Summary of a verified and extracted `.tar.gz` release archive.
-// Fields are asserted in unit tests while the orchestrator only checks Ok/Err.
-#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct VerifiedArchive {
     pub(super) archive_sha256: String,

@@ -67,14 +67,11 @@ fn make_rgba_png(
     if let Some((chunk_type, chunk_data)) = extra_chunk {
         push_png_chunk(&mut out, chunk_type, chunk_data);
     }
-    let mut raw = Vec::with_capacity((1 + width as usize * 4) * height as usize);
-    #[allow(clippy::same_item_push)]
-    for _ in 0..height {
-        raw.push(0);
-        for _ in 0..width {
-            raw.extend_from_slice(&rgba);
-        }
-    }
+    // Each scanline is a filter-type-0 byte followed by `width` RGBA pixels.
+    let mut row = Vec::with_capacity(1 + width as usize * 4);
+    row.push(0);
+    row.extend_from_slice(&rgba.repeat(width as usize));
+    let raw = row.repeat(height as usize);
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
     encoder.write_all(&raw)?;
     let compressed = encoder.finish()?;
