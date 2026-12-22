@@ -47,8 +47,10 @@ fn candidates_query(
         q.and_where(Expr::exists(first));
     } else {
         q.and_where(
-            Expr::from(Func::lower(Func::cust("btrim").arg(Expr::col("title"))))
-                .eq(PgFunc::any(Expr::val(titles).cast_as("text[]"))),
+            Expr::from(Func::lower(
+                Func::cust("pg_catalog.btrim").arg(Expr::col("title")),
+            ))
+            .eq(PgFunc::any(Expr::val(titles).cast_as("text[]"))),
         );
     }
     Ok(Some(q))
@@ -137,9 +139,10 @@ mod tests {
             )
             .unwrap()
             .unwrap()
-            .to_string(PostgresQueryBuilder);
+            .build(PostgresQueryBuilder)
+            .0;
             assert!(
-                sql.contains(r#"LOWER(btrim("title")) = ANY(CAST("#),
+                sql.contains(r#"LOWER(pg_catalog.btrim("title")) = ANY(CAST("#),
                 "{kind}: {sql}"
             );
         }

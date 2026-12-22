@@ -121,7 +121,7 @@ test('unprivileged teacher may correct an assigned register, never manage accoun
   await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('excused')
   await page.getByLabel('Korrekturgrund').fill('Entschuldigung erhalten')
   await page.getByRole('button', { name: 'Anwesenheit speichern' }).click()
-  await expect(page.getByText('Kim Beispiel · Entschuldigt')).toBeVisible()
+  await expect(page.getByRole('group').filter({ hasText: 'Kim Beispiel' })).toContainText('Entschuldigt')
   expect(writes).toEqual(['save_course_session_attendance'])
 })
 test('grace mode keeps account directory read only', async ({ page }) => {
