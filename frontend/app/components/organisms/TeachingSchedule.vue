@@ -29,7 +29,7 @@ const lessons = computed(() =>
 )
 </script>
 <template>
-  <Card class="grid min-w-0 gap-4 rounded-2xl border-t-4 border-t-calendar-mint">
+  <Card accent="mint" class="grid min-w-0 gap-4 rounded-2xl">
     <header class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="flex items-center gap-2 text-lg font-semibold">
         <span class="grid size-9 place-items-center rounded-full bg-calendar-mint/15"

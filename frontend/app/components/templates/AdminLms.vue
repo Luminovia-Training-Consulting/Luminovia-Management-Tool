@@ -7,8 +7,11 @@ import {
   readLmsSetting,
   updateLmsSetting,
 } from '~/lib/admin'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ ctx: AdminContext }>()
 const state = shallowRef<LmsSetting>()
@@ -44,33 +47,43 @@ async function save() {
 }
 </script>
 <template>
-  <Card accent="lilac" class="grid min-w-0 gap-4 rounded-2xl p-5">
-    <h2 class="font-display text-2xl font-semibold tracking-tight">Lernplattform</h2>
-    <p>
-      Die Einstellung gilt für alle Kurse dieser Installation und steuert den Zugang zu Lernmaterial,
-      Zusammenarbeit und Lernanalysen.
-    </p>
-    <p v-if="message" role="status">{{ message }}</p>
-    <AsyncState v-if="failed" :state="failed" @retry="load" />
-    <AsyncState v-else-if="!state" state="loading" />
-    <template v-else>
-      <strong>{{ state.enabled ? 'LMS aktiv' : 'LMS deaktiviert' }} · Version {{ state.version }}</strong>
-      <p v-if="review">
-        {{
-          state.enabled
-            ? 'LMS deaktivieren? Für neue Kurse werden keine Kurschats automatisch erstellt. Bestehende Chats bleiben erhalten.'
-            : 'LMS für die gesamte Installation aktivieren?'
-        }}
-      </p>
-      <div class="flex flex-wrap gap-2">
-        <Button v-if="!review" @click="review = true">{{
-          state.enabled ? 'LMS deaktivieren' : 'LMS aktivieren'
-        }}</Button>
-        <template v-else
-          ><Button :disabled="busy" @click="save">Änderung bestätigen</Button
-          ><Button :disabled="busy" variant="outline" @click="review = false">Abbrechen</Button></template
-        >
-      </div>
-    </template>
-  </Card>
+  <section class="grid min-w-0 gap-4">
+    <PageHeader
+      :level="2"
+      accent="lilac"
+      title="Lernplattform"
+      description="Die Einstellung gilt für alle Kurse dieser Installation und steuert den Zugang zu Lernmaterial, Zusammenarbeit und Lernanalysen."
+    />
+    <Card accent="lilac" class="grid min-w-0 gap-4 rounded-2xl p-5">
+      <Alert v-if="message" tone="info">{{ message }}</Alert>
+      <AsyncState v-if="failed" :state="failed" @retry="load" />
+      <AsyncState v-else-if="!state" state="loading" />
+      <template v-else>
+        <div class="flex flex-wrap items-center gap-2">
+          <Badge :variant="state.enabled ? 'success' : 'neutral'">{{
+            state.enabled ? 'LMS aktiv' : 'LMS deaktiviert'
+          }}</Badge>
+          <span class="text-sm text-muted-foreground tabular-nums">Version {{ state.version }}</span>
+        </div>
+        <Alert v-if="review" tone="warning">
+          {{
+            state.enabled
+              ? 'LMS deaktivieren? Für neue Kurse werden keine Kurschats automatisch erstellt. Bestehende Chats bleiben erhalten.'
+              : 'LMS für die gesamte Installation aktivieren?'
+          }}
+        </Alert>
+        <div class="flex flex-wrap gap-2">
+          <Button v-if="!review" shape="pill" @click="review = true">{{
+            state.enabled ? 'LMS deaktivieren' : 'LMS aktivieren'
+          }}</Button>
+          <template v-else
+            ><Button shape="pill" :disabled="busy" @click="save">Änderung bestätigen</Button
+            ><Button shape="pill" :disabled="busy" variant="outline" @click="review = false"
+              >Abbrechen</Button
+            ></template
+          >
+        </div>
+      </template>
+    </Card>
+  </section>
 </template>

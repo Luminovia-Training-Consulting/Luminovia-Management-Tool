@@ -91,6 +91,7 @@ function onSelect(key: string) {
       v-if="canEditRoles"
       variant="outline"
       size="sm"
+      shape="pill"
       :disabled="blocked"
       @click="emit('toggle-edit', editing === personId ? '' : personId)"
       >{{ editing === personId ? 'Rollen schließen' : 'Rollen bearbeiten' }}</Button
@@ -99,13 +100,14 @@ function onSelect(key: string) {
       v-if="isSecondaryEditing"
       variant="ghost"
       size="sm"
+      shape="pill"
       :disabled="blocked"
       @click="emit('toggle-edit', '')"
       >Bearbeitung schließen</Button
     >
     <DropdownMenu v-if="menuItems.length" :items="menuItems" @select="onSelect">
       <template #trigger>
-        <Button variant="outline" size="sm" aria-label="Weitere Aktionen" :disabled="blocked">
+        <Button variant="outline" size="sm" shape="pill" aria-label="Weitere Aktionen" :disabled="blocked">
           <MoreHorizontal class="size-4" aria-hidden="true" />
           Weitere Aktionen
         </Button>

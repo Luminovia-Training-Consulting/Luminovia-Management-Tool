@@ -142,9 +142,14 @@ async function download(id: string) {
 </script>
 <template>
   <div class="grid min-w-0 gap-4 text-sm">
-    <Card v-if="standalone && workspace?.title" class="grid min-w-0 gap-3 p-5">
+    <Card
+      v-if="standalone && workspace?.title"
+      accent="blue"
+      surface="hero"
+      class="grid min-w-0 gap-3 rounded-3xl p-5 sm:p-6"
+    >
       <div class="flex flex-wrap items-start justify-between gap-2">
-        <h2 class="wrap-anywhere text-xl font-semibold tracking-tight">
+        <h2 class="font-display text-2xl leading-tight font-semibold tracking-tight wrap-anywhere">
           {{ workspace.title }}
         </h2>
         <div class="flex flex-wrap gap-2">
@@ -153,7 +158,7 @@ async function download(id: string) {
           </Badge>
           <Badge v-if="!workspace.writable" variant="warning">Lesemodus</Badge>
           <Badge v-if="workspace.completion" variant="success">Abgeschlossen</Badge>
-          <Badge v-if="zone ?? workspace.zone" variant="outline">{{ zone ?? workspace.zone }}</Badge>
+          <Badge v-if="zone ?? workspace.zone" variant="neutral">{{ zone ?? workspace.zone }}</Badge>
         </div>
       </div>
       <Disclosure
@@ -175,7 +180,7 @@ async function download(id: string) {
       <Alert v-if="!workspace.lms" tone="info">
         Das LMS ist für diesen Kurs deaktiviert. Externe Lernwerkzeuge sind nicht verfügbar.
       </Alert>
-      <Card v-else class="min-w-0 p-4">
+      <Card v-else accent="lilac" class="min-w-0 rounded-2xl">
         <CourseLtiTools :run="run" :read-only="!workspace.writable" />
       </Card>
     </template>

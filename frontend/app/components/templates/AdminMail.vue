@@ -16,8 +16,10 @@ import {
   type MailConfig,
   type MailRuntime,
 } from '~/lib/admin-mail'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AdminMailEdit from '~/components/templates/AdminMailEdit.vue'
 const props = defineProps<{ ctx: AdminContext }>()
@@ -86,27 +88,34 @@ function cancel() {
 </script>
 <template>
   <section class="grid min-w-0 gap-4">
-    <h2 class="font-display text-2xl font-semibold tracking-tight">E-Mail und Zustellung</h2>
-    <p v-if="message" role="status">{{ message }}</p>
-    <AsyncState v-if="error" :state="error" @retry="load" />
-    <AsyncState v-else-if="!config" state="loading" />
-    <AdminMailEdit v-else-if="editing" :config="config" :ctx="ctx" @close="editing = false" @saved="load" />
-    <template v-else>
-      <div class="flex flex-wrap gap-2">
-        <Button variant="outline" shape="pill" :disabled="busy" @click="load">Aktualisieren</Button>
+    <PageHeader
+      :level="2"
+      accent="peach"
+      title="E-Mail und Zustellung"
+      description="Versandserver prüfen, Einstellungen anpassen und Zustellprobleme einsehen."
+    >
+      <template v-if="config && !editing && !error" #actions>
+        <Button variant="tinted" shape="pill" :disabled="busy" @click="load">Aktualisieren</Button>
         <Button
           v-if="!readOnly"
+          variant="brand"
           shape="pill"
           :disabled="busy || !!protocol || !!retry"
           @click="editing = true"
           >Einstellungen bearbeiten</Button
         >
-      </div>
-      <p v-if="runtime">
+      </template>
+    </PageHeader>
+    <Alert v-if="message" tone="info">{{ message }}</Alert>
+    <AsyncState v-if="error" :state="error" @retry="load" />
+    <AsyncState v-else-if="!config" state="loading" />
+    <AdminMailEdit v-else-if="editing" :config="config" :ctx="ctx" @close="editing = false" @saved="load" />
+    <template v-else>
+      <Card v-if="runtime" accent="blue" surface="tinted" class="rounded-2xl p-4 text-sm">
         Relay {{ runtime.relay_configured ? 'konfiguriert' : 'nicht konfiguriert' }} · Einladungen
         {{ runtime.invitations_enabled ? 'aktiv' : 'inaktiv' }}
-      </p>
-      <p v-else>Versandstatus nicht verfügbar.</p>
+      </Card>
+      <Alert v-else tone="warning">Versandstatus nicht verfügbar.</Alert>
       <div class="grid min-w-0 gap-3 md:grid-cols-2">
         <Card
           v-for="name in protocols"
@@ -114,12 +123,16 @@ function cancel() {
           accent="lilac"
           class="grid min-w-0 gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
         >
-          <strong>{{ name.toUpperCase() }} · {{ config[name].enabled ? 'Aktiv' : 'Inaktiv' }}</strong>
-          <p v-if="config[name].host">
+          <strong class="font-display text-base font-semibold"
+            >{{ name.toUpperCase() }} · {{ config[name].enabled ? 'Aktiv' : 'Inaktiv' }}</strong
+          >
+          <p v-if="config[name].host" class="tabular-nums">
             {{ config[name].host }} · {{ config[name].port }} · {{ config[name].security }}
           </p>
-          <p>Zugangsdaten {{ config[name].credentials_configured ? 'hinterlegt' : 'fehlen' }}</p>
-          <p v-if="config[name].last_test">
+          <p class="text-muted-foreground">
+            Zugangsdaten {{ config[name].credentials_configured ? 'hinterlegt' : 'fehlen' }}
+          </p>
+          <p v-if="config[name].last_test" class="text-muted-foreground tabular-nums">
             {{ labels[config[name].last_test.status] }} ·
             {{ new Date(config[name].last_test.created_at).toLocaleString('de') }}
             {{ config[name].last_test.error_code }}
@@ -128,13 +141,19 @@ function cancel() {
             v-if="!readOnly"
             variant="outline"
             shape="pill"
+            class="justify-self-start"
             :disabled="!config[name].enabled || busy || !!protocol || !!retry"
             @click="protocol = name"
             >Verbindung prüfen</Button
           >
         </Card>
       </div>
-      <div v-if="protocol || retry" class="grid min-w-0 gap-2 border-y py-3 wrap-anywhere">
+      <Card
+        v-if="protocol || retry"
+        accent="peach"
+        surface="tinted"
+        class="grid min-w-0 gap-3 rounded-2xl p-4 text-sm wrap-anywhere"
+      >
         <p>
           {{
             protocol
@@ -146,11 +165,14 @@ function cancel() {
           <Button shape="pill" :disabled="busy" @click="confirm">Bestätigen</Button
           ><Button variant="outline" shape="pill" :disabled="busy" @click="cancel">Abbrechen</Button>
         </div>
-      </div>
+      </Card>
       <h3 class="font-display text-lg font-semibold tracking-tight">Zustellprobleme</h3>
       <AsyncState v-if="!failed" state="unavailable" @retry="load" />
       <template v-else>
-        <p v-if="!failed.some((item) => route.query.kind !== 'invitation' || item.kind === 'invitation')">
+        <p
+          v-if="!failed.some((item) => route.query.kind !== 'invitation' || item.kind === 'invitation')"
+          class="text-sm text-muted-foreground"
+        >
           Keine Zustellprobleme gemeldet.
         </p>
         <Card
@@ -158,20 +180,21 @@ function cancel() {
             (item) => route.query.kind !== 'invitation' || item.kind === 'invitation',
           )"
           :key="item.kind + item.id"
-          accent="peach"
+          accent="pink"
           class="grid min-w-0 gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
         >
           <strong
             >{{ item.kind === 'invitation' ? 'Einladung' : 'Kursnachricht' }} ·
             {{ item.status === 'uncertain' ? 'Zustellung unklar' : 'Fehlgeschlagen' }}</strong
           >
-          <p>
+          <p class="tabular-nums">
             {{ item.recipient }} · {{ new Date(item.failed_at).toLocaleString('de') }} {{ item.error_code }}
           </p>
           <Button
             v-if="mayRetry(ctx, item)"
             class="justify-self-start"
             variant="outline"
+            shape="pill"
             :disabled="!!protocol || !!retry || busy"
             @click="retry = item"
             >Zustellung erneut anfordern</Button

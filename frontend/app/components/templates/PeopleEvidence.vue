@@ -184,7 +184,7 @@ async function download(file: { id: string; current_version_id: string | null })
 </script>
 <template>
   <section
-    class="grid min-w-0 gap-4 bg-muted/40 p-5 text-sm"
+    class="grid min-w-0 gap-4 bg-surface-muted/35 p-5 text-sm"
     :aria-label="'Details zu ' + (details?.display_name || person.display_name)"
   >
     <AsyncState v-if="failure" :state="failure" @retry="retry++" />
@@ -203,6 +203,7 @@ async function download(file: { id: string; current_version_id: string | null })
           as-child
           variant="outline"
           size="sm"
+          shape="pill"
           class="ms-auto"
         >
           <NuxtLink :to="'/admin/contracts?user=' + person.id">
@@ -212,7 +213,7 @@ async function download(file: { id: string; current_version_id: string | null })
       </div>
       <div class="grid min-w-0 gap-5 lg:grid-cols-2">
         <section v-for="kind in kinds" :key="kind" class="grid min-w-0 content-start gap-3">
-          <h4 class="font-semibold">{{ labels[kind] }}</h4>
+          <h4 class="font-display font-semibold">{{ labels[kind] }}</h4>
           <ProfileUpload
             v-if="editable"
             :label="labels[kind]"
@@ -256,7 +257,7 @@ async function download(file: { id: string; current_version_id: string | null })
       />
     </template>
     <template v-else-if="details">
-      <h3 v-if="!hideHeading" class="wrap-anywhere font-semibold">
+      <h3 v-if="!hideHeading" class="font-display font-semibold wrap-anywhere">
         {{ details.display_name || person.display_name }}
       </h3>
       <p v-if="details.bio_de || details.bio_en" class="whitespace-pre-wrap wrap-anywhere">
@@ -265,7 +266,7 @@ async function download(file: { id: string; current_version_id: string | null })
       <p v-if="details.teaching_experience" class="whitespace-pre-wrap wrap-anywhere">
         {{ details.teaching_experience }}
       </p>
-      <p v-if="details.teaching_minutes !== null">
+      <p v-if="details.teaching_minutes !== null" class="tabular-nums">
         Unterrichtszeit {{ details.teaching_minutes.toLocaleString('de') }} Min.
       </p>
       <p v-if="details.languages.length" class="wrap-anywhere">
@@ -284,6 +285,7 @@ async function download(file: { id: string; current_version_id: string | null })
       <Button
         v-if="details.cv"
         variant="outline"
+        shape="pill"
         class="justify-self-start"
         :disabled="!!downloading"
         @click="download(details.cv)"

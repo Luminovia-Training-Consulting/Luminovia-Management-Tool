@@ -38,11 +38,11 @@ function respond(kind: 'save' | 'submit') {
 }
 </script>
 <template>
-  <Card class="min-w-0 p-4">
+  <Card accent="lilac" class="min-w-0 rounded-2xl p-4">
     <fieldset class="grid min-w-0 gap-3 wrap-anywhere" :disabled="disabled">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="flex items-center gap-2 font-semibold">
-          <BrainCircuit class="size-4 text-primary" aria-hidden="true" />
+        <h3 class="font-display flex items-center gap-2 font-semibold">
+          <BrainCircuit class="size-4 text-tone" aria-hidden="true" />
           Wissenscheck
         </h3>
         <div class="flex flex-wrap gap-2">
@@ -64,6 +64,7 @@ function respond(kind: 'save' | 'submit') {
       <template v-if="!quiz.passed && quiz.attempts < quiz.max_attempts">
         <Button
           v-if="quiz.pool && !quiz.pool.request_id"
+          shape="pill"
           class="justify-self-start"
           @click="emit('action', { kind: 'draw' })"
           >{{ quiz.pool.draw_count }} Fragen laden</Button
@@ -72,7 +73,7 @@ function respond(kind: 'save' | 'submit') {
           <div
             v-for="(question, i) in quiz.questions"
             :key="i"
-            class="grid min-w-0 gap-2 rounded-lg border border-hairline bg-surface-muted/40 p-3"
+            class="grid min-w-0 gap-2 rounded-lg border border-hairline/80 bg-surface-muted/40 p-3"
           >
             <label class="grid gap-1.5"
               ><span class="font-medium">{{ i + 1 }}. {{ question.prompt }}</span>
@@ -128,15 +129,16 @@ function respond(kind: 'save' | 'submit') {
               Diese Abgabe zählt als Versuch. Die Antworten lassen sich danach nicht mehr ändern.
             </Alert>
             <div class="flex flex-wrap gap-2">
-              <Button @click="respond('submit')">Verbindlich abgeben</Button>
-              <Button variant="outline" @click="review = false">Zurück</Button>
+              <Button shape="pill" @click="respond('submit')">Verbindlich abgeben</Button>
+              <Button variant="outline" shape="pill" @click="review = false">Zurück</Button>
             </div>
           </template>
-          <Button v-else-if="dirty" class="justify-self-start" @click="respond('save')"
+          <Button v-else-if="dirty" shape="pill" class="justify-self-start" @click="respond('save')"
             >Antworten zwischenspeichern</Button
           >
           <Button
             v-else
+            shape="pill"
             class="justify-self-start"
             :disabled="answers.includes('') || !quiz.draft"
             @click="review = true"

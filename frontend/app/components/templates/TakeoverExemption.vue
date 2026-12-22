@@ -174,11 +174,11 @@ watch(
 )
 </script>
 <template>
-  <Card v-if="visible" class="grid gap-3 p-4 text-sm">
+  <Card v-if="visible" accent="yellow" class="grid gap-3 rounded-2xl p-4 text-sm">
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="flex min-w-0 items-center gap-2">
         <ShieldCheck class="size-4 shrink-0 text-primary" aria-hidden="true" />
-        <h3 class="font-semibold text-foreground">{{ copy.heading }}</h3>
+        <h3 class="font-display font-semibold text-foreground">{{ copy.heading }}</h3>
       </div>
       <Badge v-if="current !== undefined" :variant="current ? 'success' : 'secondary'">
         {{ current ? copy.activeBadge : copy.inactiveBadge }}
@@ -210,14 +210,23 @@ watch(
     </div>
 
     <div v-else-if="!error">
-      <Button variant="outline" size="sm" :disabled="busy || loading" @click="load()">Status laden</Button>
+      <Button variant="outline" size="sm" shape="pill" :disabled="busy || loading" @click="load()"
+        >Status laden</Button
+      >
     </div>
 
     <Alert v-if="notice" tone="success">{{ notice }}</Alert>
 
     <Alert v-if="error" tone="destructive" class="grid justify-items-start gap-2">
       <p>{{ error }}</p>
-      <Button variant="outline" size="sm" class="text-foreground" :disabled="busy || loading" @click="load()">
+      <Button
+        variant="outline"
+        size="sm"
+        shape="pill"
+        class="text-foreground"
+        :disabled="busy || loading"
+        @click="load()"
+      >
         Status neu laden
       </Button>
     </Alert>

@@ -31,14 +31,14 @@ const tiles = { invoiced: 'tone-blue', paid: 'tone-mint', outstanding: 'tone-pea
       Die Summen berücksichtigen alle Zeiträume und bleiben beim Filtern unverändert.
     </p>
     <Disclosure v-if="overview.months.length" trigger-class="text-sm font-medium" label="Monatsübersicht">
-      <ul class="mt-3 divide-y">
+      <ul class="mt-3 divide-y divide-hairline">
         <li
           v-for="group in overview.months"
           :key="group.month + group.currency"
-          class="grid gap-2 py-3 text-sm sm:grid-cols-4"
+          class="grid gap-2 py-3 text-sm tabular-nums sm:grid-cols-4"
         >
           <strong>{{ group.month.split('-').reverse().join('.') }} · {{ group.currency }}</strong>
-          <div v-for="(label, field) in names" :key="field">
+          <div v-for="(label, field) in names" :key="field" class="tabular-nums">
             <p class="text-xs text-muted-foreground">{{ label }}</p>
             {{ money(group[field], group.currency) }}
           </div>

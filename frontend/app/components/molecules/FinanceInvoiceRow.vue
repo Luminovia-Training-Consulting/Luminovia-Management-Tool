@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import Alert from '~/components/ui/Alert.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import Button from '~/components/ui/Button.vue'
 import { financeTime, type Payment } from '~/lib/finance-details'
@@ -23,6 +24,12 @@ function selectPayment(id = '') {
   reversingId.value = id
   reason.value = ''
 }
+function statusVariant(status: FinanceInvoice['status']) {
+  if (status === 'paid') return 'success'
+  if (status === 'rejected' || status === 'cancelled') return 'destructive'
+  if (status === 'approved') return 'info'
+  return 'warning'
+}
 watch(
   () => props.open,
   () => selectPayment(),
@@ -33,13 +40,13 @@ watch(
     <div class="min-w-0 space-y-1.5">
       <div class="flex flex-wrap items-center gap-2">
         <strong class="wrap-anywhere">{{ invoice.number }}</strong>
-        <Badge :variant="invoice.status === 'paid' ? 'success' : 'secondary'">{{
-          financeStatuses[invoice.status]
-        }}</Badge>
+        <Badge :variant="statusVariant(invoice.status)">{{ financeStatuses[invoice.status] }}</Badge>
       </div>
       <p v-if="staff" class="wrap-anywhere">{{ invoice.user_name }}</p>
       <p v-if="invoice.note" class="whitespace-pre-line wrap-anywhere">{{ invoice.note }}</p>
-      <p v-if="invoice.labels?.length" class="text-xs wrap-anywhere">{{ invoice.labels.join(' · ') }}</p>
+      <p v-if="invoice.labels?.length" class="text-xs text-muted-foreground wrap-anywhere">
+        {{ invoice.labels.join(' · ') }}
+      </p>
       <p class="text-xs text-muted-foreground">
         Ausgestellt am {{ invoiceDate(invoice.issued_on) }} · Fällig am {{ invoiceDate(invoice.due_on) }}
       </p>
@@ -49,43 +56,59 @@ watch(
       <p class="text-xs text-muted-foreground">Bezahlt {{ money(invoice.paid_amount, invoice.currency) }}</p>
     </div>
     <div class="w-full space-y-2">
-      <Button size="sm" variant="outline" @click="$emit('inspect')">{{
-        staff ? 'Rechnung prüfen' : 'Rechnungsdetails'
-      }}</Button>
-      <Button variant="link" size="sm" :aria-expanded="open" @click="$emit('payments')"
-        >Zahlungsverlauf</Button
-      >
+      <div class="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="tinted" shape="pill" @click="$emit('inspect')">{{
+          staff ? 'Rechnung prüfen' : 'Rechnungsdetails'
+        }}</Button>
+        <Button variant="link" size="sm" shape="pill" :aria-expanded="open" @click="$emit('payments')"
+          >Zahlungsverlauf</Button
+        >
+      </div>
       <template v-if="open">
-        <p v-if="loading" role="status">Zahlungen werden geladen …</p>
-        <p v-else-if="failure" role="alert">
-          Zahlungen nicht verfügbar. <Button variant="link" @click="$emit('retry')">Erneut versuchen</Button>
-        </p>
-        <p v-else-if="!payments.length">Keine Zahlungen erfasst.</p>
-        <ol v-else class="space-y-2">
-          <li v-for="item in payments" :key="item.id" class="wrap-anywhere">
+        <Alert v-if="loading" tone="info">Zahlungen werden geladen …</Alert>
+        <Alert v-else-if="failure" tone="destructive">
+          Zahlungen nicht verfügbar.
+          <Button variant="link" shape="pill" size="sm" @click="$emit('retry')">Erneut versuchen</Button>
+        </Alert>
+        <Alert v-else-if="!payments.length" tone="default">Keine Zahlungen erfasst.</Alert>
+        <ol
+          v-else
+          class="space-y-2 divide-y divide-hairline/80 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3"
+        >
+          <li v-for="item in payments" :key="item.id" class="pt-2 tabular-nums wrap-anywhere first:pt-0">
             {{ financeTime(item.paid_at) }} ·
             <span :class="{ 'line-through': item.voided_at }">{{ money(item.amount, item.currency) }}</span>
-            {{ item.reference }} <span v-if="item.voided_at">Storniert {{ item.void_reason }}</span>
+            {{ item.reference }}
+            <span v-if="item.voided_at" class="text-muted-foreground">Storniert {{ item.void_reason }}</span>
             <template v-if="staff && !item.voided_at">
               <Button
                 v-if="reversingId !== item.id"
                 variant="link"
                 size="sm"
+                shape="pill"
                 :disabled="reversing"
                 @click="selectPayment(item.id)"
                 >Zahlung stornieren</Button
               >
               <form v-else class="mt-2 space-y-2" @submit.prevent="$emit('reverse', item, reason)">
-                <label class="grid gap-1"
+                <label class="grid gap-1 font-medium"
                   >Stornogrund<Textarea v-model="reason" :disabled="reversing" required maxlength="2000"
                 /></label>
-                <Button type="submit" variant="destructive" :disabled="!reason.trim() || reversing"
-                  >Stornierung bestätigen</Button
-                >
-                <Button variant="ghost" :disabled="reversing" @click="selectPayment()">Abbrechen</Button>
-                <p v-if="reverseError" role="alert">
+                <div class="flex flex-wrap gap-2">
+                  <Button
+                    type="submit"
+                    shape="pill"
+                    variant="destructive"
+                    :disabled="!reason.trim() || reversing"
+                    >Stornierung bestätigen</Button
+                  >
+                  <Button variant="ghost" shape="pill" :disabled="reversing" @click="selectPayment()"
+                    >Abbrechen</Button
+                  >
+                </div>
+                <Alert v-if="reverseError" tone="destructive">
                   Stornierung nicht bestätigt. Aktualisiere die Zahlungen.
-                </p>
+                </Alert>
               </form>
             </template>
           </li>

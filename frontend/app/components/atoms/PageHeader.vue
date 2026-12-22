@@ -21,7 +21,7 @@ const props = withDefaults(
   <header
     :class="
       cn(
-        'flex min-w-0 flex-wrap items-center justify-between gap-4 rounded-3xl border surface-hero px-5 py-5 shadow-xs sm:px-7 sm:py-6',
+        'flex min-w-0 flex-col items-start justify-between gap-4 rounded-3xl border surface-hero px-5 py-5 shadow-xs sm:flex-row sm:flex-wrap sm:items-center sm:px-7 sm:py-6',
         toneClass[props.accent],
         props.class,
       )

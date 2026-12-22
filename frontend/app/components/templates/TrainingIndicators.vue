@@ -91,8 +91,8 @@ function submit() {
 void load()
 </script>
 <template>
-  <Card class="grid gap-4 p-4 text-sm">
-    <h2 class="font-semibold">Trainingssteuerung</h2>
+  <Card accent="lilac" class="grid gap-4 rounded-2xl p-4 text-sm">
+    <h2 class="font-display font-semibold">Trainingssteuerung</h2>
     <AsyncState v-if="error" state="unavailable" @retry="load()" />
     <AsyncState v-else-if="!report" state="loading" />
     <template v-else>
@@ -125,7 +125,11 @@ void load()
           {{ report.operations.unassigned_minutes }} Minuten offen
         </p>
         <Checkbox v-model="show">Bestätigte Hinweise anzeigen</Checkbox>
-        <div v-for="issue in issues" :key="issue.run_id + issue.code" class="grid gap-2 border-t pt-3">
+        <div
+          v-for="issue in issues"
+          :key="issue.run_id + issue.code"
+          class="grid gap-2 border-t border-hairline/80 pt-3"
+        >
           <NuxtLink
             class="font-medium underline"
             :to="issue.code === 'staffing' ? '/courses?run=' + issue.run_id : '/readiness/' + issue.run_id"
@@ -142,12 +146,17 @@ void load()
             }}</NuxtLink
           >
           <div class="flex flex-wrap gap-2">
-            <Button variant="outline" :disabled="busy" @click="load(() => acknowledge(ctx, issue))">{{
-              issue.acknowledged ? 'Bestätigung zurücknehmen' : 'Hinweis bestätigen'
-            }}</Button>
+            <Button
+              variant="outline"
+              shape="pill"
+              :disabled="busy"
+              @click="load(() => acknowledge(ctx, issue))"
+              >{{ issue.acknowledged ? 'Bestätigung zurücknehmen' : 'Hinweis bestätigen' }}</Button
+            >
             <Button
               v-if="!issue.escalation"
               variant="outline"
+              shape="pill"
               :disabled="busy || Date.parse(issue.starts_at) <= Date.now()"
               @click="start(issue)"
               >Eskalieren</Button
@@ -168,9 +177,14 @@ void load()
             <label>Begründung<Textarea v-model="draft.reason" required maxlength="1000" /></label>
             <p v-if="warning" role="alert">{{ warning }}</p>
             <div class="flex flex-wrap gap-2">
-              <Button type="submit" :disabled="busy || !draft.assignee || draft.reason.trim().length < 3"
+              <Button
+                type="submit"
+                shape="pill"
+                :disabled="busy || !draft.assignee || draft.reason.trim().length < 3"
                 >Aufgabe erstellen</Button
-              ><Button :disabled="busy" variant="ghost" @click="selected = undefined">Abbrechen</Button>
+              ><Button :disabled="busy" variant="ghost" shape="pill" @click="selected = undefined"
+                >Abbrechen</Button
+              >
             </div>
           </form>
         </div>

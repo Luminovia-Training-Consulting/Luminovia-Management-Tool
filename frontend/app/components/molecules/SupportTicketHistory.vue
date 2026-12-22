@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { actions, type Action, type SupportTicket } from '~/lib/support'
+import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 
@@ -17,22 +18,32 @@ const emit = defineEmits<{
 }>()
 </script>
 <template>
-  <section v-if="messages.length" class="grid min-w-0 gap-2">
-    <h3 class="font-semibold">Verlauf</h3>
-    <Card v-for="entry in messages" :key="entry.id" class="grid min-w-0 gap-1 p-4 wrap-anywhere">
-      <strong v-if="entry.internal">Interne Notiz</strong>
-      <span class="text-sm text-muted-foreground"
+  <section v-if="messages.length" class="grid min-w-0 gap-3">
+    <h3 class="font-display font-semibold">Verlauf</h3>
+    <Card
+      v-for="entry in messages"
+      :key="entry.id"
+      :accent="entry.internal ? 'yellow' : 'blue'"
+      :surface="entry.internal ? 'tinted' : 'default'"
+      class="grid min-w-0 gap-1.5 rounded-2xl p-4 wrap-anywhere"
+    >
+      <div v-if="entry.internal">
+        <Badge variant="warning">Interne Notiz</Badge>
+      </div>
+      <span class="text-sm text-muted-foreground tabular-nums"
         >{{ entry.author_name }} · {{ new Date(entry.created_at).toLocaleString('de') }}</span
       >
-      <p class="whitespace-pre-wrap">{{ entry.body }}</p></Card
+      <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ entry.body }}</p></Card
     >
   </section>
   <div v-if="attachments.length" class="grid min-w-0 justify-items-start gap-2">
-    <strong>Anhänge</strong>
+    <strong class="font-display text-sm font-semibold">Anhänge</strong>
     <Button
       v-for="item in attachments"
       :key="item.id"
       variant="outline"
+      shape="pill"
+      size="sm"
       class="h-auto max-w-full whitespace-normal wrap-anywhere"
       :disabled="busy || loading"
       @click="emit('download', item)"
@@ -41,7 +52,7 @@ const emit = defineEmits<{
   </div>
   <Disclosure v-if="events.length" label="Änderungshistorie">
     <ul class="grid gap-2 py-2 text-sm">
-      <li v-for="event in events" :key="event.id" class="wrap-anywhere">
+      <li v-for="event in events" :key="event.id" class="tabular-nums wrap-anywhere">
         {{ new Date(event.created_at).toLocaleString('de') }} · {{ event.actor_name }} ·
         {{ actions[event.action as Action] ?? event.action }} {{ event.new_status }} {{ event.reason }}
       </li>

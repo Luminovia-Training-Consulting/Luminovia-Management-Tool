@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArrowLeft } from 'lucide-vue-next'
 import { ref, shallowRef, watch, computed } from 'vue'
 import { useRouter } from '#app'
 import { RouterLink } from 'vue-router'
@@ -15,10 +16,12 @@ import {
   type ChangeForm,
   type Decision,
 } from '~/lib/assignment-changes'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AssignmentDecision from '~/components/organisms/AssignmentDecision.vue'
 import AssignmentComparison from '~/components/organisms/AssignmentComparison.vue'
 import AssignmentEditor from '~/components/organisms/AssignmentEditor.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 const props = defineProps<{ id: string }>()
 const { permissions } = usePortalAuth()
@@ -94,17 +97,27 @@ async function submit() {
 </script>
 <template>
   <div class="grid gap-4">
-    <Button as-child variant="link" class="justify-self-start p-0"
-      ><RouterLink
-        :to="
-          item && ['withdrawn', 'applied', 'rejected'].includes(item.status)
-            ? '/changes?view=history'
-            : '/changes'
-        "
-        >Alle Änderungen</RouterLink
-      ></Button
+    <PageHeader
+      :level="2"
+      accent="yellow"
+      eyebrow="Auftragsänderungen"
+      :title="item?.original.title ?? 'Änderungsfall'"
+      description="Vergleiche aktuellen Stand und Änderungsvorschlag vor deiner Entscheidung."
     >
-    <p v-if="notice" role="status" class="text-success">{{ notice }}</p>
+      <template #actions>
+        <Button as-child variant="outline" shape="pill">
+          <RouterLink
+            :to="
+              item && ['withdrawn', 'applied', 'rejected'].includes(item.status)
+                ? '/changes?view=history'
+                : '/changes'
+            "
+            ><ArrowLeft aria-hidden="true" />Alle Änderungen</RouterLink
+          >
+        </Button>
+      </template>
+    </PageHeader>
+    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
     <AsyncState v-if="!item" :state="online ? state : 'unavailable'" @retry="refresh" />
     <template v-else>
       <AssignmentComparison :item="item" :busy="busy" @edit="start(item)" @decide="start(item, $event)" />

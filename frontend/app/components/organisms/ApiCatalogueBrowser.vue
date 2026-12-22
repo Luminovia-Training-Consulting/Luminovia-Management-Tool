@@ -125,7 +125,7 @@ function resultSummary(entry: ExplorerExecutionResult) {
       </FieldLabel>
     </div>
 
-    <p class="text-xs text-muted-foreground" aria-live="polite">
+    <p class="text-xs text-muted-foreground tabular-nums" aria-live="polite">
       {{ filtered.length }} von {{ operations.length }} Operationen
     </p>
 
@@ -135,7 +135,7 @@ function resultSummary(entry: ExplorerExecutionResult) {
       <ApiOperationRow v-for="operation in filtered" :key="operation.id" :operation="operation">
         <template v-if="interactive" #try>
           <form class="grid min-w-0 gap-3" @submit.prevent="submit(operation)">
-            <h4 class="text-sm font-semibold">Anfrage testen</h4>
+            <h4 class="font-display text-sm font-semibold">Anfrage testen</h4>
             <div v-if="queryParameters(operation).length" class="grid gap-3 sm:grid-cols-2">
               <FieldLabel
                 v-for="param in queryParameters(operation)"
@@ -168,7 +168,7 @@ function resultSummary(entry: ExplorerExecutionResult) {
             </FieldLabel>
 
             <div class="flex flex-wrap items-center gap-2">
-              <Button type="submit" :disabled="Boolean(busy[operation.id])">
+              <Button type="submit" shape="pill" :disabled="Boolean(busy[operation.id])">
                 {{ busy[operation.id] ? 'Wird ausgeführt…' : 'Anfrage senden' }}
               </Button>
             </div>

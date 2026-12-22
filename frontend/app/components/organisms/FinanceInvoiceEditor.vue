@@ -46,10 +46,12 @@ function toggle(id: string) {
         v-model="search"
         placeholder="Auftrag suchen"
       />
-      <ul class="max-h-60 divide-y overflow-y-auto rounded-md border">
+      <ul
+        class="max-h-60 divide-y divide-hairline/80 overflow-y-auto rounded-xl border border-hairline bg-surface-muted/40"
+      >
         <li v-for="row in visible.slice(0, limit)" :key="row.claim_id">
           <Button
-            class="w-full justify-start gap-2 whitespace-normal text-left"
+            class="w-full justify-start gap-2 rounded-none whitespace-normal text-left"
             variant="ghost"
             role="checkbox"
             :aria-checked="model.claims.includes(row.claim_id)"
@@ -59,7 +61,7 @@ function toggle(id: string) {
             "
             @click="toggle(row.claim_id)"
           >
-            <span class="size-4 shrink-0 rounded border"
+            <span class="grid size-4 shrink-0 place-items-center rounded border border-input bg-card"
               ><Check v-if="model.claims.includes(row.claim_id)" aria-hidden="true"
             /></span>
             <span class="min-w-0 flex-1 wrap-anywhere">{{ row.title }}</span><span class="tabular-nums">{{
@@ -68,15 +70,19 @@ function toggle(id: string) {
           </Button>
         </li>
       </ul>
-      <Button v-if="visible.length > limit" variant="outline" @click="limit += 25">Weitere Aufträge</Button>
+      <Button v-if="visible.length > limit" variant="tinted" shape="pill" @click="limit += 25"
+        >Weitere Aufträge</Button
+      >
       <p v-if="quote" class="font-semibold tabular-nums" aria-live="polite">
         {{ model.claims.length }} ausgewählt · {{ money(quote.total, quote.currency) }}
       </p>
-      <label class="grid gap-1"
+      <label class="grid gap-1 font-medium"
         >Rechnungsnummer<Input v-model="model.number" maxlength="80" required
       /></label>
-      <label class="grid gap-1">Rechnungsdatum<Input type="date" v-model="model.issued" required /></label>
-      <label class="grid gap-1"
+      <label class="grid gap-1 font-medium"
+        >Rechnungsdatum<Input type="date" v-model="model.issued" required
+      /></label>
+      <label class="grid gap-1 font-medium"
         >Fällig am (optional)<Input type="date" v-model="model.due" :min="model.issued"
       /></label>
       <p v-if="due" class="text-xs text-muted-foreground">
@@ -91,14 +97,18 @@ function toggle(id: string) {
       />
       <Alert v-if="pdf" tone="success">PDF geprüft · {{ pdf.name }}</Alert>
       <template v-else-if="selected"
-        ><p class="wrap-anywhere">{{ selected }}</p>
-        <Button variant="outline" :disabled="busy" @click="emit('upload')">{{
+        ><p class="text-muted-foreground wrap-anywhere">{{ selected }}</p>
+        <Button variant="tinted" shape="pill" :disabled="busy" @click="emit('upload')">{{
           uploading ? 'PDF wird geprüft …' : 'PDF hochladen'
         }}</Button></template
       >
     </fieldset>
     <Alert v-if="!pdf" tone="info">1. PDF hochladen → 2. Rechnung verbindlich einreichen</Alert>
-    <Button type="submit" class="w-full" :disabled="busy || !pdf || !quote || !due || !model.number.trim()"
+    <Button
+      type="submit"
+      shape="pill"
+      class="w-full"
+      :disabled="busy || !pdf || !quote || !due || !model.number.trim()"
       >Rechnung verbindlich einreichen</Button
     >
   </form>

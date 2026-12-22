@@ -12,6 +12,7 @@ import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { readLearning, type LearningCursor } from '~/lib/course-learning'
 import { courseTime } from '~/lib/course-library'
+import { featureAccent } from '~/lib/feature-accents'
 import type { Installation } from '~/lib/installation'
 const props = defineProps<{ installation: Installation }>()
 const { value: academyOptions } = useCourseQuery(
@@ -34,20 +35,26 @@ function page(next?: LearningCursor) {
     <CourseCreator :flags="installation" :initial-options="academyOptions" @created="reload" />
     <CourseArchive @changed="reload" />
   </div>
-  <form class="flex gap-2" @submit.prevent="filter = { text: search.trim(), pages: [null] }">
-    <SearchField
-      v-model="search"
-      class="flex-1"
-      label="Kurse suchen"
-      placeholder="Kurs suchen"
-      maxlength="120"
-    /><Button type="submit">Suchen</Button>
-  </form>
+  <Card accent="blue" class="rounded-2xl p-4">
+    <form
+      class="flex flex-wrap items-end gap-3"
+      @submit.prevent="filter = { text: search.trim(), pages: [null] }"
+    >
+      <SearchField
+        v-model="search"
+        class="min-w-48 flex-1"
+        label="Kurse suchen"
+        placeholder="Kurs suchen"
+        maxlength="120"
+      />
+      <Button type="submit" shape="pill">Suchen</Button>
+    </form>
+  </Card>
   <AsyncState v-if="value === undefined" :state="status" @retry="reload" />
   <AsyncState v-else-if="!value" state="empty" message="Das LMS ist für diese Installation deaktiviert." />
   <template v-else>
     <div v-if="value.items.length" class="flex flex-wrap items-center justify-between gap-2 text-sm">
-      <p class="text-muted-foreground" aria-live="polite">
+      <p class="text-muted-foreground tabular-nums" aria-live="polite">
         {{ value.items.length }} {{ value.items.length === 1 ? 'Kurs' : 'Kurse' }} auf dieser Seite
       </p>
       <Badge :variant="installation.lms || installation.academy ? 'success' : 'secondary'">
@@ -59,7 +66,9 @@ function page(next?: LearningCursor) {
       <Card
         v-for="row in value.items"
         :key="row.id"
-        class="flex min-w-0 flex-col gap-3 p-4 wrap-anywhere text-sm"
+        :accent="featureAccent(row.id).tone"
+        interactive
+        class="flex min-w-0 flex-col gap-3.5 rounded-2xl wrap-anywhere text-sm"
       >
         <div class="flex flex-wrap items-center gap-2">
           <Badge v-if="row.organisation_name" variant="secondary">
@@ -71,14 +80,14 @@ function page(next?: LearningCursor) {
           </Badge>
         </div>
         <div class="space-y-1">
-          <h2 class="text-lg font-semibold tracking-tight">{{ row.title }}</h2>
+          <h3 class="font-display text-lg leading-snug font-semibold tracking-tight">{{ row.title }}</h3>
           <p v-if="row.instructor_names.length" class="flex items-center gap-1.5 text-muted-foreground">
-            <UserRound class="size-3.5 shrink-0" aria-hidden="true" />
+            <UserRound class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
             <span>{{ row.instructor_names.join(', ') }}</span>
           </p>
         </div>
-        <p v-if="row.starts_at" class="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <CalendarDays class="size-3.5 shrink-0" aria-hidden="true" />
+        <p v-if="row.starts_at" class="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+          <CalendarDays class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
           <span>{{ courseTime(row.starts_at, row.time_zone) }} · {{ row.time_zone }}</span>
         </p>
         <div v-if="row.lms_enabled" class="grid gap-1.5">
@@ -92,21 +101,21 @@ function page(next?: LearningCursor) {
             :value="row.elapsed_session_count"
             :max="Math.max(row.session_count, 1)"
             :aria-label="'Fortschritt ' + row.title"
-            class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
+            class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-tone [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-tone"
           />
         </div>
         <div class="mt-auto flex flex-wrap gap-2 pt-1">
-          <Button v-if="row.lms_enabled || installation.academy" as-child size="sm"
+          <Button v-if="row.lms_enabled || installation.academy" as-child size="sm" shape="pill"
             ><NuxtLink :to="{ path: '/lms', query: { run: row.id } }"
               ><BookOpen class="size-4" aria-hidden="true" />Unterricht</NuxtLink
             ></Button
           >
-          <Button v-if="row.lms_enabled" as-child size="sm" variant="outline"
+          <Button v-if="row.lms_enabled" as-child size="sm" variant="tinted" shape="pill"
             ><NuxtLink :to="{ path: '/lms', query: { run: row.id, section: 'assignments' } }"
               ><ClipboardList class="size-4" aria-hidden="true" />Aufgaben</NuxtLink
             ></Button
           >
-          <Button as-child size="sm" variant="outline"
+          <Button as-child size="sm" variant="outline" shape="pill"
             ><NuxtLink :to="{ path: '/lms', query: { run: row.id, section: 'materials' } }"
               ><FolderOpen class="size-4" aria-hidden="true" />Materialien</NuxtLink
             ></Button
@@ -119,9 +128,13 @@ function page(next?: LearningCursor) {
       class="flex items-center justify-between gap-2"
       aria-label="Kursseiten"
     >
-      <Button variant="outline" :disabled="filter.pages.length === 1" @click="page()">Zurück</Button> Seite
-      {{ filter.pages.length }}
-      <Button variant="outline" :disabled="!value.next_cursor" @click="page(value.next_cursor)"
+      <Button variant="outline" shape="pill" :disabled="filter.pages.length === 1" @click="page()"
+        >Zurück</Button
+      >
+      <span class="text-sm font-medium text-muted-foreground tabular-nums"
+        >Seite {{ filter.pages.length }}</span
+      >
+      <Button variant="outline" shape="pill" :disabled="!value.next_cursor" @click="page(value.next_cursor)"
         >Weiter</Button
       >
     </nav>

@@ -12,13 +12,13 @@ const props = defineProps<{
 <template>
   <div
     :class="
-      cn('w-full min-w-0 overflow-x-auto rounded-xl border border-hairline bg-card shadow-2xs', props.class)
+      cn('w-full min-w-0 overflow-x-auto rounded-2xl border border-hairline bg-card shadow-2xs', props.class)
     "
   >
     <table
       :class="
         cn(
-          'w-full border-collapse text-left text-sm [&_thead]:bg-surface-muted/50 [&_tbody_tr]:transition-colors [&_tbody_tr:hover]:bg-surface-muted/40',
+          'w-full border-collapse text-left text-sm [&_thead]:bg-surface-muted/60 [&_th]:font-display [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-wider [&_th]:text-muted-foreground [&_th]:uppercase [&_tbody_tr]:transition-colors [&_tbody_tr:hover]:bg-surface-muted/40',
           props.tableClass,
         )
       "

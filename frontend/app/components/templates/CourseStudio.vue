@@ -25,9 +25,10 @@ function change(action: StudioChange) {
 }
 </script>
 <template>
-  <Card id="course-curriculum" class="grid min-w-0 gap-3 p-4 wrap-anywhere">
+  <Card id="course-curriculum" accent="blue" class="grid min-w-0 gap-3 rounded-2xl p-4 wrap-anywhere">
     <Button
       variant="outline"
+      shape="pill"
       class="justify-self-start"
       :aria-expanded="open"
       :disabled="busy || disabled"
@@ -40,7 +41,7 @@ function change(action: StudioChange) {
       <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
       <AsyncState v-if="!value" :state="status" @retry="reload" />
       <fieldset v-else class="grid min-w-0 gap-3" :disabled="disabled || busy || !!warning">
-        <h3 class="font-semibold">Lehrplan · Version {{ value.published_version }}</h3>
+        <h3 class="font-display font-semibold">Lehrplan · Version {{ value.published_version }}</h3>
         <CourseLessons
           :data="value.published_content"
           :files="room.resources"

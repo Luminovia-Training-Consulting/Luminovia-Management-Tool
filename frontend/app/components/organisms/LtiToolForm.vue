@@ -53,10 +53,10 @@ function submit() {
 </script>
 
 <template>
-  <Card class="space-y-4">
+  <Card accent="lilac" class="space-y-4 rounded-2xl">
     <form class="space-y-4" @submit.prevent="submit">
       <fieldset :disabled="busy" class="space-y-3">
-        <legend class="text-sm font-semibold">
+        <legend class="font-display text-sm font-semibold">
           {{ tool ? 'Registrierung bearbeiten' : 'Lernwerkzeug registrieren' }}
         </legend>
         <FieldLabel label="Name des Lernwerkzeugs">
@@ -76,8 +76,8 @@ function submit() {
         </FieldLabel>
         <Checkbox v-model="active" :disabled="busy">Für diesen Kurs freigeben</Checkbox>
         <div class="flex flex-wrap items-center gap-2 pt-1">
-          <Button type="submit" :disabled="busy">Registrierung speichern</Button>
-          <Button type="button" variant="secondary" :disabled="busy" @click="emit('cancel')">
+          <Button type="submit" shape="pill" :disabled="busy">Registrierung speichern</Button>
+          <Button type="button" variant="secondary" shape="pill" :disabled="busy" @click="emit('cancel')">
             Abbrechen
           </Button>
         </div>

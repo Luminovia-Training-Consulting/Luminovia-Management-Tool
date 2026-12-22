@@ -61,8 +61,8 @@ async function load(save = false) {
 void load()
 </script>
 <template>
-  <Card id="course-starts" class="grid gap-3 p-4 text-sm">
-    <h2 class="font-semibold">Kursstart und Zuständigkeiten</h2>
+  <Card id="course-starts" accent="peach" class="grid gap-3 rounded-2xl p-4 text-sm">
+    <h2 class="font-display font-semibold">Kursstart und Zuständigkeiten</h2>
     <p class="text-xs text-muted-foreground">
       Standardmäßig übernimmt das Management-Team die Kursbereitschaft gemeinsam. Eine einzelne Zuordnung ist
       optional.
@@ -71,7 +71,7 @@ void load()
     <AsyncState v-else-if="!plan" state="loading" />
     <p v-else-if="!plan.items.length">Keine anstehenden Kursstarts.</p>
     <template v-else>
-      <div v-for="course in plan.items" :key="course.id" class="grid gap-2 border-t pt-3">
+      <div v-for="course in plan.items" :key="course.id" class="grid gap-2 border-t border-hairline/80 pt-3">
         <div class="flex flex-wrap justify-between gap-2">
           <NuxtLink class="font-medium underline" :to="{ path: '/courses', query: { run: course.id } }">{{
             course.title
@@ -99,6 +99,7 @@ void load()
             class="justify-self-start"
             variant="outline"
             size="sm"
+            shape="pill"
             :disabled="busy"
             @click="edit(course)"
             >Zuständigkeit ändern</Button
@@ -125,8 +126,10 @@ void load()
                 </option></Select
               ></label
             >
-            <Button type="submit" :disabled="busy || !owner || owner === backup">Speichern</Button>
-            <Button variant="ghost" :disabled="busy" @click="run = ''">Abbrechen</Button>
+            <Button type="submit" shape="pill" :disabled="busy || !owner || owner === backup"
+              >Speichern</Button
+            >
+            <Button variant="ghost" shape="pill" :disabled="busy" @click="run = ''">Abbrechen</Button>
           </form>
         </Disclosure>
       </div>

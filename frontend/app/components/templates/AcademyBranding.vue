@@ -37,8 +37,8 @@ function toggle() {
 }
 </script>
 <template>
-  <Button variant="outline" class="justify-self-start" :aria-expanded="!!ctx" @click="toggle">{{
+  <Button variant="tinted" shape="pill" class="justify-self-start" :aria-expanded="!!ctx" @click="toggle">{{
     ctx ? 'Erscheinungsbild schließen' : 'Erscheinungsbild bearbeiten'
   }}</Button>
-  <AdminBranding v-if="ctx" :ctx="ctx" />
+  <AdminBranding v-if="ctx" :ctx="ctx" embedded />
 </template>

@@ -7,6 +7,7 @@ const FinanceInvoiceEditor = defineAsyncComponent(
   () => import('~/components/organisms/FinanceInvoiceEditor.vue'),
 )
 import FinanceInvoiceReview from '~/components/organisms/FinanceInvoiceReview.vue'
+import Alert from '~/components/ui/Alert.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { financeError, type FinanceMode, type FinanceInvoice, type FinanceError } from '~/lib/finance'
@@ -220,7 +221,7 @@ onScopeDispose(() => controller.abort())
       @upload="upload"
       @submit="submit"
     />
-    <p v-if="busy" role="status" class="mt-4 text-sm">Vorgang läuft …</p>
-    <p v-if="error" role="alert" class="mt-4 text-sm text-danger">{{ error }}</p>
+    <Alert v-if="busy" tone="info" class="mt-4">Vorgang läuft …</Alert>
+    <Alert v-if="error" tone="destructive" class="mt-4">{{ error }}</Alert>
   </PanelDrawer>
 </template>

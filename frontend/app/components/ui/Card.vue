@@ -8,8 +8,8 @@ const props = withDefaults(
     class?: HTMLAttributes['class']
     /** Coloured top border in the given palette tone; also sets `--tone` for children (`text-tone`). */
     accent?: Tone | 'none'
-    /** Surface treatment: plain card, diagonal hero wash, or flat tint in the accent tone. */
-    surface?: 'default' | 'hero' | 'tinted'
+    /** Surface treatment: plain card, diagonal hero wash, flat tint, or rich KPI tile wash. */
+    surface?: 'default' | 'hero' | 'tinted' | 'tile'
     /** Hover lift for clickable cards (links, navigation tiles). */
     interactive?: boolean
   }>(),
@@ -20,13 +20,14 @@ const surfaces = {
   default: 'bg-card',
   hero: 'surface-hero',
   tinted: 'surface-tone',
+  tile: 'surface-tile',
 } as const
 </script>
 <template>
   <div
     :class="
       cn(
-        'rounded-xl border border-hairline/90 p-5 text-card-foreground shadow-xs transition-[color,background-color,border-color,box-shadow,translate] duration-150',
+        'rounded-2xl border border-hairline/90 p-5 text-card-foreground shadow-xs transition-[color,background-color,border-color,box-shadow,translate] duration-150',
         surfaces[props.surface],
         props.accent !== 'none' && [toneClass[props.accent], 'border-t-[3px] border-t-tone'],
         props.interactive &&

@@ -4,6 +4,7 @@ import { useRuntimeConfig, useRoute } from '#app'
 import { ArrowLeft } from 'lucide-vue-next'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -72,30 +73,36 @@ onScopeDispose(() => {
 })
 </script>
 <template>
-  <div class="mx-auto min-w-0 max-w-6xl space-y-5">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-2xl font-semibold">Kursdaten übertragen</h2>
-      <Button variant="outline" as-child
-        ><NuxtLink to="/courses"><ArrowLeft aria-hidden="true" />Kurse</NuxtLink></Button
-      >
-    </header>
+  <div class="mx-auto min-w-0 max-w-6xl space-y-6">
+    <PageHeader
+      :level="2"
+      accent="lilac"
+      title="Kursdaten übertragen"
+      description="Kursdateien, Vorlagen und Aufträge als JSON importieren oder gebündelt exportieren."
+    >
+      <template #actions>
+        <Button variant="outline" shape="pill" as-child
+          ><NuxtLink to="/courses"><ArrowLeft aria-hidden="true" />Kurse</NuxtLink></Button
+        >
+      </template>
+    </PageHeader>
     <AsyncState v-if="opening" state="loading" />
     <AsyncState v-else-if="!access" :state="denied ? 'denied' : 'unavailable'" @retry="initialize" />
-    <div v-else class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <div v-else class="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <CourseExchangeImport :access="access" :initial-company="initialCompany" :make-context="context" />
       <aside class="grid min-w-0 gap-4">
         <template v-if="access.scope === 'staff'">
           <ExchangeExport v-if="exportContext" :context="exportContext" :offers="access.offers" />
-          <Card v-else class="grid gap-3"
-            ><h2 class="font-semibold">JSON exportieren</h2>
+          <Card v-else accent="blue" class="grid gap-3 rounded-2xl"
+            ><h3 class="font-display text-base font-semibold tracking-tight">JSON exportieren</h3>
             <p class="text-sm text-muted-foreground">
               Vorlagen, Durchführungen und Aufträge mit ausgewählten Anhängen herunterladen.
             </p>
-            <Button variant="outline" @click="showExport = true">Export öffnen</Button></Card
+            <Button variant="accent" shape="pill" @click="showExport = true">Export öffnen</Button></Card
           >
         </template>
-        <Card class="grid gap-3">
-          <h2 class="font-semibold">Katalogexport (JSON)</h2>
+        <Card accent="mint" class="grid gap-3 rounded-2xl">
+          <h3 class="font-display text-base font-semibold tracking-tight">Katalogexport (JSON)</h3>
           <p class="text-sm text-muted-foreground">
             {{
               access.scope === 'staff'
@@ -103,7 +110,7 @@ onScopeDispose(() => {
                 : 'Kurse und Vorlagen deines Unternehmens ohne interne Preisdaten als JSON herunterladen.'
             }}
           </p>
-          <CourseCatalogueExportDialog :actor="session?.user.id" />
+          <CourseCatalogueExportDialog :actor="session?.user.id" variant="tinted" />
         </Card>
       </aside>
     </div>

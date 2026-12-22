@@ -8,6 +8,7 @@ import JobMoveInspector from '~/components/organisms/JobMoveInspector.vue'
 import JobWithdrawals from '~/components/organisms/JobWithdrawals.vue'
 import JobAppeals from '~/components/templates/JobAppeals.vue'
 import JobBoardTarget from '~/components/templates/JobBoardTarget.vue'
+import Alert from '~/components/ui/Alert.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import {
@@ -174,9 +175,9 @@ watch(
         @open-requests="openRequests"
         @reload="reload++"
       />
-      <p v-if="feedback" role="status" class="text-sm">{{ feedback }}</p>
+      <Alert v-if="feedback" tone="success">{{ feedback }}</Alert>
       <AsyncState v-if="status" :state="status" @retry="reload++" />
-      <div v-else class="grid min-w-0 gap-3 md:grid-cols-2 2xl:grid-cols-4">
+      <div v-else class="grid min-w-0 gap-4 md:grid-cols-2 2xl:grid-cols-4">
         <JobBoardColumn
           v-for="column in columns"
           :key="column"

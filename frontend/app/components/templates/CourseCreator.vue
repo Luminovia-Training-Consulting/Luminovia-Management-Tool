@@ -9,6 +9,7 @@ import type { Installation } from '~/lib/installation'
 import { drafts, manageDraft, type CreatorContext, type Draft } from '~/lib/course-creator'
 import { mayPlan } from '~/lib/course-planning'
 import type { Options } from '~/lib/academy-courses'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -164,7 +165,7 @@ function reload() {
 }
 </script>
 <template>
-  <Button variant="outline" @click="library = true">Kursentwürfe</Button>
+  <Button variant="outline" shape="pill" @click="library = true">Kursentwürfe</Button>
   <PanelDrawer
     :open="open"
     :title="key ? 'Kurs erstellen' : 'Meine Kursentwürfe'"
@@ -200,8 +201,9 @@ function reload() {
       @duplicate="manage($event, true)"
       @discard-confirm="manage($event, false)"
     />
-    <div v-if="error" role="alert" class="mt-4 grid gap-2 text-sm text-danger">
-      {{ error }}<Button variant="outline" @click="reload">Stand laden</Button>
-    </div>
+    <Alert v-if="error" tone="destructive" class="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <span>{{ error }}</span>
+      <Button variant="outline" size="sm" shape="pill" @click="reload">Stand laden</Button>
+    </Alert>
   </PanelDrawer>
 </template>

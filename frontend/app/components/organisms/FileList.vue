@@ -20,18 +20,19 @@ defineEmits<{
 </script>
 
 <template>
-  <Card class="min-w-0 p-0">
-    <ul class="divide-y">
+  <Card accent="pink" class="min-w-0 overflow-hidden rounded-2xl p-0">
+    <ul class="divide-y divide-hairline/80">
       <li v-for="row in rows" :key="row.id">
         <Button
           variant="ghost"
-          class="h-auto w-full justify-start gap-3 p-4 text-left whitespace-normal"
+          shape="square"
+          class="h-auto w-full justify-start gap-3 rounded-none p-4 text-left whitespace-normal"
           :aria-pressed="selecting ? selection.has(row.id) : selectedId === row.id"
           :disabled="selecting && (batchActive || row.status !== 'clean' || !row.current_version_id)"
           @click="selecting ? $emit('toggle', row) : $emit('inspect', row)"
         >
           <Badge v-if="selecting && selection.has(row.id)">Ausgewählt</Badge>
-          <FileText v-else class="shrink-0 text-muted-foreground" aria-hidden="true" />
+          <FileText v-else class="shrink-0 text-tone" aria-hidden="true" />
           <span class="grid min-w-0 flex-1 gap-1">
             <strong class="wrap-anywhere">{{ row.original_name }}</strong>
             <span class="text-xs font-normal text-muted-foreground"

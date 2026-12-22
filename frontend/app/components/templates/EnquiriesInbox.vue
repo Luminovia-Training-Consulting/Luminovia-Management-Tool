@@ -5,6 +5,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { z } from 'zod'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CasePagination from '~/components/molecules/CasePagination.vue'
@@ -77,7 +78,14 @@ function statusVariant(value: keyof typeof statuses) {
   <AsyncState v-if="!permitted || (id && !z.uuid().safeParse(id).success)" state="denied" />
   <EnquiryDetail v-else-if="id" :id="id" />
   <div v-else class="grid gap-4">
-    <Card>
+    <PageHeader
+      :level="2"
+      accent="lilac"
+      eyebrow="Kundenanfragen"
+      title="Anfragen-Posteingang"
+      description="Neue Schulungsanfragen sichten, zuweisen und in Kursentwürfe überführen."
+    />
+    <Card accent="blue" class="rounded-2xl">
       <form
         role="search"
         class="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)_auto]"
@@ -92,7 +100,7 @@ function statusVariant(value: keyof typeof statuses) {
             <option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option>
           </Select>
         </FieldLabel>
-        <Button type="submit" :disabled="!request"><Filter aria-hidden="true" />Filtern</Button>
+        <Button type="submit" shape="pill" :disabled="!request"><Filter aria-hidden="true" />Filtern</Button>
       </form>
     </Card>
     <AsyncState
@@ -103,12 +111,16 @@ function statusVariant(value: keyof typeof statuses) {
     />
     <AsyncState v-else-if="!inbox" :state="state" @retry="reload" />
     <template v-else>
-      <Card v-if="inbox.items.length" class="divide-y divide-hairline p-0">
+      <Card
+        v-if="inbox.items.length"
+        accent="lilac"
+        class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0"
+      >
         <RouterLink
           v-for="row in inbox.items"
           :key="row.id"
           :to="'/enquiries/' + row.id"
-          class="flex flex-wrap justify-between gap-3 p-4 hover:bg-accent first:rounded-t-xl last:rounded-b-xl"
+          class="flex flex-wrap justify-between gap-3 px-5 py-4 transition-colors hover:bg-surface-muted/60"
         >
           <div class="grid min-w-0 gap-1 wrap-anywhere">
             <p class="text-sm text-muted-foreground">{{ row.company_name }}</p>
@@ -119,7 +131,7 @@ function statusVariant(value: keyof typeof statuses) {
           </div>
           <div class="flex flex-col items-start gap-1 sm:items-end">
             <Badge :variant="statusVariant(row.status)">{{ statuses[row.status] }}</Badge>
-            <time class="text-sm text-muted-foreground" :datetime="row.received_at">{{
+            <time class="text-sm text-muted-foreground tabular-nums" :datetime="row.received_at">{{
               shortInstant(row.received_at)
             }}</time>
           </div>

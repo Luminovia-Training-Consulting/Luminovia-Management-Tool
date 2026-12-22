@@ -6,6 +6,8 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { usePortal } from '~/composables/usePortal'
 import type { AdminContext } from '~/lib/admin'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
+import Alert from '~/components/ui/Alert.vue'
 const { title } = defineProps<{ title: string }>()
 useHead({ title })
 const client = usePortal()
@@ -37,10 +39,10 @@ watch(
 </script>
 <template>
   <section v-if="ctx" :key="revision" class="grid min-w-0 gap-4">
-    <h1 class="text-2xl font-semibold">{{ title }}</h1>
-    <p v-if="!ctx.academy?.writable">
+    <PageHeader :level="2" accent="mint" :title="title" />
+    <Alert v-if="!ctx.academy?.writable" tone="info">
       Die Lizenz befindet sich in der Kulanzphase. Änderungen sind eingeschränkt.
-    </p>
+    </Alert>
     <slot :ctx="ctx" />
   </section>
   <AsyncState v-else state="denied" />

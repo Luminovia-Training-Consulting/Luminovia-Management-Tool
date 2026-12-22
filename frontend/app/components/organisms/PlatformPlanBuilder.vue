@@ -38,20 +38,20 @@ defineEmits<{
 </script>
 
 <template>
-  <Card class="grid min-w-0 gap-4 p-4">
+  <Card accent="lilac" class="grid min-w-0 gap-4 rounded-2xl p-4">
     <div class="grid gap-2">
-      <h3 class="font-semibold">Kursdateien</h3>
+      <h3 class="font-display font-semibold">Kursdateien</h3>
       <p class="text-sm text-muted-foreground">
         Für Kurse und Aufträge mit Anhängen oder mehrere JSON-Dateien aus einem ZIP.
       </p>
-      <Button variant="outline" as-child
+      <Button variant="outline" shape="pill" as-child
         ><NuxtLink to="/courses/exchange"
           ><FileJson aria-hidden="true" />Kursdaten übertragen</NuxtLink
         ></Button
       >
     </div>
     <div class="grid gap-3 border-t border-hairline pt-4">
-      <h3 class="font-semibold">Plattformplan erstellen</h3>
+      <h3 class="font-display font-semibold">Plattformplan erstellen</h3>
       <label class="grid min-w-0 gap-1 text-sm"
         >Bereich<Select v-model="kind" class="min-w-0 truncate" :disabled="busy">
           <optgroup v-for="(label, group) in sectionLabels" :key="group" :label="label">
@@ -93,18 +93,18 @@ defineEmits<{
       <p v-if="['update', 'archive'].includes(action) && !revision" class="text-xs text-muted-foreground">
         Lies den Datensatz zuerst, um seine aktuelle Version zu erhalten.
       </p>
-      <Button :disabled="busy" variant="secondary" @click="$emit('scaffold')">{{
+      <Button :disabled="busy" variant="secondary" shape="pill" @click="$emit('scaffold')">{{
         showTarget && !target ? 'Beispiel einsetzen' : 'Plan in den Editor laden'
       }}</Button>
     </div>
     <div class="grid gap-2 border-t border-hairline pt-3">
-      <Button size="sm" variant="outline" :disabled="busy" @click="$emit('save-schema')"
+      <Button size="sm" variant="outline" shape="pill" :disabled="busy" @click="$emit('save-schema')"
         ><Download aria-hidden="true" />JSON-Schema</Button
       >
-      <Button size="sm" variant="ghost" :disabled="busy" @click="$emit('save-linked')"
+      <Button size="sm" variant="ghost" shape="pill" :disabled="busy" @click="$emit('save-linked')"
         >Beispiel mit Verknüpfungen</Button
       >
-      <Button size="sm" variant="ghost" :disabled="busy" @click="$emit('save-assignment')"
+      <Button size="sm" variant="ghost" shape="pill" :disabled="busy" @click="$emit('save-assignment')"
         >Beispiel für einen Auftrag</Button
       >
     </div>

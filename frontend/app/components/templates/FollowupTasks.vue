@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ArrowLeft } from 'lucide-vue-next'
 import { shallowRef, ref, onScopeDispose } from 'vue'
 import { dateTime } from '../../../shared/courses/dates'
 import { adminFailure, type AdminContext } from '~/lib/admin'
@@ -11,7 +12,9 @@ import {
   type Task,
   type Followups,
 } from '~/lib/closeout'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -24,6 +27,12 @@ const task = shallowRef<Task>(),
 const busy = ref(false),
   error = ref<'unavailable' | 'denied'>(),
   notice = ref('')
+function stateVariant(value: keyof typeof states) {
+  if (value === 'done') return 'success'
+  if (value === 'cancelled') return 'destructive'
+  if (value === 'doing') return 'info'
+  return 'warning'
+}
 async function load(more = false) {
   if (busy.value) return
   busy.value = true
@@ -57,35 +66,55 @@ void load()
 </script>
 <template>
   <div class="space-y-4">
-    <NuxtLink v-if="taskId" class="text-sm underline" :to="escalation ? '/control-center' : '/workbench'">{{
-      escalation ? 'Zur Leitstelle' : 'Zur Aufgabenliste'
-    }}</NuxtLink>
-    <h1 class="text-xl font-semibold wrap-anywhere">
-      {{
+    <PageHeader
+      :level="2"
+      :accent="escalation ? 'pink' : 'mint'"
+      :eyebrow="escalation ? 'Leitstand' : 'Kursabschluss'"
+      :title="
         error ? 'Aufgabe' : (task?.title ?? (escalation ? 'Eskalation' : 'Nachbereitung zum Kursabschluss'))
-      }}
-    </h1>
+      "
+    >
+      <template v-if="taskId" #actions>
+        <Button as-child variant="outline" shape="pill">
+          <NuxtLink :to="escalation ? '/control-center' : '/workbench'">
+            <ArrowLeft aria-hidden="true" />{{ escalation ? 'Zur Leitstelle' : 'Zur Aufgabenliste' }}
+          </NuxtLink>
+        </Button>
+      </template>
+    </PageHeader>
     <AsyncState v-if="error" :state="error" @retry="load()" />
-    <Card v-else-if="task" class="grid gap-3 p-5 text-sm">
-      <strong>{{ states[task.state] }}</strong>
-      <p v-if="task.due_at">Fällig am {{ dateTime(task.due_at, 'de', task.time_zone) }}</p>
-      <p v-if="task.description" class="whitespace-pre-wrap wrap-anywhere">{{ task.description }}</p>
-      <NuxtLink
-        class="underline"
-        :to="
-          escalation
-            ? '/courses?run=' + task.course_run_id
-            : '/courses/' + task.course_run_id + '/workspace#course-closeout'
-        "
-        >{{ escalation ? 'Zum Kurs' : 'Zum Kursabschluss' }}</NuxtLink
-      >
+    <Card v-else-if="task" :accent="escalation ? 'pink' : 'mint'" class="grid gap-3 rounded-2xl p-5 text-sm">
+      <div class="flex flex-wrap items-center gap-2">
+        <Badge :variant="stateVariant(task.state)">{{ states[task.state] }}</Badge>
+        <span v-if="task.due_at" class="text-xs text-muted-foreground tabular-nums">
+          Fällig am {{ dateTime(task.due_at, 'de', task.time_zone) }}
+        </span>
+      </div>
+      <p v-if="task.description" class="leading-relaxed whitespace-pre-wrap wrap-anywhere">
+        {{ task.description }}
+      </p>
+      <Button as-child variant="accent" shape="pill" size="sm" class="justify-self-start">
+        <NuxtLink
+          :to="
+            escalation
+              ? '/courses?run=' + task.course_run_id
+              : '/courses/' + task.course_run_id + '/workspace#course-closeout'
+          "
+          >{{ escalation ? 'Zum Kurs' : 'Zum Kursabschluss' }}</NuxtLink
+        >
+      </Button>
       <Alert v-if="notice" tone="success">{{ notice }}</Alert>
       <div v-if="task.can_update" class="flex flex-wrap gap-2">
-        <template v-for="(label, key) in actions" :key="key"
-          ><Button v-if="task.state !== key" :disabled="busy" variant="outline" @click="change(key)">{{
-            label
-          }}</Button></template
-        >
+        <template v-for="(label, key) in actions" :key="key">
+          <Button
+            v-if="task.state !== key"
+            :disabled="busy"
+            :variant="key === 'done' ? 'default' : 'outline'"
+            shape="pill"
+            @click="change(key)"
+            >{{ label }}</Button
+          >
+        </template>
       </div>
     </Card>
     <template v-else-if="page">
@@ -94,18 +123,30 @@ void load()
         state="empty"
         message="Keine offenen Aufgaben zum Kursabschluss."
       />
-      <Card v-else class="divide-y p-4"
-        ><NuxtLink
+      <Card
+        v-else
+        :accent="escalation ? 'pink' : 'mint'"
+        class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0"
+      >
+        <NuxtLink
           v-for="row in page.items"
           :key="row.id"
           :to="{ path: '/workbench', query: { task: row.id } }"
-          class="grid gap-1 py-3 text-sm wrap-anywhere hover:underline"
+          class="flex flex-wrap items-start justify-between gap-3 px-5 py-4 text-sm transition-colors hover:bg-surface-muted/60 wrap-anywhere"
         >
-          <strong>{{ row.title }}</strong><span>{{ row.course_title }} · {{ states[row.state] }}</span
-          ><span v-if="row.due_at">Fällig am {{ dateTime(row.due_at, 'de', row.time_zone) }}</span>
-        </NuxtLink></Card
-      >
-      <Button v-if="page.next_cursor" :disabled="busy" variant="outline" @click="load(true)"
+          <div class="grid min-w-0 gap-1">
+            <strong class="font-medium">{{ row.title }}</strong>
+            <span class="text-xs text-muted-foreground">{{ row.course_title }}</span>
+          </div>
+          <div class="flex flex-col items-start gap-1 sm:items-end">
+            <Badge :variant="stateVariant(row.state)">{{ states[row.state] }}</Badge>
+            <span v-if="row.due_at" class="text-xs text-muted-foreground tabular-nums">
+              Fällig am {{ dateTime(row.due_at, 'de', row.time_zone) }}
+            </span>
+          </div>
+        </NuxtLink>
+      </Card>
+      <Button v-if="page.next_cursor" :disabled="busy" variant="outline" shape="pill" @click="load(true)"
         >Weitere Aufgaben</Button
       >
     </template>

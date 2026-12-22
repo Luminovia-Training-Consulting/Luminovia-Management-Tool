@@ -17,25 +17,33 @@ const refresh = setInterval(() => {
 onScopeDispose(() => clearInterval(refresh))
 </script>
 <template>
-  <Card v-if="value" class="grid grid-cols-2 gap-4 text-sm lg:grid-cols-4">
+  <Card v-if="value" accent="blue" class="grid grid-cols-2 gap-4 rounded-2xl text-sm lg:grid-cols-4">
     <div>
-      <h2 class="font-semibold">{{ value.state === 'grace' ? 'Nachfrist bis' : 'Lizenz gültig bis' }}</h2>
-      {{
+      <h3 class="font-display font-semibold">
+        {{ value.state === 'grace' ? 'Nachfrist bis' : 'Lizenz gültig bis' }}
+      </h3>
+      <span class="text-muted-foreground tabular-nums">{{
         new Date(value.state === 'grace' ? value.grace_until : value.expires_at).toLocaleDateString('de-DE')
-      }}
+      }}</span>
     </div>
     <div>
-      <p class="font-semibold">Belegte Konten</p>
-      {{ value.seats.occupied }} von {{ value.seats.limit }}
+      <p class="font-display font-semibold">Belegte Konten</p>
+      <span class="text-muted-foreground tabular-nums"
+        >{{ value.seats.occupied }} von {{ value.seats.limit }}</span
+      >
     </div>
     <div>
-      <p class="font-semibold">Speicher</p>
-      {{ fileSize(value.storage.used_bytes) }} von {{ fileSize(value.storage.limit_bytes) }}
+      <p class="font-display font-semibold">Speicher</p>
+      <span class="text-muted-foreground tabular-nums"
+        >{{ fileSize(value.storage.used_bytes) }} von {{ fileSize(value.storage.limit_bytes) }}</span
+      >
     </div>
     <div>
-      <p class="font-semibold">API-Anfragen</p>
-      {{ value.api_requests_per_minute }} pro Minute
+      <p class="font-display font-semibold">API-Anfragen</p>
+      <span class="text-muted-foreground tabular-nums">{{ value.api_requests_per_minute }} pro Minute</span>
     </div>
   </Card>
-  <Button v-else-if="status === 'unavailable'" variant="outline" @click="reload">Lizenz erneut laden</Button>
+  <Button v-else-if="status === 'unavailable'" variant="outline" shape="pill" @click="reload"
+    >Lizenz erneut laden</Button
+  >
 </template>

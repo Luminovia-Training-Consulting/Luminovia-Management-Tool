@@ -21,8 +21,8 @@ const emit = defineEmits<{
 <template>
   <AsyncState v-if="!groups.length" state="empty" :message="emptyMessage" />
   <section v-for="group in groups" :key="group.label">
-    <h3 class="text-sm font-semibold text-muted-foreground">{{ group.label }}</h3>
-    <ul class="divide-y">
+    <h3 class="font-display text-sm font-semibold text-muted-foreground">{{ group.label }}</h3>
+    <ul class="divide-y divide-hairline/80">
       <NotificationRow
         v-for="row in group.rows"
         :key="row.item.id"
@@ -34,5 +34,7 @@ const emit = defineEmits<{
       />
     </ul>
   </section>
-  <Button v-if="hasMore" variant="outline" :disabled="busy" @click="emit('loadMore')">Weitere laden</Button>
+  <Button v-if="hasMore" variant="outline" shape="pill" :disabled="busy" @click="emit('loadMore')"
+    >Weitere laden</Button
+  >
 </template>

@@ -42,17 +42,17 @@ async function submit() {
 }
 </script>
 <template>
-  <Card class="max-w-3xl">
+  <Card accent="pink" class="max-w-3xl rounded-2xl p-5">
     <form class="grid min-w-0 gap-4" @submit.prevent="submit">
-      <label class="grid gap-1 text-sm"
+      <label class="grid gap-1 text-sm font-medium"
         >Titel<Input v-model="draft.title" maxlength="200" required :disabled="busy"
       /></label>
-      <label class="grid gap-1 text-sm"
+      <label class="grid gap-1 text-sm font-medium"
         >Kategorie<Select v-model="draft.category" :disabled="busy"
           ><option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option></Select
         ></label
       >
-      <label class="grid gap-1 text-sm"
+      <label class="grid gap-1 text-sm font-medium"
         >Beschreibung<Textarea
           v-model="draft.description"
           rows="7"
@@ -64,7 +64,7 @@ async function submit() {
         Keine Passwörter oder Zugangsschlüssel eintragen. Dateien lassen sich nach der Erstellung anhängen.
       </p>
       <template v-for="[key, source, label] in relations" :key="key">
-        <label v-if="ctx.context[source].length" class="grid gap-1 text-sm"
+        <label v-if="ctx.context[source].length" class="grid gap-1 text-sm font-medium"
           >{{ label }} (optional)<Select v-model="draft[key]" :disabled="busy"
             ><option value="">Keine Verknüpfung</option>
             <option v-for="row in ctx.context[source]" :key="row.id" :value="row.id">
@@ -76,6 +76,8 @@ async function submit() {
       <Alert v-if="error" tone="destructive">{{ error }}</Alert>
       <Button
         type="submit"
+        variant="brand"
+        shape="pill"
         class="justify-self-start"
         :disabled="busy || !draft.title.trim() || !draft.description.trim()"
         ><Send aria-hidden="true" />Ticket erstellen</Button

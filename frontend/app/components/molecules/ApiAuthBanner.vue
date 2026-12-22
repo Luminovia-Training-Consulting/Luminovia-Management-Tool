@@ -28,7 +28,8 @@ defineEmits<{
       </template>
     </StatusNotice>
     <Button
-      :variant="authorized ? 'secondary' : 'default'"
+      :variant="authorized ? 'tinted' : 'default'"
+      shape="pill"
       :aria-pressed="authorized"
       :disabled="!signedIn"
       @click="$emit('toggle-auth')"

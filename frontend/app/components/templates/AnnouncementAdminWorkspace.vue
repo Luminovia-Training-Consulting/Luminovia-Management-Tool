@@ -14,11 +14,13 @@ import {
   type AnnouncementCursor,
 } from '~/lib/announcements'
 import { requestKey, type Attempt } from '~/lib/request-key'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AnnouncementAdminFilterBar from '~/components/molecules/AnnouncementAdminFilterBar.vue'
 import AnnouncementAdminCard from '~/components/molecules/AnnouncementAdminCard.vue'
 import AnnouncementEditor from '~/components/organisms/AnnouncementEditor.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 
 const { request, online, failed, allowed, retry } = useNotices(true)
@@ -136,11 +138,16 @@ async function submit(change: NoticeChange) {
 </script>
 <template>
   <section class="mx-auto max-w-4xl space-y-4">
-    <header class="flex flex-wrap items-center gap-2">
-      <h1 class="me-auto text-2xl font-semibold">Ankündigungen verwalten</h1>
-      <Button as-child variant="outline"><RouterLink to="/announcements">Lesen</RouterLink></Button>
-      <Button v-if="page" :disabled="busy" @click="open('save')">Neuer Entwurf</Button>
-    </header>
+    <PageHeader :level="2" accent="peach" title="Ankündigungen verwalten">
+      <template #actions>
+        <Button as-child variant="outline" shape="pill"
+          ><RouterLink to="/announcements">Lesen</RouterLink></Button
+        >
+        <Button v-if="page" variant="brand" shape="pill" :disabled="busy" @click="open('save')"
+          >Neuer Entwurf</Button
+        >
+      </template>
+    </PageHeader>
     <AsyncState v-if="!page" :state="status" @retry="retry++" />
     <template v-else>
       <AnnouncementAdminFilterBar
@@ -149,8 +156,8 @@ async function submit(change: NoticeChange) {
         :busy="busy"
         @filter="go(0)"
       />
-      <p v-if="success" role="status">{{ success }}</p>
-      <p v-if="error && !action" role="alert">{{ error }}</p>
+      <Alert v-if="success" tone="success">{{ success }}</Alert>
+      <Alert v-if="error && !action" tone="destructive">{{ error }}</Alert>
       <AsyncState v-if="!page.items.length" state="empty" />
       <AnnouncementAdminCard v-for="row in page.items" :key="row.id" :row="row" :busy="busy" @open="open" />
       <nav
@@ -158,8 +165,9 @@ async function submit(change: NoticeChange) {
         class="flex justify-between gap-2"
         aria-label="Ankündigungen"
       >
-        <Button :disabled="busy || !cursors.length" variant="outline" @click="go(-1)">Zurück</Button
-        ><Button :disabled="busy || !page.next_cursor" @click="go(1)">Weiter</Button>
+        <Button :disabled="busy || !cursors.length" variant="outline" shape="pill" @click="go(-1)"
+          >Zurück</Button
+        ><Button :disabled="busy || !page.next_cursor" shape="pill" @click="go(1)">Weiter</Button>
       </nav>
       <PanelDrawer
         v-if="action"
@@ -168,7 +176,7 @@ async function submit(change: NoticeChange) {
         @update:open="!busy && reset()"
       >
         <AnnouncementEditor :source="source" :busy="busy" :action="action" @submit="submit" />
-        <p v-if="error" role="alert" class="mt-4 text-destructive">{{ error }}</p>
+        <Alert v-if="error" tone="destructive" class="mt-4">{{ error }}</Alert>
       </PanelDrawer>
     </template>
   </section>

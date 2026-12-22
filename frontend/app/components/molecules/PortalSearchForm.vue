@@ -23,7 +23,7 @@ const visibleCategories = computed(() => {
     class="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(10rem,15rem)_auto] items-end"
     @submit.prevent="$emit('submit')"
   >
-    <label class="grid gap-1.5 text-sm font-medium"
+    <label class="grid gap-1 text-sm font-medium"
       >Suchbegriff
       <SearchField
         v-model="term"
@@ -33,13 +33,13 @@ const visibleCategories = computed(() => {
         maxlength="100"
       />
     </label>
-    <label class="grid gap-1.5 text-sm font-medium"
+    <label class="grid gap-1 text-sm font-medium"
       >Bereich
       <Select v-model="category"
         ><option v-if="!allowedCategories" value="">Alle Bereiche</option>
         <option v-for="[id, label] in visibleCategories" :key="id" :value="id">{{ label }}</option></Select
       >
     </label>
-    <Button type="submit" :disabled="busy || !validSearch({ term, category })">Suchen</Button>
+    <Button type="submit" shape="pill" :disabled="busy || !validSearch({ term, category })">Suchen</Button>
   </form>
 </template>

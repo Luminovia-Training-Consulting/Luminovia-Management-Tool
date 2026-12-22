@@ -51,15 +51,16 @@ const {
   <Card
     v-if="!opened"
     id="course-submissions"
-    class="flex flex-wrap items-center justify-between gap-3 p-4 text-sm"
+    accent="peach"
+    class="flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 text-sm"
   >
-    <h3 class="text-base font-semibold">Kursabgaben</h3>
-    <Button variant="outline" @click="opened = true">Abgaben öffnen</Button>
+    <h3 class="font-display text-base font-semibold">Kursabgaben</h3>
+    <Button variant="outline" shape="pill" @click="opened = true">Abgaben öffnen</Button>
   </Card>
-  <Card v-else id="course-submissions" class="grid min-w-0 gap-4 p-4 text-sm">
+  <Card v-else id="course-submissions" accent="peach" class="grid min-w-0 gap-4 rounded-2xl p-4 text-sm">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="text-base font-semibold">Kursabgaben</h3>
-      <Button variant="outline" size="sm" :disabled="loading || busy" @click="refresh"
+      <h3 class="font-display text-base font-semibold">Kursabgaben</h3>
+      <Button variant="outline" size="sm" shape="pill" :disabled="loading || busy" @click="refresh"
         >Abgaben aktualisieren</Button
       >
     </div>
@@ -68,7 +69,7 @@ const {
     <Alert v-if="loading" tone="info">Abgaben werden geladen …</Alert>
     <div v-if="loadError" class="grid gap-2">
       <Alert tone="destructive">{{ loadError }}</Alert>
-      <Button variant="outline" size="sm" class="justify-self-start" @click="refresh"
+      <Button variant="outline" size="sm" shape="pill" class="justify-self-start" @click="refresh"
         >Erneut versuchen</Button
       >
     </div>
@@ -85,6 +86,7 @@ const {
       <Button
         v-if="room.writable && page.can_manage"
         variant="secondary"
+        shape="pill"
         class="justify-self-start"
         :disabled="busy || disabled"
         @click="toggleEnabled"

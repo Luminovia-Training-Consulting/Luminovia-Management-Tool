@@ -75,7 +75,7 @@ async function change() {
 
 <template>
   <main class="grid min-h-dvh place-items-center bg-background px-4 py-8 text-foreground">
-    <Card class="grid w-full max-w-md gap-5 p-6">
+    <Card accent="blue" class="grid w-full max-w-md gap-5 rounded-3xl p-6 shadow-md">
       <PageTitle title="Passwort ändern" :level="1" size="xl" />
       <AsyncState v-if="state !== 'ready'" :state="state" @retry="refresh" />
       <p v-else-if="!capabilities?.writable">Änderungen sind momentan gesperrt.</p>
@@ -106,10 +106,12 @@ async function change() {
             :disabled="busy"
           />
         </label>
-        <Button type="submit" :disabled="busy">Passwort speichern</Button>
+        <Button type="submit" variant="brand" shape="pill" :disabled="busy">Passwort speichern</Button>
       </form>
       <p v-if="message" role="status">{{ message }}</p>
-      <Button as-child variant="outline"><NuxtLink to="/settings">Zu den Einstellungen</NuxtLink></Button>
+      <Button as-child variant="outline" shape="pill"
+        ><NuxtLink to="/settings">Zu den Einstellungen</NuxtLink></Button
+      >
     </Card>
   </main>
 </template>

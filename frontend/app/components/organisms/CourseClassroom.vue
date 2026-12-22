@@ -52,20 +52,25 @@ function statusVariant(value: string | null | undefined) {
     Das LMS ist für diesen Kurs deaktiviert. Reguläre Kursdateien findest du unter Materialien.
   </Alert>
   <fieldset v-else class="grid min-w-0 gap-4 text-sm" :disabled="busy || locked">
-    <Card v-if="room.link" class="grid min-w-0 gap-3 p-4">
-      <h3 class="flex items-center gap-2 font-semibold">
-        <Video class="size-4 text-primary" aria-hidden="true" />
+    <Card v-if="room.link" accent="blue" class="grid min-w-0 gap-3 rounded-2xl p-4">
+      <h3 class="font-display flex items-center gap-2 font-semibold">
+        <Video class="size-4 text-tone" aria-hidden="true" />
         Online-Unterricht
       </h3>
       <p v-if="room.link.company_platform">Der Zugang erfolgt über die Firmenplattform.</p>
-      <Button v-else-if="room.meeting" as-child variant="outline" class="justify-self-start"
+      <Button v-else-if="room.meeting" as-child variant="outline" shape="pill" class="justify-self-start"
         ><a :href="room.meeting" target="_blank" rel="noopener noreferrer">Online-Kurs öffnen</a></Button
       >
       <p v-else class="text-muted-foreground">Kein verwendbarer Kurslink hinterlegt.</p>
       <template
         v-if="!room.academy && room.link.can_edit && room.link.version !== undefined && mayShare(room)"
       >
-        <Button v-if="!editing" variant="outline" class="justify-self-start" @click="editing = true"
+        <Button
+          v-if="!editing"
+          variant="outline"
+          shape="pill"
+          class="justify-self-start"
+          @click="editing = true"
           >LMS-Zugang ändern</Button
         >
         <form
@@ -79,6 +84,7 @@ function statusVariant(value: string | null | undefined) {
           </p>
           <Button
             variant="outline"
+            shape="pill"
             class="justify-self-start"
             :aria-pressed="company"
             @click="company = !company"
@@ -98,19 +104,24 @@ function statusVariant(value: string | null | undefined) {
           <div class="flex flex-wrap gap-2">
             <Button
               type="submit"
+              shape="pill"
               :disabled="
                 company === !!room.link.company_platform && (company || url.trim() === (room.link.url ?? ''))
               "
               >{{ !company && !url.trim() ? 'LMS-Zugang entfernen' : 'LMS-Zugang speichern' }}</Button
             >
-            <Button variant="ghost" @click="editing = false">Abbrechen</Button>
+            <Button variant="ghost" shape="pill" @click="editing = false">Abbrechen</Button>
           </div>
         </form>
       </template>
     </Card>
-    <Card v-if="room.contact || room.contacts.length" class="grid min-w-0 gap-3 p-4">
-      <h3 class="flex items-center gap-2 font-semibold">
-        <ContactRound class="size-4 text-primary" aria-hidden="true" />
+    <Card
+      v-if="room.contact || room.contacts.length"
+      accent="mint"
+      class="grid min-w-0 gap-3 rounded-2xl p-4"
+    >
+      <h3 class="font-display flex items-center gap-2 font-semibold">
+        <ContactRound class="size-4 text-tone" aria-hidden="true" />
         Kontakt
       </h3>
       <div v-if="room.contact" class="space-y-0.5 wrap-anywhere">
@@ -125,6 +136,7 @@ function statusVariant(value: string | null | undefined) {
         >
         <Button
           variant="outline"
+          shape="pill"
           class="justify-self-start"
           :disabled="contact === (room.selectedContact ?? '')"
           @click="$emit('change', { kind: 'contact', id: contact })"
@@ -132,10 +144,14 @@ function statusVariant(value: string | null | undefined) {
         >
       </template>
     </Card>
-    <Card v-if="room.access.manager || room.preparation.length" class="grid min-w-0 gap-3 p-4">
+    <Card
+      v-if="room.access.manager || room.preparation.length"
+      accent="peach"
+      class="grid min-w-0 gap-3 rounded-2xl p-4"
+    >
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="flex items-center gap-2 font-semibold">
-          <ListChecks class="size-4 text-primary" aria-hidden="true" />
+        <h3 class="font-display flex items-center gap-2 font-semibold">
+          <ListChecks class="size-4 text-tone" aria-hidden="true" />
           Vorbereitung
         </h3>
         <Badge
@@ -146,11 +162,12 @@ function statusVariant(value: string | null | undefined) {
           {{ room.preparation.filter((row) => row.done).length }} / {{ room.preparation.length }} erledigt
         </Badge>
       </div>
-      <ul class="divide-y">
+      <ul class="divide-y divide-hairline/80">
         <li v-for="row in room.preparation" :key="row.id" class="grid gap-1 py-2">
           <Button
             v-if="room.access.staff && row.version !== undefined"
             variant="outline"
+            shape="pill"
             class="min-w-0 justify-start whitespace-normal text-left wrap-anywhere"
             :aria-pressed="row.done"
             @click="$emit('change', { kind: 'toggle', id: row.id })"
@@ -175,19 +192,19 @@ function statusVariant(value: string | null | undefined) {
           <Input v-model="label" required maxlength="300" />
         </label>
         <div class="flex flex-wrap gap-2">
-          <Button variant="outline" :aria-pressed="visible" @click="visible = !visible">{{
+          <Button variant="outline" shape="pill" :aria-pressed="visible" @click="visible = !visible">{{
             visible ? 'Für die Firma sichtbar' : 'Nur für das Team'
           }}</Button>
-          <Button type="submit" :disabled="!label.trim()">Aufgabe hinzufügen</Button>
+          <Button type="submit" shape="pill" :disabled="!label.trim()">Aufgabe hinzufügen</Button>
         </div>
       </form>
     </Card>
-    <Card v-if="room.sessions.length" class="grid min-w-0 gap-3 p-4">
-      <h3 class="flex items-center gap-2 font-semibold">
-        <CalendarCheck2 class="size-4 text-primary" aria-hidden="true" />
+    <Card v-if="room.sessions.length" accent="yellow" class="grid min-w-0 gap-3 rounded-2xl p-4">
+      <h3 class="font-display flex items-center gap-2 font-semibold">
+        <CalendarCheck2 class="size-4 text-tone" aria-hidden="true" />
         Meine Teilnahme
       </h3>
-      <ol class="divide-y">
+      <ol class="divide-y divide-hairline/80">
         <li v-for="slot in room.sessions" :key="slot.id" class="grid gap-2 py-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="font-medium">{{ courseTime(slot.starts_at, zone) }}</p>
@@ -200,15 +217,16 @@ function statusVariant(value: string | null | undefined) {
               v-if="checkIn !== slot.id"
               variant="outline"
               size="sm"
+              shape="pill"
               class="justify-self-start"
               @click="checkIn = slot.id"
               >Anwesenheit melden</Button
             >
             <div v-else class="flex flex-wrap gap-2">
-              <Button size="sm" @click="$emit('change', { kind: 'attendance', id: slot.id })"
+              <Button size="sm" shape="pill" @click="$emit('change', { kind: 'attendance', id: slot.id })"
                 >Ich bin anwesend</Button
               >
-              <Button size="sm" variant="ghost" @click="checkIn = ''">Abbrechen</Button>
+              <Button size="sm" variant="ghost" shape="pill" @click="checkIn = ''">Abbrechen</Button>
             </div>
           </template>
         </li>
@@ -225,7 +243,7 @@ function statusVariant(value: string | null | undefined) {
           <span class="font-medium">Persönliche Kursnotizen</span>
           <Textarea v-model="body" maxlength="12000" rows="6" />
         </label>
-        <Button type="submit" class="justify-self-start" :disabled="room.notebook.body === body">
+        <Button type="submit" shape="pill" class="justify-self-start" :disabled="room.notebook.body === body">
           Notizen speichern
         </Button>
       </form>
@@ -247,7 +265,9 @@ function statusVariant(value: string | null | undefined) {
           <span class="font-medium">Kommentar</span>
           <Textarea v-model="comment" maxlength="2000" />
         </label>
-        <Button type="submit" class="justify-self-start" :disabled="!rating">Feedback speichern</Button>
+        <Button type="submit" shape="pill" class="justify-self-start" :disabled="!rating"
+          >Feedback speichern</Button
+        >
       </form>
     </Disclosure>
     <Disclosure v-if="room.summary" trigger-class="font-semibold">

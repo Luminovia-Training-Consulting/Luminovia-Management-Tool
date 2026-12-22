@@ -37,16 +37,18 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
           cn(
             'fixed inset-y-0 z-50 flex h-dvh w-[min(26rem,100%)] flex-col border-hairline bg-elevated text-foreground shadow-xl ring-1 ring-hairline/60',
             'pt-[max(1.25rem,env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] focus:outline-none',
-            props.side === 'left' ? 'left-0 w-[min(21rem,93%)] border-r' : 'right-0 border-l',
+            props.side === 'left' ? 'left-0 w-[min(21rem,93%)] rounded-r-3xl border-r' : 'right-0 border-l',
             props.class,
           )
         "
       >
         <header
-          class="flex shrink-0 items-start justify-between gap-4 border-b border-hairline bg-surface-muted/35 px-5 pb-4"
+          class="flex shrink-0 items-start justify-between gap-4 border-b border-hairline surface-hero tone-blue px-5 pb-4"
         >
           <div class="min-w-0 pt-1.5">
-            <DialogTitle class="flex items-center gap-2 text-base font-semibold wrap-anywhere">
+            <DialogTitle
+              class="flex items-center gap-2 font-display text-lg font-semibold tracking-tight wrap-anywhere"
+            >
               <slot name="icon" />
               {{ props.title }}
             </DialogTitle>
@@ -55,7 +57,14 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
             </DialogDescription>
           </div>
           <DialogClose as-child>
-            <Button type="button" size="icon" variant="ghost" aria-label="Schließen" class="size-11 shrink-0">
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              shape="pill"
+              aria-label="Schließen"
+              class="size-11 shrink-0"
+            >
               <X class="size-5" aria-hidden="true" />
             </Button>
           </DialogClose>

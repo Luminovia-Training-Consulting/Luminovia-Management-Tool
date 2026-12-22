@@ -28,9 +28,9 @@ import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ReadinessSettings from '~/components/organisms/ReadinessSettings.vue'
+import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import ProgressRing from '~/components/atoms/ProgressRing.vue'
-import { accentCardClass, featureAccent } from '~/lib/feature-accents'
-import { cn } from '~/lib/utils'
+import { featureAccent } from '~/lib/feature-accents'
 import { CalendarDays, CheckCircle2, Download, ExternalLink, FolderOpen, RefreshCw } from 'lucide-vue-next'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -261,16 +261,16 @@ function formatDay(value: string) {
   <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
   <AsyncState v-if="!row" :state="status" @retry="reload" />
   <fieldset v-else :disabled="busy || !!warning" class="grid min-w-0 gap-4 wrap-anywhere text-sm">
-    <Card :class="cn('grid min-w-0 gap-4 rounded-2xl', accentCardClass(featureAccent(row.id)))">
-      <header class="space-y-1">
+    <Card :accent="featureAccent(row.id).tone" class="grid min-w-0 gap-4 rounded-2xl">
+      <header class="space-y-1.5">
         <p class="text-muted-foreground">{{ row.organisation_name }}</p>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="font-display text-2xl leading-tight font-bold tracking-tight">{{ row.title }}</h2>
-          <Badge :variant="statusVariant(row.status)" class="rounded-full px-2.5 font-semibold">
+          <h3 class="font-display text-2xl leading-tight font-bold tracking-tight">{{ row.title }}</h3>
+          <Badge :variant="statusVariant(row.status)" class="tabular-nums font-semibold">
             {{ progressLabels[row.status] }} · {{ row.percentage }} %
           </Badge>
         </div>
-        <p v-if="row.starts_at">
+        <p v-if="row.starts_at" class="text-muted-foreground tabular-nums">
           {{ courseTime(row.starts_at, row.time_zone) }} · {{ row.time_zone }} ·
           {{ row.delivery_type === 'online' ? 'Online' : row.venue }}
         </p>
@@ -282,23 +282,25 @@ function formatDay(value: string) {
           label="Vorbereitungsfortschritt"
           :stroke-class="ringStroke(row.status)"
         />
-        <p class="font-medium">{{ row.completed_count }} von {{ row.applicable_count }} erledigt</p>
+        <p class="font-medium tabular-nums">
+          {{ row.completed_count }} von {{ row.applicable_count }} erledigt
+        </p>
       </div>
-      <p v-if="row.effective_deadline">
+      <p v-if="row.effective_deadline" class="text-muted-foreground tabular-nums">
         Vorbereiten bis {{ courseTime(row.effective_deadline, row.time_zone) }}
       </p>
       <nav class="flex flex-wrap gap-2" aria-label="Kursaktionen">
-        <Button as-child variant="outline"
+        <Button as-child variant="tinted" shape="pill"
           ><NuxtLink :to="{ path: '/courses', query: { run: id, view: 'course', section: 'dates' } }"
             ><CalendarDays aria-hidden="true" />Termine prüfen</NuxtLink
           ></Button
         >
-        <Button as-child variant="outline"
+        <Button as-child variant="accent" shape="pill"
           ><NuxtLink :to="{ path: '/courses', query: { run: id, view: 'course', section: 'materials' } }"
             ><FolderOpen aria-hidden="true" />Materialien</NuxtLink
           ></Button
         >
-        <Button v-if="link" as-child
+        <Button v-if="link" as-child shape="pill"
           ><a :href="link" target="_blank" rel="noopener noreferrer"
             ><ExternalLink aria-hidden="true" />Online-Zugang öffnen</a
           ></Button
@@ -307,7 +309,7 @@ function formatDay(value: string) {
       <div
         v-for="check in row.checks.filter((item) => item.applicable)"
         :key="check.code"
-        class="flex flex-wrap items-center justify-between gap-2 border-t pt-3"
+        class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3"
       >
         <p>{{ checkLabels[check.code] }} · {{ responsibilities[check.responsible] }}</p>
         <Badge :variant="check.complete ? 'success' : check.blocking ? 'destructive' : 'warning'">
@@ -317,7 +319,9 @@ function formatDay(value: string) {
           v-if="
             check.code === 'sessions' && !check.complete && row.can_manage && row.staffed && row.starts_at
           "
-          variant="outline"
+          variant="tinted"
+          size="sm"
+          shape="pill"
           @click="change({ kind: 'sessions' })"
           ><CheckCircle2 aria-hidden="true" />Termine bestätigen</Button
         >
@@ -326,7 +330,8 @@ function formatDay(value: string) {
     </Card>
     <Card
       v-if="canEditCompanyAccess || (row.can_manage && !accessTaskExists)"
-      class="grid gap-3 rounded-2xl border-t-4 border-t-calendar-mint"
+      accent="mint"
+      class="grid gap-3 rounded-2xl"
     >
       <div class="space-y-1">
         <h3 class="font-display text-base font-bold tracking-tight">
@@ -341,8 +346,7 @@ function formatDay(value: string) {
         <Checkbox v-model="companyPlatform" :disabled="accessBusy">
           Zugang über Firmenplattform / eigenes Portal (z. B. MS Teams, Kundenkonto — Dozent hat Zugang)
         </Checkbox>
-        <label v-if="!companyPlatform" class="grid gap-1">
-          Meeting- oder Kurslink (HTTPS)
+        <FieldLabel v-if="!companyPlatform" label="Meeting- oder Kurslink (HTTPS)">
           <Input
             v-model="meetingUrl"
             type="url"
@@ -350,16 +354,17 @@ function formatDay(value: string) {
             placeholder="https://..."
             :disabled="accessBusy"
           />
-        </label>
+        </FieldLabel>
         <Alert v-if="accessError" tone="destructive">{{ accessError }}</Alert>
         <Alert v-if="accessNotice" tone="success">{{ accessNotice }}</Alert>
-        <Button class="justify-self-start" :disabled="accessBusy" @click="savePlatformAccess">
+        <Button shape="pill" class="justify-self-start" :disabled="accessBusy" @click="savePlatformAccess">
           {{ accessBusy ? 'Wird gespeichert …' : 'Zugang speichern' }}
         </Button>
       </template>
       <Button
         v-if="row.can_manage && !accessTaskExists"
-        variant="outline"
+        variant="accent"
+        shape="pill"
         class="justify-self-start"
         :disabled="busy"
         @click="createAccessTask"
@@ -367,24 +372,25 @@ function formatDay(value: string) {
         Aufgabe anlegen: Dozenten-Zugang (Teams / Portal)
       </Button>
     </Card>
-    <Card v-if="row.settings.instructions" class="grid gap-3 rounded-2xl border-t-4 border-t-calendar-lilac"
+    <Card v-if="row.settings.instructions" accent="lilac" class="grid gap-3 rounded-2xl"
       ><h3 class="font-display text-base font-bold tracking-tight">
         Hinweise · Version {{ row.settings.instruction_version }}
       </h3>
       <p class="whitespace-pre-wrap">{{ row.settings.instructions }}</p>
       <Button
         v-if="row.can_acknowledge && row.lecturers.some((item) => item.id === actor && !item.acknowledged)"
+        shape="pill"
         class="justify-self-start"
         @click="change({ kind: 'instructions' })"
         ><CheckCircle2 aria-hidden="true" />Hinweise gelesen</Button
       ></Card
     >
-    <Card v-if="row.lecturers.length" class="grid gap-3 rounded-2xl border-t-4 border-t-calendar-pink">
+    <Card v-if="row.lecturers.length" accent="pink" class="grid gap-3 rounded-2xl">
       <h3 class="font-display text-base font-bold tracking-tight">Zugewiesene Lehrkräfte</h3>
       <div
         v-for="lecturer in row.lecturers"
         :key="lecturer.id"
-        class="flex flex-wrap items-center justify-between gap-2 border-t pt-3 first-of-type:border-t-0 first-of-type:pt-0"
+        class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3 first-of-type:border-t-0 first-of-type:pt-0"
       >
         <div class="flex flex-wrap items-center gap-2">
           <p class="font-medium">{{ lecturer.display_name }}</p>
@@ -402,13 +408,14 @@ function formatDay(value: string) {
         row.exam_decision ||
         row.teaching_outlines?.length
       "
-      class="grid gap-3 rounded-2xl border-t-4 border-t-calendar-yellow"
+      accent="yellow"
+      class="grid gap-3 rounded-2xl"
     >
       <h3 class="font-display text-base font-bold tracking-tight">Unterricht vorbereiten</h3>
       <div
         v-for="access in row.access_checks"
         :key="access.id"
-        class="flex flex-wrap items-center justify-between gap-2 border-t pt-2 first-of-type:border-t-0 first-of-type:pt-0"
+        class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-2 first-of-type:border-t-0 first-of-type:pt-0"
       >
         <Checkbox
           v-if="actor === access.id && access.access_key"
@@ -426,7 +433,7 @@ function formatDay(value: string) {
       <div
         v-for="day in row.prepared_days"
         :key="day.lecturer_id + day.day"
-        class="flex flex-wrap items-center justify-between gap-2 border-t pt-2"
+        class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-2"
       >
         <Checkbox
           v-if="actor === day.lecturer_id"
@@ -440,7 +447,7 @@ function formatDay(value: string) {
         >
           {{ day.display_name }} · {{ formatDay(day.day) }} vorbereitet
         </Checkbox>
-        <p v-else>{{ day.display_name }} · {{ formatDay(day.day) }}</p>
+        <p v-else class="tabular-nums">{{ day.display_name }} · {{ formatDay(day.day) }}</p>
         <Badge :variant="day.prepared ? 'success' : 'warning'">
           {{ day.prepared ? 'Vorbereitet' : 'Offen' }}
         </Badge>
@@ -448,12 +455,14 @@ function formatDay(value: string) {
       <div
         v-for="plan in row.teaching_outlines"
         :key="plan.lecturer_id"
-        class="grid min-w-0 gap-2 border-t pt-3"
+        class="grid min-w-0 gap-2 border-t border-hairline/80 pt-3"
       >
         <p>Unterrichtsplan · {{ plan.display_name }} · {{ plan.document?.name ?? 'Offen' }}</p>
         <Button
           v-if="plan.document"
-          variant="outline"
+          variant="tinted"
+          size="sm"
+          shape="pill"
           class="justify-self-start"
           @click="outline(plan.lecturer_id)"
           ><Download aria-hidden="true" />Unterrichtsplan herunterladen</Button
@@ -466,7 +475,7 @@ function formatDay(value: string) {
         />
       </div>
       <Alert v-if="transferError" tone="destructive">{{ transferError }}</Alert>
-      <div v-if="row.exam_decision" class="grid gap-2 border-t pt-3">
+      <div v-if="row.exam_decision" class="grid gap-2 border-t border-hairline/80 pt-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <p class="font-medium">Prüfung / Klausur</p>
           <Badge
@@ -493,22 +502,30 @@ function formatDay(value: string) {
           <NuxtLink :to="{ path: '/lms', query: { run: id } }" class="underline">im Kursraum</NuxtLink> ab.
         </p>
         <template v-if="row.exam_decision.can_confirm_none">
-          <Button v-if="!confirm" variant="outline" class="justify-self-start" @click="confirm = true"
+          <Button
+            v-if="!confirm"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            class="justify-self-start"
+            @click="confirm = true"
             >Keine Prüfung vorgesehen</Button
           >
           <div v-else class="flex flex-wrap gap-2">
-            <Button @click="change({ kind: 'noExam' })">Ohne Prüfung bestätigen</Button>
-            <Button variant="outline" @click="confirm = false">Abbrechen</Button>
+            <Button size="sm" shape="pill" @click="change({ kind: 'noExam' })"
+              >Ohne Prüfung bestätigen</Button
+            >
+            <Button variant="outline" size="sm" shape="pill" @click="confirm = false">Abbrechen</Button>
           </div>
         </template>
       </div>
     </Card>
-    <Card v-if="row.tasks.length" class="grid gap-3 rounded-2xl border-t-4 border-t-calendar-peach"
+    <Card v-if="row.tasks.length" accent="peach" class="grid gap-3 rounded-2xl"
       ><h3 class="font-display text-base font-bold tracking-tight">Aufgaben</h3>
       <div
         v-for="task in row.tasks"
         :key="task.id"
-        class="flex flex-wrap items-center justify-between gap-2 border-t pt-3"
+        class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3"
       >
         <div class="space-y-1">
           <div class="flex flex-wrap items-center gap-2">
@@ -517,16 +534,21 @@ function formatDay(value: string) {
               {{ task.completed_at ? 'Erledigt' : 'Offen' }}
             </Badge>
           </div>
-          <p class="text-muted-foreground">
+          <p class="text-muted-foreground tabular-nums">
             {{ task.responsible_name }} {{ task.due_at ? courseTime(task.due_at, row.time_zone) : '' }}
           </p>
         </div>
-        <Button v-if="task.can_complete" variant="outline" @click="change({ kind: 'task', id: task.id })">{{
-          task.completed_at ? 'Wieder öffnen' : 'Erledigen'
-        }}</Button>
+        <Button
+          v-if="task.can_complete"
+          variant="tinted"
+          size="sm"
+          shape="pill"
+          @click="change({ kind: 'task', id: task.id })"
+          >{{ task.completed_at ? 'Wieder öffnen' : 'Erledigen' }}</Button
+        >
       </div></Card
     >
-    <Button variant="outline" class="justify-self-start" @click="reload"
+    <Button variant="tinted" shape="pill" class="justify-self-start" @click="reload"
       ><RefreshCw aria-hidden="true" />Stand aktualisieren</Button
     >
   </fieldset>

@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import { managedProfile, type Managed } from '~/lib/managed-account'
 import type { Person } from '~/lib/people-directory'
 import type { PeopleContext } from '~/lib/people-details'
+import Alert from '~/components/ui/Alert.vue'
 import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
@@ -40,20 +41,20 @@ async function run(save = false) {
 onMounted(() => run())
 </script>
 <template>
-  <Card class="m-4 grid min-w-0 gap-3 p-4">
-    <h3 class="font-semibold">Kontoprofil bearbeiten</h3>
+  <Card accent="mint" class="m-4 grid min-w-0 gap-3 rounded-2xl p-4">
+    <h3 class="font-display font-semibold">Kontoprofil bearbeiten</h3>
     <AsyncState v-if="!draft || failed" :state="failed ? 'unavailable' : 'loading'" @retry="run()" />
     <form v-else class="grid gap-3" @submit.prevent="run(true)">
-      <label class="grid gap-1"
+      <label class="grid gap-1 text-sm font-medium"
         >Anzeigename<Input v-model="draft.display_name" required maxlength="120" :disabled="busy"
       /></label>
-      <label class="grid gap-1"
+      <label class="grid gap-1 text-sm font-medium"
         >Sprache<Select v-model="draft.locale" :disabled="busy"
           ><option value="de">Deutsch</option>
           <option value="en">English</option></Select
         ></label
       >
-      <label class="grid gap-1"
+      <label class="grid gap-1 text-sm font-medium"
         >Zeitzone<Select v-model="draft.time_zone" :disabled="busy">
           <option v-for="zone in new Set([draft.time_zone, 'UTC', ...zones])" :key="zone" :value="zone">
             {{ zone }}
@@ -61,10 +62,11 @@ onMounted(() => run())
         </Select></label
       >
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" :disabled="busy || !draft.display_name.trim()">Änderungen speichern</Button
-        ><Button variant="outline" :disabled="busy" @click="run()">Neu laden</Button>
+        <Button type="submit" shape="pill" :disabled="busy || !draft.display_name.trim()"
+          >Änderungen speichern</Button
+        ><Button variant="outline" shape="pill" :disabled="busy" @click="run()">Neu laden</Button>
       </div>
-      <p v-if="message" role="status">{{ message }}</p>
+      <Alert v-if="message" tone="info">{{ message }}</Alert>
     </form>
   </Card>
 </template>

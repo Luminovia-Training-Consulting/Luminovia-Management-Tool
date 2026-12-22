@@ -25,6 +25,7 @@ import { cn } from '~/lib/utils'
 type QuickAction = {
   to: string
   label: string
+  shortLabel?: string
   description: string
   icon: Component
 }
@@ -55,12 +56,14 @@ const companyActions = computed<QuickAction[]>(() => {
     {
       to: '/companies',
       label: 'Unternehmensverwaltung',
+      shortLabel: 'Unternehmen',
       description: 'Dozenten, Sperren, Klassen und Teilnehmende',
       icon: Building2,
     },
     {
       to: '/delivery?view=evidence',
       label: 'Leistungsnachweise',
+      shortLabel: 'Nachweise',
       description: 'Durchführungen und Nachweise einsehen',
       icon: BookMarked,
     },
@@ -122,6 +125,7 @@ const teachingActions = computed<QuickAction[]>(() => [
   {
     to: props.lms ? '/delivery' : '/delivery?view=evidence',
     label: props.lms ? 'Klassenbuch' : 'Leistungsnachweise',
+    shortLabel: props.lms ? undefined : 'Nachweise',
     description: props.lms ? 'Unterrichtsprotokolle signieren' : 'Durchführungen und Nachweise einsehen',
     icon: BookMarked,
   },
@@ -163,34 +167,39 @@ const actions = computed<QuickAction[]>(() => {
 
 <template>
   <section v-if="actions.length" aria-label="Schnellzugriffe" class="min-w-0">
-    <Card accent="blue" class="grid min-w-0 gap-4 rounded-2xl">
+    <Card accent="blue" class="grid min-w-0 gap-3.5 p-4 sm:gap-4 sm:p-5">
       <h3 class="font-display text-lg font-semibold tracking-tight">Direkt weiter</h3>
-      <div class="grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+      <div class="grid min-w-0 grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
         <NuxtLink
           v-for="(item, index) in actions"
           :key="item.to"
           :to="item.to"
           :class="
             cn(
-              'group flex min-w-0 items-start gap-3 rounded-xl border border-hairline/90 border-t-[3px] border-t-tone bg-surface-muted/40 p-3.5 text-left shadow-2xs transition-all duration-150 hover:-translate-y-0.5 hover:border-tone/50 hover:bg-tone/10 hover:shadow-sm motion-reduce:hover:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'group flex min-w-0 items-center justify-between gap-2 rounded-2xl border border-hairline/90 border-t-[3px] border-t-tone bg-surface-muted/40 px-3 py-3 text-left shadow-2xs transition-all duration-150 hover:-translate-y-0.5 hover:border-tone/50 hover:bg-tone/10 hover:shadow-sm motion-reduce:hover:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:last:odd:col-span-2 sm:items-start sm:gap-3 sm:p-3.5',
               toneClass[toneAt(index)],
             )
           "
         >
           <span
-            class="grid size-9 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone transition-transform duration-150 group-hover:scale-105"
+            class="hidden size-9 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone transition-transform duration-150 group-hover:scale-105 sm:grid"
           >
             <component :is="item.icon" class="size-4" aria-hidden="true" />
           </span>
           <span class="grid min-w-0 flex-1 gap-0.5">
-            <span class="flex items-center justify-between gap-2 text-sm font-semibold wrap-anywhere">
-              <span>{{ item.label }}</span>
+            <span class="flex min-w-0 items-center justify-between gap-1.5 sm:gap-2">
+              <span class="min-w-0 text-xs leading-snug font-semibold wrap-break-word sm:text-sm">
+                <span v-if="item.shortLabel" aria-hidden="true" class="sm:hidden">{{ item.shortLabel }}</span>
+                <span :class="item.shortLabel && 'max-sm:sr-only'">{{ item.label }}</span>
+              </span>
               <ArrowRight
-                class="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-tone"
+                class="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-tone sm:size-4"
                 aria-hidden="true"
               />
             </span>
-            <span class="text-xs text-muted-foreground wrap-anywhere">{{ item.description }}</span>
+            <span class="hidden text-xs text-muted-foreground wrap-anywhere sm:block">{{
+              item.description
+            }}</span>
           </span>
         </NuxtLink>
       </div>

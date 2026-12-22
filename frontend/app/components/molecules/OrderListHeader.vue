@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-vue-next'
 import SearchField from '~/components/atoms/SearchField.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 
 defineProps<{
@@ -17,8 +18,8 @@ const emit = defineEmits<{
 }>()
 </script>
 <template>
-  <header class="space-y-4 border-b surface-hero tone-peach p-5">
-    <p v-if="receipt" role="status" class="text-sm">{{ receipt }}</p>
+  <header class="space-y-4 border-b border-hairline/80 surface-hero tone-peach p-5">
+    <Alert v-if="receipt" tone="info">{{ receipt }}</Alert>
     <div class="flex items-center justify-between gap-3">
       <h2 class="font-display text-xl font-semibold tracking-tight">Meine Aufträge</h2>
       <Button

@@ -81,9 +81,9 @@ function submit() {
 </script>
 
 <template>
-  <Card class="space-y-6 p-6 shadow-md sm:p-8">
+  <Card accent="blue" class="space-y-6 rounded-3xl p-6 shadow-md sm:p-8">
     <header class="space-y-2">
-      <h1 class="text-2xl font-semibold tracking-tight">
+      <h1 class="font-display text-2xl font-semibold tracking-tight">
         {{ title }}
       </h1>
       <p v-if="enrollmentRequired || enrollment" class="text-sm text-muted-foreground">
@@ -102,12 +102,25 @@ function submit() {
       <LoaderCircle aria-hidden="true" class="size-4 animate-spin" /> Zugriff wird geprüft …
     </p>
     <div v-else-if="linkType && configured" class="grid gap-3">
-      <Button v-if="linkType !== 'invalid'" :disabled="busy" @click="emit('accept')">
+      <Button
+        v-if="linkType !== 'invalid'"
+        variant="brand"
+        shape="pill"
+        :disabled="busy"
+        @click="emit('accept')"
+      >
         {{ linkType === 'invite' ? 'Einladung bestätigen' : 'Weiter zur Passworteingabe' }}
       </Button>
-      <Button variant="ghost" :disabled="busy" @click="emit('dismiss')">Zur Anmeldung</Button>
+      <Button variant="ghost" shape="pill" :disabled="busy" @click="emit('dismiss')">Zur Anmeldung</Button>
     </div>
-    <Button v-else-if="enrollmentRequired" class="w-full" :disabled="busy" @click="emit('enroll')">
+    <Button
+      v-else-if="enrollmentRequired"
+      variant="brand"
+      shape="pill"
+      class="w-full"
+      :disabled="busy"
+      @click="emit('enroll')"
+    >
       Authenticator verbinden
     </Button>
     <form
@@ -200,7 +213,7 @@ function submit() {
           </div>
         </div>
       </template>
-      <Button type="submit" class="w-full" :disabled="busy">
+      <Button type="submit" variant="brand" shape="pill" class="w-full" :disabled="busy">
         <LoaderCircle v-if="busy" class="animate-spin" aria-hidden="true" />
         <ShieldCheck v-else-if="challenge" aria-hidden="true" />
         {{
@@ -221,6 +234,7 @@ function submit() {
         type="button"
         class="w-full"
         variant="link"
+        shape="pill"
         :disabled="busy"
         @click="toggleRecovery"
       >
@@ -228,10 +242,18 @@ function submit() {
       </Button>
     </form>
     <div v-if="ready && connected" class="grid gap-2">
-      <Button v-if="!challenge" type="button" variant="outline" :disabled="busy" @click="emit('recheck')"
+      <Button
+        v-if="!challenge"
+        type="button"
+        variant="outline"
+        shape="pill"
+        :disabled="busy"
+        @click="emit('recheck')"
         >Zugriff erneut prüfen</Button
       >
-      <Button type="button" variant="ghost" :disabled="busy" @click="emit('signOut')">Abmelden</Button>
+      <Button type="button" variant="ghost" shape="pill" :disabled="busy" @click="emit('signOut')"
+        >Abmelden</Button
+      >
     </div>
   </Card>
 </template>

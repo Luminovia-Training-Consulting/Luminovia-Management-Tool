@@ -14,9 +14,9 @@ const editable = computed(() => editableResultPlan(props.result))
 const labels = new Map(platformResources.map((res) => [res.kind, res.label[0]]))
 </script>
 <template>
-  <Card class="grid min-w-0 gap-4 p-4 sm:p-5">
+  <Card accent="mint" class="grid min-w-0 gap-4 rounded-2xl p-4 sm:p-5">
     <header class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="font-semibold">{{ result.applied ? 'Übernahme bestätigt' : 'Vorschau' }}</h3>
+      <h3 class="font-display font-semibold">{{ result.applied ? 'Übernahme bestätigt' : 'Vorschau' }}</h3>
       <Badge :variant="result.applied ? 'success' : 'secondary'"
         >{{ result.results.length }} {{ result.results.length === 1 ? 'Schritt' : 'Schritte' }}</Badge
       >
@@ -42,14 +42,18 @@ const labels = new Map(platformResources.map((res) => [res.kind, res.label[0]]))
       </li>
     </ol>
     <div class="flex flex-wrap gap-2">
-      <Button variant="outline" :disabled="disabled" @click="$emit('save', result, 'ergebnis')"
+      <Button variant="outline" shape="pill" :disabled="disabled" @click="$emit('save', result, 'ergebnis')"
         ><Download aria-hidden="true" />Ergebnis als JSON</Button
       >
       <template v-if="editable">
-        <Button variant="outline" :disabled="disabled" @click="$emit('save', editable, 'bearbeiten')"
+        <Button
+          variant="outline"
+          shape="pill"
+          :disabled="disabled"
+          @click="$emit('save', editable, 'bearbeiten')"
           >Bearbeitbaren Plan exportieren</Button
         >
-        <Button variant="secondary" :disabled="disabled" @click="$emit('edit', editable)"
+        <Button variant="secondary" shape="pill" :disabled="disabled" @click="$emit('edit', editable)"
           ><FilePenLine aria-hidden="true" />Werte bearbeiten</Button
         >
       </template>

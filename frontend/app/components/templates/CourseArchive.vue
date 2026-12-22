@@ -6,6 +6,7 @@ import { courseTime, type CourseSummary } from '~/lib/course-library'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Select from '~/components/ui/Select.vue'
 import Button from '~/components/ui/Button.vue'
@@ -54,7 +55,7 @@ async function confirm() {
 }
 </script>
 <template>
-  <Button variant="outline" @click="open = true">Kursarchiv</Button>
+  <Button variant="outline" shape="pill" @click="open = true">Kursarchiv</Button>
   <PanelDrawer
     v-model:open="open"
     title="Kursarchiv"
@@ -65,20 +66,22 @@ async function confirm() {
         <option value="active">Aktuelle Kurse</option>
         <option value="archive">Archivierte Kurse</option></Select
       >
-      <p v-if="rows" class="text-muted-foreground">Aus den geladenen Kursen der Übersicht.</p>
+      <p v-if="rows" class="text-xs text-muted-foreground">Aus den geladenen Kursen der Übersicht.</p>
       <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
       <AsyncState v-if="!value" :state="status" @retry="reload" />
       <template v-else>
-        <p v-if="!value.items.length" role="status">Keine Durchführungen auf dieser Seite.</p>
-        <ul class="divide-y">
-          <li v-for="row in review ? items : value.items" :key="row.id" class="py-2">
+        <Alert v-if="!value.items.length" tone="info" role="status"
+          >Keine Durchführungen auf dieser Seite.</Alert
+        >
+        <ul class="divide-y divide-hairline/80">
+          <li v-for="row in review ? items : value.items" :key="row.id" class="py-2.5">
             <Checkbox
               :model-value="selected.includes(row.id)"
               :disabled="busy || review || !!warning"
               @update:model-value="toggle(row.id, $event)"
             >
               <span class="font-medium wrap-anywhere">{{ row.title }}</span><span
-                class="block text-xs text-muted-foreground"
+                class="block text-xs text-muted-foreground tabular-nums"
                 >{{ row.organisation_name }} · {{ row.published ? 'Veröffentlicht' : 'Entwurf' }} ·
                 {{ row.starts_at ? courseTime(row.starts_at, row.time_zone) : 'Ohne Termin' }}</span
               >
@@ -86,24 +89,34 @@ async function confirm() {
           </li>
         </ul>
         <template v-if="review">
-          <p>
+          <Alert tone="warning">
             {{
               archived
                 ? 'Veröffentlichte Kurse werden wieder sichtbar.'
                 : 'Offene oder besetzte Aufträge können die Archivierung verhindern.'
             }}
-          </p>
-          <Button variant="outline" :disabled="busy" @click="review = false">Auswahl ändern</Button>
-          <Button :disabled="busy || !!warning" @click="confirm"
-            >{{ items.length }} Kurse {{ archived ? 'wiederherstellen' : 'archivieren' }}</Button
-          >
+          </Alert>
+          <div class="flex flex-wrap gap-2">
+            <Button variant="outline" shape="pill" :disabled="busy" @click="review = false"
+              >Auswahl ändern</Button
+            >
+            <Button shape="pill" class="tabular-nums" :disabled="busy || !!warning" @click="confirm"
+              >{{ items.length }} Kurse {{ archived ? 'wiederherstellen' : 'archivieren' }}</Button
+            >
+          </div>
         </template>
         <template v-else>
-          <div class="flex justify-between">
-            <Button v-if="offset" variant="outline" @click="offset -= 50">Vorherige Seite</Button
-            ><Button v-if="value.has_more" variant="outline" @click="offset += 50">Nächste Seite</Button>
+          <div class="flex justify-between gap-2">
+            <Button v-if="offset" variant="outline" shape="pill" @click="offset -= 50">Vorherige Seite</Button
+            ><Button v-if="value.has_more" variant="outline" shape="pill" @click="offset += 50"
+              >Nächste Seite</Button
+            >
           </div>
-          <Button :disabled="items.length < 2 || !!warning" @click="review = true"
+          <Button
+            shape="pill"
+            class="tabular-nums"
+            :disabled="items.length < 2 || !!warning"
+            @click="review = true"
             >Auswahl prüfen ({{ items.length }})</Button
           >
         </template>

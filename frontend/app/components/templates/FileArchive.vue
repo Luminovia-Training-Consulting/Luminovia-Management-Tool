@@ -48,28 +48,32 @@ async function perform(item?: ArchivedFile) {
 void perform()
 </script>
 <template>
-  <Card class="grid min-w-0 gap-3 p-4 text-sm">
-    <strong>Archivierte persönliche Materialien</strong>
+  <Card accent="pink" class="grid min-w-0 gap-3 rounded-2xl p-4 text-sm">
+    <h3 class="font-display font-semibold">Archivierte persönliche Materialien</h3>
     <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="!rows.length && !busy && !more">Keine archivierten persönlichen Materialien.</p>
     <article
       v-for="row in rows"
       :key="row.id"
-      class="flex flex-wrap items-center justify-between gap-2 border-t pt-2"
+      class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-2"
     >
       <span class="wrap-anywhere"
         >{{ row.original_name }} · {{ new Date(row.archived_at).toLocaleString('de') }}</span
       >
       <div v-if="selected === row.id" class="flex flex-wrap gap-2">
-        <Button size="sm" :disabled="busy" @click="perform(row)">Wiederherstellung bestätigen</Button>
-        <Button variant="outline" size="sm" :disabled="busy" @click="selected = ''">Abbrechen</Button>
+        <Button size="sm" shape="pill" :disabled="busy" @click="perform(row)"
+          >Wiederherstellung bestätigen</Button
+        >
+        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="selected = ''"
+          >Abbrechen</Button
+        >
       </div>
-      <Button v-else size="sm" variant="outline" :disabled="busy" @click="selected = row.id"
+      <Button v-else size="sm" variant="outline" shape="pill" :disabled="busy" @click="selected = row.id"
         >Wiederherstellen</Button
       >
     </article>
-    <Button v-if="more" variant="outline" :disabled="busy" @click="perform()">{{
+    <Button v-if="more" variant="outline" shape="pill" :disabled="busy" @click="perform()">{{
       busy ? 'Wird geladen …' : 'Archiv laden'
     }}</Button>
   </Card>

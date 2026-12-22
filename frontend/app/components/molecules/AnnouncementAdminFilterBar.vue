@@ -22,6 +22,6 @@ const emit = defineEmits<{ filter: [] }>()
       ><option value="">Alle</option>
       <option v-for="(label, value) in states" :key="value" :value="value">{{ label }}</option></Select
     >
-    <Button type="submit" variant="outline" :disabled="busy">Filtern</Button>
+    <Button type="submit" variant="outline" shape="pill" :disabled="busy">Filtern</Button>
   </form>
 </template>

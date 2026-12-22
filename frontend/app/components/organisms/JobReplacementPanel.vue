@@ -166,13 +166,14 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
         Offene Vertretungen übernehmen oder eigene bevorstehende Aufträge zur Vertretung ausschreiben.
       </p>
       <div class="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" :disabled="busy" @click="emit('refresh')">
+        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="emit('refresh')">
           <RefreshCw aria-hidden="true" />Aktualisieren
         </Button>
         <Button
           v-if="loaded && assignments.length"
           variant="outline"
           size="sm"
+          shape="pill"
           :disabled="busy"
           @click="formOpen = !formOpen"
         >
@@ -184,8 +185,8 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
     <Alert v-if="notice" tone="success">{{ notice }}</Alert>
     <Alert v-if="error" tone="destructive">{{ error }}</Alert>
 
-    <Card v-if="formOpen && assignments.length" class="space-y-3 bg-muted/30 p-4">
-      <h3 class="text-sm font-semibold">Neue Vertretung anfragen</h3>
+    <Card v-if="formOpen && assignments.length" accent="peach" class="space-y-3 rounded-2xl bg-muted/30 p-4">
+      <h3 class="font-display text-sm font-semibold">Neue Vertretung anfragen</h3>
       <form class="grid gap-3" @submit.prevent="submitRequest">
         <label class="grid gap-1 text-sm">
           Auftrag
@@ -216,6 +217,7 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
               type="button"
               variant="outline"
               size="sm"
+              shape="pill"
               :disabled="busy || candidatesBusy || !claimId"
               @click="emit('searchCandidates', claimId, candidateQuery)"
             >
@@ -232,6 +234,7 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
               :key="person.id"
               type="button"
               size="sm"
+              shape="pill"
               :variant="invitedUserIds.includes(person.id) ? 'default' : 'outline'"
               :aria-pressed="invitedUserIds.includes(person.id)"
               :disabled="busy || (!invitedUserIds.includes(person.id) && invitedUserIds.length >= 50)"
@@ -251,10 +254,17 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
           <Textarea v-model="reason" minlength="5" maxlength="1000" required :disabled="busy" />
         </label>
         <div class="flex flex-wrap gap-2">
-          <Button type="submit" size="sm" :disabled="busy || !canSubmitRequest">
+          <Button type="submit" size="sm" shape="pill" :disabled="busy || !canSubmitRequest">
             <Repeat2 aria-hidden="true" />Anfrage veröffentlichen
           </Button>
-          <Button type="button" variant="outline" size="sm" :disabled="busy" @click="formOpen = false">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy"
+            @click="formOpen = false"
+          >
             Abbrechen
           </Button>
         </div>
@@ -265,9 +275,9 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
     <AsyncState v-else-if="!offers.length" state="empty" message="Aktuell keine Vertretungsangebote." />
     <ul v-else class="grid gap-3">
       <li v-for="offer in offers" :key="offer.id">
-        <Card class="space-y-3 p-4 text-sm wrap-anywhere">
+        <Card accent="blue" class="space-y-3 rounded-2xl p-4 text-sm wrap-anywhere">
           <div class="flex flex-wrap items-center gap-2">
-            <h3 class="me-auto font-semibold">{{ offer.title }}</h3>
+            <h3 class="me-auto font-display font-semibold">{{ offer.title }}</h3>
             <Badge :variant="statusVariant(offer.status)">{{ replacementStatusLabels[offer.status] }}</Badge>
             <Badge v-if="offer.emergency" variant="destructive">Dringend</Badge>
             <Badge variant="outline">{{ replacementModeLabels[offer.mode] }}</Badge>
@@ -297,29 +307,48 @@ function formatSession(zone: string, startsAt: string, endsAt: string) {
                     alle Termine verbindlich.
                   </Checkbox>
                   <div class="flex flex-wrap gap-2">
-                    <Button size="sm" :disabled="busy || !agreed" @click="emit('claim', offer)">
+                    <Button size="sm" shape="pill" :disabled="busy || !agreed" @click="emit('claim', offer)">
                       <Check aria-hidden="true" />Vertretung verbindlich übernehmen
                     </Button>
-                    <Button variant="outline" size="sm" :disabled="busy" @click="claimingId = ''">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      shape="pill"
+                      :disabled="busy"
+                      @click="claimingId = ''"
+                    >
                       Abbrechen
                     </Button>
                   </div>
                 </div>
               </template>
-              <Button v-else size="sm" :disabled="busy" @click="startClaim(offer.id)">
+              <Button v-else size="sm" shape="pill" :disabled="busy" @click="startClaim(offer.id)">
                 <Repeat2 aria-hidden="true" />Vertretung übernehmen
               </Button>
             </template>
             <template v-if="offer.can_cancel">
               <template v-if="cancellingId === offer.id">
-                <Button variant="destructive" size="sm" :disabled="busy" @click="emit('cancel', offer)">
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  shape="pill"
+                  :disabled="busy"
+                  @click="emit('cancel', offer)"
+                >
                   <X aria-hidden="true" />Rückzug bestätigen
                 </Button>
-                <Button variant="outline" size="sm" :disabled="busy" @click="cancellingId = ''">
+                <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="cancellingId = ''">
                   Abbrechen
                 </Button>
               </template>
-              <Button v-else variant="outline" size="sm" :disabled="busy" @click="startCancel(offer.id)">
+              <Button
+                v-else
+                variant="outline"
+                size="sm"
+                shape="pill"
+                :disabled="busy"
+                @click="startCancel(offer.id)"
+              >
                 <X aria-hidden="true" />Angebot zurückziehen
               </Button>
             </template>

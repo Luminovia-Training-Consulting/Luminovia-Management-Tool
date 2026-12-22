@@ -40,7 +40,7 @@ function mutable(row: Offer) {
     :aria-label="jobStatus[status]"
     :class="
       cn(
-        'min-w-0 rounded-2xl border border-t-4 border-hairline/90 bg-surface-muted/40 p-3',
+        'min-w-0 rounded-2xl border border-t-4 border-hairline/80 bg-surface-muted/40 p-3',
         accent.top,
         target && 'ring-2 ring-ring',
       )
@@ -58,7 +58,7 @@ function mutable(row: Offer) {
       <li
         v-for="card in cards.slice(0, limit)"
         :key="card.id"
-        class="space-y-3 rounded-xl border border-hairline/90 bg-card p-3 text-sm shadow-xs transition-shadow duration-150 hover:shadow-md"
+        class="space-y-3 rounded-xl border border-hairline/80 bg-card p-3 text-sm shadow-xs transition-shadow duration-150 hover:shadow-md"
       >
         <div class="flex items-start gap-2">
           <span
@@ -77,7 +77,7 @@ function mutable(row: Offer) {
             >{{ card.title }}</RouterLink
           >
         </div>
-        <p class="text-xs text-muted-foreground">
+        <p class="text-xs text-muted-foreground tabular-nums">
           {{ card.confirmed_count }} von {{ card.capacity }} Plätzen belegt
         </p>
         <Select
@@ -93,7 +93,7 @@ function mutable(row: Offer) {
         </Select>
       </li>
     </ul>
-    <Button v-if="cards.length > limit" variant="outline" class="mt-3" @click="limit += 24"
+    <Button v-if="cards.length > limit" variant="outline" shape="pill" class="mt-3" @click="limit += 24"
       >Weitere laden</Button
     >
     <p v-if="!cards.length" class="text-sm text-muted-foreground">Keine Aufträge</p>

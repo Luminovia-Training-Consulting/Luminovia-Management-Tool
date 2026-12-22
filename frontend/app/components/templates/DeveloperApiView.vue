@@ -192,7 +192,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="grid min-w-0 gap-5">
-    <PageHeader :level="2" :title="headerCopy.title" :description="headerCopy.description">
+    <PageHeader :level="2" accent="lilac" :title="headerCopy.title" :description="headerCopy.description">
       <template #actions>
         <ApiPageActions :mode="mode" />
       </template>
@@ -205,7 +205,7 @@ onBeforeUnmount(() => {
       :interactive="interactive"
       @toggle-auth="toggleAuthorization"
     />
-    <Card class="grid min-w-0 gap-4">
+    <Card accent="lilac" class="grid min-w-0 gap-4 rounded-2xl">
       <ApiSpecHeader v-if="doc" :doc="doc" :loaded-source="loadedSource" />
       <AsyncState v-if="loading" state="loading" />
       <AsyncState

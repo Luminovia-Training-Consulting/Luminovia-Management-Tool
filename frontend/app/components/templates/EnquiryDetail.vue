@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-vue-next'
 import { ref, shallowRef, watch, computed } from 'vue'
 import { useRouter } from '#app'
 import { RouterLink } from 'vue-router'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import EnquiryInfo from '~/components/organisms/EnquiryInfo.vue'
 import EnquiryDecision from '~/components/organisms/EnquiryDecision.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -105,9 +106,19 @@ async function submit() {
 </script>
 <template>
   <div class="grid min-w-0 gap-4">
-    <Button as-child variant="link" class="justify-self-start p-0"
-      ><RouterLink to="/enquiries"><ArrowLeft aria-hidden="true" />Alle Anfragen</RouterLink></Button
+    <PageHeader
+      :level="2"
+      accent="lilac"
+      eyebrow="Kundenanfragen"
+      :title="item?.payload.topic ?? 'Anfragedetails'"
+      :description="item?.payload.company_name"
     >
+      <template #actions>
+        <Button as-child variant="outline" shape="pill">
+          <RouterLink to="/enquiries"><ArrowLeft aria-hidden="true" />Alle Anfragen</RouterLink>
+        </Button>
+      </template>
+    </PageHeader>
     <Alert v-if="notice" tone="success">{{ notice }}</Alert>
     <AsyncState
       v-if="!online"
@@ -119,12 +130,13 @@ async function submit() {
     <template v-else>
       <div class="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
         <EnquiryInfo :item="item" :directory="directory" />
-        <Card class="grid gap-2"
-          ><h3 class="mb-1 font-semibold">Anfrage bearbeiten</h3>
+        <Card accent="peach" class="grid gap-2 rounded-2xl">
+          <h3 class="mb-1 font-display text-lg font-bold tracking-tight">Anfrage bearbeiten</h3>
           <Button
             v-for="action in permittedActions(item, directory, canPlan)"
             :key="action"
-            :variant="action === 'convert' ? 'default' : 'outline'"
+            shape="pill"
+            :variant="action === 'convert' ? 'brand' : 'outline'"
             :disabled="busy"
             @click="open(item, action)"
             >{{ choices[action] }}</Button

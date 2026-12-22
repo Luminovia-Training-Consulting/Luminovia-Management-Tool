@@ -25,13 +25,14 @@ function change(action: GradeChange) {
 }
 </script>
 <template>
-  <Card class="grid min-w-0 gap-3 p-4 wrap-anywhere">
-    <h3 class="flex items-center gap-2 font-semibold">
-      <GraduationCap class="size-4 text-primary" aria-hidden="true" />
+  <Card accent="yellow" class="grid min-w-0 gap-3 rounded-2xl p-4 wrap-anywhere">
+    <h3 class="font-display flex items-center gap-2 font-semibold">
+      <GraduationCap class="size-4 text-tone" aria-hidden="true" />
       Bewertungen zum Wissenscheck
     </h3>
     <Button
       variant="outline"
+      shape="pill"
       class="justify-self-start"
       :aria-expanded="open"
       :disabled="busy"
@@ -72,9 +73,13 @@ function change(action: GradeChange) {
             aria-label="Notenseiten"
             class="flex flex-wrap items-center justify-between gap-2"
           >
-            <Button variant="outline" :disabled="!offset" @click="offset -= 20">Zurück</Button> Seite
-            {{ offset / 20 + 1 }}
-            <Button variant="outline" :disabled="offset + 20 >= value.total" @click="offset += 20"
+            <Button variant="outline" shape="pill" :disabled="!offset" @click="offset -= 20">Zurück</Button>
+            Seite {{ offset / 20 + 1 }}
+            <Button
+              variant="outline"
+              shape="pill"
+              :disabled="offset + 20 >= value.total"
+              @click="offset += 20"
               >Weiter</Button
             >
           </nav>

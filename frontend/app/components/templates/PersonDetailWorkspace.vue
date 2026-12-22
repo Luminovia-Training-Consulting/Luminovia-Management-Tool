@@ -142,15 +142,15 @@ function onAccountDeleted() {
 </script>
 <template>
   <div v-if="ctx && user && person" class="mx-auto grid min-w-0 max-w-5xl gap-4">
-    <PageHeader :title="loadedName || 'Profil'" eyebrow="Personen" :level="2">
+    <PageHeader :title="loadedName || 'Profil'" eyebrow="Personen" accent="mint" :level="2">
       <template #actions>
-        <Button as-child variant="outline" size="sm">
+        <Button as-child variant="outline" size="sm" shape="pill">
           <NuxtLink to="/people">
             <ArrowLeft class="size-4" aria-hidden="true" />
             Zurück zu Personen
           </NuxtLink>
         </Button>
-        <Button v-if="!isSelf" as-child size="sm">
+        <Button v-if="!isSelf" as-child variant="brand" size="sm" shape="pill">
           <NuxtLink :to="{ path: '/chat', query: { contact: user } }">
             <MessageSquare class="size-4" aria-hidden="true" />
             Nachricht senden
@@ -158,7 +158,7 @@ function onAccountDeleted() {
         </Button>
         <DropdownMenu v-if="manageItems.length" :items="manageItems" @select="onManageSelect">
           <template #trigger>
-            <Button variant="outline" size="sm" aria-label="Verwalten">
+            <Button variant="outline" size="sm" shape="pill" aria-label="Verwalten">
               <MoreHorizontal class="size-4" aria-hidden="true" />
               Verwalten
             </Button>
@@ -173,7 +173,7 @@ function onAccountDeleted() {
       :id="user"
       silent-denied
     />
-    <Card class="overflow-hidden p-0">
+    <Card accent="mint" class="overflow-hidden rounded-2xl p-0">
       <PeopleEvidence :ctx="ctx" :person="person" hide-heading @loaded="onLoaded" />
     </Card>
     <PermanentDeletionDialog

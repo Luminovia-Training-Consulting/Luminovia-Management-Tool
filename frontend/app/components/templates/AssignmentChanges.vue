@@ -2,6 +2,7 @@
 import { useRouter } from '#app'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CasePagination from '~/components/molecules/CasePagination.vue'
 import AssignmentChangePicker from '~/components/organisms/AssignmentChangePicker.vue'
@@ -172,12 +173,35 @@ function location(all: boolean) {
 
 <template>
   <div class="grid min-w-0 gap-4">
-    <div class="flex flex-wrap gap-2">
+    <PageHeader
+      :level="2"
+      accent="yellow"
+      eyebrow="Auftragsänderungen"
+      title="Änderungen & Rücktritte"
+      description="Termin- und Honoraränderungen abstimmen, vorbereiten und dokumentieren."
+    >
+      <template #actions>
+        <Button v-if="!props.history && !picking" variant="accent" shape="pill" @click="beginPicking"
+          >Änderung vorbereiten</Button
+        >
+        <Button v-if="scoped" as-child variant="outline" shape="pill">
+          <RouterLink to="/changes">Alle Aufträge</RouterLink>
+        </Button>
+        <Button v-if="capabilities?.lms" as-child variant="tinted" shape="pill">
+          <RouterLink to="/delivery">Klassenbuch</RouterLink>
+        </Button>
+      </template>
+    </PageHeader>
+    <div
+      class="flex flex-wrap items-center gap-2 rounded-2xl border border-hairline/80 bg-surface-muted/40 p-2"
+    >
       <Button
         v-for="view in [false, true]"
         :key="String(view)"
         as-child
-        :variant="view === props.history && !picking && !releases ? 'default' : 'outline'"
+        shape="pill"
+        size="sm"
+        :variant="view === props.history && !picking && !releases ? 'default' : 'ghost'"
       >
         <RouterLink :to="location(view)" @click="changeTab(false)">{{
           view ? 'Verlauf' : 'Offene Änderungen'
@@ -185,20 +209,13 @@ function location(all: boolean) {
       </Button>
       <Button
         v-if="!scoped"
-        :variant="releases ? 'default' : 'outline'"
+        shape="pill"
+        size="sm"
+        :variant="releases ? 'default' : 'ghost'"
         :aria-pressed="releases"
         @click="changeTab(!releases)"
         >Rücktritte</Button
       >
-      <Button v-if="!props.history && !picking" variant="outline" @click="beginPicking"
-        >Änderung vorbereiten</Button
-      >
-      <Button v-if="scoped" as-child variant="link">
-        <RouterLink to="/changes">Alle Aufträge</RouterLink>
-      </Button>
-      <Button v-if="capabilities?.lms" as-child variant="link">
-        <RouterLink to="/delivery">Klassenbuch</RouterLink>
-      </Button>
     </div>
     <AsyncState
       v-if="!online"
@@ -236,18 +253,18 @@ function location(all: boolean) {
       state="empty"
       message="Keine Auftragsänderungen in dieser Ansicht."
     />
-    <Card v-else class="divide-y divide-hairline p-0">
+    <Card v-else accent="yellow" class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0">
       <RouterLink
         v-for="row in cases.items"
         :key="row.id"
         :to="'/changes/' + row.id"
-        class="grid gap-1 p-4 hover:bg-accent wrap-anywhere first:rounded-t-xl last:rounded-b-xl"
+        class="grid gap-1 px-5 py-4 transition-colors hover:bg-surface-muted/60 wrap-anywhere"
       >
         <div class="flex flex-wrap items-center gap-2">
           <Badge :variant="statusVariant(row.status)">{{ changeStatus[row.status] }}</Badge>
           <Badge v-if="row.proposed.cancel" variant="destructive">Stornierung</Badge>
           <Badge v-if="row.awaiting_coordination" variant="outline">Abstimmung offen</Badge>
-          <span class="text-sm text-muted-foreground">{{
+          <span class="text-sm text-muted-foreground tabular-nums">{{
             shortInstant(row.created_at, row.original.time_zone)
           }}</span>
         </div>

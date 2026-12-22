@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { displayRange, visible, type Announcement } from '~/lib/announcements'
+import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 const props = defineProps<{ item: Announcement; busy: boolean }>()
@@ -26,25 +27,28 @@ watch(
   <Card
     v-if="active"
     :id="'announcement-' + item.id"
-    class="space-y-3 [overflow-wrap:anywhere]"
-    :class="{ 'border-primary': item.important }"
+    :accent="item.important ? 'peach' : 'blue'"
+    class="space-y-3 rounded-2xl wrap-anywhere"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <strong class="text-sm text-primary">{{ item.important ? 'Wichtig' : 'Information' }}</strong><Button
-        size="sm"
-        variant="ghost"
-        @click="english = !english"
-        >{{ english ? 'Deutsch' : 'English' }}</Button
-      >
+      <Badge :variant="item.important ? 'warning' : 'tone'">{{
+        item.important ? 'Wichtig' : 'Information'
+      }}</Badge>
+      <Button size="sm" shape="pill" variant="ghost" @click="english = !english">{{
+        english ? 'Deutsch' : 'English'
+      }}</Button>
     </div>
     <div :lang="english ? 'en' : 'de'">
-      <h2 class="text-lg font-semibold">{{ english ? item.title_en : item.title_de }}</h2>
-      <p class="mt-2 whitespace-pre-wrap">{{ english ? item.body_en : item.body_de }}</p>
+      <h3 class="font-display text-lg font-semibold">{{ english ? item.title_en : item.title_de }}</h3>
+      <p class="mt-2 whitespace-pre-wrap text-sm leading-relaxed">
+        {{ english ? item.body_en : item.body_de }}
+      </p>
     </div>
     <footer class="flex flex-wrap items-center justify-between gap-2">
-      <p class="text-sm text-muted-foreground">{{ displayRange(item) }}</p>
+      <p class="text-sm text-muted-foreground tabular-nums">{{ displayRange(item) }}</p>
       <Button
-        variant="secondary"
+        :variant="item.acknowledged_at ? 'secondary' : 'tinted'"
+        shape="pill"
         :disabled="busy || !!item.acknowledged_at"
         @click="$emit('acknowledge', item)"
         >{{ item.acknowledged_at ? 'Bestätigt' : 'Gelesen bestätigen' }}</Button

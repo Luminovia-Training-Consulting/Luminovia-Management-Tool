@@ -7,6 +7,7 @@ import CompanyDispatch from '~/components/templates/CompanyDispatch.vue'
 import CompanyParticipants from '~/components/templates/CompanyParticipants.vue'
 import CompanyRoster from '~/components/templates/CompanyRoster.vue'
 import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'
 import Tabs from '~/components/ui/Tabs.vue'
 import { usePortal } from '~/composables/usePortal'
@@ -93,7 +94,7 @@ const selfCtx = computed<CompanyContext | undefined>(() => {
   <AsyncState v-if="state !== 'ready'" :state="state" @retry="retry++" />
   <section v-else-if="selectedCompany && selfCtx" class="mx-auto grid min-w-0 max-w-6xl gap-5">
     <div v-if="companies.length > 1" class="max-w-sm">
-      <label class="grid gap-1.5 text-sm font-medium">
+      <label class="grid gap-1 text-sm font-medium">
         Unternehmen auswählen
         <Select v-model="selectedId" aria-label="Unternehmen auswählen">
           <option v-for="row in companies" :key="row.id" :value="row.id">{{ row.name }}</option>
@@ -104,29 +105,30 @@ const selfCtx = computed<CompanyContext | undefined>(() => {
     <PageHeader
       :title="selectedCompany.name"
       eyebrow="Unternehmen"
+      accent="mint"
       description="Lehrkräfte, Zugriffssperren, Klassen, Standardkontakte und Teilnehmende verwalten."
       :level="2"
     >
       <template #actions>
-        <Button as-child variant="outline" size="sm">
+        <Button as-child variant="outline" size="sm" shape="pill">
           <NuxtLink to="/courses/exchange">
             <FileJson class="size-4" aria-hidden="true" />
             Kursimport &amp; Export
           </NuxtLink>
         </Button>
-        <Button as-child variant="outline" size="sm">
+        <Button as-child variant="outline" size="sm" shape="pill">
           <NuxtLink to="/courses">
             <BookOpen class="size-4" aria-hidden="true" />
             Kurse
           </NuxtLink>
         </Button>
-        <Button as-child variant="outline" size="sm">
+        <Button as-child variant="outline" size="sm" shape="pill">
           <NuxtLink to="/profile/contracts">
             <FileSignature class="size-4" aria-hidden="true" />
             Verträge
           </NuxtLink>
         </Button>
-        <Button as-child variant="outline" size="sm">
+        <Button as-child variant="outline" size="sm" shape="pill">
           <NuxtLink to="/client/finance/accounting">
             <Wallet class="size-4" aria-hidden="true" />
             Finanzen
@@ -137,7 +139,7 @@ const selfCtx = computed<CompanyContext | undefined>(() => {
 
     <Tabs v-model="activeTab" :items="tabItems" label="Unternehmensbereiche">
       <template #roster>
-        <div class="rounded-xl border border-hairline bg-card p-4">
+        <Card accent="mint" class="rounded-2xl p-5">
           <CompanyRoster
             :key="'roster-' + selectedCompany.id"
             :ctx="selfCtx"
@@ -146,10 +148,10 @@ const selfCtx = computed<CompanyContext | undefined>(() => {
             auto-load-roster
             embedded
           />
-        </div>
+        </Card>
       </template>
       <template #dispatch>
-        <div class="rounded-xl border border-hairline bg-card p-4">
+        <Card accent="blue" class="rounded-2xl p-5">
           <CompanyDispatch
             :key="'dispatch-' + selectedCompany.id"
             :ctx="selfCtx"
@@ -157,10 +159,10 @@ const selfCtx = computed<CompanyContext | undefined>(() => {
             auto-load
             embedded
           />
-        </div>
+        </Card>
       </template>
       <template #participants>
-        <div class="rounded-xl border border-hairline bg-card p-4">
+        <Card accent="peach" class="rounded-2xl p-5">
           <CompanyParticipants
             :key="'participants-' + selectedCompany.id"
             :ctx="selfCtx"
@@ -168,7 +170,7 @@ const selfCtx = computed<CompanyContext | undefined>(() => {
             auto-load
             embedded
           />
-        </div>
+        </Card>
       </template>
     </Tabs>
   </section>

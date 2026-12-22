@@ -72,25 +72,36 @@ function statusVariant(state: keyof typeof states) {
       </li>
     </ul>
   </Disclosure>
-  <form class="grid min-w-0 gap-2 sm:grid-cols-3" @submit.prevent="apply">
-    <SearchField v-model="draft.search" label="Tickets suchen" maxlength="200" placeholder="Tickets suchen" />
-    <Select v-model="draft.status" aria-label="Status"
-      ><option value="">Alle Status</option>
-      <option v-for="(label, key) in choices" :key="key" :value="key">{{ label }}</option></Select
-    >
-    <Button type="submit">Filter anwenden</Button>
-  </form>
+  <Card accent="pink" class="rounded-2xl p-4">
+    <form class="grid min-w-0 gap-2 sm:grid-cols-3" @submit.prevent="apply">
+      <SearchField
+        v-model="draft.search"
+        label="Tickets suchen"
+        maxlength="200"
+        placeholder="Tickets suchen"
+      />
+      <Select v-model="draft.status" aria-label="Status"
+        ><option value="">Alle Status</option>
+        <option v-for="(label, key) in choices" :key="key" :value="key">{{ label }}</option></Select
+      >
+      <Button type="submit" shape="pill">Filter anwenden</Button>
+    </form>
+  </Card>
   <AsyncState v-if="error" :state="error" @retry="load()" />
   <AsyncState v-else-if="!data" state="loading" />
   <AsyncState v-else-if="!data.items.length" state="empty" message="Keine passenden Tickets." />
-  <Card v-else class="min-w-0 p-0"
-    ><ul class="divide-y">
+  <Card v-else accent="pink" class="min-w-0 overflow-hidden rounded-2xl p-0"
+    ><ul class="divide-y divide-hairline/80">
       <li v-for="item in data.items" :key="item.id">
-        <Button as-child variant="ghost" class="h-auto w-full justify-start p-4 text-left whitespace-normal">
+        <Button
+          as-child
+          variant="ghost"
+          class="h-auto w-full justify-start rounded-none p-4 text-left whitespace-normal"
+        >
           <NuxtLink :to="{ path: base + '/' + item.id, query: { q: search || undefined, status } }">
             <span class="grid min-w-0 flex-1 gap-1 wrap-anywhere"
-              ><strong>{{ item.title }}</strong>
-              <span class="text-xs font-normal text-muted-foreground"
+              ><strong class="font-display">{{ item.title }}</strong>
+              <span class="text-xs font-normal text-muted-foreground tabular-nums"
                 >{{ item.requester_name }} · {{ categories[item.category] }} ·
                 {{ priorities[item.priority] }} · {{ new Date(item.updated_at).toLocaleString('de') }}</span
               >
@@ -104,10 +115,13 @@ function statusVariant(state: keyof typeof states) {
     </ul></Card
   >
   <div v-if="data" class="flex flex-wrap items-center gap-2">
-    <Button variant="outline" :disabled="!stack.length" @click="load(stack.slice(0, -1))">Zurück</Button>
-    <Button variant="outline" @click="load()">Aktualisieren</Button>
+    <Button variant="outline" shape="pill" :disabled="!stack.length" @click="load(stack.slice(0, -1))"
+      >Zurück</Button
+    >
+    <Button variant="tinted" shape="pill" @click="load()">Aktualisieren</Button>
     <Button
       variant="outline"
+      shape="pill"
       :disabled="!data.next_cursor"
       @click="data.next_cursor && load([...stack, data.next_cursor])"
       >Weiter</Button

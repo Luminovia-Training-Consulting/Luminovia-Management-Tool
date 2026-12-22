@@ -12,9 +12,9 @@ defineProps<{
 }>()
 </script>
 <template>
-  <Card class="grid content-start gap-3 wrap-anywhere">
+  <Card accent="yellow" class="grid content-start gap-3 rounded-2xl wrap-anywhere">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="font-semibold">{{ label }}</h3>
+      <h3 class="font-display font-semibold">{{ label }}</h3>
       <Badge v-if="value.cancel" variant="destructive">Stornierung</Badge>
     </div>
     <div v-if="value.scope">
@@ -29,7 +29,7 @@ defineProps<{
     </div>
     <div>
       <h4 class="text-sm text-muted-foreground">Termine · {{ value.time_zone }}</h4>
-      <ol class="divide-y divide-hairline">
+      <ol class="divide-y divide-hairline/80">
         <li v-for="(slot, index) in value.sessions" :key="index" class="py-2 text-sm tabular-nums">
           {{ shortInstant(slot.starts_at, value.time_zone) }} –
           {{ shortInstant(slot.ends_at, value.time_zone) }}

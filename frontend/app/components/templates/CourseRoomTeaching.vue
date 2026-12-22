@@ -38,10 +38,14 @@ defineEmits<{
 <template>
   <Alert v-if="busy" tone="info">Änderung wird gespeichert …</Alert>
   <Alert v-if="error" tone="destructive">{{ error }}</Alert>
-  <Card v-if="workspace.academy && workspace.access.manager" class="min-w-0 p-4">
+  <Card v-if="workspace.academy && workspace.access.manager" accent="blue" class="min-w-0 rounded-2xl">
     <AcademyPlanning :room="workspace" :disabled="busy || locked" @reload="$emit('refresh')" />
   </Card>
-  <Card v-if="workspace.academy && workspace.access.manager && workspace.writable" class="min-w-0 p-4">
+  <Card
+    v-if="workspace.academy && workspace.access.manager && workspace.writable"
+    accent="peach"
+    class="min-w-0 rounded-2xl"
+  >
     <CourseSeriesRevision :run="run" :disabled="busy || locked" @changed="$emit('refresh')" />
   </Card>
   <CourseStudio
@@ -112,7 +116,7 @@ defineEmits<{
     v-if="workspace.lms && (workspace.access.staff || workspace.access.learner)"
     :room="workspace"
   />
-  <Card v-if="workspace.registerSessions.length" class="min-w-0 p-4">
+  <Card v-if="workspace.registerSessions.length" accent="mint" class="min-w-0 rounded-2xl">
     <CourseAttendance
       :room="workspace"
       :zone="zone ?? workspace.zone ?? null"
@@ -120,7 +124,7 @@ defineEmits<{
     />
   </Card>
   <div class="flex justify-start">
-    <Button variant="outline" :disabled="busy" @click="$emit('refresh')">
+    <Button variant="tinted" shape="pill" :disabled="busy" @click="$emit('refresh')">
       <RefreshCw class="size-4" aria-hidden="true" />
       Unterricht aktualisieren
     </Button>

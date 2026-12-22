@@ -13,10 +13,12 @@ import {
 } from '~/lib/admin-brand'
 import { assertCurrent } from '~/lib/portal-setup'
 import { saveBlob } from '~/lib/document-download'
+import Alert from '~/components/ui/Alert.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 const props = defineProps<{ ctx: AdminContext }>()
 const companies = shallowRef<Awaited<ReturnType<typeof customerCompanies>>>()
@@ -106,12 +108,13 @@ async function download() {
 </script>
 <template>
   <section class="grid min-w-0 gap-4">
-    <h2 class="font-display text-2xl font-semibold tracking-tight">White-Label-Einrichtung</h2>
-    <p>
-      Ein Entwurf speichert die Einrichtung beim ausgewählten Unternehmen. Er startet keine Installation und
-      versendet keine Einladung.
-    </p>
-    <label v-if="companies"
+    <PageHeader
+      :level="2"
+      accent="lilac"
+      title="White-Label-Einrichtung"
+      description="Ein Entwurf speichert die Einrichtung beim ausgewählten Unternehmen. Er startet keine Installation und versendet keine Einladung."
+    />
+    <label v-if="companies" class="grid gap-1 text-sm font-medium"
       >Unternehmen<Select v-model="id" :disabled="busy"
         ><option value="">Bitte auswählen</option>
         <option v-for="company in companies" :key="company.id" :value="company.id">
@@ -122,8 +125,10 @@ async function download() {
     <AsyncState v-if="failed" :state="failed" @retry="retry++" />
     <AsyncState v-else-if="!companies || (id && !current)" state="loading" />
     <Card v-else-if="current" accent="lilac" class="grid min-w-0 gap-3 rounded-2xl p-4">
-      <strong>Einrichtungsentwurf · Revision {{ current.revision }}</strong>
-      <p>
+      <strong class="font-display text-base font-semibold tabular-nums"
+        >Einrichtungsentwurf · Revision {{ current.revision }}</strong
+      >
+      <p class="text-sm text-muted-foreground">
         Die E-Mail-Adresse der ersten Administration muss als Unternehmenskontakt hinterlegt sein. Keine
         Passwörter oder Schlüssel eingeben.
       </p>
@@ -134,7 +139,7 @@ async function download() {
         :disabled="busy"
         @select="inspect"
       />
-      <label v-if="!proposal"
+      <label v-if="!proposal" class="grid gap-1 text-sm font-medium"
         >JSON-Entwurf<Textarea
           v-model="draft"
           rows="16"
@@ -142,22 +147,22 @@ async function download() {
           spellcheck="false"
           :disabled="busy"
       /></label>
-      <p v-else class="wrap-anywhere">
+      <p v-else class="text-sm tabular-nums wrap-anywhere">
         {{ proposal.legal_customer_name }} · {{ proposal.target.portal_origin }} ·
         {{ proposal.initial_administrator.email }} · {{ proposal.licence.limits.seat_count }} Plätze
       </p>
-      <p v-if="message" role="status">{{ message }}</p>
+      <Alert v-if="message" tone="info">{{ message }}</Alert>
       <div class="flex flex-wrap gap-2">
-        <Button :disabled="!draft || busy" @click="submit">{{
+        <Button shape="pill" :disabled="!draft || busy" @click="submit">{{
           proposal ? 'Entwurf bestätigen' : 'Entwurf prüfen'
         }}</Button>
-        <Button v-if="proposal" variant="outline" :disabled="busy" @click="proposal = undefined"
+        <Button v-if="proposal" variant="outline" shape="pill" :disabled="busy" @click="proposal = undefined"
           >Abbrechen</Button
         >
-        <Button v-if="current.settings" variant="outline" :disabled="busy" @click="download"
+        <Button v-if="current.settings" variant="outline" shape="pill" :disabled="busy" @click="download"
           >Gespeichertes JSON laden</Button
         >
-        <Button variant="outline" :disabled="busy" @click="retry++">Neu laden</Button>
+        <Button variant="tinted" shape="pill" :disabled="busy" @click="retry++">Neu laden</Button>
       </div>
     </Card>
   </section>

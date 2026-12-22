@@ -2,6 +2,7 @@
 import { BriefcaseBusiness } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import JobRow from '~/components/molecules/JobRow.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import type { JobCard, JobCursor, JobError } from '~/lib/jobs'
 
@@ -28,12 +29,9 @@ const emit = defineEmits<{
         </span>
         {{ history ? 'Aufträge mit Verlauf' : 'Offene Aufträge' }}
       </h2>
-      <span
-        v-if="items.length"
-        class="rounded-full border border-hairline px-3 py-1 text-xs font-medium text-muted-foreground"
-        aria-live="polite"
-        >{{ items.length }} geladen</span
-      >
+      <Badge v-if="items.length" variant="neutral" class="tabular-nums" aria-live="polite">
+        {{ items.length }} geladen
+      </Badge>
     </header>
     <ul v-if="items.length" class="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
       <JobRow
@@ -48,7 +46,7 @@ const emit = defineEmits<{
     <AsyncState v-if="loading" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="emit('retry')" />
     <AsyncState v-else-if="!items.length" state="empty" message="Keine passenden Aufträge gefunden." />
-    <Button v-else-if="cursor" variant="outline" class="w-full rounded-full" @click="emit('loadMore')"
+    <Button v-else-if="cursor" variant="outline" shape="pill" class="w-full" @click="emit('loadMore')"
       >Weitere Aufträge laden</Button
     >
   </section>

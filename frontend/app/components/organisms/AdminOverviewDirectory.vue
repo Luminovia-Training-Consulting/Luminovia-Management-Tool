@@ -81,14 +81,14 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
       >
     </div>
     <p v-if="!visibleCount()" class="text-sm text-muted-foreground">Keine passenden Einträge.</p>
-    <ul v-else-if="tab === 'accounts'" class="divide-y text-sm">
+    <ul v-else-if="tab === 'accounts'" class="divide-y divide-hairline/80 text-sm">
       <li
         v-for="row in accounts.slice(0, limit)"
         :key="row.id"
         class="flex flex-wrap items-center justify-between gap-3 py-4"
       >
         <div class="min-w-0">
-          <h2 class="break-words font-medium">{{ row.display_name }}</h2>
+          <h3 class="font-medium wrap-anywhere">{{ row.display_name }}</h3>
           <p class="mt-1 flex flex-wrap items-center gap-2 text-muted-foreground">
             {{ academyLabels[row.role] }}
             <Badge :variant="!row.active ? 'danger' : row.confirmed ? 'success' : 'warning'">{{
@@ -101,6 +101,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
             v-if="canCreateManagement"
             size="sm"
             variant="outline"
+            shape="pill"
             :aria-label="'Rollen · ' + row.display_name"
             @click="emit('openAccount', { kind: 'roles', row, title: 'Rollen verwalten' })"
             >Rollen</Button
@@ -113,6 +114,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
               :key="kind"
               size="sm"
               variant="outline"
+              shape="pill"
               :aria-label="actionLabel(row, kind) + ' · ' + row.display_name"
               @click="emit('openAccount', { kind, row, title: actionLabel(row, kind) })"
               >{{ actionLabel(row, kind) }}</Button
@@ -121,18 +123,18 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
         </div>
       </li>
     </ul>
-    <ul v-else class="divide-y text-sm">
+    <ul v-else class="divide-y divide-hairline/80 text-sm">
       <li
         v-for="row in organisations.slice(0, limit)"
         :key="row.id"
         class="flex flex-wrap justify-between gap-2 py-4"
       >
-        <span class="break-words font-medium">{{ row.name }}</span><span class="text-muted-foreground">{{
+        <span class="font-medium wrap-anywhere">{{ row.name }}</span><span class="text-muted-foreground">{{
           row.time_zone
         }}</span>
       </li>
     </ul>
-    <Button v-if="visibleCount() > limit" variant="outline" @click="emit('loadMore')"
+    <Button v-if="visibleCount() > limit" variant="outline" shape="pill" @click="emit('loadMore')"
       >Weitere anzeigen</Button
     >
   </Card>

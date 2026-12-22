@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-vue-next'
 import { offerFilters, type CourseEntry, type CourseFailure } from '~/lib/course-library'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseRow from '~/components/molecules/CourseRow.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -31,34 +32,40 @@ defineEmits<{
 </script>
 
 <template>
-  <section class="grid min-w-0 flex-1 gap-5" aria-label="Kursübersicht">
-    <Card
-      class="grid gap-4 rounded-3xl bg-linear-to-br from-calendar-slate/20 via-card to-card p-5 shadow-xs sm:p-6"
+  <section class="grid min-w-0 flex-1 gap-6" aria-label="Kursübersicht">
+    <PageHeader
+      :level="2"
+      accent="peach"
+      title="Kursübersicht"
+      description="Durchführungen filtern, planen und direkt in den Kursraum wechseln."
     >
-      <div class="flex items-start justify-between gap-3">
-        <div class="grid gap-1">
-          <h2 class="font-display text-2xl font-bold tracking-tight">Kursübersicht</h2>
-          <p class="text-sm text-muted-foreground" aria-live="polite">
-            {{ filtered.length }} von {{ total }} geladenen Kursen
-          </p>
-        </div>
+      <template #actions>
+        <span
+          class="rounded-full bg-card/80 px-3 py-1.5 text-xs font-semibold tabular-nums text-muted-foreground ring-1 ring-hairline/80"
+          aria-live="polite"
+        >
+          {{ filtered.length }} von {{ total }} geladenen Kursen
+        </span>
         <Button
           size="icon"
-          variant="outline"
-          class="shrink-0 rounded-full"
+          variant="tinted"
+          shape="pill"
+          class="shrink-0"
           aria-label="Kurse aktualisieren"
           :disabled="loading"
           @click="$emit('refresh')"
         >
           <RefreshCw aria-hidden="true" />
         </Button>
-      </div>
-      <slot name="removal" />
-      <div class="flex flex-wrap gap-2">
+      </template>
+    </PageHeader>
+    <slot name="removal" />
+    <Card accent="blue" class="grid gap-3 rounded-2xl p-4">
+      <div v-if="canPlan || $slots.export" class="flex flex-wrap items-center gap-2">
         <slot v-if="canPlan" name="actions" />
         <slot name="export" />
       </div>
-      <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_auto_auto]">
+      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_auto_auto]">
         <SearchField
           v-model="search"
           class="sm:col-span-2 xl:col-span-1"
@@ -94,7 +101,7 @@ defineEmits<{
       "
     />
     <footer v-if="more && !loading && !failure" class="flex justify-center">
-      <Button variant="outline" class="rounded-full" @click="$emit('loadMore')">Weitere Kurse laden</Button>
+      <Button variant="outline" shape="pill" @click="$emit('loadMore')">Weitere Kurse laden</Button>
     </footer>
   </section>
 </template>

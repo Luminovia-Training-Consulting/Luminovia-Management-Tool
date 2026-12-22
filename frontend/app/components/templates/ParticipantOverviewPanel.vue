@@ -27,6 +27,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { readLearning } from '~/lib/course-learning'
 import { courseTime } from '~/lib/course-library'
+import { featureAccent } from '~/lib/feature-accents'
 import {
   acceptParticipantInvitation,
   readMyParticipantInvitations,
@@ -200,18 +201,24 @@ const shortcuts = computed<Shortcut[]>(() => {
         Die Lernplattform ist für diese Installation derzeit deaktiviert.
       </Alert>
       <template v-else>
-        <div class="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Lernkennzahlen">
-          <Card class="grid gap-1 p-4">
+        <div class="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Lernkennzahlen">
+          <Card accent="mint" surface="tile" class="grid gap-1 p-4">
             <span class="text-xs font-medium text-muted-foreground">Aktive Kurse</span>
-            <strong class="text-2xl font-semibold tabular-nums">{{ value.items.length }}</strong>
+            <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
+              value.items.length
+            }}</strong>
           </Card>
-          <Card class="grid gap-1 p-4">
+          <Card accent="blue" surface="tile" class="grid gap-1 p-4">
             <span class="text-xs font-medium text-muted-foreground">Vergangene Termine</span>
-            <strong class="text-2xl font-semibold tabular-nums">{{ elapsedSessions }}</strong>
+            <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
+              elapsedSessions
+            }}</strong>
           </Card>
-          <Card class="grid gap-1 p-4">
+          <Card accent="lilac" surface="tile" class="col-span-2 grid gap-1 p-4 sm:col-span-1">
             <span class="text-xs font-medium text-muted-foreground">Termine gesamt</span>
-            <strong class="text-2xl font-semibold tabular-nums">{{ totalSessions }}</strong>
+            <strong class="font-display text-3xl font-bold tracking-tight tabular-nums">{{
+              totalSessions
+            }}</strong>
           </Card>
         </div>
 
@@ -224,7 +231,9 @@ const shortcuts = computed<Shortcut[]>(() => {
           <Card
             v-for="row in value.items"
             :key="row.id"
-            class="flex min-w-0 flex-col gap-3 p-4 text-sm wrap-anywhere"
+            :accent="featureAccent(row.id).tone"
+            interactive
+            class="flex min-w-0 flex-col gap-3 rounded-2xl p-4 text-sm wrap-anywhere"
           >
             <div class="flex flex-wrap items-center gap-2">
               <Badge v-if="row.organisation_name" variant="secondary">
@@ -236,13 +245,13 @@ const shortcuts = computed<Shortcut[]>(() => {
               </Badge>
             </div>
             <div class="space-y-1">
-              <h3 class="text-base font-semibold tracking-tight">{{ row.title }}</h3>
+              <h3 class="font-display text-base font-semibold tracking-tight">{{ row.title }}</h3>
               <p v-if="row.instructor_names.length" class="flex items-center gap-1.5 text-muted-foreground">
-                <UserRound class="size-3.5 shrink-0" aria-hidden="true" />
+                <UserRound class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
                 <span>{{ row.instructor_names.join(', ') }}</span>
               </p>
               <p v-if="row.starts_at" class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <CalendarDays class="size-3.5 shrink-0" aria-hidden="true" />
+                <CalendarDays class="size-3.5 shrink-0 text-tone" aria-hidden="true" />
                 <span>{{ courseTime(row.starts_at, row.time_zone) }} · {{ row.time_zone }}</span>
               </p>
             </div>
@@ -257,23 +266,23 @@ const shortcuts = computed<Shortcut[]>(() => {
                 :value="row.elapsed_session_count"
                 :max="Math.max(row.session_count, 1)"
                 :aria-label="'Fortschritt ' + row.title"
-                class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
+                class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-tone [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-tone"
               />
             </div>
             <div class="mt-auto flex flex-wrap gap-2 pt-1">
-              <Button v-if="row.lms_enabled" as-child size="sm">
+              <Button v-if="row.lms_enabled" as-child size="sm" shape="pill">
                 <NuxtLink :to="{ path: '/lms', query: { run: row.id } }">
                   <BookOpen class="size-4" aria-hidden="true" />
                   Unterricht
                 </NuxtLink>
               </Button>
-              <Button v-if="row.lms_enabled" as-child size="sm" variant="outline">
+              <Button v-if="row.lms_enabled" as-child size="sm" variant="outline" shape="pill">
                 <NuxtLink :to="{ path: '/lms', query: { run: row.id, section: 'assignments' } }">
                   <ClipboardList class="size-4" aria-hidden="true" />
                   Aufgaben
                 </NuxtLink>
               </Button>
-              <Button as-child size="sm" variant="outline">
+              <Button as-child size="sm" variant="outline" shape="pill">
                 <NuxtLink :to="{ path: '/lms', query: { run: row.id, section: 'materials' } }">
                   <FolderOpen class="size-4" aria-hidden="true" />
                   Materialien

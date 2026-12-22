@@ -31,9 +31,9 @@
   --calendar-pink: #a43c51;
   --calendar-slate: #5a6c85;
   /* Washes keep tinted surfaces readable: light mode needs less pigment. */
-  --hero-wash: 13%;
-  --tint-wash: 7%;
-  --tint-wash-strong: 13%;
+  --hero-wash: 16%;
+  --tint-wash: 8%;
+  --tint-wash-strong: 16%;
   /* Theme-independent brand and navigation rail colours. */
   --brand: #0758ff;
   --brand-deep: #0648d8;
@@ -73,9 +73,9 @@
   --calendar-lilac: #cfb6ff;
   --calendar-pink: #ffa5b7;
   --calendar-slate: #a3b2cc;
-  --hero-wash: 20%;
-  --tint-wash: 10%;
-  --tint-wash-strong: 22%;
+  --hero-wash: 24%;
+  --tint-wash: 12%;
+  --tint-wash-strong: 30%;
 }
 @theme inline {
   --color-canvas: var(--canvas);
@@ -159,12 +159,18 @@
 /* Soft diagonal hero wash used by page title cards and banners. */
 @utility surface-hero {
   background-color: var(--surface);
-  background-image: linear-gradient(
-    115deg,
-    color-mix(in oklab, var(--tone, var(--primary)) var(--hero-wash), var(--surface)),
-    var(--surface) 70%
-  );
-  border-color: color-mix(in oklab, var(--tone, var(--primary)) 32%, var(--hairline));
+  background-image:
+    radial-gradient(
+      110% 130% at 8% 0%,
+      color-mix(in oklab, var(--tone, var(--primary)) var(--hero-wash), transparent),
+      transparent 68%
+    ),
+    linear-gradient(
+      135deg,
+      color-mix(in oklab, var(--tone, var(--primary)) calc(var(--hero-wash) * 0.55), var(--surface)),
+      var(--surface) 72%
+    );
+  border-color: color-mix(in oklab, var(--tone, var(--primary)) 36%, var(--hairline));
 }
 /* Flat tinted card surface in the current tone. */
 @utility surface-tone {
@@ -176,7 +182,12 @@
 /* Rich coloured KPI tile surface matching the dashboard overview cards. */
 @utility surface-tile {
   background-color: color-mix(in oklab, var(--tone, var(--primary)) var(--tint-wash-strong), var(--surface));
-  border-color: color-mix(in oklab, var(--tone, var(--primary)) 42%, var(--hairline));
+  background-image: radial-gradient(
+    120% 140% at 10% 0%,
+    color-mix(in oklab, var(--tone, var(--primary)) 14%, transparent),
+    transparent 65%
+  );
+  border-color: color-mix(in oklab, var(--tone, var(--primary)) 46%, var(--hairline));
 }
 /* Navy navigation rail with the playful colour drops of the original portal. */
 @utility sidebar-surface {

@@ -98,34 +98,36 @@ onMounted(find)
 </script>
 <template>
   <section class="space-y-4" aria-label="Abrechnung je Lehrkraft">
-    <form @submit.prevent="find" class="flex flex-wrap gap-2">
-      <SearchField
-        label="Lehrkraft suchen"
-        v-model="search"
-        placeholder="Lehrkraft suchen"
-        maxlength="100"
-        :disabled="busy"
-        class="min-w-0 flex-1 basis-52"
-      />
-      <Button type="submit" variant="outline" :disabled="busy">Suchen</Button>
-    </form>
-    <form v-if="accounts.length" @submit.prevent="load()" class="flex flex-wrap items-end gap-3 text-sm">
-      <label class="grid min-w-0 flex-1 basis-52 gap-1"
-        >Lehrkraft<Select v-model="selected" :disabled="busy"
-          ><option value="">Bitte auswählen</option>
-          <option v-for="account in accounts" :key="account.id" :value="account.id">
-            {{ account.display_name }}
-          </option></Select
-        ></label
-      >
-      <label class="grid min-w-0 flex-1 basis-36 gap-1"
-        >Von<Input type="date" v-model="period.from" :disabled="busy"
-      /></label>
-      <label class="grid min-w-0 flex-1 basis-36 gap-1"
-        >Bis einschließlich<Input type="date" v-model="period.through" :disabled="busy"
-      /></label>
-      <Button type="submit" :disabled="busy || !valid">Abrechnung laden</Button>
-    </form>
+    <Card accent="lilac" class="space-y-3 rounded-2xl p-4">
+      <form @submit.prevent="find" class="flex flex-wrap gap-2">
+        <SearchField
+          label="Lehrkraft suchen"
+          v-model="search"
+          placeholder="Lehrkraft suchen"
+          maxlength="100"
+          :disabled="busy"
+          class="min-w-0 flex-1 basis-52"
+        />
+        <Button type="submit" variant="tinted" shape="pill" :disabled="busy">Suchen</Button>
+      </form>
+      <form v-if="accounts.length" @submit.prevent="load()" class="flex flex-wrap items-end gap-3 text-sm">
+        <label class="grid min-w-0 flex-1 basis-52 gap-1 font-medium"
+          >Lehrkraft<Select v-model="selected" :disabled="busy"
+            ><option value="">Bitte auswählen</option>
+            <option v-for="account in accounts" :key="account.id" :value="account.id">
+              {{ account.display_name }}
+            </option></Select
+          ></label
+        >
+        <label class="grid min-w-0 flex-1 basis-36 gap-1 font-medium"
+          >Von<Input type="date" v-model="period.from" :disabled="busy"
+        /></label>
+        <label class="grid min-w-0 flex-1 basis-36 gap-1 font-medium"
+          >Bis einschließlich<Input type="date" v-model="period.through" :disabled="busy"
+        /></label>
+        <Button type="submit" shape="pill" :disabled="busy || !valid">Abrechnung laden</Button>
+      </form>
+    </Card>
     <Alert v-if="!reportUntil(period.from, period.through)" tone="warning" role="alert">
       Bitte höchstens 731 Kalendertage auswählen.
     </Alert>
@@ -134,15 +136,17 @@ onMounted(find)
     <template v-else-if="visible">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 class="font-semibold">{{ visible.report.lecturer.display_name }}</h3>
-          <p class="text-sm text-muted-foreground">
+          <h3 class="font-display text-lg font-semibold tracking-tight">
+            {{ visible.report.lecturer.display_name }}
+          </h3>
+          <p class="text-sm text-muted-foreground tabular-nums">
             {{ visible.report.time_zone }} · {{ visible.report.totals.sessions }} Termine ·
             {{ visible.report.totals.teaching_minutes }} Minuten
           </p>
         </div>
         <div class="flex gap-2">
-          <ExportButton format="csv" @click="load('csv')">CSV</ExportButton>
-          <ExportButton format="json" @click="load('json')">JSON</ExportButton>
+          <ExportButton format="csv" class="rounded-full" @click="load('csv')">CSV</ExportButton>
+          <ExportButton format="json" class="rounded-full" @click="load('json')">JSON</ExportButton>
         </div>
       </div>
       <Card
@@ -151,7 +155,7 @@ onMounted(find)
         accent="yellow"
         class="space-y-1 rounded-2xl"
       >
-        <h3 class="font-medium">Honorare · {{ entry.currency }}</h3>
+        <h3 class="font-display font-semibold tracking-tight">Honorare · {{ entry.currency }}</h3>
         <p class="tabular-nums">
           Bestätigt {{ money(entry.confirmed_fee, entry.currency) }} · Berechnet
           {{ money(entry.invoiced, entry.currency) }} · Bezahlt {{ money(entry.paid, entry.currency) }} ·
@@ -165,7 +169,11 @@ onMounted(find)
       </Card>
       <Disclosure label="Monatsübersicht">
         <ul class="grid gap-3 md:grid-cols-2">
-          <li v-for="month in visible.report.months" :key="month.month" class="rounded-md border p-3 text-sm">
+          <li
+            v-for="month in visible.report.months"
+            :key="month.month"
+            class="rounded-xl border border-hairline bg-surface-muted/40 p-3.5 text-sm"
+          >
             <strong>{{ formatMonth(month.month) }}</strong> · {{ month.sessions }} Termine ·
             {{ month.teaching_minutes }} Min.
             <p v-for="entry in month.currencies" :key="entry.currency" class="tabular-nums">
@@ -175,15 +183,20 @@ onMounted(find)
           </li>
         </ul>
       </Disclosure>
-      <p v-if="visible.assignments.summary">
+      <p v-if="visible.assignments.summary" class="text-sm text-muted-foreground tabular-nums">
         {{ visible.assignments.summary.assignments }} Aufträge ·
         {{ visible.assignments.summary.upcoming }} anstehend ·
         {{ visible.assignments.summary.in_progress }} laufend ·
         {{ visible.assignments.summary.completed }} abgeschlossen
       </p>
-      <Card v-for="item in visible.assignments.items" :key="item.claim_id" class="space-y-1 break-words">
+      <Card
+        v-for="item in visible.assignments.items"
+        :key="item.claim_id"
+        accent="yellow"
+        class="space-y-1.5 rounded-2xl wrap-anywhere"
+      >
         <div class="flex flex-wrap items-center gap-2">
-          <h3 class="font-medium">{{ item.title }}</h3>
+          <h3 class="font-display font-semibold tracking-tight">{{ item.title }}</h3>
           <Badge :variant="stateBadgeVariant(item.state)">{{ labels[item.state] }}</Badge>
         </div>
         <p>
@@ -200,7 +213,7 @@ onMounted(find)
           {{ item.platform !== null ? money(item.platform, item.currency) : '–' }}
         </p>
       </Card>
-      <Button v-if="visible.assignments.next_cursor" variant="outline" @click="load('more')"
+      <Button v-if="visible.assignments.next_cursor" variant="tinted" shape="pill" @click="load('more')"
         >Weitere Aufträge anzeigen</Button
       >
     </template>

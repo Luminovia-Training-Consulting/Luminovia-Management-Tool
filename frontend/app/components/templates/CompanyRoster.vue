@@ -130,17 +130,17 @@ onMounted(() => {
 })
 </script>
 <template>
-  <section class="grid min-w-0 gap-4 text-sm" :class="embedded ? '' : 'border-t border-hairline pt-3'">
+  <section class="grid min-w-0 gap-4 text-sm" :class="embedded ? '' : 'border-t border-hairline/80 pt-3'">
     <div class="grid min-w-0 gap-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="font-semibold">Lehrkräfte</h3>
-        <Button variant="outline" size="sm" :disabled="busy" @click="request(loadRoster)">{{
+        <h3 class="font-display font-semibold">Lehrkräfte</h3>
+        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="request(loadRoster)">{{
           roster ? 'Liste aktualisieren' : 'Lehrkräfte anzeigen'
         }}</Button>
       </div>
       <template v-if="roster">
         <AsyncState v-if="!roster.members.length" state="empty" message="Keine zugeordneten Lehrkräfte." />
-        <ul v-else class="divide-y">
+        <ul v-else class="divide-y divide-hairline/80">
           <li
             v-for="row in roster.members"
             :key="row.id"
@@ -149,19 +149,27 @@ onMounted(() => {
             <span class="font-medium">{{ row.display_name }}</span>
             <div v-if="pending === row.id" class="flex flex-wrap items-center gap-2">
               <span class="text-xs text-muted-foreground">Zuordnung zu {{ company.name }} aufheben?</span>
-              <Button size="sm" variant="destructive" :disabled="busy" @click="assign(row.id, true)">
+              <Button
+                size="sm"
+                shape="pill"
+                variant="destructive"
+                :disabled="busy"
+                @click="assign(row.id, true)"
+              >
                 Entfernen bestätigen
               </Button>
-              <Button size="sm" :disabled="busy" variant="ghost" @click="pending = ''">Abbrechen</Button>
+              <Button size="sm" shape="pill" :disabled="busy" variant="ghost" @click="pending = ''"
+                >Abbrechen</Button
+              >
             </div>
-            <Button v-else size="sm" variant="ghost" :disabled="busy" @click="pending = row.id">
+            <Button v-else size="sm" shape="pill" variant="ghost" :disabled="busy" @click="pending = row.id">
               Zuordnung aufheben
             </Button>
           </li>
         </ul>
         <div v-if="roster.can_add && roster.candidates.length" class="grid gap-2">
-          <label class="grid gap-1 text-sm">
-            <span class="font-medium">Lehrkraft auswählen</span>
+          <label class="grid gap-1 text-sm font-medium">
+            <span>Lehrkraft auswählen</span>
             <Select v-model="candidate" :disabled="busy">
               <option value="">Bitte auswählen</option>
               <option v-for="row in roster.candidates" :key="row.id" :value="row.id">
@@ -169,17 +177,22 @@ onMounted(() => {
               </option>
             </Select>
           </label>
-          <Button class="justify-self-start" :disabled="busy || !candidate" @click="assign(candidate, false)">
+          <Button
+            shape="pill"
+            class="justify-self-start"
+            :disabled="busy || !candidate"
+            @click="assign(candidate, false)"
+          >
             Zuordnen
           </Button>
         </div>
       </template>
     </div>
 
-    <div class="grid min-w-0 gap-3 border-t border-hairline pt-4">
+    <div class="grid min-w-0 gap-3 border-t border-hairline/80 pt-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="font-semibold">Dozentensperren</h3>
-        <Button variant="outline" size="sm" :disabled="busy" @click="request(loadList)">{{
+        <h3 class="font-display font-semibold">Dozentensperren</h3>
+        <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="request(loadList)">{{
           list ? 'Sperren aktualisieren' : 'Zugriffssperren prüfen'
         }}</Button>
       </div>
@@ -197,15 +210,16 @@ onMounted(() => {
             maxlength="120"
             :disabled="busy"
           />
-          <Button type="submit" variant="outline" :disabled="busy">Suchen</Button>
+          <Button type="submit" variant="outline" shape="pill" :disabled="busy">Suchen</Button>
         </form>
         <div class="flex flex-wrap items-center gap-2">
-          <Badge :variant="blockedCount > 0 ? 'destructive' : 'secondary'">
+          <Badge :variant="blockedCount > 0 ? 'destructive' : 'secondary'" class="tabular-nums">
             Gesperrt: {{ blockedCount }}
           </Badge>
           <Button
             size="sm"
-            :variant="blockedOnly ? 'default' : 'outline'"
+            shape="pill"
+            :variant="blockedOnly ? 'tinted' : 'outline'"
             :aria-pressed="blockedOnly"
             :disabled="busy"
             @click="blockedOnly = !blockedOnly"
@@ -220,7 +234,7 @@ onMounted(() => {
           state="empty"
           message="Keine gesperrten Lehrkräfte in dieser Auswahl."
         />
-        <ul v-else class="divide-y">
+        <ul v-else class="divide-y divide-hairline/80">
           <li v-for="row in visibleRows" :key="row.lecturer_id" class="grid gap-2 py-2.5 wrap-anywhere">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
@@ -232,6 +246,7 @@ onMounted(() => {
               <Button
                 v-if="list.can_write && selected !== row"
                 size="sm"
+                shape="pill"
                 variant="outline"
                 :disabled="busy"
                 @click="selected = row"
@@ -248,10 +263,10 @@ onMounted(() => {
                 }}
               </p>
               <div class="flex flex-wrap gap-2">
-                <Button size="sm" :disabled="busy" @click="toggle(row)">
+                <Button size="sm" shape="pill" :disabled="busy" @click="toggle(row)">
                   {{ row.blocked ? 'Freigabe' : 'Sperre' }} bestätigen
                 </Button>
-                <Button size="sm" :disabled="busy" variant="ghost" @click="selected = undefined">
+                <Button size="sm" shape="pill" :disabled="busy" variant="ghost" @click="selected = undefined">
                   Abbrechen
                 </Button>
               </div>

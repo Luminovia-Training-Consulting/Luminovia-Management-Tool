@@ -110,7 +110,7 @@ function saved(ids: string[]) {
     :state="installationState === 'ready' ? 'loading' : installationState"
     @retry="refreshInstallation"
   />
-  <div v-else class="flex items-start gap-5">
+  <div v-else class="flex items-start gap-6">
     <CourseDirectoryPanel
       :actor="actor"
       :selected="selected"
@@ -132,11 +132,11 @@ function saved(ids: string[]) {
         />
       </template>
       <template #actions="{ rows }">
-        <Button @click="planning = { mode: 'single' }">
+        <Button variant="brand" shape="pill" @click="planning = { mode: 'single' }">
           <Plus class="size-4" aria-hidden="true" />
           Durchführung planen
         </Button>
-        <Button variant="outline" size="sm" @click="planning = { mode: 'series' }">
+        <Button variant="tinted" size="sm" shape="pill" @click="planning = { mode: 'series' }">
           <Layers class="size-4" aria-hidden="true" />
           Kursserie planen
         </Button>
@@ -149,13 +149,13 @@ function saved(ids: string[]) {
           v-if="canPlan || isCompany"
           label="Weitere Aktionen"
           class="w-full"
-          trigger-class="text-xs text-muted-foreground"
+          trigger-class="text-xs font-medium text-muted-foreground hover:text-foreground"
           content-class="flex flex-wrap gap-2 pt-2"
         >
-          <Button variant="outline" size="sm" as-child>
+          <Button variant="outline" size="sm" shape="pill" as-child>
             <NuxtLink to="/templates">Kursvorlagen</NuxtLink>
           </Button>
-          <Button variant="outline" size="sm" as-child>
+          <Button variant="outline" size="sm" shape="pill" as-child>
             <NuxtLink to="/courses/exchange">
               <FileJson class="size-4" aria-hidden="true" />
               JSON-Import / Export

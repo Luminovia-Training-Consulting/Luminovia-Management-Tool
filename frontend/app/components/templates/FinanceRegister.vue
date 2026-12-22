@@ -3,6 +3,7 @@ import { useRuntimeConfig } from '#app'
 import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { invoiceMetadataTemplate, readInvoiceMetadata } from '../../../shared/finance/invoice-metadata'
 import FinanceClaimSelector from '~/components/organisms/FinanceClaimSelector.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
 import Input from '~/components/ui/Input.vue'
@@ -181,7 +182,9 @@ onMounted(() => load())
 
 <template>
   <div class="space-y-4 text-sm">
-    <h3 class="font-semibold">{{ invoice ? 'Gutschrift erfassen' : 'Kundenrechnung erfassen' }}</h3>
+    <h3 class="font-display text-lg font-semibold tracking-tight">
+      {{ invoice ? 'Gutschrift erfassen' : 'Kundenrechnung erfassen' }}
+    </h3>
     <FinanceClaimSelector
       v-if="!invoice"
       v-model:search="search"
@@ -197,44 +200,47 @@ onMounted(() => load())
       @toggle="toggle"
       @adopt-sum="fields.amount = sum"
     />
-    <label class="grid gap-1">
+    <label class="grid gap-1 font-medium">
       {{ invoice ? 'Gutschriftnummer' : 'Rechnungsnummer' }}
       <Input v-model="fields.number" maxlength="80" :disabled="busy" />
     </label>
-    <label class="grid gap-1">
+    <label class="grid gap-1 font-medium">
       Ausstellungsdatum
       <Input v-model="fields.issued" type="date" :disabled="busy" />
     </label>
-    <label v-if="!invoice" class="grid gap-1">
+    <label v-if="!invoice" class="grid gap-1 font-medium">
       Fälligkeit
       <Input v-model="fields.due" type="date" :disabled="busy" />
     </label>
-    <label class="grid gap-1">
+    <label class="grid gap-1 font-medium">
       Betrag {{ invoice?.currency ?? chosen[0]?.currency }}
       <Input v-model="fields.amount" inputmode="decimal" placeholder="0,00" :disabled="busy" />
     </label>
-    <label class="grid gap-1">
+    <label class="grid gap-1 font-medium">
       {{ invoice ? 'Grund' : 'Grund bei abweichendem Betrag' }} (mindestens 5 Zeichen)
       <Textarea v-model="fields.reason" maxlength="1000" :disabled="busy" />
     </label>
     <FilePicker label="PDF auswählen" accept=".pdf" :disabled="busy" @select="select" />
-    <p v-if="file" class="break-words">{{ file.name }}</p>
-    <Button v-if="!version" :disabled="busy || !file" variant="outline" @click="upload">PDF hochladen</Button>
-    <p v-else role="status">PDF geprüft und gespeichert</p>
+    <p v-if="file" class="text-muted-foreground wrap-anywhere">{{ file.name }}</p>
+    <Button v-if="!version" :disabled="busy || !file" variant="tinted" shape="pill" @click="upload"
+      >PDF hochladen</Button
+    >
+    <Alert v-else tone="success">PDF geprüft und gespeichert</Alert>
     <Button
       :aria-pressed="confirmed"
-      :variant="confirmed ? 'secondary' : 'outline'"
+      :variant="confirmed ? 'tinted' : 'outline'"
+      shape="pill"
       :disabled="busy || !command"
       class="whitespace-normal"
       @click="confirmed = !confirmed"
       >{{ confirmed ? '✓ ' : '' }}Ausgestellten Beleg und Angaben geprüft</Button
     >
-    <p v-if="errorText" role="alert" class="text-destructive">{{ errorText }}</p>
+    <Alert v-if="errorText" tone="destructive">{{ errorText }}</Alert>
     <div class="flex flex-wrap gap-2">
-      <Button :disabled="busy || !confirmed || !command" @click="submit">{{
+      <Button shape="pill" :disabled="busy || !confirmed || !command" @click="submit">{{
         invoice ? 'Gutschrift speichern' : 'Rechnung speichern'
       }}</Button>
-      <Button :disabled="busy" variant="ghost" @click="emit('cancel')">Abbrechen</Button>
+      <Button shape="pill" :disabled="busy" variant="ghost" @click="emit('cancel')">Abbrechen</Button>
     </div>
   </div>
 </template>

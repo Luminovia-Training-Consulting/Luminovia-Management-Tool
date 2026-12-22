@@ -118,10 +118,12 @@ const CtxBridge = defineComponent({
     <CtxBridge :ctx="ctx" />
     <div class="grid min-w-0 gap-4">
       <PageHeader
+        :level="2"
+        accent="pink"
         title="Dozentensperren"
         description="Wähle ein aktives Unternehmen, um gesetzte Sperren (durch das Unternehmen oder die Verwaltung) einzusehen, aufzuheben oder neue Sperren zu setzen."
       />
-      <Card class="grid min-w-0 gap-4">
+      <Card accent="pink" class="grid min-w-0 gap-4 rounded-2xl">
         <SearchField
           v-model="search"
           label="Aktive Unternehmen durchsuchen"
@@ -146,11 +148,17 @@ const CtxBridge = defineComponent({
                 </option>
               </Select>
             </label>
-            <Button v-if="hasMore" variant="outline" :disabled="loading" @click="loadCompanies()">
+            <Button
+              v-if="hasMore"
+              variant="outline"
+              shape="pill"
+              :disabled="loading"
+              @click="loadCompanies()"
+            >
               Weitere Unternehmen laden
             </Button>
           </div>
-          <p class="text-xs text-muted-foreground" aria-live="polite">
+          <p class="text-xs text-muted-foreground tabular-nums" aria-live="polite">
             {{ filtered.length }} von {{ companies.length }} geladen
           </p>
           <p v-if="!filtered.length" class="text-sm text-muted-foreground">

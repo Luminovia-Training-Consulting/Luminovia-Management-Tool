@@ -15,12 +15,13 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <Card v-if="tools.length" class="space-y-3">
+  <Card v-if="tools.length" accent="lilac" class="space-y-3 rounded-2xl">
     <ul class="space-y-3">
       <li v-for="tool in tools" :key="tool.id" class="space-y-2">
         <Button
           type="button"
           variant="outline"
+          shape="pill"
           :aria-label="`${tool.title} öffnen`"
           :disabled="busy"
           @click="emit('launch', tool.id)"
@@ -33,6 +34,7 @@ const emit = defineEmits<{
               type="button"
               variant="ghost"
               size="sm"
+              shape="pill"
               :aria-label="`${link.title} öffnen`"
               :disabled="busy"
               @click="emit('launch', tool.id, link.id)"

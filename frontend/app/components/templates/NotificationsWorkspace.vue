@@ -148,7 +148,7 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <Card class="space-y-5">
+  <Card accent="peach" class="overflow-hidden rounded-2xl p-0">
     <NotificationToolbar
       v-model:query="query"
       v-model:confirm="confirm"
@@ -160,18 +160,20 @@ onUnmounted(() => {
       @toggle-unread="toggleUnread"
       @action="act"
     />
-    <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
-    <AsyncState v-if="failure" :state="failure" @retry="load()" />
-    <NotificationGroupList
-      v-else-if="inbox"
-      :groups="groups"
-      :empty-message="emptyMessage"
-      :internal="capabilities?.edition === 'internal'"
-      :busy="busy"
-      :has-more="inbox.more"
-      @action="act"
-      @load-more="load(true)"
-    />
-    <AsyncState v-if="busy" state="loading" />
+    <div class="space-y-5 p-5">
+      <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
+      <AsyncState v-if="failure" :state="failure" @retry="load()" />
+      <NotificationGroupList
+        v-else-if="inbox"
+        :groups="groups"
+        :empty-message="emptyMessage"
+        :internal="capabilities?.edition === 'internal'"
+        :busy="busy"
+        :has-more="inbox.more"
+        @action="act"
+        @load-more="load(true)"
+      />
+      <AsyncState v-if="busy" state="loading" />
+    </div>
   </Card>
 </template>

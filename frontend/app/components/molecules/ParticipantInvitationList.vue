@@ -23,15 +23,19 @@ function formatExpiry(value: string) {
 </script>
 
 <template>
-  <Card v-if="invitations.length || notice || error" class="grid min-w-0 gap-3 p-4 text-sm">
+  <Card
+    v-if="invitations.length || notice || error"
+    accent="mint"
+    class="grid min-w-0 gap-3 rounded-2xl p-4 text-sm"
+  >
     <div class="flex flex-wrap items-center gap-2">
-      <Building2 class="size-4 text-primary" aria-hidden="true" />
-      <h3 class="font-semibold">Offene Unternehmenseinladungen</h3>
+      <Building2 class="size-4 text-tone" aria-hidden="true" />
+      <h3 class="font-display font-semibold">Offene Unternehmenseinladungen</h3>
       <Badge v-if="invitations.length" variant="info" class="tabular-nums">{{ invitations.length }}</Badge>
     </div>
     <Alert v-if="notice" tone="success">{{ notice }}</Alert>
     <Alert v-if="error" tone="destructive">{{ error }}</Alert>
-    <ul v-if="invitations.length" class="divide-y">
+    <ul v-if="invitations.length" class="divide-y divide-hairline/80">
       <li
         v-for="item in invitations"
         :key="item.organisation_id + '-' + item.version"
@@ -48,7 +52,7 @@ function formatExpiry(value: string) {
             <span>Gültig bis {{ formatExpiry(item.expires_at) }}</span>
           </div>
         </div>
-        <Button size="sm" :disabled="Boolean(busyId)" @click="$emit('accept', item)">
+        <Button size="sm" shape="pill" :disabled="Boolean(busyId)" @click="$emit('accept', item)">
           <Check class="size-4" aria-hidden="true" />
           {{ busyId === item.organisation_id ? 'Wird bestätigt …' : 'Einladung annehmen' }}
         </Button>

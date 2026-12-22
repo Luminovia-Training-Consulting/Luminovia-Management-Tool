@@ -61,6 +61,7 @@ function navigate(event: MouseEvent, to: string) {
           :class="
             cn(
               'relative min-h-11 w-full justify-start gap-3 rounded-xl px-3 text-sm font-medium text-foreground/80 hover:bg-surface-muted hover:text-foreground lg:min-h-10 [&_svg]:size-4.5',
+              props.grid && !collapsed && 'gap-2 px-2.5 py-2 text-xs sm:text-sm',
               item.active &&
                 'bg-linear-110 from-brand to-brand-deep font-semibold text-white shadow-md shadow-brand/25 hover:bg-transparent hover:text-white hover:brightness-110',
               collapsed && 'justify-center px-0',

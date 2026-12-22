@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
 import Input from '~/components/ui/Input.vue'
@@ -37,22 +38,22 @@ const emit = defineEmits<{
 }>()
 </script>
 <template>
-  <div class="space-y-3 break-words text-sm">
-    <h3 class="font-semibold">{{ labels[form.action] }}</h3>
+  <div class="space-y-3 text-sm wrap-anywhere">
+    <h3 class="font-display font-semibold tracking-tight">{{ labels[form.action] }}</h3>
     <p>{{ target?.title ?? earningTitle }}</p>
-    <p v-if="target && 'amount' in target">
+    <p v-if="target && 'amount' in target" class="tabular-nums">
       {{ money(target.amount, target.currency) }} · Fällig {{ invoiceDate(target.due_on) }}
     </p>
-    <p v-if="target && 'balance' in target">
+    <p v-if="target && 'balance' in target" class="tabular-nums">
       Korrektur {{ money(target.balance, target.currency) }} · Offen
       {{ money(target.outstanding, target.currency) }}
     </p>
     <template v-if="rules">
-      <p>
+      <p class="text-muted-foreground tabular-nums">
         Obergrenze {{ money(rules.ceiling, rules.currency) }} · Angerechnet
         {{ money(rules.credited, rules.currency) }}
       </p>
-      <label class="grid gap-1"
+      <label class="grid gap-1 font-medium"
         >Vertragsversion<Select
           :model-value="form.contract"
           :disabled="busy"
@@ -65,7 +66,7 @@ const emit = defineEmits<{
       >
     </template>
     <template v-if="isDocument">
-      <label class="grid gap-1"
+      <label class="grid gap-1 font-medium"
         >Rechnungsnummer<Input
           :model-value="form.number"
           maxlength="80"
@@ -73,13 +74,18 @@ const emit = defineEmits<{
           @update:model-value="emit('updateField', 'number', $event ?? '')"
       /></label>
       <FilePicker label="Rechnungsdatei" accept=".pdf" :disabled="busy" @select="emit('pick', $event)" />
-      <p v-if="file">{{ file.name }}</p>
-      <Button v-if="!form.document" variant="outline" :disabled="busy || !file" @click="emit('upload')"
+      <p v-if="file" class="text-muted-foreground wrap-anywhere">{{ file.name }}</p>
+      <Button
+        v-if="!form.document"
+        variant="tinted"
+        shape="pill"
+        :disabled="busy || !file"
+        @click="emit('upload')"
         >PDF hochladen</Button
       >
-      <p v-else>PDF geprüft und gespeichert</p>
+      <Alert v-else tone="success">PDF geprüft und gespeichert</Alert>
     </template>
-    <label v-if="rules || form.action === 'repayment'" class="grid gap-1"
+    <label v-if="rules || form.action === 'repayment'" class="grid gap-1 font-medium"
       >{{ form.action === 'propose' ? 'Geprüfter Gesamtbetrag' : 'Betrag'
       }}<Input
         inputmode="decimal"
@@ -88,7 +94,7 @@ const emit = defineEmits<{
         placeholder="0,00"
         @update:model-value="emit('updateField', 'amount', $event ?? '')"
     /></label>
-    <label v-if="rules || isDocument || form.action === 'repayment'" class="grid gap-1"
+    <label v-if="rules || isDocument || form.action === 'repayment'" class="grid gap-1 font-medium"
       >{{ isDocument ? 'Ausstellungsdatum' : form.action === 'repayment' ? 'Zahlungseingang' : 'Fälligkeit'
       }}<Input
         type="date"
@@ -96,7 +102,7 @@ const emit = defineEmits<{
         :disabled="busy"
         @update:model-value="emit('updateField', 'due', $event ?? '')"
     /></label>
-    <label v-if="!isDocument && form.action !== 'acknowledge'" class="grid gap-1"
+    <label v-if="!isDocument && form.action !== 'acknowledge'" class="grid gap-1 font-medium"
       >{{
         form.action === 'repayment'
           ? 'Referenz (mindestens 3 Zeichen)'
@@ -109,16 +115,17 @@ const emit = defineEmits<{
     /></label>
     <Button
       :aria-pressed="confirmed"
-      :variant="confirmed ? 'secondary' : 'outline'"
+      :variant="confirmed ? 'tinted' : 'outline'"
+      shape="pill"
       :disabled="busy || !canSubmitCommand"
       @click="emit('toggleConfirmed')"
       >{{ confirmed ? '✓ ' : '' }}Angaben geprüft</Button
     >
-    <p v-if="errorText" role="alert" class="text-destructive">{{ errorText }}</p>
+    <Alert v-if="errorText" tone="destructive">{{ errorText }}</Alert>
     <div class="flex flex-wrap gap-2">
-      <Button :disabled="busy || !confirmed || !canSubmitCommand" @click="emit('submit')">{{
+      <Button shape="pill" :disabled="busy || !confirmed || !canSubmitCommand" @click="emit('submit')">{{
         labels[form.action]
-      }}</Button><Button :disabled="busy" variant="ghost" @click="emit('back')">Zurück</Button>
+      }}</Button><Button shape="pill" :disabled="busy" variant="ghost" @click="emit('back')">Zurück</Button>
     </div>
   </div>
 </template>

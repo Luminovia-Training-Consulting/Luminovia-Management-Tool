@@ -2,6 +2,8 @@
 import { FileUp, LoaderCircle, RefreshCw } from 'lucide-vue-next'
 import type { ExchangeDiagnostic } from '~/lib/exchange-errors'
 import type { Access } from '~/lib/exchange-review'
+import FieldLabel from '~/components/atoms/FieldLabel.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
@@ -28,12 +30,11 @@ defineEmits<{
 </script>
 
 <template>
-  <Card class="grid min-w-0 gap-4">
-    <h2 class="flex items-center gap-2 text-lg font-semibold">
-      <FileUp class="size-5 text-primary" aria-hidden="true" />JSON importieren
-    </h2>
-    <label class="grid min-w-0 gap-1 text-sm"
-      >Zielunternehmen
+  <Card accent="peach" class="grid min-w-0 gap-4 rounded-2xl">
+    <h3 class="flex items-center gap-2 font-display text-lg font-semibold tracking-tight">
+      <FileUp class="size-5 text-tone" aria-hidden="true" />JSON importieren
+    </h3>
+    <FieldLabel label="Zielunternehmen">
       <Select v-model="company" :disabled="locked">
         <option value="">
           {{ access.scope === 'staff' ? 'Ohne Unternehmen (nur freie Kurse)' : 'Unternehmen wählen' }}
@@ -42,7 +43,7 @@ defineEmits<{
           {{ c.name }}
         </option>
       </Select>
-    </label>
+    </FieldLabel>
     <FilePicker
       label="Kursdateien auswählen"
       accept=".json,.zip"
@@ -54,27 +55,33 @@ defineEmits<{
       Bis zu 120 JSON-Dateien oder ZIP-Archive mit insgesamt 128 MiB. Eingebettete PDF-Anhänge werden beim
       JSON-Import übersprungen.
     </p>
-    <p v-if="busy" role="status" class="flex items-center gap-2 text-sm">
-      <LoaderCircle aria-hidden="true" class="size-4 motion-safe:animate-spin" />{{
+    <Alert v-if="busy" tone="info" role="status" class="flex items-center gap-2">
+      <LoaderCircle aria-hidden="true" class="size-4 shrink-0 motion-safe:animate-spin" />
+      <span>{{
         busy === 'read'
           ? 'Dateien werden geprüft …'
           : busy === 'check'
             ? 'Vorhandene Kurse werden abgeglichen …'
             : 'Import läuft …'
-      }}
-    </p>
+      }}</span>
+    </Alert>
     <TransferDiagnostic v-if="issue" :issue="issue" />
-    <div v-if="entryCount" class="grid gap-3 border-t pt-3">
+    <div v-if="entryCount" class="grid gap-3 border-t border-hairline/80 pt-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-sm font-medium" role="status"
+        <span class="text-sm font-medium tabular-nums" role="status"
           >{{ entryCount }} {{ entryCount === 1 ? 'Eintrag' : 'Einträge' }} · {{ complete }} importiert ·
           {{ commitCount }} ausgewählt</span
         >
         <div class="flex flex-wrap items-center gap-2">
-          <Button v-if="!locked" variant="outline" size="sm" @click="$emit('check')"
+          <Button v-if="!locked" variant="tinted" size="sm" shape="pill" @click="$emit('check')"
             ><RefreshCw aria-hidden="true" />Erneut abgleichen</Button
           >
-          <Button v-if="busy === 'read' || busy === 'check'" variant="outline" @click="$emit('reset')"
+          <Button
+            v-if="busy === 'read' || busy === 'check'"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            @click="$emit('reset')"
             >Abbrechen</Button
           >
         </div>
@@ -84,7 +91,7 @@ defineEmits<{
         :value="complete"
         :max="complete + commitCount"
         aria-label="Importfortschritt"
-        class="h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary accent-primary [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-secondary [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
+        class="h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-tone [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-secondary [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-tone"
       />
     </div>
   </Card>

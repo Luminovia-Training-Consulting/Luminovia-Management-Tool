@@ -7,6 +7,7 @@ import ChatContactsPanel from '~/components/templates/ChatContactsPanel.vue'
 import ChatThreadPane from '~/components/templates/ChatThreadPane.vue'
 import ChatTools from '~/components/templates/ChatTools.vue'
 import Card from '~/components/ui/Card.vue'
+import EmptyState from '~/components/ui/EmptyState.vue'
 import { useChatFilters } from '~/composables/chat/useChatFilters'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -221,12 +222,13 @@ onScopeDispose(() => {
       @revoke="revokeRoom"
       @changed="changed"
     />
-    <div
-      v-else
-      class="hidden flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground lg:flex"
-    >
-      <MessageSquare aria-hidden="true" />
-      <p>Wähle ein Gespräch aus.</p>
+    <div v-else class="hidden flex-1 items-center justify-center p-6 lg:flex">
+      <EmptyState
+        :icon="MessageSquare"
+        title="Kein Gespräch ausgewählt"
+        message="Wähle ein Gespräch aus."
+        class="border-0 bg-transparent"
+      />
     </div>
   </Card>
   <ChatTools

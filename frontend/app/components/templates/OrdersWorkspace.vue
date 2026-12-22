@@ -95,11 +95,15 @@ function released() {
           state="empty"
           message="Keine bestätigten Aufträge für diese Auswahl."
         />
-        <ul v-else class="divide-y">
+        <ul v-else class="divide-y divide-hairline/80">
           <li v-for="order in filtered" :key="order.id">
             <Button
               variant="ghost"
-              class="w-full justify-between rounded-none px-5 py-4 text-left whitespace-normal"
+              :class="[
+                'w-full justify-between rounded-none px-5 py-4 text-left whitespace-normal',
+                selected?.id === order.id &&
+                  'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary',
+              ]"
               :aria-pressed="selected?.id === order.id"
               @click="choose(order.id)"
             >
@@ -147,7 +151,7 @@ function released() {
         <Alert v-if="sickDayNotice" tone="success">{{ sickDayNotice }}</Alert>
         <JobLinks :job="allocation.job_id" :lms="capabilities?.lms === true" />
         <template v-if="allocation.lecturer_id === currentUserId">
-          <Button variant="outline" size="sm" class="justify-self-start" as-child>
+          <Button variant="accent" shape="pill" size="sm" class="justify-self-start" as-child>
             <RouterLink :to="{ path: '/changes', query: { claim: allocation.id } }">
               <ArrowLeftRight aria-hidden="true" />Änderungen anfragen
             </RouterLink>

@@ -3,6 +3,7 @@ import { FilePlus2 } from 'lucide-vue-next'
 import { useRoute, useRuntimeConfig } from '#app'
 import { ref, computed, shallowRef, watch } from 'vue'
 import { z } from 'zod'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ContractCard from '~/components/molecules/ContractCard.vue'
 import ContractFilesCard from '~/components/molecules/ContractFilesCard.vue'
@@ -257,13 +258,23 @@ function onContractDeleted() {
   <AsyncState v-if="failure" :state="failure" @retry="retry++" />
   <AsyncState v-else-if="!ctx || !records" state="loading" />
   <div v-else class="grid min-w-0 gap-4">
-    <Card class="grid min-w-0 gap-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-lg font-semibold">{{ manager ? 'Vertragsverwaltung' : 'Meine Verträge' }}</h2>
-        <Button v-if="manager && !registration" :disabled="busy" @click="registration = true"
+    <PageHeader
+      :level="2"
+      accent="mint"
+      :title="manager ? 'Vertragsverwaltung' : 'Meine Verträge'"
+      :description="
+        manager
+          ? 'Registrierte Verträge prüfen, aktualisieren und neue Dokumente hinterlegen.'
+          : 'Eigene Verträge, Vertragsdateien und Rahmenverträge einsehen.'
+      "
+    >
+      <template v-if="manager && !registration" #actions>
+        <Button variant="brand" shape="pill" :disabled="busy" @click="registration = true"
           ><FilePlus2 aria-hidden="true" />Vertrag registrieren</Button
         >
-      </div>
+      </template>
+    </PageHeader>
+    <Card accent="mint" class="grid min-w-0 gap-3 rounded-2xl">
       <ContractRegistration
         v-if="manager && registration"
         :ctx="ctx"
@@ -298,8 +309,8 @@ function onContractDeleted() {
         @download-file="downloadFile"
         @remove-file="removeContractFile"
       />
-      <Card v-if="companies.length" class="grid min-w-0 gap-3"
-        ><h3 class="font-semibold">Rahmenverträge meiner Unternehmen</h3>
+      <Card v-if="companies.length" accent="mint" class="grid min-w-0 gap-3 rounded-2xl"
+        ><h3 class="font-display font-semibold">Rahmenverträge meiner Unternehmen</h3>
         <CompanyContracts v-for="company in companies" :key="company.id" :ctx="ctx" :company="company" />
       </Card>
       <AsyncState v-if="filesFailed || companyFailed" state="unavailable" @retry="retry++" />
@@ -323,7 +334,12 @@ function onContractDeleted() {
         @cancel-confirm="confirm = ''"
         @remove="openContractDeletion"
       />
-      <Button v-if="filtered.length > limit" variant="outline" class="justify-self-start" @click="limit += 25"
+      <Button
+        v-if="filtered.length > limit"
+        variant="outline"
+        shape="pill"
+        class="justify-self-start"
+        @click="limit += 25"
         >Weitere Verträge laden</Button
       >
     </template>

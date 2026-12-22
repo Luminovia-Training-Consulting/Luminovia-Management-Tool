@@ -3,6 +3,7 @@ import Disclosure from '~/components/ui/Disclosure.vue'
 import { localMinute } from '~/lib/agenda-command'
 import { computed, ref } from 'vue'
 import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import Select from '~/components/ui/Select.vue'
 import Input from '~/components/ui/Input.vue'
@@ -25,36 +26,50 @@ const amount = ref(open.value.toFixed(2))
 const reference = ref('')
 const paidAt = ref(localMinute(new Date()))
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+function statusVariant(status: FinanceInvoice['status']) {
+  if (status === 'paid') return 'success'
+  if (status === 'rejected' || status === 'cancelled') return 'destructive'
+  if (status === 'approved') return 'info'
+  return 'warning'
+}
 </script>
 <template>
   <div class="space-y-5 text-sm wrap-anywhere">
-    <div class="space-y-2">
-      <h3 class="font-semibold">{{ record.number }} · {{ record.user_name }}</h3>
-      <Badge>{{ financeStatuses[record.status] }}</Badge>
-      <p>Rechnungsdatum {{ invoiceDate(record.issued_on) }} · Fällig {{ invoiceDate(record.due_on) }}</p>
-      <p class="text-base font-semibold tabular-nums">{{ money(record.total_amount, record.currency) }}</p>
-      <p>Offen {{ money(open, record.currency) }}</p>
+    <Card accent="yellow" class="space-y-2 rounded-xl p-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <h3 class="font-display font-semibold tracking-tight">
+          {{ record.number }} · {{ record.user_name }}
+        </h3>
+        <Badge :variant="statusVariant(record.status)">{{ financeStatuses[record.status] }}</Badge>
+      </div>
+      <p class="text-muted-foreground">
+        Rechnungsdatum {{ invoiceDate(record.issued_on) }} · Fällig {{ invoiceDate(record.due_on) }}
+      </p>
+      <p class="font-display text-base font-semibold tabular-nums">
+        {{ money(record.total_amount, record.currency) }}
+      </p>
+      <p class="tabular-nums">Offen {{ money(open, record.currency) }}</p>
       <p v-if="record.note" class="whitespace-pre-line">{{ record.note }}</p>
-      <Button variant="outline" :disabled="busy" @click="emit('download')"
+      <Button variant="tinted" shape="pill" :disabled="busy" @click="emit('download')"
         >Rechnungs-PDF herunterladen</Button
       >
-    </div>
+    </Card>
     <Disclosure trigger-class="font-medium" content-class="space-y-2" label="Schlagwörter bearbeiten">
       <form class="grid gap-2" @submit.prevent="emit('labels', labels)">
-        <label
+        <label class="grid gap-1 font-medium"
           >Bis zu 10 Schlagwörter mit Kommas trennen<Input
             v-model="labels"
             :disabled="busy"
             maxlength="520" /></label
-        ><Button :disabled="busy" variant="outline" type="submit">Schlagwörter speichern</Button>
+        ><Button :disabled="busy" variant="tinted" shape="pill" type="submit">Schlagwörter speichern</Button>
       </form>
     </Disclosure>
     <form
       v-if="staff && record.status !== 'paid' && !record.paid_amount"
-      class="space-y-3 border-t pt-4"
+      class="space-y-3 border-t border-hairline/80 pt-4"
       @submit.prevent="emit('review', choice, note)"
     >
-      <label class="grid gap-1"
+      <label class="grid gap-1 font-medium"
         >Entscheidung<Select required v-model="choice" :disabled="busy">
           <option value="">Bitte auswählen</option>
           <option value="approved">Freigeben</option>
@@ -62,11 +77,12 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
           <option value="cancelled">Stornieren</option>
         </Select></label
       >
-      <label class="grid gap-1"
+      <label class="grid gap-1 font-medium"
         >Prüfnotiz<Textarea v-model="note" :disabled="busy" maxlength="2000" rows="3"
       /></label>
       <Button
         type="submit"
+        shape="pill"
         :disabled="busy || !choice"
         :variant="choice === 'approved' ? 'default' : 'destructive'"
         >{{
@@ -82,19 +98,21 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
     </form>
     <form
       v-if="staff && record.status === 'approved' && open > 0"
-      class="space-y-3 border-t pt-4"
+      class="space-y-3 border-t border-hairline/80 pt-4"
       @submit.prevent="emit('pay', amount, paidAt, reference)"
     >
-      <h3 class="font-semibold">Zahlung erfassen</h3>
-      <label class="grid gap-1"
+      <h3 class="font-display font-semibold tracking-tight">Zahlung erfassen</h3>
+      <label class="grid gap-1 font-medium"
         >Betrag in {{ record.currency }}<Input v-model="amount" inputmode="decimal" :disabled="busy" required
       /></label>
-      <label class="grid gap-1"
+      <label class="grid gap-1 font-medium"
         >Zahlungszeitpunkt · {{ zone
         }}<Input type="datetime-local" v-model="paidAt" :disabled="busy" required
       /></label>
-      <label class="grid gap-1">Referenz<Input v-model="reference" maxlength="200" :disabled="busy" /></label>
-      <Button type="submit" :disabled="busy">Zahlung buchen</Button>
+      <label class="grid gap-1 font-medium"
+        >Referenz<Input v-model="reference" maxlength="200" :disabled="busy"
+      /></label>
+      <Button type="submit" shape="pill" :disabled="busy">Zahlung buchen</Button>
     </form>
   </div>
 </template>

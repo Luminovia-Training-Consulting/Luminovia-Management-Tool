@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import CourseRating from '~/components/organisms/CourseRating.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -16,8 +17,13 @@ function review(course: OwnReview, change: ReviewChange) {
 }
 </script>
 <template>
-  <section class="grid gap-4">
-    <h2 class="text-xl font-semibold">Lehrkräfte bewerten</h2>
+  <section class="grid gap-6">
+    <PageHeader
+      :level="2"
+      accent="pink"
+      title="Lehrkräfte bewerten"
+      description="Rückmeldungen zu abgeschlossenen Kursen abgeben, aktualisieren oder zurückziehen."
+    />
     <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
     <AsyncState v-if="!value" :state="status" @retry="reload" />
     <AsyncState v-else-if="!value.length" state="empty" message="Zurzeit kannst du keine Kurse bewerten." />

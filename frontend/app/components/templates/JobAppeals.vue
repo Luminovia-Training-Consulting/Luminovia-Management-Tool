@@ -1,13 +1,18 @@
 <script setup lang="ts">
+import { ArrowLeft } from 'lucide-vue-next'
 import { ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { useScopedAction } from '~/composables/useScopedAction'
-import { useInstallation } from '~/composables/useInstallation'
-import { readAppeals, reviewAppeal } from '~/lib/job-appeals'
+import FieldLabel from '~/components/atoms/FieldLabel.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Textarea from '~/components/ui/Textarea.vue'
+import { useScopedAction } from '~/composables/useScopedAction'
+import { useInstallation } from '~/composables/useInstallation'
+import { readAppeals, reviewAppeal } from '~/lib/job-appeals'
 const { capabilities } = useInstallation()
 const pending = ref(true)
 const { state, data, error, retry, busy, run } = useScopedAction(
@@ -46,15 +51,28 @@ function confirm() {
 </script>
 <template>
   <section class="space-y-4">
-    <header class="flex flex-wrap items-center gap-2">
-      <h1 class="me-auto text-xl font-semibold">Einsprüche gegen Auftragsentfernungen</h1>
-      <Button variant="outline" as-child
-        ><RouterLink to="/job-board">Zur Auftragsverwaltung</RouterLink></Button
-      >
-      <Button variant="secondary" :aria-pressed="pending" :disabled="busy" @click="pending = !pending">{{
-        pending ? 'Alle anzeigen' : 'Nur offene'
-      }}</Button>
-    </header>
+    <PageHeader
+      :level="2"
+      accent="pink"
+      eyebrow="Auftragsverwaltung"
+      title="Einsprüche gegen Auftragsentfernungen"
+      description="Entfernungsgründe prüfen und Entscheidungen nachvollziehbar dokumentieren."
+    >
+      <template #actions>
+        <Button variant="outline" shape="pill" as-child>
+          <RouterLink to="/job-board"><ArrowLeft aria-hidden="true" />Zur Auftragsverwaltung</RouterLink>
+        </Button>
+        <Button
+          variant="tinted"
+          shape="pill"
+          :aria-pressed="pending"
+          :disabled="busy"
+          @click="pending = !pending"
+        >
+          {{ pending ? 'Alle anzeigen' : 'Nur offene' }}
+        </Button>
+      </template>
+    </PageHeader>
     <AsyncState
       v-if="!data"
       :state="capabilities?.edition === 'internal' ? state : 'denied'"
@@ -62,49 +80,83 @@ function confirm() {
     />
     <template v-else>
       <AsyncState v-if="!data.items.length" state="empty" />
-      <Card v-for="item in data.items" :key="item.claim_id" class="space-y-3 [overflow-wrap:anywhere]">
-        <RouterLink
-          :to="{ path: '/jobs', query: { job: item.job_id } }"
-          class="font-semibold text-primary underline"
-          >{{ item.title }}</RouterLink
-        >
-        <p class="text-sm">
-          {{ item.display_name }} · {{ new Date(item.created_at).toLocaleString('de-DE') }}
+      <Card
+        v-for="item in data.items"
+        :key="item.claim_id"
+        :accent="item.decision === null ? 'yellow' : item.decision ? 'mint' : 'pink'"
+        class="space-y-3 rounded-2xl wrap-anywhere"
+      >
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div class="min-w-0 space-y-1">
+            <RouterLink
+              :to="{ path: '/jobs', query: { job: item.job_id } }"
+              class="font-display font-semibold text-primary hover:underline"
+              >{{ item.title }}</RouterLink
+            >
+            <p class="text-sm text-muted-foreground tabular-nums">
+              {{ item.display_name }} · {{ new Date(item.created_at).toLocaleString('de-DE') }}
+            </p>
+          </div>
+          <Badge :variant="item.decision === null ? 'warning' : item.decision ? 'success' : 'destructive'">
+            {{ item.decision === null ? 'Offen' : item.decision ? 'Angenommen' : 'Abgelehnt' }}
+          </Badge>
+        </div>
+        <div class="space-y-2 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3 text-sm">
+          <p v-if="item.removal_reason">
+            <span class="font-semibold">Grund der Entfernung ·</span> {{ item.removal_reason }}
+          </p>
+          <p><span class="font-semibold">Einspruch ·</span> {{ item.reason }}</p>
+        </div>
+        <p v-if="item.decision !== null && item.decision_reason" class="text-sm text-muted-foreground">
+          {{ item.decision_reason }}
         </p>
-        <p v-if="item.removal_reason">Grund der Entfernung · {{ item.removal_reason }}</p>
-        <p>Einspruch · {{ item.reason }}</p>
-        <p v-if="item.decision !== null">
-          {{ item.decision ? 'Angenommen' : 'Abgelehnt' }} · {{ item.decision_reason }}
-        </p>
-        <Button v-else-if="selection !== item.claim_id" :disabled="busy" @click="start(item.claim_id)"
+        <Button
+          v-else-if="selection !== item.claim_id"
+          variant="accent"
+          shape="pill"
+          :disabled="busy"
+          @click="start(item.claim_id)"
           >Prüfen</Button
         >
         <div v-else class="grid gap-3">
-          <label
-            >Entscheidung begründen<Textarea
+          <FieldLabel label="Entscheidung begründen">
+            <Textarea
               v-model="reason"
               minlength="5"
               maxlength="1000"
               :disabled="busy || review !== undefined"
-          /></label>
+            />
+          </FieldLabel>
           <div v-if="review === undefined" class="flex flex-wrap gap-2">
-            <Button :disabled="reason.trim().length < 5" @click="review = true">Annehmen</Button
-            ><Button variant="outline" :disabled="reason.trim().length < 5" @click="review = false"
+            <Button shape="pill" :disabled="reason.trim().length < 5" @click="review = true">Annehmen</Button>
+            <Button
+              variant="outline"
+              shape="pill"
+              :disabled="reason.trim().length < 5"
+              @click="review = false"
               >Ablehnen</Button
             >
           </div>
           <div v-else class="flex flex-wrap gap-2">
-            <Button :disabled="busy" @click="confirm">{{
-              review ? 'Annahme bestätigen' : 'Ablehnung bestätigen'
-            }}</Button><Button variant="outline" :disabled="busy" @click="review = undefined">Zurück</Button>
+            <Button
+              shape="pill"
+              :variant="review ? 'default' : 'destructive'"
+              :disabled="busy"
+              @click="confirm"
+            >
+              {{ review ? 'Annahme bestätigen' : 'Ablehnung bestätigen' }}
+            </Button>
+            <Button variant="outline" shape="pill" :disabled="busy" @click="review = undefined"
+              >Zurück</Button
+            >
           </div>
-          <p v-if="error" role="alert">{{ error }}</p>
-        </div></Card
-      >
-      <Button v-if="data.more" :disabled="busy" variant="outline" @click="more"
+          <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+        </div>
+      </Card>
+      <Button v-if="data.more" :disabled="busy" variant="outline" shape="pill" @click="more"
         >Weitere Einsprüche laden</Button
       >
-      <p v-if="error && !selection" role="alert">{{ error }}</p>
+      <Alert v-if="error && !selection" tone="destructive">{{ error }}</Alert>
     </template>
   </section>
 </template>

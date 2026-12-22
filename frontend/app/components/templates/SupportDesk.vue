@@ -7,6 +7,7 @@ import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { desk, type Desk } from '~/lib/support'
 import { adminFailure } from '~/lib/admin'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Button from '~/components/ui/Button.vue'
 import SupportInbox from '~/components/templates/SupportInbox.vue'
@@ -50,17 +51,18 @@ watch(
 </script>
 <template>
   <section class="grid min-w-0 gap-4">
-    <header class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-xl font-semibold">{{ title }}</h2>
-      <Button v-if="id || creating" variant="outline" as-child
-        ><NuxtLink :to="back"><ArrowLeft aria-hidden="true" />Zur Übersicht</NuxtLink></Button
-      >
-      <Button v-else-if="ctx && !staff" as-child
-        ><NuxtLink :to="{ path: base, query: { ...back.query, new: '1' } }"
-          ><Plus aria-hidden="true" />Neues Ticket</NuxtLink
-        ></Button
-      >
-    </header>
+    <PageHeader :level="2" accent="pink" :title="title">
+      <template #actions>
+        <Button v-if="id || creating" variant="outline" shape="pill" as-child
+          ><NuxtLink :to="back"><ArrowLeft aria-hidden="true" />Zur Übersicht</NuxtLink></Button
+        >
+        <Button v-else-if="ctx && !staff" variant="brand" shape="pill" as-child
+          ><NuxtLink :to="{ path: base, query: { ...back.query, new: '1' } }"
+            ><Plus aria-hidden="true" />Neues Ticket</NuxtLink
+          ></Button
+        >
+      </template>
+    </PageHeader>
     <AsyncState v-if="failed" :state="failed" @retry="retry++" />
     <AsyncState v-else-if="!ctx" state="loading" />
     <SupportTicket v-else-if="id" :key="id" :ctx="ctx" :id="id" />

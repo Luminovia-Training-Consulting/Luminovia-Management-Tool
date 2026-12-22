@@ -75,7 +75,7 @@ watch(
       ref="viewport"
       tabindex="0"
       aria-label="Nachrichtenverlauf"
-      class="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/30 p-4"
+      class="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-surface-muted/40 p-4"
     >
       <AsyncState v-if="failure" :state="failure" @retry="$emit('refresh')" />
       <AsyncState v-else-if="loading && !messages.length" state="loading" />
@@ -88,9 +88,14 @@ watch(
       />
       <template v-else>
         <div v-if="more" class="mb-4 flex justify-center">
-          <Button size="sm" variant="outline" :disabled="loading || !!action" @click="$emit('older')">{{
-            loading ? 'Wird geladen …' : 'Ältere Nachrichten'
-          }}</Button>
+          <Button
+            size="sm"
+            variant="outline"
+            shape="pill"
+            :disabled="loading || !!action"
+            @click="$emit('older')"
+            >{{ loading ? 'Wird geladen …' : 'Ältere Nachrichten' }}</Button
+          >
         </div>
         <ol class="space-y-3">
           <ChatMessageRow

@@ -24,15 +24,15 @@ defineEmits<{
 </script>
 
 <template>
-  <Card class="min-w-0 space-y-3">
+  <Card accent="mint" class="min-w-0 space-y-3 rounded-2xl">
     <slot name="header-actions" />
     <header class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="font-semibold">Unternehmen</h2>
-      <span class="text-xs text-muted-foreground" aria-live="polite"
+      <h3 class="font-display text-base font-semibold">Geladene Unternehmen</h3>
+      <span class="text-xs text-muted-foreground tabular-nums" aria-live="polite"
         >{{ filtered.length }} von {{ totalLoaded }} geladen</span
       >
     </header>
-    <ul class="divide-y divide-hairline">
+    <ul class="divide-y divide-hairline/80">
       <li v-for="company in filtered" :key="company.id">
         <Button
           variant="ghost"
@@ -62,7 +62,12 @@ defineEmits<{
     <AsyncState v-if="loading" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="$emit('retry')" />
     <AsyncState v-else-if="!filtered.length" state="empty" message="Keine passenden Unternehmen geladen." />
-    <Button v-if="more && !loading && !failure" variant="outline" class="w-full" @click="$emit('load-more')"
+    <Button
+      v-if="more && !loading && !failure"
+      variant="outline"
+      shape="pill"
+      class="w-full"
+      @click="$emit('load-more')"
       >Weitere Unternehmen laden</Button
     >
   </Card>

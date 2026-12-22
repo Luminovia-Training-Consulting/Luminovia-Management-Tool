@@ -13,7 +13,7 @@ const props = withDefaults(
   defineProps<{
     actor?: string
     label?: string
-    variant?: 'default' | 'outline' | 'secondary' | 'ghost'
+    variant?: 'default' | 'outline' | 'secondary' | 'ghost' | 'tinted' | 'accent' | 'brand'
   }>(),
   { actor: undefined, label: 'Kurse als JSON exportieren', variant: 'outline' },
 )
@@ -54,7 +54,7 @@ const scopeNotice = computed(() => {
 </script>
 
 <template>
-  <Button :variant="variant" :disabled="!actor" @click="open = true">
+  <Button :variant="variant" shape="pill" :disabled="!actor" @click="open = true">
     <FileJson aria-hidden="true" />{{ label }}
   </Button>
   <Dialog
@@ -78,14 +78,16 @@ const scopeNotice = computed(() => {
           @clear-selection="clearSelection"
         />
         <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
-          <Badge variant="secondary">{{ matched.runs.length }} Kurse</Badge>
-          <Badge v-if="scope.role !== 'lecturer'" variant="outline">
+          <Badge variant="secondary" class="tabular-nums">{{ matched.runs.length }} Kurse</Badge>
+          <Badge v-if="scope.role !== 'lecturer'" variant="outline" class="tabular-nums">
             {{ matched.templates.length }} Vorlagen
           </Badge>
-          <span v-if="progress">Exportiert {{ progress.current }} / {{ progress.total }} …</span>
+          <span v-if="progress" class="tabular-nums"
+            >Exportiert {{ progress.current }} / {{ progress.total }} …</span
+          >
         </div>
         <Alert v-if="failure" tone="destructive">{{ failure }}</Alert>
-        <Alert v-if="result" tone="success">
+        <Alert v-if="result" tone="success" class="tabular-nums">
           Exportiert: {{ result.courseCount }} Kurse, {{ result.templateCount }} Vorlagen
           <span v-if="result.skippedCount">({{ result.skippedCount }} übersprungen)</span>
           · {{ result.filename }}
@@ -94,8 +96,13 @@ const scopeNotice = computed(() => {
     </div>
     <template #footer>
       <div class="flex flex-wrap justify-end gap-2">
-        <Button variant="ghost" :disabled="exporting" @click="open = false">Schließen</Button>
-        <Button :disabled="state !== 'ready' || exporting || !matchCount" @click="exportNow">
+        <Button variant="ghost" shape="pill" :disabled="exporting" @click="open = false">Schließen</Button>
+        <Button
+          shape="pill"
+          class="tabular-nums"
+          :disabled="state !== 'ready' || exporting || !matchCount"
+          @click="exportNow"
+        >
           <Download aria-hidden="true" />
           {{ exporting ? 'Export läuft …' : 'JSON herunterladen (' + matchCount + ')' }}
         </Button>

@@ -49,8 +49,8 @@ async function request(write = false) {
 onMounted(() => request())
 </script>
 <template>
-  <Card class="grid min-w-0 gap-4 p-5">
-    <h2 class="text-lg font-semibold">Kundendaten bei Aufträgen</h2>
+  <Card accent="lilac" class="grid min-w-0 gap-4 rounded-2xl p-5">
+    <h2 class="font-display text-lg font-semibold tracking-tight">Kundendaten bei Aufträgen</h2>
     <p>
       {{
         company
@@ -81,10 +81,13 @@ onMounted(() => request())
       <div class="flex flex-wrap gap-2">
         <Button
           type="submit"
+          shape="pill"
           :disabled="busy || stale || (saved.mode === mode && saved.lead_hours === Number(hours))"
           >Freigabe speichern</Button
         >
-        <Button variant="outline" :disabled="busy" @click="request()">Aktuellen Stand laden</Button>
+        <Button variant="outline" shape="pill" :disabled="busy" @click="request()"
+          >Aktuellen Stand laden</Button
+        >
       </div>
       <p v-if="message" role="status">{{ message }}</p>
     </form>

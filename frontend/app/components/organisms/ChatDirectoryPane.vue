@@ -46,16 +46,16 @@ defineEmits<{
 <template>
   <section
     aria-label="Gespräche"
-    class="min-h-0 min-w-0 flex-1 flex-col border-e lg:flex lg:max-w-sm"
+    class="min-h-0 min-w-0 flex-1 flex-col border-e border-hairline/80 lg:flex lg:max-w-sm"
     :class="hasSelected && !contactsOpen ? 'hidden' : 'flex'"
   >
     <slot v-if="contactsOpen" name="contacts" />
     <template v-else>
-      <header class="space-y-3 border-b surface-hero tone-blue p-4">
+      <header class="space-y-3 border-b border-hairline/80 surface-hero tone-blue p-4">
         <div class="flex items-center justify-between gap-2">
           <div class="flex min-w-0 items-center gap-2">
             <h2 class="truncate font-display text-lg font-semibold tracking-tight">Unterhaltungen</h2>
-            <Badge variant="secondary" class="tabular-nums">{{ filteredCount }}</Badge>
+            <Badge variant="tone" class="tabular-nums">{{ filteredCount }}</Badge>
           </div>
           <div class="flex shrink-0 items-center gap-1.5">
             <Button
@@ -145,13 +145,15 @@ defineEmits<{
         <AsyncState v-if="directoryError" :state="directoryError" @retry="$emit('refresh')" />
         <AsyncState v-else-if="directoryLoading && !rooms.length" state="loading" />
         <AsyncState v-else-if="!visible.length" state="empty" message="Keine passenden Gespräche." />
-        <ul v-else class="divide-y">
+        <ul v-else class="divide-y divide-hairline/80">
           <li v-for="room in visible" :key="room.id">
             <ChatRoomRow :room="room" :selected="selectedId === room.id" @select="$emit('select', $event)" />
           </li>
         </ul>
         <div v-if="visible.length < filteredCount" class="flex justify-center p-3">
-          <Button size="sm" variant="outline" @click="$emit('load-more')">Weitere Gespräche</Button>
+          <Button size="sm" variant="outline" shape="pill" @click="$emit('load-more')"
+            >Weitere Gespräche</Button
+          >
         </div>
         <AsyncState
           v-if="selectedId && !hasSelected && !directoryError && !directoryLoading"

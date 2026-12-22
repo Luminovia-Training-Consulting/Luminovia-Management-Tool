@@ -140,7 +140,7 @@ onMounted(() => load())
 </script>
 <template>
   <section class="space-y-4" :aria-label="learning ? 'Lernbericht' : 'Aufträge und Zahlungen'">
-    <h3 v-if="!learning" class="text-base font-semibold">Aufträge und Zahlungen</h3>
+    <h3 v-if="!learning" class="font-display text-lg font-semibold tracking-tight">Aufträge und Zahlungen</h3>
     <FinanceAnalyticsFilters
       v-model:currency="currency"
       :scope="scope"

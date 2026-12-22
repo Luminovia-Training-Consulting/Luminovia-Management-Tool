@@ -4,6 +4,7 @@ import { financeCurrencies } from '~/lib/finance'
 import type { FinanceScope } from '~/lib/finance-routes'
 import { learningReportStatus, type AnalyticsCurrency } from '~/lib/finance-report-schema'
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
@@ -56,84 +57,89 @@ const statusLabels = {
 }
 </script>
 <template>
-  <div v-if="showForm" class="flex flex-wrap gap-1">
-    <Button
-      v-for="preset in scope === 'staff' ? [...analyticsPresets, ...staffAnalyticsPresets] : analyticsPresets"
-      :key="preset"
-      size="sm"
-      variant="ghost"
-      :disabled="busy"
-      @click="emit('preset', preset)"
-      >{{ presets[preset] }}</Button
-    >
-  </div>
-  <form v-if="showForm" class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="emit('submit')">
-    <label class="grid min-w-0 flex-1 basis-36 gap-1"
-      >Von<Input
-        type="date"
-        :model-value="filter.from"
+  <Card v-if="showForm" accent="lilac" class="space-y-3 rounded-2xl p-4">
+    <div class="flex flex-wrap gap-1.5">
+      <Button
+        v-for="preset in scope === 'staff'
+          ? [...analyticsPresets, ...staffAnalyticsPresets]
+          : analyticsPresets"
+        :key="preset"
+        size="sm"
+        variant="tinted"
+        shape="pill"
         :disabled="busy"
-        required
-        @update:model-value="emit('updateFilter', { from: $event ?? '' })"
-    /></label>
-    <label class="grid min-w-0 flex-1 basis-36 gap-1"
-      >Bis einschließlich<Input
-        type="date"
-        :model-value="filter.through"
-        :disabled="busy"
-        required
-        @update:model-value="emit('updateFilter', { through: $event ?? '' })"
-    /></label>
-    <label v-if="orgs.length" class="grid min-w-0 flex-1 basis-52 gap-1"
-      >Firma<Select
-        :model-value="filter.organisation"
-        :disabled="busy"
-        @update:model-value="emit('updateFilter', { organisation: $event ?? '' })"
-        ><option v-if="scope === 'staff'" value="">Alle Firmen</option>
-        <option v-for="org in orgs" :key="org.id" :value="org.id">{{ org.name }}</option></Select
-      ></label
-    >
-    <template v-if="learning">
-      <Select
-        class="max-w-52"
-        :model-value="filter.status"
-        aria-label="Kursstatus"
-        :disabled="busy"
-        @update:model-value="emit('updateFilter', { status: $event ?? 'all' })"
-        ><option v-for="item in learningReportStatus.options" :key="item" :value="item">
-          {{ statusLabels[item] }}
-        </option></Select
+        @click="emit('preset', preset)"
+        >{{ presets[preset] }}</Button
       >
-      <SearchField
-        class="min-w-0 flex-1 basis-48"
-        :model-value="filter.search"
-        label="Kurs suchen"
-        placeholder="Kurs suchen"
-        maxlength="100"
-        :disabled="busy"
-        @update:model-value="emit('updateFilter', { search: $event ?? '' })"
-      />
-    </template>
-    <label v-else class="grid gap-1"
-      >Währung<Select
-        :model-value="currency"
-        @update:model-value="emit('update:currency', ($event ?? 'EUR') as AnalyticsCurrency)"
-        ><option v-for="code in financeCurrencies" :key="code">{{ code }}</option></Select
-      ></label
-    >
-    <Button type="submit" :disabled="busy || !valid">Bericht laden</Button>
-  </form>
+    </div>
+    <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="emit('submit')">
+      <label class="grid min-w-0 flex-1 basis-36 gap-1 font-medium"
+        >Von<Input
+          type="date"
+          :model-value="filter.from"
+          :disabled="busy"
+          required
+          @update:model-value="emit('updateFilter', { from: $event ?? '' })"
+      /></label>
+      <label class="grid min-w-0 flex-1 basis-36 gap-1 font-medium"
+        >Bis einschließlich<Input
+          type="date"
+          :model-value="filter.through"
+          :disabled="busy"
+          required
+          @update:model-value="emit('updateFilter', { through: $event ?? '' })"
+      /></label>
+      <label v-if="orgs.length" class="grid min-w-0 flex-1 basis-52 gap-1 font-medium"
+        >Firma<Select
+          :model-value="filter.organisation"
+          :disabled="busy"
+          @update:model-value="emit('updateFilter', { organisation: $event ?? '' })"
+          ><option v-if="scope === 'staff'" value="">Alle Firmen</option>
+          <option v-for="org in orgs" :key="org.id" :value="org.id">{{ org.name }}</option></Select
+        ></label
+      >
+      <template v-if="learning">
+        <Select
+          class="max-w-52"
+          :model-value="filter.status"
+          aria-label="Kursstatus"
+          :disabled="busy"
+          @update:model-value="emit('updateFilter', { status: $event ?? 'all' })"
+          ><option v-for="item in learningReportStatus.options" :key="item" :value="item">
+            {{ statusLabels[item] }}
+          </option></Select
+        >
+        <SearchField
+          class="min-w-0 flex-1 basis-48"
+          :model-value="filter.search"
+          label="Kurs suchen"
+          placeholder="Kurs suchen"
+          maxlength="100"
+          :disabled="busy"
+          @update:model-value="emit('updateFilter', { search: $event ?? '' })"
+        />
+      </template>
+      <label v-else class="grid gap-1 font-medium"
+        >Währung<Select
+          :model-value="currency"
+          @update:model-value="emit('update:currency', ($event ?? 'EUR') as AnalyticsCurrency)"
+          ><option v-for="code in financeCurrencies" :key="code">{{ code }}</option></Select
+        ></label
+      >
+      <Button type="submit" shape="pill" :disabled="busy || !valid">Bericht laden</Button>
+    </form>
+  </Card>
   <div v-if="canExport" class="flex flex-wrap gap-2">
-    <ExportButton format="csv" @click="emit('export', 'csv')">{{
+    <ExportButton format="csv" class="rounded-full" @click="emit('export', 'csv')">{{
       learning ? 'Aktuelle Seite als CSV' : 'Bericht als CSV'
     }}</ExportButton>
-    <ExportButton v-if="learning" format="xlsx" @click="emit('export', 'xlsx')"
+    <ExportButton v-if="learning" format="xlsx" class="rounded-full" @click="emit('export', 'xlsx')"
       >Aktuelle Seite als XLSX</ExportButton
     >
-    <ExportButton v-if="learning" format="print" @click="emit('export', 'print')"
+    <ExportButton v-if="learning" format="print" class="rounded-full" @click="emit('export', 'print')"
       >Aktuelle Seite drucken</ExportButton
     >
-    <ExportButton v-if="!learning" format="json" @click="emit('export', 'json')"
+    <ExportButton v-if="!learning" format="json" class="rounded-full" @click="emit('export', 'json')"
       >Bericht als JSON</ExportButton
     >
   </div>

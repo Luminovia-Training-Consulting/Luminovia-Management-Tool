@@ -34,16 +34,16 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
       <DialogContent
         :class="
           cn(
-            'fixed top-1/2 left-1/2 z-50 flex max-h-[min(90dvh,48rem)] w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-hairline bg-elevated text-foreground shadow-xl ring-1 ring-hairline/60 focus:outline-none',
+            'fixed top-1/2 left-1/2 z-50 flex max-h-[min(90dvh,48rem)] w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-t-[3px] border-hairline border-t-primary/70 bg-elevated text-foreground shadow-xl ring-1 ring-hairline/60 focus:outline-none',
             props.class,
           )
         "
       >
         <div
-          class="flex shrink-0 items-start justify-between gap-4 rounded-t-xl border-b border-hairline bg-surface-muted/35 px-5 py-4"
+          class="flex shrink-0 items-start justify-between gap-4 rounded-t-2xl border-b border-hairline surface-hero tone-blue px-5 py-4"
         >
           <div class="min-w-0 pt-1">
-            <DialogTitle class="text-base font-semibold wrap-anywhere">
+            <DialogTitle class="font-display text-lg font-semibold tracking-tight wrap-anywhere">
               {{ props.title }}
             </DialogTitle>
             <DialogDescription :class="props.description ? 'mt-1 text-sm text-muted-foreground' : 'sr-only'">
@@ -51,7 +51,14 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
             </DialogDescription>
           </div>
           <DialogClose as-child>
-            <Button type="button" size="icon" variant="ghost" aria-label="Schließen" class="size-10 shrink-0">
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              shape="pill"
+              aria-label="Schließen"
+              class="size-10 shrink-0"
+            >
               <X class="size-5" aria-hidden="true" />
             </Button>
           </DialogClose>
@@ -61,7 +68,7 @@ const emit = defineEmits<{ 'update:open': [value: boolean] }>()
         </div>
         <div
           v-if="$slots.footer"
-          class="shrink-0 rounded-b-xl border-t border-hairline bg-surface-muted/35 px-5 py-4"
+          class="shrink-0 rounded-b-2xl border-t border-hairline bg-surface-muted/35 px-5 py-4"
         >
           <slot name="footer" />
         </div>

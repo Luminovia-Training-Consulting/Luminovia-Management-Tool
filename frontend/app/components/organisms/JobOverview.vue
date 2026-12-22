@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { CalendarDays, Clock, FileText, MapPin, Monitor, Receipt, Users, Building2 } from 'lucide-vue-next'
 import { computed } from 'vue'
+import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import type { Allocation } from '~/lib/orders'
 import { money } from '~/lib/finance'
-import { accentCardClass, featureAccent } from '~/lib/feature-accents'
+import { featureAccent } from '~/lib/feature-accents'
 import { jobCustomer, jobMode, jobTime, jobTotal, type JobDetail } from '~/lib/jobs'
 import { cn } from '~/lib/utils'
 
@@ -59,7 +60,7 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
 
 <template>
   <div class="grid min-w-0 gap-5 text-sm wrap-anywhere">
-    <Card :class="cn('grid gap-4 rounded-2xl', accentCardClass(facts))">
+    <Card accent="mint" class="grid gap-4 rounded-2xl">
       <h3 :class="sectionTitle">
         <span :class="cn(iconChip, facts.chip)"><Building2 class="size-4" aria-hidden="true" /></span>
         Eckdaten
@@ -83,14 +84,14 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
         </div>
         <div v-if="!allocation && !job.dispatch_only && job.status === 'published'" class="grid gap-1">
           <dt :class="label">Freie Plätze</dt>
-          <dd class="inline-flex items-center gap-2 font-medium">
+          <dd class="inline-flex items-center gap-2 font-medium tabular-nums">
             <Users :class="cn('size-4', facts.ink)" aria-hidden="true" />
             {{ job.open_positions }} von {{ job.capacity }}
           </dd>
         </div>
         <div v-if="!allocation && !job.dispatch_only && job.claim_deadline" class="grid gap-1">
           <dt :class="label">Annahmefrist</dt>
-          <dd class="inline-flex items-center gap-2 font-medium">
+          <dd class="inline-flex items-center gap-2 font-medium tabular-nums">
             <Clock :class="cn('size-4', facts.ink)" aria-hidden="true" />
             {{ jobTime(job.time_zone, job.claim_deadline) }}
           </dd>
@@ -98,10 +99,7 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
       </dl>
     </Card>
 
-    <Card
-      v-if="(verified && fee) || showTerms"
-      :class="cn('grid gap-4 rounded-2xl', accentCardClass(conditions))"
-    >
+    <Card v-if="(verified && fee) || showTerms" accent="peach" class="grid gap-4 rounded-2xl">
       <h3 :class="sectionTitle">
         <span :class="cn(iconChip, conditions.chip)"><Receipt class="size-4" aria-hidden="true" /></span>
         Konditionen
@@ -111,22 +109,16 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
         <dd class="font-display text-3xl font-bold tracking-tight tabular-nums">{{ fee }}</dd>
         <dd v-if="rate" class="text-xs text-muted-foreground tabular-nums">{{ rate }}</dd>
       </dl>
-      <section v-if="showTerms" class="grid gap-2 border-t border-hairline pt-4">
+      <section v-if="showTerms" class="grid gap-2 border-t border-hairline/80 pt-4">
         <h4 class="font-semibold">Bedingungen</h4>
-        <p
-          v-if="!allocation && job.requires_contract"
-          class="justify-self-start rounded-full bg-warning/10 px-3 py-1 text-xs font-semibold text-warning ring-1 ring-warning/25 ring-inset"
-        >
+        <Badge v-if="!allocation && job.requires_contract" variant="warning" class="justify-self-start">
           Vertrag erforderlich
-        </p>
+        </Badge>
         <p class="leading-relaxed whitespace-pre-line">{{ terms }}</p>
       </section>
     </Card>
 
-    <Card
-      v-if="job.dispatch_only || job.description"
-      :class="cn('grid gap-3 rounded-2xl', accentCardClass(about))"
-    >
+    <Card v-if="job.dispatch_only || job.description" accent="lilac" class="grid gap-3 rounded-2xl">
       <h3 :class="sectionTitle">
         <span :class="cn(iconChip, about.chip)"><FileText class="size-4" aria-hidden="true" /></span>
         Beschreibung
@@ -137,21 +129,19 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
       <p v-else class="leading-relaxed whitespace-pre-line">{{ job.description }}</p>
     </Card>
 
-    <Card v-if="verified" :class="cn('grid gap-3 rounded-2xl', accentCardClass(dates))">
+    <Card v-if="verified" accent="yellow" class="grid gap-3 rounded-2xl">
       <header class="flex flex-wrap items-center justify-between gap-2">
         <h3 :class="sectionTitle">
           <span :class="cn(iconChip, dates.chip)"><CalendarDays class="size-4" aria-hidden="true" /></span>
           Termine
         </h3>
-        <span
-          v-if="slots.length"
-          class="rounded-full border border-hairline px-3 py-1 text-xs text-muted-foreground"
-          >{{ slots.length }} {{ slots.length === 1 ? 'Termin' : 'Termine' }}</span
-        >
+        <Badge v-if="slots.length" variant="neutral" class="tabular-nums">
+          {{ slots.length }} {{ slots.length === 1 ? 'Termin' : 'Termine' }}
+        </Badge>
       </header>
       <div
         v-if="span"
-        class="grid gap-0.5 rounded-r-xl border-l-2 border-l-calendar-yellow bg-surface-muted/40 py-2 pl-3 pr-3"
+        class="grid gap-0.5 rounded-r-xl border-l-2 border-l-tone bg-surface-muted/40 py-2 pr-3 pl-3"
       >
         <p :class="label">Durchführungszeitraum</p>
         <p class="font-medium tabular-nums">{{ span }}</p>
@@ -159,14 +149,14 @@ const label = 'text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foregrou
       <p class="text-xs text-muted-foreground">Zeitzone: {{ job.time_zone }}</p>
       <ul
         v-if="slots.length"
-        class="max-h-96 divide-y divide-hairline overflow-y-auto rounded-xl border border-hairline bg-surface-muted/30 tabular-nums"
+        class="max-h-96 divide-y divide-hairline/80 overflow-y-auto rounded-xl border border-hairline/80 bg-surface-muted/30 tabular-nums"
       >
         <li v-for="slot in slots" :key="slot.id" class="flex items-center gap-3 px-4 py-2.5 font-medium">
           <CalendarDays :class="cn('size-4 shrink-0', dates.ink)" aria-hidden="true" />
           {{ jobTime(job.time_zone, slot.starts_at, slot.ends_at) }}
         </li>
       </ul>
-      <p v-else>Noch keine Termine geplant.</p>
+      <p v-else class="text-muted-foreground">Noch keine Termine geplant.</p>
     </Card>
   </div>
 </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import CompanyListCard from '~/components/organisms/CompanyListCard.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
@@ -10,6 +11,7 @@ import CompanyTransfer from '~/components/templates/CompanyTransfer.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
 import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import { useCompanyDirectory } from '~/composables/company/useCompanyDirectory'
 
@@ -61,7 +63,13 @@ function onStatusChange(value: unknown) {
   <CompanySelfService v-if="!canView" />
   <div v-else class="flex items-start gap-6">
     <section class="grid min-w-0 flex-1 gap-4" aria-label="Unternehmensverzeichnis">
-      <div class="flex flex-wrap items-center gap-3 rounded-3xl border surface-hero tone-mint p-4 shadow-xs">
+      <PageHeader
+        :level="2"
+        accent="mint"
+        title="Unternehmen"
+        description="Kundenorganisationen durchsuchen, bearbeiten und Kontakte verwalten."
+      />
+      <Card accent="mint" class="flex flex-wrap items-center gap-3 rounded-2xl p-4">
         <SearchField
           v-model="search"
           class="min-w-56 flex-1"
@@ -74,7 +82,7 @@ function onStatusChange(value: unknown) {
           label="Unternehmensstatus filtern"
           @update:model-value="onStatusChange"
         />
-      </div>
+      </Card>
       <CompanyListCard
         :filtered="filtered"
         :total-loaded="page.rows.length"

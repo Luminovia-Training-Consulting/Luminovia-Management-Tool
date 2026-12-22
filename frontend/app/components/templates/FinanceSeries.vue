@@ -19,6 +19,7 @@ import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceSeriesForm from '~/components/molecules/FinanceSeriesForm.vue'
 import FinanceSeriesEntries from '~/components/organisms/FinanceSeriesEntries.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 
 const props = defineProps<{ mode: FinanceMode; claim?: string; canSubmit: boolean }>()
@@ -179,8 +180,8 @@ onMounted(load)
 <template>
   <PanelDrawer open title="Teil- und Schlussrechnungen" @update:open="close">
     <div v-if="receipt" class="space-y-3">
-      <p role="status">{{ receipt }}</p>
-      <Button @click="close">Fertig</Button>
+      <Alert tone="success">{{ receipt }}</Alert>
+      <Button shape="pill" @click="close">Fertig</Button>
     </div>
     <AsyncState v-else-if="failure || !state" :state="failure ?? 'loading'" @retry="load" />
     <FinanceSeriesForm

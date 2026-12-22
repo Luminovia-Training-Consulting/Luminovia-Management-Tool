@@ -72,9 +72,13 @@ function download(id: string, kind: 'exam' | 'completion') {
       class="grid min-w-0 gap-4"
       :disabled="disabled || busy || locked"
     >
-      <Card v-if="room.exams?.documents.length || room.exams?.required" class="grid min-w-0 gap-3 p-4">
-        <h3 class="flex items-center gap-2 font-semibold">
-          <FileCheck2 class="size-4 text-primary" aria-hidden="true" />
+      <Card
+        v-if="room.exams?.documents.length || room.exams?.required"
+        accent="mint"
+        class="grid min-w-0 gap-3 rounded-2xl p-4"
+      >
+        <h3 class="font-display flex items-center gap-2 font-semibold">
+          <FileCheck2 class="size-4 text-tone" aria-hidden="true" />
           Prüfung
         </h3>
         <p v-if="!room.exams.documents.length" class="text-muted-foreground">
@@ -84,16 +88,21 @@ function download(id: string, kind: 'exam' | 'completion') {
           v-for="document in room.exams.documents"
           :key="document.id"
           variant="outline"
+          shape="pill"
           class="min-w-0 justify-self-start wrap-anywhere"
           @click="download(document.id, 'exam')"
           ><Download class="size-4" aria-hidden="true" />{{ document.name }} · Version
           {{ document.version }}</Button
         >
       </Card>
-      <Card v-if="room.access.learner && !room.access.staff" class="grid min-w-0 gap-3 p-4">
+      <Card
+        v-if="room.access.learner && !room.access.staff"
+        accent="yellow"
+        class="grid min-w-0 gap-3 rounded-2xl p-4"
+      >
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="flex items-center gap-2 font-semibold">
-            <Award class="size-4 text-primary" aria-hidden="true" />
+          <h3 class="font-display flex items-center gap-2 font-semibold">
+            <Award class="size-4 text-tone" aria-hidden="true" />
             Abschluss &amp; Bescheinigung
           </h3>
           <Badge v-if="room.completion || status?.state === 'issued'" variant="success">Ausgestellt</Badge>
@@ -104,12 +113,13 @@ function download(id: string, kind: 'exam' | 'completion') {
         <Button
           v-if="room.completion"
           variant="outline"
+          shape="pill"
           class="justify-self-start"
           @click="download(room.completion.id, 'completion')"
           ><Download class="size-4" aria-hidden="true" />Bescheinigung herunterladen</Button
         >
         <template v-else>
-          <Button variant="outline" class="justify-self-start" @click="check"
+          <Button variant="outline" shape="pill" class="justify-self-start" @click="check"
             ><CheckCircle2 class="size-4" aria-hidden="true" />Abschlussvoraussetzungen prüfen</Button
           >
           <template v-if="status">
@@ -122,7 +132,7 @@ function download(id: string, kind: 'exam' | 'completion') {
                 :value="status.verified_count"
                 :max="Math.max(status.session_count, 1)"
                 aria-label="Fortschritt der Anwesenheit"
-                class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
+                class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-tone [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-tone"
               />
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -141,6 +151,7 @@ function download(id: string, kind: 'exam' | 'completion') {
             </Alert>
             <Button
               v-if="room.writable && status.state === 'ready'"
+              shape="pill"
               class="justify-self-start"
               @click="perform(() => issueCompletion(ctx, room), true)"
               ><Award class="size-4" aria-hidden="true" />Bescheinigung ausstellen</Button
@@ -148,6 +159,7 @@ function download(id: string, kind: 'exam' | 'completion') {
             <Button
               v-if="status.state === 'issued'"
               variant="outline"
+              shape="pill"
               class="justify-self-start"
               @click="emit('reload')"
               ><RefreshCw class="size-4" aria-hidden="true" />Bescheinigung laden</Button

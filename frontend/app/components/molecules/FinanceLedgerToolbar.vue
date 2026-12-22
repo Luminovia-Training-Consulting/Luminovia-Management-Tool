@@ -43,10 +43,10 @@ const emit = defineEmits<{
       class="min-w-0 flex-1 basis-52"
       :disabled="busy"
     />
-    <Button type="submit" variant="outline" :disabled="busy">Suchen</Button>
+    <Button type="submit" variant="tinted" shape="pill" :disabled="busy">Suchen</Button>
   </form>
-  <Card v-if="exportsOnly" class="space-y-2">
-    <p>{{ selectedCount }} von maximal 100 Rechnungen ausgewählt</p>
+  <Card v-if="exportsOnly" accent="yellow" class="space-y-3 rounded-2xl p-4">
+    <p class="font-medium tabular-nums">{{ selectedCount }} von maximal 100 Rechnungen ausgewählt</p>
     <p class="text-sm text-muted-foreground">
       Der Export speichert eine Momentaufnahme im System. Die Beträge verwenden die Originalwährung.
       Steueranteile sind nicht erfasst.
@@ -55,11 +55,16 @@ const emit = defineEmits<{
       <ExportButton
         format="csv"
         variant="default"
+        class="rounded-full"
         :disabled="busy || !selectedCount"
         @click="emit('export', 'csv')"
         >CSV exportieren</ExportButton
       >
-      <ExportButton format="json" :disabled="busy || !selectedCount" @click="emit('export', 'json')"
+      <ExportButton
+        format="json"
+        class="rounded-full"
+        :disabled="busy || !selectedCount"
+        @click="emit('export', 'json')"
         >JSON exportieren</ExportButton
       >
     </div>

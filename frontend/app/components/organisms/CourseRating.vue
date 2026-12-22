@@ -2,6 +2,9 @@
 import { ref } from 'vue'
 import type { OwnReview, ReviewChange } from '~/lib/course-learning'
 import { courseTime } from '~/lib/course-library'
+import { featureAccent } from '~/lib/feature-accents'
+import FieldLabel from '~/components/atoms/FieldLabel.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
@@ -14,33 +17,57 @@ const comment = ref(previous?.comment ?? '')
 const withdrawing = ref(false)
 </script>
 <template>
-  <Card class="grid min-w-0 content-start gap-3 text-sm">
-    <header>
-      <h2 class="wrap-anywhere text-base font-semibold">{{ course.title }}</h2>
-      <p class="text-muted-foreground">{{ course.lecturer_name }} · {{ courseTime(course.ends_at, null) }}</p>
+  <Card
+    :accent="featureAccent(course.course_run_id).tone"
+    class="grid min-w-0 content-start gap-4 rounded-2xl text-sm"
+  >
+    <header class="space-y-1">
+      <h3 class="font-display text-lg font-semibold tracking-tight wrap-anywhere">{{ course.title }}</h3>
+      <p class="text-muted-foreground tabular-nums">
+        {{ course.lecturer_name }} · {{ courseTime(course.ends_at, null) }}
+      </p>
     </header>
-    <p v-if="previous?.hidden">Bewertung ausgeblendet. {{ previous.moderation_reason }}</p>
-    <div v-if="withdrawing" class="grid gap-3">
+    <Alert v-if="previous?.hidden" tone="warning">
+      Bewertung ausgeblendet. {{ previous.moderation_reason }}
+    </Alert>
+    <Alert v-if="withdrawing" tone="destructive" class="grid gap-3">
       <p>Diese Bewertung dauerhaft zurückziehen?</p>
-      <Button :disabled="disabled" variant="destructive" @click="$emit('change', { kind: 'withdraw' })"
-        >Bewertung zurückziehen</Button
-      ><Button variant="outline" :disabled="disabled" @click="withdrawing = false">Abbrechen</Button>
-    </div>
+      <div class="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          shape="pill"
+          :disabled="disabled"
+          variant="destructive"
+          @click="$emit('change', { kind: 'withdraw' })"
+          >Bewertung zurückziehen</Button
+        >
+        <Button size="sm" shape="pill" variant="outline" :disabled="disabled" @click="withdrawing = false"
+          >Abbrechen</Button
+        >
+      </div>
+    </Alert>
     <form
       v-else
-      class="grid min-w-0 gap-3"
+      class="grid min-w-0 gap-3.5"
       @submit.prevent="$emit('change', { kind: 'save', rating: Number(rating), comment })"
     >
-      <label
-        >Bewertung<Select v-model="rating" :disabled="disabled" required
-          ><option value="">Bitte wählen</option>
-          <option v-for="n in 5" :key="n" :value="String(n)">{{ n }} von 5</option></Select
-        ></label
-      >
-      <label>Kommentar<Textarea v-model="comment" :disabled="disabled" maxlength="2000" rows="3" /></label>
-      <div class="flex flex-wrap gap-2">
-        <Button type="submit" :disabled="disabled || !rating">Bewertung speichern</Button
-        ><Button v-if="previous" variant="outline" :disabled="disabled" @click="withdrawing = true"
+      <FieldLabel label="Bewertung">
+        <Select v-model="rating" :disabled="disabled" required>
+          <option value="">Bitte wählen</option>
+          <option v-for="n in 5" :key="n" :value="String(n)">{{ n }} von 5</option>
+        </Select>
+      </FieldLabel>
+      <FieldLabel label="Kommentar">
+        <Textarea v-model="comment" :disabled="disabled" maxlength="2000" rows="3" />
+      </FieldLabel>
+      <div class="flex flex-wrap gap-2 pt-1">
+        <Button type="submit" shape="pill" :disabled="disabled || !rating">Bewertung speichern</Button>
+        <Button
+          v-if="previous"
+          variant="outline"
+          shape="pill"
+          :disabled="disabled"
+          @click="withdrawing = true"
           >Zurückziehen</Button
         >
       </div>

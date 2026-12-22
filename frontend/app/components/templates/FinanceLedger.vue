@@ -43,7 +43,9 @@ const {
 </script>
 <template>
   <section class="space-y-4" :aria-label="exportsOnly ? 'Rechnungen exportieren' : 'Rechnungsbuch'">
-    <h3 class="text-base font-semibold">{{ exportsOnly ? 'Rechnungen exportieren' : 'Rechnungsbuch' }}</h3>
+    <h3 class="font-display text-lg font-semibold tracking-tight">
+      {{ exportsOnly ? 'Rechnungen exportieren' : 'Rechnungsbuch' }}
+    </h3>
     <AsyncState v-if="linked && busy" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="load()" />
     <template v-else>
@@ -60,13 +62,14 @@ const {
       />
       <template v-if="!linked">
         <Alert v-if="saved" tone="success">Buchung gespeichert.</Alert>
-        <Button v-if="scope === 'personal' && !exportsOnly" variant="outline" as-child>
+        <Button v-if="scope === 'personal' && !exportsOnly" variant="tinted" shape="pill" as-child>
           <RouterLink to="/finance?invoice=new"
             ><FilePlus2 aria-hidden="true" />Eigene Rechnung einreichen</RouterLink
           >
         </Button>
         <Button
           v-if="manager && source === 'customer' && !exportsOnly"
+          shape="pill"
           :disabled="busy"
           @click="panel = 'new'"
           ><Plus aria-hidden="true" />Kundenrechnung erfassen</Button
@@ -106,7 +109,7 @@ const {
         />
         <AsyncState v-if="busy && !rows.length" state="loading" />
         <AsyncState v-else-if="!rows.length" state="empty" />
-        <Button v-if="more" variant="outline" :disabled="busy" @click="load(true)"
+        <Button v-if="more" variant="tinted" shape="pill" :disabled="busy" @click="load(true)"
           >Weitere Rechnungen laden</Button
         >
       </template>

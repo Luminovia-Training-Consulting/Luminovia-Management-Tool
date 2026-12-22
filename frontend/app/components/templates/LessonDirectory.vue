@@ -102,27 +102,36 @@ function page(next: boolean) {
   <AsyncState v-if="value === undefined" :state="status" @retry="reload" />
   <AsyncState v-else-if="!value" state="empty" message="Das Klassenbuch erfordert ein aktives LMS." />
   <template v-else>
-    <div v-if="value.scopes.length > 1" class="flex flex-wrap gap-2">
+    <div
+      v-if="value.scopes.length > 1"
+      class="inline-flex max-w-full flex-wrap items-center gap-1.5 justify-self-start rounded-2xl border border-hairline/80 bg-surface-muted/50 p-1.5"
+    >
       <Button
         v-for="scope in value.scopes"
         :key="scope"
-        :variant="scope === value.scope ? 'default' : 'outline'"
+        shape="pill"
+        size="sm"
+        :variant="scope === value.scope ? 'default' : 'ghost'"
         :aria-pressed="scope === value.scope"
         @click="filter = { scope, cursors: [] }"
         >{{ labels[scope] }}</Button
       >
     </div>
     <AsyncState v-if="!value.items.length" state="empty" />
-    <Card v-else class="divide-y py-0">
+    <Card
+      v-else
+      :accent="evidence ? 'mint' : 'peach'"
+      class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0"
+    >
       <NuxtLink
         v-for="row in value.items"
         :key="row.session_id"
         :to="{ path: '/delivery', query: evidence ? { session: row.session_id } : { log: row.session_id } }"
-        class="flex flex-wrap items-center justify-between gap-2 py-4 text-sm hover:text-primary"
+        class="flex flex-wrap items-center justify-between gap-2 px-5 py-4 text-sm transition-colors hover:bg-surface-muted/60 hover:text-primary"
       >
         <div class="min-w-0 wrap-anywhere">
-          <h2 class="font-semibold">{{ row.title }}</h2>
-          <p class="text-muted-foreground">
+          <h3 class="font-semibold">{{ row.title }}</h3>
+          <p class="text-muted-foreground tabular-nums">
             {{ row.lecturer_name }} · {{ courseTime(row.scheduled_start, row.time_zone) }} ·
             {{ row.time_zone }}
           </p>
@@ -135,7 +144,7 @@ function page(next: boolean) {
     <ExportButton
       v-if="evidence && value.items.length"
       format="csv"
-      class="justify-self-start"
+      class="justify-self-start rounded-full"
       :disabled="busy"
       @click="exportPage"
       >Aktuelle Seite als CSV</ExportButton
@@ -143,12 +152,16 @@ function page(next: boolean) {
     <Alert v-if="transferError" tone="destructive">{{ transferError }}</Alert>
     <nav
       v-if="value.has_more || filter.cursors.length"
-      class="flex items-center justify-between"
+      class="flex items-center justify-between gap-2"
       aria-label="Terminseiten"
     >
-      <Button variant="outline" :disabled="!filter.cursors.length" @click="page(false)">Zurück</Button> Seite
-      {{ filter.cursors.length + 1 }}
-      <Button variant="outline" :disabled="!value.has_more" @click="page(true)">Weiter</Button>
+      <Button variant="outline" shape="pill" :disabled="!filter.cursors.length" @click="page(false)"
+        >Zurück</Button
+      >
+      <span class="text-sm font-medium text-muted-foreground tabular-nums"
+        >Seite {{ filter.cursors.length + 1 }}</span
+      >
+      <Button variant="outline" shape="pill" :disabled="!value.has_more" @click="page(true)">Weiter</Button>
     </nav>
   </template>
 </template>

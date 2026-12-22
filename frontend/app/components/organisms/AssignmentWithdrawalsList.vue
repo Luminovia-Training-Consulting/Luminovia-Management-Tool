@@ -20,13 +20,18 @@ const emit = defineEmits<{ retry: [] }>()
   <AsyncState v-if="!withdrawals" :state="state" @retry="emit('retry')" />
   <AsyncState v-else-if="!withdrawals.items.length" state="empty" message="Keine Rücktrittsanfragen." />
   <template v-else>
-    <Card v-for="w in withdrawals.items" :key="w.id" class="flex flex-wrap justify-between gap-3">
+    <Card
+      v-for="w in withdrawals.items"
+      :key="w.id"
+      accent="peach"
+      class="flex flex-wrap justify-between gap-3 rounded-2xl"
+    >
       <div class="min-w-0 wrap-anywhere">
         <Badge>{{ releaseStatus[w.status] }}</Badge>
         <h3 class="mt-2 font-semibold">{{ w.job_title }}</h3>
         <p class="text-sm text-muted-foreground">{{ w.lecturer_name }} · {{ shortInstant(w.created_at) }}</p>
       </div>
-      <Button as-child variant="outline">
+      <Button as-child variant="outline" shape="pill">
         <RouterLink
           :to="
             w.can_review && manage

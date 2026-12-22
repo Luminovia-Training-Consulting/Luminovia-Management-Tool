@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { MailPlus, LoaderCircle } from 'lucide-vue-next'
 import { ref } from 'vue'
+import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import type { Person, SendResult } from '~/lib/people-directory'
@@ -40,8 +41,10 @@ const outcomes = {
     :class="person.account && !person.account.active && 'bg-danger/5'"
   >
     <div class="min-w-0 space-y-1">
-      <h3 class="font-semibold wrap-anywhere">{{ person.display_name || 'Ohne Anzeigenamen' }}</h3>
-      <p class="text-xs text-muted-foreground">
+      <h3 class="font-display font-semibold wrap-anywhere">
+        {{ person.display_name || 'Ohne Anzeigenamen' }}
+      </h3>
+      <p class="text-xs text-muted-foreground tabular-nums">
         <code>{{ person.luminovia_user_id }}</code> {{ person.country }}
       </p>
       <p
@@ -50,9 +53,15 @@ const outcomes = {
       >
         {{ person.bio_de?.trim() || person.bio_en }}
       </p>
-      <Button v-if="details" size="sm" variant="outline" :aria-expanded="expanded" @click="$emit('toggle')">{{
-        expanded ? 'Schließen' : person.account ? 'Dokumente prüfen' : 'Profil ansehen'
-      }}</Button>
+      <Button
+        v-if="details"
+        size="sm"
+        shape="pill"
+        variant="outline"
+        :aria-expanded="expanded"
+        @click="$emit('toggle')"
+        >{{ expanded ? 'Schließen' : person.account ? 'Dokumente prüfen' : 'Profil ansehen' }}</Button
+      >
     </div>
     <div v-if="person.account || (inspect && person.readiness)" class="grid gap-3">
       <div v-if="person.account" class="flex flex-wrap items-center gap-2">
@@ -60,8 +69,8 @@ const outcomes = {
           roles[role] ?? role
         }}</Badge>
         <Badge v-if="!person.account.active" variant="destructive">Gesperrt</Badge>
-        <Badge v-else-if="allowed" variant="secondary">Einrichtung offen</Badge>
-        <Badge v-else variant="secondary">Aktiv</Badge>
+        <Badge v-else-if="allowed" variant="warning">Einrichtung offen</Badge>
+        <Badge v-else variant="success">Aktiv</Badge>
       </div>
       <dl v-else-if="person.readiness" class="grid gap-3 sm:grid-cols-3">
         <div>
@@ -79,7 +88,7 @@ const outcomes = {
         <div>
           <dt class="mb-1 text-xs text-muted-foreground">Konto</dt>
           <dd>
-            <Badge :variant="person.readiness.setup ? 'success' : 'secondary'">{{
+            <Badge :variant="person.readiness.setup ? 'success' : 'warning'">{{
               person.readiness.setup ? 'Eingerichtet' : 'Einrichtung offen'
             }}</Badge>
           </dd>
@@ -93,17 +102,12 @@ const outcomes = {
           </dd>
         </div>
       </dl>
-      <p
-        v-if="status"
-        role="status"
-        class="text-sm"
-        :class="status === 'requested' ? 'text-success' : 'text-danger'"
-      >
+      <Alert v-if="status" :tone="status === 'requested' ? 'success' : 'destructive'" role="status">
         {{ outcomes[status] }}
-      </p>
-      <p v-if="activation && person.account && activationError" role="alert" class="text-sm text-danger">
+      </Alert>
+      <Alert v-if="activation && person.account && activationError" tone="destructive">
         {{ activationError }}
-      </p>
+      </Alert>
       <div
         v-if="
           (!confirm && allowed && status !== 'requested' && status !== 'changed' && status !== 'denied') ||
@@ -115,6 +119,7 @@ const outcomes = {
           v-if="!confirm && allowed && status !== 'requested' && status !== 'changed' && status !== 'denied'"
           variant="outline"
           size="sm"
+          shape="pill"
           type="button"
           :disabled="blocked"
           @click="$emit('resend')"
@@ -127,6 +132,7 @@ const outcomes = {
           v-if="activation && person.account && !activationError && !confirm"
           variant="outline"
           size="sm"
+          shape="pill"
           :disabled="blocked"
           @click="confirm = true"
           >{{ person.account.active ? 'Konto deaktivieren' : 'Konto aktivieren' }}</Button
@@ -146,12 +152,15 @@ const outcomes = {
         </p>
         <Button
           size="sm"
+          shape="pill"
           :variant="person.account.active ? 'destructive' : 'default'"
           :disabled="blocked"
           @click="$emit('activate')"
           >{{ person.account.active ? 'Deaktivieren' : 'Aktivieren' }}</Button
         >
-        <Button size="sm" variant="outline" :disabled="blocked" @click="confirm = false">Abbrechen</Button>
+        <Button size="sm" shape="pill" variant="outline" :disabled="blocked" @click="confirm = false"
+          >Abbrechen</Button
+        >
       </div>
     </div>
   </article>

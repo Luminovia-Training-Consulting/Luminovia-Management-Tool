@@ -24,6 +24,8 @@ import {
 } from '~/lib/company-lecturer-decisions'
 import { blockLecturerForCompany } from '~/lib/company-roster'
 import { scopedRpc } from '~/lib/scoped-rpc'
+import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 import type { CourseDetail, PriceView } from '~/lib/course-library'
@@ -232,12 +234,12 @@ const tabs = computed<TabItem[]>(() => [
     label="Kursbereich"
     activation-mode="manual"
     class="min-w-0 gap-4 text-sm"
-    list-class="grid grid-cols-2 gap-1 rounded-lg border-0 bg-muted p-1 sm:grid-cols-4"
-    trigger-class="min-h-11 px-1 text-xs data-[state=active]:bg-card data-[state=active]:shadow-sm"
+    list-class="grid w-full grid-cols-2 gap-1.5 rounded-2xl p-1.5 sm:grid-cols-3 lg:grid-cols-5"
+    trigger-class="min-h-10 px-2.5 text-xs"
   >
     <template #overview>
       <CourseOverview :course="course" />
-      <Button v-if="!course.archived_at" variant="outline" class="mt-3" as-child
+      <Button v-if="!course.archived_at" variant="accent" shape="pill" class="mt-3" as-child
         ><NuxtLink :to="'/readiness/' + course.id">Kursvorbereitung öffnen</NuxtLink></Button
       >
     </template>
@@ -291,12 +293,12 @@ const tabs = computed<TabItem[]>(() => [
           />
         </CourseOrderRow>
       </ul>
-      <p v-else class="text-muted-foreground">Keine sichtbaren Aufträge für diese Durchführung.</p>
+      <AsyncState v-else state="empty" message="Keine sichtbaren Aufträge für diese Durchführung." />
     </template>
     <template v-for="area in roomSections" :key="area" #[area]>
-      <p v-if="course.archived_at" class="text-muted-foreground">
+      <Alert v-if="course.archived_at" tone="info">
         Für archivierte Kurse ist dieser Bereich geschlossen.
-      </p>
+      </Alert>
       <CourseRoom
         v-else-if="section === area"
         :teaching="area === 'teaching'"

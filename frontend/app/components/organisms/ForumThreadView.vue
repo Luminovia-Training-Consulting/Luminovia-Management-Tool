@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import ForumPostItem from '~/components/organisms/ForumPostItem.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
@@ -36,35 +38,54 @@ defineEmits<{
 </script>
 
 <template>
-  <template v-if="context.selected">
-    <div class="space-y-2">
-      <p class="text-sm text-muted-foreground">
-        {{ context.selected.category_label_de }} {{ context.selected.pinned ? '· Angeheftet' : '' }}
-        {{ context.selected.locked ? '· Gesperrt' : '' }}
-        {{ context.selected.archived ? '· Archiviert' : '' }}
-      </p>
-      <h2 class="text-xl font-semibold">{{ context.selected.title }}</h2>
-      <div class="flex flex-wrap gap-2">
-        <Button variant="outline" :disabled="busy" @click="$emit('action', { action: 'subscribe' })">{{
-          context.selected.subscribed ? 'Abo beenden' : 'Abonnieren'
-        }}</Button>
-        <Button v-if="context.selected.accepted_post_id" variant="secondary" as-child>
-          <a :href="'#post-' + context.selected.accepted_post_id">Zur Lösung</a>
-        </Button>
-        <template v-if="context.moderator">
-          <Button variant="ghost" :disabled="busy" @click="$emit('action', { action: 'pinned' })">{{
-            context.selected.pinned ? 'Lösen' : 'Anheften'
-          }}</Button>
-          <Button variant="ghost" :disabled="busy" @click="$emit('action', { action: 'locked' })">{{
-            context.selected.locked ? 'Entsperren' : 'Sperren'
-          }}</Button>
-          <Button variant="ghost" :disabled="busy" @click="$emit('action', { action: 'archived' })">{{
-            context.selected.archived ? 'Wiederherstellen' : 'Archivieren'
-          }}</Button>
-        </template>
-      </div>
+  <Card v-if="context.selected" accent="blue" class="space-y-3 rounded-2xl p-5">
+    <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      <Badge variant="tone">{{ context.selected.category_label_de }}</Badge>
+      <Badge v-if="context.selected.pinned" variant="info">Angeheftet</Badge>
+      <Badge v-if="context.selected.locked" variant="warning">Gesperrt</Badge>
+      <Badge v-if="context.selected.archived" variant="neutral">Archiviert</Badge>
     </div>
-  </template>
+    <h3 class="font-display text-xl font-semibold wrap-anywhere">{{ context.selected.title }}</h3>
+    <div class="flex flex-wrap gap-2">
+      <Button
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="$emit('action', { action: 'subscribe' })"
+        >{{ context.selected.subscribed ? 'Abo beenden' : 'Abonnieren' }}</Button
+      >
+      <Button v-if="context.selected.accepted_post_id" variant="tinted" size="sm" shape="pill" as-child>
+        <a :href="'#post-' + context.selected.accepted_post_id">Zur Lösung</a>
+      </Button>
+      <template v-if="context.moderator">
+        <Button
+          variant="ghost"
+          size="sm"
+          shape="pill"
+          :disabled="busy"
+          @click="$emit('action', { action: 'pinned' })"
+          >{{ context.selected.pinned ? 'Lösen' : 'Anheften' }}</Button
+        >
+        <Button
+          variant="ghost"
+          size="sm"
+          shape="pill"
+          :disabled="busy"
+          @click="$emit('action', { action: 'locked' })"
+          >{{ context.selected.locked ? 'Entsperren' : 'Sperren' }}</Button
+        >
+        <Button
+          variant="ghost"
+          size="sm"
+          shape="pill"
+          :disabled="busy"
+          @click="$emit('action', { action: 'archived' })"
+          >{{ context.selected.archived ? 'Wiederherstellen' : 'Archivieren' }}</Button
+        >
+      </template>
+    </div>
+  </Card>
   <Disclosure
     v-if="
       compose ||
@@ -73,16 +94,18 @@ defineEmits<{
     "
     v-model:open="editorOpen"
     :label="compose ? 'Neues Thema' : 'Thema bearbeiten'"
-    class="rounded-lg"
+    class="rounded-2xl"
   >
     <form class="grid gap-3" @submit.prevent="$emit('topic')">
-      <label>Titel<Input v-model="title" required maxlength="200" /></label>
-      <label>
+      <label class="grid gap-1 text-sm font-medium"
+        >Titel<Input v-model="title" required maxlength="200"
+      /></label>
+      <label class="grid gap-1 text-sm font-medium">
         Kategorie<Select v-model="category" required>
           <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.label_de }}</option>
         </Select>
       </label>
-      <label v-if="compose">
+      <label v-if="compose" class="grid gap-1 text-sm font-medium">
         Beitrag<Textarea
           v-model="message"
           required
@@ -90,7 +113,7 @@ defineEmits<{
           placeholder="## Überschrift oder > Zitat"
         />
       </label>
-      <Button type="submit" :disabled="busy || !categories.length">{{
+      <Button type="submit" shape="pill" class="justify-self-start" :disabled="busy || !categories.length">{{
         compose ? 'Thema erstellen' : 'Thema speichern'
       }}</Button>
     </form>
@@ -103,27 +126,33 @@ defineEmits<{
     :busy="busy"
     @action="$emit('action', $event)"
   />
-  <form
+  <Card
     v-if="context.selected && editable(context.selected) && context.posts.length < 500"
-    class="grid gap-3"
-    @submit.prevent="$emit('reply')"
+    accent="blue"
+    class="rounded-2xl p-5"
   >
-    <div v-if="quote">
-      <blockquote class="max-h-36 overflow-auto whitespace-pre-wrap border-s-2 ps-3 text-muted-foreground">
-        {{ quote }}
-      </blockquote>
-      <Button variant="ghost" @click="quote = ''">Zitat entfernen</Button>
-    </div>
-    <label>
-      Antwort<Textarea
-        id="forum-response"
-        v-model="message"
-        required
-        maxlength="40000"
-        placeholder="## Überschrift oder > Zitat"
-      />
-    </label>
-    <Button type="submit" :disabled="busy || !message.trim()">Antwort senden</Button>
-  </form>
-  <p v-else-if="context.selected" class="text-muted-foreground">Keine weiteren Antworten möglich.</p>
+    <form class="grid gap-3" @submit.prevent="$emit('reply')">
+      <div v-if="quote" class="space-y-2">
+        <blockquote
+          class="max-h-36 overflow-auto rounded-e-lg border-s-2 border-tone bg-surface-muted/40 py-2 ps-3 pe-2 text-sm whitespace-pre-wrap text-muted-foreground"
+        >
+          {{ quote }}
+        </blockquote>
+        <Button variant="ghost" size="sm" shape="pill" @click="quote = ''">Zitat entfernen</Button>
+      </div>
+      <label class="grid gap-1 text-sm font-medium">
+        Antwort<Textarea
+          id="forum-response"
+          v-model="message"
+          required
+          maxlength="40000"
+          placeholder="## Überschrift oder > Zitat"
+        />
+      </label>
+      <Button type="submit" shape="pill" class="justify-self-start" :disabled="busy || !message.trim()"
+        >Antwort senden</Button
+      >
+    </form>
+  </Card>
+  <p v-else-if="context.selected" class="text-sm text-muted-foreground">Keine weiteren Antworten möglich.</p>
 </template>

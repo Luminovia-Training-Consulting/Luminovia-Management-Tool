@@ -28,11 +28,11 @@ function statusVariant(status: LedgerRow['status']) {
 }
 </script>
 <template>
-  <Card class="space-y-2 break-words">
+  <Card accent="yellow" class="space-y-2 rounded-2xl wrap-anywhere">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="min-w-0 space-y-1">
         <div class="flex flex-wrap items-center gap-2">
-          <h3 class="font-semibold">{{ row.number }}</h3>
+          <h3 class="font-display font-semibold tracking-tight">{{ row.number }}</h3>
           <Badge :variant="statusVariant(row.status)">{{ statusLabel }}</Badge>
         </div>
         <p class="text-sm text-muted-foreground">
@@ -42,13 +42,14 @@ function statusVariant(status: LedgerRow['status']) {
       </div>
       <Button
         v-if="exportsOnly"
-        :variant="selected ? 'default' : 'outline'"
+        :variant="selected ? 'default' : 'tinted'"
+        shape="pill"
         :aria-pressed="selected"
         :disabled="busy || (!selected && selectionFull)"
         @click="emit('toggle', row.id)"
         >{{ selected ? 'Ausgewählt' : 'Auswählen' }}</Button
       >
-      <ExportButton v-else format="pdf" :disabled="busy" @click="emit('pdf', row)"
+      <ExportButton v-else format="pdf" class="rounded-full" :disabled="busy" @click="emit('pdf', row)"
         >Rechnung als PDF</ExportButton
       >
     </div>
@@ -59,7 +60,8 @@ function statusVariant(status: LedgerRow['status']) {
     </div>
     <Button
       v-if="row.kind === 'customer_invoice' && !exportsOnly"
-      variant="outline"
+      variant="tinted"
+      shape="pill"
       size="sm"
       :disabled="busy"
       @click="emit('inspect', row)"
@@ -71,7 +73,11 @@ function statusVariant(status: LedgerRow['status']) {
       label="Aufträge und Zahlungen"
     >
       <p v-for="(job, index) in row.assignments" :key="index">{{ job.title }} · {{ job.customer_name }}</p>
-      <div v-for="payment in row.payments" :key="payment.id" class="flex flex-wrap items-center gap-2 py-1">
+      <div
+        v-for="payment in row.payments"
+        :key="payment.id"
+        class="flex flex-wrap items-center gap-2 border-b border-hairline/80 py-1.5 last:border-b-0"
+      >
         <span>{{ payment.reference }}</span>
         <Badge :variant="payment.voided_at ? 'destructive' : payment.reverses_id ? 'warning' : 'success'">{{
           payment.voided_at ? 'Storniert' : payment.reverses_id ? 'Rückzahlung' : 'Zahlung'

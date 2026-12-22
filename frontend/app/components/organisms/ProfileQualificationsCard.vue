@@ -4,6 +4,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileTopicPicker from '~/components/molecules/ProfileTopicPicker.vue'
 import ProfileEvidence from '~/components/organisms/ProfileEvidence.vue'
 import Badge from '~/components/ui/Badge.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import type { Qualification } from '~/lib/profile'
@@ -62,9 +63,9 @@ function verificationVariant(row: Qualification) {
     <p v-else-if="!qualifications.length" class="text-sm text-muted-foreground">
       Keine Qualifikationen hinterlegt.
     </p>
-    <ul v-else class="divide-y divide-hairline">
+    <ul v-else class="divide-y divide-hairline/80">
       <li v-for="row in qualifications" :key="row.id" class="grid gap-3 py-3 text-sm">
-        <div class="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_11.5rem_6.5rem] sm:gap-3">
+        <div class="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(11.5rem,auto)_auto] sm:gap-3">
           <span class="min-w-0 font-medium wrap-anywhere">
             {{ row.title }} {{ row.archived ? '(archiviert)' : '' }}
           </span>
@@ -102,7 +103,7 @@ function verificationVariant(row: Qualification) {
         />
       </li>
     </ul>
-    <p v-if="topicError" class="text-sm text-danger" role="alert">{{ topicError }}</p>
+    <Alert v-if="topicError" tone="destructive">{{ topicError }}</Alert>
     <Button v-if="topicError" variant="outline" size="sm" shape="pill" @click="$emit('retry-topics')">
       Neu laden
     </Button>

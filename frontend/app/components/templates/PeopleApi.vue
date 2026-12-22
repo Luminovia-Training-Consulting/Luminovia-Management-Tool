@@ -11,6 +11,7 @@ import {
 } from '~/lib/managed-account'
 import type { Person } from '~/lib/people-directory'
 import type { PeopleContext } from '~/lib/people-details'
+import Alert from '~/components/ui/Alert.vue'
 import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
@@ -89,38 +90,42 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <Card class="m-4 grid min-w-0 gap-4 p-4">
-    <h3 class="font-semibold">Planungs-API · {{ person.display_name }}</h3>
-    <p v-if="message" role="status">{{ message }}</p>
+  <Card accent="lilac" class="m-4 grid min-w-0 gap-4 rounded-2xl p-4">
+    <h3 class="font-display font-semibold">Planungs-API · {{ person.display_name }}</h3>
+    <Alert v-if="message" :tone="failed ? 'destructive' : 'info'">{{ message }}</Alert>
     <AsyncState v-if="!current" :state="failed ? 'unavailable' : 'loading'" @retry="request()" />
     <template v-else-if="credential">
-      <p>
+      <Alert tone="warning">
         Der Schlüssel wird nur jetzt angezeigt. Bewahre ihn sicher auf. Beim Tabwechsel wird er ausgeblendet.
-      </p>
+      </Alert>
       <code class="break-all select-all">{{ credential }}</code>
-      <Button class="justify-self-start" @click="clear">Schlüssel ausblenden</Button>
+      <Button shape="pill" class="justify-self-start" @click="clear">Schlüssel ausblenden</Button>
     </template>
     <template v-else-if="review">
-      <p v-if="review === 'scopes'">
+      <Alert v-if="review === 'scopes'" tone="info">
         Neue Freigabe für {{ person.display_name }} ·
         {{ draft.map((scope) => names[scope]).join(', ') || 'Kein Zugriff' }}. Schlüssel mit entfernten
         Rechten werden widerrufen.
-      </p>
-      <p v-else-if="review === 'issue'">
+      </Alert>
+      <Alert v-else-if="review === 'issue'" tone="info">
         Schlüssel „{{ label }}“ für {{ person.display_name }} erstellen?
         {{ grants.map((scope) => names[scope]).join(', ') }} · {{ days }} Tage
-      </p>
-      <p v-else>
+      </Alert>
+      <Alert v-else tone="warning">
         Schlüssel „{{ current.tokens.find((item) => item.id === target)?.label }}“ unwiderruflich sperren?
-      </p>
+      </Alert>
       <div class="flex flex-wrap gap-2">
-        <Button :disabled="busy" @click="request(true)">Bestätigen</Button
-        ><Button :disabled="busy" variant="outline" @click="review = undefined">Abbrechen</Button>
+        <Button shape="pill" :disabled="busy" @click="request(true)">Bestätigen</Button
+        ><Button shape="pill" :disabled="busy" variant="outline" @click="review = undefined"
+          >Abbrechen</Button
+        >
       </div>
     </template>
     <template v-else>
-      <p v-if="!current.eligible">Dieses Konto kann aktuell keine neuen API-Rechte erhalten.</p>
-      <fieldset class="grid min-w-0 gap-1">
+      <Alert v-if="!current.eligible" tone="info"
+        >Dieses Konto kann aktuell keine neuen API-Rechte erhalten.</Alert
+      >
+      <fieldset class="grid min-w-0 gap-2">
         <legend class="font-medium">Freigabe für das Konto</legend>
         <Checkbox
           v-for="scope in accountApiScopes"
@@ -132,6 +137,7 @@ onUnmounted(() => {
         >
         <Button
           variant="outline"
+          shape="pill"
           class="justify-self-start"
           :disabled="busy || (!current.eligible && !!draft.length)"
           @click="review = 'scopes'"
@@ -140,11 +146,13 @@ onUnmounted(() => {
       </fieldset>
       <form
         v-if="current.eligible && current.scopes.length"
-        class="grid gap-2"
+        class="grid gap-3"
         @submit.prevent="review = 'issue'"
       >
-        <label class="grid gap-1">Schlüsselname<Input v-model="label" maxlength="120" required /></label>
-        <label class="grid gap-1"
+        <label class="grid gap-1 text-sm font-medium"
+          >Schlüsselname<Input v-model="label" maxlength="120" required
+        /></label>
+        <label class="grid gap-1 text-sm font-medium"
           >Gültigkeit in Tagen<Input v-model="days" type="number" step="1" min="1" max="90" required
         /></label>
         <Checkbox
@@ -154,17 +162,21 @@ onUnmounted(() => {
           @update:model-value="toggle(grants, scope, $event)"
           >{{ names[scope] }}</Checkbox
         >
-        <Button type="submit" class="justify-self-start" :disabled="busy || !grants.length || !label.trim()"
+        <Button
+          type="submit"
+          shape="pill"
+          class="justify-self-start"
+          :disabled="busy || !grants.length || !label.trim()"
           >Schlüssel erstellen</Button
         >
       </form>
-      <ul class="divide-y">
+      <ul class="divide-y divide-hairline/80">
         <li
           v-for="item in current.tokens"
           :key="item.id"
-          class="grid min-w-0 gap-2 py-2 text-sm wrap-anywhere"
+          class="grid min-w-0 gap-2 py-2.5 text-sm wrap-anywhere"
         >
-          <strong
+          <strong class="tabular-nums"
             >{{ item.label }} ·
             {{
               item.revoked_at
@@ -172,10 +184,12 @@ onUnmounted(() => {
                 : 'Gültig bis ' + new Date(item.expires_at).toLocaleDateString('de-DE')
             }}</strong
           >
-          <p>{{ item.scopes.map((scope) => names[scope]).join(', ') }}</p>
+          <p class="text-muted-foreground">{{ item.scopes.map((scope) => names[scope]).join(', ') }}</p>
           <Button
             v-if="!item.revoked_at"
             variant="outline"
+            size="sm"
+            shape="pill"
             class="justify-self-start"
             :disabled="busy"
             @click="((target = item.id), (review = 'revoke'))"

@@ -67,27 +67,27 @@ function page(next?: AcademyTimetableCursor | null) {
       <form class="grid min-w-0 items-end gap-3 text-sm sm:grid-cols-3" @submit.prevent="apply()">
         <label>Von<Input v-model="from" type="date" required /></label>
         <label>Bis<Input v-model="until" type="date" required /></label>
-        <Button type="submit">Anzeigen</Button>
+        <Button type="submit" shape="pill">Anzeigen</Button>
       </form>
       <p v-if="invalid" role="alert" class="text-danger">
         Bitte einen Zeitraum von höchstens 31 Tagen auswählen.
       </p>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" @click="apply(-1)">Vorheriger Zeitraum</Button>
-        <Button variant="outline" @click="apply(1)">Nächster Zeitraum</Button>
-        <Button variant="ghost" @click="reload">Aktualisieren</Button>
+        <Button variant="outline" shape="pill" @click="apply(-1)">Vorheriger Zeitraum</Button>
+        <Button variant="outline" shape="pill" @click="apply(1)">Nächster Zeitraum</Button>
+        <Button variant="ghost" shape="pill" @click="reload">Aktualisieren</Button>
       </div>
       <AsyncState v-if="!value" :state="status" @retry="reload" />
       <template v-else>
         <AsyncState v-if="!value.rows.length" state="empty" />
-        <Card v-else class="divide-y py-0">
+        <Card v-else accent="blue" class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0">
           <NuxtLink
             v-for="row in value.rows"
             :key="row.session_id"
             :to="{ path: '/lms', query: { run: row.course_run_id } }"
-            class="grid min-w-0 gap-1 py-4 wrap-anywhere text-sm hover:text-primary"
+            class="grid min-w-0 gap-1 px-5 py-4 text-sm transition-colors wrap-anywhere hover:bg-muted/40 hover:text-primary"
           >
-            <h2 class="font-semibold">{{ row.course_title }}</h2>
+            <h2 class="font-display font-semibold">{{ row.course_title }}</h2>
             <p>
               {{ courseTime(row.starts_at, row.time_zone) }} – {{ courseTime(row.ends_at, row.time_zone) }} ·
               {{ row.time_zone }}
@@ -102,9 +102,13 @@ function page(next?: AcademyTimetableCursor | null) {
           class="flex items-center justify-between"
           aria-label="Terminseiten"
         >
-          <Button variant="outline" :disabled="!filter.pages.length" @click="page()">Zurück</Button>
+          <Button variant="outline" shape="pill" :disabled="!filter.pages.length" @click="page()"
+            >Zurück</Button
+          >
           Seite {{ filter.pages.length + 1 }}
-          <Button variant="outline" :disabled="!value.next" @click="page(value.next)">Weiter</Button>
+          <Button variant="outline" shape="pill" :disabled="!value.next" @click="page(value.next)"
+            >Weiter</Button
+          >
         </nav>
       </template>
     </template>

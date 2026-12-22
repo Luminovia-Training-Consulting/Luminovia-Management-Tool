@@ -20,13 +20,13 @@ const action = defineModel<string>('action', { required: true })
 const copy = defineModel<boolean>('copy', { required: true })
 </script>
 <template>
-  <Card class="min-w-0 space-y-3">
+  <Card accent="blue" class="min-w-0 space-y-3 rounded-2xl">
     <header class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0 flex-1 basis-64">
         <p class="break-all font-mono text-xs text-muted-foreground">
           {{ row.name }}
         </p>
-        <h3 class="mt-1 break-words font-semibold">{{ row.title }}</h3>
+        <h3 class="font-display mt-1 break-words font-semibold">{{ row.title }}</h3>
         <p class="text-sm text-muted-foreground">{{ row.description }}</p>
       </div>
       <Badge v-if="state?.receipt" variant="success">Importiert</Badge>
@@ -38,7 +38,7 @@ const copy = defineModel<boolean>('copy', { required: true })
     </header>
     <div v-if="row.period || row.amount" class="flex flex-wrap justify-between gap-2 text-sm">
       <span v-if="row.period" class="flex items-center gap-2"
-        ><CalendarDays class="size-4 shrink-0" aria-hidden="true" />{{ row.period }}</span
+        ><CalendarDays class="size-4 shrink-0 text-tone" aria-hidden="true" />{{ row.period }}</span
       >
       <strong v-if="row.amount" class="font-mono">{{ row.amount }}</strong>
     </div>
@@ -64,7 +64,7 @@ const copy = defineModel<boolean>('copy', { required: true })
     <template v-else-if="state?.receipt">
       <p class="break-all font-mono text-xs text-muted-foreground">Import-ID {{ state.requestId }}</p>
       <div class="flex flex-wrap gap-2">
-        <Button v-if="state.receipt.course_run_id" as-child variant="outline"
+        <Button v-if="state.receipt.course_run_id" as-child variant="outline" shape="pill"
           ><NuxtLink
             :to="{
               path: '/courses',
@@ -77,7 +77,7 @@ const copy = defineModel<boolean>('copy', { required: true })
             >{{ row.publishHint ? 'Durchführung ergänzen' : 'Kurs öffnen' }}
             <ArrowUpRight aria-hidden="true" /></NuxtLink
         ></Button>
-        <Button v-else-if="state.receipt.template_id" as-child variant="outline"
+        <Button v-else-if="state.receipt.template_id" as-child variant="outline" shape="pill"
           ><NuxtLink
             :to="{
               path: '/templates',
@@ -86,7 +86,7 @@ const copy = defineModel<boolean>('copy', { required: true })
             >Vorlage öffnen</NuxtLink
           ></Button
         >
-        <Button v-if="state.receipt.job_id" as-child variant="outline"
+        <Button v-if="state.receipt.job_id" as-child variant="outline" shape="pill"
           ><NuxtLink
             :to="{
               path: state.receipt.published ? '/jobs' : '/job-board',
@@ -104,7 +104,10 @@ const copy = defineModel<boolean>('copy', { required: true })
       <p v-if="staff && row.publishHint" class="rounded-md bg-secondary p-3 text-sm">
         {{ row.publishHint }}
       </p>
-      <div v-if="row.matches.length || row.parallel" class="space-y-1 rounded-md border p-3 text-sm">
+      <div
+        v-if="row.matches.length || row.parallel"
+        class="space-y-1 rounded-md border border-hairline/80 p-3 text-sm"
+      >
         <strong>{{
           row.matches.length ? 'Ähnliche Einträge vorhanden' : 'Gleiche Termine und Titel in dieser Auswahl'
         }}</strong>

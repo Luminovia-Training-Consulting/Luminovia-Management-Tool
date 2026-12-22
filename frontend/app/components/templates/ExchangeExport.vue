@@ -108,9 +108,9 @@ async function download() {
 }
 </script>
 <template>
-  <Card class="grid min-w-0 content-start gap-4">
-    <h2 class="flex items-center gap-2 text-lg font-semibold">
-      <FileJson class="size-5 text-primary" aria-hidden="true" />JSON exportieren
+  <Card accent="lilac" class="grid min-w-0 content-start gap-4 rounded-2xl">
+    <h2 class="font-display flex items-center gap-2 text-lg font-semibold">
+      <FileJson class="size-5 text-tone" aria-hidden="true" />JSON exportieren
     </h2>
     <label class="grid gap-1 text-sm"
       >Quelle
@@ -137,10 +137,10 @@ async function download() {
         </option>
       </Select>
     </label>
-    <Button v-if="more" variant="outline" :disabled="saving || loading" @click="refresh(true)"
+    <Button v-if="more" variant="outline" shape="pill" :disabled="saving || loading" @click="refresh(true)"
       >Weitere laden</Button
     >
-    <div class="grid gap-1 border-y py-2">
+    <div class="grid gap-1 border-y border-hairline/80 py-2">
       <Checkbox v-if="kind !== 'template'" v-model="materials" :disabled="saving"
         >Freigegebene Anhänge</Checkbox
       >
@@ -148,18 +148,29 @@ async function download() {
       <Checkbox v-if="kind === 'job'" v-model="assignee" :disabled="saving">Name der Lehrkraft</Checkbox>
     </div>
     <TransferDiagnostic v-if="issue" :issue="issue" />
-    <Button v-if="issue && !selections.length" variant="outline" :disabled="loading" @click="refresh()"
+    <Button
+      v-if="issue && !selections.length"
+      variant="outline"
+      shape="pill"
+      :disabled="loading"
+      @click="refresh()"
       >Neu laden</Button
     >
-    <Button :disabled="!target || loading || saving" @click="download"
+    <Button shape="pill" :disabled="!target || loading || saving" @click="download"
       ><Download aria-hidden="true" />{{ saving ? 'Export wird geprüft …' : 'JSON herunterladen' }}</Button
     >
     <p v-if="done" role="status" class="break-all text-sm text-success">Exportiert · {{ done }}</p>
-    <div class="grid gap-1 border-t pt-2">
-      <Button variant="link" @click="saveJson(courseJsonPortableSchema(), 'luminovia-kurs-schema.json')"
+    <div class="grid gap-1 border-t border-hairline/80 pt-2">
+      <Button
+        variant="link"
+        shape="pill"
+        @click="saveJson(courseJsonPortableSchema(), 'luminovia-kurs-schema.json')"
         >JSON-Schema</Button
       >
-      <Button variant="link" @click="saveJson(courseJsonExample('course'), 'luminovia-kurs-beispiel.json')"
+      <Button
+        variant="link"
+        shape="pill"
+        @click="saveJson(courseJsonExample('course'), 'luminovia-kurs-beispiel.json')"
         >Beispieldatei</Button
       >
     </div>

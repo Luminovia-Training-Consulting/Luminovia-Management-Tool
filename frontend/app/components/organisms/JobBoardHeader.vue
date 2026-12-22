@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RefreshCw } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
 
@@ -17,26 +18,41 @@ const emit = defineEmits<{
 }>()
 </script>
 <template>
-  <header class="flex flex-wrap items-center gap-2">
-    <SearchField
-      v-model="query"
-      class="min-w-36 flex-1"
-      label="Auftrag suchen"
-      placeholder="Auftrag suchen"
-    />
-    <Button v-if="showActions" variant="outline" as-child
-      ><RouterLink :to="{ query: { view: 'appeals' } }">Einsprüche</RouterLink></Button
+  <div class="space-y-4">
+    <PageHeader
+      :level="2"
+      accent="peach"
+      eyebrow="Auftragsverwaltung"
+      title="Auftrags-Board"
+      description="Offene Angebote steuern, Statusübergänge prüfen und Rückgaben bearbeiten."
     >
-    <Button v-if="showActions" variant="outline" :disabled="busy || hasDraft" @click="emit('openRequests')"
-      >Rückgaben prüfen</Button
-    >
-    <Button
-      size="icon"
-      variant="outline"
-      :disabled="busy || loading"
-      aria-label="Board aktualisieren"
-      @click="emit('reload')"
-      ><RefreshCw aria-hidden="true"
-    /></Button>
-  </header>
+      <template #actions>
+        <Button v-if="showActions" variant="outline" shape="pill" as-child>
+          <RouterLink :to="{ query: { view: 'appeals' } }">Einsprüche</RouterLink>
+        </Button>
+        <Button
+          v-if="showActions"
+          variant="accent"
+          shape="pill"
+          :disabled="busy || hasDraft"
+          @click="emit('openRequests')"
+        >
+          Rückgaben prüfen
+        </Button>
+        <Button
+          size="icon"
+          variant="tinted"
+          shape="pill"
+          :disabled="busy || loading"
+          aria-label="Board aktualisieren"
+          @click="emit('reload')"
+        >
+          <RefreshCw aria-hidden="true" />
+        </Button>
+      </template>
+    </PageHeader>
+    <div class="rounded-2xl border border-hairline/80 bg-card p-3 shadow-2xs">
+      <SearchField v-model="query" class="w-full" label="Auftrag suchen" placeholder="Auftrag suchen" />
+    </div>
+  </div>
 </template>

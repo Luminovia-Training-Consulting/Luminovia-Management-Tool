@@ -181,19 +181,31 @@ async function download(item: SupportTicket['attachments'][number]) {
   <AsyncState v-if="error" :state="error" @retry="load" />
   <AsyncState v-else-if="!current" state="loading" />
   <div v-else class="grid min-w-0 max-w-4xl gap-4">
-    <Card class="grid min-w-0 gap-3 p-4 wrap-anywhere">
+    <Card accent="pink" class="grid min-w-0 gap-3 rounded-2xl p-5 wrap-anywhere">
       <div class="flex flex-wrap gap-2">
-        <Badge>{{ states[current.status] }}</Badge><Badge variant="secondary">{{
+        <Badge
+          :variant="
+            current.status === 'resolved'
+              ? 'success'
+              : current.status === 'closed'
+                ? 'secondary'
+                : current.status === 'waiting_for_user'
+                  ? 'warning'
+                  : current.status === 'in_progress'
+                    ? 'info'
+                    : 'default'
+          "
+          >{{ states[current.status] }}</Badge><Badge variant="secondary">{{
           priorities[current.priority]
         }}</Badge
         ><Badge variant="outline">{{ categories[current.category] }}</Badge>
       </div>
-      <h3 class="text-lg font-semibold">{{ current.title }}</h3>
-      <p class="text-sm text-muted-foreground">
+      <h3 class="font-display text-lg font-semibold">{{ current.title }}</h3>
+      <p class="text-sm text-muted-foreground tabular-nums">
         {{ current.requester_name }} · {{ new Date(current.created_at).toLocaleString('de') }} ·
         {{ current.assigned_name || 'Nicht zugewiesen' }} · Version {{ current.version }}
       </p>
-      <p class="whitespace-pre-wrap">{{ current.description }}</p>
+      <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ current.description }}</p>
       <template v-for="[key, source, label] in relations" :key="key"
         ><p v-if="current[key]" class="text-sm">
           {{ label }} ·
@@ -204,12 +216,13 @@ async function download(item: SupportTicket['attachments'][number]) {
         <Button
           v-for="name in permittedActions(ctx, current)"
           :key="name"
+          shape="pill"
           :variant="name === 'reply' ? 'default' : name === 'delete' ? 'destructive' : 'outline'"
           :disabled="busy || loading"
           @click="start(name)"
           >{{ actions[name] }}</Button
         >
-        <Button variant="ghost" :disabled="busy || loading" @click="load">Aktualisieren</Button>
+        <Button variant="ghost" shape="pill" :disabled="busy || loading" @click="load">Aktualisieren</Button>
       </div>
       <SupportTicketActionForm
         v-else-if="edit && reviewed"

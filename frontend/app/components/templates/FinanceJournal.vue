@@ -20,6 +20,8 @@ import ExportButton from '~/components/atoms/ExportButton.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
+import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import Button from '~/components/ui/Button.vue'
@@ -64,16 +66,20 @@ function close() {
 }
 </script>
 <template>
-  <Button variant="outline" @click="open = true">Abrechnungsjournal</Button>
+  <Button variant="tinted" shape="pill" @click="open = true">Abrechnungsjournal</Button>
   <PanelDrawer :open="open" title="Abrechnungsjournal" @update:open="close">
     <AsyncState v-if="!data" :state="state" @retry="retry++" />
     <template v-else>
       <form class="space-y-3 text-sm" @submit.prevent="execute()">
         <fieldset :disabled="busy" class="space-y-2">
-          <label class="block">Von<Input type="date" v-model="period.p_from" required /></label>
-          <label class="block">Bis<Input type="date" v-model="period.p_to" required /></label>
-          <p v-if="!valid">Bitte einen Zeitraum mit höchstens 366 Tagen wählen.</p>
-          <label class="block"
+          <label class="grid gap-1 font-medium"
+            >Von<Input type="date" v-model="period.p_from" required
+          /></label>
+          <label class="grid gap-1 font-medium"
+            >Bis<Input type="date" v-model="period.p_to" required
+          /></label>
+          <Alert v-if="!valid" tone="warning">Bitte einen Zeitraum mit höchstens 366 Tagen wählen.</Alert>
+          <label class="grid gap-1 font-medium"
             >Vorgang<Select v-model="filter.kind"
               ><option value="">Alle</option>
               <option v-for="k in settlementJournalKind.options" :key="k" :value="k">
@@ -81,26 +87,36 @@ function close() {
               </option></Select
             ></label
           >
-          <label class="block"
+          <label class="grid gap-1 font-medium"
             >Währung<Select v-model="filter.currency"
               ><option value="">Alle</option>
               <option v-for="c in financeCurrencies" :key="c">{{ c }}</option></Select
             ></label
           >
-          <label class="block"
+          <label class="grid gap-1 font-medium"
             >Buchung<Select v-model="filter.posting"
               ><option value="">Alle</option>
               <option value="recorded">Erfasst</option>
               <option value="reversed">Storniert</option></Select
             ></label
           >
-          <div class="flex flex-wrap gap-2">
-            <Button type="submit" :disabled="!valid || busy">Vorschau</Button>
-            <ExportButton format="json" :disabled="!valid || busy" @click="execute('json')"
+          <div class="flex flex-wrap gap-2 pt-1">
+            <Button type="submit" shape="pill" :disabled="!valid || busy">Vorschau</Button>
+            <ExportButton
+              format="json"
+              class="rounded-full"
+              :disabled="!valid || busy"
+              @click="execute('json')"
               >JSON</ExportButton
             >
-            <ExportButton format="csv" :disabled="!valid || busy" @click="execute('csv')">CSV</ExportButton>
-            <ExportButton format="csv" :disabled="!valid || busy" @click="execute('totals_csv')"
+            <ExportButton format="csv" class="rounded-full" :disabled="!valid || busy" @click="execute('csv')"
+              >CSV</ExportButton
+            >
+            <ExportButton
+              format="csv"
+              class="rounded-full"
+              :disabled="!valid || busy"
+              @click="execute('totals_csv')"
               >Summen als CSV</ExportButton
             >
           </div>
@@ -110,25 +126,35 @@ function close() {
         >
       </form>
       <section v-if="report" class="mt-4 space-y-3 text-sm">
-        <p role="status">
+        <Alert tone="info" class="tabular-nums">
           {{ report.items.length }} Buchungen · {{ invoiceDate(report.from) }} – {{ invoiceDate(report.to) }}
-        </p>
-        <div v-for="row in report.totals" :key="row.kind + row.currency" class="rounded-lg border p-3">
-          <h3 class="font-semibold">{{ labels[row.kind] }}</h3>
+        </Alert>
+        <Card
+          v-for="row in report.totals"
+          :key="row.kind + row.currency"
+          accent="yellow"
+          class="space-y-1 rounded-xl p-3.5 tabular-nums"
+        >
+          <h3 class="font-display font-semibold tracking-tight">{{ labels[row.kind] }}</h3>
           <p>
             Erfasst {{ money(row.recorded, row.currency) }} · Storniert
             {{ money(row.reversed, row.currency) }}
           </p>
-          <p>Saldo {{ money(row.net, row.currency) }}</p>
-        </div>
+          <p class="font-medium">Saldo {{ money(row.net, row.currency) }}</p>
+        </Card>
         <article
           v-for="row in report.items.slice(0, limit)"
           :key="row.kind + row.id + row.reverses_id"
-          class="border-t pt-2 wrap-anywhere"
+          class="space-y-1.5 border-t border-hairline/80 pt-3 wrap-anywhere"
         >
-          <h3 class="font-medium">{{ labels[row.kind] }} · {{ invoiceDate(row.effective_on) }}</h3>
-          <p>{{ row.reverses_id ? 'Storniert' : 'Erfasst' }} · {{ money(row.amount, row.currency) }}</p>
-          <p>{{ row.reference }}</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 class="font-medium">{{ labels[row.kind] }} · {{ invoiceDate(row.effective_on) }}</h3>
+            <Badge :variant="row.reverses_id ? 'warning' : 'success'">{{
+              row.reverses_id ? 'Storniert' : 'Erfasst'
+            }}</Badge>
+          </div>
+          <p class="font-medium tabular-nums">{{ money(row.amount, row.currency) }}</p>
+          <p class="text-muted-foreground">{{ row.reference }}</p>
           <Disclosure trigger-class="text-muted-foreground" label="Buchungsdetails">
             <p>Vorgang {{ row.subject_id }}</p>
             <p>Buchung {{ row.id }}</p>
@@ -136,7 +162,7 @@ function close() {
             <p>{{ new Date(row.recorded_at).toLocaleString('de-DE') }}</p>
           </Disclosure>
         </article>
-        <Button v-if="limit < report.items.length" variant="outline" @click="limit += 20"
+        <Button v-if="limit < report.items.length" variant="tinted" shape="pill" @click="limit += 20"
           >Mehr anzeigen</Button
         >
       </section>

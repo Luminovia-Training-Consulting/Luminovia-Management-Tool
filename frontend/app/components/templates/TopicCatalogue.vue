@@ -11,9 +11,12 @@ import {
   topicDraft,
   type TaxonomyTopic,
 } from '~/lib/topics'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -105,12 +108,13 @@ async function submit() {
 <template>
   <div class="flex items-start gap-5">
     <div class="min-w-0 flex-1 space-y-4">
-      <header
-        class="flex flex-wrap items-center justify-between gap-3 rounded-3xl border surface-hero tone-peach p-5 shadow-xs"
-      >
-        <h1 class="font-display text-2xl font-semibold tracking-tight">Themen, Werkzeuge und Sprachen</h1>
-        <Button v-if="manage" shape="pill" :disabled="busy" @click="show()">Eintrag hinzufügen</Button>
-      </header>
+      <PageHeader :level="2" accent="peach" title="Themen, Werkzeuge und Sprachen">
+        <template #actions>
+          <Button v-if="manage" variant="brand" shape="pill" :disabled="busy" @click="show()"
+            >Eintrag hinzufügen</Button
+          >
+        </template>
+      </PageHeader>
       <div class="grid items-center gap-3 md:grid-cols-[1fr_12rem_auto]">
         <SearchField
           v-model="search"
@@ -125,11 +129,11 @@ async function submit() {
         <Checkbox v-if="manage" v-model="archived">Mit Archiv</Checkbox>
       </div>
       <TopicTransfer v-if="manage" :ctx="ctx" :items="items" @changed="retry++" />
-      <p v-if="notice" role="status">{{ notice }}</p>
+      <Alert v-if="notice" tone="info">{{ notice }}</Alert>
       <AsyncState v-if="state !== 'ready'" :state="state" @retry="retry++" />
       <AsyncState v-else-if="!items.length" state="empty" message="Keine passenden Einträge." />
       <template v-else>
-        <p role="status" class="text-sm text-muted-foreground">
+        <p role="status" class="text-sm text-muted-foreground tabular-nums">
           {{ items.length }} Treffer
           {{ items.length === 500 ? '· Suche eingrenzen, maximal 500 Treffer' : '' }}
         </p>
@@ -139,10 +143,10 @@ async function submit() {
           accent="peach"
           class="grid gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
         >
-          <div class="flex flex-wrap justify-between gap-2">
-            <h2 class="font-display font-semibold">{{ item.label_de }} · {{ item.label_en }}</h2>
-            <span class="rounded-full bg-tone/15 px-2.5 py-0.5 text-xs font-semibold text-tone"
-              >{{ topicLabels[item.kind] }} {{ item.archived_at ? '· Archiv' : '' }}</span
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-display text-base font-semibold">{{ item.label_de }} · {{ item.label_en }}</h3>
+            <Badge :variant="item.archived_at ? 'neutral' : 'tone'"
+              >{{ topicLabels[item.kind] }} {{ item.archived_at ? '· Archiv' : '' }}</Badge
             >
           </div>
           <p v-if="item.aliases.length" class="text-muted-foreground">{{ item.aliases.join(' · ') }}</p>
@@ -165,7 +169,9 @@ async function submit() {
             }}</Button>
           </div>
         </Card>
-        <Button v-if="items.length > limit" variant="outline" @click="limit += 30">Weitere anzeigen</Button>
+        <Button v-if="items.length > limit" variant="outline" shape="pill" @click="limit += 30"
+          >Weitere anzeigen</Button
+        >
       </template>
     </div>
     <DetailInspector
@@ -179,16 +185,20 @@ async function submit() {
           Bestehende Verknüpfungen bleiben erhalten.
         </p>
         <template v-else>
-          <label>Name (Deutsch)<Input v-model="draft.label_de" required maxlength="120" /></label>
-          <label>Name (Englisch)<Input v-model="draft.label_en" required maxlength="120" /></label>
-          <label
+          <label class="grid gap-1 text-sm font-medium"
+            >Name (Deutsch)<Input v-model="draft.label_de" required maxlength="120"
+          /></label>
+          <label class="grid gap-1 text-sm font-medium"
+            >Name (Englisch)<Input v-model="draft.label_en" required maxlength="120"
+          /></label>
+          <label class="grid gap-1 text-sm font-medium"
             >Art<Select v-model="draft.kind"
               ><option v-for="(label, key) in topicLabels" :key="key" :value="key">
                 {{ label }}
               </option></Select
             ></label
           >
-          <label
+          <label class="grid gap-1 text-sm font-medium"
             >Übergeordnet<Select v-model="draft.parent_id"
               ><option value="">Kein Eintrag</option>
               <option
@@ -202,12 +212,20 @@ async function submit() {
               </option></Select
             ></label
           >
-          <label>Aliasse, mit Komma getrennt<Input v-model="draft.aliases" maxlength="2500" /></label>
-          <label>Beschreibung (Deutsch)<Textarea v-model="draft.description_de" maxlength="4000" /></label>
-          <label>Beschreibung (Englisch)<Textarea v-model="draft.description_en" maxlength="4000" /></label>
+          <label class="grid gap-1 text-sm font-medium"
+            >Aliasse, mit Komma getrennt<Input v-model="draft.aliases" maxlength="2500"
+          /></label>
+          <label class="grid gap-1 text-sm font-medium"
+            >Beschreibung (Deutsch)<Textarea v-model="draft.description_de" maxlength="4000"
+          /></label>
+          <label class="grid gap-1 text-sm font-medium"
+            >Beschreibung (Englisch)<Textarea v-model="draft.description_en" maxlength="4000"
+          /></label>
         </template>
-        <p v-if="warning" role="alert">{{ warning }}</p>
-        <Button type="submit" :disabled="busy">{{ archive ? 'Änderung bestätigen' : 'Speichern' }}</Button>
+        <Alert v-if="warning" tone="destructive">{{ warning }}</Alert>
+        <Button type="submit" shape="pill" :disabled="busy">{{
+          archive ? 'Änderung bestätigen' : 'Speichern'
+        }}</Button>
       </form>
     </DetailInspector>
   </div>

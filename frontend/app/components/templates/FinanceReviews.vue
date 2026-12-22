@@ -4,6 +4,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import FinanceReviewDecisionForm from '~/components/organisms/FinanceReviewDecisionForm.vue'
 import FinanceReviewQueue from '~/components/organisms/FinanceReviewQueue.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { useScopedAction } from '~/composables/useScopedAction'
@@ -147,14 +148,15 @@ function close() {
 <template>
   <section class="space-y-3" aria-label="Abrechnungsprüfung">
     <div class="flex flex-wrap gap-2">
-      <Button v-if="linked !== undefined" variant="outline" @click="emit('clear')"
+      <Button v-if="linked !== undefined" variant="tinted" shape="pill" @click="emit('clear')"
         >Einzelprüfung schließen</Button
       >
       <template v-else>
         <Button
           v-for="key in (mode === 'staff' ? ['staff', 'approved', 'company'] : ['personal']) as ReviewTab[]"
           :key="key"
-          variant="outline"
+          :variant="tab === key ? 'default' : 'tinted'"
+          shape="pill"
           :aria-pressed="tab === key"
           :disabled="busy"
           @click="toggle(key)"
@@ -162,11 +164,13 @@ function close() {
         >
       </template>
     </div>
-    <p v-if="saved" role="status">{{ saved }}</p>
+    <Alert v-if="saved" tone="success">{{ saved }}</Alert>
     <Card v-if="tab" accent="lilac" class="space-y-3 rounded-2xl p-4">
       <header class="flex items-center justify-between gap-2">
-        <h2 class="font-semibold">{{ tabs[tab] }}</h2>
-        <Button size="sm" variant="ghost" :disabled="busy" @click="retry++">Aktualisieren</Button>
+        <h2 class="font-display text-lg font-semibold tracking-tight">{{ tabs[tab] }}</h2>
+        <Button size="sm" shape="pill" variant="ghost" :disabled="busy" @click="retry++"
+          >Aktualisieren</Button
+        >
       </header>
       <AsyncState v-if="!queue" :state="state" @retry="retry++" />
       <FinanceReviewQueue v-else :queue="queue" @start="start" />

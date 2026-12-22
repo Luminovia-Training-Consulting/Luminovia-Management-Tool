@@ -94,7 +94,7 @@ watch(
     >
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="space-y-1">
-          <h2 id="finance-analytics-export-title" class="text-lg font-semibold">
+          <h2 id="finance-analytics-export-title" class="font-display text-lg font-semibold tracking-tight">
             Finanzauswertung exportieren
           </h2>
           <p class="text-sm text-muted-foreground">
@@ -102,11 +102,13 @@ watch(
             Auswertung.
           </p>
         </div>
-        <Button v-if="canLecturerFinance" variant="secondary" as-child>
+        <Button v-if="canLecturerFinance" variant="tinted" shape="pill" as-child>
           <RouterLink to="/admin/finance/analytics?view=lecturer">Abrechnung je Lehrkraft</RouterLink>
         </Button>
       </div>
-      <Button v-if="!opened" variant="outline" @click="opened = true">Auswertungsexport öffnen</Button>
+      <Button v-if="!opened" variant="tinted" shape="pill" @click="opened = true"
+        >Auswertungsexport öffnen</Button
+      >
       <AsyncState v-else-if="loading" state="loading" />
       <AsyncState v-else-if="failure" :state="failure" @retry="retry++" />
       <FinanceAnalytics

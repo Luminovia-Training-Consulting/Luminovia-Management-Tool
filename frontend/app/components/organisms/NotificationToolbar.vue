@@ -22,40 +22,61 @@ const emit = defineEmits<{
 }>()
 </script>
 <template>
-  <header class="flex flex-wrap items-center justify-between gap-3">
-    <div>
-      <h2 class="text-lg font-semibold">Benachrichtigungen</h2>
-      <p v-if="inbox" role="status" class="text-sm text-muted-foreground">
-        {{ inbox.unread_count }} ungelesen · {{ zone }}
-        <span v-if="inbox.quiet_active"> · Ruhezeit aktiv, davon {{ inbox.attention_count }} dringend</span>
-      </p>
+  <div class="space-y-4 border-b border-hairline/80 surface-hero tone-peach p-5">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <div class="space-y-1">
+        <h2 class="font-display text-2xl font-semibold tracking-tight">Benachrichtigungen</h2>
+        <p v-if="inbox" role="status" class="text-sm text-muted-foreground tabular-nums">
+          {{ inbox.unread_count }} ungelesen · {{ zone }}
+          <span v-if="inbox.quiet_active"> · Ruhezeit aktiv, davon {{ inbox.attention_count }} dringend</span>
+        </p>
+      </div>
+      <Button variant="tinted" shape="pill" :disabled="busy" @click="emit('refresh')"
+        ><RefreshCw aria-hidden="true" />Aktualisieren</Button
+      >
+    </header>
+    <div class="flex flex-wrap items-center gap-2">
+      <SearchField
+        v-model="query"
+        class="min-w-0 flex-1 basis-56"
+        label="Geladene Benachrichtigungen durchsuchen"
+        placeholder="Geladene Nachrichten durchsuchen"
+      />
+      <Button
+        :variant="unreadOnly ? 'tinted' : 'outline'"
+        shape="pill"
+        :aria-pressed="unreadOnly"
+        :disabled="busy"
+        @click="emit('toggleUnread')"
+      >
+        {{ unreadOnly ? 'Alle anzeigen' : 'Nur ungelesene' }}
+      </Button>
     </div>
-    <Button variant="outline" :disabled="busy" @click="emit('refresh')"
-      ><RefreshCw aria-hidden="true" />Aktualisieren</Button
-    >
-  </header>
-  <div class="flex flex-wrap items-center gap-2">
-    <SearchField
-      v-model="query"
-      class="min-w-0 flex-1 basis-56"
-      label="Geladene Benachrichtigungen durchsuchen"
-      placeholder="Geladene Nachrichten durchsuchen"
-    />
-    <Button variant="secondary" :aria-pressed="unreadOnly" :disabled="busy" @click="emit('toggleUnread')">
-      {{ unreadOnly ? 'Alle anzeigen' : 'Nur ungelesene' }}
-    </Button>
-  </div>
-  <div v-if="inbox" class="flex flex-wrap gap-2">
-    <Button variant="outline" :disabled="busy" @click="emit('action', { action: 'refresh' })"
-      >Erinnerungen abrufen</Button
-    >
-    <Button v-if="inbox.unread_count && !confirm" variant="outline" :disabled="busy" @click="confirm = true"
-      >Alle als gelesen markieren</Button
-    >
-    <template v-if="confirm"
-      ><Button :disabled="busy" @click="emit('action', { action: 'read-all' })"
-        >Alle {{ inbox.unread_count }} bestätigen</Button
-      ><Button :disabled="busy" variant="ghost" @click="confirm = false">Abbrechen</Button></template
-    >
+    <div v-if="inbox" class="flex flex-wrap gap-2">
+      <Button
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="emit('action', { action: 'refresh' })"
+        >Erinnerungen abrufen</Button
+      >
+      <Button
+        v-if="inbox.unread_count && !confirm"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="confirm = true"
+        >Alle als gelesen markieren</Button
+      >
+      <template v-if="confirm"
+        ><Button size="sm" shape="pill" :disabled="busy" @click="emit('action', { action: 'read-all' })"
+          >Alle {{ inbox.unread_count }} bestätigen</Button
+        ><Button size="sm" shape="pill" :disabled="busy" variant="ghost" @click="confirm = false"
+          >Abbrechen</Button
+        ></template
+      >
+    </div>
   </div>
 </template>

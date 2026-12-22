@@ -172,7 +172,7 @@ const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new D
       "
       @retry="retryLayout"
     />
-    <Card v-if="scope?.teaching && request" accent="lilac" surface="tinted" class="rounded-2xl p-4">
+    <Card v-if="scope?.teaching && request" accent="lilac" surface="tile" class="p-4">
       <Disclosure v-model:open="showMonth" label="Mein Monat · Stunden und Honorare">
         <template #icon><Wallet aria-hidden="true" class="text-tone" /></template>
         <PersonalMonthPanel v-if="showMonth" :request="request" />

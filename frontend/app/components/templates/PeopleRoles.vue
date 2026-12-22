@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PeopleRolesFields from '~/components/organisms/PeopleRolesFields.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import type { PeopleContext } from '~/lib/people-details'
 import type { Person } from '~/lib/people-directory'
@@ -186,13 +187,13 @@ function cancel() {
 </script>
 
 <template>
-  <form class="grid min-w-0 gap-3 bg-muted/40 p-4 text-sm" @submit.prevent="save">
-    <strong>{{ person ? 'Rollen bearbeiten' : 'Konto einladen' }}</strong>
-    <p v-if="created" role="status">Unternehmen angelegt · {{ created }}</p>
+  <form class="grid min-w-0 gap-3 bg-surface-muted/35 p-4 text-sm" @submit.prevent="save">
+    <strong class="font-display">{{ person ? 'Rollen bearbeiten' : 'Konto einladen' }}</strong>
+    <Alert v-if="created" tone="success">Unternehmen angelegt · {{ created }}</Alert>
     <AsyncState v-if="failed" state="unavailable" @retry="retry++" />
     <AsyncState v-else-if="!available" state="loading" />
     <AsyncState v-else-if="!available.length" state="denied" />
-    <p v-else-if="message" role="status">{{ message }}</p>
+    <Alert v-else-if="message" tone="success">{{ message }}</Alert>
     <template v-else>
       <template v-if="review">
         <p v-if="link" class="wrap-anywhere">
@@ -211,15 +212,15 @@ function cancel() {
           <p v-else-if="needsCompany">
             {{ companies?.find((item) => item.id === fields.organisation)?.name }}
           </p>
-          <p v-if="own && !selected.includes('admin')" class="text-danger">
+          <Alert v-if="own && !selected.includes('admin')" tone="warning">
             Du gibst deine Administrationsrechte ab und verlierst den Zugriff auf geschützte Bereiche.
-          </p>
+          </Alert>
         </template>
         <div class="flex flex-wrap gap-2">
-          <Button type="submit" :disabled="pending">{{
+          <Button type="submit" shape="pill" :disabled="pending">{{
             person ? 'Änderung bestätigen' : 'Einladung senden'
           }}</Button>
-          <Button variant="outline" :disabled="pending" @click="cancel">Abbrechen</Button>
+          <Button variant="outline" shape="pill" :disabled="pending" @click="cancel">Abbrechen</Button>
         </div>
       </template>
       <PeopleRolesFields
@@ -241,7 +242,7 @@ function cancel() {
         @retry="retry++"
         @confirm-link="confirmLink"
       />
-      <p v-if="error" class="text-danger" role="alert">{{ error }}</p>
+      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     </template>
   </form>
 </template>

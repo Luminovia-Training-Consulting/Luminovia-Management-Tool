@@ -229,18 +229,26 @@ function close() {
 
 <template>
   <section class="space-y-3" :class="{ 'w-full': visible }">
-    <Button variant="outline" :aria-expanded="visible" :disabled="busy" @click="visible = !visible"
+    <Button
+      variant="tinted"
+      shape="pill"
+      :aria-expanded="visible"
+      :disabled="busy"
+      @click="visible = !visible"
       ><Wallet aria-hidden="true" />Auslagen</Button
     >
     <Card v-if="visible" accent="peach" class="space-y-3 rounded-2xl p-4">
       <div class="flex flex-wrap items-center gap-2">
-        <h2 class="me-auto font-semibold">{{ mode === 'staff' ? 'Auslagen prüfen' : 'Meine Auslagen' }}</h2>
-        <Button v-if="data && mode === 'personal'" :disabled="busy" @click="edit()"
+        <h2 class="me-auto font-display text-lg font-semibold tracking-tight">
+          {{ mode === 'staff' ? 'Auslagen prüfen' : 'Meine Auslagen' }}
+        </h2>
+        <Button v-if="data && mode === 'personal'" shape="pill" :disabled="busy" @click="edit()"
           ><Plus aria-hidden="true" />Auslage einreichen</Button
         >
         <ExportButton
           v-if="data"
           format="csv"
+          class="rounded-full"
           :disabled="busy || JSON.stringify(form) !== JSON.stringify(applied)"
           @click="exportCsv"
           >Auslagen als CSV</ExportButton

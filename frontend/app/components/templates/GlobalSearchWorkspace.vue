@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useState } from '#app'
 import { RouterLink } from 'vue-router'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PortalSearchForm from '~/components/molecules/PortalSearchForm.vue'
 import PortalSearchResults from '~/components/organisms/PortalSearchResults.vue'
@@ -102,14 +103,17 @@ watch(
 
 <template>
   <div class="mx-auto grid max-w-4xl gap-5">
-    <p class="text-sm text-muted-foreground">
-      {{
+    <PageHeader
+      :level="2"
+      accent="sky"
+      title="Suche im Portal"
+      :description="
         participantOnly
           ? 'Durchsuche deine Kurse und Chats.'
           : 'Durchsuche deine Kurse, Dateien, Nachrichten und weitere Bereiche.'
-      }}
-    </p>
-    <Card v-if="request">
+      "
+    />
+    <Card v-if="request" accent="sky" class="rounded-2xl">
       <PortalSearchForm
         v-model:term="term"
         v-model:category="category"
@@ -126,12 +130,18 @@ watch(
     />
     <AsyncState v-else-if="error" :state="error" @retry="run()" />
     <AsyncState v-else-if="busy && !result" state="loading" />
-    <Card v-else-if="result?.limited" role="status" class="grid justify-items-start gap-3">
-      <p>
+    <Card
+      v-else-if="result?.limited"
+      role="status"
+      accent="peach"
+      surface="tinted"
+      class="grid justify-items-start gap-3 rounded-2xl"
+    >
+      <p class="text-sm">
         Der Nachrichtenverlauf ist für die gemeinsame Suche zu groß. Wähle einen anderen Bereich oder öffne
         die Chats.
       </p>
-      <Button as-child variant="outline"><RouterLink to="/chat">Chats öffnen</RouterLink></Button>
+      <Button as-child variant="tinted" shape="pill"><RouterLink to="/chat">Chats öffnen</RouterLink></Button>
     </Card>
     <PortalSearchResults
       v-else-if="result?.items.length"

@@ -2,7 +2,7 @@
 import { useRoute } from '#app'
 import { ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import PageTitle from '~/components/atoms/PageTitle.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AnnouncementCard from '~/components/organisms/AnnouncementCard.vue'
@@ -101,12 +101,18 @@ async function confirm(item: Announcement) {
 
 <template>
   <section class="mx-auto max-w-4xl space-y-4">
-    <header class="flex flex-wrap items-center justify-between gap-2">
-      <PageTitle title="Ankündigungen" :level="2" />
-      <Button v-if="allowed" as-child variant="outline">
-        <RouterLink to="/admin/announcements">Verwalten</RouterLink>
-      </Button>
-    </header>
+    <PageHeader
+      :level="2"
+      accent="peach"
+      title="Ankündigungen"
+      description="Aktuelle Hinweise und wichtige Mitteilungen."
+    >
+      <template v-if="allowed" #actions>
+        <Button as-child variant="tinted" shape="pill">
+          <RouterLink to="/admin/announcements">Verwalten</RouterLink>
+        </Button>
+      </template>
+    </PageHeader>
     <form class="flex flex-wrap gap-2" @submit.prevent="go(0)">
       <SearchField
         v-model="search"
@@ -115,7 +121,7 @@ async function confirm(item: Announcement) {
         placeholder="Ankündigungen suchen"
         maxlength="160"
       />
-      <Button type="submit" :disabled="busy">Suchen</Button>
+      <Button type="submit" shape="pill" :disabled="busy">Suchen</Button>
     </form>
     <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     <AsyncState v-if="!rows" :state="state" @retry="retry++" />
@@ -129,8 +135,10 @@ async function confirm(item: Announcement) {
         @acknowledge="confirm"
       />
       <nav v-if="next || cursors.length" class="flex justify-between gap-2" aria-label="Ankündigungen">
-        <Button variant="outline" :disabled="!cursors.length || busy" @click="go(-1)">Zurück</Button>
-        <Button :disabled="!next || busy" @click="go(1)">Weiter</Button>
+        <Button variant="outline" shape="pill" :disabled="!cursors.length || busy" @click="go(-1)"
+          >Zurück</Button
+        >
+        <Button shape="pill" :disabled="!next || busy" @click="go(1)">Weiter</Button>
       </nav>
     </template>
   </section>

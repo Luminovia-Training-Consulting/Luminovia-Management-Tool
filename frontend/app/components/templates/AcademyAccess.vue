@@ -8,6 +8,7 @@ import {
   type SupportDetail,
   type AccessRequest,
 } from '~/lib/academy-access'
+import Alert from '~/components/ui/Alert.vue'
 import Input from '~/components/ui/Input.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -105,9 +106,13 @@ function grant() {
 <template>
   <AsyncState v-if="!list" :state="error ?? 'loading'" @retry="load" />
   <template v-else>
-    <p v-if="message" role="status">{{ message }}</p>
-    <Card v-if="list.can_manage && list.can_issue && ctx.academy?.writable" class="grid min-w-0 gap-3 p-5">
-      <h2 class="text-lg font-semibold">Diagnosezugriff freigeben</h2>
+    <Alert v-if="message" tone="info">{{ message }}</Alert>
+    <Card
+      v-if="list.can_manage && list.can_issue && ctx.academy?.writable"
+      accent="mint"
+      class="grid min-w-0 gap-3 rounded-2xl p-5"
+    >
+      <h2 class="font-display text-lg font-semibold tracking-tight">Diagnosezugriff freigeben</h2>
       <p>
         Wähle ein bestätigtes lokales Supportkonto ohne Akademie-Rolle. Der Zugriff ist zeitlich begrenzt.
       </p>
@@ -133,19 +138,26 @@ function grant() {
           /></label>
         </fieldset>
         <div class="flex flex-wrap gap-2">
-          <Button type="submit" :disabled="busy">{{
+          <Button type="submit" shape="pill" :disabled="busy">{{
             review ? 'Diagnosezugriff bestätigen' : 'Freigabe prüfen'
           }}</Button>
-          <Button v-if="review" variant="outline" :disabled="busy" @click="review = false">Bearbeiten</Button>
+          <Button v-if="review" variant="outline" shape="pill" :disabled="busy" @click="review = false"
+            >Bearbeiten</Button
+          >
         </div>
       </form>
     </Card>
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-lg font-semibold">Freigaben</h2>
-      <Button variant="outline" :disabled="busy" @click="load">Aktualisieren</Button>
+      <h2 class="font-display text-lg font-semibold tracking-tight">Freigaben</h2>
+      <Button variant="outline" shape="pill" :disabled="busy" @click="load">Aktualisieren</Button>
     </div>
     <p v-if="!list.grants.length">Keine Freigaben vorhanden.</p>
-    <Card v-for="item in list.grants" :key="item.id" class="grid min-w-0 gap-2 p-4 wrap-anywhere">
+    <Card
+      v-for="item in list.grants"
+      :key="item.id"
+      accent="blue"
+      class="grid min-w-0 gap-2 rounded-2xl p-4 wrap-anywhere"
+    >
       <strong>{{ item.grantee_email }} · {{ statuses[item.status] }}</strong>
       <p>
         {{ item.scope === 'installation' ? 'Installation' : 'Kurs ' + item.course_id }} · bis
@@ -153,29 +165,37 @@ function grant() {
       </p>
       <p>{{ item.purpose }}</p>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" :disabled="busy" @click="select('audit', item)">Protokoll anzeigen</Button>
+        <Button variant="outline" shape="pill" :disabled="busy" @click="select('audit', item)"
+          >Protokoll anzeigen</Button
+        >
         <template v-if="item.status === 'active'">
           <Button
             v-if="list.can_read && item.grantee_id === ctx.session.user.id"
+            shape="pill"
             :disabled="busy"
             @click="select('read', item)"
             >Diagnose lesen</Button
           >
           <template v-if="list.can_manage">
-            <Button v-if="revoke !== item.id" variant="outline" :disabled="busy" @click="revoke = item.id"
+            <Button
+              v-if="revoke !== item.id"
+              variant="outline"
+              shape="pill"
+              :disabled="busy"
+              @click="revoke = item.id"
               >Widerrufen</Button
             >
             <template v-else>
-              <Button variant="destructive" :disabled="busy" @click="select('revoke', item)"
+              <Button variant="destructive" shape="pill" :disabled="busy" @click="select('revoke', item)"
                 >Widerruf bestätigen</Button
               >
-              <Button variant="ghost" :disabled="busy" @click="revoke = ''">Abbrechen</Button>
+              <Button variant="ghost" shape="pill" :disabled="busy" @click="revoke = ''">Abbrechen</Button>
             </template>
           </template>
         </template>
       </div>
       <template v-if="detail?.id === item.id">
-        <ol v-if="detail.action === 'audit'" class="divide-y">
+        <ol v-if="detail.action === 'audit'" class="divide-y divide-hairline/80">
           <li v-for="(row, index) in detail.events" :key="index" class="py-2">
             {{ events[row.kind] }} · {{ new Date(row.at).toLocaleString('de-DE') }} {{ row.actor_id }}
           </li>
@@ -185,7 +205,9 @@ function grant() {
           {{ detail.diagnostic.session_count }} Termine
         </p>
         <p v-else>{{ detail.diagnostic.edition }} · Lizenz aktiv · Version {{ detail.diagnostic.release }}</p>
-        <Button class="justify-self-start" variant="outline" @click="resetDetail">Schließen</Button>
+        <Button class="justify-self-start" variant="outline" shape="pill" @click="resetDetail"
+          >Schließen</Button
+        >
       </template>
     </Card>
   </template>

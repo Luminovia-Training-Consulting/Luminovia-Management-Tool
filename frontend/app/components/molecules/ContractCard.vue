@@ -30,19 +30,27 @@ const date = new Intl.DateTimeFormat('de', {
 const display = (instant: string) => date.format(new Date(instant))
 </script>
 <template>
-  <Card class="grid min-w-0 gap-2 text-sm">
+  <Card
+    :accent="contract.status === 'active' ? 'mint' : 'slate'"
+    class="grid min-w-0 gap-2 rounded-2xl text-sm"
+  >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h3 class="font-semibold wrap-anywhere">{{ contract.title }}</h3>
-      <Badge variant="outline">{{
-        contract.status === 'active'
-          ? 'Aktiv'
-          : contract.status === 'expired'
-            ? 'Abgelaufen'
-            : contract.status
-      }}</Badge>
+      <h3 class="font-display font-semibold wrap-anywhere">{{ contract.title }}</h3>
+      <Badge
+        :variant="
+          contract.status === 'active' ? 'success' : contract.status === 'expired' ? 'neutral' : 'outline'
+        "
+        >{{
+          contract.status === 'active'
+            ? 'Aktiv'
+            : contract.status === 'expired'
+              ? 'Abgelaufen'
+              : contract.status
+        }}</Badge
+      >
     </div>
-    <p v-if="manager" class="wrap-anywhere">{{ contract.user_name }}</p>
-    <p>
+    <p v-if="manager" class="font-medium wrap-anywhere">{{ contract.user_name }}</p>
+    <p class="text-muted-foreground tabular-nums">
       {{ contract.kind === 'master' ? 'Hauptvertrag' : 'Nachtrag' }} · Version {{ contract.version }} ·
       {{ display(contract.effective_from) }}
       {{ contract.expires_at ? 'bis ' + display(contract.expires_at) : '· unbefristet' }}
@@ -50,11 +58,14 @@ const display = (instant: string) => date.format(new Date(instant))
     <Disclosure v-if="contract.sha256" label="SHA-256">
       <code class="wrap-anywhere">{{ contract.sha256 }}</code>
     </Disclosure>
-    <p v-if="contract.acknowledged_at">Empfang bestätigt am {{ display(contract.acknowledged_at) }}</p>
+    <p v-if="contract.acknowledged_at" class="text-muted-foreground tabular-nums">
+      Empfang bestätigt am {{ display(contract.acknowledged_at) }}
+    </p>
     <div class="flex flex-wrap gap-2">
       <Button
         v-if="contract.sha256 && contract.document_id && contract.document_version_id"
         size="sm"
+        shape="pill"
         variant="outline"
         :disabled="busy"
         @click="emit('download', contract)"
@@ -63,6 +74,7 @@ const display = (instant: string) => date.format(new Date(instant))
       <Button
         v-if="manager && !mine"
         size="sm"
+        shape="pill"
         variant="outline"
         :disabled="busy"
         @click="emit('update', contract, 'status')"
@@ -77,6 +89,7 @@ const display = (instant: string) => date.format(new Date(instant))
       <Button
         v-if="isOwn && !contract.acknowledged_at && contract.sha256 && contract.document_version_id"
         size="sm"
+        shape="pill"
         :disabled="busy"
         @click="emit('update', contract, 'receipt')"
         >{{
@@ -88,6 +101,7 @@ const display = (instant: string) => date.format(new Date(instant))
       <Button
         v-if="deletable"
         size="sm"
+        shape="pill"
         variant="outline"
         class="border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
         :disabled="busy"
@@ -98,6 +112,7 @@ const display = (instant: string) => date.format(new Date(instant))
         v-if="confirmKey.endsWith(contract.id)"
         variant="ghost"
         size="sm"
+        shape="pill"
         :disabled="busy"
         @click="emit('cancelConfirm')"
         >Abbrechen</Button

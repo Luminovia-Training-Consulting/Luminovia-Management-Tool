@@ -30,7 +30,7 @@ const eventLabels: Record<string, string> = {
 }
 </script>
 <template>
-  <Card class="grid gap-3 wrap-anywhere">
+  <Card accent="yellow" class="grid gap-3 rounded-2xl wrap-anywhere">
     <div class="flex flex-wrap items-center gap-2">
       <Badge>{{ changeStatus[item.status] }}</Badge>
       <Badge v-if="item.review_mode === 'management'" variant="outline">Unternehmensanfrage</Badge>
@@ -38,7 +38,7 @@ const eventLabels: Record<string, string> = {
         >Stand {{ item.version }} · {{ shortInstant(item.updated_at) }}</span
       >
     </div>
-    <h2 class="text-lg font-semibold">{{ item.original.title }}</h2>
+    <h2 class="font-display text-lg font-semibold">{{ item.original.title }}</h2>
     <p v-if="item.lecturer_name">{{ item.lecturer_name }}</p>
     <p class="whitespace-pre-wrap">{{ item.reason }}</p>
     <p v-if="item.awaits_location_disclosure">
@@ -54,13 +54,19 @@ const eventLabels: Record<string, string> = {
       {{ item.lecturer_approved ? 'Zugestimmt' : 'Offen' }}
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button v-if="internal && item.can_edit" variant="outline" :disabled="busy" @click="$emit('edit')"
+      <Button
+        v-if="internal && item.can_edit"
+        variant="outline"
+        shape="pill"
+        :disabled="busy"
+        @click="$emit('edit')"
         >Entwurf bearbeiten</Button
       >
       <Button
         v-for="action in allowedDecisions(item)"
         :key="action"
         :variant="['withdraw', 'reject'].includes(action) ? 'outline' : 'default'"
+        shape="pill"
         :disabled="busy"
         @click="$emit('decide', action)"
         >{{ decisionLabels[action] }}</Button
@@ -84,9 +90,9 @@ const eventLabels: Record<string, string> = {
       :price="item.customer_price?.proposed"
     />
   </div>
-  <Card v-if="item.events.length"
-    ><h3 class="font-semibold">Verlauf</h3>
-    <ol class="divide-y divide-hairline">
+  <Card v-if="item.events.length" accent="blue" class="rounded-2xl"
+    ><h3 class="font-display font-semibold">Verlauf</h3>
+    <ol class="divide-y divide-hairline/80">
       <li v-for="(event, index) in item.events" :key="index" class="grid gap-1 py-3 wrap-anywhere">
         <strong class="text-sm">{{ eventLabels[event.action] || 'Änderung' }}</strong>
         <p v-if="event.note" class="whitespace-pre-wrap">{{ event.note }}</p>

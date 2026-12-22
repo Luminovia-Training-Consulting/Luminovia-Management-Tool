@@ -26,8 +26,10 @@ const icons: Record<ExportFormat, Component> = {
 const props = withDefaults(
   defineProps<{
     format?: ExportFormat
-    variant?: 'default' | 'secondary' | 'ghost' | 'outline' | 'destructive' | 'link'
+    variant?:
+      'default' | 'secondary' | 'ghost' | 'outline' | 'destructive' | 'link' | 'tinted' | 'accent' | 'brand'
     size?: 'default' | 'sm' | 'icon' | 'lg'
+    shape?: 'default' | 'pill' | 'square'
     disabled?: boolean
     loading?: boolean
     class?: HTMLAttributes['class']
@@ -35,6 +37,7 @@ const props = withDefaults(
   {
     variant: 'outline',
     size: 'sm',
+    shape: 'pill',
     disabled: false,
     loading: false,
   },
@@ -47,6 +50,7 @@ const icon = computed(() => (props.format ? icons[props.format] : Download))
   <Button
     :variant="props.variant"
     :size="props.size"
+    :shape="props.shape"
     :disabled="props.disabled || props.loading"
     :aria-busy="props.loading || undefined"
     :class="props.class"

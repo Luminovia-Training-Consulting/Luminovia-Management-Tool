@@ -120,7 +120,7 @@ const {
     </PanelDrawer>
     <FinanceTotals :overview="overview" />
     <div class="flex flex-wrap items-start gap-2 [&>section:has(h2)]:basis-full">
-      <Button v-if="mode === 'personal'" variant="outline" @click="series = 'personal'"
+      <Button v-if="mode === 'personal'" variant="tinted" shape="pill" @click="series = 'personal'"
         ><ReceiptText aria-hidden="true" />Teil- und Schlussrechnungen</Button
       >
       <FinanceExpenses v-if="mode === 'staff' || canSubmit" :key="mode" :mode="mode" />
@@ -130,7 +130,7 @@ const {
         :linked="reviewRequest"
         @clear="switchMode(mode)"
       />
-      <Button v-if="!earningsOpen" variant="outline" @click="loadEarnings()"
+      <Button v-if="!earningsOpen" variant="tinted" shape="pill" @click="loadEarnings()"
         ><Coins aria-hidden="true" />Honorare anzeigen</Button
       >
     </div>

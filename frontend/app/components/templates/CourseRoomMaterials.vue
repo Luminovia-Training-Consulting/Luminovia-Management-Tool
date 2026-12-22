@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
+import { RefreshCw } from 'lucide-vue-next'
 import CourseResourceList from '~/components/organisms/CourseResourceList.vue'
 import CourseMaterialShareForm from '~/components/organisms/CourseMaterialShareForm.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
+import { toneAt } from '~/lib/tones'
 import { courseFailure } from '~/lib/course-library'
 import { uploadFailure } from '~/lib/document-upload'
 import {
@@ -148,35 +151,42 @@ async function execute(action: 'resource_remove' | 'resource_acknowledge' | 'sha
   <Alert v-if="busy" tone="info">Anfrage wird verarbeitet …</Alert>
   <Alert v-if="error" tone="destructive">{{ error }}</Alert>
   <AsyncState v-if="!groups.length" state="empty" message="Keine Kursmaterialien freigegeben." />
-  <CourseResourceList
-    v-for="group in groups"
+  <Card
+    v-for="(group, index) in groups"
     :key="group.title"
-    v-bind="group"
-    v-model:removing="removing"
-    :busy="busy"
-    :acknowledge="workspace.lms && workspace.writable && (workspace.academy || mayShare(workspace))"
-    :read-only="!workspace.writable || (workspace.academy && !mayShare(workspace))"
-    @download="$emit('download', $event)"
-    @ack="execute('resource_acknowledge', $event)"
-    @remove="execute('resource_remove', $event)"
-  />
+    :accent="toneAt(index)"
+    class="min-w-0 rounded-2xl"
+  >
+    <CourseResourceList
+      v-bind="group"
+      v-model:removing="removing"
+      :busy="busy"
+      :acknowledge="workspace.lms && workspace.writable && (workspace.academy || mayShare(workspace))"
+      :read-only="!workspace.writable || (workspace.academy && !mayShare(workspace))"
+      @download="$emit('download', $event)"
+      @ack="execute('resource_acknowledge', $event)"
+      @remove="execute('resource_remove', $event)"
+    />
+  </Card>
   <Alert v-if="mayShare(workspace) && !company" tone="info">
     Für Materialfreigaben muss der Durchführung eine Firma zugeordnet sein.
   </Alert>
-  <CourseMaterialShareForm
-    v-if="mayShare(workspace) && company"
-    v-model:chosen="chosen"
-    v-model:audience="audience"
-    v-model:category="category"
-    :workspace="workspace"
-    :busy="busy"
-    :reviewed="reviewed"
-    :upload="upload"
-    @switch-source="switchSource"
-    @select="select"
-    @submit="execute('share')"
-  />
-  <Button variant="outline" class="justify-self-start" :disabled="busy" @click="$emit('refresh')"
-    >Materialien aktualisieren</Button
-  >
+  <Card v-if="mayShare(workspace) && company" accent="mint" class="min-w-0 rounded-2xl">
+    <CourseMaterialShareForm
+      v-model:chosen="chosen"
+      v-model:audience="audience"
+      v-model:category="category"
+      :workspace="workspace"
+      :busy="busy"
+      :reviewed="reviewed"
+      :upload="upload"
+      @switch-source="switchSource"
+      @select="select"
+      @submit="execute('share')"
+    />
+  </Card>
+  <Button variant="tinted" shape="pill" class="justify-self-start" :disabled="busy" @click="$emit('refresh')">
+    <RefreshCw aria-hidden="true" />
+    Materialien aktualisieren
+  </Button>
 </template>

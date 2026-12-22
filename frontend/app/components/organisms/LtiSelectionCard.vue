@@ -21,10 +21,10 @@ const isPublished = computed(() => Boolean(props.published || props.selection.pu
 </script>
 
 <template>
-  <Card class="space-y-4">
+  <Card accent="lilac" class="space-y-4 rounded-2xl">
     <template v-if="selection.title">
       <div class="space-y-3">
-        <h2 class="text-lg font-semibold tracking-tight wrap-anywhere">{{ selection.title }}</h2>
+        <h2 class="font-display text-lg font-semibold tracking-tight wrap-anywhere">{{ selection.title }}</h2>
         <dl class="space-y-3">
           <KeyValue label="Ziel-URL des Kurslinks">
             <span class="break-all">{{ selection.target_uri ?? '—' }}</span>
@@ -38,7 +38,7 @@ const isPublished = computed(() => Boolean(props.published || props.selection.pu
         <StatusNotice v-if="isPublished" tone="success">
           Auswahl veröffentlicht. Das Lernmaterial ist im Kurs verfügbar.
         </StatusNotice>
-        <Button type="button" :disabled="Boolean(busy || isPublished)" @click="emit('publish')">
+        <Button type="button" shape="pill" :disabled="Boolean(busy || isPublished)" @click="emit('publish')">
           Auswahl veröffentlichen
         </Button>
       </div>

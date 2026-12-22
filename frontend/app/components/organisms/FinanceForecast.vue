@@ -5,6 +5,7 @@ import { forecastPeriod, type ForecastWindow } from '../../../shared/finance/per
 import { validForecast, financeForecast, exportForecast } from '~/lib/finance-forecast'
 import type { FinanceRequest } from '~/lib/finance-routes'
 import { financeError, money, type FinanceError } from '~/lib/finance'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
@@ -77,44 +78,47 @@ async function load(exporting = false) {
 </script>
 <template>
   <Card accent="mint" class="space-y-3 rounded-2xl">
-    <h3 class="font-semibold">Umsatzprognose</h3>
+    <h3 class="font-display text-base font-semibold tracking-tight">Umsatzprognose</h3>
     <p class="text-sm text-muted-foreground">
       0 % berücksichtigt nur bestätigte Aufträge. Ein höherer Wert gewichtet die noch offenen Stellen.
       Unvollständige Preise bleiben gesondert ausgewiesen.
     </p>
     <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="load()">
-      <label class="grid min-w-0 flex-1 basis-52 gap-1"
+      <label class="grid min-w-0 flex-1 basis-52 gap-1 font-medium"
         >Zeitraum<Select v-model="selected" :disabled="busy"
           ><option v-for="(label, key) in windows" :value="key" :key="key">{{ label }}</option></Select
         ></label
       >
-      <label class="grid gap-1" v-if="selected === 'year'"
+      <label class="grid gap-1 font-medium" v-if="selected === 'year'"
         >Jahr<Input v-model="year" inputmode="numeric" maxlength="4" :disabled="busy"
       /></label>
-      <label class="grid gap-1"
+      <label class="grid gap-1 font-medium"
         >Wahrscheinlichkeit (%)<Input v-model="percentage" inputmode="numeric" maxlength="3" :disabled="busy"
       /></label>
-      <Button type="submit" :disabled="busy || !valid">Prognose laden</Button>
+      <Button type="submit" shape="pill" :disabled="busy || !valid">Prognose laden</Button>
       <Button
         v-if="permissions.includes('jobs.manage') && result?.months.length"
         :disabled="busy"
-        variant="outline"
+        variant="tinted"
+        shape="pill"
         @click="load(true)"
         >Prognose als CSV</Button
       >
     </form>
-    <p v-if="!valid" role="alert">
+    <Alert v-if="!valid" tone="warning" role="alert">
       Bitte höchstens 367 Tage und einen Prozentwert zwischen 0 und 100 wählen.
-    </p>
+    </Alert>
     <AsyncState v-if="busy || failure" :state="failure ?? 'loading'" @retry="load()" />
     <template v-else-if="result">
-      <p class="text-sm">{{ result.from }} bis {{ result.until }} (exklusiv) · {{ result.time_zone }}</p>
+      <p class="text-sm text-muted-foreground tabular-nums">
+        {{ result.from }} bis {{ result.until }} (exklusiv) · {{ result.time_zone }}
+      </p>
       <AsyncState v-if="!result.months.length" state="empty" />
       <ul class="grid gap-3 md:grid-cols-2">
         <li
           v-for="item in result.months"
           :key="item.month + item.currency"
-          class="space-y-1 rounded-lg border p-3 text-sm"
+          class="space-y-1 rounded-xl border border-hairline bg-surface-muted/40 p-3.5 text-sm tabular-nums"
         >
           <strong>{{ item.month.slice(0, 7) }} · {{ item.currency }}</strong>
           <p>Bestätigte Honorare {{ money(item.accepted_lecturer_cost, item.currency) }}</p>

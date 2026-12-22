@@ -14,12 +14,14 @@ import {
   type Links,
   type Icon,
 } from '~/lib/academy-brand'
+import Alert from '~/components/ui/Alert.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-const props = defineProps<{ ctx: AdminContext }>()
+const props = defineProps<{ ctx: AdminContext; embedded?: boolean }>()
 const current = shallowRef<Brand | null>()
 const fields = ref({ name: '', short_name: '', theme_color: '' })
 const confirmation = ref('')
@@ -158,89 +160,137 @@ async function save() {
 }
 </script>
 <template>
-  <Card accent="lilac" class="grid min-w-0 max-w-2xl gap-4 rounded-2xl p-5">
-    <h2 class="font-display text-2xl font-semibold tracking-tight">Öffentliches Erscheinungsbild</h2>
-    <AsyncState v-if="failed" :state="failed" @retry="load" />
-    <AsyncState v-else-if="current === undefined" state="loading" />
-    <form v-else class="grid gap-3" @submit.prevent="save">
-      <p>Diese Angaben gelten für die gesamte Installation. Version {{ current?.version ?? 0 }}</p>
-      <Button v-if="links" variant="outline" :disabled="busy" @click="packageName = !packageName">{{
-        packageName ? 'Eigenen Namen verwenden' : 'Paketstandard für Name und Farbe verwenden'
-      }}</Button>
-      <template v-if="!packageName">
-        <label>Name<Input v-model="fields.name" maxlength="72" required :disabled="busy" /></label>
-        <label>Kurzname<Input v-model="fields.short_name" maxlength="20" required :disabled="busy" /></label>
-        <label
-          >Designfarbe (Raute und sechs Hexadezimalstellen)<Input
-            v-model="fields.theme_color"
-            maxlength="7"
-            required
-            :disabled="busy"
-        /></label>
-      </template>
-      <template v-if="links">
-        <p>Öffentliche Links · Version {{ links.version }}. Leere Felder entfernen den Link.</p>
-        <label v-for="[key, label] in academyPublicLinkFields" :key="key"
-          >{{ label
-          }}<Input v-model="urls[key]" type="url" maxlength="500" placeholder="https://" :disabled="busy"
-        /></label>
-      </template>
-      <label
-        >{{
-          packageName
-            ? 'Paketstandard mit „Standard“ bestätigen'
-            : 'Zur Bestätigung den neuen Namen wiederholen'
-        }}<Input v-model="confirmation" required autocomplete="off" :disabled="busy"
-      /></label>
-      <p v-if="message" role="status">{{ message }}</p>
-      <div class="flex flex-wrap gap-2">
+  <section class="grid min-w-0 gap-4">
+    <PageHeader v-if="!embedded" :level="2" accent="lilac" title="Öffentliches Erscheinungsbild" />
+    <Card accent="lilac" class="grid min-w-0 max-w-2xl gap-4 rounded-2xl p-5">
+      <h3 v-if="embedded" class="font-display text-xl font-semibold tracking-tight">
+        Öffentliches Erscheinungsbild
+      </h3>
+      <AsyncState v-if="failed" :state="failed" @retry="load" />
+      <AsyncState v-else-if="current === undefined" state="loading" />
+      <form v-else class="grid gap-3" @submit.prevent="save">
+        <p class="text-sm text-muted-foreground tabular-nums">
+          Diese Angaben gelten für die gesamte Installation. Version {{ current?.version ?? 0 }}
+        </p>
         <Button
-          type="submit"
-          :disabled="
-            busy || !confirmation || confirmation !== (packageName ? 'Standard' : fields.name.trim())
-          "
-          >Änderung speichern</Button
-        ><Button variant="outline" :disabled="busy" @click="load">Neu laden</Button>
-      </div>
-    </form>
-    <section v-if="asset !== undefined && !failed" class="grid min-w-0 gap-3 border-t pt-4">
-      <h3 class="font-semibold">Logo · Version {{ asset?.version ?? 0 }}</h3>
-      <img
-        v-if="asset?.png_base64"
-        :src="'data:image/png;base64,' + asset.png_base64"
-        alt="Aktuelles Logo"
-        class="max-h-20 max-w-full object-contain"
-      />
-      <FilePicker label="Logo auswählen" accept="image/png" :disabled="busy" @select="selected = $event" />
-      <p class="text-sm wrap-anywhere">{{ selected?.name }} PNG bis 256 KiB</p>
-      <Button variant="outline" :disabled="busy || !selected" @click="saveLogo"
-        >Logo für diese Installation speichern</Button
+          v-if="links"
+          variant="outline"
+          shape="pill"
+          class="justify-self-start"
+          :disabled="busy"
+          @click="packageName = !packageName"
+          >{{
+            packageName ? 'Eigenen Namen verwenden' : 'Paketstandard für Name und Farbe verwenden'
+          }}</Button
+        >
+        <template v-if="!packageName">
+          <label class="grid gap-1 text-sm font-medium"
+            >Name<Input v-model="fields.name" maxlength="72" required :disabled="busy"
+          /></label>
+          <label class="grid gap-1 text-sm font-medium"
+            >Kurzname<Input v-model="fields.short_name" maxlength="20" required :disabled="busy"
+          /></label>
+          <label class="grid gap-1 text-sm font-medium"
+            >Designfarbe (Raute und sechs Hexadezimalstellen)<Input
+              v-model="fields.theme_color"
+              maxlength="7"
+              required
+              :disabled="busy"
+          /></label>
+        </template>
+        <template v-if="links">
+          <p class="text-sm text-muted-foreground tabular-nums">
+            Öffentliche Links · Version {{ links.version }}. Leere Felder entfernen den Link.
+          </p>
+          <label
+            v-for="[key, label] in academyPublicLinkFields"
+            :key="key"
+            class="grid gap-1 text-sm font-medium"
+            >{{ label
+            }}<Input v-model="urls[key]" type="url" maxlength="500" placeholder="https://" :disabled="busy"
+          /></label>
+        </template>
+        <label class="grid gap-1 text-sm font-medium"
+          >{{
+            packageName
+              ? 'Paketstandard mit „Standard“ bestätigen'
+              : 'Zur Bestätigung den neuen Namen wiederholen'
+          }}<Input v-model="confirmation" required autocomplete="off" :disabled="busy"
+        /></label>
+        <Alert v-if="message" tone="info">{{ message }}</Alert>
+        <div class="flex flex-wrap gap-2">
+          <Button
+            type="submit"
+            shape="pill"
+            :disabled="
+              busy || !confirmation || confirmation !== (packageName ? 'Standard' : fields.name.trim())
+            "
+            >Änderung speichern</Button
+          ><Button variant="outline" shape="pill" :disabled="busy" @click="load">Neu laden</Button>
+        </div>
+      </form>
+      <section
+        v-if="asset !== undefined && !failed"
+        class="grid min-w-0 gap-3 border-t border-hairline/80 pt-4"
       >
-      <Button v-if="asset?.png_base64" variant="outline" :disabled="busy" @click="remove = 'logo'"
-        >Paketlogo verwenden</Button
-      >
-    </section>
-    <section v-if="icon && !failed" class="grid min-w-0 gap-3 border-t pt-4">
-      <h3 class="font-semibold">App-Symbol · Version {{ icon.version }}</h3>
-      <p>{{ icon.custom ? 'Eigenes Symbol' : 'Paketsymbol' }} · PNG, 512 × 512 Pixel, bis 1 MB</p>
-      <FilePicker label="App-Symbol auswählen" accept="image/png" :disabled="busy" @select="image = $event" />
-      <p v-if="image" class="text-sm wrap-anywhere">{{ image.name }}</p>
-      <Button variant="outline" :disabled="busy || !image" @click="updateImage('icon')"
-        >App-Symbol veröffentlichen</Button
-      >
-      <Button v-if="icon.custom" variant="outline" :disabled="busy" @click="remove = 'icon'"
-        >Paketsymbol verwenden</Button
-      >
-    </section>
-    <section v-if="remove" class="grid gap-2">
-      <p>
-        {{ remove === 'logo' ? 'Eigenes Logo' : 'Eigenes App-Symbol' }} entfernen und den Paketstandard
-        verwenden?
-      </p>
-      <Button variant="destructive" :disabled="busy" @click="updateImage(remove, true)"
-        >Entfernen bestätigen</Button
-      >
-      <Button variant="outline" :disabled="busy" @click="remove = undefined">Abbrechen</Button>
-    </section>
-  </Card>
+        <h3 class="font-display font-semibold tabular-nums">Logo · Version {{ asset?.version ?? 0 }}</h3>
+        <img
+          v-if="asset?.png_base64"
+          :src="'data:image/png;base64,' + asset.png_base64"
+          alt="Aktuelles Logo"
+          class="max-h-20 max-w-full object-contain"
+        />
+        <FilePicker label="Logo auswählen" accept="image/png" :disabled="busy" @select="selected = $event" />
+        <p class="text-sm text-muted-foreground wrap-anywhere">{{ selected?.name }} PNG bis 256 KiB</p>
+        <div class="flex flex-wrap gap-2">
+          <Button variant="outline" shape="pill" :disabled="busy || !selected" @click="saveLogo"
+            >Logo für diese Installation speichern</Button
+          >
+          <Button
+            v-if="asset?.png_base64"
+            variant="outline"
+            shape="pill"
+            :disabled="busy"
+            @click="remove = 'logo'"
+            >Paketlogo verwenden</Button
+          >
+        </div>
+      </section>
+      <section v-if="icon && !failed" class="grid min-w-0 gap-3 border-t border-hairline/80 pt-4">
+        <h3 class="font-display font-semibold tabular-nums">App-Symbol · Version {{ icon.version }}</h3>
+        <p class="text-sm text-muted-foreground">
+          {{ icon.custom ? 'Eigenes Symbol' : 'Paketsymbol' }} · PNG, 512 × 512 Pixel, bis 1 MB
+        </p>
+        <FilePicker
+          label="App-Symbol auswählen"
+          accept="image/png"
+          :disabled="busy"
+          @select="image = $event"
+        />
+        <p v-if="image" class="text-sm wrap-anywhere">{{ image.name }}</p>
+        <div class="flex flex-wrap gap-2">
+          <Button variant="outline" shape="pill" :disabled="busy || !image" @click="updateImage('icon')"
+            >App-Symbol veröffentlichen</Button
+          >
+          <Button v-if="icon.custom" variant="outline" shape="pill" :disabled="busy" @click="remove = 'icon'"
+            >Paketsymbol verwenden</Button
+          >
+        </div>
+      </section>
+      <Card v-if="remove" accent="peach" surface="tinted" class="grid gap-3 rounded-2xl p-4 text-sm">
+        <p>
+          {{ remove === 'logo' ? 'Eigenes Logo' : 'Eigenes App-Symbol' }} entfernen und den Paketstandard
+          verwenden?
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <Button variant="destructive" shape="pill" :disabled="busy" @click="updateImage(remove, true)"
+            >Entfernen bestätigen</Button
+          >
+          <Button variant="outline" shape="pill" :disabled="busy" @click="remove = undefined"
+            >Abbrechen</Button
+          >
+        </div>
+      </Card>
+    </Card>
+  </section>
 </template>

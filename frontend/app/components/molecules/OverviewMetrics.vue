@@ -24,6 +24,7 @@ defineProps<{ summary: Dashboard; company: boolean }>()
     />
     <MetricLink
       tone="yellow"
+      wide
       :icon="CalendarDays"
       short-label="Deine nächsten Termine"
       class="col-span-2 sm:col-span-1"

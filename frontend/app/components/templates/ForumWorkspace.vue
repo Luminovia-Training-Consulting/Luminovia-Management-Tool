@@ -2,11 +2,13 @@
 import { useRoute, useRouter } from '#app'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { RouterLink, type LocationQueryRaw } from 'vue-router'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ForumCategories from '~/components/organisms/ForumCategories.vue'
 import ForumReportsView from '~/components/organisms/ForumReportsView.vue'
 import ForumThreadList from '~/components/organisms/ForumThreadList.vue'
 import ForumThreadView from '~/components/organisms/ForumThreadView.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -144,22 +146,32 @@ function topic() {
 </script>
 
 <template>
-  <section class="mx-auto max-w-4xl space-y-4 [overflow-wrap:anywhere]">
-    <header class="flex flex-wrap items-center gap-2">
-      <h1 class="me-auto text-2xl font-semibold">Forum</h1>
-      <Button v-if="selected || compose || reports || !context" as-child variant="outline"
-        ><RouterLink :to="{ query: directory }">Alle Themen</RouterLink></Button
-      >
-      <Button v-if="context?.moderator && !reports" as-child variant="outline"
-        ><RouterLink :to="{ query: { ...directory, reports: '1' } }">Meldungen</RouterLink></Button
-      >
-      <Button v-if="context && !selected && !compose && !reports && categories.length" as-child
-        ><RouterLink :to="{ query: { ...directory, compose: '1' } }">Neues Thema</RouterLink></Button
-      >
-    </header>
+  <section class="mx-auto max-w-4xl space-y-4 wrap-anywhere">
+    <PageHeader
+      :level="2"
+      accent="blue"
+      title="Forum"
+      description="Fragen stellen, Antworten teilen und Themen diskutieren."
+    >
+      <template #actions>
+        <Button v-if="selected || compose || reports || !context" as-child variant="outline" shape="pill"
+          ><RouterLink :to="{ query: directory }">Alle Themen</RouterLink></Button
+        >
+        <Button v-if="context?.moderator && !reports" as-child variant="tinted" shape="pill"
+          ><RouterLink :to="{ query: { ...directory, reports: '1' } }">Meldungen</RouterLink></Button
+        >
+        <Button
+          v-if="context && !selected && !compose && !reports && categories.length"
+          as-child
+          variant="brand"
+          shape="pill"
+          ><RouterLink :to="{ query: { ...directory, compose: '1' } }">Neues Thema</RouterLink></Button
+        >
+      </template>
+    </PageHeader>
     <AsyncState v-if="!context" :state="state" @retry="retry++" />
     <template v-else>
-      <p v-if="error" role="alert" class="rounded-md border p-3 text-destructive">{{ error }}</p>
+      <Alert v-if="error" tone="destructive">{{ error }}</Alert>
       <ForumReportsView
         v-if="reports"
         :reports="context.reports"

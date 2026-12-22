@@ -17,22 +17,26 @@ defineEmits<{
 </script>
 
 <template>
-  <h2 class="text-xl font-medium">Meldungen</h2>
+  <h3 class="font-display text-xl font-semibold">Meldungen</h3>
   <AsyncState v-if="!reports.length" state="empty" />
-  <Card v-for="r in reports" :key="r.id" class="space-y-2">
-    <p class="text-sm text-muted-foreground">
+  <Card v-for="r in reports" :key="r.id" accent="peach" class="space-y-3 rounded-2xl">
+    <p class="text-sm text-muted-foreground tabular-nums">
       {{ r.reporter_name || 'Mitglied' }} · {{ new Date(r.created_at).toLocaleString('de-DE') }}
     </p>
-    <p>{{ r.reason }}</p>
+    <p class="text-sm wrap-anywhere">{{ r.reason }}</p>
     <div class="flex flex-wrap gap-2">
-      <Button as-child variant="outline">
+      <Button as-child variant="outline" size="sm" shape="pill">
         <RouterLink :to="{ query: { ...directory, thread: r.thread_id }, hash: '#post-' + r.post_id }"
           >Zum Beitrag</RouterLink
         >
       </Button>
-      <Button :disabled="busy" @click="$emit('action', { action: 'resolve', id: r.id })">{{
-        r.status === 'resolved' ? 'Wieder öffnen' : 'Als erledigt markieren'
-      }}</Button>
+      <Button
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        @click="$emit('action', { action: 'resolve', id: r.id })"
+        >{{ r.status === 'resolved' ? 'Wieder öffnen' : 'Als erledigt markieren' }}</Button
+      >
     </div>
   </Card>
 </template>

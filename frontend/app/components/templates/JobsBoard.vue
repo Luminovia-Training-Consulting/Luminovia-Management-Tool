@@ -296,7 +296,8 @@ watch(inspectorOpen, (open, wasOpen) => {
             />
           </aside>
           <Card
-            class="grid min-w-0 gap-3 rounded-2xl border-t-4 border-t-calendar-slate lg:col-start-1"
+            accent="slate"
+            class="grid min-w-0 gap-3 rounded-2xl lg:col-start-1"
             aria-label="Weitere Bereiche"
           >
             <h3 class="font-display text-lg font-bold tracking-tight">Weitere Bereiche</h3>

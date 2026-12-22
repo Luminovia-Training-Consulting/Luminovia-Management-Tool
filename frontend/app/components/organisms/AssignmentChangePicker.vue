@@ -47,13 +47,14 @@ const emit = defineEmits<{
     <Card
       v-for="opt in visible"
       :key="opt.claim_id"
-      class="flex flex-wrap items-center justify-between gap-3"
+      accent="blue"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-2xl"
     >
       <div class="min-w-0 wrap-anywhere">
         <h3 class="font-semibold">{{ opt.title }}</h3>
         <p class="text-sm text-muted-foreground">{{ opt.lecturer_name }}</p>
       </div>
-      <Button variant="outline" :disabled="busy" @click="emit('start', opt)">Auswählen</Button>
+      <Button variant="outline" shape="pill" :disabled="busy" @click="emit('start', opt)">Auswählen</Button>
     </Card>
   </template>
   <AssignmentEditor

@@ -98,6 +98,7 @@ const nav = computed<SectionNavItem[]>(() => [
   <AsyncState v-if="!sections.length" state="denied" />
   <div v-else class="grid min-w-0 gap-5">
     <PageHeader
+      :level="2"
       :title="overview ? 'Verwaltung' : (sections[0]?.title ?? 'Verwaltung')"
       :description="overview ? 'Alle Verwaltungsbereiche auf einen Blick.' : sections[0]?.description"
       :accent="overview ? 'blue' : sections[0]?.tone"

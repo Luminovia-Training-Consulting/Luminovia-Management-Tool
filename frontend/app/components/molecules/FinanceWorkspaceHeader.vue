@@ -17,6 +17,7 @@ const emit = defineEmits<{
 </script>
 <template>
   <PageHeader
+    :level="2"
     accent="yellow"
     :eyebrow="mode === 'personal' ? 'Meine Finanzen' : 'Plattformfinanzen'"
     :title="mode === 'personal' ? 'Meine Rechnungen' : 'Alle Rechnungen'"

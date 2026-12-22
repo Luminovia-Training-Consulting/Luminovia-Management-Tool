@@ -57,12 +57,13 @@ const {
   <Card
     v-if="!opened"
     id="course-assignments"
-    class="flex flex-wrap items-center justify-between gap-3 p-4 text-sm"
+    accent="lilac"
+    class="flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 text-sm"
   >
-    <h3 class="text-base font-semibold">Kursaufgaben</h3>
-    <Button variant="outline" @click="opened = true">Aufgaben öffnen</Button>
+    <h3 class="font-display text-base font-semibold">Kursaufgaben</h3>
+    <Button variant="outline" shape="pill" @click="opened = true">Aufgaben öffnen</Button>
   </Card>
-  <Card v-else id="course-assignments" class="grid min-w-0 gap-4 p-4 text-sm">
+  <Card v-else id="course-assignments" accent="lilac" class="grid min-w-0 gap-4 rounded-2xl p-4 text-sm">
     <AssignmentStatusHeader
       :writable="room.writable"
       :is-planning-only="isPlanningOnly"

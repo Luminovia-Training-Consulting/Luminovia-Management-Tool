@@ -104,7 +104,7 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
         <p class="text-sm text-muted-foreground">
           Aktive Lehrkräfte mit bestätigten Qualifikationen und anonymen Bewertungen
         </p>
-        <Button as-child size="sm" variant="outline">
+        <Button as-child size="sm" variant="tinted" shape="pill">
           <NuxtLink to="/my-reviews">
             <Star class="size-4" aria-hidden="true" />
             Meine Bewertungen
@@ -112,11 +112,12 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
         </Button>
       </div>
       <AsyncState v-if="!list.lecturers.length" state="empty" />
-      <ul class="divide-y">
+      <ul class="divide-y divide-hairline/80">
         <li v-for="row in list.lecturers" :key="row.id" class="flex items-center justify-between gap-2 py-1">
           <Button
             class="min-w-0 flex-1 justify-start whitespace-normal text-left wrap-anywhere"
             variant="ghost"
+            shape="pill"
             :aria-expanded="selected === row.id"
             @click="selected = row.id"
             >{{ row.display_name || 'Lehrkraft' }}</Button
@@ -128,11 +129,12 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
         </li>
       </ul>
       <div v-if="pages.length || list.next" class="flex flex-wrap gap-2">
-        <Button variant="outline" :disabled="!pages.length" @click="pages = pages.slice(0, -1)"
+        <Button variant="outline" shape="pill" :disabled="!pages.length" @click="pages = pages.slice(0, -1)"
           >Zurück</Button
         >
         <Button
           variant="outline"
+          shape="pill"
           :disabled="!list.next || pages.includes(list.next)"
           @click="list.next && (pages = [...pages, list.next])"
           >Weiter</Button
@@ -154,7 +156,7 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
       <AsyncState v-if="unavailable" :state="unavailable" @retry="refresh++" />
       <AsyncState v-else-if="!details" state="loading" />
       <template v-else>
-        <p class="text-sm">
+        <p class="text-sm tabular-nums">
           Unterrichtszeit {{ details.lecturer.teaching_minutes.toLocaleString('de') }} Min.
         </p>
         <div v-if="details.qualifications.length" class="flex flex-wrap gap-2">
@@ -166,22 +168,27 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
             >{{ topic.label_de || topic.label_en }}</Badge
           >
         </div>
-        <h3 class="font-semibold">Bewertungen</h3>
+        <h3 class="font-display font-semibold">Bewertungen</h3>
         <p v-if="!details.reviews.length" class="text-sm text-muted-foreground">
           Keine Bewertungen vorhanden.
         </p>
-        <ul v-else class="divide-y">
+        <ul v-else class="divide-y divide-hairline/80">
           <li v-for="item in details.reviews" :key="item.id" class="flex justify-between gap-2 py-2 text-sm">
             <span>{{ item.rater_role === 'company' ? 'Unternehmen' : 'Teilnehmende' }}</span>
             <Badge variant="outline" class="tabular-nums">{{ item.score }} / 5</Badge>
           </li>
         </ul>
         <div v-if="reviews.length || details.next" class="flex flex-wrap gap-2">
-          <Button variant="outline" :disabled="!reviews.length" @click="reviews = reviews.slice(0, -1)"
+          <Button
+            variant="outline"
+            shape="pill"
+            :disabled="!reviews.length"
+            @click="reviews = reviews.slice(0, -1)"
             >Zurück</Button
           >
           <Button
             variant="outline"
+            shape="pill"
             :disabled="!details.next || reviews.includes(details.next)"
             @click="details.next && (reviews = [...reviews, details.next])"
             >Weiter</Button

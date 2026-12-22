@@ -9,8 +9,10 @@ defineEmits<{ previous: []; next: [] }>()
     aria-label="Ergebnisseiten"
     class="flex flex-wrap items-center justify-between gap-3"
   >
-    <Button :disabled="page === 1 || busy" variant="outline" @click="$emit('previous')">Zurück</Button>
-    <span aria-live="polite" class="text-sm text-muted-foreground">Seite {{ page }}</span>
-    <Button :disabled="!more || busy" variant="outline" @click="$emit('next')">Weiter</Button>
+    <Button :disabled="page === 1 || busy" variant="outline" shape="pill" @click="$emit('previous')"
+      >Zurück</Button
+    >
+    <span aria-live="polite" class="text-sm text-muted-foreground tabular-nums">Seite {{ page }}</span>
+    <Button :disabled="!more || busy" variant="outline" shape="pill" @click="$emit('next')">Weiter</Button>
   </nav>
 </template>

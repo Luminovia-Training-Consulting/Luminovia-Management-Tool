@@ -13,7 +13,9 @@ import {
   type AdminContext,
 } from '~/lib/academy-admin'
 import type { AcademyManagedAccount } from '~/lib/academy-schema'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AdminOverviewNav from '~/components/molecules/AdminOverviewNav.vue'
@@ -106,6 +108,12 @@ async function submit(entry?: Creation, key?: string) {
 <template>
   <AsyncState v-if="!directory" :state="capabilities?.academy ? status : 'denied'" @retry="reload" />
   <div v-else class="grid min-w-0 gap-5">
+    <PageHeader
+      :level="2"
+      accent="mint"
+      title="Akademieverwaltung"
+      description="Lizenz, Erscheinungsbild, Konten und Organisationen verwalten."
+    />
     <AdminOverviewNav :can-create-management="directory.can_create_management" />
     <AcademyLicence />
     <AcademyBranding
@@ -113,10 +121,8 @@ async function submit(entry?: Creation, key?: string) {
       :client="client"
       :session="session"
     />
-    <p v-if="notice" role="status" class="text-sm">{{ notice }}</p>
-    <p v-if="!writable" class="text-sm text-muted-foreground">
-      Organisationen und Konten sind derzeit nur lesbar.
-    </p>
+    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
+    <Alert v-if="!writable" tone="info"> Organisationen und Konten sind derzeit nur lesbar. </Alert>
     <AdminOverviewDirectory
       v-model:tab="tab"
       v-model:query="query"
@@ -156,11 +162,14 @@ async function submit(entry?: Creation, key?: string) {
       />
       <div v-else class="grid gap-3">
         <p>Diese Änderung jetzt bestätigen?</p>
-        <Button :disabled="busy || !!error" @click="submit()">{{ modal.title }}</Button>
+        <Button shape="pill" :disabled="busy || !!error" @click="submit()">{{ modal.title }}</Button>
       </div>
-      <div v-if="error" role="alert" class="mt-4 grid gap-2 text-sm text-danger">
-        {{ error }}<Button variant="outline" @click="reload">Stand aktualisieren</Button>
-      </div>
+      <Alert v-if="error" tone="destructive" class="mt-4 grid gap-2">
+        <span>{{ error }}</span>
+        <Button variant="outline" shape="pill" class="justify-self-start" @click="reload"
+          >Stand aktualisieren</Button
+        >
+      </Alert>
     </PanelDrawer>
   </div>
 </template>

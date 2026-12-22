@@ -45,10 +45,10 @@ async function load(confirm = false) {
 }
 </script>
 <template>
-  <Card id="course-closeout" class="grid gap-3 p-4 text-sm">
+  <Card id="course-closeout" accent="peach" class="grid gap-3 rounded-2xl p-4 text-sm">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="font-semibold">Kursabschluss</h2>
-      <Button variant="outline" :disabled="busy" @click="load()">Stand prüfen</Button>
+      <h2 class="font-display font-semibold">Kursabschluss</h2>
+      <Button variant="outline" shape="pill" :disabled="busy" @click="load()">Stand prüfen</Button>
     </div>
     <Alert v-if="error" tone="destructive">
       Kursstand nicht bestätigt. Bitte vor einem weiteren Versuch erneut prüfen.
@@ -61,7 +61,7 @@ async function load(confirm = false) {
       <template v-for="(title, kind) in kindLabels" :key="kind">
         <div
           v-if="review.followups[kind] || outstanding(review).includes(kind)"
-          class="grid gap-2 border-t border-hairline pt-3"
+          class="grid gap-2 border-t border-hairline/80 pt-3"
         >
           <strong>{{ title }}</strong>
           <NuxtLink
@@ -95,6 +95,7 @@ async function load(confirm = false) {
           angelegt.</Checkbox
         >
         <Button
+          shape="pill"
           class="justify-self-start"
           :disabled="!approved || busy || outstanding(review).some((k) => !choices[k])"
           @click="load(true)"
