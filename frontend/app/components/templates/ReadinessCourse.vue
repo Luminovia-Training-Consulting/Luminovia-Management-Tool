@@ -28,6 +28,9 @@ import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ReadinessSettings from '~/components/organisms/ReadinessSettings.vue'
+import ProgressRing from '~/components/atoms/ProgressRing.vue'
+import { accentCardClass, featureAccent } from '~/lib/feature-accents'
+import { cn } from '~/lib/utils'
 import { CalendarDays, CheckCircle2, Download, ExternalLink, FolderOpen, RefreshCw } from 'lucide-vue-next'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -245,6 +248,11 @@ function statusVariant(state: string) {
   if (state === 'blocked') return 'destructive'
   return 'warning'
 }
+function ringStroke(state: string) {
+  if (state === 'ready' || state === 'completed') return 'stroke-success'
+  if (state === 'blocked') return 'stroke-danger'
+  return 'stroke-calendar-yellow'
+}
 function formatDay(value: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? invoiceDate(value) : value
 }
@@ -253,12 +261,12 @@ function formatDay(value: string) {
   <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
   <AsyncState v-if="!row" :state="status" @retry="reload" />
   <fieldset v-else :disabled="busy || !!warning" class="grid min-w-0 gap-4 wrap-anywhere text-sm">
-    <Card class="grid min-w-0 gap-3">
+    <Card :class="cn('grid min-w-0 gap-4 rounded-2xl', accentCardClass(featureAccent(row.id)))">
       <header class="space-y-1">
         <p class="text-muted-foreground">{{ row.organisation_name }}</p>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-xl font-semibold">{{ row.title }}</h2>
-          <Badge :variant="statusVariant(row.status)">
+          <h2 class="font-display text-2xl leading-tight font-bold tracking-tight">{{ row.title }}</h2>
+          <Badge :variant="statusVariant(row.status)" class="rounded-full px-2.5 font-semibold">
             {{ progressLabels[row.status] }} · {{ row.percentage }} %
           </Badge>
         </div>
@@ -267,14 +275,14 @@ function formatDay(value: string) {
           {{ row.delivery_type === 'online' ? 'Online' : row.venue }}
         </p>
       </header>
-      <div class="grid gap-1.5">
-        <p class="font-medium">{{ row.completed_count }} von {{ row.applicable_count }} erledigt</p>
-        <progress
+      <div class="flex items-center gap-4">
+        <ProgressRing
+          size="lg"
           :value="row.percentage"
-          :max="100"
-          aria-label="Vorbereitungsfortschritt"
-          class="h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary accent-primary [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-secondary [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
+          label="Vorbereitungsfortschritt"
+          :stroke-class="ringStroke(row.status)"
         />
+        <p class="font-medium">{{ row.completed_count }} von {{ row.applicable_count }} erledigt</p>
       </div>
       <p v-if="row.effective_deadline">
         Vorbereiten bis {{ courseTime(row.effective_deadline, row.time_zone) }}
@@ -316,9 +324,14 @@ function formatDay(value: string) {
       </div>
       <ReadinessSettings v-if="row.can_manage" :course="row" @change="change" />
     </Card>
-    <Card v-if="canEditCompanyAccess || (row.can_manage && !accessTaskExists)" class="grid gap-3">
+    <Card
+      v-if="canEditCompanyAccess || (row.can_manage && !accessTaskExists)"
+      class="grid gap-3 rounded-2xl border-t-4 border-t-calendar-mint"
+    >
       <div class="space-y-1">
-        <h3 class="font-semibold">Zugang für Lehrkraft (Unternehmen &amp; Management)</h3>
+        <h3 class="font-display text-base font-bold tracking-tight">
+          Zugang für Lehrkraft (Unternehmen &amp; Management)
+        </h3>
         <p class="text-xs text-muted-foreground">
           Markiere, ob die Lehrkraft bereits Zugang zur Firmenplattform bzw. zu benötigten Konten (z. B. MS
           Teams, Kundenportal) hat, oder hinterlege den Kurslink.
@@ -354,8 +367,10 @@ function formatDay(value: string) {
         Aufgabe anlegen: Dozenten-Zugang (Teams / Portal)
       </Button>
     </Card>
-    <Card v-if="row.settings.instructions" class="grid gap-3"
-      ><h3 class="font-semibold">Hinweise · Version {{ row.settings.instruction_version }}</h3>
+    <Card v-if="row.settings.instructions" class="grid gap-3 rounded-2xl border-t-4 border-t-calendar-lilac"
+      ><h3 class="font-display text-base font-bold tracking-tight">
+        Hinweise · Version {{ row.settings.instruction_version }}
+      </h3>
       <p class="whitespace-pre-wrap">{{ row.settings.instructions }}</p>
       <Button
         v-if="row.can_acknowledge && row.lecturers.some((item) => item.id === actor && !item.acknowledged)"
@@ -364,8 +379,8 @@ function formatDay(value: string) {
         ><CheckCircle2 aria-hidden="true" />Hinweise gelesen</Button
       ></Card
     >
-    <Card v-if="row.lecturers.length" class="grid gap-3">
-      <h3 class="font-semibold">Zugewiesene Lehrkräfte</h3>
+    <Card v-if="row.lecturers.length" class="grid gap-3 rounded-2xl border-t-4 border-t-calendar-pink">
+      <h3 class="font-display text-base font-bold tracking-tight">Zugewiesene Lehrkräfte</h3>
       <div
         v-for="lecturer in row.lecturers"
         :key="lecturer.id"
@@ -387,9 +402,9 @@ function formatDay(value: string) {
         row.exam_decision ||
         row.teaching_outlines?.length
       "
-      class="grid gap-3"
+      class="grid gap-3 rounded-2xl border-t-4 border-t-calendar-yellow"
     >
-      <h3 class="font-semibold">Unterricht vorbereiten</h3>
+      <h3 class="font-display text-base font-bold tracking-tight">Unterricht vorbereiten</h3>
       <div
         v-for="access in row.access_checks"
         :key="access.id"
@@ -488,8 +503,8 @@ function formatDay(value: string) {
         </template>
       </div>
     </Card>
-    <Card v-if="row.tasks.length" class="grid gap-3"
-      ><h3 class="font-semibold">Aufgaben</h3>
+    <Card v-if="row.tasks.length" class="grid gap-3 rounded-2xl border-t-4 border-t-calendar-peach"
+      ><h3 class="font-display text-base font-bold tracking-tight">Aufgaben</h3>
       <div
         v-for="task in row.tasks"
         :key="task.id"

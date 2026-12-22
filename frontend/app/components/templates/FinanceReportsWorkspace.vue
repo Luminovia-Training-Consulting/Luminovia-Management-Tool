@@ -10,6 +10,8 @@ import { sessionRequest } from '~/lib/order-request'
 import { financeWorkspaceAccess, financeRoute, type FinanceRequest } from '~/lib/finance-routes'
 import { financeError, type FinanceError } from '~/lib/finance'
 import PageHeader from '~/components/atoms/PageHeader.vue'
+import Button from '~/components/ui/Button.vue'
+import { ArrowRight } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceNavigation from '~/components/organisms/FinanceNavigation.vue'
 const FinanceLecturer = defineAsyncComponent(() => import('~/components/templates/FinanceLecturer.vue'))
@@ -99,21 +101,25 @@ watch(
     />
     <PageHeader
       :level="2"
+      accent="yellow"
       :eyebrow="scopeLabels[current.route.scope]"
       :title="lecturerView ? 'Abrechnung je Lehrkraft' : sectionTitles[current.route.section]"
-    />
-    <div
-      v-if="
-        current.route.scope === 'staff' && section === 'analytics' && permissions.includes('finance.manage')
-      "
-      class="flex flex-wrap gap-3 text-sm"
     >
-      <RouterLink
-        class="py-2 text-primary underline"
-        :to="lecturerView ? '/admin/finance/analytics' : '/admin/finance/analytics?view=lecturer'"
-        >{{ lecturerView ? 'Gesamtauswertung' : 'Abrechnung je Lehrkraft' }}</RouterLink
+      <template
+        v-if="
+          current.route.scope === 'staff' && section === 'analytics' && permissions.includes('finance.manage')
+        "
+        #actions
       >
-    </div>
+        <Button as-child variant="accent" shape="pill"
+          ><RouterLink
+            :to="lecturerView ? '/admin/finance/analytics' : '/admin/finance/analytics?view=lecturer'"
+            >{{ lecturerView ? 'Gesamtauswertung' : 'Abrechnung je Lehrkraft'
+            }}<ArrowRight aria-hidden="true"
+          /></RouterLink>
+        </Button>
+      </template>
+    </PageHeader>
     <FinanceAssignmentExports
       v-if="
         section === 'exports' &&

@@ -27,7 +27,8 @@ import Button from '~/components/ui/Button.vue'
 import Skeleton from '~/components/ui/Skeleton.vue'
 import Agenda from '~/components/templates/Agenda.vue'
 import TeachingDayPanel from '~/components/templates/TeachingDayPanel.vue'
-
+import PageHeader from '~/components/atoms/PageHeader.vue'
+import Card from '~/components/ui/Card.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 const PersonalMonthPanel = defineAsyncComponent(() => import('./PersonalMonthPanel.vue'))
 const showMonth = ref(false)
@@ -35,6 +36,17 @@ const { capabilities } = useInstallation()
 const { session, permissions } = usePortalAuth()
 const { roles, loaded: rolesLoaded } = useSessionRoles(() => !hasAdminAccess(permissions.value))
 const actor = computed(() => session.value?.user.id ?? '')
+const greeting = computed(() => {
+  const meta = session.value?.user.user_metadata
+  const raw =
+    typeof meta?.display_name === 'string'
+      ? meta.display_name
+      : typeof meta?.full_name === 'string'
+        ? meta.full_name
+        : ''
+  const first = raw.trim().split(/\s+/)[0]
+  return first ? `Schön, dass du da bist, ${first}.` : 'Schön, dass du da bist.'
+})
 // Navigation away immediately after login must not start a fleet of private reads.
 const settled = ref(false)
 const delay = setTimeout(() => {
@@ -107,13 +119,22 @@ const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new D
 </script>
 <template>
   <div class="mx-auto grid min-w-0 max-w-screen-2xl gap-5">
-    <header class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-xl font-semibold tracking-tight sm:text-2xl">{{ day }}</h2>
-      <Button variant="ghost" size="sm" as-child
-        ><NuxtLink to="/settings"><SlidersHorizontal aria-hidden="true" />Ansicht anpassen</NuxtLink></Button
-      >
-    </header>
-    <div v-if="!online" role="status" class="rounded-lg border bg-card p-4 text-sm">
+    <PageHeader
+      accent="blue"
+      :level="1"
+      :eyebrow="day"
+      :title="greeting"
+      description="Kurse, Aufträge und Zusammenarbeit – dein Überblick für heute."
+    >
+      <template #actions>
+        <Button variant="tinted" shape="pill" size="sm" as-child
+          ><NuxtLink to="/settings"
+            ><SlidersHorizontal aria-hidden="true" />Ansicht anpassen</NuxtLink
+          ></Button
+        >
+      </template>
+    </PageHeader>
+    <div v-if="!online" role="status" class="rounded-2xl border bg-card p-4 text-sm">
       Keine Verbindung. Die Übersicht wird nach dem Verbinden aktualisiert.
     </div>
     <div
@@ -123,10 +144,15 @@ const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new D
         (scope?.summary && !summary && summaryState === 'loading')
       "
       role="status"
-      class="grid grid-cols-3 gap-2 sm:gap-3"
+      class="grid grid-cols-2 gap-3 sm:grid-cols-3"
     >
       <span class="sr-only">Übersicht wird geladen</span>
-      <Skeleton v-for="i in 3" :key="i" class="h-28 rounded-xl xl:h-20" />
+      <Skeleton
+        v-for="i in 3"
+        :key="i"
+        class="h-28 rounded-2xl"
+        :class="i === 3 && 'col-span-2 sm:col-span-1'"
+      />
     </div>
     <AsyncState v-else-if="!scope" :state="scopeState" @retry="refresh" />
     <OverviewMetrics v-else-if="summary" :company="scope.company" :summary="summary" />
@@ -146,14 +172,12 @@ const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new D
       "
       @retry="retryLayout"
     />
-    <Disclosure
-      v-if="scope?.teaching && request"
-      v-model:open="showMonth"
-      label="Mein Monat · Stunden und Honorare"
-    >
-      <template #icon><Wallet aria-hidden="true" class="text-primary" /></template>
-      <PersonalMonthPanel v-if="showMonth" :request="request" />
-    </Disclosure>
+    <Card v-if="scope?.teaching && request" accent="lilac" surface="tinted" class="rounded-2xl p-4">
+      <Disclosure v-model:open="showMonth" label="Mein Monat · Stunden und Honorare">
+        <template #icon><Wallet aria-hidden="true" class="text-tone" /></template>
+        <PersonalMonthPanel v-if="showMonth" :request="request" />
+      </Disclosure>
+    </Card>
     <template v-for="panel in panels" :key="panel">
       <TeachingDayPanel v-if="request && panel === 'teaching_day'" :request="request" />
       <DashboardFollowups

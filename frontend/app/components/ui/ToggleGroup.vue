@@ -37,7 +37,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>()
     :aria-label="props.label"
     :class="
       cn(
-        'flex gap-1 rounded-xl border border-hairline bg-canvas p-1',
+        'flex gap-1 rounded-2xl border border-hairline bg-canvas/70 p-1',
         props.orientation === 'vertical' && 'flex-col',
         props.class,
       )
@@ -60,7 +60,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>()
         :class="
           cn(
             'min-h-10 gap-1.5 px-2 text-xs text-muted-foreground lg:min-h-8',
-            'data-[state=on]:bg-elevated data-[state=on]:text-foreground data-[state=on]:shadow-sm',
+            'rounded-xl data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-sm',
             props.compact ? 'w-8 px-1' : 'flex-1',
             props.itemClass,
           )

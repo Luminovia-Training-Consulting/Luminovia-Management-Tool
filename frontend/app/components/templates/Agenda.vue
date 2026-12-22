@@ -50,9 +50,12 @@ const createCourse = computed(() =>
     time_zone: zone.value,
   }),
 )
-const monthly = computed(() => !props.compact && route.query.view === 'month')
+const monthly = computed(() => !props.compact && route.query.view !== 'week')
 const month = computed(() => (monthly.value ? day.value.slice(0, 7) : ''))
 const days = computed(() => (month.value ? monthDays(month.value) : []))
+const weekDays = computed(() =>
+  props.compact ? [] : Array.from({ length: 7 }, (_, i) => dayKey(localDay(first.value, i))),
+)
 const range = computed(() =>
   monthly.value
     ? agendaRange(days.value[0]!, days.value.at(-1)!, zone.value)
@@ -61,7 +64,7 @@ const range = computed(() =>
 const { value: palette } = useCourseQuery(() => (props.compact ? '' : 'colors'), readColors)
 function toggleView() {
   void router.replace({
-    query: { ...route.query, day: day.value, view: monthly.value ? undefined : 'month' },
+    query: { ...route.query, day: day.value, view: monthly.value ? 'week' : undefined },
   })
 }
 const shared = computed(() => !props.compact && route.query.scope === 'courses')
@@ -93,6 +96,13 @@ const meeting = computed(() => meetingHref(selected.value?.personal?.meeting ?? 
 const items = shallowRef<Appointment[]>([])
 const visible = computed(() => filterAgenda(items.value, search.value, run.value))
 const monthRows = computed(() => monthlyAppointments(days.value, zone.value, visible.value))
+const weekRows = computed(() =>
+  monthly.value ? undefined : monthlyAppointments(weekDays.value, zone.value, visible.value),
+)
+function open(item: Appointment) {
+  if (item.run && !item.job) void router.push({ path: '/courses', query: { run: item.run, view: 'course' } })
+  else selected.value = item
+}
 const display = computed(() => (monthly.value ? (monthRows.value.get(day.value) ?? []) : visible.value))
 const status = ref<'loading' | 'unavailable' | 'denied' | 'empty'>()
 const refresh = ref(0)
@@ -186,7 +196,10 @@ watch(
   <div class="flex items-start gap-6">
     <section class="grid min-w-0 flex-1 gap-5">
       <AgendaCompactHeader v-if="props.compact" :label="label" />
-      <template v-else>
+      <div
+        v-else
+        class="grid min-w-0 gap-4 rounded-3xl border border-hairline bg-linear-to-br from-calendar/15 via-card to-calendar-lilac/10 p-4 shadow-xs sm:p-5"
+      >
         <DateToolbar
           :shared="shared"
           :day="day"
@@ -221,21 +234,25 @@ watch(
         </AgendaSearchBar>
         <p class="text-xs text-muted-foreground">Zeitzone · {{ zone }}</p>
         <Alert v-if="saved" tone="success">Kalender aktualisiert.</Alert>
-      </template>
+      </div>
       <AgendaResults
         :status="status"
         :message="message"
         :monthly="monthly"
+        :compact="props.compact"
         :day="day"
         :days="days"
+        :week-days="weekDays"
         :zone="zone"
         :palette="palette"
         :month-rows="monthRows"
+        :week-rows="weekRows"
         :items="items"
         :display="display"
         @retry="refresh++"
         @navigate="navigate($event)"
         @select="selected = $event"
+        @open="open"
       />
     </section>
     <AgendaDetailPanel

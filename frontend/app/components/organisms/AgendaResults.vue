@@ -4,16 +4,20 @@ import type { Palette } from '~/lib/agenda-display'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AgendaList from '~/components/organisms/AgendaList.vue'
 import AgendaMonth from '~/components/organisms/AgendaMonth.vue'
+import AgendaWeek from '~/components/organisms/AgendaWeek.vue'
 
 defineProps<{
   status?: 'loading' | 'unavailable' | 'denied' | 'empty'
   message?: string
   monthly: boolean
+  compact?: boolean
   day: string
   days: string[]
+  weekDays?: string[]
   zone: string
   palette?: Palette
   monthRows: Map<string, Appointment[]>
+  weekRows?: Map<string, Appointment[]>
   items: Appointment[]
   display: Appointment[]
 }>()
@@ -22,6 +26,7 @@ const emit = defineEmits<{
   retry: []
   navigate: [day: string]
   select: [item: Appointment]
+  open: [item: Appointment]
 }>()
 </script>
 <template>
@@ -36,6 +41,14 @@ const emit = defineEmits<{
     :palette="palette"
     :rows="monthRows"
     @select="emit('navigate', $event)"
+  />
+  <AgendaWeek
+    v-else-if="!compact && weekDays?.length && weekRows"
+    :days="weekDays"
+    :rows="weekRows"
+    :zone="zone"
+    :palette="palette"
+    @select="emit('open', $event)"
   />
   <AgendaList
     v-if="display.length"

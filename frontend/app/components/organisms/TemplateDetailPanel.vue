@@ -31,10 +31,14 @@ defineEmits<{
 
 <template>
   <div v-if="showActions" class="flex flex-wrap gap-2">
-    <Button variant="outline" :disabled="saving" @click="$emit('edit')">Vorlage bearbeiten</Button>
+    <Button variant="outline" shape="pill" :disabled="saving" @click="$emit('edit')"
+      >Vorlage bearbeiten</Button
+    >
     <template v-if="!selected.archived_at">
-      <Button :disabled="saving" @click="$emit('plan', 'single')">Durchführung planen</Button>
-      <Button variant="outline" :disabled="saving" @click="$emit('plan', 'series')">Kursserie planen</Button>
+      <Button shape="pill" :disabled="saving" @click="$emit('plan', 'single')">Durchführung planen</Button>
+      <Button variant="tinted" shape="pill" :disabled="saving" @click="$emit('plan', 'series')">
+        Kursserie planen
+      </Button>
     </template>
   </div>
   <TemplateReview
@@ -52,7 +56,8 @@ defineEmits<{
   <Button
     v-else-if="removable"
     variant="outline"
-    class="text-danger"
+    shape="pill"
+    class="text-danger hover:border-danger/60 hover:bg-danger/10"
     :disabled="saving"
     @click="$emit('preview', selected)"
   >
@@ -66,9 +71,12 @@ defineEmits<{
         Lerninhalte: selected.syllabus,
       }"
       :key="label"
+      class="rounded-xl border border-hairline/80 bg-surface-muted/40 p-4"
     >
-      <dt class="mb-1 font-semibold">{{ label }}</dt>
-      <dd class="whitespace-pre-line wrap-anywhere">{{ value || 'Keine Angabe' }}</dd>
+      <dt class="mb-1.5 font-display text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+        {{ label }}
+      </dt>
+      <dd class="leading-relaxed whitespace-pre-line wrap-anywhere">{{ value || 'Keine Angabe' }}</dd>
     </div>
   </dl>
 </template>

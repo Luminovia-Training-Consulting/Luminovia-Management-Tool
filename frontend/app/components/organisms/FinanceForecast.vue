@@ -76,7 +76,7 @@ async function load(exporting = false) {
 }
 </script>
 <template>
-  <Card class="space-y-3">
+  <Card accent="mint" class="space-y-3 rounded-2xl">
     <h3 class="font-semibold">Umsatzprognose</h3>
     <p class="text-sm text-muted-foreground">
       0 % berücksichtigt nur bestätigte Aufträge. Ein höherer Wert gewichtet die noch offenen Stellen.

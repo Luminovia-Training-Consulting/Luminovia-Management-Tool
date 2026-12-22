@@ -84,7 +84,7 @@ watch(
 )
 </script>
 <template>
-  <Card v-if="hasAnalyticsAccess" class="p-4">
+  <Card v-if="hasAnalyticsAccess" accent="yellow" class="rounded-2xl p-4">
     <section
       id="finance-analytics-export"
       ref="panel"

@@ -13,7 +13,6 @@ import JobOverview from '~/components/organisms/JobOverview.vue'
 import JobWithdrawals from '~/components/organisms/JobWithdrawals.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 const route = useRoute(),
   router = useRouter()
 const id = computed(() => jobId(route.query.job))
@@ -64,7 +63,7 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
     <AsyncState v-if="!valid" state="denied" message="Ungültiger Auftragslink." />
     <AsyncState v-else-if="!data" :state="state" @retry="retry++" />
     <template v-else>
-      <h1 class="text-xl font-semibold wrap-anywhere">{{ data.detail.title }}</h1>
+      <h1 class="font-display text-2xl font-bold tracking-tight wrap-anywhere">{{ data.detail.title }}</h1>
       <p v-if="saved" role="status">{{ saved }}</p>
       <p v-else-if="data.requested && !selected" role="status">
         Dieser Antrag steht nicht zur Prüfung bereit.
@@ -73,7 +72,7 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
         >Rückgaben prüfen · {{ data.requests.items.length }}</Button
       >
       <p v-else class="text-sm text-muted-foreground">Keine offenen Rückgaben zur Prüfung.</p>
-      <Card><JobOverview :job="data.detail" verified /></Card>
+      <JobOverview :job="data.detail" verified />
       <JobStaffing :job="data.detail" @changed="changed" />
       <JobPublication :job="data.detail.id" @changed="retry++" />
       <JobRequirements :job="data.detail.id" />

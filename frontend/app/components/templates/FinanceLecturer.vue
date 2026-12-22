@@ -145,7 +145,12 @@ onMounted(find)
           <ExportButton format="json" @click="load('json')">JSON</ExportButton>
         </div>
       </div>
-      <Card v-for="entry in visible.report.totals.currencies" :key="entry.currency" class="space-y-1">
+      <Card
+        v-for="entry in visible.report.totals.currencies"
+        :key="entry.currency"
+        accent="yellow"
+        class="space-y-1 rounded-2xl"
+      >
         <h3 class="font-medium">Honorare · {{ entry.currency }}</h3>
         <p class="tabular-nums">
           Bestätigt {{ money(entry.confirmed_fee, entry.currency) }} · Berechnet

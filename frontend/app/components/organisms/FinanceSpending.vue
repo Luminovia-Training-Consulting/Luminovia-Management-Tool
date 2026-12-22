@@ -45,7 +45,7 @@ async function load(id = '', download = false) {
 <template>
   <AsyncState v-if="failure || busy" :state="failure ?? 'loading'" @retry="load()" />
   <Button v-else-if="!result" variant="outline" @click="load()">Bestätigte Ausgaben anzeigen</Button>
-  <Card v-else class="space-y-3">
+  <Card v-else accent="peach" class="space-y-3 rounded-2xl">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-medium">Bestätigte Ausgaben · 12 Monate</h3>
       <Button variant="ghost" @click="result = undefined">Schließen</Button>

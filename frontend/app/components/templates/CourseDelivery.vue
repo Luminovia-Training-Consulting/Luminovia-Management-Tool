@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { featureAccent } from '~/lib/feature-accents'
 import { computed, ref, shallowRef, watch } from 'vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
@@ -184,9 +185,18 @@ async function save() {
       <p v-if="!view.revision" class="text-muted-foreground">
         Noch keine gesonderten Angaben zur Durchführung.
       </p>
-      <ol class="divide-y">
-        <li v-for="slot in view.sessions" :key="slot.id" class="space-y-2 py-3">
-          <h3 class="font-semibold">{{ courseTime(slot.starts_at, course.time_zone) }}</h3>
+      <ol class="grid gap-3">
+        <li
+          v-for="(slot, index) in view.sessions"
+          :key="slot.id"
+          :class="[
+            'space-y-2 rounded-xl border border-l-4 border-hairline/90 bg-surface-muted/30 px-4 py-3',
+            featureAccent(index).rail,
+          ]"
+        >
+          <h3 class="font-display font-bold tracking-tight tabular-nums">
+            {{ courseTime(slot.starts_at, course.time_zone) }}
+          </h3>
           <CourseDeliveryFacts v-if="slot.effective" :value="slot.effective" />
         </li>
       </ol>

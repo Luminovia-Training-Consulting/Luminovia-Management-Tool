@@ -162,7 +162,7 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <Card class="flex h-[calc(100dvh-10rem)] min-h-96 min-w-0 overflow-hidden p-0">
+  <Card accent="blue" class="flex h-[calc(100dvh-10rem)] min-h-96 min-w-0 overflow-hidden rounded-2xl p-0">
     <ChatDirectoryPane
       v-model:search="search"
       v-model:unread="unread"

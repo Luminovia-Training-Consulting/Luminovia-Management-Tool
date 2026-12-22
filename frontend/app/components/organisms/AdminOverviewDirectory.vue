@@ -5,6 +5,7 @@ import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import { Building2, Plus, UsersRound } from 'lucide-vue-next'
 
 const props = defineProps<{
   tab: 'accounts' | 'organisations'
@@ -44,15 +45,21 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
 }
 </script>
 <template>
-  <Card class="grid min-w-0 gap-4">
-    <div class="flex flex-wrap gap-2">
+  <Card accent="mint" class="grid min-w-0 gap-4 rounded-2xl">
+    <div
+      class="flex w-fit max-w-full flex-wrap gap-1.5 rounded-2xl border border-hairline/80 bg-surface-muted/50 p-1.5"
+    >
       <Button
         v-for="key in ['accounts', 'organisations'] as const"
         :key="key"
+        shape="pill"
         :aria-pressed="tab === key"
-        :variant="tab === key ? 'secondary' : 'ghost'"
+        :variant="tab === key ? 'tinted' : 'ghost'"
         @click="emit('update:tab', key)"
-        >{{ key === 'accounts' ? 'Akademiekonten' : 'Organisationen' }} · {{ counts(key) }}</Button
+        ><UsersRound v-if="key === 'accounts'" aria-hidden="true" /><Building2 v-else aria-hidden="true" />{{
+          key === 'accounts' ? 'Akademiekonten' : 'Organisationen'
+        }}
+        · {{ counts(key) }}</Button
       >
     </div>
     <div class="flex flex-wrap items-end gap-3">
@@ -63,11 +70,14 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
           @update:model-value="emit('update:query', $event ?? '')"
         />
       </div>
-      <Button v-if="writable && tab === 'accounts'" @click="emit('openCreate', 'account')"
-        >Konto anlegen</Button
+      <Button v-if="writable && tab === 'accounts'" shape="pill" @click="emit('openCreate', 'account')"
+        ><Plus aria-hidden="true" />Konto anlegen</Button
       >
-      <Button v-if="writable && tab === 'organisations'" @click="emit('openCreate', 'organisation')"
-        >Organisation anlegen</Button
+      <Button
+        v-if="writable && tab === 'organisations'"
+        shape="pill"
+        @click="emit('openCreate', 'organisation')"
+        ><Plus aria-hidden="true" />Organisation anlegen</Button
       >
     </div>
     <p v-if="!visibleCount()" class="text-sm text-muted-foreground">Keine passenden Einträge.</p>
@@ -81,7 +91,7 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
           <h2 class="break-words font-medium">{{ row.display_name }}</h2>
           <p class="mt-1 flex flex-wrap items-center gap-2 text-muted-foreground">
             {{ academyLabels[row.role] }}
-            <Badge>{{
+            <Badge :variant="!row.active ? 'danger' : row.confirmed ? 'success' : 'warning'">{{
               !row.active ? 'Inaktiv' : row.confirmed ? 'Bestätigt' : 'Bestätigung ausstehend'
             }}</Badge>
           </p>

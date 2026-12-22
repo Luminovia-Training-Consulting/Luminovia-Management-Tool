@@ -163,7 +163,7 @@ function close() {
       </template>
     </div>
     <p v-if="saved" role="status">{{ saved }}</p>
-    <Card v-if="tab" class="space-y-3 p-4">
+    <Card v-if="tab" accent="lilac" class="space-y-3 rounded-2xl p-4">
       <header class="flex items-center justify-between gap-2">
         <h2 class="font-semibold">{{ tabs[tab] }}</h2>
         <Button size="sm" variant="ghost" :disabled="busy" @click="retry++">Aktualisieren</Button>

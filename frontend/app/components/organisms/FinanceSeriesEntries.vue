@@ -49,7 +49,7 @@ const emit = defineEmits<{
       "
       state="empty"
     />
-    <Card v-for="entry in state.entries" :key="entry.id" class="space-y-2">
+    <Card v-for="entry in state.entries" :key="entry.id" accent="mint" class="space-y-2 rounded-2xl">
       <h3 class="font-medium">
         {{ entry.title }} · {{ entry.kind === 'interim' ? 'Teilrechnung' : 'Schlussrechnung' }}
       </h3>

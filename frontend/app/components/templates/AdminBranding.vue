@@ -158,8 +158,8 @@ async function save() {
 }
 </script>
 <template>
-  <Card class="grid min-w-0 max-w-2xl gap-4 p-5">
-    <h2 class="text-xl font-semibold">Öffentliches Erscheinungsbild</h2>
+  <Card accent="lilac" class="grid min-w-0 max-w-2xl gap-4 rounded-2xl p-5">
+    <h2 class="font-display text-2xl font-semibold tracking-tight">Öffentliches Erscheinungsbild</h2>
     <AsyncState v-if="failed" :state="failed" @retry="load" />
     <AsyncState v-else-if="current === undefined" state="loading" />
     <form v-else class="grid gap-3" @submit.prevent="save">

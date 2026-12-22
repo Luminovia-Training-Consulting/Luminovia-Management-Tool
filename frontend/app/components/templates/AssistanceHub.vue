@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { BookOpen, Code2, LifeBuoy, ShieldCheck } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { useHead, useRoute, useRuntimeConfig } from '#imports'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import HelpCatalog from '~/components/templates/HelpCatalog.vue'
 import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
 
 const route = useRoute()
 const isInternal = useRuntimeConfig().public.installationEdition === 'internal'
@@ -21,14 +23,73 @@ useHead(() => ({ title: word('Hilfe & Support', 'Help & support') }))
 </script>
 <template>
   <section class="grid min-w-0 gap-5">
+    <nav :aria-label="word('Hilfebereiche', 'Support sections')" class="grid gap-3 md:grid-cols-3">
+      <Card accent="mint" surface="tinted" class="flex items-start gap-3 rounded-2xl p-4 ring-1 ring-tone/45">
+        <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/20 text-tone">
+          <BookOpen class="size-5" aria-hidden="true" />
+        </span>
+        <div class="grid min-w-0 gap-0.5">
+          <h2 class="font-display text-base font-semibold tracking-tight">
+            {{ word('Hilfe & FAQ', 'Help & FAQ') }}
+          </h2>
+          <p class="text-sm text-muted-foreground">
+            {{ word('Anleitungen und Antworten finden.', 'Find guides and answers.') }}
+          </p>
+        </div>
+      </Card>
+      <NuxtLink
+        :to="isInternal ? '/support' : '/support/access'"
+        class="rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <Card accent="pink" interactive class="flex h-full items-start gap-3 rounded-2xl p-4">
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
+            <LifeBuoy v-if="isInternal" class="size-5" aria-hidden="true" />
+            <ShieldCheck v-else class="size-5" aria-hidden="true" />
+          </span>
+          <div class="grid min-w-0 gap-0.5">
+            <h2 class="font-display text-base font-semibold tracking-tight">
+              {{
+                isInternal ? word('Meine Tickets', 'My tickets') : word('Supportzugriff', 'Support access')
+              }}
+            </h2>
+            <p class="text-sm text-muted-foreground">
+              {{
+                isInternal
+                  ? word('Tickets erstellen und Antworten verfolgen.', 'Create tickets and track replies.')
+                  : word('Freigegebene Zugriffe prüfen.', 'Review authorised access.')
+              }}
+            </p>
+          </div>
+        </Card>
+      </NuxtLink>
+      <NuxtLink
+        to="/api"
+        class="rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <Card accent="lilac" interactive class="flex h-full items-start gap-3 rounded-2xl p-4">
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
+            <Code2 class="size-5" aria-hidden="true" />
+          </span>
+          <div class="grid min-w-0 gap-0.5">
+            <h2 class="font-display text-base font-semibold tracking-tight">
+              {{ word('API & Integrationen', 'API & integrations') }}
+            </h2>
+            <p class="text-sm text-muted-foreground">
+              {{ word('Dokumentation, Swagger und Downloads.', 'Documentation, Swagger and downloads.') }}
+            </p>
+          </div>
+        </Card>
+      </NuxtLink>
+    </nav>
     <PageHeader
+      accent="mint"
       :level="1"
-      :title="word('Hilfe & Support', 'Help & support')"
+      :title="word('Hilfe & Anleitungen', 'Help & guides')"
       :description="
         isInternal
           ? word(
-              'Finde Anleitungen im Hilfekatalog oder verwalte deine Supportanfragen.',
-              'Browse the help catalogue or manage your support tickets.',
+              'Finde Anleitungen für deine Arbeit im Portal und Lösungen für häufige Probleme.',
+              'Browse guides for your work in the portal and solutions to common issues.',
             )
           : word(
               'Finde Anleitungen zur Akademie oder prüfe freigegebene Supportzugriffe.',
@@ -37,19 +98,16 @@ useHead(() => ({ title: word('Hilfe & Support', 'Help & support') }))
       "
     >
       <template #actions>
-        <template v-if="isInternal">
-          <Button variant="outline" as-child>
-            <NuxtLink to="/support">{{ word('Meine Tickets', 'My tickets') }}</NuxtLink>
-          </Button>
-          <Button as-child>
-            <NuxtLink to="/support?new=1">{{ word('Problem melden', 'Report a problem') }}</NuxtLink>
-          </Button>
-        </template>
-        <Button v-else variant="outline" as-child>
-          <NuxtLink to="/support/access">{{ word('Supportzugriff', 'Support access') }}</NuxtLink>
+        <Button variant="outline" shape="pill" as-child>
+          <NuxtLink to="/assistance?topic=troubleshooting">{{
+            word('Probleme lösen', 'Troubleshooting')
+          }}</NuxtLink>
         </Button>
-        <Button variant="outline" as-child>
-          <NuxtLink to="/api">{{ word('API-Dokumentation', 'API documentation') }}</NuxtLink>
+        <Button v-if="isInternal" shape="pill" as-child>
+          <NuxtLink to="/support?new=1">{{ word('Problem melden', 'Report a problem') }}</NuxtLink>
+        </Button>
+        <Button v-else variant="outline" shape="pill" as-child>
+          <NuxtLink to="/support/access">{{ word('Supportzugriff', 'Support access') }}</NuxtLink>
         </Button>
       </template>
     </PageHeader>

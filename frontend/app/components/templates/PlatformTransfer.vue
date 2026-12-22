@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowLeft } from 'lucide-vue-next'
-import PageTitle from '~/components/atoms/PageTitle.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import JsonEditor from '~/components/molecules/JsonEditor.vue'
 import PlatformConfirmControls from '~/components/molecules/PlatformConfirmControls.vue'
 import TransferDiagnostic from '~/components/molecules/TransferDiagnostic.vue'
@@ -52,17 +52,18 @@ const {
 
 <template>
   <div class="mx-auto grid min-w-0 max-w-6xl gap-5">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <PageTitle title="JSON-Import und Export" :level="2" />
-        <p class="mt-1 text-sm text-muted-foreground">
-          Daten abrufen, Änderungen prüfen und erst nach Bestätigung speichern.
-        </p>
-      </div>
-      <Button variant="outline" as-child>
-        <NuxtLink to="/admin/platform"><ArrowLeft aria-hidden="true" />Plattform</NuxtLink>
-      </Button>
-    </header>
+    <PageHeader
+      accent="lilac"
+      :level="2"
+      title="JSON-Import und Export"
+      description="Daten abrufen, Änderungen prüfen und erst nach Bestätigung speichern."
+    >
+      <template #actions>
+        <Button variant="outline" shape="pill" as-child>
+          <NuxtLink to="/admin/platform"><ArrowLeft aria-hidden="true" />Plattform</NuxtLink>
+        </Button>
+      </template>
+    </PageHeader>
     <div class="grid min-w-0 items-start gap-4 lg:grid-cols-[19rem_minmax(0,1fr)]">
       <PlatformPlanBuilder
         v-model:kind="kind"
@@ -86,7 +87,7 @@ const {
         @save-assignment="save(publishAssignmentExample, 'auftrag')"
       />
       <div class="grid min-w-0 gap-4">
-        <Card class="min-w-0 p-4 sm:p-5">
+        <Card accent="lilac" class="min-w-0 rounded-2xl p-4 sm:p-5">
           <JsonEditor
             :model-value="source"
             label="Plattformplan"

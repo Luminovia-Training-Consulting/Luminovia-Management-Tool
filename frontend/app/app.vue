@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useHead, useRoute, useRuntimeConfig, useRouter } from '#app'
 import { RouterLink } from 'vue-router'
-import { Bell, LogOut, Search, UserRound } from 'lucide-vue-next'
+import { Bell } from 'lucide-vue-next'
 import { useAcademyAuthority } from '~/composables/useAcademyAuthority'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortalBrand } from '~/composables/usePortalBrand'
@@ -12,6 +12,7 @@ import AnnouncementBanners from '~/components/templates/AnnouncementBanners.vue'
 import AppShell from '~/components/organisms/AppShell.vue'
 import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import UserAccountMenu from '~/components/molecules/UserAccountMenu.vue'
 import { useTheme } from '~/composables/useTheme'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 const theme = useTheme()
@@ -61,6 +62,10 @@ const documentTitle = computed(() => {
 })
 useHead({ title: documentTitle })
 const accessible = computed(() => capabilities.value && editionAllows(capabilities.value, path.value))
+const portalSearch = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
+function search(term: string) {
+  void router.push(term ? { path: '/search', query: { q: term } } : '/search')
+}
 </script>
 <template>
   <NuxtPage v-slot="{ Component, route: page }">
@@ -75,32 +80,27 @@ const accessible = computed(() => capabilities.value && editionAllows(capabiliti
       :build="build"
       :brand="brandName"
       :brand-logo="brandLogo"
+      :search="portalSearch"
+      :signing-out="busy"
+      show-sign-out
+      @search="search"
+      @sign-out="signOut()"
     >
       <template #user>
-        <Button v-if="capabilities && !capabilities.academy" as-child variant="ghost" size="icon">
-          <RouterLink to="/search" aria-label="Portal durchsuchen" title="Portal durchsuchen"
-            ><Search aria-hidden="true"
-          /></RouterLink>
-        </Button>
-        <Button as-child variant="ghost" size="icon">
+        <Button as-child variant="tinted" size="icon" class="rounded-xl [&_svg]:size-5">
           <RouterLink to="/notifications" aria-label="Benachrichtigungen" title="Benachrichtigungen"
             ><Bell aria-hidden="true"
           /></RouterLink>
         </Button>
-        <Button v-if="capabilities && !capabilities.academy" as-child variant="ghost" size="icon">
-          <RouterLink to="/profile" aria-label="Mein Profil" title="Mein Profil"
-            ><UserRound aria-hidden="true"
-          /></RouterLink>
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Abmelden"
-          title="Abmelden"
-          :disabled="busy"
-          @click="signOut()"
-          ><LogOut aria-hidden="true" /></Button
-      ></template>
+        <UserAccountMenu
+          :logo="brandLogo"
+          :theme="theme"
+          :portal="portalSearch"
+          :busy="busy"
+          @update:theme="theme = $event"
+          @sign-out="signOut()"
+        />
+      </template>
       <AsyncState v-if="state !== 'ready'" :state="state" @retry="refresh" />
       <AsyncState v-else-if="!accessible" state="denied" />
       <template v-else :key="session?.user.id">

@@ -32,8 +32,8 @@ async function request(change = false) {
 onMounted(() => request())
 </script>
 <template>
-  <Card v-if="current" class="grid gap-4 p-5">
-    <h2 class="text-lg font-semibold">Globale Löschfrist für Chats</h2>
+  <Card v-if="current" accent="lilac" class="grid gap-4 rounded-2xl p-5">
+    <h2 class="font-display text-lg font-semibold tracking-tight">Globale Löschfrist für Chats</h2>
     <p>
       Diese Vorgabe gilt für alle Chats ohne eigene Frist. Ältere Nachrichten können dauerhaft gelöscht
       werden.

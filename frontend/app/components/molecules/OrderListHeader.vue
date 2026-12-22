@@ -17,25 +17,44 @@ const emit = defineEmits<{
 }>()
 </script>
 <template>
-  <header class="space-y-4 border-b p-5">
+  <header class="space-y-4 border-b surface-hero tone-peach p-5">
     <p v-if="receipt" role="status" class="text-sm">{{ receipt }}</p>
     <div class="flex items-center justify-between gap-3">
-      <h2 class="text-lg font-semibold">Meine Aufträge</h2>
-      <Button variant="ghost" size="icon" aria-label="Aufträge aktualisieren" @click="emit('refresh')"
+      <h2 class="font-display text-xl font-semibold tracking-tight">Meine Aufträge</h2>
+      <Button
+        variant="tinted"
+        size="icon"
+        shape="pill"
+        aria-label="Aufträge aktualisieren"
+        @click="emit('refresh')"
         ><RefreshCw aria-hidden="true"
       /></Button>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      <Button :variant="month ? 'outline' : 'default'" :aria-pressed="!month" @click="emit('upcoming')"
+      <Button
+        shape="pill"
+        :variant="month ? 'outline' : 'default'"
+        :aria-pressed="!month"
+        @click="emit('upcoming')"
         >Bevorstehend</Button
       >
-      <Button v-if="!month" variant="outline" @click="emit('move', 0)">Monatsansicht</Button>
+      <Button v-if="!month" variant="outline" shape="pill" @click="emit('move', 0)">Monatsansicht</Button>
       <template v-else>
-        <Button variant="outline" size="icon" aria-label="Vorheriger Monat" @click="emit('move', -1)"
+        <Button
+          variant="outline"
+          size="icon"
+          shape="pill"
+          aria-label="Vorheriger Monat"
+          @click="emit('move', -1)"
           ><ChevronLeft aria-hidden="true"
         /></Button>
-        <span class="text-sm font-medium" aria-live="polite">{{ monthLabel }}</span>
-        <Button variant="outline" size="icon" aria-label="Nächster Monat" @click="emit('move', 1)"
+        <span class="font-display text-sm font-semibold" aria-live="polite">{{ monthLabel }}</span>
+        <Button
+          variant="outline"
+          size="icon"
+          shape="pill"
+          aria-label="Nächster Monat"
+          @click="emit('move', 1)"
           ><ChevronRight aria-hidden="true"
         /></Button>
       </template>

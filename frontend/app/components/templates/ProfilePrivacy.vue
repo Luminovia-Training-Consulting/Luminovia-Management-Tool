@@ -35,8 +35,8 @@ async function request(kind: 'load' | 'contact' | 'topic') {
 }
 </script>
 <template>
-  <Card class="grid min-w-0 gap-3 p-5">
-    <h2 class="text-lg font-semibold">Sichtbarkeit im Verzeichnis</h2>
+  <Card accent="mint" class="grid min-w-0 gap-3 rounded-2xl p-5">
+    <h2 class="font-display text-lg font-semibold tracking-tight">Sichtbarkeit im Verzeichnis</h2>
     <Button variant="outline" class="justify-self-start" :disabled="busy" @click="request('load')">{{
       contact || topic ? 'Neu laden' : 'Sichtbarkeit prüfen'
     }}</Button>

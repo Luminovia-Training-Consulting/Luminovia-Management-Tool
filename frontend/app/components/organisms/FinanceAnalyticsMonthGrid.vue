@@ -28,7 +28,7 @@ const measures = {
     Zeitzone {{ timeZone }} · Beträge in {{ currency }} ohne Umrechnung
   </p>
   <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-    <Card v-for="month in months" :key="month.month" class="space-y-2">
+    <Card v-for="month in months" :key="month.month" accent="lilac" class="space-y-2 rounded-2xl">
       <h3 class="font-semibold">{{ month.month.slice(5, 7) }} / {{ month.month.slice(0, 4) }}</h3>
       <p v-if="month.history">
         {{ month.past_assignments }} bisherige Aufträge · {{ month.past_minutes }} Min.

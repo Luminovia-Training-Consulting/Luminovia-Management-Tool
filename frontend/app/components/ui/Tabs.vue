@@ -36,7 +36,7 @@ const model = defineModel<string>()
       :aria-label="props.label"
       :class="
         cn(
-          'inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-hairline bg-surface-muted/80 p-1',
+          'inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-hairline bg-surface-muted/80 p-1.5',
           props.listClass,
         )
       "
@@ -48,7 +48,7 @@ const model = defineModel<string>()
         :disabled="item.disabled"
         :class="
           cn(
-            'inline-flex min-h-9 cursor-pointer items-center justify-center rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-xs data-[state=active]:ring-1 data-[state=active]:ring-hairline/80 disabled:pointer-events-none disabled:opacity-50',
+            'inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl px-4 py-1.5 text-sm font-semibold text-muted-foreground transition-colors duration-150 hover:bg-card/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm disabled:pointer-events-none disabled:opacity-50',
             props.triggerClass,
           )
         "

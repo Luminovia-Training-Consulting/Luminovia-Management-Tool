@@ -1,13 +1,36 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
+import { toneClass, type Tone } from '~/lib/tones'
 import { cn } from '~/lib/utils'
-const props = defineProps<{ class?: HTMLAttributes['class'] }>()
+
+const props = withDefaults(
+  defineProps<{
+    class?: HTMLAttributes['class']
+    /** Coloured top border in the given palette tone; also sets `--tone` for children (`text-tone`). */
+    accent?: Tone | 'none'
+    /** Surface treatment: plain card, diagonal hero wash, or flat tint in the accent tone. */
+    surface?: 'default' | 'hero' | 'tinted'
+    /** Hover lift for clickable cards (links, navigation tiles). */
+    interactive?: boolean
+  }>(),
+  { accent: 'none', surface: 'default', interactive: false },
+)
+
+const surfaces = {
+  default: 'bg-card',
+  hero: 'surface-hero',
+  tinted: 'surface-tone',
+} as const
 </script>
 <template>
   <div
     :class="
       cn(
-        'rounded-xl border border-hairline/90 bg-card p-5 text-card-foreground shadow-xs transition-colors duration-150',
+        'rounded-xl border border-hairline/90 p-5 text-card-foreground shadow-xs transition-[color,background-color,border-color,box-shadow,translate] duration-150',
+        surfaces[props.surface],
+        props.accent !== 'none' && [toneClass[props.accent], 'border-t-[3px] border-t-tone'],
+        props.interactive &&
+          'hover:-translate-y-0.5 hover:border-tone/50 hover:shadow-md focus-within:border-tone/60 motion-reduce:hover:translate-y-0',
         props.class,
       )
     "

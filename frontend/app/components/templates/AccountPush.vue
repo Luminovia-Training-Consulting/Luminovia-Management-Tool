@@ -47,8 +47,8 @@ async function request(action: 'load' | 'subscribe' | Device) {
 }
 </script>
 <template>
-  <Card class="grid min-w-0 gap-4 p-5">
-    <h2 class="text-lg font-semibold">Push-Geräte</h2>
+  <Card accent="pink" class="grid min-w-0 gap-4 rounded-2xl p-5">
+    <h2 class="font-display text-lg font-semibold tracking-tight">Push-Geräte</h2>
     <p class="text-sm text-muted-foreground">
       Benachrichtigungen zeigen einen allgemeinen Hinweis. Du öffnest die Details nach der Anmeldung im
       Portal.

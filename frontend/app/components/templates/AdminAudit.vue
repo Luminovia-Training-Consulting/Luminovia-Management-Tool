@@ -79,7 +79,7 @@ async function download() {
 </script>
 <template>
   <section class="grid min-w-0 gap-4">
-    <h2 class="text-xl font-semibold">Aktivitätsprotokoll</h2>
+    <h2 class="font-display text-2xl font-semibold tracking-tight">Aktivitätsprotokoll</h2>
     <form class="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4" @submit.prevent="load([], true)">
       <label>Von<Input v-model="draft.from" type="date" required /></label>
       <label>Bis<Input v-model="draft.to" type="date" required /></label>
@@ -96,8 +96,8 @@ async function download() {
           maxlength="160"
           placeholder="Person oder Vorgang"
       /></label>
-      <Button type="submit" :disabled="busy">Filter anwenden</Button>
-      <Button variant="outline" :disabled="busy || !data?.items.length" @click="download"
+      <Button type="submit" shape="pill" :disabled="busy">Filter anwenden</Button>
+      <Button variant="outline" shape="pill" :disabled="busy || !data?.items.length" @click="download"
         >Gefiltertes JSON laden</Button
       >
     </form>
@@ -113,7 +113,7 @@ async function download() {
       state="empty"
       message="Keine sichtbaren Einträge für diesen Filter."
     />
-    <Card v-else class="min-w-0 p-0"
+    <Card v-else accent="lilac" class="min-w-0 overflow-hidden rounded-2xl p-0"
       ><ol class="divide-y">
         <li v-for="item in data.items" :key="item.id" class="grid gap-1 p-4 text-sm wrap-anywhere">
           <strong>{{ item.action }}</strong>

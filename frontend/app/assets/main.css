@@ -3,63 +3,79 @@
 @custom-variant dark (&:where(.dark,.dark *));
 :root {
   color-scheme: light;
-  --canvas: #f4f6fa;
+  --canvas: #f3f5f9;
   --background: #f8fafd;
   --surface: #ffffff;
   --elevated: #ffffff;
   --hairline: #dbe1eb;
-  --foreground: #17233b;
-  --muted-foreground: #52637a;
-  --primary: #155bc8;
+  --foreground: #14233b;
+  --muted-foreground: #4f5d73;
+  --primary: #1749b5;
   --primary-foreground: #ffffff;
   --secondary: #ebf1fa;
-  --accent: #dceaff;
+  --accent: #dfe9ff;
   --success: #087452;
-  --warning: #925600;
+  --warning: #855000;
   --warning-foreground: #ffffff;
   --info: #0b6288;
   --info-foreground: #ffffff;
   --surface-muted: #eef2f7;
-  --danger: #b22639;
+  --danger: #a8293c;
   --destructive-foreground: #ffffff;
   --input: #a9b7cb;
   --calendar: #177abe;
-  --calendar-mint: #118267;
-  --calendar-yellow: #a77508;
-  --calendar-peach: #bd552b;
-  --calendar-lilac: #7557bc;
-  --calendar-pink: #b24280;
+  --calendar-mint: #08664e;
+  --calendar-yellow: #805100;
+  --calendar-peach: #9b4519;
+  --calendar-lilac: #6643ac;
+  --calendar-pink: #a43c51;
   --calendar-slate: #5a6c85;
+  /* Washes keep tinted surfaces readable: light mode needs less pigment. */
+  --hero-wash: 13%;
+  --tint-wash: 7%;
+  --tint-wash-strong: 13%;
+  /* Theme-independent brand and navigation rail colours. */
+  --brand: #0758ff;
+  --brand-deep: #0648d8;
+  --sidebar-from: #0c2047;
+  --sidebar-to: #102345;
+  --sidebar-blob-blue: #4264ec;
+  --sidebar-blob-mint: #b8edd9;
+  --sidebar-blob-yellow: #ffdb76;
+  --sidebar-blob-coral: #ffae9a;
 }
 .dark {
   color-scheme: dark;
-  --canvas: #131820;
-  --background: #171c26;
-  --surface: #1d2430;
-  --surface-muted: #222a38;
-  --elevated: #273040;
-  --hairline: #384456;
-  --foreground: #eff4fc;
-  --muted-foreground: #afbed1;
-  --primary: #90bcff;
-  --primary-foreground: #102549;
-  --secondary: #28354a;
-  --accent: #304869;
-  --success: #6ee6be;
-  --warning: #f2c45a;
+  --canvas: #161b26;
+  --background: #181e2a;
+  --surface: #212838;
+  --surface-muted: #262e40;
+  --elevated: #2c3548;
+  --hairline: #3b465b;
+  --foreground: #f1f4fb;
+  --muted-foreground: #b6c3d8;
+  --primary: #a8c6ff;
+  --primary-foreground: #122341;
+  --secondary: #2a3448;
+  --accent: #30446d;
+  --success: #72eac6;
+  --warning: #ffd57b;
   --warning-foreground: #332200;
   --info: #78c8f5;
   --info-foreground: #09263a;
-  --danger: #ff91a1;
+  --danger: #ffa5b7;
   --destructive-foreground: #401420;
-  --input: #53627b;
+  --input: #5a6a85;
   --calendar: #70c1ff;
-  --calendar-mint: #64d9b3;
-  --calendar-yellow: #efce71;
-  --calendar-peach: #ffa581;
-  --calendar-lilac: #bfaaef;
-  --calendar-pink: #ee9dcc;
+  --calendar-mint: #72eac6;
+  --calendar-yellow: #ffd57b;
+  --calendar-peach: #ffb985;
+  --calendar-lilac: #cfb6ff;
+  --calendar-pink: #ffa5b7;
   --calendar-slate: #a3b2cc;
+  --hero-wash: 20%;
+  --tint-wash: 10%;
+  --tint-wash-strong: 22%;
 }
 @theme inline {
   --color-canvas: var(--canvas);
@@ -89,6 +105,9 @@
   --color-calendar-lilac: var(--calendar-lilac);
   --color-calendar-pink: var(--calendar-pink);
   --color-calendar-slate: var(--calendar-slate);
+  --color-brand: var(--brand);
+  --color-brand-deep: var(--brand-deep);
+  --color-tone: var(--tone, var(--primary));
   --color-card: var(--surface);
   --color-card-foreground: var(--foreground);
   --color-popover: var(--elevated);
@@ -101,12 +120,77 @@
   --color-destructive: var(--danger);
   --color-window: var(--canvas);
   --font-sans: 'Inter Variable', sans-serif;
+  --font-display: 'Space Grotesk', 'Inter Variable', sans-serif;
   --font-mono: 'JetBrains Mono Variable', monospace;
-  --radius-sm: 0.375rem;
-  --radius-md: 0.55rem;
-  --radius-lg: 0.75rem;
-  --radius-xl: 1rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.5rem;
+  --radius-3xl: 1.875rem;
 }
+
+/* Tone selectors set --tone; pair them with text-tone, bg-tone/15, border-t-tone,
+   surface-hero or surface-tone. Blue follows primary, sky follows the calendar blue. */
+@utility tone-blue {
+  --tone: var(--primary);
+}
+@utility tone-sky {
+  --tone: var(--calendar);
+}
+@utility tone-peach {
+  --tone: var(--calendar-peach);
+}
+@utility tone-mint {
+  --tone: var(--calendar-mint);
+}
+@utility tone-yellow {
+  --tone: var(--calendar-yellow);
+}
+@utility tone-pink {
+  --tone: var(--calendar-pink);
+}
+@utility tone-lilac {
+  --tone: var(--calendar-lilac);
+}
+@utility tone-slate {
+  --tone: var(--calendar-slate);
+}
+/* Soft diagonal hero wash used by page title cards and banners. */
+@utility surface-hero {
+  background-color: var(--surface);
+  background-image: linear-gradient(
+    115deg,
+    color-mix(in oklab, var(--tone, var(--primary)) var(--hero-wash), var(--surface)),
+    var(--surface) 70%
+  );
+  border-color: color-mix(in oklab, var(--tone, var(--primary)) 32%, var(--hairline));
+}
+/* Flat tinted card surface in the current tone. */
+@utility surface-tone {
+  background-color: color-mix(in oklab, var(--tone, var(--primary)) var(--tint-wash), var(--surface));
+}
+@utility surface-tone-strong {
+  background-color: color-mix(in oklab, var(--tone, var(--primary)) var(--tint-wash-strong), var(--surface));
+}
+/* Rich coloured KPI tile surface matching the dashboard overview cards. */
+@utility surface-tile {
+  background-color: color-mix(in oklab, var(--tone, var(--primary)) var(--tint-wash-strong), var(--surface));
+  border-color: color-mix(in oklab, var(--tone, var(--primary)) 42%, var(--hairline));
+}
+/* Navy navigation rail with the playful colour drops of the original portal. */
+@utility sidebar-surface {
+  background:
+    radial-gradient(ellipse 4.5rem 4.5rem at 100% 104%, var(--sidebar-blob-blue) 99%, transparent),
+    radial-gradient(ellipse 4rem 4rem at 34% 106%, var(--sidebar-blob-mint) 99%, transparent),
+    radial-gradient(ellipse 5rem 4.5rem at 72% 107%, var(--sidebar-blob-yellow) 99%, transparent),
+    radial-gradient(ellipse 4.5rem 4.5rem at 2% 106%, var(--sidebar-blob-coral) 99%, transparent),
+    linear-gradient(160deg, var(--sidebar-from), var(--sidebar-to));
+}
+@utility text-balance-pretty {
+  text-wrap: pretty;
+}
+
 @layer base {
   html {
     @apply scroll-smooth;
@@ -126,6 +210,13 @@
     @apply bg-canvas text-foreground font-sans antialiased;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
   }
   code,
   time {

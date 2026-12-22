@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { FilePlus2, RefreshCw } from 'lucide-vue-next'
+import { FilePlus2, RefreshCw, ShieldCheck, UserRound } from 'lucide-vue-next'
 import Button from '~/components/ui/Button.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import type { FinanceMode } from '~/lib/finance'
 
 defineProps<{
@@ -15,29 +16,40 @@ const emit = defineEmits<{
 }>()
 </script>
 <template>
-  <header class="flex flex-wrap items-center justify-between gap-3">
-    <h2 class="text-lg font-semibold">
-      {{ mode === 'personal' ? 'Meine Rechnungen' : 'Alle Rechnungen' }}
-    </h2>
-    <div class="flex flex-wrap items-center gap-2">
-      <Button v-if="canSubmit" @click="emit('submit')"
-        ><FilePlus2 aria-hidden="true" />Rechnung einreichen</Button
+  <PageHeader
+    accent="yellow"
+    :eyebrow="mode === 'personal' ? 'Meine Finanzen' : 'Plattformfinanzen'"
+    :title="mode === 'personal' ? 'Meine Rechnungen' : 'Alle Rechnungen'"
+  >
+    <template #actions>
+      <div
+        v-if="modes.length > 1"
+        class="flex flex-wrap gap-1 rounded-full border border-hairline/80 bg-surface-muted/60 p-1"
       >
-      <template v-if="modes.length > 1">
         <Button
           v-for="item in modes"
           :key="item"
           size="sm"
-          :variant="item === mode ? 'default' : 'outline'"
+          shape="pill"
+          :variant="item === mode ? 'tinted' : 'ghost'"
           :aria-pressed="item === mode"
           @click="emit('switchMode', item)"
         >
+          <UserRound v-if="item === 'personal'" aria-hidden="true" /><ShieldCheck v-else aria-hidden="true" />
           {{ item === 'personal' ? 'Eigene' : 'Verwaltung' }}
         </Button>
-      </template>
-      <Button size="icon" variant="ghost" aria-label="Rechnungen aktualisieren" @click="emit('refresh')"
+      </div>
+      <Button v-if="canSubmit" shape="pill" @click="emit('submit')"
+        ><FilePlus2 aria-hidden="true" />Rechnung einreichen</Button
+      >
+      <Button
+        size="icon"
+        shape="pill"
+        variant="tinted"
+        aria-label="Rechnungen aktualisieren"
+        @click="emit('refresh')"
         ><RefreshCw aria-hidden="true"
       /></Button>
-    </div>
-  </header>
+    </template>
+  </PageHeader>
 </template>

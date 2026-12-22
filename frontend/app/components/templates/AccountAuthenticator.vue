@@ -58,8 +58,8 @@ async function run() {
 }
 </script>
 <template>
-  <Card v-if="allowed" class="grid gap-3 p-5">
-    <h2 class="text-lg font-semibold">Zwei-Faktor-Anmeldung</h2>
+  <Card v-if="allowed" accent="mint" class="grid gap-3 rounded-2xl p-5">
+    <h2 class="font-display text-lg font-semibold tracking-tight">Zwei-Faktor-Anmeldung</h2>
     <AuthenticatorSetup v-if="enrollment" :enrollment="enrollment" />
     <form class="grid gap-3" @submit.prevent="run">
       <label v-if="devices.length > 1" class="grid gap-1"

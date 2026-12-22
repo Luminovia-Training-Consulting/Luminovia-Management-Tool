@@ -232,7 +232,7 @@ function close() {
     <Button variant="outline" :aria-expanded="visible" :disabled="busy" @click="visible = !visible"
       ><Wallet aria-hidden="true" />Auslagen</Button
     >
-    <Card v-if="visible" class="space-y-3 p-4">
+    <Card v-if="visible" accent="peach" class="space-y-3 rounded-2xl p-4">
       <div class="flex flex-wrap items-center gap-2">
         <h2 class="me-auto font-semibold">{{ mode === 'staff' ? 'Auslagen prüfen' : 'Meine Auslagen' }}</h2>
         <Button v-if="data && mode === 'personal'" :disabled="busy" @click="edit()"

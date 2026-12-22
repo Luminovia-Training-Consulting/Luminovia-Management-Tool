@@ -1,6 +1,19 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, type Component } from 'vue'
+import {
+  BookOpenCheck,
+  Building2,
+  ChartColumn,
+  FileDown,
+  Inbox,
+  NotebookTabs,
+  ReceiptText,
+  ShieldCheck,
+  UserRound,
+} from 'lucide-vue-next'
+import Button from '~/components/ui/Button.vue'
+import SectionNav, { type SectionNavItem } from '~/components/molecules/SectionNav.vue'
+import type { Tone } from '~/lib/tones'
 import {
   financeRoots,
   financeSections,
@@ -23,6 +36,14 @@ const labels = {
   analytics: 'Auswertung',
   learning: 'Lernbericht',
 }
+const look: Record<FinanceSection, { icon: Component; tone: Tone }> = {
+  overview: { icon: ReceiptText, tone: 'blue' },
+  accounting: { icon: NotebookTabs, tone: 'mint' },
+  exports: { icon: FileDown, tone: 'yellow' },
+  incoming: { icon: Inbox, tone: 'peach' },
+  analytics: { icon: ChartColumn, tone: 'lilac' },
+  learning: { icon: BookOpenCheck, tone: 'pink' },
+}
 const access = computed(() => financeWorkspaceAccess(props.roles, props.permissions))
 const links = computed(() => {
   const allowed = access.value[props.scope]
@@ -33,6 +54,15 @@ const links = computed(() => {
       (section !== 'overview' || props.scope !== 'staff' || props.permissions.includes('finance.manage')),
   )
 })
+const items = computed<SectionNavItem[]>(() =>
+  links.value.map((key) => ({
+    key,
+    label: labels[key],
+    to: financeRoots[props.scope] + financeSections[key],
+    current: key === props.section,
+    ...look[key],
+  })),
+)
 const staffTarget = computed(() => {
   const staff = access.value.staff
   if (staff.overview) return financeRoots.staff
@@ -42,35 +72,25 @@ const staffTarget = computed(() => {
 })
 </script>
 <template>
-  <nav aria-label="Finanzbereich" class="flex flex-wrap gap-1 border-b pb-2 text-sm">
-    <RouterLink
-      v-for="key in links"
-      :key="key"
-      :to="financeRoots[scope] + financeSections[key]"
-      :aria-current="key === section ? 'page' : undefined"
-      class="rounded-md px-3 py-3 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-      :class="
-        key === section ? 'bg-secondary font-medium text-secondary-foreground' : 'text-muted-foreground'
-      "
-      >{{ labels[key] }}</RouterLink
-    >
-    <RouterLink
+  <SectionNav label="Finanzbereich" :items="items">
+    <Button
       v-if="scope !== 'company' && roles.includes('client')"
-      :to="financeRoots.company"
-      class="rounded-md px-3 py-3 font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-      >Firmenkonto</RouterLink
+      as-child
+      variant="tinted"
+      shape="pill"
+      size="sm"
+      ><NuxtLink :to="financeRoots.company"><Building2 aria-hidden="true" />Firmenkonto</NuxtLink></Button
     >
-    <RouterLink
+    <Button
       v-if="scope === 'company' && access.personal.overview"
-      :to="financeRoots.personal"
-      class="rounded-md px-3 py-3 font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-      >Mein Konto</RouterLink
+      as-child
+      variant="tinted"
+      shape="pill"
+      size="sm"
+      ><NuxtLink :to="financeRoots.personal"><UserRound aria-hidden="true" />Mein Konto</NuxtLink></Button
     >
-    <RouterLink
-      v-if="scope === 'company' && staffTarget"
-      :to="staffTarget"
-      class="rounded-md px-3 py-3 font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-      >Verwaltung</RouterLink
+    <Button v-if="scope === 'company' && staffTarget" as-child variant="tinted" shape="pill" size="sm"
+      ><NuxtLink :to="staffTarget"><ShieldCheck aria-hidden="true" />Verwaltung</NuxtLink></Button
     >
-  </nav>
+  </SectionNav>
 </template>

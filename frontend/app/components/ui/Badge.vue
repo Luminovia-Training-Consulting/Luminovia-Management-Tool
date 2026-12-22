@@ -3,17 +3,22 @@ import type { HTMLAttributes } from 'vue'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '~/lib/utils'
 const variants = cva(
-  'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap leading-none transition-colors duration-150',
+  'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap leading-none transition-colors duration-150',
   {
     variants: {
       variant: {
-        default: 'bg-primary/10 text-primary ring-1 ring-inset ring-primary/20',
+        default: 'bg-primary/15 text-primary ring-1 ring-inset ring-primary/25',
         secondary: 'bg-secondary text-secondary-foreground ring-1 ring-inset ring-hairline/80',
         outline: 'border border-hairline text-foreground',
-        destructive: 'bg-danger/10 text-danger ring-1 ring-inset ring-danger/25',
-        success: 'bg-success/10 text-success ring-1 ring-inset ring-success/25',
-        warning: 'bg-warning/10 text-warning ring-1 ring-inset ring-warning/25',
-        info: 'bg-info/10 text-info ring-1 ring-inset ring-info/25',
+        /** Muted outline pill, e.g. "Online". */
+        neutral: 'bg-transparent text-muted-foreground ring-1 ring-inset ring-input/70',
+        destructive: 'bg-danger/15 text-danger ring-1 ring-inset ring-danger/30',
+        danger: 'bg-danger/15 text-danger ring-1 ring-inset ring-danger/30',
+        success: 'bg-success/15 text-success ring-1 ring-inset ring-success/30',
+        warning: 'bg-warning/15 text-warning ring-1 ring-inset ring-warning/30',
+        info: 'bg-info/15 text-info ring-1 ring-inset ring-info/30',
+        /** Uses the surrounding `--tone` (set via Card accent or a tone-* class). */
+        tone: 'bg-tone/15 text-tone ring-1 ring-inset ring-tone/30',
       },
     },
     defaultVariants: {

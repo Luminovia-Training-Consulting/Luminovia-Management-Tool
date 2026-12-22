@@ -4,11 +4,14 @@ import { money } from '~/lib/finance'
 import Button from '~/components/ui/Button.vue'
 defineProps<{ report: PersonalMonth }>()
 const hours = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 })
+const tones = ['tone-lilac', 'tone-blue', 'tone-mint'] as const
 </script>
 <template>
   <section class="grid min-w-0 gap-4 text-sm">
     <header class="flex flex-wrap items-baseline justify-between gap-2">
-      <h3 class="font-semibold">{{ report.label }} · {{ hours.format(report.hours) }} Stunden Unterricht</h3>
+      <h3 class="font-display text-base font-semibold tracking-tight">
+        {{ report.label }} · {{ hours.format(report.hours) }} Stunden Unterricht
+      </h3>
       <span class="text-xs text-muted-foreground">{{ report.zone }}</span>
     </header>
     <p v-if="!report.amounts.length" class="text-muted-foreground">
@@ -16,16 +19,17 @@ const hours = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 })
     </p>
     <dl v-for="amount in report.amounts" :key="amount.code" class="grid gap-3 sm:grid-cols-3">
       <div
-        v-for="row in [
+        v-for="(row, index) in [
           { label: 'Bisheriges Honorar', amount: amount.earned },
           { label: 'Noch geplant', amount: amount.forecast },
           { label: 'Zahlungseingänge', amount: amount.paid },
         ]"
         :key="row.label"
-        class="flex flex-wrap items-center justify-between gap-1 sm:grid"
+        :class="tones[index]"
+        class="grid gap-1 rounded-xl border border-tone/25 surface-tone p-3"
       >
-        <dt class="text-muted-foreground">{{ row.label }}</dt>
-        <dd class="font-mono font-semibold tabular-nums">
+        <dt class="text-xs font-semibold text-tone">{{ row.label }}</dt>
+        <dd class="font-display text-xl font-bold tracking-tight tabular-nums">
           {{ row.amount === null ? 'Keine Angabe' : money(row.amount, amount.code) }}
         </dd>
       </div>
@@ -34,7 +38,7 @@ const hours = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 })
       <span class="text-xs text-muted-foreground"
         >Honorare netto. Zahlungen nach Eingangsdatum, einschließlich Erstattungen.</span
       >
-      <Button as-child variant="outline" size="sm"
+      <Button as-child variant="outline" shape="pill" size="sm"
         ><NuxtLink to="/finance/analytics">Zur Monatsauswertung</NuxtLink></Button
       >
     </footer>

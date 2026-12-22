@@ -5,18 +5,23 @@ import { money, type FinanceOverview } from '~/lib/finance'
 
 defineProps<{ overview: FinanceOverview }>()
 const names = { invoiced: 'In Rechnung gestellt', paid: 'Bezahlt', outstanding: 'Ausstehend' } as const
+const tiles = { invoiced: 'tone-blue', paid: 'tone-mint', outstanding: 'tone-peach' } as const
 </script>
 <template>
   <section class="space-y-3" aria-label="Gesamtsummen je Währung">
-    <Card v-for="group in overview.totals" :key="group.currency">
-      <h3 class="mb-4 text-sm font-medium text-muted-foreground">Gesamt · {{ group.currency }}</h3>
-      <dl class="grid gap-4 md:grid-cols-3">
-        <div v-for="(label, field) in names" :key="field">
-          <dt class="text-sm text-muted-foreground">{{ label }}</dt>
-          <dd
-            class="mt-1 text-xl font-semibold tabular-nums wrap-anywhere"
-            :class="{ 'text-primary': field === 'outstanding' }"
-          >
+    <Card v-for="group in overview.totals" :key="group.currency" accent="yellow" class="rounded-2xl">
+      <h3 class="mb-4 text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+        Gesamt · {{ group.currency }}
+      </h3>
+      <dl class="grid gap-3 md:grid-cols-3">
+        <div
+          v-for="(label, field) in names"
+          :key="field"
+          :class="tiles[field]"
+          class="rounded-xl border border-tone/25 surface-tone px-4 py-3"
+        >
+          <dt class="text-sm font-medium text-tone">{{ label }}</dt>
+          <dd class="mt-1 font-display text-2xl font-bold tracking-tight tabular-nums wrap-anywhere">
             {{ money(group[field], group.currency) }}
           </dd>
         </div>

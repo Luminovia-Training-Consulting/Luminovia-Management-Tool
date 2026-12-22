@@ -24,6 +24,71 @@ export function accent(item: Appointment, palette?: Palette) {
       : 'assignment_event_color'
   return accents[calendarSwatches[palette[key]]][1]
 }
+/** Literal Tailwind classes per calendar colour so the compiler keeps every variant. */
+export const tones = {
+  blue: { chip: 'border-l-calendar bg-calendar/15', dot: 'bg-calendar', border: 'border-calendar' },
+  mint: {
+    chip: 'border-l-calendar-mint bg-calendar-mint/15',
+    dot: 'bg-calendar-mint',
+    border: 'border-calendar-mint',
+  },
+  yellow: {
+    chip: 'border-l-calendar-yellow bg-calendar-yellow/15',
+    dot: 'bg-calendar-yellow',
+    border: 'border-calendar-yellow',
+  },
+  peach: {
+    chip: 'border-l-calendar-peach bg-calendar-peach/15',
+    dot: 'bg-calendar-peach',
+    border: 'border-calendar-peach',
+  },
+  lilac: {
+    chip: 'border-l-calendar-lilac bg-calendar-lilac/15',
+    dot: 'bg-calendar-lilac',
+    border: 'border-calendar-lilac',
+  },
+  pink: {
+    chip: 'border-l-calendar-pink bg-calendar-pink/15',
+    dot: 'bg-calendar-pink',
+    border: 'border-calendar-pink',
+  },
+  slate: {
+    chip: 'border-l-calendar-slate bg-calendar-slate/15',
+    dot: 'bg-calendar-slate',
+    border: 'border-calendar-slate',
+  },
+} as const
+export type Tone = keyof typeof tones
+const swatchTones: Record<keyof typeof accents, Tone> = {
+  calendarColorBlue: 'blue',
+  calendarColorMint: 'mint',
+  calendarColorYellow: 'yellow',
+  calendarColorPeach: 'peach',
+  calendarColorLilac: 'lilac',
+  calendarColorPink: 'pink',
+  calendarColorSlate: 'slate',
+}
+const rotation: Tone[] = ['blue', 'mint', 'yellow', 'peach', 'lilac', 'pink']
+/** Saved preferences win; otherwise each course keeps a stable colour and categories differ. */
+export function tone(item: Appointment, palette?: Palette): Tone {
+  if (palette?.version && !item.published) {
+    const key = item.customer
+      ? 'customer_event_color'
+      : item.personal
+        ? 'personal_event_color'
+        : 'assignment_event_color'
+    return swatchTones[calendarSwatches[palette[key]]]
+  }
+  if (item.run) {
+    let hash = 0
+    for (const char of item.run) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+    return rotation[hash % rotation.length]!
+  }
+  if (item.event) return 'pink'
+  if (item.job) return 'peach'
+  if (item.customer) return 'slate'
+  return 'blue'
+}
 export async function readColors(ctx: TemplateContext) {
   return calendarColorsSchema.parse(await courseRpc(ctx, 'get_my_calendar_color_preferences'))
 }

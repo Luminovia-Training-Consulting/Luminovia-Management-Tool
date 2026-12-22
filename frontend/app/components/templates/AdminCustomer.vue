@@ -106,7 +106,7 @@ async function download() {
 </script>
 <template>
   <section class="grid min-w-0 gap-4">
-    <h2 class="text-xl font-semibold">White-Label-Einrichtung</h2>
+    <h2 class="font-display text-2xl font-semibold tracking-tight">White-Label-Einrichtung</h2>
     <p>
       Ein Entwurf speichert die Einrichtung beim ausgewählten Unternehmen. Er startet keine Installation und
       versendet keine Einladung.
@@ -121,7 +121,7 @@ async function download() {
     >
     <AsyncState v-if="failed" :state="failed" @retry="retry++" />
     <AsyncState v-else-if="!companies || (id && !current)" state="loading" />
-    <Card v-else-if="current" class="grid min-w-0 gap-3 p-4">
+    <Card v-else-if="current" accent="lilac" class="grid min-w-0 gap-3 rounded-2xl p-4">
       <strong>Einrichtungsentwurf · Revision {{ current.revision }}</strong>
       <p>
         Die E-Mail-Adresse der ersten Administration muss als Unternehmenskontakt hinterlegt sein. Keine

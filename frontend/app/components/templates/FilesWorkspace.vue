@@ -134,23 +134,27 @@ function add() {
   <AsyncState v-if="!ctx" state="denied" />
   <div v-else :id="anchor" class="flex min-w-0 items-start gap-4">
     <section class="grid min-w-0 flex-1 gap-4">
-      <header class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-lg font-semibold">Dateibibliothek</h2>
+      <header
+        class="flex flex-wrap items-center justify-between gap-3 rounded-3xl border surface-hero tone-pink p-5 shadow-xs"
+      >
+        <h2 class="font-display text-2xl font-semibold tracking-tight">Dateibibliothek</h2>
         <div class="flex gap-2">
           <Button
             size="icon"
+            shape="pill"
             aria-label="Dateien aktualisieren"
-            variant="outline"
+            variant="tinted"
             :disabled="loading"
             @click="revision++"
             ><RefreshCw aria-hidden="true"
           /></Button>
-          <Button @click="add"><Upload aria-hidden="true" />Hochladen</Button>
+          <Button shape="pill" @click="add"><Upload aria-hidden="true" />Hochladen</Button>
         </div>
       </header>
       <Button
         class="justify-self-start"
         variant="outline"
+        shape="pill"
         :aria-expanded="archive"
         @click="archive = !archive"
         >{{ archive ? 'Archiv schließen' : 'Archivierte Materialien' }}</Button

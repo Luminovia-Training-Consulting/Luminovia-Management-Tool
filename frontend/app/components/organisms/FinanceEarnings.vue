@@ -35,7 +35,7 @@ function reviewVariant(status: Earning['invoice_review_status']) {
 }
 </script>
 <template>
-  <Card class="space-y-3">
+  <Card accent="blue" class="space-y-3 rounded-2xl">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="font-semibold">{{ linked ? 'Auftragshonorar' : 'Honorare' }}</h2>
       <Button v-if="linked" variant="link" size="sm" @click="$emit('clear')">Alle Honorare</Button>

@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { FileSignature, FolderOpen, SlidersHorizontal } from 'lucide-vue-next'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileEditor from '~/components/organisms/ProfileEditor.vue'
 import JobPreferences from '~/components/templates/JobPreferences.vue'
 import ProfileAvatar from '~/components/templates/ProfileAvatar.vue'
 import ProfileDocumentsSection from '~/components/templates/ProfileDocumentsSection.vue'
 import ProfilePrivacy from '~/components/templates/ProfilePrivacy.vue'
+import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
@@ -105,39 +108,58 @@ const showRightColumn = computed(
 <template>
   <AsyncState v-if="profileFailure" state="unavailable" @retry="load" />
   <AsyncState v-else-if="!profile" state="loading" />
-  <div
-    v-else
-    class="grid min-w-0 items-start gap-5"
-    :class="showRightColumn ? 'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''"
-  >
-    <div class="grid min-w-0 gap-5">
-      <Card class="min-w-0">
-        <ProfileEditor
-          :profile="profile"
-          :busy="saving"
-          :notice="notice"
-          :error="error"
-          @edit="clearNotice"
-          @save="save"
-          @reload="load"
+  <div v-else class="grid min-w-0 gap-5">
+    <PageHeader
+      accent="blue"
+      :level="1"
+      title="Mein Profil"
+      description="Pflege deine persönlichen Angaben, Qualifikationen und Nachweise."
+    >
+      <template #actions>
+        <Button variant="tinted" shape="pill" as-child>
+          <NuxtLink to="/settings"><SlidersHorizontal aria-hidden="true" />Einstellungen</NuxtLink>
+        </Button>
+        <Button variant="outline" shape="pill" as-child>
+          <NuxtLink to="/files"><FolderOpen aria-hidden="true" />Meine Dateien</NuxtLink>
+        </Button>
+        <Button v-if="capabilities?.edition === 'internal'" variant="outline" shape="pill" as-child>
+          <NuxtLink to="/profile/contracts"><FileSignature aria-hidden="true" />Verträge</NuxtLink>
+        </Button>
+      </template>
+    </PageHeader>
+    <div
+      class="grid min-w-0 items-start gap-5"
+      :class="showRightColumn ? 'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''"
+    >
+      <div class="grid min-w-0 gap-5">
+        <Card accent="blue" class="min-w-0 rounded-2xl">
+          <ProfileEditor
+            :profile="profile"
+            :busy="saving"
+            :notice="notice"
+            :error="error"
+            @edit="clearNotice"
+            @save="save"
+            @reload="load"
+          />
+        </Card>
+        <ProfileAvatar
+          v-if="client && session && controller"
+          :key="profile.id"
+          :ctx="{ client, session, permissions, signal: controller.signal }"
         />
-      </Card>
-      <ProfileAvatar
-        v-if="client && session && controller"
-        :key="profile.id"
-        :ctx="{ client, session, permissions, signal: controller.signal }"
-      />
-      <ProfilePrivacy
-        v-if="client && session && controller"
-        :key="profile.id + '-' + profile.phone"
-        :ctx="{ client, session, permissions, signal: controller.signal }"
-      />
-    </div>
-    <div v-if="showRightColumn" class="grid min-w-0 content-start gap-5">
-      <JobPreferences v-if="showPreferences" />
-      <AsyncState v-if="rolesFailed" state="unavailable" @retry="load" />
-      <AsyncState v-else-if="!roles" state="loading" />
-      <ProfileDocumentsSection v-else-if="hasProfileDocuments(roles)" :roles="roles" />
+        <ProfilePrivacy
+          v-if="client && session && controller"
+          :key="profile.id + '-' + profile.phone"
+          :ctx="{ client, session, permissions, signal: controller.signal }"
+        />
+      </div>
+      <div v-if="showRightColumn" class="grid min-w-0 content-start gap-5">
+        <JobPreferences v-if="showPreferences" />
+        <AsyncState v-if="rolesFailed" state="unavailable" @retry="load" />
+        <AsyncState v-else-if="!roles" state="loading" />
+        <ProfileDocumentsSection v-else-if="hasProfileDocuments(roles)" :roles="roles" />
+      </div>
     </div>
   </div>
 </template>

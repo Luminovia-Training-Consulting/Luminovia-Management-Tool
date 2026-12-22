@@ -86,15 +86,19 @@ function cancel() {
 </script>
 <template>
   <section class="grid min-w-0 gap-4">
-    <h2 class="text-xl font-semibold">E-Mail und Zustellung</h2>
+    <h2 class="font-display text-2xl font-semibold tracking-tight">E-Mail und Zustellung</h2>
     <p v-if="message" role="status">{{ message }}</p>
     <AsyncState v-if="error" :state="error" @retry="load" />
     <AsyncState v-else-if="!config" state="loading" />
     <AdminMailEdit v-else-if="editing" :config="config" :ctx="ctx" @close="editing = false" @saved="load" />
     <template v-else>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" :disabled="busy" @click="load">Aktualisieren</Button>
-        <Button v-if="!readOnly" :disabled="busy || !!protocol || !!retry" @click="editing = true"
+        <Button variant="outline" shape="pill" :disabled="busy" @click="load">Aktualisieren</Button>
+        <Button
+          v-if="!readOnly"
+          shape="pill"
+          :disabled="busy || !!protocol || !!retry"
+          @click="editing = true"
           >Einstellungen bearbeiten</Button
         >
       </div>
@@ -104,7 +108,12 @@ function cancel() {
       </p>
       <p v-else>Versandstatus nicht verfügbar.</p>
       <div class="grid min-w-0 gap-3 md:grid-cols-2">
-        <Card v-for="name in protocols" :key="name" class="grid min-w-0 gap-2 p-4 text-sm wrap-anywhere">
+        <Card
+          v-for="name in protocols"
+          :key="name"
+          accent="lilac"
+          class="grid min-w-0 gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
+        >
           <strong>{{ name.toUpperCase() }} · {{ config[name].enabled ? 'Aktiv' : 'Inaktiv' }}</strong>
           <p v-if="config[name].host">
             {{ config[name].host }} · {{ config[name].port }} · {{ config[name].security }}
@@ -118,6 +127,7 @@ function cancel() {
           <Button
             v-if="!readOnly"
             variant="outline"
+            shape="pill"
             :disabled="!config[name].enabled || busy || !!protocol || !!retry"
             @click="protocol = name"
             >Verbindung prüfen</Button
@@ -133,11 +143,11 @@ function cancel() {
           }}
         </p>
         <div class="flex flex-wrap gap-2">
-          <Button :disabled="busy" @click="confirm">Bestätigen</Button
-          ><Button variant="outline" :disabled="busy" @click="cancel">Abbrechen</Button>
+          <Button shape="pill" :disabled="busy" @click="confirm">Bestätigen</Button
+          ><Button variant="outline" shape="pill" :disabled="busy" @click="cancel">Abbrechen</Button>
         </div>
       </div>
-      <h3 class="font-semibold">Zustellprobleme</h3>
+      <h3 class="font-display text-lg font-semibold tracking-tight">Zustellprobleme</h3>
       <AsyncState v-if="!failed" state="unavailable" @retry="load" />
       <template v-else>
         <p v-if="!failed.some((item) => route.query.kind !== 'invitation' || item.kind === 'invitation')">
@@ -148,7 +158,8 @@ function cancel() {
             (item) => route.query.kind !== 'invitation' || item.kind === 'invitation',
           )"
           :key="item.kind + item.id"
-          class="grid min-w-0 gap-2 p-4 text-sm wrap-anywhere"
+          accent="peach"
+          class="grid min-w-0 gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
         >
           <strong
             >{{ item.kind === 'invitation' ? 'Einladung' : 'Kursnachricht' }} ·

@@ -1,15 +1,30 @@
 <script setup lang="ts">
-import Button from '~/components/ui/Button.vue'
-defineProps<{ canCreateManagement: boolean }>()
+import { computed } from 'vue'
+import { History, LifeBuoy, Mail } from 'lucide-vue-next'
+import SectionNav, { type SectionNavItem } from '~/components/molecules/SectionNav.vue'
+const props = defineProps<{ canCreateManagement: boolean }>()
+const items = computed<SectionNavItem[]>(() => [
+  { key: 'audit', label: 'Verwaltungslog', to: '/administration/audit', icon: History, tone: 'lilac' },
+  ...(props.canCreateManagement
+    ? [
+        {
+          key: 'mail',
+          label: 'E-Mail und Zustellung',
+          to: '/administration/mail',
+          icon: Mail,
+          tone: 'peach' as const,
+        },
+        {
+          key: 'access',
+          label: 'Supportzugriff',
+          to: '/support/access',
+          icon: LifeBuoy,
+          tone: 'mint' as const,
+        },
+      ]
+    : []),
+])
 </script>
 <template>
-  <nav aria-label="Akademie verwalten" class="flex flex-wrap gap-2">
-    <Button as-child variant="outline"><NuxtLink to="/administration/audit">Verwaltungslog</NuxtLink></Button>
-    <template v-if="canCreateManagement">
-      <Button as-child variant="outline"
-        ><NuxtLink to="/administration/mail">E-Mail und Zustellung</NuxtLink></Button
-      >
-      <Button as-child variant="outline"><NuxtLink to="/support/access">Supportzugriff</NuxtLink></Button>
-    </template>
-  </nav>
+  <SectionNav label="Akademie verwalten" :items="items" />
 </template>

@@ -56,7 +56,7 @@ const {
 </script>
 
 <template>
-  <Card class="overflow-hidden p-0">
+  <Card accent="mint" class="overflow-hidden rounded-2xl p-0">
     <PeopleDirectoryHeader
       v-model:search="search"
       v-model:status-filter="statusFilter"

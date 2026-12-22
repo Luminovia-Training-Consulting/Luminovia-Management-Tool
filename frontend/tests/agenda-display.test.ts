@@ -1,6 +1,6 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { it, expect, vi } from 'vitest'
-import { monthDays, monthlyAppointments, accent, saveColors } from '../app/lib/agenda-display'
+import { monthDays, monthlyAppointments, accent, saveColors, tone } from '../app/lib/agenda-display'
 import { seriesPreview, seriesDefaults, cancelSeries, saveSeries } from '../app/lib/agenda-series'
 import { appointmentDraft } from '../app/lib/agenda-command'
 const actor = '86027c97-4536-4518-878d-37aaf37a3c30'
@@ -70,4 +70,10 @@ it('restricts cancellation to the owner of the selected personal series', async 
   expect(rpc).not.toHaveBeenCalled()
   expect(await cancelSeries(ctx, event)).toBe(4)
   expect(rpc).toHaveBeenCalledWith('cancel_my_future_personal_events', { p_series_id: id })
+})
+it('gives each course a stable calendar colour and distinct category defaults', () => {
+  const course = { ...event, personal: undefined, published: true, run: id }
+  expect(tone(course)).toBe(tone({ ...course, id: actor }))
+  expect(tone({ ...event, personal: undefined, job: id })).toBe('peach')
+  expect(tone(event)).toBe('blue')
 })

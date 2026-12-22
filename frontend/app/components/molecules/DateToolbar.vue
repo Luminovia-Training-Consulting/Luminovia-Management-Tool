@@ -1,62 +1,95 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-vue-next'
+import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, Plus } from 'lucide-vue-next'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
-defineProps<{ label: string; day: string; monthly?: boolean }>()
+const props = defineProps<{ label: string; day: string; monthly?: boolean }>()
 const shared = defineModel<boolean>('shared', { required: true })
-defineEmits<{ move: [number]; jump: [day: string]; create: []; toggle: [] }>()
+const emit = defineEmits<{ move: [number]; jump: [day: string]; create: []; toggle: [] }>()
+function show(month: boolean) {
+  if (month !== !!props.monthly) emit('toggle')
+}
 </script>
 <template>
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <h2 class="text-xl font-semibold tracking-tight" aria-live="polite">{{ label }}</h2>
-    <div class="flex flex-wrap items-center gap-1">
-      <Input
-        type="date"
-        class="w-auto max-w-full"
-        :model-value="day"
-        aria-label="Startdatum auswählen"
-        @change="$emit('jump', ($event.target as HTMLInputElement).value)"
-      />
+  <div class="grid min-w-0 gap-3 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-center">
+    <div class="flex flex-wrap items-center justify-center gap-1.5 lg:justify-start">
       <Button
         variant="outline"
         size="icon"
+        class="size-10 rounded-xl bg-card"
         :aria-label="monthly ? 'Vorheriger Monat' : 'Vorherige Woche'"
         @click="$emit('move', -1)"
         ><ChevronLeft /></Button
-      ><Button variant="outline" @click="$emit('move', 0)">Heute</Button
+      ><Button variant="outline" class="h-10 rounded-xl bg-card px-4" @click="$emit('move', 0)">Heute</Button
       ><Button
         variant="outline"
         size="icon"
+        class="size-10 rounded-xl bg-card"
         :aria-label="monthly ? 'Nächster Monat' : 'Nächste Woche'"
         @click="$emit('move', 1)"
         ><ChevronRight
       /></Button>
-      <Button variant="outline" @click="$emit('toggle')">{{
-        monthly ? 'Wochenansicht' : 'Monatsansicht'
-      }}</Button>
+      <Input
+        type="date"
+        class="h-10 w-auto max-w-full rounded-xl bg-card"
+        :model-value="day"
+        aria-label="Startdatum auswählen"
+        @change="$emit('jump', ($event.target as HTMLInputElement).value)"
+      />
+    </div>
+    <h2
+      class="text-center font-display text-xl font-bold tracking-tight capitalize wrap-anywhere sm:text-2xl"
+      aria-live="polite"
+    >
+      {{ label }}
+    </h2>
+    <div
+      role="group"
+      aria-label="Kalenderzeitraum"
+      class="grid w-full grid-cols-2 gap-1 justify-self-center rounded-2xl border border-hairline bg-calendar/10 p-1 sm:w-fit lg:justify-self-end"
+    >
+      <Button
+        class="h-9 min-w-0 rounded-xl px-3 text-xs sm:text-sm"
+        :variant="monthly ? 'default' : 'ghost'"
+        :aria-pressed="!!monthly"
+        aria-label="Monatsansicht"
+        @click="show(true)"
+        ><CalendarDays aria-hidden="true" />Monat</Button
+      >
+      <Button
+        class="h-9 min-w-0 rounded-xl px-3 text-xs sm:text-sm"
+        :variant="monthly ? 'ghost' : 'default'"
+        :aria-pressed="!monthly"
+        aria-label="Wochenansicht"
+        @click="show(false)"
+        ><CalendarRange aria-hidden="true" />Woche</Button
+      >
     </div>
   </div>
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div
       role="group"
       aria-label="Kalenderansicht"
-      class="inline-grid w-fit max-w-full grid-cols-[auto_auto] gap-1 rounded-xl border bg-secondary p-1"
+      class="inline-grid w-full max-w-full grid-cols-2 gap-1 rounded-2xl border border-hairline bg-card/70 p-1 sm:w-fit"
     >
       <Button
-        class="min-w-0 px-3 text-xs sm:text-sm"
+        class="h-9 min-w-0 rounded-xl px-3 text-xs sm:text-sm"
+        :class="shared ? '' : 'bg-calendar-mint text-background hover:bg-calendar-mint/90'"
         :variant="shared ? 'ghost' : 'default'"
         :aria-pressed="!shared"
         @click="shared = false"
         >Meine Termine</Button
       >
       <Button
-        class="min-w-0 px-3 text-xs sm:text-sm"
+        class="h-9 min-w-0 rounded-xl px-3 text-xs sm:text-sm"
+        :class="shared ? 'bg-calendar-lilac text-background hover:bg-calendar-lilac/90' : ''"
         :variant="shared ? 'default' : 'ghost'"
         :aria-pressed="shared"
         @click="shared = true"
         >Kurse &amp; Veranstaltungen</Button
       >
     </div>
-    <Button v-if="!shared" @click="$emit('create')"><Plus aria-hidden="true" />Privater Termin</Button>
+    <Button v-if="!shared" shape="pill" @click="$emit('create')"
+      ><Plus aria-hidden="true" />Privater Termin</Button
+    >
   </div>
 </template>

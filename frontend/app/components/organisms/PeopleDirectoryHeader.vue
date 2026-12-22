@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Ban, RefreshCw } from 'lucide-vue-next'
+import { Ban, Building2, MailCheck, RefreshCw, UserPlus, UserRoundCog, UsersRound, X } from 'lucide-vue-next'
 import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
@@ -47,43 +47,57 @@ function onStatusChange(value: unknown) {
 </script>
 
 <template>
-  <header class="space-y-3 border-b p-5">
+  <header class="space-y-4 border-b p-5 surface-hero tone-mint">
     <div class="flex flex-wrap items-start justify-between gap-3">
-      <div class="min-w-0 space-y-0.5">
-        <h2 class="text-lg font-semibold">
-          {{ accounts ? 'Benutzeraccounts' : feedback ? 'Dozenten für Unternehmen' : 'Personenverzeichnis' }}
-        </h2>
-        <p
-          v-if="!loading && !failure && (accounts || !feedback)"
-          role="status"
-          class="text-sm text-muted-foreground"
-        >
-          <span v-if="accounts && total"
-            >{{ offset + 1 }}–{{ offset + rowCount }} von {{ total }} Konten</span
+      <div class="flex min-w-0 items-start gap-3">
+        <span class="grid size-11 shrink-0 place-items-center rounded-2xl bg-tone/15 text-tone"
+          ><UserRoundCog v-if="accounts" class="size-5" aria-hidden="true" /><UsersRound
+            v-else
+            class="size-5"
+            aria-hidden="true"
+        /></span>
+        <div class="min-w-0 space-y-0.5">
+          <h2 class="font-display text-xl font-semibold tracking-tight">
+            {{
+              accounts ? 'Benutzeraccounts' : feedback ? 'Dozenten für Unternehmen' : 'Personenverzeichnis'
+            }}
+          </h2>
+          <p
+            v-if="!loading && !failure && (accounts || !feedback)"
+            role="status"
+            class="text-sm text-muted-foreground"
           >
-          <span v-else>{{ rowCount }} {{ rowCount === 1 ? 'Person' : 'Personen' }}</span>
-          <span v-if="rowCount === peopleLimit">
-            · Maximal {{ peopleLimit }} Treffer. Bitte grenze die Suche ein.</span
-          >
-        </p>
+            <span v-if="accounts && total"
+              >{{ offset + 1 }}–{{ offset + rowCount }} von {{ total }} Konten</span
+            >
+            <span v-else>{{ rowCount }} {{ rowCount === 1 ? 'Person' : 'Personen' }}</span>
+            <span v-if="rowCount === peopleLimit">
+              · Maximal {{ peopleLimit }} Treffer. Bitte grenze die Suche ein.</span
+            >
+          </p>
+        </div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <Button
           v-if="canManage"
-          variant="outline"
+          variant="tinted"
+          shape="pill"
           size="sm"
           type="button"
           :disabled="blocked"
           @click="$emit('change-view')"
         >
+          <UsersRound v-if="accounts" aria-hidden="true" /><UserRoundCog v-else aria-hidden="true" />
           {{ accounts ? 'Personenverzeichnis' : 'Kontoeinrichtung prüfen' }}
         </Button>
-        <Button v-if="canInvite" size="sm" :disabled="blocked" @click="$emit('toggle-invite')">
+        <Button v-if="canInvite" size="sm" shape="pill" :disabled="blocked" @click="$emit('toggle-invite')">
+          <X v-if="inviteOpen" aria-hidden="true" /><UserPlus v-else aria-hidden="true" />
           {{ inviteOpen ? 'Einladung schließen' : 'Konto einladen' }}
         </Button>
         <Button
-          size="icon"
-          variant="ghost"
+          size="icon-sm"
+          shape="pill"
+          variant="outline"
           aria-label="Personen aktualisieren"
           :disabled="loading || blocked"
           @click="$emit('refresh')"
@@ -114,7 +128,8 @@ function onStatusChange(value: unknown) {
       />
       <Button
         v-else-if="canManage && !feedback"
-        variant="outline"
+        variant="accent"
+        shape="pill"
         size="sm"
         type="button"
         :disabled="blocked"
@@ -125,13 +140,17 @@ function onStatusChange(value: unknown) {
       </Button>
     </div>
     <div v-if="showMailCheck || showCompanyLink" class="flex flex-wrap items-center gap-2">
-      <Button v-if="showMailCheck" variant="ghost" size="sm" as-child>
-        <NuxtLink to="/admin/mail?kind=invitation">Zustellung von Einladungen prüfen</NuxtLink>
+      <Button v-if="showMailCheck" variant="outline" shape="pill" size="sm" as-child>
+        <NuxtLink to="/admin/mail?kind=invitation"
+          ><MailCheck aria-hidden="true" />Zustellung von Einladungen prüfen</NuxtLink
+        >
       </Button>
-      <Button v-if="showCompanyLink" variant="ghost" size="sm" as-child>
-        <NuxtLink :to="feedback ? '/people?lecturers=booked' : '/people?lecturers=feedback'">{{
-          feedback ? 'Gebuchte Lehrkräfte' : 'Lehrkräfte und Bewertungen'
-        }}</NuxtLink>
+      <Button v-if="showCompanyLink" variant="outline" shape="pill" size="sm" as-child>
+        <NuxtLink :to="feedback ? '/people?lecturers=booked' : '/people?lecturers=feedback'"
+          ><Building2 aria-hidden="true" />{{
+            feedback ? 'Gebuchte Lehrkräfte' : 'Lehrkräfte und Bewertungen'
+          }}</NuxtLink
+        >
       </Button>
     </div>
     <p v-if="inspect && hasReadiness" class="text-xs text-muted-foreground">

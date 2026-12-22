@@ -4,7 +4,9 @@ import { RouterLink } from 'vue-router'
 import { GripVertical, LockKeyhole } from 'lucide-vue-next'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
+import { featureAccent, type FeatureAccentTone } from '~/lib/feature-accents'
 import { jobStatus } from '~/lib/jobs'
+import { cn } from '~/lib/utils'
 import type { Offer } from '~/lib/job-board'
 const props = defineProps<{ status: Offer['status']; cards: Offer[]; busy: boolean; drag?: Offer }>()
 const emit = defineEmits<{
@@ -13,6 +15,13 @@ const emit = defineEmits<{
   drop: [target: Offer['status']]
 }>()
 const limit = ref(24)
+const tones: Record<Offer['status'], FeatureAccentTone> = {
+  draft: 'lilac',
+  published: 'mint',
+  filled: 'blue',
+  archived: 'peach',
+}
+const accent = computed(() => featureAccent(tones[props.status] ?? 'blue'))
 const target = computed(
   () => !!props.drag && props.drag.status !== props.status && props.status !== 'filled' && !props.busy,
 )
@@ -29,19 +38,27 @@ function mutable(row: Offer) {
 <template>
   <section
     :aria-label="jobStatus[status]"
-    :class="{ 'ring-2 ring-ring': target }"
-    class="min-w-0 rounded-lg border bg-muted/40 p-3"
+    :class="
+      cn(
+        'min-w-0 rounded-2xl border border-t-4 border-hairline/90 bg-surface-muted/40 p-3',
+        accent.top,
+        target && 'ring-2 ring-ring',
+      )
+    "
     @dragover="target && $event.preventDefault()"
     @drop.prevent="target && $emit('drop', status)"
   >
-    <h2 class="mb-3 flex justify-between font-semibold">
-      {{ jobStatus[status] }} <span class="text-muted-foreground">{{ cards.length }}</span>
+    <h2 class="mb-3 flex items-center justify-between gap-2 font-display font-bold tracking-tight">
+      {{ jobStatus[status] }}
+      <span :class="cn('rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums', accent.chip)">{{
+        cards.length
+      }}</span>
     </h2>
     <ul class="space-y-3">
       <li
         v-for="card in cards.slice(0, limit)"
         :key="card.id"
-        class="space-y-3 rounded-lg border bg-card p-3 text-sm shadow-sm"
+        class="space-y-3 rounded-xl border border-hairline/90 bg-card p-3 text-sm shadow-xs transition-shadow duration-150 hover:shadow-md"
       >
         <div class="flex items-start gap-2">
           <span

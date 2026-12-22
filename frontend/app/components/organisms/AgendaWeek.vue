@@ -1,0 +1,86 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { DateTime } from 'luxon'
+import { dayKey, type Appointment } from '~/lib/agenda'
+import { tone, tones, type Palette } from '~/lib/agenda-display'
+import Button from '~/components/ui/Button.vue'
+const props = defineProps<{
+  days: string[]
+  rows: Map<string, Appointment[]>
+  zone?: string
+  palette?: Palette
+}>()
+defineEmits<{ select: [item: Appointment] }>()
+const today = dayKey(new Date())
+const time = computed(() => new Intl.DateTimeFormat('de-DE', { timeStyle: 'short', timeZone: props.zone }))
+const columns = computed(() =>
+  props.days.map((key) => {
+    const date = DateTime.fromISO(key, { zone: 'UTC' }).setLocale('de')
+    return {
+      key,
+      weekday: date.toFormat('ccc'),
+      number: date.day,
+      weekend: date.weekday >= 6,
+      items: (props.rows.get(key) ?? []).map((item) => ({ item, tone: tones[tone(item, props.palette)] })),
+    }
+  }),
+)
+</script>
+<template>
+  <div
+    class="min-w-0 overflow-hidden rounded-2xl border border-t-4 border-hairline border-t-calendar-mint bg-card shadow-xs"
+    role="group"
+    aria-label="Wochenansicht"
+  >
+    <div class="grid grid-cols-7 gap-px bg-hairline">
+      <section
+        v-for="column in columns"
+        :key="column.key"
+        class="grid min-w-0 content-start gap-1.5 px-1 pt-2 pb-3 md:min-h-56 md:px-1.5"
+        :class="column.weekend ? 'bg-surface-muted/40' : 'bg-card'"
+        :aria-label="
+          column.key + ' · ' + column.items.length + (column.items.length === 1 ? ' Termin' : ' Termine')
+        "
+      >
+        <header class="grid justify-items-center gap-0.5 pb-1">
+          <span
+            class="text-[0.7rem] font-semibold tracking-wider uppercase"
+            :class="column.weekend ? 'text-calendar-peach' : 'text-muted-foreground'"
+            >{{ column.weekday }}</span
+          >
+          <span
+            class="grid size-8 place-items-center rounded-full text-sm font-semibold tabular-nums"
+            :class="column.key === today ? 'bg-primary text-primary-foreground shadow-sm' : 'text-foreground'"
+            >{{ column.number }}</span
+          >
+        </header>
+        <span
+          v-if="column.items.length"
+          class="flex flex-wrap justify-center gap-0.5 md:hidden"
+          aria-hidden="true"
+        >
+          <span
+            v-for="entry in column.items.slice(0, 4)"
+            :key="entry.item.id"
+            class="size-1.5 rounded-full"
+            :class="entry.tone.dot"
+          />
+        </span>
+        <Button
+          v-for="entry in column.items"
+          :key="(entry.item.job ? 'job-' : '') + entry.item.id"
+          variant="ghost"
+          class="hidden h-auto min-w-0 justify-start rounded-lg border-l-[3px] px-1.5 py-1 text-left text-[0.7rem] leading-tight whitespace-normal text-foreground md:grid"
+          :class="entry.tone.chip"
+          :aria-label="'Details: ' + entry.item.title"
+          @click="$emit('select', entry.item)"
+        >
+          <time class="font-mono text-muted-foreground tabular-nums" :datetime="entry.item.start">{{
+            time.format(new Date(entry.item.start))
+          }}</time>
+          <span class="line-clamp-3 font-medium wrap-anywhere">{{ entry.item.title }}</span>
+        </Button>
+      </section>
+    </div>
+  </div>
+</template>

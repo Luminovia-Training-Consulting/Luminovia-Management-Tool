@@ -56,8 +56,8 @@ async function save() {
 }
 </script>
 <template>
-  <Card class="grid min-w-0 gap-3 p-5">
-    <h2 class="text-lg font-semibold">Profilbild</h2>
+  <Card accent="lilac" class="grid min-w-0 gap-3 rounded-2xl p-5">
+    <h2 class="font-display text-lg font-semibold tracking-tight">Profilbild</h2>
     <img v-if="src" :src="src" alt="Aktuelles Profilbild" class="size-24 rounded-full object-cover" />
     <p class="text-sm text-muted-foreground">
       PNG, JPEG oder WebP unter 1 MB. Das Bild wird quadratisch zugeschnitten.

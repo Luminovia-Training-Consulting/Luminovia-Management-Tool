@@ -13,6 +13,7 @@ import {
 import { exportForecast } from '~/lib/finance-forecast'
 import { invoiceDate, money } from '~/lib/finance'
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import OperationsQueue from '~/components/molecules/OperationsQueue.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -102,20 +103,25 @@ void refresh()
 </script>
 <template>
   <div class="space-y-5">
-    <header class="flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-xl font-semibold">Leitstand</h2>
-      <div class="flex flex-wrap gap-3 text-sm underline">
-        <NuxtLink to="/changes">Änderungsanträge</NuxtLink
-        ><NuxtLink v-if="has('audit.read') || has('audit.activity.read')" to="/admin/audit"
-          >Aktivitätsprotokoll</NuxtLink
-        >
-      </div>
-    </header>
+    <PageHeader
+      accent="lilac"
+      title="Leitstand"
+      description="Tagesbetrieb, offene Anfragen und bestätigte Finanzwerte."
+    >
+      <template #actions>
+        <Button variant="outline" shape="pill" as-child>
+          <NuxtLink to="/changes">Änderungsanträge</NuxtLink>
+        </Button>
+        <Button v-if="has('audit.read') || has('audit.activity.read')" variant="tinted" shape="pill" as-child>
+          <NuxtLink to="/admin/audit">Aktivitätsprotokoll</NuxtLink>
+        </Button>
+      </template>
+    </PageHeader>
     <form class="flex flex-wrap items-end gap-3 text-sm" @submit.prevent="refresh">
       <label class="grid gap-1 text-sm">Von<Input v-model="draft.from" type="date" required /></label
       ><label class="grid gap-1 text-sm"
         >Bis (exklusiv)<Input v-model="draft.until" type="date" required /></label
-      ><Button type="submit" :disabled="!validPeriod(draft) || exporting">Aktualisieren</Button>
+      ><Button type="submit" shape="pill" :disabled="!validPeriod(draft) || exporting">Aktualisieren</Button>
     </form>
     <Alert v-if="!validPeriod(draft)" tone="warning" role="alert">
       Bitte einen Zeitraum von 1 bis 93 Tagen wählen.
@@ -137,12 +143,12 @@ void refresh()
         <OperationsQueue v-for="group in groups" :key="group.title" v-bind="group" />
       </div>
       <template v-if="has('courses.manage') || has('finance.gross.read')">
-        <Button variant="outline" :aria-expanded="training" @click="training = !training"
+        <Button variant="outline" shape="pill" :aria-expanded="training" @click="training = !training"
           >Trainingssteuerung {{ training ? 'ausblenden' : 'anzeigen' }}</Button
         >
         <TrainingIndicators v-if="training" :period="period" :ctx="ctx" />
       </template>
-      <Card v-if="has('finance.manage')" class="grid gap-3 p-4 text-sm">
+      <Card v-if="has('finance.manage')" accent="yellow" class="grid gap-3 rounded-2xl p-5 text-sm">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="font-semibold">Bestätigte Aufträge und Zahlungen</h2>
           <ExportButton

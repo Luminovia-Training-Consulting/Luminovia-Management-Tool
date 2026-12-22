@@ -31,18 +31,21 @@ defineEmits<{
 </script>
 
 <template>
-  <Card class="min-w-0 flex-1 gap-0 overflow-hidden p-0">
-    <header class="space-y-4 border-b p-4">
-      <div class="flex items-center justify-between gap-3">
-        <div>
-          <h2 class="text-lg font-semibold">Kursübersicht</h2>
-          <p class="text-xs text-muted-foreground" aria-live="polite">
+  <section class="grid min-w-0 flex-1 gap-5" aria-label="Kursübersicht">
+    <Card
+      class="grid gap-4 rounded-3xl bg-linear-to-br from-calendar-slate/20 via-card to-card p-5 shadow-xs sm:p-6"
+    >
+      <div class="flex items-start justify-between gap-3">
+        <div class="grid gap-1">
+          <h2 class="font-display text-2xl font-bold tracking-tight">Kursübersicht</h2>
+          <p class="text-sm text-muted-foreground" aria-live="polite">
             {{ filtered.length }} von {{ total }} geladenen Kursen
           </p>
         </div>
         <Button
           size="icon"
-          variant="ghost"
+          variant="outline"
+          class="shrink-0 rounded-full"
           aria-label="Kurse aktualisieren"
           :disabled="loading"
           @click="$emit('refresh')"
@@ -73,9 +76,9 @@ defineEmits<{
           <option v-for="(label, key) in offerFilters" :key="key" :value="key">{{ label }}</option>
         </Select>
       </div>
-    </header>
-    <ul v-if="filtered.length" class="divide-y">
-      <li v-for="entry in filtered" :key="entry.row.id">
+    </Card>
+    <ul v-if="filtered.length" class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
+      <li v-for="entry in filtered" :key="entry.row.id" class="min-w-0">
         <CourseRow :entry="entry" :active="entry.row.id === selected" @select="$emit('select', $event)" />
       </li>
     </ul>
@@ -90,8 +93,8 @@ defineEmits<{
           : 'Keine Kurse verfügbar.'
       "
     />
-    <footer v-if="more && !loading && !failure" class="flex justify-center border-t p-3">
-      <Button variant="outline" @click="$emit('loadMore')">Weitere Kurse laden</Button>
+    <footer v-if="more && !loading && !failure" class="flex justify-center">
+      <Button variant="outline" class="rounded-full" @click="$emit('loadMore')">Weitere Kurse laden</Button>
     </footer>
-  </Card>
+  </section>
 </template>

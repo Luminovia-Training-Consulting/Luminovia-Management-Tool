@@ -66,14 +66,14 @@ onUnmounted(() => {
 </script>
 <template>
   <section class="grid min-w-0 gap-4">
-    <h1 class="text-xl font-semibold">Löschvorgänge</h1>
+    <h1 class="font-display text-2xl font-semibold tracking-tight">Löschvorgänge</h1>
     <p>Diese Ansicht zeigt den Status. Neue Löschungen und Wiederholungen sind hier deaktiviert.</p>
     <AsyncState v-if="!state" :state="error ?? 'loading'" @retry="refresh" />
     <template v-else>
-      <Card class="grid min-w-0 gap-3 p-4">
+      <Card accent="pink" class="grid min-w-0 gap-3 rounded-2xl p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="font-semibold">Vorgänge ({{ state.items.length }})</h2>
-          <Button variant="outline" :disabled="busy" @click="refresh">Aktualisieren</Button>
+          <h2 class="font-display text-lg font-semibold">Vorgänge ({{ state.items.length }})</h2>
+          <Button variant="outline" shape="pill" :disabled="busy" @click="refresh">Aktualisieren</Button>
         </div>
         <p v-if="!log.length">Keine Vorgänge gemeldet.</p>
         <ul class="divide-y">
@@ -90,13 +90,14 @@ onUnmounted(() => {
         <Button
           v-if="limit < state.items.length"
           variant="outline"
+          shape="pill"
           class="justify-self-start"
           @click="limit += 25"
           >Weitere Vorgänge</Button
         >
       </Card>
-      <Card v-if="state.kinds.length" class="grid min-w-0 gap-3 p-4">
-        <h2 class="font-semibold">Datensätze prüfen</h2>
+      <Card v-if="state.kinds.length" accent="lilac" class="grid min-w-0 gap-3 rounded-2xl p-4">
+        <h2 class="font-display text-lg font-semibold">Datensätze prüfen</h2>
         <form class="grid gap-3 md:grid-cols-[1fr_1fr_auto]" @submit.prevent="search()">
           <Select v-model="kind" aria-label="Datensatztyp" required :disabled="busy">
             <option value="">Datensatztyp auswählen</option>

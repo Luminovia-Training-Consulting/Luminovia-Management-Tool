@@ -175,7 +175,7 @@ onMounted(() => load())
     <template v-else>
       <Alert v-if="message" tone="success">{{ message }}</Alert>
       <Alert v-if="errorText" tone="destructive">{{ errorText }}</Alert>
-      <Card v-for="row in rows" :key="row.id" class="space-y-3 break-words">
+      <Card v-for="row in rows" :key="row.id" accent="peach" class="space-y-3 rounded-2xl break-words">
         <div class="flex flex-wrap items-center gap-2">
           <h3 class="font-semibold">{{ row.organisation_name }} · {{ row.number }}</h3>
           <Badge

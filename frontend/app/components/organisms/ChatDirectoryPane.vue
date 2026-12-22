@@ -3,6 +3,7 @@ import { Archive, Mail, MessageSquarePlus, RefreshCw, UsersRound } from 'lucide-
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ChatRoomRow from '~/components/molecules/ChatRoomRow.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
 import type { ChatError, ChatRoom } from '~/lib/chat-history'
@@ -50,38 +51,47 @@ defineEmits<{
   >
     <slot v-if="contactsOpen" name="contacts" />
     <template v-else>
-      <header class="space-y-3 border-b p-3">
+      <header class="space-y-3 border-b surface-hero tone-blue p-4">
         <div class="flex items-center justify-between gap-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Gruppen und Einladungen"
-            @click="$emit('open-directory')"
-            ><UsersRound aria-hidden="true"
-          /></Button>
-          <h2 class="font-semibold">Gespräche ({{ filteredCount }})</h2>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Neue Direktnachricht"
-            title="Neue Direktnachricht"
-            :disabled="actionBusy"
-            @click="$emit('open-contacts')"
-            ><MessageSquarePlus aria-hidden="true"
-          /></Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Gespräche aktualisieren"
-            :disabled="directoryLoading || actionBusy"
-            @click="$emit('refresh')"
-            ><RefreshCw aria-hidden="true"
-          /></Button>
+          <div class="flex min-w-0 items-center gap-2">
+            <h2 class="truncate font-display text-lg font-semibold tracking-tight">Unterhaltungen</h2>
+            <Badge variant="secondary" class="tabular-nums">{{ filteredCount }}</Badge>
+          </div>
+          <div class="flex shrink-0 items-center gap-1.5">
+            <Button
+              variant="tinted"
+              size="icon-sm"
+              shape="pill"
+              aria-label="Gruppen und Einladungen"
+              @click="$emit('open-directory')"
+              ><UsersRound aria-hidden="true"
+            /></Button>
+            <Button
+              variant="tinted"
+              size="icon-sm"
+              shape="pill"
+              aria-label="Neue Direktnachricht"
+              title="Neue Direktnachricht"
+              :disabled="actionBusy"
+              @click="$emit('open-contacts')"
+              ><MessageSquarePlus aria-hidden="true"
+            /></Button>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              shape="pill"
+              aria-label="Gespräche aktualisieren"
+              :disabled="directoryLoading || actionBusy"
+              @click="$emit('refresh')"
+              ><RefreshCw aria-hidden="true"
+            /></Button>
+          </div>
         </div>
         <SearchField v-model="search" label="Chats durchsuchen" placeholder="Name oder Chat suchen" />
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-1.5">
           <Button
             size="sm"
+            shape="pill"
             :variant="unread ? 'default' : 'outline'"
             :aria-pressed="unread"
             @click="unread = !unread"
@@ -90,6 +100,7 @@ defineEmits<{
           </Button>
           <Button
             size="sm"
+            shape="pill"
             :variant="archive ? 'default' : 'outline'"
             :aria-pressed="archive"
             @click="archive = !archive"
@@ -98,6 +109,7 @@ defineEmits<{
           </Button>
           <Button
             size="sm"
+            shape="pill"
             :variant="showFilters ? 'default' : 'outline'"
             :aria-expanded="showFilters"
             @click="$emit('toggle-filters')"

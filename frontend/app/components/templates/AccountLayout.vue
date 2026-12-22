@@ -40,8 +40,8 @@ async function request(save = false) {
 }
 </script>
 <template>
-  <Card class="grid gap-3 p-5">
-    <h2 class="text-lg font-semibold">Übersicht</h2>
+  <Card accent="peach" class="grid gap-3 rounded-2xl p-5">
+    <h2 class="font-display text-lg font-semibold tracking-tight">Übersicht</h2>
     <ol v-if="draft" class="divide-y">
       <li v-for="(key, index) in widgets" :key="key" class="flex items-center justify-between gap-2 py-1">
         <Checkbox

@@ -29,10 +29,12 @@ const lessons = computed(() =>
 )
 </script>
 <template>
-  <Card class="grid min-w-0 gap-4">
+  <Card class="grid min-w-0 gap-4 rounded-2xl border-t-4 border-t-calendar-mint">
     <header class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="flex items-center gap-2 text-lg font-semibold">
-        <ClipboardCheck class="size-5 text-primary" aria-hidden="true" />Unterricht heute
+        <span class="grid size-9 place-items-center rounded-full bg-calendar-mint/15"
+          ><ClipboardCheck class="size-5 text-calendar-mint" aria-hidden="true" /></span
+        >Unterricht heute
       </h2>
       <span class="text-xs text-muted-foreground">{{ day.time_zone }}</span>
     </header>

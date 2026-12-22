@@ -74,8 +74,8 @@ async function save(key: 'name' | 'appearance' | 'email') {
 </script>
 <template>
   <div class="grid min-w-0 items-start gap-5 md:grid-cols-2">
-    <Card class="grid gap-4 p-5">
-      <h2 class="text-lg font-semibold">Mein Konto</h2>
+    <Card accent="blue" class="grid gap-4 rounded-2xl p-5">
+      <h2 class="font-display text-lg font-semibold tracking-tight">Mein Konto</h2>
       <p class="text-sm break-all">{{ current }}</p>
       <p v-if="ctx.session.user.factors" class="text-sm text-muted-foreground">
         {{
@@ -100,20 +100,23 @@ async function save(key: 'name' | 'appearance' | 'email') {
           type="submit"
           class="justify-self-start"
           variant="outline"
+          shape="pill"
           :disabled="busy || !email.trim() || email.trim().toLowerCase() === current?.toLowerCase()"
           >E-Mail-Adresse ändern</Button
         >
         <p v-if="active === 'email'" role="status">{{ message }}</p>
       </form>
       <div class="flex flex-wrap gap-2">
-        <Button v-if="ctx.writable" as-child><NuxtLink to="/auth/password">Passwort ändern</NuxtLink></Button>
-        <Button v-if="!ctx.academy" as-child variant="secondary"
+        <Button v-if="ctx.writable" shape="pill" as-child
+          ><NuxtLink to="/auth/password">Passwort ändern</NuxtLink></Button
+        >
+        <Button v-if="!ctx.academy" as-child variant="tinted" shape="pill"
           ><NuxtLink to="/profile">Profil bearbeiten</NuxtLink></Button
         >
       </div>
     </Card>
-    <Card class="grid gap-4 p-5">
-      <h2 class="text-lg font-semibold">Darstellung und Sprache</h2>
+    <Card accent="lilac" class="grid gap-4 rounded-2xl p-5">
+      <h2 class="font-display text-lg font-semibold tracking-tight">Darstellung und Sprache</h2>
       <AsyncState v-if="!appearance" :state="failed ? 'unavailable' : 'loading'" @retry="load" />
       <template v-else>
         <form v-if="ctx.academy" class="grid gap-2" @submit.prevent="save('name')">

@@ -104,9 +104,12 @@ const {
         >
       </div>
       <p v-if="failure" role="alert" class="text-danger">{{ failure }}</p>
-      <div class="flex flex-wrap gap-2">
+      <div
+        class="sticky -bottom-5 -mx-5 flex flex-wrap gap-2 border-t border-hairline bg-elevated/95 px-5 py-3 backdrop-blur"
+      >
         <Button
           type="submit"
+          class="rounded-full px-5"
           :disabled="busy || uncertain || !!loading || !!review?.result.conflicts.length"
           >{{
             busy
@@ -118,10 +121,15 @@ const {
                   : 'Termine prüfen'
           }}</Button
         >
-        <Button v-if="review" variant="outline" :disabled="busy || failure === unconfirmed" @click="adjust"
+        <Button
+          v-if="review"
+          variant="outline"
+          class="rounded-full"
+          :disabled="busy || failure === unconfirmed"
+          @click="adjust"
           >Anpassen</Button
         >
-        <Button variant="ghost" :disabled="busy" @click="close">Abbrechen</Button>
+        <Button variant="ghost" class="rounded-full" :disabled="busy" @click="close">Abbrechen</Button>
       </div>
     </form>
     <p v-else role="alert">Keine Berechtigung für die Kursplanung.</p>

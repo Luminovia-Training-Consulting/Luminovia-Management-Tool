@@ -102,14 +102,15 @@ async function save() {
 }
 </script>
 <template>
-  <Card class="grid min-w-0 gap-4 p-5">
-    <h2 class="text-lg font-semibold">Benachrichtigungen</h2>
+  <Card accent="yellow" class="grid min-w-0 gap-4 rounded-2xl p-5">
+    <h2 class="font-display text-lg font-semibold tracking-tight">Benachrichtigungen</h2>
     <div class="flex flex-wrap gap-2">
       <Button
         v-for="key in keys"
         :key="key"
+        shape="pill"
         :disabled="busy"
-        :variant="selected === key ? 'secondary' : 'outline'"
+        :variant="selected === key ? 'tinted' : 'outline'"
         :aria-pressed="selected === key"
         @click="load(key)"
         >{{ choices[key] }}</Button

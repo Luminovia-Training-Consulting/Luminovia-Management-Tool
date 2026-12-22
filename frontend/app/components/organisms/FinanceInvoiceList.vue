@@ -34,7 +34,7 @@ const emit = defineEmits<{
 }>()
 </script>
 <template>
-  <Card class="overflow-hidden p-0">
+  <Card accent="yellow" class="overflow-hidden rounded-2xl p-0">
     <FinanceLedgerFilters
       v-model:search="search"
       v-model:status="status"

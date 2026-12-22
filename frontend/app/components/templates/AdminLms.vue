@@ -44,8 +44,8 @@ async function save() {
 }
 </script>
 <template>
-  <Card class="grid min-w-0 gap-4 p-5">
-    <h2 class="text-xl font-semibold">Lernplattform</h2>
+  <Card accent="lilac" class="grid min-w-0 gap-4 rounded-2xl p-5">
+    <h2 class="font-display text-2xl font-semibold tracking-tight">Lernplattform</h2>
     <p>
       Die Einstellung gilt für alle Kurse dieser Installation und steuert den Zugang zu Lernmaterial,
       Zusammenarbeit und Lernanalysen.

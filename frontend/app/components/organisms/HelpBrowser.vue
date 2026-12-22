@@ -178,14 +178,21 @@ watch(normalizedTopic, async () => {
     :class="embedded ? 'grid gap-5' : 'min-h-dvh bg-background p-4 text-foreground sm:p-8'"
   >
     <div :class="embedded ? 'grid min-w-0 gap-5' : 'mx-auto grid max-w-6xl gap-5'">
-      <header v-if="!embedded" class="flex flex-wrap items-center justify-between gap-3">
-        <h1 class="flex min-w-0 items-center gap-2 text-xl font-semibold wrap-anywhere">
+      <header
+        v-if="!embedded"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-3xl border surface-hero tone-mint p-5 shadow-xs sm:p-6"
+      >
+        <h1
+          class="flex min-w-0 items-center gap-3 font-display text-2xl font-semibold tracking-tight wrap-anywhere"
+        >
           <img v-if="brandLogo" :src="brandLogo" class="size-10 object-contain" alt="" />{{ brandName }} ·
           {{ word('Hilfe', 'Help') }}
         </h1>
         <div class="flex flex-wrap gap-2">
-          <Button variant="outline" @click="emit('toggle-lang')">{{ word('English', 'Deutsch') }}</Button>
-          <Button v-if="authenticated && isInternal" variant="outline" as-child>
+          <Button variant="outline" shape="pill" @click="emit('toggle-lang')">{{
+            word('English', 'Deutsch')
+          }}</Button>
+          <Button v-if="authenticated && isInternal" variant="tinted" shape="pill" as-child>
             <slot name="support-link">
               <a href="/support?new=1">{{ word('Support kontaktieren', 'Contact support') }}</a>
             </slot>
@@ -194,8 +201,10 @@ watch(normalizedTopic, async () => {
         </div>
       </header>
       <div v-else class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-lg font-semibold">{{ word('Hilfe & FAQ', 'Help & FAQ') }}</h2>
-        <Button variant="outline" size="sm" @click="emit('toggle-lang')">{{
+        <h2 class="font-display text-xl font-semibold tracking-tight">
+          {{ word('Hilfe & FAQ', 'Help & FAQ') }}
+        </h2>
+        <Button variant="outline" size="sm" shape="pill" @click="emit('toggle-lang')">{{
           word('English', 'Deutsch')
         }}</Button>
       </div>

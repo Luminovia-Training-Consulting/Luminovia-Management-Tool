@@ -221,6 +221,7 @@ onScopeDispose(() => controller?.abort())
       v-for="(label, kind) in labels"
       :key="kind"
       :label="label"
+      :accent="kind === 'cv' ? 'peach' : 'mint'"
       :files="files[kind]"
       :failed="failed[kind]"
       :refresh-disabled="!files[kind] || !!downloading || !!uploading"

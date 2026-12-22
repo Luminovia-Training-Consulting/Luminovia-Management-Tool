@@ -9,10 +9,17 @@ export function useTheme() {
   const preference = useThemePreference()
   let media: MediaQueryList | undefined
   function apply() {
-    document.documentElement.classList.toggle(
+    const root = document.documentElement
+    root.classList.toggle(
       'dark',
       preference.value === 'dark' || (preference.value === 'system' && !!media?.matches),
     )
+    // Keep the PWA status bar on the chosen canvas even when it differs from the OS scheme.
+    // Branded overrides (meta without media) are left untouched.
+    const canvas = getComputedStyle(root).getPropertyValue('--canvas').trim()
+    if (canvas)
+      for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"][media]'))
+        meta.content = canvas
   }
   onMounted(() => {
     media = matchMedia('(prefers-color-scheme: dark)')

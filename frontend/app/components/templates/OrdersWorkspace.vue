@@ -78,7 +78,7 @@ function released() {
         v-if="currentUserId"
         @saved="(count) => (pricesNotice = `${count} Kundenpreise wurden gespeichert.`)"
       />
-      <Card class="min-w-0 overflow-hidden p-0">
+      <Card accent="peach" class="min-w-0 overflow-hidden rounded-2xl p-0">
         <OrderListHeader
           v-model:query="query"
           :receipt="receipt"

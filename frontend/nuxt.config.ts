@@ -137,11 +137,15 @@ export default defineNuxtConfig({
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
         { name: 'description', content: 'Luminovia Management- und Lernportal' },
-        { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#f4f6fa' },
-        { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#131820' },
+        { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#f3f5f9' },
+        { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#161b26' },
         { name: 'color-scheme', content: 'light dark' },
+        { name: 'apple-mobile-web-app-capable', content: 'yes' },
+        { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' },
+        { name: 'apple-mobile-web-app-title', content: 'Luminovia' },
       ],
       link: [
+        { rel: 'manifest', href: '/manifest.webmanifest' },
         { rel: 'icon', type: 'image/png', href: '/icons/icon-192.png' },
         { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' },
       ],

@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { FileJson, Plus } from 'lucide-vue-next'
 import { computed } from 'vue'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import TemplateRemovalNotices from '~/components/molecules/TemplateRemovalNotices.vue'
 import TemplateDirectoryList from '~/components/organisms/TemplateDirectoryList.vue'
@@ -50,15 +52,31 @@ const isCompany = computed(() => roles.value.includes('client'))
 
 <template>
   <div class="flex items-start gap-6">
-    <section class="grid min-w-0 flex-1 gap-4" aria-label="Kursvorlagen">
-      <div v-if="mayPlan(permissions) || isCompany" class="flex flex-wrap gap-2">
-        <Button v-if="mayPlan(permissions)" :disabled="saving || reviewing" @click="editor = 'new'"
-          >Vorlage anlegen</Button
-        >
-        <Button variant="outline" as-child>
-          <NuxtLink to="/courses/exchange">JSON-Import / Export</NuxtLink>
-        </Button>
-      </div>
+    <section class="grid min-w-0 flex-1 gap-5" aria-label="Kursvorlagen">
+      <PageHeader
+        accent="lilac"
+        :level="1"
+        title="Kursvorlagen"
+        description="Vorlagen anlegen, strukturieren und für neue Durchführungen wiederverwenden."
+      >
+        <template v-if="mayPlan(permissions) || isCompany" #actions>
+          <Button
+            v-if="mayPlan(permissions)"
+            shape="pill"
+            :disabled="saving || reviewing"
+            @click="editor = 'new'"
+          >
+            <Plus aria-hidden="true" />
+            Vorlage anlegen
+          </Button>
+          <Button variant="outline" shape="pill" as-child>
+            <NuxtLink to="/courses/exchange">
+              <FileJson aria-hidden="true" />
+              JSON-Import / Export
+            </NuxtLink>
+          </Button>
+        </template>
+      </PageHeader>
       <SearchField
         v-model="search"
         label="Geladene Vorlagen durchsuchen"

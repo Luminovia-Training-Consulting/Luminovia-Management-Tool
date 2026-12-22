@@ -105,10 +105,12 @@ async function submit() {
 <template>
   <div class="flex items-start gap-5">
     <div class="min-w-0 flex-1 space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <h1 class="text-xl font-semibold">Themen, Werkzeuge und Sprachen</h1>
-        <Button v-if="manage" :disabled="busy" @click="show()">Eintrag hinzufügen</Button>
-      </div>
+      <header
+        class="flex flex-wrap items-center justify-between gap-3 rounded-3xl border surface-hero tone-peach p-5 shadow-xs"
+      >
+        <h1 class="font-display text-2xl font-semibold tracking-tight">Themen, Werkzeuge und Sprachen</h1>
+        <Button v-if="manage" shape="pill" :disabled="busy" @click="show()">Eintrag hinzufügen</Button>
+      </header>
       <div class="grid items-center gap-3 md:grid-cols-[1fr_12rem_auto]">
         <SearchField
           v-model="search"
@@ -134,11 +136,14 @@ async function submit() {
         <Card
           v-for="item in items.slice(0, limit)"
           :key="item.id"
-          class="grid gap-2 p-4 text-sm wrap-anywhere"
+          accent="peach"
+          class="grid gap-2 rounded-2xl p-4 text-sm wrap-anywhere"
         >
           <div class="flex flex-wrap justify-between gap-2">
-            <h2 class="font-semibold">{{ item.label_de }} · {{ item.label_en }}</h2>
-            <span>{{ topicLabels[item.kind] }} {{ item.archived_at ? '· Archiv' : '' }}</span>
+            <h2 class="font-display font-semibold">{{ item.label_de }} · {{ item.label_en }}</h2>
+            <span class="rounded-full bg-tone/15 px-2.5 py-0.5 text-xs font-semibold text-tone"
+              >{{ topicLabels[item.kind] }} {{ item.archived_at ? '· Archiv' : '' }}</span
+            >
           </div>
           <p v-if="item.aliases.length" class="text-muted-foreground">{{ item.aliases.join(' · ') }}</p>
           <p v-if="item.description_de || item.description_en">
@@ -152,8 +157,10 @@ async function submit() {
             >{{ course.title }}</NuxtLink
           >
           <div v-if="manage" class="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" :disabled="busy" @click="show(item)">Bearbeiten</Button
-            ><Button variant="ghost" size="sm" :disabled="busy" @click="show(item, true)">{{
+            <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="show(item)"
+              >Bearbeiten</Button
+            >
+            <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="show(item, true)">{{
               item.archived_at ? 'Wiederherstellen' : 'Archivieren'
             }}</Button>
           </div>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from '#app'
-import { defineAsyncComponent, ref, shallowRef, watch } from 'vue'
+import { ArrowLeft } from 'lucide-vue-next'
+import { defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import DetailInspector from '~/components/organisms/DetailInspector.vue'
 import JobAcceptance from '~/components/organisms/JobAcceptance.vue'
 import JobBoardCard from '~/components/organisms/JobBoardCard.vue'
 import JobOverview from '~/components/organisms/JobOverview.vue'
@@ -34,7 +34,7 @@ import {
   type ReplacementOffer,
   type ReplacementRequestInput,
 } from '~/lib/job-replacements'
-import { jobStatus } from '~/lib/jobs'
+import { jobCustomer, jobMode, jobStatus } from '~/lib/jobs'
 
 const route = useRoute()
 const router = useRouter()
@@ -176,11 +176,19 @@ const {
   toggleHistory,
   accept,
 } = useJobsBoard()
+
+let listScroll = 0
+watch(inspectorOpen, (open, wasOpen) => {
+  if (typeof window === 'undefined' || open === wasOpen) return
+  if (open) listScroll = window.scrollY
+  const top = open ? 0 : listScroll
+  void nextTick(() => window.scrollTo({ top }))
+})
 </script>
 
 <template>
-  <div class="flex items-start gap-6">
-    <section class="grid min-w-0 flex-1 gap-5" aria-label="Auftragsübersicht">
+  <div class="grid min-w-0 gap-6">
+    <section v-show="!inspectorOpen" class="grid min-w-0 gap-5" aria-label="Auftragsübersicht">
       <JobSearchBar
         v-model:search="search"
         v-model:filters="filters"
@@ -229,67 +237,106 @@ const {
         @load-more="load(true)"
       />
     </section>
-    <DetailInspector
-      :open="inspectorOpen"
-      :title="detail?.title || 'Auftragsdetails'"
-      @update:open="!$event && select()"
+    <article
+      v-if="inspectorOpen"
+      class="mx-auto grid w-full max-w-6xl min-w-0 gap-5"
+      :aria-label="detail?.title || 'Auftragsdetails'"
     >
-      <template v-if="detail" #metadata>
-        <Badge>{{ jobStatus[detail.status] }}</Badge>
-        <Badge v-if="detail.company_internal" variant="secondary">Intern</Badge>
-      </template>
+      <div>
+        <Button variant="ghost" class="-ml-2 rounded-full text-muted-foreground" @click="select()">
+          <ArrowLeft aria-hidden="true" />
+          Zurück zur Übersicht
+        </Button>
+      </div>
       <template v-if="detail">
-        <JobOverview
-          :job="detail"
-          :allocation="review?.state === 'accepted' ? review.allocation : undefined"
-          :verified="!!review || !!detail.dispatch_only"
-        />
-        <JobAcceptance
-          v-if="review"
-          v-model="agreed"
-          :version="detail.terms_version"
-          :review="review"
-          :notice="notice"
-          :busy="busy"
-          @accept="accept"
-          @retry="refresh++"
-        />
-        <AsyncState v-else-if="!detail.dispatch_only" :state="reviewError ?? 'loading'" @retry="refresh++" />
-        <JobStaffing :job="detail" @changed="staffingChanged" />
-        <template v-if="!detail.dispatch_only">
-          <JobCommission
-            v-if="
-              !detail.company_internal &&
-              (permissions.includes('jobs.manage') ||
-                permissions.includes('finance.gross.read') ||
-                permissions.includes('courses.manage')) &&
-              capabilities
-            "
-            :key="detail.id"
-            :job="detail"
-            :internal="capabilities.edition === 'internal'"
-            @saved="reload"
-          />
-          <JobLinks :job="detail.id" :lms="capabilities?.lms === true" />
-          <JobRequirements
-            v-if="permissions.includes('jobs.manage') && capabilities?.edition === 'internal'"
-            :job="detail.id"
-          />
-          <JobBriefing :job="detail" />
-          <JobPublication
-            v-if="permissions.includes('jobs.manage') && capabilities?.edition === 'internal'"
-            :job="detail.id"
-            @changed="reload"
-          />
-          <template v-if="review?.state === 'accepted'">
-            <Button variant="outline" as-child
-              ><RouterLink :to="{ path: '/changes', query: { claim: review.allocation.id } }"
-                >Änderungen anfragen</RouterLink
-              ></Button
+        <header
+          class="grid gap-4 rounded-3xl border border-hairline/90 bg-linear-to-br from-primary/15 via-card to-card p-6 shadow-xs sm:p-8"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <Badge
+              :variant="detail.status === 'published' ? 'success' : 'secondary'"
+              class="rounded-full px-3"
+              >{{ jobStatus[detail.status] }}</Badge
             >
-            <JobSickDay :assignment="review.allocation" :zone="detail.time_zone" @released="released" />
-          </template>
-        </template>
+            <Badge v-if="detail.company_internal" variant="secondary" class="rounded-full px-3">Intern</Badge>
+            <Badge variant="outline" class="rounded-full px-3">{{ jobMode(detail) }}</Badge>
+          </div>
+          <h2 class="font-display text-2xl leading-tight font-bold tracking-tight wrap-anywhere sm:text-3xl">
+            {{ detail.title }}
+          </h2>
+          <p v-if="jobCustomer(detail)" class="text-sm text-muted-foreground wrap-anywhere">
+            Unternehmen: {{ jobCustomer(detail) }}
+          </p>
+        </header>
+        <div class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
+          <JobOverview
+            class="lg:col-start-1"
+            :job="detail"
+            :allocation="review?.state === 'accepted' ? review.allocation : undefined"
+            :verified="!!review || !!detail.dispatch_only"
+          />
+          <aside
+            class="grid min-w-0 gap-5 lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1"
+            aria-label="Annahme"
+          >
+            <JobAcceptance
+              v-if="review"
+              v-model="agreed"
+              :version="detail.terms_version"
+              :review="review"
+              :notice="notice"
+              :busy="busy"
+              @accept="accept"
+              @retry="refresh++"
+            />
+            <AsyncState
+              v-else-if="!detail.dispatch_only"
+              :state="reviewError ?? 'loading'"
+              @retry="refresh++"
+            />
+          </aside>
+          <Card
+            class="grid min-w-0 gap-3 rounded-2xl border-t-4 border-t-calendar-slate lg:col-start-1"
+            aria-label="Weitere Bereiche"
+          >
+            <h3 class="font-display text-lg font-bold tracking-tight">Weitere Bereiche</h3>
+            <JobStaffing :job="detail" @changed="staffingChanged" />
+            <template v-if="!detail.dispatch_only">
+              <JobCommission
+                v-if="
+                  !detail.company_internal &&
+                  (permissions.includes('jobs.manage') ||
+                    permissions.includes('finance.gross.read') ||
+                    permissions.includes('courses.manage')) &&
+                  capabilities
+                "
+                :key="detail.id"
+                :job="detail"
+                :internal="capabilities.edition === 'internal'"
+                @saved="reload"
+              />
+              <JobLinks :job="detail.id" :lms="capabilities?.lms === true" />
+              <JobRequirements
+                v-if="permissions.includes('jobs.manage') && capabilities?.edition === 'internal'"
+                :job="detail.id"
+              />
+              <JobBriefing :job="detail" />
+              <JobPublication
+                v-if="permissions.includes('jobs.manage') && capabilities?.edition === 'internal'"
+                :job="detail.id"
+                @changed="reload"
+              />
+              <template v-if="review?.state === 'accepted'">
+                <Button variant="outline" class="justify-self-start rounded-full" as-child
+                  ><RouterLink :to="{ path: '/changes', query: { claim: review.allocation.id } }"
+                    >Änderungen anfragen</RouterLink
+                  ></Button
+                >
+                <JobSickDay :assignment="review.allocation" :zone="detail.time_zone" @released="released" />
+              </template>
+            </template>
+          </Card>
+        </div>
       </template>
       <AsyncState
         v-else
@@ -297,6 +344,6 @@ const {
         :message="selected ? undefined : 'Der Auftragslink ist ungültig.'"
         @retry="refresh++"
       />
-    </DetailInspector>
+    </article>
   </div>
 </template>

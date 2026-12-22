@@ -5,9 +5,11 @@ defineProps<{ label: string }>()
 <template>
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <h2 class="text-xl font-semibold">Die nächsten sieben Tage</h2>
+      <h2 class="font-display text-xl font-bold tracking-tight">Die nächsten sieben Tage</h2>
       <p class="mt-1 text-sm text-muted-foreground">{{ label }}</p>
     </div>
-    <Button as-child variant="outline"><NuxtLink to="/calendar">Zum Kalender</NuxtLink></Button>
+    <Button as-child variant="outline" class="rounded-full"
+      ><NuxtLink to="/calendar">Zum Kalender</NuxtLink></Button
+    >
   </div>
 </template>

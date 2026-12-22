@@ -29,16 +29,19 @@ const emit = defineEmits<{
     />
     <Button
       size="icon"
+      shape="pill"
       variant="outline"
       aria-label="Kalender aktualisieren"
       :disabled="loading"
       @click="emit('refresh')"
       ><RefreshCw aria-hidden="true"
     /></Button>
-    <Button v-if="hasRunFilter" variant="secondary" @click="emit('clearRun')"
+    <Button v-if="hasRunFilter" variant="secondary" shape="pill" @click="emit('clearRun')"
       ><X aria-hidden="true" />Kursfilter entfernen</Button
     >
-    <Button v-if="canPlanCourse" as-child><NuxtLink :to="createCourseHref">Kurs planen</NuxtLink></Button>
+    <Button v-if="canPlanCourse" variant="accent" shape="pill" as-child
+      ><NuxtLink :to="createCourseHref">Kurs planen</NuxtLink></Button
+    >
     <slot />
   </div>
 </template>

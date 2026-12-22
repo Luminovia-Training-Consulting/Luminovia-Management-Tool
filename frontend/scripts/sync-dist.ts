@@ -94,7 +94,7 @@ removeIfSymlink(staleFrontendDist)
 rmSync(targetDir, { recursive: true, force: true })
 copyTreeRejectingSymlinks(sourceDir, targetDir)
 
-for (const required of ['index.html', 'theme.js', 'push-sw.js', 'sw.js', 'assets']) {
+for (const required of ['index.html', 'theme.js', 'push-sw.js', 'sw.js', 'manifest.webmanifest', 'assets']) {
   const fullPath = join(targetDir, required)
   if (!existsSync(fullPath)) {
     throw new Error(`Missing required build output: dist/${required}`)

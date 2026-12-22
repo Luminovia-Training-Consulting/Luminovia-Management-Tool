@@ -45,7 +45,7 @@ function download(kind: 'csv' | 'json' | 'earnings') {
 }
 </script>
 <template>
-  <Card class="space-y-3 p-4">
+  <Card accent="yellow" class="space-y-3 rounded-2xl p-4">
     <header class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="font-semibold">
         {{ mode === 'staff' ? 'Honorare und Auftragsabrechnung' : 'Meine Honorare' }}

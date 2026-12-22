@@ -61,7 +61,7 @@ function onStatusChange(value: unknown) {
   <CompanySelfService v-if="!canView" />
   <div v-else class="flex items-start gap-6">
     <section class="grid min-w-0 flex-1 gap-4" aria-label="Unternehmensverzeichnis">
-      <div class="flex flex-wrap items-center gap-3">
+      <div class="flex flex-wrap items-center gap-3 rounded-3xl border surface-hero tone-mint p-4 shadow-xs">
         <SearchField
           v-model="search"
           class="min-w-56 flex-1"
@@ -88,7 +88,9 @@ function onStatusChange(value: unknown) {
       >
         <template #header-actions>
           <Alert v-if="notice" tone="success">{{ notice }}</Alert>
-          <Button v-if="!create" :disabled="page.loading" @click="create = true">Unternehmen anlegen</Button>
+          <Button v-if="!create" shape="pill" :disabled="page.loading" @click="create = true"
+            >Unternehmen anlegen</Button
+          >
           <CompanyEdit v-else-if="directory" :ctx="directory" @cancel="closeEdit" @saved="saved" />
           <CompanyTransfer v-if="directory && !create" :ctx="directory" @changed="saved" />
         </template>

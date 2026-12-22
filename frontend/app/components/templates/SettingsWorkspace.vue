@@ -10,8 +10,10 @@ import AccountLayout from '~/components/templates/AccountLayout.vue'
 import AccountPush from '~/components/templates/AccountPush.vue'
 import AccountDelivery from '~/components/templates/AccountDelivery.vue'
 import AccountRetention from '~/components/templates/AccountRetention.vue'
-import PageTitle from '~/components/atoms/PageTitle.vue'
+import { UserRound } from 'lucide-vue-next'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Button from '~/components/ui/Button.vue'
 
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
@@ -33,7 +35,18 @@ watch(
 </script>
 <template>
   <section v-if="ctx" :key="revision" class="mx-auto grid w-full max-w-5xl min-w-0 gap-5">
-    <PageTitle title="Einstellungen" :level="2" />
+    <PageHeader
+      accent="lilac"
+      :level="1"
+      title="Einstellungen"
+      description="Konto, Darstellung, Sicherheit, Übersicht und Benachrichtigungen anpassen."
+    >
+      <template v-if="!ctx.academy" #actions>
+        <Button variant="outline" shape="pill" as-child>
+          <NuxtLink to="/profile"><UserRound aria-hidden="true" />Mein Profil</NuxtLink>
+        </Button>
+      </template>
+    </PageHeader>
     <Alert v-if="!ctx.writable" tone="info">Die Einstellungen sind momentan schreibgeschützt.</Alert>
     <AccountPanel :ctx="ctx" />
     <AccountAuthenticator v-if="ctx.writable" :ctx="ctx" />

@@ -26,7 +26,12 @@ const statusLabels = {
     {{ report.totals.completions }} Abschlüsse · {{ report.totals.certificates }} Zertifikate
   </p>
   <AsyncState v-if="!report.courses.length" state="empty" />
-  <Card v-for="course in report.courses" :key="course.id" class="space-y-1 break-words">
+  <Card
+    v-for="course in report.courses"
+    :key="course.id"
+    accent="pink"
+    class="space-y-1 rounded-2xl break-words"
+  >
     <p class="text-sm text-muted-foreground">{{ course.organisation }} · {{ statusLabels[course.status] }}</p>
     <h3 class="font-medium">{{ course.title }}</h3>
     <p>

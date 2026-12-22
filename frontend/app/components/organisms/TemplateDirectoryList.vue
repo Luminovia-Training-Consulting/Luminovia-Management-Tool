@@ -3,7 +3,6 @@ import type { CourseTemplate } from '~/lib/template-library'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import TemplateRow from '~/components/molecules/TemplateRow.vue'
 import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 
 defineProps<{
   total: number
@@ -23,14 +22,14 @@ defineEmits<{
 </script>
 
 <template>
-  <Card class="min-w-0 space-y-3">
-    <header class="flex items-center justify-between gap-2">
-      <h2 class="font-semibold">Kursvorlagen</h2>
+  <section class="min-w-0 space-y-4" aria-label="Geladene Kursvorlagen">
+    <header class="flex flex-wrap items-center justify-between gap-2 px-1">
+      <h2 class="font-display text-lg font-semibold tracking-tight">Kursvorlagen</h2>
       <span class="text-xs text-muted-foreground" aria-live="polite"
         >{{ items.length }} von {{ total }} geladenen Vorlagen</span
       >
     </header>
-    <ul v-if="items.length" class="divide-y divide-hairline">
+    <ul v-if="items.length" class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
       <TemplateRow
         v-for="item in items"
         :key="item.row.id"
@@ -45,8 +44,8 @@ defineEmits<{
     <AsyncState v-if="loading" state="loading" />
     <AsyncState v-else-if="listFailure" :state="listFailure" @retry="$emit('load')" />
     <AsyncState v-else-if="!items.length" state="empty" message="Keine passenden Vorlagen geladen." />
-    <Button v-if="more && !loading && !listFailure" class="w-full" variant="outline" @click="$emit('load')">
-      Weitere Vorlagen laden
-    </Button>
-  </Card>
+    <div v-if="more && !loading && !listFailure" class="flex justify-center">
+      <Button shape="pill" variant="outline" @click="$emit('load')">Weitere Vorlagen laden</Button>
+    </div>
+  </section>
 </template>

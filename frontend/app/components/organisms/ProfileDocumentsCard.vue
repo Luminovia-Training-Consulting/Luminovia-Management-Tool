@@ -1,23 +1,28 @@
 <script setup lang="ts">
-import { RefreshCw } from 'lucide-vue-next'
+import { FileText, RefreshCw } from 'lucide-vue-next'
 import ProfileFileList from '~/components/molecules/ProfileFileList.vue'
 import ProfileUpload from '~/components/molecules/ProfileUpload.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import type { ProfileFile } from '~/lib/profile'
+import type { Tone } from '~/lib/tones'
 
-defineProps<{
-  label: string
-  files?: ProfileFile[]
-  failed: boolean
-  refreshDisabled: boolean
-  uploadDisabled: boolean
-  busy: boolean
-  uploadError: string
-  uploadNotice: string
-  downloading: string
-  downloadError: string
-}>()
+withDefaults(
+  defineProps<{
+    label: string
+    accent?: Tone
+    files?: ProfileFile[]
+    failed: boolean
+    refreshDisabled: boolean
+    uploadDisabled: boolean
+    busy: boolean
+    uploadError: string
+    uploadNotice: string
+    downloading: string
+    downloadError: string
+  }>(),
+  { accent: 'mint' },
+)
 
 defineEmits<{
   refresh: []
@@ -28,11 +33,17 @@ defineEmits<{
 </script>
 
 <template>
-  <Card class="min-w-0 space-y-3">
+  <Card :accent="accent" class="min-w-0 space-y-3 rounded-2xl">
     <header class="flex items-center justify-between gap-3">
-      <h2 class="font-semibold">{{ label }}</h2>
+      <div class="flex min-w-0 items-center gap-3">
+        <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
+          <FileText class="size-5" aria-hidden="true" />
+        </span>
+        <h2 class="font-display text-lg font-semibold tracking-tight">{{ label }}</h2>
+      </div>
       <Button
         size="icon"
+        shape="pill"
         variant="ghost"
         :aria-label="label + ' aktualisieren'"
         :disabled="refreshDisabled"
