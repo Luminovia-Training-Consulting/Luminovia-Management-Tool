@@ -12,7 +12,7 @@ sha2 = "0.10"
 base64 = "0.23"
 bcrypt = { version = "0.17", default-features = false, features = ["std", "zeroize"] }
 hmac = "0.12"
-pbkdf2 = "0.12"
+pbkdf2 = "0.13"
 subtle = "2"
 zeroize = { version = "1", features = ["serde"] }
 sha1 = "0.10"
