@@ -18,10 +18,136 @@ mod scope_dao;
 pub use auth::configure;
 mod assignment;
 mod manifest;
-mod markers;
+mod markers {
+    //! Confirmation may change only these two fields before execution. Work on
+    //! copies of already readable rows. Never reconstruct restricted projections.
+    use super::super::snapshot::digest;
+    use super::*;
+    use crate::invoice_repository::canonical::canonical;
+
+    fn row(raw: &str) -> Result<Value> {
+        let value = serde_json::from_str(raw).map_err(|_| INVALID)?;
+        // Digests bind the exact original JSONB bytes. Fail closed if a future
+        // field (for example a scaled decimal) cannot be reproduced losslessly.
+        if canonical(&value) != raw {
+            return Err(CHANGED);
+        }
+        Ok(value)
+    }
+
+    pub(super) fn original_profile(raw: &str) -> Result<String> {
+        let mut value = row(raw)?;
+        let active = value.get_mut("active").ok_or(CHANGED)?;
+        if active.as_bool() != Some(false) {
+            return Err(CHANGED);
+        }
+        *active = Value::Bool(true);
+        Ok(digest(canonical(&value).as_bytes()))
+    }
+
+    pub(super) fn original_document(raw: &str) -> Result<String> {
+        let mut value = row(raw)?;
+        let stamp = value.get_mut("deleted_at").ok_or(CHANGED)?;
+        match stamp {
+            Value::Null => Ok(digest(raw.as_bytes())),
+            Value::String(_) => {
+                *stamp = Value::Null;
+                Ok(digest(canonical(&value).as_bytes()))
+            }
+            _ => Err(CHANGED),
+        }
+    }
+}
 mod policy_dao;
 pub use policy_dao::{check_identity, require_account_storage};
-mod preflight;
+mod preflight {
+    use super::*;
+    use std::sync::OnceLock;
+    struct Approval {
+        login: String,
+        policy: String,
+        templates_only: bool,
+    }
+    static APPROVED: OnceLock<Approval> = OnceLock::new();
+    pub fn templates_only() -> bool {
+        APPROVED
+            .get()
+            .is_some_and(|approval| approval.templates_only)
+    }
+    /// Both sides of the authenticated IPC channel must explicitly agree on scope.
+    pub fn configured_templates_only() -> Result<bool> {
+        match std::env::var_os("LUMINOVIA_REMOVAL_SCOPE") {
+            None => Ok(false),
+            Some(scope) if scope == "course_template" => Ok(true),
+            _ => Err(DENIED),
+        }
+    }
+    pub fn approve(login: &str, hash: &str) -> Result<()> {
+        let templates_only = configured_templates_only()?;
+        if !fence::valid(login)
+            || hash.len() != 64
+            || !hash
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        {
+            return Err(DENIED);
+        }
+        APPROVED
+            .set(Approval {
+                login: login.to_owned(),
+                policy: hash.to_owned(),
+                templates_only,
+            })
+            .map_err(|_| DENIED)
+    }
+    pub(super) fn enabled() -> Result<()> {
+        APPROVED.get().map(|_| ()).ok_or(ReadError::Unavailable)
+    }
+    pub async fn verify(db: &mut PgConnection) -> Result<()> {
+        let mut tx = super::policy_dao::begin_check(db).await?;
+        check_policy(&mut tx).await?;
+        tx.rollback().await?;
+        Ok(())
+    }
+    async fn check_policy(db: &mut PgConnection) -> Result<()> {
+        let approval = APPROVED.get().ok_or(ReadError::Unavailable)?;
+        use sha2::{Digest, Sha256};
+        let hooks = policy_dao::hooks(db, &approval.login).await?;
+        if hooks.len() != 3 {
+            return Err(DENIED);
+        }
+        for (stamp, definition) in hooks {
+            let expected = format!(
+                "native-cleanup-v1:{}:{}",
+                approval.login,
+                crate::hex::encode_lower(&Sha256::digest(definition.as_bytes()))
+            );
+            if stamp.as_deref() != Some(expected.as_str()) {
+                return Err(DENIED);
+            }
+        }
+        if fence::fingerprint(db, &approval.login).await? != approval.policy {
+            return Err(DENIED);
+        }
+        Ok(())
+    }
+    pub(super) async fn check(db: &mut PgConnection, session: &InvoiceSession) -> Result<()> {
+        check_policy(db).await?;
+        let actor = session.actor.to_string();
+        let claims = json!({"sub":actor,"role":"authenticated","aal":session.assurance,"session_id":session.session_id});
+        crate::invoice_repository::session_dao::request(
+            &mut *db,
+            claims.to_string(),
+            "/rpc/deletion_execution",
+        )
+        .await?;
+        confirm::lock_actor(db).await?;
+        policy_dao::actor(db, &actor).await
+    }
+    pub(super) async fn permit(db: &mut PgConnection, p: &Permit<'_>) -> Result<()> {
+        policy_dao::permit(db, p.permit(), p.operation_id()).await
+    }
+}
 pub(super) mod storage;
 
 pub mod fence;

@@ -5,17 +5,501 @@ use crate::commands::{path, scalar_field, setting};
 use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
 use std::io::{self, Write};
 
-#[path = "oversight/actor.rs"]
-mod actor;
-#[path = "oversight/failures.rs"]
-mod failures;
-#[path = "oversight/invites.rs"]
-mod invites;
-#[path = "oversight/payments.rs"]
-mod payments;
-#[path = "oversight/transport.rs"]
-mod transport;
+mod actor {
+    //! Typed privileged activity actor facts.
+    use crate::reader_scope::grant;
+    use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 
+    fn one(schema: &'static str, table: &'static str, alias: &'static str) -> SelectStatement {
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as((schema, table), alias)
+            .take()
+    }
+
+    fn roles(roles: &[&'static str]) -> Expr {
+        Expr::exists(
+            one("private", "reader_roles", "r")
+                .and_where(Expr::col(("r", "role")).is_in(roles.iter().copied()))
+                .take(),
+        )
+    }
+
+    fn administrator_permission(permission: &'static str) -> Expr {
+        Expr::exists(
+            one("public", "role_permissions", "r")
+                .and_where(Expr::col(("r", "role")).eq("admin"))
+                .and_where(Expr::col(("r", "permission")).eq(permission))
+                .take(),
+        )
+    }
+
+    pub(super) fn oversight_actor() -> SelectStatement {
+        let can_clear = grant("audit.clear")
+            .and(roles(&["owner", "admin"]))
+            .and(Expr::col(("a", "writable")));
+        let mail_access = grant("mail.settings.manage").and(
+            Expr::col(("a", "edition"))
+                .eq("internal")
+                .or(roles(&["admin"])
+                    .and(administrator_permission("courses.manage"))
+                    .and(administrator_permission("mail.settings.manage"))),
+        );
+        let external = Expr::exists(
+            one("auth", "users", "u")
+                .and_where(Expr::col(("u", "id")).equals(("a", "id")))
+                .and_where(Expr::col(("u", "email_confirmed_at")).is_not_null())
+                .take(),
+        )
+        .and(Expr::exists(
+            one("private", "reader_roles", "r")
+                .join_as(
+                    JoinType::InnerJoin,
+                    ("public", "role_permissions"),
+                    "p",
+                    Expr::col(("p", "role")).equals(("r", "role")),
+                )
+                .and_where(Expr::col(("r", "role")).is_in(["admin", "management"]))
+                .and_where(Expr::col(("p", "permission")).eq("courses.manage"))
+                .take(),
+        ));
+        Query::select()
+            .columns([("a", "id"), ("a", "edition"), ("a", "writable")])
+            .expr_as(grant("audit.read"), "legacy")
+            .expr_as(grant("audit.activity.read"), "activity")
+            .expr_as(can_clear, "can_clear")
+            .expr_as(grant("finance.manage"), "finance")
+            .expr_as(grant("finance.gross.read"), "gross")
+            .expr_as(grant("users.manage"), "users")
+            .expr_as(grant("users.roles.manage"), "roles")
+            .expr_as(roles(&["admin"]), "admin")
+            .expr_as(roles(&["management"]), "management")
+            .expr_as(mail_access, "mail")
+            .from_as(("private", "paths_actor"), "a")
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "reader_identity"),
+                "i",
+                Expr::col(("i", "id"))
+                    .equals(("a", "id"))
+                    .and(Expr::col(("i", "operational"))),
+            )
+            .and_where(Expr::col(("a", "edition")).eq("internal").or(external))
+            .take()
+    }
+
+    #[test]
+    fn oversight_actor_keeps_permission_and_external_license_role_requirements() {
+        use sea_query::PostgresQueryBuilder;
+        let sql = oversight_actor().to_string(PostgresQueryBuilder);
+        for permission in [
+            "audit.read",
+            "audit.activity.read",
+            "audit.clear",
+            "finance.manage",
+            "finance.gross.read",
+            "users.manage",
+            "users.roles.manage",
+            "mail.settings.manage",
+            "courses.manage",
+        ] {
+            assert!(sql.contains(permission), "missing permission {permission}");
+        }
+        assert!(sql.contains("email_confirmed_at"));
+        assert!(sql.contains("paths_actor") && sql.contains("reader_identity"));
+        assert!(sql.contains("writable") && sql.contains("can_clear"));
+    }
+}
+mod failures {
+    use crate::commands::scalar_field;
+    use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
+
+    pub(super) fn oversight_failures() -> SelectStatement {
+        let confirmed = Expr::col(("u", "email_confirmed_at")).is_not_null();
+        let recipient: Expr = Expr::case(
+            Expr::col(("p", "active")).and(confirmed.clone()),
+            Expr::col(("u", "email")),
+        )
+        .finally(Expr::val(Option::<String>::None))
+        .into();
+        Query::select()
+            .columns([
+                ("d", "id"),
+                ("d", "state"),
+                ("d", "created_at"),
+                ("d", "finished_at"),
+                ("d", "error_code"),
+                ("n", "kind"),
+                ("p", "active"),
+            ])
+            .expr_as(confirmed, "confirmed")
+            .expr_as(recipient, "recipient")
+            .expr_as(
+                Expr::col(("n", "created_at")).equals(("d", "occurrence_at")),
+                "same_occurrence",
+            )
+            .from_as(("private", "notification_email_outbox"), "d")
+            .join_as(
+                JoinType::InnerJoin,
+                ("public", "notifications"),
+                "n",
+                Expr::col(("n", "id")).equals(("d", "notification_id")),
+            )
+            .join_as(
+                JoinType::InnerJoin,
+                ("public", "profiles"),
+                "p",
+                Expr::col(("p", "id")).equals(("n", "user_id")),
+            )
+            .join_as(
+                JoinType::LeftJoin,
+                ("auth", "users"),
+                "u",
+                Expr::col(("u", "id")).equals(("p", "id")),
+            )
+            .and_where(Expr::col(("d", "state")).is_in(["failed", "uncertain"]))
+            .and_where(Expr::col(("d", "finished_at")).is_not_null())
+            .and_where(scalar_field("oversight_actor", "mail"))
+            .and_where(Expr::col(("n", "kind")).is_in(crate::channels::course_mail_kinds()))
+            .take()
+    }
+
+    pub(super) fn oversight_retries() -> SelectStatement {
+        Query::select()
+            .column(("r", "outbox_id"))
+            .from_as(("private", "course_mail_delivery_retries"), "r")
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "oversight_failures"),
+                "f",
+                Expr::col(("f", "id")).equals(("r", "outbox_id")),
+            )
+            .take()
+    }
+
+    #[test]
+    fn failure_recipient_requires_an_active_confirmed_user() {
+        let sql = oversight_failures().to_string(sea_query::PostgresQueryBuilder);
+        assert!(sql.contains(r#"(CASE WHEN ("p"."active" AND "u"."email_confirmed_at" IS NOT NULL) THEN "u"."email" ELSE NULL END) AS "recipient""#), "{sql}");
+        assert!(sql.contains(r#"LEFT JOIN "auth"."users""#));
+        assert!(sql.contains(r#"SELECT "mail" FROM "private"."oversight_actor""#));
+    }
+}
+mod invites {
+    //! Stale invitation delivery cases visible to mail oversight.
+    use crate::commands::setting;
+    use sea_query::{Expr, ExprTrait, Func, JoinType::InnerJoin, Query, SelectStatement};
+
+    fn stale() -> Expr {
+        let cutoff = Expr::from(
+            Func::cust("NULLIF")
+                .arg(setting("luminovia.invite_stale_before"))
+                .arg(""),
+        )
+        .cast_as("timestamptz");
+        Expr::col(("i", "created_at")).lt(cutoff)
+    }
+
+    fn actor_gate(internal: bool) -> Expr {
+        Expr::exists(
+            Query::select()
+                .expr(1)
+                .from(("private", "oversight_actor"))
+                .and_where(Expr::col("mail"))
+                .and_where(if internal {
+                    Expr::col("edition").eq("internal")
+                } else {
+                    Expr::col("edition").ne("internal")
+                })
+                .take(),
+        )
+    }
+
+    pub(super) fn oversight_invites() -> SelectStatement {
+        Query::select()
+            .columns([
+                ("i", "id"),
+                ("i", "email"),
+                ("i", "created_at"),
+                ("i", "completed_at"),
+                ("i", "delivery_rejected"),
+            ])
+            .expr_as(Expr::col(("i", "auth_user_id")).is_null(), "unclaimed")
+            .columns([("i", "requested_role"), ("i", "organisation_id")])
+            .from_as(("public", "invitation_requests"), "i")
+            .and_where(Expr::col(("i", "superseded_at")).is_null())
+            .and_where(
+                Expr::col(("i", "status"))
+                    .eq("failed")
+                    .or(Expr::col(("i", "status")).eq("reserved").and(stale())),
+            )
+            .and_where(actor_gate(true))
+            .take()
+    }
+
+    pub(super) fn oversight_dispatch() -> SelectStatement {
+        Query::select()
+            .column(("i", "id"))
+            .columns([("d", "status"), ("d", "delivery_class_bound")])
+            .expr_as(Expr::col(("d", "class_id")).is_not_null(), "placed")
+            .from_as(("private", "oversight_invites"), "i")
+            .join_as(
+                InnerJoin,
+                ("private", "company_participant_invitation_dispatches"),
+                "d",
+                Expr::col(("d", "invitation_id"))
+                    .equals(("i", "id"))
+                    .and(Expr::col(("d", "organisation_id")).equals(("i", "organisation_id"))),
+            )
+            .and_where(Expr::col(("i", "requested_role")).eq("participant"))
+            .take()
+    }
+
+    pub(super) fn oversight_academy() -> SelectStatement {
+        let current_course = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("public", "course_runs"), "c")
+                .and_where(Expr::col(("c", "id")).equals(("i", "delivery_course_id")))
+                .and_where(Expr::col(("c", "organisation_id")).equals(("i", "organisation_id")))
+                .and_where(Expr::col(("c", "archived_at")).is_null())
+                .take(),
+        );
+        let retried = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("private", "academy_account_requests"), "later")
+                .and_where(Expr::col(("later", "retry_of")).equals(("i", "id")))
+                .take(),
+        );
+        Query::select()
+            .columns([
+                ("i", "id"),
+                ("i", "email"),
+                ("i", "created_at"),
+                ("i", "delivery_rejected"),
+                ("i", "status"),
+            ])
+            .expr_as(Expr::col(("i", "user_id")).is_null(), "unclaimed")
+            .columns([("i", "company_invitation"), ("i", "delivery_course_bound")])
+            .expr_as(current_course, "current_course")
+            .from_as(("private", "academy_account_requests"), "i")
+            .and_where(Expr::col(("i", "mode")).eq("invite"))
+            .and_where(
+                Expr::col(("i", "status"))
+                    .is_in(["failed", "cleanup"])
+                    .or(Expr::col(("i", "status")).eq("reserved").and(stale())),
+            )
+            .and_where(retried.not())
+            .and_where(actor_gate(false))
+            .take()
+    }
+
+    #[test]
+    fn oversight_invites_keep_staleness_retry_and_edition_boundaries() {
+        use sea_query::PostgresQueryBuilder;
+        let invites = oversight_invites().to_string(PostgresQueryBuilder);
+        let dispatch = oversight_dispatch().to_string(PostgresQueryBuilder);
+        let academy = oversight_academy().to_string(PostgresQueryBuilder);
+        assert!(invites.contains("luminovia.invite_stale_before"));
+        assert!(invites.contains(r#""i"."created_at" <"#));
+        assert!(invites.contains("superseded_at"));
+        assert!(invites.contains("edition"));
+        assert!(dispatch.contains("organisation_id"));
+        assert!(dispatch.contains("participant"));
+        assert!(academy.contains("retry_of"));
+        assert!(academy.contains("archived_at"));
+        assert!(academy.contains("edition"));
+        assert!(academy.contains("cleanup"));
+    }
+}
+mod payments {
+    use crate::commands::scalar_field;
+    use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement, UnionType};
+
+    fn payment_records() -> SelectStatement {
+        Query::select()
+            .columns([("e", "id"), ("p", "amount"), ("p", "currency")])
+            .from_as(("private", "oversight_activity"), "e")
+            .join_as(
+                JoinType::InnerJoin,
+                ("public", "payment_records"),
+                "p",
+                Expr::col(("p", "id")).equals(("e", "resource_id")),
+            )
+            .and_where(
+                Expr::col(("e", "action"))
+                    .is_in(["invoice.payment_recorded", "invoice.payment_voided"]),
+            )
+            .and_where(scalar_field("oversight_actor", "finance"))
+            .take()
+    }
+
+    fn series_repayments() -> SelectStatement {
+        Query::select()
+            .columns([("e", "id"), ("r", "amount"), ("c", "currency")])
+            .from_as(("private", "oversight_activity"), "e")
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "invoice_series_repayments"),
+                "r",
+                Expr::col(("r", "id")).equals(("e", "resource_id")),
+            )
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "invoice_series_corrections"),
+                "c",
+                Expr::col(("c", "id")).equals(("r", "correction_id")),
+            )
+            .and_where(Expr::col(("e", "action")).is_in([
+                "invoice.series_repayment_recorded",
+                "invoice.series_repayment_voided",
+            ]))
+            .and_where(scalar_field("oversight_actor", "finance"))
+            .take()
+    }
+
+    fn customer_payments() -> SelectStatement {
+        Query::select()
+            .columns([("e", "id"), ("p", "amount"), ("i", "currency")])
+            .from_as(("private", "oversight_activity"), "e")
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "accounting_customer_payments"),
+                "p",
+                Expr::col(("p", "id")).equals(("e", "resource_id")),
+            )
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "accounting_customer_invoices"),
+                "i",
+                Expr::col(("i", "id")).equals(("p", "invoice_id")),
+            )
+            .and_where(Expr::col(("e", "action")).is_in([
+                "accounting.customer_payment_recorded",
+                "accounting.customer_payment_reversed",
+            ]))
+            .and_where(scalar_field("oversight_actor", "gross"))
+            .take()
+    }
+
+    fn customer_refunds() -> SelectStatement {
+        Query::select()
+            .columns([("e", "id"), ("r", "amount"), ("i", "currency")])
+            .from_as(("private", "oversight_activity"), "e")
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "accounting_customer_refunds"),
+                "r",
+                Expr::col(("r", "id")).equals(("e", "resource_id")),
+            )
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "accounting_customer_invoices"),
+                "i",
+                Expr::col(("i", "id")).equals(("r", "invoice_id")),
+            )
+            .and_where(Expr::col(("e", "action")).is_in([
+                "accounting.customer_refund_recorded",
+                "accounting.customer_refund_reversed",
+            ]))
+            .and_where(scalar_field("oversight_actor", "gross"))
+            .take()
+    }
+
+    pub(super) fn oversight_payments() -> SelectStatement {
+        payment_records()
+            .union(UnionType::All, series_repayments())
+            .union(UnionType::All, customer_payments())
+            .union(UnionType::All, customer_refunds())
+            .take()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use sea_query::PostgresQueryBuilder;
+
+        #[test]
+        fn oversight_payment_union_keeps_finance_and_gross_split() {
+            let sql = oversight_payments().to_string(PostgresQueryBuilder);
+            assert_eq!(sql.matches("UNION ALL").count(), 3);
+            assert_eq!(sql.matches("oversight_actor").count(), 4);
+            for action in [
+                "invoice.payment_recorded",
+                "invoice.payment_voided",
+                "invoice.series_repayment_recorded",
+                "invoice.series_repayment_voided",
+                "accounting.customer_payment_recorded",
+                "accounting.customer_payment_reversed",
+                "accounting.customer_refund_recorded",
+                "accounting.customer_refund_reversed",
+            ] {
+                assert!(sql.contains(action), "missing {action}");
+            }
+            assert!(sql.contains("finance") && sql.contains("gross"));
+        }
+    }
+}
+mod transport {
+    use crate::commands::scalar_field;
+    use sea_query::{Expr, ExprTrait, Query, SelectStatement};
+
+    pub(super) fn oversight_transport() -> SelectStatement {
+        Query::select()
+            .columns([
+                "version",
+                "smtp_enabled",
+                "smtp_host",
+                "smtp_port",
+                "smtp_security",
+                "smtp_sender_email",
+                "smtp_sender_name",
+            ])
+            .expr_as(Expr::col("smtp_secret_id").is_not_null(), "smtp_configured")
+            .columns(["imap_enabled", "imap_host", "imap_port", "imap_security"])
+            .expr_as(Expr::col("imap_secret_id").is_not_null(), "imap_configured")
+            .from(("private", "mail_transport_settings"))
+            .and_where(Expr::col("singleton"))
+            .and_where(scalar_field("oversight_actor", "mail"))
+            .take()
+    }
+
+    pub(super) fn oversight_tests() -> SelectStatement {
+        Query::select()
+            .columns([
+                ("t", "protocol"),
+                ("t", "status"),
+                ("t", "error_code"),
+                ("t", "created_at"),
+                ("t", "finished_at"),
+            ])
+            .from_as(("private", "mail_connection_tests"), "t")
+            .join_as(
+                sea_query::JoinType::InnerJoin,
+                ("private", "oversight_transport"),
+                "c",
+                Expr::col(("c", "version")).equals(("t", "settings_version")),
+            )
+            .and_where(Expr::col(("t", "protocol")).is_in(["smtp", "imap"]))
+            .take()
+    }
+
+    #[test]
+    fn transport_exposes_only_credential_presence() {
+        let sql = oversight_transport().to_string(sea_query::PostgresQueryBuilder);
+        for protocol in ["smtp", "imap"] {
+            let marker =
+                format!(r#""{protocol}_secret_id" IS NOT NULL AS "{protocol}_configured""#);
+            assert!(sql.contains(&marker), "{sql}");
+            assert_eq!(
+                sql.matches(&format!(r#""{protocol}_secret_id""#)).count(),
+                1
+            );
+        }
+        assert!(sql.contains(r#"SELECT "mail" FROM "private"."oversight_actor""#));
+    }
+}
 pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("oversight_actor", actor::oversight_actor()),
     built_view!("oversight_activity", activity()),

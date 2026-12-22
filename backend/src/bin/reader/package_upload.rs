@@ -9,10 +9,329 @@ use sea_query::{
     JoinType::{InnerJoin, LeftJoin},
     Query, SelectStatement, UnionType,
 };
-#[path = "package_upload/download.rs"]
-mod download;
-#[path = "package_upload/write.rs"]
-mod write;
+mod download {
+    use super::{ACCESS, col, unfenced};
+    use crate::commands::{path, setting_uuid, uid};
+    use sea_query::{
+        Expr, ExprTrait, JoinType::InnerJoin, Query, SelectStatement, extension::postgres::PgExpr,
+    };
+
+    fn related(table: &'static str, alias: &'static str, predicate: Expr) -> Expr {
+        Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("private", table), alias)
+                .and_where(predicate)
+                .take(),
+        )
+    }
+    fn assignment(owner: Expr) -> Expr {
+        let team = related(
+            "course_assignment_team_members",
+            "m",
+            col("m", "team_id")
+                .equals(("a", "team_id"))
+                .and(col("m", "assignment_id").equals(("a", "assignment_id")))
+                .and(col("m", "user_id").eq(uid())),
+        );
+        let attempt = related(
+            "course_assignment_attempts",
+            "a",
+            col("a", "file_version_id")
+                .equals(("v", "id"))
+                .and(col("a", "assignment_id").equals(("x", "assignment_id")))
+                .and(col("c", "staff").or(col("c", "learner").and(owner.or(team)))),
+        );
+        col("x", "assignment_id").is_null().or(attempt)
+    }
+    fn exam(owner: Expr) -> Expr {
+        let submitted = related(
+            "course_exam_results",
+            "e",
+            col("e", "run_id")
+                .equals(("c", "id"))
+                .and(col("e", "submitted_version_id").equals(("v", "id"))),
+        );
+        col("x", "is_exam")
+            .not()
+            .or(col("c", "staff").or(owner).and(submitted))
+    }
+    fn audience(owner: Expr) -> Expr {
+        let roster = related(
+            "coursework_roster",
+            "r",
+            col("r", "user_id").equals(("d", "owner_id")),
+        );
+        col("x", "assignment_id")
+            .is_not_null()
+            .or(col("x", "is_exam"))
+            .or(owner)
+            .or(col("c", "manager"))
+            .or(col("c", "teacher").or(col("c", "client")).and(roster))
+    }
+    pub(super) fn query() -> SelectStatement {
+        let owner = col("d", "owner_id").eq(uid());
+        let object_path = col("d", "owner_id")
+            .cast_as("text")
+            .concatenate("/")
+            .concatenate(col("d", "id").cast_as("text"))
+            .concatenate("/")
+            .concatenate(col("v", "id").cast_as("text"));
+        Query::select()
+            .expr_as(col("v", "id"), "version_id")
+            .expr_as(col("v", "original_name"), "name")
+            .columns([("v", "mime_type"), ("v", "size_bytes"), ("v", "sha256")])
+            .expr_as(col("c", "staff").or(col("c", "client")), "review")
+            .from_as(("private", "coursework_scope"), "c")
+            .join_as(
+                InnerJoin,
+                ("private", "course_submissions"),
+                "x",
+                col("x", "run_id")
+                    .equals(("c", "id"))
+                    .and(col("x", "withdrawn_at").is_null()),
+            )
+            .join_as(
+                InnerJoin,
+                ("public", "document_versions"),
+                "v",
+                col("v", "id")
+                    .equals(("x", "version_id"))
+                    .and(col("v", "version").eq(1))
+                    .and(col("v", "status").eq("clean"))
+                    .and(col("v", "sha256").equals(("x", "expected_sha256"))),
+            )
+            .join_as(
+                InnerJoin,
+                ("public", "documents"),
+                "d",
+                col("d", "id")
+                    .equals(("v", "document_id"))
+                    .and(col("d", "current_version_id").equals(("v", "id")))
+                    .and(col("d", "status").eq("clean"))
+                    .and(col("d", "deleted_at").is_null())
+                    .and(col("v", "object_path").eq(object_path)),
+            )
+            .and_where(path().eq(ACCESS))
+            .and_where(col("v", "id").eq(setting_uuid("luminovia.upload_version")))
+            .and_where(unfenced())
+            .and_where(assignment(owner.clone()))
+            .and_where(exam(owner.clone()))
+            .and_where(audience(owner))
+            .take()
+    }
+}
+mod write {
+    use super::{ACCESS, ASSIGNMENT, EXAM, H5P, SCORM, SUBMISSIONS, col};
+    use crate::commands::{Commands, Definition, filtered_member, member, path, uid};
+    use sea_query::{Expr, ExprTrait, JoinType::InnerJoin, Query};
+    use std::io::{self, Write};
+
+    fn selected(kind: &'static str, route: Expr) -> Expr {
+        Expr::tuple(["run_id", "version_id"].map(Expr::col))
+            .in_subquery(
+                Query::select()
+                    .columns(["id", "version_id"])
+                    .from(("private", "upload_scope"))
+                    .and_where(route)
+                    .take(),
+            )
+            .and(filtered_member(
+                "version_id",
+                "upload_own",
+                "id",
+                Expr::col("kind").eq(kind),
+            ))
+    }
+    fn submission() -> Expr {
+        let published = Expr::tuple(["assignment_id", "assignment_version"].map(Expr::col))
+            .in_subquery(
+                Query::select()
+                    .columns(["id", "published_version"])
+                    .from(("private", "coursework_definitions"))
+                    .take(),
+            );
+        selected(
+            "participant_submission",
+            Expr::col("route").is_in(SUBMISSIONS),
+        )
+        .and(Expr::col("is_exam").eq(path().eq(EXAM)))
+        .and(
+            Expr::col("assignment_id")
+                .is_not_null()
+                .eq(path().eq(ASSIGNMENT)),
+        )
+        .and(Expr::col("assignment_id").is_null().or(published))
+    }
+
+    pub(crate) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
+        let reserve = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from(("private", "upload_scope"))
+                .and_where(Expr::col("route").like("/rpc/reserve%"))
+                .take(),
+        );
+        let company = member("organisation_id", "upload_scope", "organisation_id");
+        let user = Expr::col("user_id").eq(uid());
+        let actor = Expr::col("id").eq(uid());
+        let locks: [Definition<Expr>; 11] = [
+            (
+                "installation",
+                "singleton",
+                "private.installation_identity",
+                Expr::col("singleton"),
+                "select,update(singleton)",
+            ),
+            (
+                "run",
+                "id",
+                "public.course_runs",
+                member("id", "upload_scope", "id").and(Expr::col("archived_at").is_null()),
+                "select,update(id)",
+            ),
+            (
+                "company",
+                "id",
+                "public.organisations",
+                member("id", "upload_scope", "organisation_id")
+                    .and(Expr::col("archived_at").is_null()),
+                "select,update(id)",
+            ),
+            (
+                "platform",
+                "enabled",
+                "private.platform_lms_settings",
+                Expr::col("enabled"),
+                "select,update(enabled)",
+            ),
+            (
+                "premium",
+                "organisation_id",
+                "private.company_premium_settings",
+                company
+                    .clone()
+                    .and(Expr::col("enabled"))
+                    .and(Expr::col("activation")),
+                "select,update(organisation_id)",
+            ),
+            (
+                "account",
+                "id,email_confirmed_at",
+                "auth.users",
+                actor.clone(),
+                "select,update(id)",
+            ),
+            (
+                "profile",
+                "id",
+                "public.profiles",
+                actor.and(Expr::col("active")),
+                "select,update(id)",
+            ),
+            (
+                "roles",
+                "user_id,role",
+                "public.user_roles",
+                user.clone(),
+                "select,update(user_id)",
+            ),
+            (
+                "client",
+                "user_id",
+                "public.client_organisation_memberships",
+                user.clone()
+                    .and(Expr::col("removed_at").is_null())
+                    .and(company.clone()),
+                "select,update(user_id)",
+            ),
+            (
+                "members",
+                "user_id",
+                "private.company_participant_memberships",
+                user.clone()
+                    .and(Expr::col("status").eq("active"))
+                    .and(company),
+                "select,update(user_id)",
+            ),
+            (
+                "enrolled",
+                "user_id",
+                "public.course_enrolments",
+                user.and(Expr::col("status").eq("enrolled")).and(member(
+                    "course_run_id",
+                    "upload_scope",
+                    "id",
+                )),
+                "select,update(user_id)",
+            ),
+        ];
+        c.install_built("upload_lock_", reserve, &locks)?;
+        let fresh = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("private", "upload_scope"), "s")
+                .join_as(
+                    InnerJoin,
+                    ("private", "upload_own"),
+                    "v",
+                    col("v", "id")
+                        .equals(("s", "version_id"))
+                        .and(col("v", "client_id").equals(("s", "client_id")))
+                        .and(col("v", "live"))
+                        .and(col("v", "version").eq(1)),
+                )
+                .take(),
+        );
+        c.install_built(
+            "upload_new_",
+            fresh,
+            &[
+                (
+                    "h5p",
+                    "version_id,run_id,expected_sha256",
+                    "private.course_h5p_packages",
+                    selected("h5p_package", Expr::col("route").eq(H5P)),
+                    "insert",
+                ),
+                (
+                    "scorm",
+                    "version_id,run_id,expected_sha256",
+                    "private.course_scorm_packages",
+                    selected("scorm_package", Expr::col("route").eq(SCORM)),
+                    "insert",
+                ),
+                (
+                    "submission",
+                    "version_id,run_id,expected_sha256,is_exam,assignment_id,assignment_version",
+                    "private.course_submissions",
+                    submission(),
+                    "insert",
+                ),
+            ],
+        )?;
+        let audit = Expr::col("actor_id")
+            .eq(uid())
+            .and(Expr::col("action").eq("course_submissions.review_accessed"))
+            .and(filtered_member(
+                "resource_id",
+                "upload_download",
+                "version_id",
+                Expr::col("review"),
+            ));
+        c.install_built(
+            "upload_review_",
+            path().eq(ACCESS),
+            &[(
+                "audit",
+                "actor_id,action,resource_id",
+                "public.audit_events",
+                audit,
+                "insert",
+            )],
+        )
+    }
+}
 pub(super) use write::commands;
 
 const H5P: &str = "/rpc/reserve_course_h5p_package";

@@ -3,13 +3,215 @@
 use super::commands::Commands;
 use std::io::{self, Write};
 
-#[path = "learning_effects/accepted.rs"]
-mod accepted;
-#[path = "learning_effects/superseded.rs"]
-mod superseded;
-#[path = "learning_effects/wiki.rs"]
-mod wiki;
+mod accepted {
+    use super::quiz_version;
+    use crate::commands::{Commands, path, setting, setting_uuid, uid};
+    use sea_query::JoinType::InnerJoin;
+    use sea_query::{Expr, ExprTrait, Query};
 
+    pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+        let run = setting_uuid("luminovia.quiz_effect_run");
+        let version = quiz_version();
+        let attempt = Query::select()
+            .expr(1)
+            .from_as(("private", "ws_writer"), "w")
+            .join_as(
+                InnerJoin,
+                ("private", "course_quiz_attempts"),
+                "a",
+                Expr::col(("a", "run_id"))
+                    .equals(("w", "id"))
+                    .and(Expr::col(("a", "user_id")).eq(uid())),
+            )
+            .and_where(Expr::col(("w", "learner")))
+            .and_where(Expr::col(("w", "premium")))
+            .and_where(Expr::col(("w", "operation")).eq("quiz_attempt"))
+            .and_where(Expr::col(("w", "id")).eq(run.clone()))
+            .and_where(Expr::col(("a", "quiz_version")).eq(version.clone()))
+            .and_where(
+                Expr::col(("a", "request_id")).eq(setting_uuid("luminovia.quiz_effect_request")),
+            )
+            .take();
+        let scope = path()
+            .is_in([
+                "/rpc/course_workspace_action",
+                "/rpc/academy_learning_action",
+            ])
+            .and(setting("luminovia.quiz_draft_effect").eq("accepted-v1"))
+            .and(Expr::exists(attempt));
+        let owned = Expr::col("run_id")
+            .eq(run)
+            .and(Expr::col("quiz_version").eq(version))
+            .and(Expr::col("user_id").eq(uid()));
+        c.install_built(
+            "learning_effect_",
+            scope,
+            &[(
+                "accepted_quiz_draft",
+                "run_id,quiz_version,user_id",
+                "private.course_quiz_answer_drafts",
+                owned,
+                "select,delete",
+            )],
+        )
+    }
+}
+mod superseded {
+    use super::quiz_version;
+    use crate::commands::{Commands, path, setting, setting_uuid};
+    use sea_query::JoinType::InnerJoin;
+    use sea_query::{Expr, ExprTrait, Query};
+
+    pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+        let run = setting_uuid("luminovia.quiz_effect_run");
+        let version = quiz_version();
+        let workspace = Query::select()
+            .expr(1)
+            .from_as(("private", "ws_writer"), "w")
+            .and_where(Expr::col(("w", "id")).equals(("q", "run_id")))
+            .and_where(Expr::col(("w", "staff")))
+            .and_where(Expr::col(("w", "premium")))
+            .and_where(Expr::col(("w", "operation")).eq("quiz_config"))
+            .take();
+        let assessment = Query::select()
+            .expr(1)
+            .from_as(("private", "assessment_course"), "c")
+            .and_where(Expr::col(("c", "id")).equals(("q", "run_id")))
+            .and_where(Expr::col(("c", "staff")))
+            .and_where(Expr::col(("c", "writable")))
+            .take();
+        let saved = Query::select()
+            .expr(1)
+            .from_as(("private", "course_quizzes"), "q")
+            .join_as(
+                InnerJoin,
+                ("private", "course_quiz_versions"),
+                "v",
+                Expr::col(("v", "run_id"))
+                    .equals(("q", "run_id"))
+                    .and(Expr::col(("v", "version")).equals(("q", "version"))),
+            )
+            .and_where(Expr::col(("q", "run_id")).eq(run.clone()))
+            .and_where(Expr::col(("q", "version")).eq(version.clone()))
+            .and_where(
+                path()
+                    .is_in([
+                        "/rpc/course_workspace_action",
+                        "/rpc/academy_learning_action",
+                    ])
+                    .and(Expr::exists(workspace))
+                    .or(path()
+                        .eq("/rpc/course_question_bank_action")
+                        .and(Expr::exists(assessment))),
+            )
+            .take();
+        let scope = setting("luminovia.quiz_draft_effect")
+            .eq("superseded-v1")
+            .and(Expr::exists(saved));
+        c.install_built(
+            "learning_effect_",
+            scope,
+            &[(
+                "superseded_quiz_drafts",
+                "run_id,quiz_version",
+                "private.course_quiz_answer_drafts",
+                Expr::col("run_id")
+                    .eq(run)
+                    .and(Expr::col("quiz_version").lt(version)),
+                "select,delete",
+            )],
+        )
+    }
+}
+mod wiki {
+    use crate::commands::{Commands, path, setting, setting_uuid, uid};
+    use sea_query::JoinType::InnerJoin;
+    use sea_query::{Expr, ExprTrait, Query};
+
+    fn revision(name: &'static str) -> Expr {
+        Expr::from(sea_query::Func::cust("nullif").arg(setting(name)).arg("")).cast_as("integer")
+    }
+    fn copied_from(table: &'static str, field: &'static str, attachment: bool) -> Expr {
+        let source = if attachment {
+            "learning_effect_previous_attachments"
+        } else {
+            "learning_effect_previous_templates"
+        };
+        let mut previous = Query::select();
+        previous
+            .expr(1)
+            .from_as(("private", source), "a")
+            .and_where(Expr::col(("a", "page_id")).equals((table, "page_id")))
+            .and_where(Expr::col(("a", field)).equals((table, field)));
+        if attachment {
+            previous.and_where(Expr::col(("a", "added_by")).equals((table, "added_by")));
+        }
+        Expr::col("revision")
+            .eq(revision("luminovia.wiki_effect_version"))
+            .and(Expr::exists(previous))
+    }
+    pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+        let target = setting_uuid("luminovia.wiki_target");
+        let prior = revision("luminovia.wiki_effect_previous");
+        let next = Query::select()
+            .expr(1)
+            .from_as(("private", "wiki_author_page"), "p")
+            .join_as(
+                InnerJoin,
+                ("public", "wiki_revisions"),
+                "v",
+                Expr::col(("v", "page_id"))
+                    .equals(("p", "id"))
+                    .and(Expr::col(("v", "editor_id")).eq(uid()))
+                    .and(Expr::col(("v", "version")).eq(revision("luminovia.wiki_effect_version"))),
+            )
+            .and_where(Expr::col(("p", "current_version")).eq(prior.clone()))
+            .and_where(Expr::col(("p", "id")).eq(target.clone()))
+            .and_where(Expr::col(("v", "version")).eq(Expr::col(("p", "current_version")).add(1)))
+            .take();
+        let scope = path()
+            .eq("/rpc/save_wiki_page")
+            .and(setting("luminovia.wiki_revision_effect").eq("rust-v1"))
+            .and(Expr::exists(next));
+        let previous = Expr::col("page_id")
+            .eq(target)
+            .and(Expr::col("revision").eq(prior));
+        c.install_built(
+            "learning_effect_",
+            scope,
+            &[
+                (
+                    "previous_attachments",
+                    "page_id,revision,version_id,added_by",
+                    "private.wiki_revision_attachments",
+                    previous.clone(),
+                    "select",
+                ),
+                (
+                    "previous_templates",
+                    "page_id,revision,template_id",
+                    "private.wiki_revision_course_templates",
+                    previous,
+                    "select",
+                ),
+                (
+                    "wiki_attachments",
+                    "page_id,revision,version_id,added_by",
+                    "private.wiki_revision_attachments",
+                    copied_from("wiki_revision_attachments", "version_id", true),
+                    "insert",
+                ),
+                (
+                    "wiki_templates",
+                    "page_id,revision,template_id",
+                    "private.wiki_revision_course_templates",
+                    copied_from("wiki_revision_course_templates", "template_id", false),
+                    "insert",
+                ),
+            ],
+        )
+    }
+}
 fn quiz_version() -> sea_query::Expr {
     use sea_query::{Expr, ExprTrait, Func};
     Expr::from(

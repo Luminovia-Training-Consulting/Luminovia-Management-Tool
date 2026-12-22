@@ -372,9 +372,110 @@ pub(super) fn template_scope<'a>(
     Ok(())
 }
 
-mod edges;
-mod relations;
+mod edges {
+    pub(super) const OWNED: &[&str] = &[
+        "public.user_roles->public.profiles",
+        "public.lecturer_topics->public.profiles",
+        "public.profile_details->public.profiles",
+        "public.profile_avatars->public.profiles",
+        "public.job_sessions->public.jobs",
+        "public.job_requirements->public.jobs",
+        "public.organisation_private_details->public.organisations",
+        "public.organisation_contacts->public.organisations",
+        "public.course_template_topics->public.course_templates",
+        "private.course_template_planning_budgets->public.course_templates",
+        "public.wiki_revisions->public.wiki_pages",
+        "public.forum_posts->public.forum_threads",
+        "public.forum_post_revisions->public.forum_posts",
+        "public.forum_subscriptions->public.forum_threads",
+        "public.forum_reports->public.forum_posts",
+        "private.notification_preferences->public.profiles",
+        "private.welcome_progress->public.profiles",
+        "private.chat_content_versions->public.messages",
+        "private.chat_mention_versions->private.chat_content_versions",
+        "private.chat_mention_requests->public.profiles",
+        "private.document_organisation->public.profiles",
+        "private.document_organisation->public.documents",
+        "private.saved_job_views->public.profiles",
+        "private.attention_preferences->public.profiles",
+        "private.announcement_revisions->private.portal_announcements",
+        "private.announcement_publications->private.announcement_revisions",
+        "private.announcement_acknowledgements->public.profiles",
+        "private.announcement_acknowledgements->private.announcement_revisions",
+        "private.announcement_requests->public.profiles",
+        "private.global_event_requests->public.profiles",
+        "private.qualification_states->public.profiles",
+        "private.qualification_evidence->public.profiles",
+        "private.qualification_evidence->public.document_versions",
+        "private.qualification_events->public.profiles",
+        "private.qualification_events->private.qualification_evidence",
+        "private.qualification_requests->public.profiles",
+        "private.delivery_preferences->public.profiles",
+        "private.dashboard_preferences->public.profiles",
+        "private.staff_contact_visibility->public.profiles",
+        "private.push_subscriptions->public.profiles",
+        "private.calendar_subscriptions->public.profiles",
+        "private.personal_favourites->public.profiles",
+        "private.job_waitlist->public.profiles",
+        "private.job_waitlist->public.jobs",
+        "private.job_briefings->public.jobs",
+        "private.job_briefing_requests->public.jobs",
+        "private.job_briefing_requests->public.profiles",
+        "private.course_notebooks->public.profiles",
+        "private.course_resource_acknowledgements->public.profiles",
+        "private.notification_email_outbox->public.notifications",
+        "private.notification_push_outbox->public.notifications",
+        "private.notification_push_outbox->private.push_subscriptions",
+        "private.teaching_preparation->public.job_claims",
+        "private.client_request_briefs->private.client_course_requests",
+        "private.client_request_revisions->private.client_course_requests",
+    ];
+}
+mod relations {
+    use super::Key;
+    use Link::{Direct, Session};
 
+    #[derive(Clone, Copy)]
+    pub(super) enum Link {
+        Direct(Key),
+        Session,
+    }
+
+    pub(super) const OWNED: &[(&str, Link)] = &[
+        ("private.course_creator_drafts", Direct(Key::CourseRun)),
+        ("private.academy_course_draft_requests", Direct(Key::Run)),
+        ("private.course_class_assignments", Direct(Key::Course)),
+        ("private.course_workspace_settings", Direct(Key::Run)),
+        ("private.course_preparation_items", Direct(Key::Run)),
+        ("private.academy_preparation_requests", Direct(Key::Course)),
+        ("private.course_readiness_settings", Direct(Key::CourseRun)),
+        ("private.course_readiness_tasks", Direct(Key::CourseRun)),
+        (
+            "private.course_instruction_receipts",
+            Direct(Key::CourseRun),
+        ),
+        ("private.course_readiness_events", Direct(Key::CourseRun)),
+        ("private.course_content_drafts", Direct(Key::CourseRun)),
+        ("private.course_content_revisions", Direct(Key::CourseRun)),
+        ("private.course_welcome_revisions", Direct(Key::CourseRun)),
+        ("private.course_meeting_links", Direct(Key::CourseRun)),
+        ("private.course_start_policies", Direct(Key::CourseRun)),
+        ("private.course_start_alerts", Direct(Key::CourseRun)),
+        ("private.course_closeout_reviews", Direct(Key::CourseRun)),
+        ("private.course_prepared_days", Direct(Key::CourseRun)),
+        ("private.course_exam_settings", Direct(Key::Run)),
+        ("private.course_exam_preparation", Direct(Key::Run)),
+        ("private.course_exam_documents", Direct(Key::Run)),
+        ("private.course_teaching_outlines", Direct(Key::CourseRun)),
+        ("private.course_access_preparation", Direct(Key::CourseRun)),
+        (
+            "private.training_control_acknowledgements",
+            Direct(Key::Run),
+        ),
+        ("private.training_course_delivery", Direct(Key::CourseRun)),
+        ("private.training_session_delivery", Session),
+    ];
+}
 pub(super) fn array(ids: &[String]) -> String {
     format!("'{{{}}}'::uuid[]", ids.join(","))
 }

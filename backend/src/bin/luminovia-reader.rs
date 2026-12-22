@@ -146,8 +146,9 @@ mod emergency;
 mod enquiries;
 #[path = "reader/enrolments.rs"]
 mod enrolments;
-#[path = "reader/entry_worker.rs"]
-mod entry_worker;
+#[path = "reader/views_01_e_l.rs"]
+mod views_01_e_l;
+use views_01_e_l::{entry_worker, learning_hook};
 #[path = "reader/evaluation.rs"]
 mod evaluation;
 #[path = "reader/evidence.rs"]
@@ -215,8 +216,6 @@ mod learning_effects;
 mod learning_files;
 #[path = "reader/learning_history.rs"]
 mod learning_history;
-#[path = "reader/learning_hook.rs"]
-mod learning_hook;
 #[path = "reader/learning_notices.rs"]
 mod learning_notices;
 #[path = "reader/learning_remaining.rs"]

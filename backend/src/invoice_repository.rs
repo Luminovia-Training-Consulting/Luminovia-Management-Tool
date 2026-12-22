@@ -40,7 +40,70 @@ mod access_files;
 pub(crate) mod accounting;
 mod activity_dao;
 pub use accounting::activity_dao::{accounting_hooks, invoice_review_statement};
-mod api_routes;
+mod api_routes {
+    // Path, parameter type, transaction mode and handler are kept together.
+    macro_rules! api_routes{
+    (@fresh $input:ident) => {false};
+    (@fresh $input:ident, $predicate:path) => {$predicate($input)};
+    (@exec $execute:ident, $request:ident) => {
+        impl InvoiceRepository{
+            pub async fn $execute(&self,session:InvoiceSession,req:$request)->Result<Vec<u8>>{
+                let (path,write,fresh)=req.route_meta();
+                let mut tx=self.request_transaction(&session,false,path,write,fresh).await?;
+                let data=req.invoke(&mut tx).await?;
+                tx.commit().await?;
+                serde_json::to_vec(&data).map_err(|_|INVALID)
+            }
+        }
+    };
+    ($paths:ident,$request:ident,custom; $($name:ident($input:ty),$route:literal,$write:literal,$handler:path $(, $fresh:path)?);+ $(;)?)=>{
+        super::api_routes::api_routes!(@body $paths,$request; $($name($input),$route,$write,$handler $(, $fresh)?);+);
+    };
+    ($paths:ident,$request:ident,$execute:ident; $($name:ident($input:ty),$route:literal,$write:literal,$handler:path $(, $fresh:path)?);+ $(;)?)=>{
+        super::api_routes::api_routes!(@body $paths,$request; $($name($input),$route,$write,$handler $(, $fresh)?);+);
+        super::api_routes::api_routes!(@exec $execute, $request);
+    };
+    (@body $paths:ident,$request:ident; $($name:ident($input:ty),$route:literal,$write:literal,$handler:path $(, $fresh:path)?);+ $(;)?)=>{
+        pub const $paths:&[&str]=&[$(concat!("/rest/v1/rpc/",$route)),+];
+        enum Endpoint{$($name($input)),+}
+        pub struct $request(Endpoint);
+        impl $request{
+            // The release verifier uses the very same write flag as the transaction.
+            pub(crate) fn requires_write(path:&str)->bool {
+                match path {
+                    $(concat!("/rest/v1/rpc/",$route)=>$write,)+
+                    _=>unreachable!("unregistered handler"),
+                }
+            }
+            fn route_meta(&self)->(&'static str,bool,bool){
+                match &self.0{
+                    $(Endpoint::$name(_input)=>(concat!("/rpc/",$route),$write,
+                        super::api_routes::api_routes!(@fresh _input $(, $fresh)?)),)+
+                }
+            }
+            pub fn parse(path:&str,body:&[u8])->Option<Self>{
+                let body=if body.is_empty(){b"{}".as_slice()}else{body};
+                Some(Self(match path.strip_prefix("/rest/v1/rpc/")?{
+                    $($route=>Endpoint::$name(arguments(body)?),)+
+                    _=>return None,
+                }))
+            }
+            pub(super) async fn invoke(self,db:&mut sqlx::PgConnection)->Result<serde_json::Value>{
+                match self.0{$(Endpoint::$name(input)=>$handler(db,input).await,)+}
+            }
+        }
+        impl super::nested::FromCommand for $request {
+            fn from_command(path:&str,args:serde_json::Value)->Option<Self>{
+                Some(Self(match path.strip_prefix("/rest/v1/rpc/")?{
+                    $($route=>Endpoint::$name(super::nested::decode(args)?),)+
+                    _=>return None,
+                }))
+            }
+        }
+    }
+}
+    pub(super) use api_routes;
+}
 mod archives;
 mod assessments;
 mod assignment_snapshot;
@@ -51,7 +114,65 @@ pub use assistance::{
 };
 mod attempt_history;
 pub(crate) mod attendance;
-mod audience;
+mod audience {
+    //! Evaluate once per publication snapshot, including batch candidate searches.
+    //! Priority opens to everyone at the cutoff. Selected-only offers close then.
+    use super::{ReadError, period::stamp};
+    use jiff::Timestamp;
+
+    #[derive(Clone, Copy, Default)]
+    pub(super) enum Audience {
+        #[default]
+        Open,
+        Closed,
+        Invited {
+            expires: Option<Timestamp>,
+        },
+    }
+
+    impl Audience {
+        pub(super) fn at(
+            state: Option<&str>,
+            mode: Option<&str>,
+            until: Option<&str>,
+            now: Timestamp,
+        ) -> Result<Self, ReadError> {
+            if !matches!(state, Some("active" | "expired"))
+                || !matches!(mode, Some("selected" | "priority"))
+            {
+                return Ok(Self::Open);
+            }
+            let selected = mode == Some("selected");
+            let end = match until {
+                Some("infinity") => return Ok(Self::Invited { expires: None }),
+                None | Some("-infinity") => None,
+                Some(raw) => Some(stamp(raw)?),
+            };
+            Ok(match end {
+                Some(t) if t > now => Self::Invited {
+                    expires: selected.then_some(t),
+                },
+                _ if selected => Self::Closed,
+                _ => Self::Open,
+            })
+        }
+
+        pub(super) fn allows(self, invited: bool) -> bool {
+            match self {
+                Self::Open => true,
+                Self::Closed => false,
+                Self::Invited { .. } => invited,
+            }
+        }
+        // A selected-only admission must still be valid at the protected write.
+        pub(super) fn expires(self) -> Option<Timestamp> {
+            match self {
+                Self::Invited { expires } => expires,
+                _ => None,
+            }
+        }
+    }
+}
 mod authoring;
 mod billing_upload;
 pub(crate) mod branding;
@@ -105,7 +226,107 @@ pub use package_upload::upload_submission_statement;
 pub use submission::{invoice_create_statement, invoice_item_statement};
 pub mod integration_worker;
 mod integrations;
-mod invoice_item;
+mod invoice_item {
+    //! Authority for a live lecturer invoice line. Submissions bind the locked,
+    //! lecturer-owned claim/approval. Reviews read only the same invoice's
+    //! matching, unrevoked approval under the finance role. Neither path accepts
+    //! approval terms, prices or an interim flag supplied by a caller.
+    use super::ReadError;
+
+    type Result<T> = std::result::Result<T, ReadError>;
+    const STALE: ReadError = ReadError::Conflict;
+    const BAD: ReadError = ReadError::BadRequest;
+
+    pub(super) enum Authority {
+        Ordinary {
+            confirmed: bool,
+            reserved: bool,
+        },
+        Exception {
+            amount: i128,
+            currency: String,
+            due: String,
+            reserved: bool,
+        },
+        Series {
+            kind: String,
+            gross: i128,
+            credited: i128,
+            currency: String,
+            due: String,
+        },
+    }
+
+    pub(super) enum Activation {
+        Insert,
+        // The review command writes only 'active'. It always validates the
+        // immutable kind read from the original row under the invoice lock.
+        Review { was_active: bool },
+    }
+
+    impl Authority {
+        pub(super) fn validate(
+            &self,
+            action: Activation,
+            interim: bool,
+            amount: i128,
+            currency: &str,
+            due: &str,
+        ) -> Result<()> {
+            if !matches!(self, Self::Series { .. }) && interim {
+                return Err(BAD);
+            }
+            let (approved, expected_currency, expected_due) = match self {
+                Self::Ordinary { reserved: true, .. } | Self::Exception { reserved: true, .. } => {
+                    return Err(STALE);
+                }
+                Self::Ordinary { confirmed, .. } => {
+                    return if *confirmed { Ok(()) } else { Err(BAD) };
+                }
+                Self::Exception {
+                    amount,
+                    currency,
+                    due,
+                    ..
+                } => (*amount, currency, due),
+                Self::Series {
+                    kind,
+                    gross,
+                    credited,
+                    currency,
+                    due,
+                } => {
+                    if matches!(action, Activation::Review { was_active: false })
+                        || (kind == "interim") != interim
+                        || !matches!(kind.as_str(), "interim" | "final")
+                        || credited > gross
+                    {
+                        return Err(STALE);
+                    }
+                    (
+                        gross.checked_sub(*credited).ok_or(ReadError::Invalid)?,
+                        currency,
+                        due,
+                    )
+                }
+            };
+            if amount != approved
+                || currency != expected_currency.as_str()
+                || due != expected_due.as_str()
+            {
+                return Err(STALE);
+            }
+            Ok(())
+        }
+    }
+
+    /// Bind only the invoice validated by this transaction. The installer
+    /// additionally restricts the writer role, isolation and exact statements.
+    pub(super) async fn authorise(db: &mut sqlx::PgConnection, invoice: &str) -> Result<()> {
+        local_context!(db, "authorised_invoice" => invoice).await?;
+        Ok(())
+    }
+}
 mod job_effects;
 mod json_budget;
 mod launches;
@@ -141,7 +362,114 @@ pub(crate) mod planner_blocks;
 pub use planner_blocks::{
     block_edit_template_hooks, block_load_template_hooks, block_load_times_hooks,
 };
-mod png;
+mod png {
+    use flate2::{Crc, Decompress, FlushDecompress, Status};
+
+    const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+    const MAX_EDGE: u32 = 512;
+
+    /// Validate canonical small RGB/RGBA PNG bytes and return their dimensions.
+    /// Decompression is capped at the exact scanline size plus one byte.
+    pub(super) fn validate(bytes: &[u8], max_exclusive: usize) -> Option<(u32, u32)> {
+        if bytes.len() < 57 || bytes.len() >= max_exclusive || bytes.get(..8)? != SIGNATURE {
+            return None;
+        }
+        let mut at = 8usize;
+        let (mut width, mut height, mut channels) = (0u32, 0u32, 0usize);
+        let (mut seen_data, mut data_ended, mut ended) = (false, false, false);
+        let mut compressed = std::borrow::Cow::Borrowed(&bytes[..0]);
+        while at < bytes.len() {
+            let header_end = at.checked_add(8)?;
+            let length_bytes: [u8; 4] = bytes.get(at..at.checked_add(4)?)?.try_into().ok()?;
+            let length = usize::try_from(u32::from_be_bytes(length_bytes)).ok()?;
+            let payload_end = header_end.checked_add(length)?;
+            let chunk_end = payload_end.checked_add(4)?;
+            let chunk_type = bytes.get(at.checked_add(4)?..header_end)?;
+            let chunk = bytes.get(header_end..payload_end)?;
+            let crc_bytes: [u8; 4] = bytes.get(payload_end..chunk_end)?.try_into().ok()?;
+            let mut crc = Crc::new();
+            crc.update(chunk_type);
+            crc.update(chunk);
+            if crc.sum() != u32::from_be_bytes(crc_bytes) {
+                return None;
+            }
+            if chunk_type == b"IHDR" {
+                if at != 8 || length != 13 || width != 0 {
+                    return None;
+                }
+                width = u32::from_be_bytes(chunk.get(..4)?.try_into().ok()?);
+                height = u32::from_be_bytes(chunk.get(4..8)?.try_into().ok()?);
+                channels = match chunk[9] {
+                    6 => 4,
+                    2 => 3,
+                    _ => 0,
+                };
+                if width == 0
+                    || height == 0
+                    || width > MAX_EDGE
+                    || height > MAX_EDGE
+                    || chunk[8] != 8
+                    || channels == 0
+                    || chunk[10] != 0
+                    || chunk[11] != 0
+                    || chunk[12] != 0
+                {
+                    return None;
+                }
+            } else if width == 0 {
+                return None;
+            } else if chunk_type == b"IDAT" {
+                if data_ended {
+                    return None;
+                }
+                seen_data = true;
+                // The usual single-IDAT image needs no compressed-data copy.
+                if compressed.is_empty() {
+                    compressed = std::borrow::Cow::Borrowed(chunk);
+                } else if !chunk.is_empty() {
+                    let data = compressed.to_mut();
+                    data.try_reserve(chunk.len()).ok()?;
+                    data.extend_from_slice(chunk);
+                }
+            } else if chunk_type == b"IEND" {
+                if !seen_data || length != 0 || chunk_end != bytes.len() {
+                    return None;
+                }
+                ended = true;
+            } else {
+                if seen_data {
+                    data_ended = true;
+                }
+                let allowed = (chunk_type == b"sRGB" && length == 1 && chunk[0] <= 3)
+                    || (chunk_type == b"pHYs" && length == 9 && chunk[8] <= 1);
+                if !allowed {
+                    return None;
+                }
+            }
+            at = chunk_end;
+        }
+        if !ended {
+            return None;
+        }
+        let row = 1usize.checked_add(usize::try_from(width).ok()?.checked_mul(channels)?)?;
+        let expected = row.checked_mul(usize::try_from(height).ok()?)?;
+        // A read returning EOF alone does not establish that the zlib trailer
+        // was present. Require StreamEnd and consumption of the entire payload.
+        let mut decoder = Decompress::new(true);
+        let mut pixels = vec![0; expected.checked_add(1)?];
+        let status = decoder
+            .decompress(&compressed, &mut pixels, FlushDecompress::Finish)
+            .ok()?;
+        if status != Status::StreamEnd
+            || decoder.total_in() != compressed.len() as u64
+            || decoder.total_out() != expected as u64
+            || pixels[..expected].chunks_exact(row).any(|line| line[0] > 4)
+        {
+            return None;
+        }
+        Some((width, height))
+    }
+}
 pub(crate) mod portal;
 pub(crate) mod profiles;
 pub use profiles::account_hooks;
@@ -154,7 +482,27 @@ mod single_capacity;
 pub use capacity_dao::CapacityWrite;
 pub mod slot_write;
 mod staffing;
-mod submission_policy;
+mod submission_policy {
+    //! Shared by learner eligibility and the isolated files worker.
+    use jiff::Timestamp;
+
+    /// A team date replaces the default. A personal extension can only lengthen it.
+    pub(super) fn assignment_due(
+        base: Timestamp,
+        team: Option<Timestamp>,
+        extension: Option<Timestamp>,
+    ) -> Timestamp {
+        let due = team.unwrap_or(base);
+        extension.map_or(due, |at| due.max(at))
+    }
+
+    pub(super) fn may_attempt(previous: Option<i32>, review: Option<&str>, limit: i32) -> bool {
+        match previous {
+            None => limit > 0,
+            Some(n) => n < limit && review == Some("revision_requested"),
+        }
+    }
+}
 pub use readiness::{course_start_ready, readiness_business_hooks, readiness_state_statements};
 mod registry;
 pub mod routes;
@@ -177,7 +525,28 @@ pub use invitations_admin::invitation_state_statements;
 mod reservations;
 pub use reservations::{reservation_hooks, reservation_signatures};
 mod role_admission;
-mod role_authority;
+mod role_authority {
+    //! Shared platform ordering only. Each command still decides which permissions
+    //! are required and whether equal-ranked peers can be managed.
+    pub(super) const ROLES: [&str; 7] = [
+        "admin",
+        "client",
+        "guest",
+        "lecturer",
+        "management",
+        "participant",
+        "senior_lecturer",
+    ];
+
+    pub(super) fn rank(role: &str) -> u8 {
+        match role {
+            "admin" => 3,
+            "management" => 2,
+            r if ROLES.contains(&r) => 1,
+            _ => 0,
+        }
+    }
+}
 pub(crate) mod search;
 mod staff_accounts;
 pub use staff_accounts::account_membership_hooks;
@@ -189,7 +558,33 @@ pub(crate) mod targets;
 pub use taxonomy::{ImportTopics, prior as taxonomy_prior, taxonomy_lock_signatures};
 mod taxonomy;
 mod text_case;
-mod token_meter;
+mod token_meter {
+    //! Fixed-window charging shared by account tokens and company keys.
+    //! The caller owns the row lock and samples time after acquiring it.
+    //! A backwards clock adjustment must never grant a second request budget.
+    use super::{
+        ReadError,
+        period::{stamp, utc},
+    };
+    use jiff::Timestamp;
+    use sqlx::{Row, postgres::PgRow};
+
+    pub(super) fn charge(row: &PgRow, now: Timestamp) -> Result<Option<(String, i32)>, ReadError> {
+        let start = row
+            .try_get::<Option<&str>, _>("window_started_at")?
+            .map(stamp)
+            .transpose()?;
+        let Some(start) = start.filter(|t| now.as_microsecond() - t.as_microsecond() < 60_000_000)
+        else {
+            return Ok(Some((utc(now), 1)));
+        };
+        match row.try_get::<i32, _>("window_requests")? {
+            ..0 => Err(ReadError::Invalid),
+            60.. => Ok(None),
+            count => Ok(Some((utc(start), count + 1))),
+        }
+    }
+}
 pub(crate) mod topics;
 mod wiki;
 pub use wiki::wiki_activity_hooks;
@@ -253,7 +648,64 @@ pub use preferences::{PERSONAL_ROUTES, PersonalRequest};
 pub(crate) mod analytics;
 pub(crate) mod work;
 pub use work::{WORK_ROUTES, WorkRequest};
-mod links;
+mod links {
+    //! Shared meeting URL validation for delivery and calendar entries.
+    pub(super) fn secure_url(s: &str) -> bool {
+        let Some(rest) = s.strip_prefix("https://") else {
+            return false;
+        };
+        if s.chars().count() > 2000
+            || s.chars()
+                .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\\'))
+        {
+            return false;
+        }
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        let host = if let Some((host, port)) = authority.split_once(':') {
+            if port.len() > 5
+                || !port.bytes().all(|b| b.is_ascii_digit())
+                || !port.parse::<u16>().is_ok_and(|p| p > 0)
+            {
+                return false;
+            }
+            host
+        } else {
+            authority
+        };
+        host.as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+            && host
+                .as_bytes()
+                .last()
+                .is_some_and(u8::is_ascii_alphanumeric)
+            && host
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-'))
+    }
+
+    pub(super) fn reachable(name: &str, email: &str, phone: &str) -> bool {
+        if name.trim_matches(' ').is_empty() {
+            return false;
+        }
+        if !email.contains('\\')
+            && !email.chars().any(char::is_whitespace)
+            && let Some((local, domain)) = email.split_once('@')
+            && !local.is_empty()
+            && !domain.contains('@')
+            && domain.len() > 2
+            && domain.as_bytes()[1..domain.len() - 1].contains(&b'.')
+        {
+            return true;
+        }
+        if !(3..=50).contains(&phone.len()) {
+            return false;
+        }
+        let digits: String = phone.chars().filter(|c| !" ()./-".contains(*c)).collect();
+        let number = digits.strip_prefix('+').unwrap_or(&digits);
+        (3..=20).contains(&number.len()) && number.bytes().all(|c| c.is_ascii_digit())
+    }
+}
 pub(crate) mod training;
 pub use training::{DeliveryRequest, PreparationRequest, TrainingRequest};
 pub(crate) mod settlement;
@@ -577,4 +1029,45 @@ fn project(rows: &[Fact], receipts: &[(String, String)]) -> Option<Vec<u8>> {
         .collect::<Option<Vec<_>>>()?;
     encode(&invoices, &payments)
 }
-mod request_keys;
+mod request_keys {
+    //! Compatibility with the stored UUID keys generated from domain-prefixed text.
+    //! Preserve all 128 digest bits, including the original version and variant bits.
+    //! This is a replay key, never a credential or authenticator.
+    use md5::{Digest, Md5};
+
+    pub(super) fn stable(input: &str) -> String {
+        format_id(&fingerprint(input.as_bytes()))
+    }
+
+    /// Fresh identifiers for commands that need a key before writing a row.
+    /// Entropy failures abort the command. Do not substitute a predictable key.
+    pub(super) fn fresh() -> Result<String, super::ReadError> {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).map_err(|_| super::ReadError::Unavailable)?;
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        Ok(format_id(&format!("{:032x}", u128::from_be_bytes(bytes))))
+    }
+    fn format_id(hex: &str) -> String {
+        format!(
+            "{}-{}-{}-{}-{}",
+            &hex[..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..]
+        )
+    }
+
+    pub(super) fn fingerprint(source: &[u8]) -> String {
+        crate::hex::encode_lower(Md5::digest(source).as_slice())
+    }
+
+    /// API, integration and launch secrets use a full 256 bits of OS entropy.
+    /// Never derive these from the deterministic replay keys above.
+    pub(super) fn secret() -> Result<String, super::ReadError> {
+        let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
+        getrandom::fill(bytes.as_mut()).map_err(|_| super::ReadError::Unavailable)?;
+        Ok(crate::hex::encode_lower(bytes.as_ref()))
+    }
+}

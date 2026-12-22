@@ -7,11 +7,247 @@ use crate::commands::setting;
 use sea_query::extension::postgres::{PgExpr, PgFunc};
 use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, QueryBuilder};
 
-#[path = "removal_cleanup/verification.rs"]
-mod verification;
-#[path = "removal_cleanup/views.rs"]
-mod views;
+mod verification {
+    use crate::{trigger_catalogue::signature_hash, trigger_verification::role_check};
+    use sea_query::extension::postgres::PgExpr;
+    use sea_query::{Expr, ExprTrait, Func, PostgresQueryBuilder, Query, SelectStatement};
 
+    fn trigger(table: &str, name: &str) -> SelectStatement {
+        Query::select()
+            .from_as(("pg_catalog", "pg_trigger"), "t")
+            .and_where(
+                Expr::col(("t", "tgrelid")).eq(Expr::val(table.to_owned()).cast_as("regclass")),
+            )
+            .and_where(Expr::col(("t", "tgname")).eq(name.to_owned()))
+            .take()
+    }
+
+    fn trigger_hash() -> Expr {
+        signature_hash(
+            Func::cust("pg_catalog.pg_get_triggerdef")
+                .arg(Expr::col(("t", "oid")))
+                .into(),
+        )
+    }
+
+    fn seal(worker: &str, hash: Expr) -> Expr {
+        Expr::val(format!("native-cleanup-v1:{worker}:")).concatenate(hash)
+    }
+
+    pub(super) fn check(
+        worker: &str,
+        table: &str,
+        name: &str,
+        function_hash: &str,
+        old_hash: &str,
+    ) -> String {
+        let oid = Expr::col(("t", "tgfoid"));
+        let body = signature_hash(
+            Func::cust("pg_catalog.pg_get_functiondef")
+                .arg(oid.clone())
+                .into(),
+        );
+        let comment = Expr::from(
+            Func::cust("pg_catalog.obj_description")
+                .arg(Expr::col(("t", "oid")))
+                .arg("pg_trigger"),
+        );
+        let hash = trigger_hash();
+        let verified = trigger(table, name)
+            .expr(1)
+            .and_where(oid.eq(Expr::val(format!("private.{name}()")).cast_as("regprocedure")))
+            .and_where(Expr::col(("t", "tgenabled")).eq("O"))
+            .and_where(Expr::col(("t", "tgisinternal")).not())
+            .and_where(body.eq(function_hash.to_owned()))
+            .and_where(
+                comment
+                    .clone()
+                    .is_null()
+                    .and(hash.clone().eq(old_hash.to_owned()))
+                    .or(comment.eq(seal(worker, hash))),
+            )
+            .take();
+        role_check(worker, Expr::exists(verified))
+    }
+
+    pub(super) fn comment(worker: &str, table: &str, name: &str) -> String {
+        trigger(table, name)
+            .expr(
+                Func::cust("pg_catalog.format")
+                    .arg(format!("comment on trigger {name} on {table} is %L"))
+                    .arg(seal(worker, trigger_hash())),
+            )
+            .to_string(PostgresQueryBuilder)
+    }
+}
+mod views {
+    use crate::commands::{setting, uid};
+    use sea_query::extension::postgres::PgBinOper;
+    use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
+
+    fn empty_json() -> Expr {
+        Expr::val("[]").cast_as("jsonb")
+    }
+
+    pub(super) fn completion_guard(complete: Expr) -> SelectStatement {
+        let permit = Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "deletion_permits"), "p")
+            .and_where(Expr::col(("p", "operation_id")).equals(("o", "id")))
+            .and_where(Expr::col(("p", "actor_id")).equals(("o", "actor_id")))
+            .and_where(
+                Expr::col(("p", "id"))
+                    .cast_as("text")
+                    .eq(setting("private.deletion_permit")),
+            )
+            .and_where(Expr::col(("p", "expires_at")).gt(Func::cust("clock_timestamp")))
+            .take();
+        let plan = Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "deletion_plans"), "plan")
+            .and_where(Expr::col(("plan", "id")).equals(("o", "plan_id")))
+            .and_where(Expr::col(("plan", "actor_id")).equals(("o", "actor_id")))
+            .and_where(Expr::col(("plan", "kind")).equals(("o", "kind")))
+            .and_where(Expr::col(("plan", "target_id")).equals(("o", "target_id")))
+            .and_where(
+                Expr::col(("plan", "snapshot"))
+                    .binary(PgBinOper::GetJsonField, "blockers")
+                    .eq(empty_json()),
+            )
+            .and_where(
+                Expr::col(("o", "status"))
+                    .is_in(["pending", "failed"])
+                    .and(Expr::col(("o", "scope")).eq(
+                        Expr::col(("plan", "snapshot")).binary(PgBinOper::GetJsonField, "scope"),
+                    ))
+                    .or(Expr::col(("o", "status"))
+                        .eq("completed")
+                        .and(Expr::col(("o", "completed_at")).is_not_null())
+                        .and(Expr::col(("o", "scope")).eq(empty_json()))
+                        .and(Expr::col(("o", "objects")).eq(empty_json()))),
+            )
+            .take();
+
+        Query::select()
+            .columns([
+                ("o", "id"),
+                ("o", "actor_id"),
+                ("o", "plan_id"),
+                ("o", "kind"),
+                ("o", "target_id"),
+                ("o", "applied"),
+                ("o", "status"),
+                ("o", "completed_at"),
+                ("o", "objects"),
+                ("o", "scope"),
+            ])
+            .from_as(("private", "removal_operations"), "o")
+            .and_where(Expr::col(("o", "applied")))
+            .and_where(Expr::col(("o", "actor_id")).eq(uid()))
+            .and_where(
+                Expr::col(("o", "id"))
+                    .cast_as("text")
+                    .eq(setting("private.deletion_operation")),
+            )
+            .and_where(complete)
+            .and_where(Expr::exists(permit))
+            .and_where(Expr::exists(plan))
+            .take()
+    }
+
+    pub(super) fn completion() -> SelectStatement {
+        Query::select()
+            .columns([
+                "id",
+                "actor_id",
+                "plan_id",
+                "kind",
+                "target_id",
+                "applied",
+                "status",
+                "completed_at",
+                "objects",
+                "scope",
+            ])
+            .from(("private", "removal_completion_guard"))
+            .and_where(Expr::col("status").is_in(["pending", "failed"]))
+            .take()
+    }
+
+    pub(super) fn plans(complete: Expr) -> SelectStatement {
+        let authorized = Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "removal_operations"), "o")
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "deletion_permits"),
+                "perm",
+                Expr::col(("perm", "operation_id"))
+                    .equals(("o", "id"))
+                    .and(Expr::col(("perm", "actor_id")).equals(("o", "actor_id")))
+                    .and(Expr::col(("perm", "expires_at")).gt(Func::cust("clock_timestamp"))),
+            )
+            .and_where(
+                Expr::col(("o", "id"))
+                    .cast_as("text")
+                    .eq(setting("private.deletion_operation")),
+            )
+            .and_where(
+                Expr::col(("perm", "id"))
+                    .cast_as("text")
+                    .eq(setting("private.deletion_permit")),
+            )
+            .and_where(Expr::col(("o", "actor_id")).eq(uid()))
+            .and_where(Expr::col(("o", "kind")).equals(("p", "kind")))
+            .and_where(Expr::col(("o", "target_id")).equals(("p", "target_id")))
+            .and_where(Expr::col(("o", "status")).eq("completed"))
+            .and_where(Expr::col(("o", "applied")))
+            .and_where(Expr::col(("o", "scope")).eq(empty_json()))
+            .and_where(Expr::col(("o", "objects")).eq(empty_json()))
+            .take();
+
+        Query::select()
+            .columns([
+                ("p", "id"),
+                ("p", "actor_id"),
+                ("p", "kind"),
+                ("p", "target_id"),
+            ])
+            .from_as(("private", "deletion_plans"), "p")
+            .and_where(complete)
+            .and_where(Expr::exists(authorized))
+            .take()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use sea_query::PostgresQueryBuilder;
+
+        #[test]
+        fn completion_requires_applied_plan_and_live_actor_permit() {
+            let complete = Expr::val(true);
+            let sql = completion_guard(complete.clone()).to_string(PostgresQueryBuilder);
+            for expected in [
+                r#""o"."applied""#,
+                r#""o"."actor_id" = auth.uid()"#,
+                "private.deletion_operation",
+                "private.deletion_permit",
+                r#""p"."expires_at" > clock_timestamp()"#,
+                r#""plan"."snapshot" -> 'blockers'"#,
+                r#""plan"."snapshot" -> 'scope'"#,
+                r#""o"."objects" = CAST('[]' AS jsonb)"#,
+            ] {
+                assert!(sql.contains(expected), "{expected} missing from {sql}");
+            }
+            let completion = completion().to_string(PostgresQueryBuilder);
+            assert!(completion.contains(r#""status" IN ('pending', 'failed')"#));
+            let plans = plans(Expr::val(true)).to_string(PostgresQueryBuilder);
+            assert!(plans.contains(r#""o"."status" = 'completed'"#));
+            assert!(plans.contains(r#""perm"."expires_at" > clock_timestamp()"#));
+        }
+    }
+}
 pub(super) fn install(out: &mut impl Write, worker: &str) -> io::Result<()> {
     if !fence::valid(worker) {
         return Err(io::Error::other("invalid cleanup executor"));

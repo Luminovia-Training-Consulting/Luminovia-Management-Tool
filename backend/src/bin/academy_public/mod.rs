@@ -1,12 +1,329 @@
 //! Explicit public-ingress mode. Receive only signed file metadata, the public
 //! browser key and the full DNS answer set. No access to operator credentials.
-mod bytes;
-mod capabilities;
-mod evidence;
-mod headers;
+mod bytes {
+    use reqwest::Response;
+    use sha2::{Digest, Sha256};
+
+    pub(super) async fn check(
+        mut response: Response,
+        probe: &super::paths::Probe,
+    ) -> Result<(), &'static str> {
+        let size = probe.size;
+        if response
+            .content_length()
+            .is_some_and(|length| length > size)
+        {
+            return Err("response_size");
+        }
+        let mut total = 0u64;
+        let mut hash = Sha256::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| "transport")? {
+            total = total
+                .checked_add(chunk.len() as u64)
+                .ok_or("response_size")?;
+            if total > size {
+                return Err("response_size");
+            }
+            hash.update(&chunk);
+        }
+        probe.verify(
+            response.status().as_u16(),
+            total,
+            &luminovia_backend::hex::encode_lower(&hash.finalize()),
+            response.headers(),
+        )
+    }
+    impl super::paths::Probe {
+        pub(super) fn verify(
+            &self,
+            status: u16,
+            total: u64,
+            digest: &str,
+            headers: &reqwest::header::HeaderMap,
+        ) -> Result<(), &'static str> {
+            if status != 200 || total != self.size || digest != self.digest {
+                return Err("signed_bytes");
+            }
+            if self.uncached() && !super::headers::directive(headers, "no-store") {
+                return Err("shell_cache");
+            }
+            Ok(())
+        }
+    }
+}
+mod capabilities {
+    use serde::{Deserialize, Deserializer};
+
+    // Named fields reject duplicates, missing keys and unexpected capability flags.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Capabilities {
+        installation_id: String,
+        edition: String,
+        licence_status: String,
+        customer_ready: bool,
+        lms_available: bool,
+        marketplace_available: bool,
+        company_premium_switch_available: bool,
+        #[serde(default, deserialize_with = "standard_flag")]
+        academy_standard_only: Option<bool>,
+    }
+
+    // A prepared installation has no marker until course access is bound to
+    // this release. An explicit null or false is never a valid marker.
+    fn standard_flag<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+        bool::deserialize(d).map(Some)
+    }
+    pub(super) async fn check(
+        response: reqwest::Response,
+        id: &str,
+        edition: &str,
+        standard: bool,
+    ) -> Result<(), &'static str> {
+        http(response.status().as_u16(), response.headers())?;
+        let bytes = super::headers::bounded(response).await?;
+        identity(&bytes, id, edition, standard)
+    }
+    pub(super) fn http(
+        status: u16,
+        headers: &reqwest::header::HeaderMap,
+    ) -> Result<(), &'static str> {
+        if status != 200
+            || !["private", "no-store"]
+                .iter()
+                .all(|v| super::headers::directive(headers, v))
+        {
+            return Err("capabilities_http");
+        }
+        Ok(())
+    }
+    pub(super) fn identity(
+        bytes: &[u8],
+        id: &str,
+        edition: &str,
+        standard: bool,
+    ) -> Result<(), &'static str> {
+        if !bytes.trim_ascii_start().starts_with(b"{") {
+            return Err("capabilities_identity");
+        }
+        let c: Capabilities = serde_json::from_slice(bytes).map_err(|_| "capabilities_identity")?;
+        if c.installation_id != id
+            || c.edition != edition
+            || c.licence_status != "active"
+            || c.customer_ready
+            || c.lms_available
+            || c.marketplace_available
+            || c.company_premium_switch_available
+            || c.academy_standard_only
+                .is_some_and(|flag| !standard || !flag)
+        {
+            return Err("capabilities_identity");
+        }
+        Ok(())
+    }
+}
+mod evidence {
+    //! Offline transport adapter. Validate every destination before describing
+    //! the requests. Only response metadata and bounded capabilities cross back.
+    use super::{CALLBACK, CAPABILITIES, Plan, RESTRICTED, capabilities};
+    use reqwest::header::{CACHE_CONTROL, HeaderMap};
+    use serde::Deserialize;
+    use serde_json::{Value, json};
+    use std::io::Read;
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Evidence {
+        status: u16,
+        location: Option<String>,
+        cache: Option<String>,
+        digest: Option<String>,
+        size: u64,
+        body: Option<String>,
+    }
+
+    impl Evidence {
+        fn headers(&self) -> Result<HeaderMap, &'static str> {
+            let mut h = HeaderMap::new();
+            if let Some(cache) = &self.cache {
+                h.insert(CACHE_CONTROL, cache.parse().map_err(|_| "transport")?);
+            }
+            Ok(h)
+        }
+    }
+
+    fn verify(plan: &Plan, rows: Vec<Evidence>) -> Result<(), &'static str> {
+        let mut iter = rows.into_iter();
+        let mut next = || iter.next().ok_or("transport");
+        if plan.tls == "acme" {
+            let r = next()?;
+            plan.redirect(r.status, r.location.as_deref())?;
+        }
+        for p in &plan.probes {
+            let r = next()?;
+            p.verify(
+                r.status,
+                r.size,
+                r.digest.as_deref().ok_or("signed_bytes")?,
+                &r.headers()?,
+            )?;
+        }
+        let r = next()?;
+        capabilities::http(r.status, &r.headers()?)?;
+        let body = r.body.ok_or("capabilities_identity")?;
+        if body.len() > 8192 {
+            return Err("response_size");
+        }
+        capabilities::identity(
+            body.as_bytes(),
+            &plan.installation_id,
+            &plan.edition,
+            plan.standard,
+        )?;
+        for _ in RESTRICTED {
+            if next()?.status != 404 {
+                return Err("restricted_route");
+            }
+        }
+        if iter.next().is_some() {
+            return Err("transport");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn run() -> Result<Value, &'static str> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Request {
+            plan: Plan,
+            responses: Option<Vec<Vec<Evidence>>>,
+        }
+        let mut buf = Vec::new();
+        std::io::stdin()
+            .take(524289)
+            .read_to_end(&mut buf)
+            .map_err(|_| "target")?;
+        if buf.len() > 524288 {
+            return Err("target");
+        }
+        let Request { plan, responses } = serde_json::from_slice(&buf).map_err(|_| "target")?;
+        let count = plan.validate()?.len();
+        if let Some(rows) = responses {
+            if rows.len() != count {
+                return Err("addresses");
+            }
+            for address in rows {
+                verify(&plan, address)?;
+            }
+            return Ok(json!({"checked":count}));
+        }
+        let mut requests = Vec::new();
+        if plan.tls == "acme" {
+            requests.push(json!({"path":CALLBACK,"secure":false,"limit":8192}));
+        }
+        for p in &plan.probes {
+            requests.push(json!({"path":p.path,"limit":p.size,"hash":true}));
+        }
+        requests.push(json!({"path":CAPABILITIES,"limit":8192,"capabilities":true}));
+        for path in RESTRICTED {
+            requests.push(json!({"path":path,"limit":8192}));
+        }
+        Ok(json!({"requests":requests}))
+    }
+}
+mod headers {
+    use reqwest::header::HeaderMap;
+
+    const RESPONSE_LIMIT: usize = 8192;
+
+    pub(super) fn directive(headers: &HeaderMap, expected: &str) -> bool {
+        headers
+            .get_all(reqwest::header::CACHE_CONTROL)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|value| value.split(','))
+            .any(|value| value.trim().eq_ignore_ascii_case(expected))
+    }
+
+    pub(super) async fn bounded(mut response: reqwest::Response) -> Result<Vec<u8>, &'static str> {
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| "transport")? {
+            if body.len().saturating_add(chunk.len()) > RESPONSE_LIMIT {
+                return Err("response_size");
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(body)
+    }
+}
 pub(super) use evidence::run as offline;
 mod network;
-mod paths;
+mod paths {
+    use serde::Deserialize;
+    use std::collections::HashSet;
+    const SHELL: [&str; 3] = ["/", "/auth/callback", "/auth/password"];
+    const FRESH: [&str; 3] = ["/index.html", "/manifest.webmanifest?package=1", "/sw.js"];
+    const DOWNLOAD: [&str; 5] = [
+        "/api/client.ts",
+        "/api/client.py",
+        "/api/browser-sbom.cdx.json",
+        "/api/dependency-licenses.txt",
+        "/api/workflows.json",
+    ];
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub(super) struct Probe {
+        pub(super) path: String,
+        pub(super) size: u64,
+        pub(super) digest: String,
+    }
+    impl Probe {
+        pub(super) fn uncached(&self) -> bool {
+            FRESH.contains(&self.path.as_str()) || DOWNLOAD.contains(&self.path.as_str())
+        }
+    }
+    pub(super) fn validate(probes: &[Probe]) -> Result<(), &'static str> {
+        let mut paths = HashSet::new();
+        let mut assets = 0;
+        let index = probes
+            .iter()
+            .find(|p| p.path == "/index.html")
+            .ok_or("entry_assets")?;
+        for p in probes {
+            let path = p.path.as_str();
+            if !paths.insert(path) || !luminovia_backend::upload_policy::canonical_sha256(&p.digest)
+            {
+                return Err("entry_assets");
+            }
+            if SHELL.contains(&path) {
+                if index.digest != p.digest || index.size != p.size {
+                    return Err("signed_bytes");
+                }
+            } else if !p.uncached() && path != "/api/openapi.json" {
+                let asset = path.strip_prefix("/assets/").ok_or("entry_assets")?;
+                if asset.len() > 2048
+                    || asset.split('/').any(|part| matches!(part, "" | "." | ".."))
+                    || !asset
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"/-_.~".contains(&c))
+                {
+                    return Err("entry_assets");
+                }
+                assets += 1;
+            }
+        }
+        if !(1..=16).contains(&assets)
+            || !SHELL
+                .into_iter()
+                .chain(FRESH)
+                .chain(["/api/openapi.json"])
+                .all(|path| paths.contains(path))
+        {
+            return Err("entry_assets");
+        }
+        Ok(())
+    }
+}
 use reqwest::header::{ACCEPT_ENCODING, LOCATION};
 use serde::Deserialize;
 use std::{io::Read, net::IpAddr, sync::Arc};

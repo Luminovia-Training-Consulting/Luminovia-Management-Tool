@@ -8,12 +8,375 @@ const PRIOR_ACK: &str = "c05447729b94d235cbbb6c827c0cab80f16d569311838a859eaa608
 const PRIOR_WRITE: &str = "090d114883bc6dd1fbaf8f5cccd8582ab153bac16d5350388d803bcd00fd13d7";
 const PRIOR_CONSUME: &str = "a3df58f60fc67b0877353c7fc6db4023b37378058abfcf0f0bc38c20443da92d";
 
-#[path = "clear_views.rs"]
-mod clear_views;
-#[path = "event_views.rs"]
-mod event_views;
-#[path = "identity_view.rs"]
-mod identity_view;
+mod clear_views {
+    use super::event_views::{source_entry, source_has_receipt};
+    use sea_query::{
+        BinOper, Expr, ExprTrait, Func, JoinType::InnerJoin, Query, SelectStatement,
+        extension::postgres::PgBinOper,
+    };
+
+    use crate::maintenance::scheduler::setting;
+    pub(super) fn clear_gate(clear: Expr) -> SelectStatement {
+        let source = Func::cust("pg_catalog.to_regclass").arg("private.journal_event");
+        let comment = Expr::from(
+            Func::cust("pg_catalog.obj_description")
+                .arg(source)
+                .arg("pg_class"),
+        )
+        .binary(BinOper::Custom("COLLATE"), Expr::col("C"));
+        let expected = Expr::val("Luminovia Rust audit producer v1 ").binary(
+            PgBinOper::Concatenate,
+            Expr::custom_keyword("SESSION_USER").cast_as("text"),
+        );
+        let oversight = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from(("private", "oversight_actor"))
+                .and_where(Expr::col("can_clear"))
+                .take(),
+        );
+        Query::select()
+            .column(("s", "enabled"))
+            .from_as(("portal_auth_events", "schedule"), "s")
+            .join_as(
+                InnerJoin,
+                ("private", "installation_identity"),
+                "i",
+                Expr::col(("i", "installation_id"))
+                    .equals(("s", "installation_id"))
+                    .and(Expr::col(("i", "singleton"))),
+            )
+            .and_where(Expr::col(("s", "singleton")))
+            .and_where(clear)
+            .and_where(
+                Expr::custom_keyword("CURRENT_USER").eq(Expr::val("authenticated").cast_as("name")),
+            )
+            .and_where(setting("request.method").eq("POST"))
+            .and_where(setting("request.path").eq("/rpc/clear_administration_activity"))
+            .and_where(comment.eq(expected))
+            .and_where(oversight)
+            .take()
+    }
+
+    fn enabled() -> Expr {
+        Expr::from(
+            Query::select()
+                .column("enabled")
+                .from(("private", "auth_clear_gate"))
+                .take(),
+        )
+    }
+
+    pub(super) fn clear_pending() -> SelectStatement {
+        Query::select()
+            .column(("a", "id"))
+            .from_as(("auth", "audit_log_entries"), "a")
+            .and_where(enabled())
+            .and_where(source_has_receipt().not())
+            .take()
+    }
+
+    pub(super) fn clear_receipts() -> SelectStatement {
+        Query::select()
+            .column(("s", "id"))
+            .from_as(("portal_auth_events", "receipts"), "s")
+            .and_where(enabled())
+            .and_where(source_entry())
+            .take()
+    }
+
+    #[test]
+    fn clear_requires_producer_seal_and_current_oversight_permission() {
+        let sql = clear_gate(Expr::val(true)).to_string(sea_query::PostgresQueryBuilder);
+        assert!(sql.contains(r#"COLLATE "C""#));
+        assert!(sql.contains(" || CAST(SESSION_USER AS text)"));
+        assert!(sql.contains("can_clear"));
+        assert!(sql.contains("/rpc/clear_administration_activity"));
+    }
+}
+mod event_views {
+    use super::EVENTS;
+    use sea_query::{
+        BinOper, Expr, ExprTrait, Func, Query, SelectStatement, extension::postgres::PgBinOper,
+    };
+
+    use crate::maintenance::scheduler;
+    pub(super) fn source_entry() -> Expr {
+        Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("auth", "audit_log_entries"), "a")
+                .and_where(Expr::col(("a", "id")).equals(("s", "id")))
+                .take(),
+        )
+    }
+
+    pub(super) fn source_has_receipt() -> Expr {
+        Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("portal_auth_events", "receipts"), "s")
+                .and_where(Expr::col(("s", "id")).equals(("a", "id")))
+                .take(),
+        )
+    }
+
+    pub(super) fn source_lock() -> SelectStatement {
+        Query::select()
+            .distinct()
+            .expr_as(Expr::val(true), "lock_only")
+            .from(("auth", "audit_log_entries"))
+            .and_where(Expr::val(false))
+            .take()
+    }
+
+    pub(super) fn pending(gate: Expr) -> SelectStatement {
+        let payload = |field| Expr::col(("a", "payload")).binary(PgBinOper::CastJsonField, field);
+        let canonical = |expr: Expr| expr.binary(BinOper::Custom("COLLATE"), Expr::col("C"));
+        let action = payload("action");
+        let actor = payload("actor_id");
+        let action_valid = canonical(action.clone()).is_in(EVENTS.iter().map(|(tag, _, _)| *tag));
+        let actor_valid = canonical(action.clone())
+            .is_in(
+                EVENTS
+                    .iter()
+                    .filter(|(_, _, actor)| *actor)
+                    .map(|(tag, _, _)| *tag),
+            )
+            .and(canonical(actor.clone()).binary(
+                PgBinOper::Regex,
+                r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+            ));
+        Query::select()
+            .column(("a", "id"))
+            .expr_as(Expr::case(action_valid, action), "tag")
+            .expr_as(Expr::case(actor_valid, actor), "actor")
+            .expr_as(Expr::col(("a", "created_at")), "occurred")
+            .from_as(("auth", "audit_log_entries"), "a")
+            .and_where(gate)
+            .and_where(scheduler::ready("portal_auth_events"))
+            .and_where(source_has_receipt().not())
+            .take()
+    }
+
+    pub(super) fn acknowledge(gate: Expr) -> SelectStatement {
+        Query::select()
+            .column(("s", "id"))
+            .from_as(("portal_auth_events", "receipts"), "s")
+            .and_where(gate)
+            .and_where(scheduler::ready("portal_auth_events"))
+            .and_where(source_entry())
+            .take()
+    }
+
+    pub(super) fn orphans() -> SelectStatement {
+        Query::select()
+            .column(("s", "id"))
+            .from_as(("portal_auth_events", "receipts"), "s")
+            .and_where(scheduler::ready("portal_auth_events"))
+            .and_where(source_entry().not())
+            .take()
+    }
+
+    pub(super) fn journal(gate: Expr) -> SelectStatement {
+        let labels = EVENTS.iter().map(|(_, label, _)| *label);
+        let anonymous = EVENTS
+            .iter()
+            .filter(|(_, _, actor)| !*actor)
+            .map(|(_, label, _)| *label);
+        Query::select()
+            .columns(["actor_id", "action", "created_at"])
+            .from(("private", "administration_activity"))
+            .and_where(gate)
+            .and_where(scheduler::ready("portal_auth_events"))
+            .and_where(Expr::col("action").is_in(labels))
+            .and_where(
+                Expr::col("actor_id")
+                    .is_null()
+                    .or(Expr::col("action").is_not_in(anonymous)),
+            )
+            .and_where(Expr::col("created_at").lte(Func::cust("pg_catalog.clock_timestamp")))
+            .take()
+    }
+}
+mod identity_view {
+    use sea_query::{Expr, ExprTrait, Func, JoinType::InnerJoin, Query, SelectStatement};
+
+    const LEGACY_FUNCTION_SHA256: &str =
+        "8c14cfd6e2a15a2e8f4ca0f5e4c3bf696284b53c990f30b3e9b483297cbea541";
+
+    use crate::maintenance::scheduler;
+
+    /// A helper login is admitted only if it cannot inherit privileges, create
+    /// objects, or mutate the auth and private relation families directly.
+    pub(super) fn restricted_role() -> Expr {
+        let schema_creation = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("pg_catalog", "pg_namespace"), "n")
+                .and_where(Expr::col(("n", "nspname")).is_in([
+                    "private",
+                    "auth",
+                    "public",
+                    "portal_auth_events",
+                ]))
+                .and_where(
+                    Func::cust("pg_catalog.has_schema_privilege")
+                        .arg(Expr::col(("r", "oid")))
+                        .arg(Expr::col(("n", "oid")))
+                        .arg("CREATE")
+                        .into(),
+                )
+                .take(),
+        );
+        let table_mutation = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("pg_catalog", "pg_class"), "c")
+                .join_as(
+                    InnerJoin,
+                    ("pg_catalog", "pg_namespace"),
+                    "n",
+                    Expr::col(("n", "oid")).eq(Expr::col(("c", "relnamespace"))),
+                )
+                .and_where(Expr::col(("n", "nspname")).is_in([
+                    "auth",
+                    "private",
+                    "portal_auth_events",
+                ]))
+                .and_where(Expr::col(("c", "relkind")).is_in(["r", "p"]))
+                .and_where(
+                    Expr::col(("r", "oid"))
+                        .eq(Expr::col(("c", "relowner")))
+                        .or(Func::cust("pg_catalog.has_any_column_privilege")
+                            .arg(Expr::col(("r", "oid")))
+                            .arg(Expr::col(("c", "oid")))
+                            .arg("SELECT,INSERT,UPDATE,REFERENCES"))
+                        .or(Func::cust("pg_catalog.has_table_privilege")
+                            .arg(Expr::col(("r", "oid")))
+                            .arg(Expr::col(("c", "oid")))
+                            .arg("DELETE,TRUNCATE,TRIGGER")),
+                )
+                .take(),
+        );
+        scheduler::restricted_role()
+            .and(Expr::not(schema_creation))
+            .and(Expr::not(table_mutation))
+    }
+
+    pub(super) fn trigger_match() -> Expr {
+        let function_oid =
+            Expr::val("private.capture_auth_account_activity()").cast_as("regprocedure");
+        let function_def =
+            Func::cust("pg_catalog.pg_get_functiondef").arg(Expr::col(("t", "tgfoid")));
+        let fingerprint = Func::cust("pg_catalog.encode")
+            .arg(
+                Func::cust("pg_catalog.sha256").arg(
+                    Func::cust("pg_catalog.convert_to")
+                        .arg(function_def)
+                        .arg("UTF8"),
+                ),
+            )
+            .arg("hex");
+        (Expr::col(("t", "tgrelid")).eq(Expr::val("auth.audit_log_entries").cast_as("regclass")))
+        .and(Expr::col(("t", "tgname")).eq("capture_auth_account_activity"))
+        .and(Expr::col(("t", "tgisinternal")).eq(false))
+        .and(Expr::col(("t", "tgfoid")).eq(function_oid))
+        .and(Func::cust("pg_catalog.pg_get_triggerdef").arg(Expr::col(("t", "oid"))).eq(
+            "CREATE TRIGGER capture_auth_account_activity AFTER INSERT ON auth.audit_log_entries FOR EACH ROW EXECUTE FUNCTION private.capture_auth_account_activity()"))
+        .and(fingerprint.eq(LEGACY_FUNCTION_SHA256))
+    }
+
+    fn trigger_attestation() -> Expr {
+        Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("pg_catalog", "pg_trigger"), "t")
+                .and_where(trigger_match())
+                .and_where(Expr::col(("t", "tgenabled")).eq("D"))
+                .take(),
+        )
+    }
+
+    pub(super) fn no_legacy_clear() -> Expr {
+        let clear_exec = |grantee: &'static str| {
+            Func::cust("pg_catalog.has_function_privilege")
+                .arg(grantee)
+                .arg(Expr::col(("p", "oid")))
+                .arg("EXECUTE")
+        };
+        Expr::not(Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("pg_catalog", "pg_proc"), "p")
+                .join_as(
+                    InnerJoin,
+                    ("pg_catalog", "pg_namespace"),
+                    "n",
+                    Expr::col(("n", "oid")).eq(Expr::col(("p", "pronamespace"))),
+                )
+                .and_where(Expr::col(("n", "nspname")).is_in(["public", "private"]))
+                .and_where(Expr::col(("p", "proname")).eq("clear_administration_activity"))
+                .and_where(
+                    clear_exec("anon")
+                        .or(clear_exec("authenticated"))
+                        .or(clear_exec("service_role")),
+                )
+                .take(),
+        ))
+    }
+
+    pub(super) fn identity() -> SelectStatement {
+        let role = scheduler::login(super::LOGIN)
+            .and(scheduler::setting("role").eq("none"))
+            .and(scheduler::setting("session_replication_role").eq("origin"));
+        let role_ok = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("pg_catalog", "pg_roles"), "r")
+                .and_where(Expr::col(("r", "rolname")).eq(Expr::custom_keyword("SESSION_USER")))
+                .and_where(restricted_role())
+                .take(),
+        );
+        let installation = scheduler::parameter("luminovia.auth_event_installation", "uuid");
+        Query::select()
+            .expr_as(
+                role.and(role_ok)
+                    .and(trigger_attestation())
+                    .and(no_legacy_clear())
+                    .and(Expr::col(("s", "enabled"))),
+                "ready",
+            )
+            .from_as(("portal_auth_events", "schedule"), "s")
+            .join_as(
+                InnerJoin,
+                ("private", "installation_identity"),
+                "i",
+                Expr::col(("i", "installation_id")).eq(Expr::col(("s", "installation_id"))),
+            )
+            .and_where(Expr::col(("i", "singleton")))
+            .and_where(Expr::col(("s", "singleton")))
+            .and_where(Expr::col(("i", "installation_id")).eq(installation))
+            .take()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use sea_query::PostgresQueryBuilder;
+
+        #[test]
+        fn identity_keeps_catalogue_trigger_and_clear_fences() {
+            let sql = identity().to_string(PostgresQueryBuilder);
+            assert!(sql.contains("pg_trigger"));
+            assert!(sql.contains("pg_get_triggerdef"));
+            assert!(sql.contains("capture_auth_account_activity"));
+            assert!(sql.contains("clear_administration_activity"));
+            assert!(sql.contains("pg_auth_members"));
+            assert!(sql.contains("auth_event_installation"));
+        }
+    }
+}
 #[path = "provision_dao.rs"]
 mod provision_dao;
 
