@@ -232,6 +232,7 @@ export function draftWriter(ctx: CreatorContext, key: string, initial?: Draft) {
         closed = true
         return result.course_run_id
       }
+      return undefined
     })
     tail = task.then(
       () => {},

@@ -7,13 +7,13 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
-mod bulletins;
-mod changes;
+pub(crate) mod bulletins;
+pub(crate) mod changes;
 pub use changes::wire_read_dao::support_activity_hooks;
-mod publish;
+pub(crate) mod publish;
 pub use publish::{announcement_activity_hooks, announcement_archive_activity_hooks};
 mod rows;
-pub(super) mod tickets;
+pub(crate) mod tickets;
 mod topics;
 
 type Result<T> = std::result::Result<T, ReadError>;
@@ -40,8 +40,10 @@ super::api_routes::api_routes! {
  Manage(publish::Input),"manage_announcement",true,publish::manage;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AssistanceEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 fn id(s: &str) -> Result<String> {
     parse_uuid_bytes(s).map_err(|_| BAD)?;
     Ok(s.to_ascii_lowercase())

@@ -17,21 +17,21 @@ mod candidates;
 mod change_activity_dao;
 pub use change_activity_dao::{job_change_hooks, replanned_course_signatures};
 mod author_dao;
-pub(super) mod changes;
-mod correction;
+pub(crate) mod changes;
+pub(crate) mod correction;
 pub(super) mod creation;
 mod discovery;
 mod dispatch;
 mod handoffs;
 pub use author_dao::{JobCommand, job_command_hooks};
 mod job_revision_dao;
-mod lifecycle;
+pub(crate) mod lifecycle;
 pub use job_revision_dao::{JobRevision, job_revision_hooks};
-pub(super) mod matching;
-mod own;
-mod picker;
+pub(crate) mod matching;
+pub(crate) mod own;
+pub(crate) mod picker;
 mod publish;
-mod release;
+pub(crate) mod release;
 mod transfer;
 mod views;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -40,11 +40,15 @@ const DENIED: ReadError = ReadError::Denied;
 const STALE: ReadError = ReadError::Conflict;
 const INVALID: ReadError = ReadError::Invalid;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobsEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobKeyInput"))]
 #[serde(deny_unknown_fields)]
-struct Job {
+pub(crate) struct Job {
     p_job_id: String,
 }
 

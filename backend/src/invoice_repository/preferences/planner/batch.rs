@@ -81,8 +81,10 @@ pub(in super::super) async fn snapshot(db: &mut PgConnection, p: Snapshot) -> Re
     Ok(json!({"format":"luminovia.calendar.snapshot","version":1,"scope":scope,"items":items}))
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ApplyJsonCalendarCommandsInput"))]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Request {
+pub(crate) struct Request {
     p_request_id: String,
     p_payload: Value,
 }
@@ -193,7 +195,7 @@ fn uuid(bytes: &[u8]) -> String {
             out.push('-')
         }
         use std::fmt::Write;
-        write!(&mut out, "{b:02x}").expect("writing to a String");
+        let _ = write!(&mut out, "{b:02x}");
     }
     out
 }

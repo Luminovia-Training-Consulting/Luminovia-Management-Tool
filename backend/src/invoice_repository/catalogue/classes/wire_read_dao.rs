@@ -1,3 +1,4 @@
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Condition, Expr, ExprTrait, Order, Query, SelectStatement};
 use sqlx::{Error, PgConnection, postgres::PgRow};
@@ -227,22 +228,21 @@ fn defaults_statement(key: &str, selected: Option<&str>) -> sea_query::WithQuery
     notification
         .into_table(("private", "command_transitions"))
         .columns(["actor_id", "action", "resource_id"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .expr(Func::cust("auth.uid"))
                 .expr(Expr::Constant("company.dispatch_contact_changed".into()))
                 .expr(Expr::col("organisation_id"))
                 .from("changed")
                 .take(),
-        )
-        .expect("fixed transition columns");
+        );
     let mut notified = CommonTableExpression::new();
     notified.table_name("notified").query(notification);
     let mut events = Query::insert();
     events
         .into_table(("private", "command_business_activity"))
         .columns(["actor_id", "action", "resource_id", "resource_kind"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .expr(Func::cust("auth.uid"))
                 .expr(Expr::Constant(
@@ -252,8 +252,7 @@ fn defaults_statement(key: &str, selected: Option<&str>) -> sea_query::WithQuery
                 .expr(Expr::Constant("company_dispatch_settings".into()))
                 .from("changed")
                 .take(),
-        )
-        .expect("fixed activity columns");
+        );
     let mut q = WithQuery::new();
     q.cte(changed).cte(notified).query(events);
     q
@@ -316,8 +315,7 @@ fn update_defaults_query(key: &str, selected: Option<&str>) -> sea_query::WithQu
     transition
         .into_table(("private", "command_transitions"))
         .columns(["actor_id", "action", "resource_id"])
-        .select_from(difference)
-        .expect("fixed transition projection");
+        .select_from_checked(difference);
     let mut notified = CommonTableExpression::new();
     notified.table_name("notified").query(transition);
     query.cte(notified);

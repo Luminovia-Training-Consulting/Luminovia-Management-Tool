@@ -6,12 +6,12 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
-mod account;
+pub(crate) mod account;
 mod dao;
 pub use dao::account_hooks;
 mod courses;
 mod details;
-mod directory;
+pub(crate) mod directory;
 mod welcome;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -33,8 +33,10 @@ super::api_routes::api_routes! {
 #[serde(deny_unknown_fields)]
 struct Empty {}
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PersonProfileInput"))]
 #[serde(deny_unknown_fields)]
-struct Person {
+pub(crate) struct Person {
     p_user_id: String,
 }
 async fn select_person(db: &mut PgConnection, q: Person) -> Result<()> {

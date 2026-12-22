@@ -1,4 +1,5 @@
 //! Bound operations on service-only views. The caller establishes the worker context.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, OnConflict, Order, Query};
 use sqlx::{Error, PgConnection};
@@ -75,8 +76,7 @@ pub(super) async fn record_mail(
         Query::insert()
             .into_table(("private", "entry_worker_activity"))
             .columns(["id", "actor_id", "action", "resource_id", "created_at"])
-            .select_from(entry)
-            .expect("fixed activity fields"),
+            .select_from_checked(entry),
     );
     Ok(sqlx::query_with(sql, args)
         .execute(db)
@@ -113,8 +113,7 @@ pub(super) async fn received(db: &mut PgConnection, id: &str) -> Result<(), Erro
         Query::insert()
             .into_table(("private", "entry_worker_notice"))
             .columns(["user_id", "kind", "resource_id"])
-            .select_from(recipients)
-            .expect("fixed notice fields")
+            .select_from_checked(recipients)
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;

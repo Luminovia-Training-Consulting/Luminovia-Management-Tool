@@ -1,3 +1,4 @@
+import type { JsonValue, LecturerExpenseReportInput } from '../../shared/generated/rust'
 import { z } from 'zod'
 import { financeCurrencies, type FinanceMode } from './finance'
 import { csvText } from './finance-csv'
@@ -48,18 +49,23 @@ export const filters = () => ({
   p_course: '',
 })
 export type ExpenseFilters = ReturnType<typeof filters> & { p_from: string; p_through: string }
-export function expenseQuery(mode: FinanceMode, f: ExpenseFilters) {
+export function expenseQuery(mode: FinanceMode, f: ExpenseFilters): LecturerExpenseReportInput {
   const staff = mode === 'staff',
     from = date.parse(f.p_from),
     through = date.parse(f.p_through)
   if (through < from || Date.parse(through) - Date.parse(from) >= 366 * 86400000) throw new Error('period')
   if (!staff && (f.p_lecturer || f.p_customer || f.p_course)) throw new Error('denied')
-  const args: Record<string, unknown> = { p_staff: staff, p_from: from, p_through: through }
-  if (f.p_state) args.p_state = z.enum(expenseStates).parse(f.p_state)
-  if (f.p_currency) args.p_currency = z.enum(financeCurrencies).parse(f.p_currency)
-  for (const name of ['p_assignment', 'p_lecturer', 'p_customer', 'p_course'] as const)
-    if (f[name]) args[name] = uuid.parse(f[name])
-  return args
+  return {
+    p_staff: staff,
+    p_from: from,
+    p_through: through,
+    p_state: f.p_state ? z.enum(expenseStates).parse(f.p_state) : null,
+    p_currency: f.p_currency ? z.enum(financeCurrencies).parse(f.p_currency) : null,
+    p_assignment: f.p_assignment ? uuid.parse(f.p_assignment) : null,
+    p_lecturer: f.p_lecturer ? uuid.parse(f.p_lecturer) : null,
+    p_customer: f.p_customer ? uuid.parse(f.p_customer) : null,
+    p_course: f.p_course ? uuid.parse(f.p_course) : null,
+  }
 }
 export async function expenses(rpc: ScopedRpc, mode: FinanceMode, actor: string, f: ExpenseFilters) {
   const report = expenseReportSchema.parse(await rpc('lecturer_expense_report', expenseQuery(mode, f)))
@@ -163,7 +169,7 @@ export async function expenseEditor(rpc: ScopedRpc, mode: FinanceMode, actor: st
   }
 }
 export type ExpenseEditor = Awaited<ReturnType<typeof expenseEditor>>
-export function expensePayload(editor: ExpenseEditor) {
+export function expensePayload(editor: ExpenseEditor): { [key: string]: JsonValue } {
   const { draft: d, row, actions, invoices, options } = editor
   if (!actions.includes(d.action)) throw new Error('denied')
   const amount = parseInvoiceAmountCents(d.amount),

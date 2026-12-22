@@ -1296,7 +1296,7 @@ Interface instructions are authored in German and English; real authored custome
 
 ## Implementation and operating boundary
 
-- `src/features/help/catalog.ts` owns bilingual instructions for actual portal modules. Changes to live workflows should update that catalogue and tests together.
+- `frontend/shared/help/catalog.ts` owns bilingual instructions for actual portal modules. Changes to live workflows should update that catalogue and tests together.
 - Public help contains authored documentation only.
 - Public routes expose no private records. Existing PostgreSQL, Storage, Auth, MFA and API policies are unchanged. No database migration, new dependency, service registration or hosting configuration is required.
 - Public help can be included in the existing PWA shell cache.
@@ -1361,7 +1361,7 @@ The new cards use existing brand colours, responsive grids, semantic lists and n
 The component tests check role-scoped content, recorded income and preparation states, alongside expiry and management follow-ups.
 
 ```bash
-npx vitest run src/features/dashboard/dashboard.test.tsx
+npm --prefix frontend run test -- tests/dashboard.test.ts
 ```
 
 The complete browser workflows in `tests/e2e/dashboard.spec.ts` run against disposable data. Their results are available under the desktop and mobile jobs of the Portal checks workflow.
@@ -1519,7 +1519,7 @@ anon, authenticated or service-role callers; discovery grants no additional acce
 Focused commands:
 
 ```bash
-npx vitest run src/features/jobs src/features/dashboard/dashboard.test.tsx src/features/calendar/calendar.test.tsx
+npm --prefix frontend run test -- tests/jobs.test.ts tests/dashboard.test.ts tests/agenda.test.ts
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db job_discovery
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db api_surface
 ./portal test
@@ -1531,7 +1531,7 @@ The SQL suite uses only owned temporary UUID databases. It checks more than 1,00
 acceptance.
 
 Current compensation is configured per lecturer and remains independent of role changes. The [job-discovery SQL suite](../backend/tests/db/job_discovery.rs), [delegated-pricing SQL suite](../backend/tests/db/delegated_pricing.rs), and [replacement handover SQL suite](../backend/tests/db/replacement_directed_handover.rs) cover current pricing, authorised discovery, quote privacy, replacements and immutable accepted snapshots. The
-older [role-percentage probes](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/blob/3f281bfdc6ff8487ca45a313f73e7fe6a5375782/scripts/role-aware-job-discovery.archived.mjs) are historical references only. The Nuxt [job](../frontend/tests/jobs.test.ts) and [claim](../frontend/tests/job-claim.test.ts) unit suites (replacing the retired React `src/features/jobs/*.test.*` specs) cover nullable values without coercion, genuine numeric zero, restricted rendering, changed-quote consent and resetting observed pages.
+older [role-percentage probes](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/blob/3f281bfdc6ff8487ca45a313f73e7fe6a5375782/scripts/role-aware-job-discovery.archived.mjs) are historical references only. The Nuxt [job](../frontend/tests/jobs.test.ts) and [claim](../frontend/tests/job-claim.test.ts) unit suites cover nullable values without coercion, genuine numeric zero, restricted rendering, changed-quote consent and resetting observed pages.
 
 <a id="section-job-lifecycle"></a>
 
@@ -2070,7 +2070,7 @@ Staff may browse the approved source catalogue. Management writes require `cours
 - Gross calculation uses the authoritative commission function inside the transaction. The lecturer sees their own accepted fee. The claim records the applicable agreement and checks overlaps across all sessions.
 - `job_building_block_reference(p_job_id uuid)` returns only authorised source identifiers. It uses the same current job-access predicate as the marketplace/comments. `JobBuildingBlockReference` and `BuildingBlockReference` share the source display component; no second source-of-truth UI is maintained.
 
-The typed frontend contract is `src/features/operations/building-blocks-api.ts`. Native catalogue queries live beside the existing operations queries; server wrappers are security invokers and privileged implementations stay unexposed. Every new exposed table has RLS, direct authenticated writes are denied, and source/schema/provenance guards also protect against accidental privileged edits.
+The typed frontend schema lives in `frontend/shared/courses/course-building-block-schema.ts`. Native catalogue queries live beside the existing operations queries; server wrappers are security invokers and privileged implementations stay unexposed. Every new exposed table has RLS, direct authenticated writes are denied, and source/schema/provenance guards also protect against accidental privileged edits.
 
 <a id="section-course-building-blocks-reproduce-and-maintain-the-import"></a>
 
@@ -2397,7 +2397,7 @@ Use **Diese Seite als CSV herunterladen / Download this page as CSV** in the del
 ## Acceptance and continuation
 
 ```bash
-npx vitest run src/features/changes/delivery.test.tsx
+npm --prefix frontend run test -- tests/assignment-changes.test.ts
 ./portal test --phase system
 ./portal test --phase browser
 ```
@@ -2771,7 +2771,7 @@ Actually executed focused checks: **11 RTL/unit cases**, **9 PostgreSQL groups**
 responses, revocation, DST and range changes without remounting the calendar.
 
 ```bash
-npx vitest run src/features/calendar
+npm --prefix frontend run test -- tests/agenda.test.ts tests/agenda-tools.test.ts
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db calendar_global
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db api_surface
 ./portal test
@@ -2795,7 +2795,7 @@ RFC 5545 text escaping and75 octet Unicode-aware folding prevent authored titles
 
 The file is a snapshot. Later cancellations/changes do not update an already imported calendar. It is not an active subscription or proof of Google/Outlook/Apple import acceptance. Files leave the portal's controls when saved/imported; the UI explains the selected calendar provider will receive their contents. No private schedule cache or service-worker rule is added. Offline export is disabled.
 
-Verification source: `src/features/calendar/ical.test.ts`, `backend/tests/db/calendar_export.rs`, `backend/tests/api/calendar_export.rs`, `tests/e2e/calendar-export.spec.ts`. The first native run passed four SQL groups and three serializer tests. Current complete-command outcomes belong in the relevant pull request checks; authored API/browser cases alone are not a passed result.
+Verification source: `frontend/tests/agenda-tools.test.ts`, `backend/tests/db/calendar_export.rs`, `backend/tests/api/calendar_export.rs`. The first native run passed four SQL groups and three serializer tests. Current complete-command outcomes belong in the relevant pull request checks; authored API/browser cases alone are not a passed result.
 
 <a id="section-calendar-connections"></a>
 
@@ -2829,7 +2829,7 @@ opens from repopulating the next account. The delete button is available offline
 
 Validation and removal of an expired snapshot happen in one storage transaction, so cleanup cannot erase a newer save. The offline view hides its previous result when the account or storage state changes, including while an explicit deletion is still running.
 
-The app shell remains the existing Workbox PWA. No API/private-file runtime cache is added. A cold offline page with a retained native SDK session can display only the explicitly saved own teaching snapshot when the current profile query is pending/paused or fails; the protected route outlet, announcements and tour remain unmounted. The fallback opens the snapshot directly, labels freshness timestamps with their display zone (UTC if the profile zone is unavailable), preserves each event's
+The app shell is the Nuxt 4 SPA paired with `frontend/public/push-sw.js`. No API/private-file runtime cache is added. A cold offline page with a retained native SDK session can display only the explicitly saved own teaching snapshot when the current profile query is pending/paused or fails; the protected route outlet, announcements and tour remain unmounted. The fallback opens the snapshot directly, labels freshness timestamps with their display zone (UTC if the profile zone is unavailable), preserves each event's
 recorded IANA zone and allows local deletion. It exposes no online-save or assignment action. A profile already known to be inactive or missing suppresses and clears the snapshot. Cold offline use still requires the previously installed/cached shell and a retained local authenticated session: existing SDK expiry/sign-out behavior is preserved. Seven days is the maximum snapshot age, not a promise that access survives logout or an expired session. Browser storage/device protections and
 operating-system clock remain local-device boundaries.
 
@@ -2923,12 +2923,12 @@ Public functions are invoker-only entry points into restricted private functions
 - `save_taxonomy_topic(p_id, p_payload, p_version)` creates with `p_id = null` and version `0`, or updates an observed active version.
 - `set_taxonomy_topic_archived(p_id, p_archived, p_version)` archives or restores an observed version.
 
-Sources are in `src/features/taxonomy/` and the additive migration `20261115203718_taxonomy_catalogue_management.sql`. Existing migrations are not replaced. The meaning and scope of database permissions are documented in [ARCHITECTURE](CONTRIBUTING.md).
+Sources are in `frontend/shared/operations/taxonomy.ts` and `frontend/app/lib/topics.ts`, with the additive migration `20261115203718_taxonomy_catalogue_management.sql`. Existing migrations are not replaced. The meaning and scope of database permissions are documented in [ARCHITECTURE](CONTRIBUTING.md).
 
 Focused checks:
 
 ```bash
-npx vitest run src/features/taxonomy
+npm --prefix frontend run test -- tests/operations.test.ts
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db taxonomy
 ```
 
@@ -3049,7 +3049,7 @@ Focused executable checks:
 ```bash
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db qualifications
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db --bin luminovia-worker file_download
-npx vitest run src/features/qualifications/evidence.test.tsx src/features/admin/people.test.tsx
+npm --prefix frontend run test -- tests/people-details.test.ts tests/people-directory.test.ts
 ```
 
 Executed in the M8 working source: **16 actual PostgreSQL groups**, **22 component cases** (16 new and six People cases), **four Edge download tests**, Edge typecheck/lint, TypeScript and scoped ESLint passed. All six API-surface groups also passed after actual replay of the current migrations.
@@ -3176,7 +3176,7 @@ Contact values are rendered as text. Email links encode the complete address so 
 
 ```bash
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db staff_contact
-npx vitest run src/features/profile/contact.test.tsx
+npm --prefix frontend run test -- tests/profile.test.ts
 ```
 
 No real contact details, production records or email credentials were used.
@@ -3381,7 +3381,7 @@ The additive CLI-generated migration is `20261116080732_file_discovery_personal_
 ## Verification and continuation
 
 ```bash
-npx vitest run src/features/files
+npm --prefix frontend run test -- tests/files.test.ts
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db files_discovery
 ```
 
@@ -3433,7 +3433,7 @@ Error codes: `42501` for missing permissions, `22023` for invalid text/cursor or
 
 ## Implementation and verification
 
-Migration `20261115155038_resource_comments.sql`; frontend `src/features/comments`; actual SQL/API scripts `backend/tests/db/comments.rs` / `backend/tests/api/comments.rs`; Playwright `comments.spec.ts`. The shared API fixture helper and `defer` cleanup contract are explained in the [developer guide](CONTRIBUTING.md).
+Migration `20261115155038_resource_comments.sql`; frontend `frontend/app/components/templates/CourseRoom.vue` & `frontend/app/lib/course-workspace.ts`; actual SQL/API scripts `backend/tests/db/comments.rs` / `backend/tests/api/comments.rs`; Playwright `comments.spec.ts`. The shared API fixture helper and `defer` cleanup contract are explained in the [developer guide](CONTRIBUTING.md).
 
 The complete local M4-03 run passed eleven actual temporary PostgreSQL checks covering boundaries, ten concurrent identical writes producing one record, cursors, author/moderator versions, withdrawal, role revocation and suspension; three component checks covering the access gate, separate drafts and uncertain retry/server confirmation; actual Auth/TOTP/RPC calls and separate desktop/mobile browser journeys for writing, reloading, editing, moderating and withdrawing. Additional acceptance after
 integration with hosting code is documented separately in the relevant pull request checks. The private history is not a completed statutory retention/deletion policy.
@@ -3653,7 +3653,7 @@ and axe. Actual native execution and results still belong in the relevant pull r
 The existing inbox/category contract comprises the five public functions `notification_inbox`, `mark_notifications`, `notification_preferences`, `save_notification_preferences` and `refresh_my_notifications`. The two attention RPCs described above extend this contract. Complete parameters are in [API_REFERENCE](API_REFERENCE.md). Focused checks:
 
 ```bash
-npx vitest run src/features/notifications
+npm --prefix frontend run test -- tests/notifications.test.ts
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test db notifications
 ./portal test
 ```
@@ -3671,7 +3671,7 @@ This vertical adds opt-in push for supported desktop browsers and mobile install
 explains installation through the browser. Browser/OS permission and actual platform support still control delivery.
 
 Primary references checked16November2026: [MDN Push API](https://developer.mozilla.org/en-US/docs/Web/API/Push_API), [WebKit mobile Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/), [Apple Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers), [web-push library](https://github.com/web-push-libs/web-push), [Supabase functions](https://supabase.com/docs/guides/database/functions)
-and [Workbox generateSW](https://developer.chrome.com/docs/workbox/modules/workbox-build). The existing Supabase3.1CLI is used with its current local-default semantics; unrelated changelog breaking changes do not require an application rewrite.
+and the standalone service worker `frontend/public/push-sw.js`. The current `supabase@3.7.0` CLI is pinned in root `package.json`; unrelated changelog breaking changes do not require an application rewrite.
 
 <a id="section-web-push-data-and-consent"></a>
 
@@ -3686,7 +3686,7 @@ registrations, requiring renewed device registration.
 In the service worker, a push is shown only if its opaque per-device token matches the current browser binding. The binding database contains only the account identifier and an opaque random token; it stores no authentication token, message/file content or private schedule. Logout/actor transitions clear the binding, unsubscribe the browser and close displayed notifications. Reloading the same account preserves consent. The most recent account transition in this browser origin controls its one
 push binding; private cross-account notifications are never retained as a fallback.
 
-`frontend/public/push-sw.js` is imported by the existing Workbox `generateSW`, preserving the existing precache/offline/update behavior. It accepts only a bounded generic payload identity/locale/token and shows a fixed German/English portal update. It ignores payload-supplied text or destinations. Clicking focuses an existing inbox tab or opens the same-origin inbox in a new tab, so open forms stay in place. Normal authentication and current-resource authorisation apply. No signed/private link is delivered, and no API/private-file runtime cache is
+`frontend/public/push-sw.js` handles Web Push events directly without caching API or private-file responses. It accepts only a bounded generic payload identity/locale/token and shows a fixed German/English portal update. It ignores payload-supplied text or destinations. Clicking focuses an existing inbox tab or opens the same-origin inbox in a new tab, so open forms stay in place. Normal authentication and current-resource authorisation apply. No signed/private link is delivered, and no API/private-file runtime cache is
 introduced.
 
 <a id="section-web-push-server-delivery"></a>
@@ -4057,7 +4057,7 @@ budgets remain a separate authorised projection.
 `backend/tests/db/delegated_pricing.rs` replays the previous schema, creates a historical accepted commission, applies the migration, and verifies exact historical claim/revenue preservation. Its disposable PostgreSQL cases cover subordinate delegation, guest permissions, equal/higher/self protection, invitation rechecks, financial-grant composition, policy setup/CAS/privacy, direct-table sentinels, role-bound consent, mixed-role capacity claims, exact rounding, idempotent accepted receipts and
 future-only policy changes. Existing accounts, commission, course-building-block and capacity suites retain independent checks. Native API/browser evidence is reported separately in QA results.
 
-The current Nuxt [job](../frontend/tests/jobs.test.ts), [claim](../frontend/tests/job-claim.test.ts), and [management](../frontend/tests/job-management.test.ts) unit suites (replacing the retired React `src/features/jobs/*.test.*` specs) check restricted compensation, renewed consent after version/quote changes, and server maximum budgets:
+The current Nuxt [job](../frontend/tests/jobs.test.ts), [claim](../frontend/tests/job-claim.test.ts), and [management](../frontend/tests/job-management.test.ts) unit suites check restricted compensation, renewed consent after version/quote changes, and server maximum budgets:
 
 ```bash
 npm --prefix frontend test -- tests/jobs.test.ts tests/job-claim.test.ts tests/job-management.test.ts tests/job-commission.test.ts
@@ -4228,7 +4228,7 @@ The actor/job-scoped `job-briefing` query is refreshed after real claims and can
 
 ## Validation entry points
 
-- `src/features/jobs/briefing.test.tsx`: successful/failed saving, stable retries, conflict/reload, access denial, offline state, safe links and visibility.
+- `frontend/tests/job-management.test.ts`: briefing saving, stable retries, conflict/reload, access denial, safe links and visibility.
 - `backend/tests/db/job_briefing.rs`: actual PostgreSQL permissions, defaults, strict payloads, races, current role/claim visibility, immutable accepted history, safe duplication and cleanup.
 - `backend/tests/api/job_briefing.rs`: real Auth/MFA/REST and existing-token revocation in the canonical disposable stack.
 - `tests/e2e/job-briefing.spec.ts`: actual management editing, lecturer claim/cancellation, DE/EN, dark theme, responsive layout and axe on desktop/mobile.

@@ -1,3 +1,4 @@
+import type { JsonValue, SaveMailConfigurationInput } from '../../shared/generated/rust'
 import { z } from 'zod'
 import { requireAdminRoute, type AdminContext } from './admin'
 import { scopedRpc } from './scoped-rpc'
@@ -126,8 +127,12 @@ export function transportDraft(config: MailConfig, protocol: Protocol) {
   }
 }
 export type MailDraft = Record<Protocol, ReturnType<typeof transportDraft>>
-export function mailPayload(config: MailConfig, draft: MailDraft, academy = false) {
-  function payload(protocol: Protocol) {
+export function mailPayload(
+  config: MailConfig,
+  draft: MailDraft,
+  academy = false,
+): SaveMailConfigurationInput {
+  function payload(protocol: Protocol): { [key: string]: JsonValue } {
     const item = draft[protocol]
     if (!item.enabled) return { enabled: false }
     const host = z
@@ -146,14 +151,16 @@ export function mailPayload(config: MailConfig, draft: MailDraft, academy = fals
     if (!!username !== !!password || (!username && !config[protocol].credentials_configured))
       throw new Error('credentials')
     if (!username && host !== config[protocol].host?.toLowerCase()) throw new Error('credentials')
-    const sender =
-      protocol === 'smtp'
-        ? {
-            sender_email: z.email().parse(item.sender_email.trim()),
-            sender_name: z.string().trim().min(1).max(120).parse(item.sender_name),
-          }
-        : {}
-    return { enabled: true, host, port, security, ...sender, ...(username && { username, password }) }
+    const out: { [key: string]: JsonValue } = { enabled: true, host, port, security }
+    if (protocol === 'smtp') {
+      out.sender_email = z.email().parse(item.sender_email.trim())
+      out.sender_name = z.string().trim().min(1).max(120).parse(item.sender_name)
+    }
+    if (username) {
+      out.username = username
+      out.password = password
+    }
+    return out
   }
   return {
     p_expected_version: config.version,

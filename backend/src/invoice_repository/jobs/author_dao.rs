@@ -2,6 +2,7 @@ use super::{
     activity_dao::{Mutation, New, actor, cast, changed, created, stamp, val},
     decision_dao::{revise_as, revise_key},
 };
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::{business, business_write, state_write, wire},
     builder::{statement, text, uuid, uuid_set},
@@ -225,7 +226,7 @@ pub(super) fn duplicate(source: &str, restricted: bool, origin: &str) -> New {
                 "own_lecturers_only",
                 "creation_origin",
             ])
-            .select_from(
+            .select_from_checked(
                 Query::select()
                     .columns([
                         "template_id",
@@ -242,7 +243,6 @@ pub(super) fn duplicate(source: &str, restricted: bool, origin: &str) -> New {
                     .and_where(Expr::col("id").eq(uuid(source)))
                     .take(),
             )
-            .expect("run projection")
             .take(),
         "course_runs",
     )
@@ -321,8 +321,7 @@ impl Topic<'_> {
         Query::insert()
             .into_table(("private", table))
             .columns([field, "topic_id"])
-            .select_from(rows)
-            .expect("topic projection")
+            .select_from_checked(rows)
             .take()
     }
     pub(super) async fn save(
@@ -434,7 +433,7 @@ pub(super) fn copy_job(source: &str, run: &str, title: &str) -> New {
                 "capacity_basis",
                 "company_internal",
             ])
-            .select_from(
+            .select_from_checked(
                 Query::select()
                     .expr(uuid(run))
                     .expr(val(title))
@@ -461,7 +460,6 @@ pub(super) fn copy_job(source: &str, run: &str, title: &str) -> New {
                     .and_where(Expr::col("id").eq(uuid(source)))
                     .take(),
             )
-            .expect("offer projection")
             .take(),
         "jobs",
     )
@@ -519,8 +517,7 @@ pub(super) fn sick(key: &str, amount: &str, total: &str, at: &str) -> Mutation {
                 "urgent_reopened_at",
                 "company_internal",
             ])
-            .select_from(rows)
-            .expect("replacement projection")
+            .select_from_checked(rows)
             .returning(Query::returning().expr(one()))
             .take(),
         business("jobs", "created", uuid(key)),
@@ -542,8 +539,7 @@ fn recorded(events: sea_query::SelectStatement) -> CommonTableExpression {
         Query::insert()
             .into_table(("private", "command_business_activity"))
             .columns(["actor_id", "action", "resource_id", "resource_kind"])
-            .select_from(events)
-            .expect("activity projection")
+            .select_from_checked(events)
             .take(),
     )
 }
@@ -593,7 +589,7 @@ impl Claim<'_> {
         let transition = Query::insert()
             .into_table(("private", "command_transitions"))
             .columns(["actor_id", "action", "resource_id"])
-            .select_from(
+            .select_from_checked(
                 Query::select()
                     .expr(actor())
                     .expr(Expr::Constant("claim.confirmed".into()))
@@ -601,7 +597,6 @@ impl Claim<'_> {
                     .from("changed")
                     .take(),
             )
-            .expect("confirmation projection")
             .take();
         let mut q = WithQuery::new();
         q.cte(cte("changed", write))
@@ -634,8 +629,7 @@ pub(super) fn slots(
             Query::insert()
                 .into_table(("private", "lifecycle_slots"))
                 .columns(["job_id", "starts_at", "ends_at"])
-                .select_from(rows)
-                .expect("slot projection")
+                .select_from_checked(rows)
                 .returning_col("id")
                 .take(),
             "job_sessions",
@@ -645,21 +639,19 @@ pub(super) fn slots(
     let added = Query::insert()
         .into_table(("private", "lifecycle_course_slots"))
         .columns(["course_run_id", "starts_at", "ends_at"])
-        .select_from(rows)
-        .expect("course projection")
+        .select_from_checked(rows)
         .returning(Query::returning().columns(["id", "starts_at", "ends_at"]))
         .take();
     let linked = Query::insert()
         .into_table(("private", "lifecycle_slots"))
         .columns(["job_id", "course_session_id", "starts_at", "ends_at"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .expr(uuid(key))
                 .columns(["id", "starts_at", "ends_at"])
                 .from("added")
                 .take(),
         )
-        .expect("linked projection")
         .returning_col("id")
         .take();
     let event = |source: &'static str, kind: &'static str| {

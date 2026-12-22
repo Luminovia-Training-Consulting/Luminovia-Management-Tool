@@ -1,6 +1,7 @@
 //! Batch writes use ordered bound vectors and compare both amount and
 //! calculation, so concurrent fee-only edits cannot overwrite each other.
 use super::{ReadError, Result, Writes};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::statement;
 use jiff::Timestamp;
 use sea_query::{Expr, ExprTrait, Func, IntoIden, Order, Query, TableRef};
@@ -43,8 +44,7 @@ pub(super) async fn persist(
             Query::insert()
                 .into_table(("private", "price_revenue"))
                 .columns(["job_id", "amount", "calculation", "updated_at"])
-                .select_from(source)
-                .expect("four price columns"),
+                .select_from_checked(source),
         )
     } else {
         source

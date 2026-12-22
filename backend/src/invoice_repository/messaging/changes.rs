@@ -114,8 +114,10 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetChatRetentionPolicyInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Retention {
+pub(crate) struct Retention {
     #[serde(deserialize_with = "Option::deserialize")]
     p_room_id: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]

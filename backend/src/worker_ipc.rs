@@ -199,7 +199,9 @@ pub(crate) fn mac(
     challenge: &[u8; 32],
     body: &[u8],
 ) -> Hmac<Sha256> {
-    let mut h = Hmac::<Sha256>::new_from_slice(key).expect("validated key");
+    let Ok(mut h) = Hmac::<Sha256>::new_from_slice(key) else {
+        panic!("HMAC-SHA256 accepts any key length");
+    };
     h.update(&[domain]);
     h.update(family.bytes());
     h.update(challenge);
@@ -319,7 +321,7 @@ pub(crate) fn decode_reply(bytes: &[u8]) -> Result<Value, Error> {
     if m.len() != 2 || !m.contains_key("data") || !m.contains_key("error") {
         return Err(Error::Reply);
     }
-    let error = m.remove("error").unwrap();
+    let error = m.remove("error").ok_or(Error::Reply)?;
     if !error.is_null() {
         return Err(match error.get("code").and_then(Value::as_str) {
             Some("42501") => Error::Declined(403),
@@ -329,7 +331,7 @@ pub(crate) fn decode_reply(bytes: &[u8]) -> Result<Value, Error> {
             _ => Error::Server,
         });
     }
-    Ok(m.remove("data").unwrap())
+    m.remove("data").ok_or(Error::Reply)
 }
 
 #[cfg(test)]

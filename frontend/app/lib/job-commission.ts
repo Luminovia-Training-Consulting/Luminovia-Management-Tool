@@ -1,7 +1,14 @@
+import type {
+  SetJobCommissionDailyInput,
+  SetJobCommissionFixedTotalInput,
+  SetJobCommissionInput,
+} from '../../shared/generated/rust'
 import { z } from 'zod'
 import type { ScopedRpc } from './scoped-rpc'
 import { readCommission } from './commission-report'
 import type { JobDetail } from './jobs'
+
+export type { SetJobCommissionDailyInput, SetJobCommissionFixedTotalInput, SetJobCommissionInput }
 import {
   countTeachingDays,
   scheduledRateQuote,

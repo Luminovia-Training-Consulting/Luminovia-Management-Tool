@@ -1,4 +1,5 @@
 use super::super::Result;
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text};
 use sea_query::{Expr, ExprTrait, Func, Query};
 use sqlx::{PgConnection, postgres::PgRow};
@@ -47,7 +48,7 @@ pub(super) async fn ensure(db: &mut PgConnection, key: &str) -> Result<()> {
         Query::insert()
             .into_table(("private", "assess_bank_head"))
             .columns(["id", "organisation_id", "author_id", "revision"])
-            .select_from(
+            .select_from_checked(
                 Query::select()
                     .expr(uuid(key))
                     .column("organisation_id")
@@ -56,7 +57,6 @@ pub(super) async fn ensure(db: &mut PgConnection, key: &str) -> Result<()> {
                     .from(("private", "assessment_course"))
                     .take(),
             )
-            .expect("fixed head projection")
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(s, a).execute(db).await?;

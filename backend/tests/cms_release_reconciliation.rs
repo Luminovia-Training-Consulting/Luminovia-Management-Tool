@@ -34,11 +34,27 @@ if [[ "${1:-}" == "release" && "${2:-}" == "upload" ]]; then
   [[ "$is_draft" == "true" ]] || exit 10
   has_asset="$(jq -r --arg n "$name" 'any(.releases[0].assets[]; .name == $n)' "$state_file")"
   [[ "$has_asset" == "false" ]] || exit 11
+  not_found_left="$(jq -r '.uploadNotFoundCount // 0' "$state_file")"
+  if [[ "$not_found_left" -gt 0 ]]; then
+    jq '.uploadNotFoundCount -= 1 | .uploadAttempts = ((.uploadAttempts // 0) + 1)' "$state_file" | write_state
+    commit_before="$(jq -r '.commitThenNotFoundAsset // ""' "$state_file")"
+    if [[ "$commit_before" == "$name" ]]; then
+      size="$(wc -c < "$file_path" | tr -d '[:space:]')"
+      digest="sha256:$(sha256sum -- "$file_path" | cut -d ' ' -f 1)"
+      jq --arg n "$name" --argjson s "$size" --arg d "$digest" '
+        .releases[0].assets += [{name: $n, state: "uploaded", size: $s, digest: $d}]
+        | .writes += [$n]
+      ' "$state_file" | write_state
+    fi
+    printf '%s\n' 'Release not found' >&2
+    exit 1
+  fi
   size="$(wc -c < "$file_path" | tr -d '[:space:]')"
   digest="sha256:$(sha256sum -- "$file_path" | cut -d ' ' -f 1)"
   jq --arg n "$name" --argjson s "$size" --arg d "$digest" '
     .releases[0].assets += [{name: $n, state: "uploaded", size: $s, digest: $d}]
     | .writes += [$n]
+    | .uploadAttempts = ((.uploadAttempts // 0) + 1)
   ' "$state_file" | write_state
   interrupt="$(jq -r '.interruptAfter // ""' "$state_file")"
   if [[ "$interrupt" == "$name" ]]; then
@@ -107,7 +123,7 @@ elif [[ "$route" == *"/actions/workflows/"* ]]; then
 elif [[ "$route" == *"/releases?per_page=100" ]]; then
   fails="$(jq -r '.inventoryFails // false' "$state_file")"
   [[ "$fails" != "true" ]] || exit 8
-  jq -c '[.releases]' "$state_file"
+  jq -c 'if (.omitCreatedFromList == true) and ((.writes // []) | index("create") != null) then [[]] else [.releases] end' "$state_file"
 elif [[ "$route" == *"/git/matching-refs/"* ]]; then
   jq -c --arg tag "$tag" '
     if (.tagCommit // "") != "" then
@@ -431,4 +447,50 @@ fn existing_published_release_must_be_immutable_and_tagged_to_exact_commit() {
         assert_eq!(out.status.code() == Some(0), accepted, "{label}");
         assert_eq!(f.state()["writes"], json!([]), "{label}");
     }
+}
+
+#[test]
+fn newly_created_draft_omitted_from_list_still_uploads_and_publishes() {
+    if !host_has_shell_tools() {
+        eprintln!("SKIP cms_release_reconciliation: requires bash, jq, and sha256sum.");
+        return;
+    }
+    let f = Fixture::new(json!({
+        "omitCreatedFromList": true,
+        "uploadNotFoundCount": 1
+    }));
+    let out = f.run(None);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        f.state()["writes"],
+        json!([
+            "create",
+            "cms-release.json",
+            "cms-release.tar.gz",
+            "publish"
+        ])
+    );
+    assert_eq!(f.state()["uploadAttempts"], json!(3));
+}
+
+#[test]
+fn upload_release_not_found_does_not_retry_if_asset_was_already_committed() {
+    if !host_has_shell_tools() {
+        eprintln!("SKIP cms_release_reconciliation: requires bash, jq, and sha256sum.");
+        return;
+    }
+    let f = Fixture::new(json!({
+        "omitCreatedFromList": true,
+        "uploadNotFoundCount": 2,
+        "commitThenNotFoundAsset": "cms-release.json"
+    }));
+    let out = f.run(None);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(f.state()["uploadAttempts"], json!(1));
+    assert_eq!(f.state()["writes"], json!(["create", "cms-release.json"]));
 }

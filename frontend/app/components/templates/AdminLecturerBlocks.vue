@@ -55,7 +55,7 @@ async function loadCompanies(reset = false) {
       await scopedRpc(ctx, 'organisation_directory', {
         p_lookup: 'companies',
         active: true,
-        ...(after ? { after } : {}),
+        after: after ?? null,
       }),
       after,
     )

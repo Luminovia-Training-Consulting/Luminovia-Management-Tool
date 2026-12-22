@@ -1,12 +1,11 @@
 //! One position per new order, including copies of historical multi-position
 //! orders. Preserve the existing hook for older clients and nested writes.
 use super::business_activity::sql;
+use luminovia_backend::invoice_repository::CapacityWrite;
 use luminovia_backend::invoice_repository::JobRevision;
 use luminovia_backend::invoice_repository::activity_fingerprint;
+use luminovia_backend::single_capacity_sql as queries;
 use std::io::{self, Write};
-#[path = "../../single_capacity_sql.rs"]
-mod queries;
-use luminovia_backend::invoice_repository::CapacityWrite;
 // Prior installer inputs remain valid during the rolling upgrade.
 pub(crate) const ASSIGNMENT: &str =
     "452a94c3aa253f13b85cab0933ae0ca503a33ddd41d918acef385430cccfdec1";

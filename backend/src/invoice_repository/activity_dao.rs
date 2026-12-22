@@ -1,4 +1,5 @@
 //! Build the same typed write and event CTEs used by the installer signatures.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::statement;
 use sea_query::{
     CommonTableExpression, Expr, Func, Query, SelectStatement, SubQueryStatement, WithQuery,
@@ -68,8 +69,7 @@ fn journal(
     event
         .into_table(("private", event_view))
         .columns(fields.iter().copied())
-        .select_from(events)
-        .expect("fixed activity fields");
+        .select_from_checked(events);
     let mut query = WithQuery::new();
     query.cte(changed);
     if let Some(mut rows) = result {

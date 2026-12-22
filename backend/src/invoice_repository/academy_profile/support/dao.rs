@@ -1,4 +1,5 @@
 use super::{PgConnection, Result, Subject};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{
     CommonTableExpression, Expr, ExprTrait, Func, OnConflict, Order, Query, SelectStatement,
@@ -154,8 +155,7 @@ fn journal(
     let record = Query::insert()
         .into_table(("private", "journal_support"))
         .columns(["actor_id", "action", "resource_id"])
-        .select_from(events)
-        .expect("fixed support journal fields")
+        .select_from_checked(events)
         .on_conflict(OnConflict::new().do_nothing().to_owned())
         .take();
     let mut q = WithQuery::new();

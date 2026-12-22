@@ -14,12 +14,12 @@ const BAD: ReadError = ReadError::BadRequest;
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 pub const BATCH: &str = "/rest/v1/rpc/course_json_batch_existing";
 mod dao;
-pub(super) mod intake;
+pub(crate) mod intake;
 mod portable_dao;
 mod publication_dao;
 pub use intake::{filled_job_activity_hooks, filled_job_statement, import_template_activity_hooks};
-pub(super) mod portable;
-pub(super) mod publication;
+pub(crate) mod portable;
+pub(crate) mod publication;
 mod wire_read_dao;
 const PUBLICATION: &str = "/rest/v1/rpc/course_offer_publication_preview";
 const EXPORT: &str = "/rest/v1/rpc/course_json_export";
@@ -30,28 +30,45 @@ fn default_limit() -> usize {
     30
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CourseJsonLecturerCandidatesInput")
+)]
 #[serde(deny_unknown_fields)]
-struct People {
+pub(crate) struct People {
     p_roster_organisation_ids: Vec<String>,
     p_marketplace_organisation_ids: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
     #[serde(default = "default_limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<usize>", optional))]
     p_limit: usize,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CourseJsonMarketplaceLecturerCandidatesInput")
+)]
 #[serde(deny_unknown_fields)]
-struct Market {
+pub(crate) struct Market {
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Vec<String>>", optional))]
     p_organisation_ids: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
     #[serde(default = "default_limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<usize>", optional))]
     p_limit: usize,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseJsonBatchExistingInput"))]
 #[serde(deny_unknown_fields)]
-struct Batch {
+pub(crate) struct Batch {
     p_items: Vec<Value>,
 }
 enum Query {

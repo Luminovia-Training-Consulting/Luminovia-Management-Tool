@@ -1,3 +1,4 @@
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
 use sqlx::{PgConnection, postgres::PgQueryResult};
@@ -44,8 +45,7 @@ pub(super) async fn selection(
                 "portal_origin",
                 "expires_at",
             ])
-            .select_from(source)
-            .expect("fixed selection columns"),
+            .select_from_checked(source),
     );
     sqlx::query_with(sql, args).execute(db).await
 }
@@ -85,8 +85,7 @@ pub(super) async fn hint(db: &mut PgConnection, h: Hint) -> Result<PgQueryResult
                 "resource_link_id",
                 "portal_origin",
             ])
-            .select_from(source)
-            .expect("fixed hint columns"),
+            .select_from_checked(source),
     );
     sqlx::query_with(sql, args).execute(db).await
 }
@@ -134,8 +133,7 @@ pub(super) async fn grant(db: &mut PgConnection, g: Grant) -> Result<PgQueryResu
                 "allow_grades",
                 "expires_at",
             ])
-            .select_from(source)
-            .expect("fixed grant columns"),
+            .select_from_checked(source),
     );
     sqlx::query_with(sql, args).execute(db).await
 }

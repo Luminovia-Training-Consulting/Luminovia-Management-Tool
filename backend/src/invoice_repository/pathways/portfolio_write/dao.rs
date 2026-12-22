@@ -1,4 +1,5 @@
 use super::super::{PgConnection, Result};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::{Expr, ExprTrait, Query};
 use serde_json::Value;
@@ -278,8 +279,7 @@ pub(super) async fn copy_evidence(
         Query::insert()
             .into_table(("private", "path_port_evidence"))
             .columns(["entry_id", "revision", "version_id"])
-            .select_from(select)
-            .expect("fixed evidence projection"),
+            .select_from_checked(select),
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())

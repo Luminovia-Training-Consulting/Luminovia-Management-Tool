@@ -2,15 +2,19 @@ use super::*;
 mod dao;
 pub(super) use dao::signatures;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetCourseMeetingLinkInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Link {
+pub(crate) struct Link {
     p_run_id: String,
     p_url: Option<String>,
     p_expected_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetCourseCompanyPlatformInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Platform {
+pub(crate) struct Platform {
     p_run_id: String,
     p_expected_version: i32,
 }

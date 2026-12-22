@@ -19,13 +19,17 @@ pub(super) async fn navigation(db: &mut PgConnection, p: Job) -> Result<Value> {
     )
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobPickerInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Request {
+pub(crate) struct Request {
     p_purpose: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
     p_cursor: Option<Cursor>,
     #[serde(default = "size")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<usize>", optional))]
     p_limit: usize,
     p_selected_id: Option<String>,
 }
@@ -33,8 +37,10 @@ fn size() -> usize {
     40
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobPickerCursor"))]
 #[serde(deny_unknown_fields)]
-struct Cursor {
+pub(crate) struct Cursor {
     at: String,
     id: String,
     fingerprint: String,

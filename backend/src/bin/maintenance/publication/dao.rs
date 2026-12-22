@@ -1,6 +1,7 @@
 //! Transaction-local publication scope. Only the fixed table lock and
 //! installer-fingerprinted audit command require native statement text.
 use super::{Attempt, Failure, PgConnection, Result, Value, one};
+use luminovia_backend::invoice_repository::builder::SelectFromChecked as _;
 use luminovia_backend::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Func, JoinType, LockBehavior, LockType, Order, Query};
 const NS: &str = "portal_publication";
@@ -178,8 +179,7 @@ pub(super) async fn promote(db: &mut PgConnection, next: i32, actor: &str) -> Re
         Query::insert()
             .into_table((NS, "revisions"))
             .columns(["course_run_id", "version", "content", "published_by"])
-            .select_from(source)
-            .expect("four revision fields"),
+            .select_from_checked(source),
     );
     one(sqlx::query_with(s, v).execute(&mut *db).await?)?;
     let (s, v) = statement(Query::delete().from_table((NS, "draft")));

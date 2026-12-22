@@ -55,16 +55,6 @@ pub enum HttpMethod {
     Put,
 }
 
-impl HttpMethod {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Get => "GET",
-            Self::Post => "POST",
-            Self::Put => "PUT",
-        }
-    }
-}
-
 /// Per-request options for `GitHubTransport`.
 #[derive(Clone, Copy, Debug)]
 pub struct RequestOptions<'a> {

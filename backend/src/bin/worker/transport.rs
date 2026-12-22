@@ -43,7 +43,9 @@ impl Peer {
         Ok(Self { worker, key })
     }
     fn mac(&self, domain: u8, challenge: &[u8; 32], data: &[u8]) -> Hmac<Sha256> {
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.key).expect("fixed HMAC key size");
+        let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(&self.key) else {
+            panic!("HMAC-SHA256 accepts any key length");
+        };
         mac.update(&[domain]);
         mac.update(self.worker.family().as_bytes());
         mac.update(challenge);

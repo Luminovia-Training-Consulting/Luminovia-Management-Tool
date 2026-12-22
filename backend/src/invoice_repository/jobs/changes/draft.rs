@@ -3,8 +3,10 @@ use crate::invoice_repository::jobs::change_activity_dao as writes;
 use crate::invoice_repository::training::receipts::fingerprint;
 use validation::normalize;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveAssignmentChangeInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Save {
+pub(crate) struct Save {
     p_id: Option<String>,
     p_claim_id: String,
     p_request_id: String,

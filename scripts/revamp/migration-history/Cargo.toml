@@ -9,7 +9,7 @@ publish = false
 sea-query = { version = "=1.0.2", default-features = false, features = ["backend-postgres"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 sha2 = "0.10"
-base64 = "0.22"
+base64 = "0.23"
 bcrypt = { version = "0.17", default-features = false, features = ["std", "zeroize"] }
 hmac = "0.12"
 pbkdf2 = "0.12"
@@ -19,9 +19,9 @@ sha1 = "0.10"
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 
-zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2"] }
 tempfile = "3"
-tar = { version = "0.4.46", default-features = false }
+tar = { version = "0.4.47", default-features = false }
 redb = { version = "3", default-features = false }
 time = { version = "0.3.55", features = ["formatting", "parsing"] }
 
@@ -30,6 +30,20 @@ rustix = { version = "1.1.6", features = ["fs", "process", "event"] }
 
 [lints.rust]
 unsafe_code = "forbid"
+dead_code = "deny"
+unused_variables = "deny"
+unused_imports = "deny"
+unused_mut = "deny"
+
+[lints.clippy]
+all = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
 
 [profile.release]
 opt-level = 3

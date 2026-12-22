@@ -2,7 +2,7 @@
 //! repeatable-read snapshot and signed minor units even on overpaid invoices.
 mod dao;
 mod position;
-pub(super) mod reconciliation;
+pub(crate) mod reconciliation;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes,
     period::bounded,
@@ -16,8 +16,10 @@ use serde_json::{Value, json};
 use sqlx::{Row, postgres::PgRow};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AccountingSettlementInput"))]
 #[serde(deny_unknown_fields)]
-struct Args {
+pub(crate) struct Args {
     p_invoice_id: String,
 }
 pub struct SettlementRequest {

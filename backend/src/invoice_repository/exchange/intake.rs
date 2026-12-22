@@ -83,14 +83,17 @@ impl From<sqlx::Error> for Failure {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ImportCourseJsonInput"))]
 #[serde(deny_unknown_fields)]
-struct Args {
+pub(crate) struct Args {
     p_request_id: String,
     #[serde(deserialize_with = "Option::deserialize")]
     p_organisation_id: Option<String>,
     p_payload: Value,
     p_publish: bool,
     #[serde(default, deserialize_with = "required_bool")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_create_copy: Option<bool>,
 }
 fn required_bool<'de, D: serde::Deserializer<'de>>(

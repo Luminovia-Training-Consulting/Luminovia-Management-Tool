@@ -1,4 +1,4 @@
-pub(super) const HISTORICAL: &[&str] = &[
+pub const HISTORICAL: &[&str] = &[
     "supabase/functions/_shared/invitation-rejection-legacy.ts",
     "supabase/functions/_shared/portal-http-methods.ts",
     "supabase/functions/_shared/rpc-client-legacy.ts",
@@ -44,14 +44,14 @@ pub(super) const HISTORICAL: &[&str] = &[
     "supabase/functions/website-enquiries/legacy.ts",
 ];
 
-pub(super) const ASSETS: &[&str] = &[
+pub const ASSETS: &[&str] = &[
     "supabase/functions/course-documents/assets/DejaVuSans.ttf",
     "supabase/functions/course-documents/assets/LICENSE-DejaVu.txt",
     "supabase/functions/course-documents/assets/README.md",
 ];
 
 // Retired compose source files, never database catalogue objects or volumes.
-pub(super) const COMPOSE: &[&str] = &[
+pub const COMPOSE: &[&str] = &[
     "deploy/hostinger/finance/native-compose.yml",
     "deploy/hostinger/supabase/upstream/volumes/db/logs.sql",
     "deploy/hostinger/supabase/upstream/volumes/db/pooler.sql",

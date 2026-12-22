@@ -1,5 +1,6 @@
 //! Permission views check the exact prepared statement text. A single bound
 //! UUID array keeps the signature independent of request size and ordering.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid_set};
 use sea_query::{
     Expr, ExprTrait, JoinType, LockType, Order, Query, SelectStatement, extension::postgres::PgFunc,
@@ -78,8 +79,7 @@ impl ImportTopics {
         Query::insert()
             .into_table(("private", table))
             .columns([key, "topic_id"])
-            .select_from(rows)
-            .expect("fixed topic fields")
+            .select_from_checked(rows)
             .take()
     }
     pub fn replacement(previous: &str) -> Option<&'static str> {
@@ -131,8 +131,7 @@ impl ImportTopics {
         Query::insert()
             .into_table(view)
             .columns(["template_id", "topic_id"])
-            .select_from(rows)
-            .expect("fixed topic copy")
+            .select_from_checked(rows)
             .take()
     }
     fn series_signature() -> &'static str {

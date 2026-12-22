@@ -1,7 +1,9 @@
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveAccountProfileInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_payload: Value,
 }
 pub(super) async fn get(db: &mut PgConnection, _: Empty) -> Result<Value> {

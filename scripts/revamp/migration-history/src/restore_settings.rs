@@ -21,7 +21,7 @@ pub(crate) fn identifier(input: &str) -> io::Result<String> {
 pub(crate) fn data(input: &str) -> Expr {
     let mut hex = String::with_capacity(input.len() * 2);
     for byte in input.as_bytes() {
-        write!(hex, "{byte:02x}").unwrap();
+        let _ = write!(hex, "{byte:02x}");
     }
     Func::cust("pg_catalog.convert_from")
         .arg(Func::cust("pg_catalog.decode").arg(hex).arg("hex"))

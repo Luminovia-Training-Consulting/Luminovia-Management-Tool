@@ -12,8 +12,13 @@ use super::{
 use jiff::Timestamp;
 use sqlx::postgres::PgRow;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CourseOfferPublicationPreviewInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository) struct Request {
+pub(crate) struct Request {
     pub(in crate::invoice_repository) p_job_id: String,
 }
 fn string<'a>(row: &'a PgRow, name: &str) -> Result<Option<&'a str>> {

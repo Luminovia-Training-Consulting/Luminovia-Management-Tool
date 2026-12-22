@@ -8,6 +8,7 @@ use crate::{
     invoice_repository::commission::daily_split,
     platform_split::{Budget, Split, lecturer_share},
 };
+use serde::Deserialize;
 use serde_json::Value;
 use sqlx::{PgConnection, Row, postgres::PgRow};
 
@@ -20,60 +21,121 @@ pub(super) struct Request {
     fixed: Option<i64>,
     pub(super) clear_daily: bool,
 }
-fn scaled(v: &Value, max: i64) -> Option<i64> {
-    let n = crate::dashboard::cents(v.as_number()?).ok()?;
-    (0..=max).contains(&n).then_some(n)
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetJobCommissionInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PercentContract {
+    p_job_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    p_gross_amount: serde_json::Number,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    p_gross_total_amount: serde_json::Number,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number | null", optional))]
+    p_platform_percent: Option<serde_json::Number>,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetJobCommissionDailyInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DailyContract {
+    p_job_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    p_gross_amount: serde_json::Number,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    p_gross_total_amount: serde_json::Number,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    p_platform_share_per_teaching_day: serde_json::Number,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SetJobCommissionFixedTotalInput")
+)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FixedContract {
+    p_job_id: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    p_gross_amount: serde_json::Number,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    p_gross_total_amount: serde_json::Number,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
+    p_platform_share_fixed_total: serde_json::Number,
+}
+fn scaled_num(n: &serde_json::Number, max: i64) -> Option<i64> {
+    let cents = crate::dashboard::cents(n).ok()?;
+    (0..=max).contains(&cents).then_some(cents)
+}
+fn parse_budget(
+    job_id: String,
+    rate: &serde_json::Number,
+    total: &serde_json::Number,
+) -> Option<(String, Budget)> {
+    parse_uuid_bytes(&job_id).ok()?;
+    let budget = Budget {
+        rate: scaled_num(rate, MAX)?,
+        total: scaled_num(total, MAX)?,
+    };
+    if budget.rate == 0 || budget.total == 0 {
+        return None;
+    }
+    Some((job_id, budget))
 }
 const MAX: i64 = 999_999_999_999;
 impl Request {
     pub fn parse(path: &str, body: &[u8]) -> Option<Self> {
-        let raw: Value = arguments(body)?;
-        let (route, field) = match path {
-            PERCENT => ("/rpc/set_job_commission", "p_platform_percent"),
-            DAILY => (
-                "/rpc/set_job_commission_daily",
-                "p_platform_share_per_teaching_day",
-            ),
-            FIXED => (
-                "/rpc/set_job_commission_fixed_total",
-                "p_platform_share_fixed_total",
-            ),
+        let (route, id, budget, percent, daily, fixed) = match path {
+            PERCENT => {
+                let raw: PercentContract = arguments(body)?;
+                let (id, budget) =
+                    parse_budget(raw.p_job_id, &raw.p_gross_amount, &raw.p_gross_total_amount)?;
+                let percent = match raw.p_platform_percent.as_ref() {
+                    Some(n) => Some(scaled_num(n, 10_000)?),
+                    None => None,
+                };
+                ("/rpc/set_job_commission", id, budget, percent, None, None)
+            }
+            DAILY => {
+                let raw: DailyContract = arguments(body)?;
+                let (id, budget) =
+                    parse_budget(raw.p_job_id, &raw.p_gross_amount, &raw.p_gross_total_amount)?;
+                let daily = Some(scaled_num(&raw.p_platform_share_per_teaching_day, MAX)?);
+                (
+                    "/rpc/set_job_commission_daily",
+                    id,
+                    budget,
+                    None,
+                    daily,
+                    None,
+                )
+            }
+            FIXED => {
+                let raw: FixedContract = arguments(body)?;
+                let (id, budget) =
+                    parse_budget(raw.p_job_id, &raw.p_gross_amount, &raw.p_gross_total_amount)?;
+                let fixed = Some(scaled_num(&raw.p_platform_share_fixed_total, budget.total)?);
+                (
+                    "/rpc/set_job_commission_fixed_total",
+                    id,
+                    budget,
+                    None,
+                    None,
+                    fixed,
+                )
+            }
             _ => return None,
         };
-        if raw.as_object()?.keys().any(|k| {
-            k != field
-                && !matches!(
-                    k.as_str(),
-                    "p_job_id" | "p_gross_amount" | "p_gross_total_amount"
-                )
-        }) {
-            return None;
-        }
-        let id = raw["p_job_id"].as_str()?.to_owned();
-        parse_uuid_bytes(&id).ok()?;
-        let budget = Budget {
-            rate: scaled(&raw["p_gross_amount"], MAX)?,
-            total: scaled(&raw["p_gross_total_amount"], MAX)?,
-        };
-        if budget.rate == 0 || budget.total == 0 {
-            return None;
-        }
-        let mut r = Self {
+        Some(Self {
             path: route,
             id,
             budget,
-            percent: None,
-            daily: None,
-            fixed: None,
+            percent,
+            daily,
+            fixed,
             clear_daily: false,
-        };
-        match path {
-            DAILY => r.daily = Some(scaled(&raw[field], MAX)?),
-            FIXED => r.fixed = Some(scaled(&raw[field], budget.total)?),
-            PERCENT if !raw[field].is_null() => r.percent = Some(scaled(&raw[field], 10_000)?),
-            _ => {}
-        }
-        Some(r)
+        })
     }
 }
 fn previous(row: &PgRow, key: &str) -> Result<Option<i64>> {

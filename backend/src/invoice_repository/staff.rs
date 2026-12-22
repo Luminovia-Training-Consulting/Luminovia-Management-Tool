@@ -13,13 +13,23 @@ use sqlx::postgres::PgRow;
 pub(super) use wire_read_dao::allowed;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "StaffLecturerFinanceAccountsInput")
+)]
 #[serde(deny_unknown_fields)]
-struct Search {
+pub(crate) struct Search {
     p_search: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "StaffLecturerFinancePeriodInput")
+)]
 #[serde(deny_unknown_fields)]
-struct Period {
+pub(crate) struct Period {
     p_lecturer_id: String,
     p_from: String,
     p_until: String,

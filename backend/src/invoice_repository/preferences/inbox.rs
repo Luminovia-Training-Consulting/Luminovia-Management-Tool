@@ -8,15 +8,20 @@ use std::collections::BTreeSet;
 const DENIED: ReadError = ReadError::Denied;
 const CHUNK: usize = 512;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "NotificationInboxInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_unread_only: bool,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default, deserialize_with = "number")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_limit: Option<u16>,
     #[serde(default, deserialize_with = "number")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
     p_window_pages: Option<u16>,
 }
 fn number<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<u16>, D::Error> {
@@ -26,11 +31,14 @@ fn yes() -> bool {
     true
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "MarkNotificationsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Mark {
+pub(crate) struct Mark {
     p_ids: Option<Vec<String>>,
     p_all_before: Option<String>,
     #[serde(default = "yes")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_read: bool,
 }
 fn key(id: String) -> Result<String> {

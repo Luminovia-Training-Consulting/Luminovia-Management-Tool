@@ -11,8 +11,10 @@ pub(super) struct Detail {
     p_job_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "MyAssignmentFeesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Fees {
+pub(crate) struct Fees {
     p_actor: String,
     p_job_ids: Vec<String>,
 }

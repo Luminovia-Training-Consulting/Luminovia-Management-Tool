@@ -9,12 +9,15 @@ pub(super) struct Draft {
     p_payload: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademyLearningActionInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct ActionInput {
+pub(crate) struct ActionInput {
     p_run_id: String,
     p_action: String,
     p_payload: Value,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_expected_version: i32,
 }
 async fn actor(db: &mut PgConnection) -> Result<()> {

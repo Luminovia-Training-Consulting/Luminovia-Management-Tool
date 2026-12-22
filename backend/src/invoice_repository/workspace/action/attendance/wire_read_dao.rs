@@ -1,4 +1,5 @@
 use super::{PgConnection, Result};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::{Expr, ExprTrait, Query};
 use sqlx::postgres::PgRow;
@@ -159,8 +160,7 @@ fn report_statement(session: &str) -> sea_query::InsertStatement {
     Query::insert()
         .into_table(("private", "ws_edit_attendance"))
         .columns(["session_id", "user_id", "state"])
-        .select_from(row)
-        .expect("fixed attendance fields")
+        .select_from_checked(row)
         .take()
 }
 pub fn attendance_signatures() -> (&'static str, &'static str) {

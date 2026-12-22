@@ -100,12 +100,6 @@ pub async fn validate_wire(wire: &str) -> Result<Value, CliError> {
     Ok(window)
 }
 
-/// Validate terms value and return `[starts, expires, grace]` window JSON.
-pub async fn validate_academy_licence_terms(terms: &Value) -> Result<Value, CliError> {
-    let wire = serde_json::to_string(terms).map_err(|_| CliError::new("academy_licence_terms"))?;
-    validate_wire(&wire).await
-}
-
 /// Sign validated Academy licence terms with an Ed25519 PKCS#8 private key PEM.
 pub async fn sign_academy_licence(
     terms: &Value,

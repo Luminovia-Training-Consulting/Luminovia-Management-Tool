@@ -50,7 +50,11 @@ export async function customerCompanies(ctx: AdminContext) {
 export async function readCustomer(ctx: AdminContext, company: string) {
   requireAdminRoute(ctx, '/admin/white-label')
   return receipt.parse(
-    await scopedRpc(ctx, 'academy_customer_setup', { p_organisation_id: z.uuid().parse(company) }),
+    await scopedRpc(ctx, 'academy_customer_setup', {
+      p_organisation_id: z.uuid().parse(company),
+      p_expected_revision: null,
+      p_settings: null,
+    }),
   )
 }
 export function parseCustomerDraft(text: string) {

@@ -9,6 +9,7 @@ use std::fmt;
 pub struct PreviewConfigError(&'static str);
 
 impl PreviewConfigError {
+    #[cfg(test)]
     pub const fn message(&self) -> &'static str {
         self.0
     }

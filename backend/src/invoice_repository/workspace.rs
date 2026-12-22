@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::HashMap;
-pub(super) mod action;
+pub(crate) mod action;
 pub use action::{
     attendance_signatures, certificate_activity_hooks, created_ws_edit_settings_hooks,
     updated_ws_edit_settings_hooks,
@@ -55,13 +55,17 @@ super::api_routes::api_routes! {
  Change(action::Input),"course_workspace_action",true,action::execute;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseWorkspaceRunInput"))]
 #[serde(deny_unknown_fields)]
-struct Run {
+pub(crate) struct Run {
     p_run_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseWorkspaceNavigationInput"))]
 #[serde(untagged, deny_unknown_fields)]
-enum Navigation {
+pub(crate) enum Navigation {
     Course {
         p_run_id: String,
         p_include_syllabus: Value,
@@ -69,8 +73,10 @@ enum Navigation {
     Basic(Run),
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseWorkspaceDetailInput"))]
 #[serde(untagged, deny_unknown_fields)]
-enum Detail {
+pub(crate) enum Detail {
     Browser {
         p_run_id: String,
         p_projection: String,
@@ -78,8 +84,10 @@ enum Detail {
     Full(Run),
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "MyCourseWorkspacesInput"))]
 #[serde(untagged, deny_unknown_fields)]
-enum Catalogue {
+pub(crate) enum Catalogue {
     Full {},
     Page {
         p_after_starts_at: Option<String>,

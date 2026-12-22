@@ -9,23 +9,30 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 mod dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseCloseoutKeyInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Key {
+pub(crate) struct Key {
     p_course_run_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ConfirmCourseCloseoutInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Confirm {
+pub(crate) struct Confirm {
     p_course_run_id: String,
     p_review_token: String,
     p_assignees: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseCloseoutFollowupsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 fn limit() -> i64 {

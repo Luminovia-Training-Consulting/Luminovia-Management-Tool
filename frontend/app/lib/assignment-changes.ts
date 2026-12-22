@@ -1,3 +1,4 @@
+import type { JsonValue } from '../../shared/generated/rust'
 import { z } from 'zod'
 import { DateTime } from 'luxon'
 import {
@@ -64,9 +65,10 @@ export async function fetchCases(
   const page = assignmentChangeCasePageSchema.parse(
     await rpc('assignment_change_cases_page', {
       p_history: history,
-      ...(scope.job && { p_job_id: scope.job }),
-      ...(scope.claim && { p_claim_id: scope.claim }),
-      ...(cursor && { p_after_at: cursor.at, p_after_id: cursor.id }),
+      p_job_id: scope.job ?? null,
+      p_claim_id: scope.claim ?? null,
+      p_after_at: cursor?.at ?? null,
+      p_after_id: cursor?.id ?? null,
     }),
   )
   if (
@@ -208,7 +210,8 @@ export async function fetchWithdrawals(
   const page = withdrawals.parse(
     await rpc('assignment_withdrawal_cases', {
       p_history: history,
-      ...(cursor && { p_after_at: cursor.at, p_after_id: cursor.id }),
+      p_after_at: cursor?.at ?? null,
+      p_after_id: cursor?.id ?? null,
     }),
   )
   if (page.next_cursor && (!page.items.length || page.next_cursor.id === cursor?.id))
@@ -361,7 +364,7 @@ export function changePayload(row: Original, form: ChangeForm, manage: boolean) 
     }
   }
   if (form.mode !== 'general') throw new Error('denied')
-  const changes: Record<string, unknown> = {}
+  const changes: { [key: string]: JsonValue } = {}
   if (!rights.shared) {
     if (form.scope.length > 12000 || form.scope.includes('\0')) throw new Error('scope')
     changes.scope = form.scope

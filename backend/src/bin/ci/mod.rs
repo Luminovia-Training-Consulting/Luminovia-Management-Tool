@@ -71,13 +71,7 @@ pub enum CiError {
     Policy(String),
     Subprocess(String),
     SecurityScan(String),
-    Aggregate(Vec<CiError>, String),
-}
-
-impl CiError {
-    pub fn message(&self) -> String {
-        self.to_string()
-    }
+    Aggregate(String),
 }
 
 impl fmt::Display for CiError {
@@ -92,7 +86,7 @@ impl fmt::Display for CiError {
             | Self::Policy(msg)
             | Self::Subprocess(msg)
             | Self::SecurityScan(msg)
-            | Self::Aggregate(_, msg) => f.write_str(msg),
+            | Self::Aggregate(msg) => f.write_str(msg),
         }
     }
 }

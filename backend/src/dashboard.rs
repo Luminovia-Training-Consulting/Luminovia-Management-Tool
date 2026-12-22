@@ -9,8 +9,13 @@ use std::collections::BTreeMap;
 pub struct InvalidSummary;
 
 #[derive(Copy, Clone, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "DashboardScopeKind", rename_all = "lowercase")
+)]
 #[serde(rename_all = "lowercase", try_from = "String")]
-enum Kind {
+pub(crate) enum Kind {
     Platform,
     Client,
     Lecturer,
@@ -30,12 +35,16 @@ impl TryFrom<String> for Kind {
 }
 
 #[derive(Deserialize, Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DashboardFinancialSummaryRow"))]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Row {
     kind: Kind,
     currency: String,
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number"))]
     amount: Number,
     #[serde(deserialize_with = "Option::deserialize")]
+    #[cfg_attr(feature = "ts-bindings", ts(type = "number | null"))]
     accepted_gross: Option<Number>,
     #[serde(deserialize_with = "Option::deserialize")]
     organisation_id: Option<String>,

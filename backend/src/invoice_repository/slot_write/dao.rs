@@ -1,4 +1,5 @@
 use super::Target;
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use futures_core::stream::BoxStream;
 use sea_query::{
@@ -47,8 +48,7 @@ fn insert(
     Query::insert()
         .into_table(("private", target.views().1))
         .columns(["claim_id", "lecturer_id", "starts_at", "ends_at"])
-        .select_from(slots)
-        .expect("fixed assignment fields")
+        .select_from_checked(slots)
         .take()
 }
 pub(super) async fn lock(db: &mut PgConnection) -> Result<bool, Error> {
@@ -182,8 +182,7 @@ impl JobSlots {
         let write = Query::insert()
             .into_table(("private", target))
             .columns(["job_id", "course_session_id", "starts_at", "ends_at"])
-            .select_from(slots)
-            .expect("fixed job session fields")
+            .select_from_checked(slots)
             .returning_col("id")
             .take();
         business_write(

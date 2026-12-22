@@ -32,15 +32,19 @@ fn default_limit() -> i32 {
     40
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "UnifiedSearchInput"))]
 #[serde(deny_unknown_fields)]
-struct Query {
+pub(crate) struct Query {
     p_query: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_kind: String,
     p_after_kind: Option<String>,
     p_after_title: Option<String>,
     p_after_id: Option<String>,
     #[serde(default = "default_limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_limit: i32,
 }
 struct Cursor {

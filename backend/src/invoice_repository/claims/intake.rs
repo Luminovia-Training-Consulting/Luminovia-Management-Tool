@@ -30,7 +30,6 @@ pub(super) struct Review {
     p_request_id: String,
 }
 
-#[allow(dead_code)]
 mod dao;
 
 // Batch the two distinct sources for a page. An approved receipt is immutable.

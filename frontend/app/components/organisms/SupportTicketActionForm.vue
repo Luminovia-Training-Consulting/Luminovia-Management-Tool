@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
 import {
   actions,
   priorities,
@@ -11,7 +12,9 @@ import {
   type TicketEdit,
 } from '~/lib/support'
 import { acceptedFiles } from '~/lib/document-upload'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -34,6 +37,11 @@ const emit = defineEmits<{
   submit: []
   cancel: []
 }>()
+
+const deleteConfirmed = ref(false)
+watch([() => props.action, () => props.reviewed.version], () => {
+  deleteConfirmed.value = false
+})
 
 function patch(update: Partial<TicketEdit>) {
   emit('update:edit', { ...props.edit, ...update })
@@ -133,14 +141,43 @@ function patchRelation(key: (typeof relations)[number][0], value: string | undef
         >{{ edit.internal ? 'Nur für das Supportteam' : 'Für alle Ticketbeteiligten' }}</Button
       >
     </template>
+    <template v-if="action === 'delete'">
+      <Alert tone="destructive">
+        Das Ticket sowie alle zugehörigen Nachrichten, Anhänge und Verlaufsdaten werden unwiderruflich
+        gelöscht. Es gibt keinen Papierkorb.
+      </Alert>
+      <label
+        >Begründung (mindestens 5 Zeichen)<Textarea
+          :model-value="edit.reason"
+          minlength="5"
+          maxlength="2000"
+          required
+          :disabled="busy"
+          @update:model-value="patch({ reason: $event ?? '' })"
+      /></label>
+      <Checkbox v-model="deleteConfirmed" :disabled="busy">Endgültige Löschung bestätigen</Checkbox>
+    </template>
     <div class="flex flex-wrap gap-2">
-      <Button type="submit" :disabled="busy || loading || stale || (action === 'attach' && !file)">{{
-        action === 'reply'
-          ? 'Antwort senden'
-          : action === 'internal_note'
-            ? 'Interne Notiz speichern'
-            : 'Änderung bestätigen'
-      }}</Button>
+      <Button
+        type="submit"
+        :variant="action === 'delete' ? 'destructive' : 'default'"
+        :disabled="
+          busy ||
+          loading ||
+          stale ||
+          (action === 'attach' && !file) ||
+          (action === 'delete' && (!deleteConfirmed || edit.reason.trim().length < 5))
+        "
+        >{{
+          action === 'reply'
+            ? 'Antwort senden'
+            : action === 'internal_note'
+              ? 'Interne Notiz speichern'
+              : action === 'delete'
+                ? 'Ticket endgültig löschen'
+                : 'Änderung bestätigen'
+        }}</Button
+      >
       <Button variant="outline" :disabled="busy" @click="emit('cancel')">Abbrechen</Button>
     </div>
   </form>

@@ -169,7 +169,14 @@ export async function versions(ctx: RequestContext, document: string, before?: n
   const rows = z
     .array(version)
     .max(250)
-    .parse(await rpc(ctx, 'document_index', { p_lookup: 'versions', document: uuid.parse(document), before }))
+    .parse(
+      await rpc(ctx, 'document_index', {
+        p_lookup: 'versions',
+        document: uuid.parse(document),
+        version: null,
+        before: before ?? null,
+      }),
+    )
   let previous = before ?? Infinity
   const seen = new Set<string>()
   for (const row of rows) {
@@ -185,6 +192,7 @@ export async function pinnedVersion(ctx: RequestContext, item: LibraryFile, sele
       p_lookup: 'versions',
       document: uuid.parse(item.id),
       version: uuid.parse(selected.id),
+      before: null,
     }),
   )
   if (
@@ -249,6 +257,7 @@ export function replacement(
     ctx.permissions.includes('jobs.manage')
   )
     return { scope, kind, jobId: item.job_id, replaceId }
+  return undefined
 }
 const job = z.object({
   id: uuid,

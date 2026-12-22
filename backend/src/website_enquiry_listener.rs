@@ -162,7 +162,9 @@ mod tests {
         "fictional-integration-token-0123456789-abcdefgh"
     }
     fn mac(key: &[u8], domain: u8, challenge: &[u8], body: &[u8]) -> Hmac<Sha256> {
-        let mut mac = Hmac::<Sha256>::new_from_slice(key).unwrap();
+        let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(key) else {
+            panic!("HMAC-SHA256 accepts any key length");
+        };
         mac.update(&[domain]);
         mac.update(b"entry");
         mac.update(challenge);
@@ -170,30 +172,41 @@ mod tests {
         mac
     }
     fn current_uid() -> u32 {
-        let output = std::process::Command::new("id").arg("-u").output().unwrap();
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap()
+        let Ok(output) = std::process::Command::new("id").arg("-u").output() else {
+            panic!("failed to run id -u");
+        };
+        let Ok(text) = String::from_utf8(output.stdout) else {
+            panic!("id -u returned non-UTF-8 output");
+        };
+        let Ok(uid) = text.trim().parse() else {
+            panic!("id -u returned invalid integer");
+        };
+        uid
     }
     fn enquiry_body() -> String {
         serde_json::json!({"submission_id":"11111111-1111-4111-8111-111111111111","company_name":"Fictional Academy","contact_name":"Fictional Contact","email":"contact@example.invalid","phone":"","topic":"Fictional training","message":"Fictional enquiry","preferred_dates":"","duration":"2 days","delivery_type":"online","time_zone":"Europe/Berlin","locale":"en","privacy_notice_version":"fictional-v1","consent":true,"website":""}).to_string()
     }
     async fn post(socket: &Path, body: &[u8], auth: &str) -> Vec<u8> {
-        let mut stream = UnixStream::connect(socket).await.unwrap();
+        let Ok(mut stream) = UnixStream::connect(socket).await else {
+            panic!("failed to connect to unix socket");
+        };
         let request = format!(
             "POST /functions/v1/website-enquiries HTTP/1.1\r\nHost: local\r\nContent-Type: application/json\r\nOrigin: https://example.invalid\r\nx-luminovia-integration-token: {auth}\r\nContent-Length: {}\r\n\r\n",
             body.len()
         );
-        stream.write_all(request.as_bytes()).await.unwrap();
-        stream.write_all(body).await.unwrap();
+        if let Err(err) = stream.write_all(request.as_bytes()).await {
+            panic!("failed to write request headers: {err}");
+        }
+        if let Err(err) = stream.write_all(body).await {
+            panic!("failed to write request body: {err}");
+        }
         let mut response = Vec::new();
-        tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut response))
-            .await
-            .unwrap()
-            .unwrap();
-        response
+        match tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut response)).await
+        {
+            Ok(Ok(_)) => response,
+            Ok(Err(err)) => panic!("failed to read response: {err}"),
+            Err(err) => panic!("timed out reading response: {err}"),
+        }
     }
 
     #[tokio::test]

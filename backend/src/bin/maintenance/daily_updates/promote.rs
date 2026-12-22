@@ -1251,11 +1251,8 @@ mod tests {
     use std::fs;
     use std::sync::{Arc, Mutex};
 
-    #[allow(dead_code)]
     struct RecordedApiCall {
-        path: String,
         method: String,
-        body: Option<Value>,
     }
 
     struct PublisherState {
@@ -1336,9 +1333,7 @@ mod tests {
             let prefix = format!("/repos/{REPOSITORY}");
             let mut st = self.state.lock().unwrap();
             st.calls.push(RecordedApiCall {
-                path: path.to_owned(),
                 method: method.to_owned(),
-                body: body.cloned(),
             });
             let fail_once = |st: &mut PublisherState, step: &str| -> Result<(), String> {
                 if self.fail_once == Some(step) && !st.failure_used {

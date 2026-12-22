@@ -1,3 +1,4 @@
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, Func, Order, Query};
 use sqlx::{Error, PgConnection, postgres::PgRow};
@@ -93,8 +94,7 @@ pub(super) async fn entries(
         Query::insert()
             .into_table(("private", "archives_write_entry"))
             .columns(["archive_id", "position", "message_id", "ciphertext"])
-            .select_from(rows)
-            .expect("fixed archive fields"),
+            .select_from_checked(rows),
     );
     Ok(sqlx::query_with(sql, args)
         .execute(db)

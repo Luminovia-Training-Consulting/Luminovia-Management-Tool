@@ -4,8 +4,13 @@ use super::{
     parse_uuid_bytes, stamp, utc,
 };
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ContractRegistrationCandidatesInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Candidate {
+pub(crate) struct Candidate {
     p_user_id: String,
     p_version_id: Option<String>,
 }
@@ -13,12 +18,15 @@ fn master() -> String {
     "master".into()
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RegisterExecutedContractInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Registration {
+pub(crate) struct Registration {
     p_user_id: String,
     p_document_version_id: String,
     p_client_id: String,
     #[serde(default = "master")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_kind: String,
     p_title: String,
     p_parent_id: Option<String>,

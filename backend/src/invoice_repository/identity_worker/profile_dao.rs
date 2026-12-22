@@ -1,6 +1,7 @@
 //! Profile and both sets of preferences are installed atomically. Only a
 //! reference collision may be retried, never a conflicting provider ID.
 use super::PgConnection;
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::wire,
     builder::{statement, uuid},
@@ -27,20 +28,18 @@ fn initialize(user: &str, reference: String) -> WithQuery {
     let delivery = Query::insert()
         .into_table(("private", "identity_initial_delivery"))
         .columns(["user_id", "time_zone"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .columns(["id", "time_zone"])
                 .from("created")
                 .take(),
         )
-        .expect("fixed delivery fields")
         .returning_col("user_id")
         .take();
     let inbox = Query::insert()
         .into_table(("private", "identity_initial_inbox"))
         .columns(["user_id"])
-        .select_from(Query::select().column("id").from("created").take())
-        .expect("fixed inbox field")
+        .select_from_checked(Query::select().column("id").from("created").take())
         .on_conflict(OnConflict::column("user_id").do_nothing().to_owned())
         .returning_col("user_id")
         .take();

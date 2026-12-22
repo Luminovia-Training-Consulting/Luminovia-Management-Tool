@@ -11,29 +11,42 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 mod dao;
 pub(super) use dao::task;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "WorkOrganisationInput"))]
 #[serde(deny_unknown_fields)]
-struct Company {
+pub(crate) struct Company {
     p_organisation_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "WorkTaskKeyInput"))]
 #[serde(deny_unknown_fields)]
-struct Task {
+pub(crate) struct Task {
     p_task_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "TrainingOfferCreatorDraftsInput")
+)]
 #[serde(deny_unknown_fields)]
-struct Drafts {
+pub(crate) struct Drafts {
     p_course_run_id: Option<String>,
     p_draft_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "WorkTasksPageInput"))]
 #[serde(deny_unknown_fields)]
-struct Page {
+pub(crate) struct Page {
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "default_limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_state: String,
 }
 fn default_limit() -> i64 {

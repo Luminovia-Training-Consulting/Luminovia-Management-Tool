@@ -3,12 +3,12 @@
 mod capacity;
 mod dao;
 use dao::TrainingDao;
-pub(super) mod delivery_plan;
-pub(super) mod delivery_view;
+pub(crate) mod delivery_plan;
+pub(crate) mod delivery_view;
 mod operations;
-pub(super) mod venues;
+pub(crate) mod venues;
 pub use delivery_view::DeliveryRequest;
-mod overview;
+pub(crate) mod overview;
 pub use overview::PreparationRequest;
 mod readiness;
 pub(super) mod receipts;
@@ -28,8 +28,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TrainingControlCenterInput"))]
 #[serde(deny_unknown_fields)]
-struct Args {
+pub(crate) struct Args {
     p_from: String,
     p_until: String,
     p_organisation_id: Option<String>,

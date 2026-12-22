@@ -1,5 +1,6 @@
 //! Consent hooks verify the precise registered text of each relay write.
 use super::{PgConnection, Result};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::statement;
 use sea_query::{
     Expr, ExprTrait, InsertStatement, JoinType, OnConflict, Query, extension::postgres::PgFunc,
@@ -42,8 +43,7 @@ impl RelayChannel {
             }
         }
         insert
-            .select_from(read)
-            .expect("fixed delivery columns")
+            .select_from_checked(read)
             .on_conflict(OnConflict::new().do_nothing().to_owned())
             .take()
     }

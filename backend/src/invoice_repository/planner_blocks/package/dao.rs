@@ -1,5 +1,6 @@
 //! Package storage keeps paired schedule keys and content bound as arrays.
 use super::{PgConnection, PgRow, Result};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     MAX_PAYMENTS,
     builder::{statement, text, uuid},
@@ -56,8 +57,7 @@ pub(super) async fn schedule(
                 "source_version",
                 "source",
             ])
-            .select_from(rows)
-            .expect("five schedule fields")
+            .select_from_checked(rows)
             .on_conflict(
                 OnConflict::columns(["organisation_id", "source_key", "external_id"])
                     .do_nothing()

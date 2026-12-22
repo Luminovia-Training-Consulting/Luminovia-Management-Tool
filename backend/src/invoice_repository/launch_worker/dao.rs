@@ -1,4 +1,5 @@
 //! All reads and writes use the authorized deployment on the current transaction.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, Func, JoinType, OnConflict, Order, Query};
 use sqlx::{Error, PgConnection, postgres::PgRow};
@@ -35,8 +36,7 @@ pub(super) async fn reserve(
         Query::insert()
             .into_table(("private", "lw_assertions"))
             .columns(["registration_id", "assertion_id", "expires_at"])
-            .select_from(q)
-            .expect("three assertion fields")
+            .select_from_checked(q)
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
     Ok(sqlx::query_with(s, a).execute(db).await?.rows_affected() == 1)
@@ -94,8 +94,7 @@ pub(super) async fn roster(
         Query::insert()
             .into_table(("private", "lw_new_subjects"))
             .columns(["registration_id", "user_id"])
-            .select_from(source)
-            .expect("two subject fields")
+            .select_from_checked(source)
             .on_conflict(
                 OnConflict::columns(["registration_id", "user_id"])
                     .do_nothing()
@@ -206,8 +205,7 @@ pub(super) async fn register(
                 "deep_link_uri",
                 "registration_scopes",
             ])
-            .select_from(q)
-            .expect("all pending fields")
+            .select_from_checked(q)
             .returning(Query::returning().exprs([text("id"), Expr::col("client_id")])),
     );
     sqlx::query_with(s, a).fetch_optional(db).await

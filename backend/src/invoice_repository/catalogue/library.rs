@@ -1,12 +1,14 @@
 //! Course library. Fetch child records once per bounded parent page.
 use super::super::records::instant;
 use super::*;
-mod runs;
+pub(crate) mod runs;
 mod wire_read_dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseLibraryInput"))]
 #[serde(tag = "p_lookup", rename_all = "snake_case", deny_unknown_fields)]
-pub(super) enum Query {
+pub(crate) enum Query {
     Runs(runs::Page),
     Export {
         company: String,

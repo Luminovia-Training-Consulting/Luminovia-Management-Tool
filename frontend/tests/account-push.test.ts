@@ -46,7 +46,10 @@ beforeEach(() => {
   vi.stubGlobal('navigator', { serviceWorker: service })
   service.getRegistration.mockResolvedValue({ active })
   vi.mocked(browserSubscription).mockResolvedValue({
-    toJSON: () => ({ endpoint: 'https://example.invalid' }),
+    toJSON: () => ({
+      endpoint: 'https://example.invalid',
+      keys: { p256dh: 'p256dh-key', auth: 'auth-key' },
+    }),
     unsubscribe: vi.fn(),
   } as unknown as PushSubscription)
 })
@@ -71,7 +74,11 @@ it('reads without prompting, then reuses the PWA for an explicit subscription', 
   expect(rpc).toHaveBeenCalledWith('register_push_device', {
     p_label: 'Testgerät',
     p_device_token: expect.any(String),
-    p_subscription: { endpoint: 'https://example.invalid', application_server_key: key },
+    p_subscription: {
+      endpoint: 'https://example.invalid',
+      application_server_key: key,
+      keys: { p256dh: 'p256dh-key', auth: 'auth-key' },
+    },
   })
   expect(bindPushDevice).toHaveBeenCalledWith(id, expect.any(String))
 })

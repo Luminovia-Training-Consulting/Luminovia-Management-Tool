@@ -80,7 +80,9 @@ fn unavailable_code(code: &str) -> bool {
     matches!(code, "40001" | "54000" | "22023" | "08006")
 }
 fn mac(key: &[u8], domain: u8, challenge: &[u8; 32], body: &[u8]) -> Hmac<Sha256> {
-    let mut m = Hmac::<Sha256>::new_from_slice(key).expect("caller validates fixed key length");
+    let Ok(mut m) = Hmac::<Sha256>::new_from_slice(key) else {
+        panic!("HMAC-SHA256 accepts any key length");
+    };
     m.update(&[domain]);
     m.update(FAMILY);
     m.update(challenge);
@@ -186,7 +188,7 @@ where
         io.write_all(&request).await?;
         let mut header = [0u8; 4 + TAG_LEN];
         io.read_exact(&mut header).await?;
-        let size = u32::from_be_bytes(header[..4].try_into().unwrap()) as usize;
+        let size = u32::from_be_bytes([header[0], header[1], header[2], header[3]]) as usize;
         if size == 0 || size > MAX_RESPONSE {
             return Err(io::ErrorKind::InvalidData.into());
         }

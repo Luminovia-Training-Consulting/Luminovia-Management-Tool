@@ -1,4 +1,5 @@
 use super::super::Result;
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Func, Order, Query};
 use sqlx::PgConnection;
@@ -56,8 +57,7 @@ pub(super) async fn add_members(db: &mut PgConnection, room: &str, ids: &[String
         Query::insert()
             .into_table(("private", "topics_write_initial"))
             .columns(["room_id", "user_id"])
-            .select_from(members)
-            .expect("fixed member projection"),
+            .select_from_checked(members),
     );
     sqlx::query_with(s, a).execute(db).await?;
     Ok(())
@@ -154,8 +154,7 @@ pub(super) async fn invite(
                 "created_at",
                 "decided_at",
             ])
-            .select_from(invitations)
-            .expect("fixed invitation projection"),
+            .select_from_checked(invitations),
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
@@ -235,8 +234,7 @@ pub(super) async fn origins(
         Query::insert()
             .into_table(("private", "topics_write_origins"))
             .columns(["room_id", "user_id", "manual", "assignment", "unknown"])
-            .select_from(selected)
-            .expect("fixed origins projection"),
+            .select_from_checked(selected),
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())

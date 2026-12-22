@@ -6,20 +6,26 @@ fn size() -> i64 {
     40
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DocumentDiscoveryInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Search {
+pub(crate) struct Search {
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_tag: String,
     p_folder: Option<String>,
     p_owner: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_kind: String,
     p_job: Option<String>,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "size")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 pub(super) async fn discover(db: &mut PgConnection, p: Search) -> Result<Value> {
@@ -97,8 +103,10 @@ pub(super) async fn discover(db: &mut PgConnection, p: Search) -> Result<Value> 
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RenameDocumentInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Rename {
+pub(crate) struct Rename {
     p_id: String,
     p_name: Value,
     p_delete: Option<bool>,
@@ -173,14 +181,18 @@ pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DocumentOrganisationLabels"))]
 #[serde(deny_unknown_fields)]
-struct Labels {
+pub(crate) struct Labels {
     tags: Vec<String>,
     folder: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveDocumentOrganisationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Organise {
+pub(crate) struct Organise {
     p_document_id: String,
     p_payload: Labels,
     p_expected_version: i32,

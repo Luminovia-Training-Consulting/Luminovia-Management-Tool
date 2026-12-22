@@ -43,7 +43,8 @@ export function useScopedAction<T>(
       const controller = new AbortController()
       const { signal } = controller
       cleanup(() => controller.abort())
-      request = (route, args) => sessionRequest(client, actor, route, args, signal)
+      request = (route, ...args) =>
+        sessionRequest(client, actor, route, (args[0] ?? {}) as Record<string, unknown>, signal)
       try {
         const value = await load(request, { client, session: actor, signal, permissions: permissions.value })
         if (!signal.aborted) data.value = value

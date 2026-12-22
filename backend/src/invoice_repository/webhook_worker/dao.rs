@@ -1,6 +1,7 @@
 //! Polling reads only delivery metadata. The scoped signing query alone
 //! joins the subscription secret and only returns the key used by the relay.
 use super::{PgConnection, PgRow, Reference, Result};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{
     Expr, ExprTrait, Func, JoinType, LockBehavior, LockType, Order, Query, SelectStatement,
@@ -242,7 +243,7 @@ fn finish_query(
     insert
         .into_table(("private", "webhook_delivery_events"))
         .columns(["id", "action", "resource_id", "created_at"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .expr(event.clone().cast_as("uuid"))
                 .expr(Expr::val(action).cast_as("text"))
@@ -252,7 +253,6 @@ fn finish_query(
                 .and_where(event.is_not_null())
                 .take(),
         )
-        .expect("four event columns")
         .on_conflict(OnConflict::column("id").do_nothing().to_owned());
     let mut recorded = CommonTableExpression::new();
     recorded.table_name("recorded").query(insert);

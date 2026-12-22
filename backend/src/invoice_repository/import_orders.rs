@@ -30,8 +30,13 @@ struct Input {
     p_payload: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CompanyImportCourseJsonBatchItemInput")
+)]
 #[serde(deny_unknown_fields)]
-struct BatchItem {
+pub(crate) struct BatchItem {
     p_request_id: String,
     p_organisation_id: String,
     p_payload: Value,

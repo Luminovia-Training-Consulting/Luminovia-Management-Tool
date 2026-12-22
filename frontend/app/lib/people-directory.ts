@@ -1,6 +1,9 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import type { PeopleDirectoryInput } from '../../shared/generated/rust'
 import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
+
+export type { PeopleDirectoryInput }
 
 export const peopleLimit = 200
 const readiness = z.object({

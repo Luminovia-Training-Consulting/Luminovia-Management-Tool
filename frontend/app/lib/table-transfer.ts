@@ -1,10 +1,12 @@
+import type { JsonValue } from '../../shared/generated/rust'
 import { z } from 'zod'
 import { tableJsonBlob, readTableJson, TableJsonError } from '../../shared/operations/table-json'
 import { AttendanceImportError, readSpreadsheetCsv } from '../../shared/operations/table-csv'
 import { scopedRpc, type RequestContext } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { saveBlob } from './document-download'
-export type TableRow<T extends object = object> = {
+export type TablePayload = { [key: string]: JsonValue }
+export type TableRow<T extends TablePayload = TablePayload> = {
   key: string
   payload: T
   rowNumber: number
@@ -28,7 +30,7 @@ export async function downloadTable(
   ctx.signal.throwIfAborted()
   saveBlob(blob, name + '.' + format)
 }
-export async function previewTable<T extends object>(
+export async function previewTable<T extends { [key: string]: JsonValue }>(
   file: File,
   headers: readonly string[],
   parse: (fields: Record<string, string>) => T,

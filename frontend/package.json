@@ -5,8 +5,8 @@
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt generate",
-    "build:prod": "nuxt generate && node scripts/sync-dist.mjs",
-    "build:quality": "nuxt generate && node scripts/sync-dist.mjs --budget",
+    "build:prod": "nuxt generate && node scripts/sync-dist.ts",
+    "build:quality": "nuxt generate && node scripts/sync-dist.ts --budget",
     "preview": "vite preview --outDir .output/public --host 127.0.0.1 --strictPort",
     "typecheck": "nuxt typecheck",
     "test": "vitest run",

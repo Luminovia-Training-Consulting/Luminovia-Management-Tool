@@ -62,7 +62,9 @@ fn check_mounts(db: &Value, base: &Value, sources: &BTreeSet<String>) -> Check<(
 }
 
 pub(super) fn check(bin: &Path, here: &Path, env: &Path, dir: &Path, legacy: &Value) -> Check<()> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or("missing repository root")?;
     let planner = artifact(
         &root.join("scripts/revamp/migration-history"),
         "migration-history",
@@ -125,7 +127,10 @@ pub(super) fn check(bin: &Path, here: &Path, env: &Path, dir: &Path, legacy: &Va
         .open(env)
         .and_then(|mut file| file.write_all(SETTINGS.as_bytes()))
         .map_err(|_| "cannot stage native settings")?;
-    let finance = here.parent().unwrap().join("finance");
+    let finance = here
+        .parent()
+        .ok_or("missing hostinger parent")?
+        .join("finance");
     let stack = render_stack(
         here,
         Some(env),

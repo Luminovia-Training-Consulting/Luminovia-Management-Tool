@@ -69,7 +69,9 @@ impl Denial {
             .header("access-control-expose-headers", self.cors_expose_headers)
             .header("sb-error-code", self.sb_error_code)
             .body(axum::body::Body::from(body))
-            .expect("static response headers and JSON body are valid")
+            .unwrap_or_else(|_| {
+                axum::response::IntoResponse::into_response(StatusCode::UNAUTHORIZED)
+            })
     }
 }
 

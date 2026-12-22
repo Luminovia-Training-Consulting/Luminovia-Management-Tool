@@ -52,6 +52,7 @@ const target = computed<UploadTarget | undefined>(() => {
     (value === 'invoice' && props.teaching)
   )
     return { scope: 'personal', kind: value }
+  return undefined
 })
 const pdf = computed(() => target.value?.kind === 'contract' || target.value?.kind === 'invoice')
 let key = ''

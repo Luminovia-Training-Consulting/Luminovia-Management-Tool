@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 
-mod changes;
+pub(crate) mod changes;
 mod dao;
 mod directory;
 mod markers;
@@ -46,8 +46,10 @@ super::api_routes::api_routes! {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "MessagingEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,8 +58,10 @@ struct Room {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ChatRetentionPolicyInput"))]
 #[serde(deny_unknown_fields)]
-struct Policy {
+pub(crate) struct Policy {
     #[serde(deserialize_with = "Option::deserialize")]
     p_room_id: Option<String>,
 }

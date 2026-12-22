@@ -158,6 +158,7 @@ fn is_valid_semver_version(v: &str) -> bool {
     }
 }
 
+#[cfg(test)]
 fn is_valid_npm_name(name: &str) -> bool {
     let is_seg = |s: &str| {
         !s.is_empty()
@@ -194,6 +195,7 @@ fn build_purl(name: &str, version: &str) -> String {
 }
 
 /// Convert the locked Deno v5 npm graph to CycloneDX components.
+#[cfg(test)]
 pub fn deno_npm_components(lock: &Value) -> Result<Vec<SbomComponent>, CiError> {
     let Some(obj) = lock.as_object() else {
         return Err(CiError::Policy(
@@ -203,13 +205,16 @@ pub fn deno_npm_components(lock: &Value) -> Result<Vec<SbomComponent>, CiError> 
     let keys_ok = obj
         .keys()
         .all(|k| matches!(k.as_str(), "version" | "specifiers" | "npm"));
-    let npm = obj.get("npm").and_then(Value::as_object);
-    if obj.get("version").and_then(Value::as_str) != Some("5") || npm.is_none() || !keys_ok {
+    let Some(npm) = obj.get("npm").and_then(Value::as_object) else {
+        return Err(CiError::Policy(
+            "Unsupported Deno lock format or ecosystem".to_owned(),
+        ));
+    };
+    if obj.get("version").and_then(Value::as_str) != Some("5") || !keys_ok {
         return Err(CiError::Policy(
             "Unsupported Deno lock format or ecosystem".to_owned(),
         ));
     }
-    let npm = npm.unwrap();
     if let Some(specifiers) = obj.get("specifiers") {
         let spec_obj = specifiers.as_object().ok_or_else(|| {
             CiError::Policy("Deno dependency must have an exact npm version".to_owned())

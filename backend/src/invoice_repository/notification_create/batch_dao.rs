@@ -1,6 +1,7 @@
 //! Both outboxes use the exact same occurrence timestamps. Keep all
 //! per-channel preference checks and device-generation checks in place.
 use super::{Assignment, PgConnection, Result};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid_set};
 use crate::invoice_repository::{MAX_PAYMENTS, ReadError, consent_effects::Approved};
 use sea_query::{
@@ -64,8 +65,7 @@ pub(super) async fn queue(
             "occurrence_at",
             "assignment_change_state",
         ])
-        .select_from(emails)
-        .expect("email occurrence")
+        .select_from_checked(emails)
         .on_conflict(OnConflict::new().do_nothing().to_owned());
     let mut queued = CommonTableExpression::new();
     queued.table_name("mail").query(mail);
@@ -99,8 +99,7 @@ pub(super) async fn queue(
             "subscription_id",
             "subscription_generation",
         ])
-        .select_from(devices)
-        .expect("push occurrence")
+        .select_from_checked(devices)
         .on_conflict(OnConflict::new().do_nothing().to_owned());
     let (sql, args) = statement(WithQuery::new().cte(batch).cte(queued).query(push));
     sqlx::query_with(sql, args).execute(db).await?;

@@ -52,13 +52,6 @@ impl CliError {
             exit_code: 1,
         }
     }
-
-    pub fn with_exit(code: impl Into<String>, exit_code: u8) -> Self {
-        Self {
-            code: code.into(),
-            exit_code,
-        }
-    }
 }
 
 impl fmt::Display for CliError {
@@ -154,39 +147,6 @@ pub fn metadata_identity(meta: &fs::Metadata) -> (u64, u64, i64, i64) {
         .map(|d| d.as_nanos() as i64)
         .unwrap_or(0);
     (meta.len(), 0, modified, modified)
-}
-
-#[cfg(unix)]
-pub fn check_owned_metadata(meta: &fs::Metadata, allow_root: bool, strict_private: bool) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let uid = current_uid();
-    let owner_ok = meta.uid() == uid || (allow_root && meta.uid() == 0);
-    let mode_ok = !strict_private || (meta.mode() & 0o077) == 0;
-    owner_ok && mode_ok
-}
-
-#[cfg(not(unix))]
-pub fn check_owned_metadata(
-    _meta: &fs::Metadata,
-    _allow_root: bool,
-    _strict_private: bool,
-) -> bool {
-    true
-}
-
-#[cfg(unix)]
-pub fn check_regular_owned_single_link(meta: &fs::Metadata, strict_private: bool) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let uid = current_uid();
-    meta.is_file()
-        && meta.uid() == uid
-        && meta.nlink() == 1
-        && (!strict_private || (meta.mode() & 0o077) == 0)
-}
-
-#[cfg(not(unix))]
-pub fn check_regular_owned_single_link(meta: &fs::Metadata, _strict_private: bool) -> bool {
-    meta.is_file()
 }
 
 /// Read up to `max_bytes` from stdin, rejecting oversized streams.

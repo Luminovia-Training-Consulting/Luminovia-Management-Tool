@@ -24,18 +24,23 @@ const checkBudget = process.argv.includes('--budget')
 const maxSingleGzipBytes = 600 * 1024
 const maxTotalGzipBytes = 1500 * 1024
 
-function removeIfSymlink(path) {
+interface AssetSize {
+  rel: string
+  gzipBytes: number
+}
+
+function removeIfSymlink(path: string): void {
   try {
     if (lstatSync(path).isSymbolicLink()) {
       rmSync(path, { force: true })
     }
-  } catch (error) {
-    if (error && error.code === 'ENOENT') return
+  } catch (error: unknown) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return
     throw error
   }
 }
 
-function copyTreeRejectingSymlinks(from, to) {
+function copyTreeRejectingSymlinks(from: string, to: string): void {
   const fromStat = lstatSync(from)
   if (fromStat.isSymbolicLink()) {
     throw new Error(`Refusing to copy symlink: ${from}`)
@@ -63,8 +68,8 @@ function copyTreeRejectingSymlinks(from, to) {
   }
 }
 
-function collectAssetFiles(dir) {
-  const files = []
+function collectAssetFiles(dir: string): string[] {
+  const files: string[] = []
   for (const entry of readdirSync(dir)) {
     const fullPath = join(dir, entry)
     const stat = statSync(fullPath)
@@ -77,7 +82,7 @@ function collectAssetFiles(dir) {
   return files
 }
 
-function formatKiB(bytes) {
+function formatKiB(bytes: number): string {
   return `${(bytes / 1024).toFixed(1)} KiB`
 }
 
@@ -100,8 +105,8 @@ if (!statSync(join(targetDir, 'assets')).isDirectory()) {
   throw new Error('Expected dist/assets/ to be a directory')
 }
 
-function collectHtmlFiles(dir) {
-  const files = []
+function collectHtmlFiles(dir: string): string[] {
+  const files: string[] = []
   for (const entry of readdirSync(dir)) {
     const fullPath = join(dir, entry)
     const stat = statSync(fullPath)
@@ -114,32 +119,35 @@ function collectHtmlFiles(dir) {
   return files
 }
 
-function readAttr(attrs, name) {
+function readAttr(attrs: string, name: string): string | null {
   const pattern = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i')
   const match = attrs.match(pattern)
   return match ? (match[1] ?? match[2] ?? match[3] ?? '') : null
 }
 
-function externalizeRuntimeConfigAndCheckCsp(rootDir) {
+function externalizeRuntimeConfigAndCheckCsp(rootDir: string): void {
   const assetsDir = join(rootDir, 'assets')
   const htmlFiles = collectHtmlFiles(rootDir)
-  const writtenScripts = new Map()
+  const writtenScripts = new Map<string, string>()
   let indexExternalized = 0
 
   for (const htmlFile of htmlFiles) {
     const rel = relative(rootDir, htmlFile)
     const original = readFileSync(htmlFile, 'utf8')
     let fileExternalized = 0
-    const updated = original.replace(/<script>(window\.__NUXT__=[\s\S]*?)<\/script>/g, (_full, payload) => {
-      const hash = createHash('sha256').update(payload).digest('hex').slice(0, 12)
-      const fileName = `runtime-config-${hash}.js`
-      if (!writtenScripts.has(fileName)) {
-        writeFileSync(join(assetsDir, fileName), payload, 'utf8')
-        writtenScripts.set(fileName, payload)
-      }
-      fileExternalized += 1
-      return `<script src="/assets/${fileName}"></script>`
-    })
+    const updated = original.replace(
+      /<script>(window\.__NUXT__=[\s\S]*?)<\/script>/g,
+      (_full: string, payload: string) => {
+        const hash = createHash('sha256').update(payload).digest('hex').slice(0, 12)
+        const fileName = `runtime-config-${hash}.js`
+        if (!writtenScripts.has(fileName)) {
+          writeFileSync(join(assetsDir, fileName), payload, 'utf8')
+          writtenScripts.set(fileName, payload)
+        }
+        fileExternalized += 1
+        return `<script src="/assets/${fileName}"></script>`
+      },
+    )
     if (fileExternalized > 0) {
       writeFileSync(htmlFile, updated, 'utf8')
       if (htmlFile === join(rootDir, 'index.html')) {
@@ -177,8 +185,8 @@ console.log(`Synced ${relative(repoRoot, sourceDir)} -> ${relative(repoRoot, tar
 if (checkBudget) {
   const assetFiles = collectAssetFiles(join(targetDir, 'assets'))
   let totalGzipBytes = 0
-  const oversized = []
-  const sizes = []
+  const oversized: AssetSize[] = []
+  const sizes: AssetSize[] = []
 
   for (const file of assetFiles) {
     const gzipBytes = gzipSync(readFileSync(file)).byteLength

@@ -96,12 +96,14 @@ export async function freshFields(ctx: CompanyContext, company?: Company, person
       const data = await scopedRpc(ctx, 'organisation_directory', {
         p_lookup: 'contacts',
         company: company.id,
-        after,
+        after: after ?? null,
       })
       const rows = contactPage(data, company.id, after)
       const idx = rows.findIndex((row) => row.id === person.id)
-      if (idx >= 0)
-        return editFields(rows[idx], z.object({ notes: z.string().nullable() }).parse(data[idx]).notes ?? '')
+      if (idx >= 0) {
+        const notes = z.array(z.object({ notes: z.string().nullable() })).parse(data)[idx]?.notes
+        return editFields(rows[idx], notes ?? '')
+      }
       if (rows.length < companyLimit) break
       after = rows.at(-1)?.id
     } else {

@@ -29,7 +29,7 @@ export default tseslint.config(
     js.configs.recommended,
     ...tseslint.configs.recommended,
     {
-        files: ["frontend/scripts/**/*.{ts,mjs}"],
+        files: ["frontend/scripts/**/*.ts"],
         languageOptions: {globals: globals.node},
     },
     {

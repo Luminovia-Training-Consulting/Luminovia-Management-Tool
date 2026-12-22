@@ -5,6 +5,7 @@ use super::{
     builder::{statement, text, uuid},
     taxonomy,
 };
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use sea_query::{
     CommonTableExpression, Expr, ExprTrait, Func, InsertStatement, JoinType, Query,
     SelectStatement, UpdateStatement, WithQuery,
@@ -274,8 +275,7 @@ fn claim(job: &str, teacher: &str, key: &str, contract: Option<&str>) -> WithQue
             "terms_version",
             "contract_id",
         ])
-        .select_from(rows)
-        .expect("fixed claim fields")
+        .select_from_checked(rows)
         .returning_col("id")
         .take();
     confirmed_claim(write)
@@ -289,7 +289,7 @@ pub(super) fn confirmed_claim(write: sea_query::InsertStatement) -> WithQuery {
         Query::insert()
             .into_table(("private", "command_transitions"))
             .columns(["actor_id", "action", "resource_id"])
-            .select_from(
+            .select_from_checked(
                 Query::select()
                     .expr(actor())
                     .expr(fixed("claim.confirmed"))
@@ -297,7 +297,6 @@ pub(super) fn confirmed_claim(write: sea_query::InsertStatement) -> WithQuery {
                     .from("changed")
                     .take(),
             )
-            .expect("fixed claim transition")
             .take(),
     );
     let mut recorded = CommonTableExpression::new();
@@ -305,8 +304,7 @@ pub(super) fn confirmed_claim(write: sea_query::InsertStatement) -> WithQuery {
         Query::insert()
             .into_table(("private", "command_business_activity"))
             .columns(["actor_id", "action", "resource_id", "resource_kind"])
-            .select_from(business("job_claims", "created", Expr::col(("c", "id"))))
-            .expect("fixed claim activity")
+            .select_from_checked(business("job_claims", "created", Expr::col(("c", "id"))))
             .take(),
     );
     let mut q = WithQuery::new();

@@ -29,7 +29,7 @@ impl InvoiceRepository {
     }
 
     pub async fn lti(&self, session: InvoiceSession, request: LtiRequest) -> Result<Vec<u8>> {
-        if matches!(&request.0, Action::Statements(_)) {
+        if matches!(&request.0, Endpoint::Statements(_)) {
             let pool = self.xapi_key.as_ref().ok_or(UNAVAILABLE)?;
             POOL.scope(pool.clone(), self.invoke_lti(session, request))
                 .await

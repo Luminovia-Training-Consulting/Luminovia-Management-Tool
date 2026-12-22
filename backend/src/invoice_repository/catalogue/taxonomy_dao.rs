@@ -1,4 +1,5 @@
 //! Runtime commands and installer fingerprints share exactly one builder.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::{business, business_write, wire},
     builder::{statement, text, uuid},
@@ -373,8 +374,7 @@ fn copy_query(source: &str, target: &str) -> sea_query::InsertStatement {
     Query::insert()
         .into_table(table)
         .columns(["template_id", "topic_id"])
-        .select_from(read)
-        .expect("fixed projection")
+        .select_from_checked(read)
         .take()
 }
 pub(super) async fn copy_template(

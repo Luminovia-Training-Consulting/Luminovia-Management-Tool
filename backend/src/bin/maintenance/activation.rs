@@ -3,8 +3,7 @@
 use super::{edge_inputs, native_inputs};
 #[path = "../common/release_paths.rs"]
 mod release_paths;
-#[path = "../common/retired_inputs.rs"]
-mod retired_inputs;
+use luminovia_backend::retired_inputs;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},

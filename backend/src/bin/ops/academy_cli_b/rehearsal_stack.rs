@@ -14,7 +14,6 @@ use std::time::Duration;
 #[derive(Debug, Clone)]
 pub struct LocalStackInfo {
     pub project: String,
-    pub port: u16,
     pub origin: String,
     pub base_url: String,
     pub anon_key: String,
@@ -128,7 +127,6 @@ pub async fn load_local_stack(cwd: &Path) -> Result<LocalStackInfo, CliError> {
         .to_owned();
     Ok(LocalStackInfo {
         project,
-        port,
         origin,
         base_url,
         anon_key,

@@ -1,4 +1,5 @@
 //! Scope and lock the current identity before changing roles or invitations.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, Query};
 use sqlx::{Error, PgConnection, postgres::PgRow};
@@ -149,8 +150,7 @@ pub(super) async fn link(
                 "status",
                 "expires_at",
             ])
-            .select_from(q)
-            .expect("seven link fields")
+            .select_from_checked(q)
             .returning(Query::returning().expr(text("id"))),
     );
     sqlx::query_scalar_with(s, a).fetch_optional(db).await

@@ -7,21 +7,28 @@ fn forty() -> i64 {
     40
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SupportInboxInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository) struct Inbox {
+pub(crate) struct Inbox {
     p_scope: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_status: String,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "forty")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SupportTicketKeyInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Key {
+pub(crate) struct Key {
     p_ticket_id: String,
 }
 

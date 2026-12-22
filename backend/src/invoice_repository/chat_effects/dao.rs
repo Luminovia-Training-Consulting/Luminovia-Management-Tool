@@ -1,4 +1,5 @@
 //! Archive invalidation is limited to the rows inserted by this command.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::{CommonTableExpression, Expr, ExprTrait, Func, OnConflict, Query, WithQuery};
 use sqlx::{Error, PgConnection};
@@ -22,13 +23,12 @@ pub(super) async fn history(db: &mut PgConnection) -> Result<(), Error> {
         Query::insert()
             .into_table(("private", "chat_effect_history"))
             .columns(["message_id", "version"])
-            .select_from(
+            .select_from_checked(
                 Query::select()
                     .columns(["id", "content_version"])
                     .from(("private", "chat_effect_message"))
                     .take(),
             )
-            .expect("two history columns")
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;
@@ -39,13 +39,12 @@ pub(super) async fn activity(db: &mut PgConnection) -> Result<(), Error> {
         Query::insert()
             .into_table(("private", "chat_effect_activity"))
             .columns(["room_id"])
-            .select_from(
+            .select_from_checked(
                 Query::select()
                     .column("room_id")
                     .from(("private", "chat_effect_message"))
                     .take(),
             )
-            .expect("one activity column")
             .on_conflict(
                 OnConflict::column("room_id")
                     .update_column("revision")
@@ -67,8 +66,7 @@ fn hide_query(room: bool, target: &str) -> WithQuery {
         Query::insert()
             .into_table(("private", "messaging_write_hidden"))
             .columns(["user_id", "message_id"])
-            .select_from(keys)
-            .expect("two hidden columns")
+            .select_from_checked(keys)
             .on_conflict(OnConflict::new().do_nothing().to_owned())
             .returning_col("message_id")
             .take(),

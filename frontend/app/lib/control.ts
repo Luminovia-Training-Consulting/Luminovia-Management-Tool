@@ -116,7 +116,7 @@ function courses(ctx: AdminContext) {
 }
 export async function courseStarts(ctx: AdminContext) {
   courses(ctx)
-  return courseStartResponse.parse(await scopedRpc(ctx, 'course_start_planning'))
+  return courseStartResponse.parse(await scopedRpc(ctx, 'course_start_planning', { p_course_run_id: null }))
 }
 export async function setStart(
   ctx: AdminContext,

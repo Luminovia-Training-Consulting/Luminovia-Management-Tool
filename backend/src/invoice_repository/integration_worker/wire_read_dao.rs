@@ -1,4 +1,5 @@
 //! Queries for the integration worker's scoped transaction.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{
     CommonTableExpression, Expr, ExprTrait, Func, JoinType, LockType, OnConflict, Query, WithQuery,
@@ -93,8 +94,7 @@ fn grant_rooms_query(rooms: &[String], user: &str, joined: String) -> WithQuery 
     let upsert_origins_stmt = Query::insert()
         .into_table(("private", "ciw_origins"))
         .columns(["room_id", "user_id", "assignment", "unknown"])
-        .select_from(origin_rows)
-        .expect("fixed ciw_origins projection")
+        .select_from_checked(origin_rows)
         .on_conflict(
             OnConflict::columns(["room_id", "user_id"])
                 .value("assignment", Expr::Constant(true.into()))
@@ -123,8 +123,7 @@ fn grant_rooms_query(rooms: &[String], user: &str, joined: String) -> WithQuery 
     let upsert_members = Query::insert()
         .into_table(("private", "ciw_members"))
         .columns(["room_id", "user_id"])
-        .select_from(member_rows)
-        .expect("fixed ciw_members projection")
+        .select_from_checked(member_rows)
         .on_conflict(
             OnConflict::columns(["room_id", "user_id"])
                 .value(

@@ -7,7 +7,7 @@ use super::pr_check::{
 use super::pr_check_runner::{CancelSignal, CommandRunner, RunOptions, clean_environment};
 use super::pr_check_sql::run_pr_sql_checks;
 use serde_json::json;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
@@ -16,9 +16,6 @@ use tokio::sync::Notify;
 struct RecordedCmd {
     file: String,
     args: Vec<String>,
-    env: BTreeMap<String, String>,
-    cwd: std::path::PathBuf,
-    has_signal: bool,
 }
 
 struct SqlFixture {
@@ -62,9 +59,6 @@ impl CommandRunner for SqlFixture {
         self.calls.lock().unwrap().push(RecordedCmd {
             file: file.to_owned(),
             args: args.to_vec(),
-            env: options.env.clone(),
-            cwd: options.cwd.to_path_buf(),
-            has_signal: options.signal.is_some(),
         });
         let first = args.first().map(String::as_str).unwrap_or("");
         if file == "docker" {
@@ -638,7 +632,7 @@ async fn sql_shards_share_pinned_pull_partition_suites_and_abort_peers_on_failur
     })
     .await
     .unwrap_err();
-    assert!(matches!(err, CiError::Aggregate(_, _)));
+    assert!(matches!(err, CiError::Aggregate(_)));
     assert!(*peer_cleaned.lock().unwrap());
 }
 

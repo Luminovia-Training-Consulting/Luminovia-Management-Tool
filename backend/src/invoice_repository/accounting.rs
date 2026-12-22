@@ -17,9 +17,9 @@ mod claims;
 mod customer_links;
 mod dao;
 pub(super) mod evidence;
-mod expenses;
+pub(crate) mod expenses;
 mod exports;
-mod journal;
+pub(crate) mod journal;
 mod payments;
 mod register;
 
@@ -58,8 +58,10 @@ super::api_routes::api_routes! {
  Notes(Notes),"accounting_customer_credit_notes",false,notes;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AccountingEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 enum Source {

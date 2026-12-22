@@ -194,3 +194,33 @@ it('sends only an authorized PNG using the reviewed version with redirects disab
     body: file,
   })
 })
+it('permits permanent deletion only for staff managers with a valid reason and stable retry ID', async () => {
+  const { ctx, rpc } = fixture()
+  const own = await desk(ctx, false)
+  const ownItem = await ticket(own, id)
+  expect(permittedActions(own, ownItem)).not.toContain('delete')
+  await expect(
+    updateTicket(own, row, 'delete', { ...ticketDraft(row), reason: 'Doppeltes Ticket' }, new Map()),
+  ).rejects.toThrow('denied')
+
+  const staff = await desk(ctx, true)
+  expect(permittedActions(staff, row)).toContain('delete')
+  expect(permittedActions(staff, { ...row, status: 'closed' })).toContain('delete')
+  const keys = new Map<string, string>()
+  await expect(
+    updateTicket(staff, row, 'delete', { ...ticketDraft(row), reason: 'abc' }, keys),
+  ).rejects.toThrow()
+  const draft = { ...ticketDraft(row), reason: '  Doppeltes Ticket  ' }
+  await updateTicket(staff, row, 'delete', draft, keys)
+  await updateTicket(staff, row, 'delete', draft, keys)
+  expect(rpc.mock.calls.at(-2)).toEqual(rpc.mock.calls.at(-1))
+  expect(rpc).toHaveBeenLastCalledWith(
+    'update_support_ticket',
+    expect.objectContaining({
+      p_ticket_id: id,
+      p_expected_version: 7,
+      p_action: 'delete',
+      p_payload: { reason: 'Doppeltes Ticket' },
+    }),
+  )
+})

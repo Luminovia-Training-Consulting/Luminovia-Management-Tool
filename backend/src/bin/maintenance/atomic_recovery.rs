@@ -98,7 +98,7 @@ impl RecoveryError {
         Self(Cow::Borrowed(reason))
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     fn reason(&self) -> &str {
         &self.0
     }
@@ -407,8 +407,8 @@ fn now_iso() -> String {
     luminovia_backend::sysutil::now_utc_iso()
 }
 
-fn random_hex_32() -> String {
-    luminovia_backend::hex::random_hex(16).expect("system RNG unavailable")
+fn random_hex_32() -> Result<String, RecoveryError> {
+    luminovia_backend::hex::random_hex(16).map_err(|_| RecoveryError::new("system_rng_unavailable"))
 }
 
 use luminovia_backend::sysutil::has_no_symlink_ancestors;
@@ -527,7 +527,7 @@ fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<(), RecoveryError> 
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| RecoveryError::new("unsafe_private_recovery_metadata"))?;
-    let temporary = parent.join(format!(".{name}.{}", random_hex_32()));
+    let temporary = parent.join(format!(".{name}.{}", random_hex_32()?));
     let mut file = open_exclusive_private(&temporary, 0o600)
         .map_err(|_| RecoveryError::new("unsafe_private_recovery_metadata"))?;
     let write_res = (|| -> io::Result<()> {
@@ -1108,7 +1108,7 @@ fn create_checkpoint(updater: &(impl RecoveryUpdater + ?Sized)) -> Result<PathBu
 
     private_directory(&checkpoint)?;
     private_directory(&checkpoint.join("copies"))?;
-    let identity = random_hex_32();
+    let identity = random_hex_32()?;
     let mut owner_file = open_exclusive_private(&checkpoint.join(".owner"), 0o600)
         .map_err(|_| RecoveryError::new("unsafe_private_recovery_metadata"))?;
     owner_file

@@ -1,3 +1,8 @@
+import type {
+  SaveTaxonomyTopicInput,
+  SetTaxonomyTopicArchivedInput,
+  TaxonomyCatalogueInput,
+} from '../../shared/generated/rust'
 import { z } from 'zod'
 import {
   taxonomyPayload,
@@ -13,7 +18,13 @@ import { requireAdminRoute, type AdminContext } from './admin'
 import { scopedRpc } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { saveBlob } from './document-download'
-export type { TaxonomyTopic, TaxonomyFormValues }
+export type {
+  SaveTaxonomyTopicInput,
+  SetTaxonomyTopicArchivedInput,
+  TaxonomyCatalogueInput,
+  TaxonomyTopic,
+  TaxonomyFormValues,
+}
 export const topicLabels = { topic: 'Thema', tool: 'Werkzeug', language: 'Sprache' }
 export const batchSize = maxAttendanceImportRows
 const entry = z.object({

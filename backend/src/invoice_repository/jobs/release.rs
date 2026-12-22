@@ -6,11 +6,11 @@ use super::{
 use crate::invoice_repository::jobs::change_activity_dao as changes_dao;
 use jiff::Timestamp;
 use sqlx::postgres::PgRow;
-pub(super) mod appeals;
+pub(crate) mod appeals;
 mod cancel;
 mod dao;
-pub(super) mod decisions;
-pub(super) mod emergency;
+pub(crate) mod decisions;
+pub(crate) mod emergency;
 pub(super) mod handover;
 pub(super) mod offers;
 mod review;

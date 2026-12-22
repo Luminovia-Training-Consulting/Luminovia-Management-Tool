@@ -202,11 +202,12 @@ where
     if result.error.is_some() || !result.data.as_deref().is_some_and(valid_uuid) {
         return delivery_unavailable();
     }
-    let body = serde_json::to_string(&ReceiptBody {
+    let Ok(body) = serde_json::to_string(&ReceiptBody {
         received: true,
         receipt: input.submission,
-    })
-    .expect("receipt fields are serializable");
+    }) else {
+        return delivery_unavailable();
+    };
     json_body_response(StatusCode::ACCEPTED, body)
 }
 
@@ -260,8 +261,9 @@ fn header_text(headers: &HeaderMap, name: impl axum::http::header::AsHeaderName)
 
 fn authenticated(supplied: &str, expected: &str) -> bool {
     fn tag(token: &[u8]) -> Hmac<Sha256> {
-        let mut mac = Hmac::<Sha256>::new_from_slice(b"website-enquiry-auth-v1")
-            .expect("fixed HMAC key size");
+        let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(b"website-enquiry-auth-v1") else {
+            panic!("HMAC-SHA256 accepts fixed key size");
+        };
         mac.update(token);
         mac
     }

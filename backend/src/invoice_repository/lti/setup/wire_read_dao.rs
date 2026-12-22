@@ -64,7 +64,7 @@ pub(super) async fn save_insert(
                 "target_uri",
                 "active",
             ])
-            .values([
+            .values_panic([
                 uuid(input.reg),
                 uuid(input.run),
                 Expr::val(input.title.to_owned()),
@@ -74,7 +74,6 @@ pub(super) async fn save_insert(
                 Expr::val(input.target),
                 Expr::val(input.active),
             ])
-            .expect("eight placement columns and values")
             .returning_col("version"),
     );
     sqlx::query_scalar_with(sql, args).fetch_one(db).await

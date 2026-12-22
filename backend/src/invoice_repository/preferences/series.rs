@@ -15,13 +15,15 @@ mod dao;
 pub(in crate::invoice_repository) mod facts;
 mod notices;
 pub(super) use notices::links;
-pub(super) mod write;
+pub(crate) mod write;
 use facts::{Facts, load};
 const DENIED: ReadError = ReadError::Denied;
 const LIMIT: i64 = super::super::MAX_PAYMENTS as i64 + 1;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InvoiceExceptionOptionsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Exception {
+pub(crate) struct Exception {
     p_request_id: String,
 }
 #[derive(Deserialize)]

@@ -131,6 +131,11 @@ async function send() {
     }
     await updateTicket(ctx, snapshot, op, draft, keys, documentId)
     if (ctx.signal.aborted) return
+    if (op === 'delete') {
+      close()
+      await router.replace('/admin/platform/support')
+      return
+    }
     close()
     message.value = 'Ticket aktualisiert.'
   } catch (cause) {
@@ -198,7 +203,7 @@ async function download(item: SupportTicket['attachments'][number]) {
         <Button
           v-for="name in permittedActions(ctx, current)"
           :key="name"
-          :variant="name === 'reply' ? 'default' : 'outline'"
+          :variant="name === 'reply' ? 'default' : name === 'delete' ? 'destructive' : 'outline'"
           :disabled="busy || loading"
           @click="start(name)"
           >{{ actions[name] }}</Button

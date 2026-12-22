@@ -1,4 +1,5 @@
 //! Scoped run titles used when saving a learning programme.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, Query};
 use sqlx::{Error, PgConnection};
@@ -225,8 +226,7 @@ fn insert_steps_statement(pid: &str, items: Vec<(String, String)>) -> WithQuery 
             "title",
             "curriculum_course_id",
         ])
-        .select_from(rows)
-        .expect("fixed path step projection")
+        .select_from_checked(rows)
         .returning(Query::returning().columns(["program_id"]));
     business_write(
         write,

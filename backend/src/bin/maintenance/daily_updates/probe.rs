@@ -981,14 +981,16 @@ pub(crate) async fn create_financial_witness<B: ProbeBackend>(
             .map(|offset| {
                 let s = start
                     .checked_add(SignedDuration::from_secs(offset * 3))
-                    .unwrap();
-                let e = s.checked_add(SignedDuration::from_secs(1)).unwrap();
-                json!({
+                    .map_err(|e| e.to_string())?;
+                let e = s
+                    .checked_add(SignedDuration::from_secs(1))
+                    .map_err(|e| e.to_string())?;
+                Ok::<_, String>(json!({
                     "starts_at": s.to_string(),
                     "ends_at": e.to_string(),
-                })
+                }))
             })
-            .collect();
+            .collect::<Result<_, _>>()?;
         let mut payload = json!({
             "title": format!(
                 "Existing fictional {} assignment {}",

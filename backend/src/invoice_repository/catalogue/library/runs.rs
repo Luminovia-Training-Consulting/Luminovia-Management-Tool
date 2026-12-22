@@ -6,8 +6,10 @@ use super::instant;
 use std::collections::HashMap;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseLibraryRunsPage"))]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Page {
+pub(crate) struct Page {
     actor: String,
     company: Option<String>,
     run: Option<String>,

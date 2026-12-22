@@ -1,6 +1,7 @@
 //! Permission-scoped notification delivery. Only the closed Notice enum
 //! chooses a command view, recipient source and conflict policy.
 use super::{Notice, Result, bounded};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{
     CommonTableExpression, Expr, ExprTrait, Func, JoinType, OnConflict, Query, SelectStatement,
@@ -198,8 +199,7 @@ pub(super) async fn insert(
     write
         .into_table(("private", table))
         .columns(COLUMNS)
-        .select_from(source)
-        .expect("recipient, kind and resource");
+        .select_from_checked(source);
     let (sql, args) = if let Refresh(now) = policy {
         // Only new rows enter the queue here. Existing rows have their own
         // update hook and are visible in this statement's original snapshot.

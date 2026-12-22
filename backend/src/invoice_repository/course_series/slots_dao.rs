@@ -1,5 +1,6 @@
 //! Every changed session and its business event are written atomically.
 //! The editor's run guard is mandatory. Series revisions use the locked receipt.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::{business, business_write, wire},
     builder::{statement, text, uuid, uuid_set},
@@ -51,8 +52,7 @@ fn insert(scope: Scope<'_>, run: &str, slots: Vec<(String, String)>) -> WithQuer
     write
         .into_table(("private", scope.view()))
         .columns(["course_run_id", "starts_at", "ends_at"])
-        .select_from(rows)
-        .expect("fixed session fields");
+        .select_from_checked(rows);
     let result = match scope {
         Scope::Editor(_) => {
             write.returning(Query::returning().columns(["id"]));

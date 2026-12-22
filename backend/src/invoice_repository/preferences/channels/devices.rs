@@ -6,26 +6,34 @@ use crate::invoice_repository::consent_effects;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RegisterPushDeviceInput"))]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Registration {
+pub(crate) struct Registration {
     p_subscription: Subscription,
     p_device_token: String,
     p_label: String,
 }
 #[derive(Deserialize)]
-struct Subscription {
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PushSubscriptionPayload"))]
+pub(crate) struct Subscription {
     endpoint: String,
     application_server_key: Option<String>,
     keys: Keys,
 }
 #[derive(Deserialize)]
-struct Keys {
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PushSubscriptionKeys"))]
+pub(crate) struct Keys {
     p256dh: String,
     auth: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RemovePushDeviceInput"))]
 #[serde(deny_unknown_fields)]
-pub(in super::super) struct Removal {
+pub(crate) struct Removal {
     p_device_id: String,
 }
 

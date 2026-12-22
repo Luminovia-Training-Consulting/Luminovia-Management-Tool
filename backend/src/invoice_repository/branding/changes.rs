@@ -1,7 +1,9 @@
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveAcademyPublicBrandingInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Name {
+pub(crate) struct Name {
     p_expected_version: i32,
     #[serde(deserialize_with = "Option::deserialize")]
     p_name: Option<String>,

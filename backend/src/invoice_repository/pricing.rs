@@ -1,12 +1,12 @@
 //! Offer terms, immutable accepted compensation, and reusable company presets.
 //! The client can supply a plan, never the computed totals or the actor.
 mod components;
-mod defaults;
-mod edit;
+pub(crate) mod defaults;
+pub(crate) mod edit;
 pub use edit::commission_quote_signatures;
 pub(super) use edit::percent_split;
-mod internal;
-mod policy;
+pub(crate) mod internal;
+pub(crate) mod policy;
 mod presets;
 pub(super) mod quote;
 use super::{
@@ -31,8 +31,10 @@ const POLICY: &str = "/rest/v1/rpc/commission_offer_policy";
 const TEACHER: &str = "/rest/v1/rpc/lecturer_compensation";
 const SET_TEACHER: &str = "/rest/v1/rpc/save_lecturer_compensation";
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PricingTeacherKeyInput"))]
 #[serde(deny_unknown_fields)]
-struct Teacher {
+pub(crate) struct Teacher {
     p_user_id: String,
 }
 const PERCENT: &str = "/rest/v1/rpc/set_job_commission";
@@ -41,8 +43,10 @@ const FIXED: &str = "/rest/v1/rpc/set_job_commission_fixed_total";
 const INTERNAL: &str = "/rest/v1/rpc/internal_course_price";
 const PRICES: &str = "/rest/v1/rpc/save_internal_course_prices";
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PricingJobKeyInput"))]
 #[serde(deny_unknown_fields)]
-struct Job {
+pub(crate) struct Job {
     p_job_id: String,
 }
 pub const PRICING_ROUTES: &[&str] = &[
@@ -61,16 +65,20 @@ pub const PRICING_ROUTES: &[&str] = &[
     FIXED,
 ];
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TrainingOfferCompensationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Offer {
+pub(crate) struct Offer {
     p_job_id: String,
     p_action: String,
     p_expected_version: Option<i32>,
     p_payload: Option<Value>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TrainingCommercialPresetsInput"))]
 #[serde(deny_unknown_fields)]
-struct Preset {
+pub(crate) struct Preset {
     p_organisation_id: String,
     p_action: String,
     p_preset_id: Option<String>,
@@ -78,8 +86,13 @@ struct Preset {
     p_payload: Option<Value>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "TrainingAssignmentCompensationInput")
+)]
 #[serde(deny_unknown_fields)]
-struct Claim {
+pub(crate) struct Claim {
     p_claim_id: String,
 }
 enum Action {

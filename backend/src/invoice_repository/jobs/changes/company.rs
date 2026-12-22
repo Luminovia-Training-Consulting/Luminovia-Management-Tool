@@ -4,7 +4,6 @@ use super::*;
 use crate::invoice_repository::training::receipts::fingerprint;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-#[allow(dead_code)]
 pub(in crate::invoice_repository::jobs) struct Proposal {
     p_claim_id: String,
     p_payload: Value,
@@ -32,8 +31,9 @@ async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -
 }
 pub(in crate::invoice_repository::jobs) async fn submit(
     _db: &mut PgConnection,
-    _p: Proposal,
+    p: Proposal,
 ) -> Result<Value> {
+    let _ = (p.p_claim_id.as_str(), &p.p_payload, p.p_request_id.as_str());
     Err(DENIED)
 }
 pub(in crate::invoice_repository::jobs) async fn decide(

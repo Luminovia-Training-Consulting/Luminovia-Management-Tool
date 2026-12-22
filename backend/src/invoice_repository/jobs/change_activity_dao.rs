@@ -1,5 +1,6 @@
 //! Typed projections shared with the activity and schedule installers.
 use super::activity_dao::{Mutation, New, actor, cast, changed, created, stamp, val};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::{business, business_write, wire},
     builder::{statement, text, uuid, uuid_set},
@@ -33,8 +34,7 @@ pub(super) fn replace(job: &str, starts: Vec<String>, ends: Vec<String>) -> Muta
         Query::insert()
             .into_table(("private", "replan_offers"))
             .columns(["job_id", "starts_at", "ends_at"])
-            .select_from(rows)
-            .expect("fixed offer projection")
+            .select_from_checked(rows)
             .returning_col("id")
             .take(),
         "job_sessions",
@@ -85,8 +85,7 @@ pub(super) fn offers(id: &str, start: &str, end: &str) -> Mutation {
         Query::insert()
             .into_table(("private", "replan_offers"))
             .columns(["job_id", "course_session_id", "starts_at", "ends_at"])
-            .select_from(rows)
-            .expect("fixed shared offer projection")
+            .select_from_checked(rows)
             .returning_col("id")
             .take(),
         "job_sessions",

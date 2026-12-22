@@ -5,6 +5,8 @@
 
 /// Localized text for a passport, borrowing all caller-owned facts.
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "QualificationPassport"))]
 pub struct Passport<'a> {
     pub hash: &'a str,
     pub locale: &'a str,
@@ -17,6 +19,8 @@ pub struct Passport<'a> {
 }
 
 #[derive(Clone, Copy, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "QualificationSelfDeclared"))]
 pub struct SelfDeclared<'a> {
     pub country: Option<&'a str>,
     pub languages: &'a [&'a str],
@@ -24,6 +28,8 @@ pub struct SelfDeclared<'a> {
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "QualificationEntry"))]
 pub struct Qualification<'a> {
     pub label_de: Option<&'a str>,
     pub label_en: Option<&'a str>,
@@ -37,6 +43,8 @@ pub struct Qualification<'a> {
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "QualificationEvidence"))]
 pub struct CurrentEvidence<'a> {
     pub name: Option<&'a str>,
     pub version: Option<&'a str>,
@@ -45,6 +53,8 @@ pub struct CurrentEvidence<'a> {
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "QualificationAttestation"))]
 pub struct Attestation<'a> {
     pub at: Option<&'a str>,
     pub basis: &'a str,
@@ -54,6 +64,8 @@ pub struct Attestation<'a> {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "QualificationPassportError"))]
 pub enum PassportError {
     InvalidDocumentFacts,
 }

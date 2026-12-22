@@ -84,8 +84,10 @@ fn previous(s: &source::Source) -> &'static str {
     }
 }
 fn current(s: &source::Source) -> &'static str {
-    luminovia_backend::invoice_repository::commerce_signature(s.name)
-        .expect("fixed accounting producer")
+    let Some(sig) = luminovia_backend::invoice_repository::commerce_signature(s.name) else {
+        unreachable!("fixed accounting producer");
+    };
+    sig
 }
 #[test]
 fn both_ledger_and_hook_accept_the_exact_previous_and_current_writer() {

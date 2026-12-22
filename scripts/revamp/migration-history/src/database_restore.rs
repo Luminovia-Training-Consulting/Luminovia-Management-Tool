@@ -51,7 +51,7 @@ fn literal(text: &str) -> io::Result<String> {
     }
     let mut out = String::from("E'");
     for byte in text.as_bytes() {
-        write!(out, "\\x{byte:02x}").unwrap();
+        let _ = write!(out, "\\x{byte:02x}");
     }
     out.push('\'');
     Ok(out)
@@ -108,18 +108,16 @@ fn restore(db: &Database, existing: bool) -> io::Result<Plan> {
             ),
             _ => return Err(invalid()),
         };
-        writeln!(
+        let _ = writeln!(
             prepare,
             "CREATE DATABASE {name} TEMPLATE template0 ENCODING 'UTF8' {locale} OWNER {owner};"
-        )
-        .unwrap();
+        );
     }
-    writeln!(
+    let _ = writeln!(
         prepare,
         "ALTER DATABASE {name} OWNER TO {owner};\nALTER DATABASE {name} CONNECTION LIMIT {};",
         settings.connection_limit
-    )
-    .unwrap();
+    );
     let acl = match &settings.acl {
         Some(value) if !value.contains('\0') => data(value).cast_as("_aclitem"),
         Some(_) => return Err(invalid()),
@@ -149,7 +147,7 @@ fn restore(db: &Database, existing: bool) -> io::Result<Plan> {
             None => format!("ALTER DATABASE {name}"),
             Some(role) => {
                 let prefix = format!("ALTER ROLE {} IN DATABASE {name}", identifier(role)?);
-                writeln!(finish, "{prefix} RESET ALL;").unwrap();
+                let _ = writeln!(finish, "{prefix} RESET ALL;");
                 prefix
             }
         };
@@ -171,7 +169,7 @@ fn restore(db: &Database, existing: bool) -> io::Result<Plan> {
                 .map(identifier)
                 .collect::<io::Result<Vec<_>>>()?
                 .join(".");
-            writeln!(finish, "{prefix} SET {key} TO {};", literal(value)?).unwrap();
+            let _ = writeln!(finish, "{prefix} SET {key} TO {};", literal(value)?);
             if finish.len() > MAX as usize {
                 return Err(invalid());
             }

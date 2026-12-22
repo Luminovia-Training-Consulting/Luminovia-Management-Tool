@@ -57,6 +57,7 @@ export async function updateDispatch(
     raw = await scopedRpc(ctx, 'save_company_dispatch_settings', {
       ...scope,
       p_contact_id: disable ? null : action.id || null,
+      p_new_contact: null,
     })
   } else {
     const contact = z

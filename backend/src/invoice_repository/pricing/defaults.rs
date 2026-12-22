@@ -9,8 +9,13 @@ use serde_json::{Number, Value, json};
 use sqlx::{PgConnection, Row};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ConfigureCompensationPolicyInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Defaults {
+pub(crate) struct Defaults {
     p_regular_percent: Number,
     p_senior_percent: Number,
     p_expected_version: i32,

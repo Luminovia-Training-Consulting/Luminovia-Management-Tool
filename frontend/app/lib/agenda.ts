@@ -242,6 +242,7 @@ export function calendarDate(input: unknown) {
   if (typeof input !== 'string' || !z.iso.date().safeParse(input).success) return
   const date = new Date(input + 'T00:00')
   if (dayKey(date) === input) return date
+  return undefined
 }
 export function runCalendar(run: string, start: string) {
   return { path: '/calendar', query: { day: dayKey(new Date(start)), scope: 'courses', run } }

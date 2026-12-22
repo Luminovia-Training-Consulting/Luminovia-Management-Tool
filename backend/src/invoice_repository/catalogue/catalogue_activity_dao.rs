@@ -1,5 +1,6 @@
 //! Shared signed catalogue writes. The installer and runtime must generate
 //! byte-identical statement shapes for each business event.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::{business, business_write, revised_by, wire},
     builder::{statement, text, uuid},
@@ -786,13 +787,12 @@ fn role_query(user: &str, roles: Vec<String>) -> WithQuery {
     let add = Query::insert()
         .into_table(view)
         .columns(["user_id", "role"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .expr(uuid(user))
                 .expr(Func::cust("unnest").arg(role_values))
                 .take(),
         )
-        .expect("role projection")
         .on_conflict(OnConflict::new().do_nothing().to_owned())
         .returning_col("user_id")
         .take();
@@ -814,8 +814,7 @@ fn role_query(user: &str, roles: Vec<String>) -> WithQuery {
     let log = Query::insert()
         .into_table(("private", "command_business_activity"))
         .columns(["actor_id", "action", "resource_id", "resource_kind"])
-        .select_from(rows)
-        .expect("audit projection")
+        .select_from_checked(rows)
         .take();
     let mut query = WithQuery::new();
     let mut removed = CommonTableExpression::new();

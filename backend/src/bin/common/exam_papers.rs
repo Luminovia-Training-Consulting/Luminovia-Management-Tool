@@ -4,10 +4,8 @@
 use sea_query::PostgresQueryBuilder;
 use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
 
-// The maintenance binary only installs Alerts. The reader installs all scopes.
-#[allow(dead_code)]
 #[derive(Clone, Copy)]
-pub(crate) enum Scope {
+pub enum Scope {
     Alerts,
     Readiness,
     Preparation,
@@ -16,7 +14,7 @@ pub(crate) enum Scope {
     Worker,
 }
 
-pub(crate) fn versions(scope: Scope) -> SelectStatement {
+pub fn versions(scope: Scope) -> SelectStatement {
     let mut query = Query::select();
     query.expr_as(Expr::col(("r", "id")), "run_id");
     match scope {

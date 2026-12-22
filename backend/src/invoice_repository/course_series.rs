@@ -22,7 +22,7 @@ mod dao;
 pub use copy::copy_template_hooks;
 mod facts;
 mod offer;
-mod plan;
+pub(crate) mod plan;
 mod revise;
 mod slots_dao;
 pub use slots_dao::course_slot_hooks;

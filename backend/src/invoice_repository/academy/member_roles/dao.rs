@@ -1,4 +1,5 @@
 use super::super::{DENIED, Result};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Query};
 use sqlx::PgConnection;
@@ -165,13 +166,12 @@ fn assignment(grant: bool) -> WithQuery {
     insert
         .into_table(table)
         .columns(["user_id", "role"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .columns(["id", "role"])
                 .from(("private", "academy_role_target"))
                 .take(),
         )
-        .expect("two assignment columns")
         .on_conflict(OnConflict::new().do_nothing().to_owned())
         .returning_col("user_id");
     signed(insert, "user_roles", "created", "user_id")
@@ -181,13 +181,12 @@ fn new_client() -> WithQuery {
     write
         .into_table(("private", "academy_role_client"))
         .columns(["user_id", "organisation_id"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .columns(["id", "organisation_id"])
                 .from(("private", "academy_role_target"))
                 .take(),
         )
-        .expect("two membership keys")
         .returning_col("organisation_id");
     signed(
         write,
@@ -244,7 +243,7 @@ fn new_delegation(actor: &str) -> WithQuery {
     write
         .into_table(("private", "academy_role_delegation"))
         .columns(["user_id", "enabled", "version", "updated_by"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .column("id")
                 .expr(Expr::Constant(true.into()))
@@ -253,7 +252,6 @@ fn new_delegation(actor: &str) -> WithQuery {
                 .from(("private", "academy_role_target"))
                 .take(),
         )
-        .expect("four delegation columns")
         .returning_col("user_id");
     signed(
         write,
@@ -294,7 +292,7 @@ fn new_participant(link: &str, actor: &str, now: &str) -> WithQuery {
             "invited_by",
             "joined_at",
         ])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .columns(["organisation_id", "id"])
                 .expr(literal("active"))
@@ -304,7 +302,6 @@ fn new_participant(link: &str, actor: &str, now: &str) -> WithQuery {
                 .from(("private", "academy_role_target"))
                 .take(),
         )
-        .expect("six participant columns")
         .returning_col("organisation_id");
     signed(
         write,
@@ -338,8 +335,7 @@ fn participant_events(mut q: WithQuery, rows: SelectStatement) -> WithQuery {
     insert
         .into_table(("private", "command_participant_events"))
         .columns(["organisation_id", "kind", "occurred_at"])
-        .select_from(rows)
-        .expect("three participant event columns");
+        .select_from_checked(rows);
     let mut cte = CommonTableExpression::new();
     cte.table_name("participant_event").query(insert);
     q.cte(cte);

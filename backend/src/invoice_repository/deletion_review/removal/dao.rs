@@ -1,6 +1,7 @@
 //! Permission checks for the exact nonempty relations in a reviewed scope.
 //! Never cache privileges across the storage handoff or a transaction boundary.
 use super::*;
+use crate::invoice_repository::builder::SelectFromChecked as _;
 
 pub(super) async fn access(
     db: &mut PgConnection,
@@ -420,8 +421,7 @@ pub(super) async fn capture(
         Query::insert()
             .into_table(("private", "removal_dependent_capture"))
             .columns(["operation_id", "job_id"])
-            .select_from(source)
-            .expect("two capture columns"),
+            .select_from_checked(source),
     );
     Ok(sqlx::query_with(sql, args).execute(db).await?)
 }

@@ -1,4 +1,5 @@
 use super::Milestone;
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
 use sqlx::{Error, PgConnection, postgres::PgRow};
@@ -58,8 +59,7 @@ pub(super) async fn enqueue(
                 "premium_version",
                 "academy_release_commit",
             ])
-            .select_from(recipients)
-            .expect("fixed course milestone fields")
+            .select_from_checked(recipients)
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;

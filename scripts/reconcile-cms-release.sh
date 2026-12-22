@@ -142,15 +142,46 @@ archive_hash="$(check_manifest "$manifest")"
 [[ "$(hash_file "$archive")" == "$archive_hash" ]] || fail 'The local archive does not match the manifest.'
 manifest_hash="$(hash_file "$manifest")"
 
+upload_asset() {
+  local asset="$1"
+  local attempt=1
+  local max_attempts=4
+  local err_file status current
+  err_file="$(mktemp)"
+  while true; do
+    status=0
+    if gh release upload "$tag" "$package_dir/$asset" --repo "$GH_REPO" 2>"$err_file"; then
+      rm -f -- "$err_file"
+      return 0
+    else
+      status=$?
+    fi
+    cat "$err_file" >&2
+    if [[ "$attempt" -lt "$max_attempts" ]] && grep -qi 'release not found' "$err_file"; then
+      current="$(gh api "$api/releases/$release_id")" || {
+        rm -f -- "$err_file"
+        return "$status"
+      }
+      if jq -e --arg name "$asset" 'any(.assets[]; .name == $name) | not' <<< "$current" >/dev/null \
+        && check_assets "$current" "$manifest_hash" "$archive_hash" 0; then
+        attempt=$((attempt + 1))
+        sleep 2
+        continue
+      fi
+    fi
+    rm -f -- "$err_file"
+    return "$status"
+  done
+}
+
 if [[ "$release" == null ]]; then
   # GitHub must create the tag itself at publication. Do not adopt a tag from
   # a different actor or a cancelled/manual publication.
   require_absent_tag
   verify_release
-  gh api --method POST "$api/releases" -f tag_name="$tag" \
+  release="$(gh api --method POST "$api/releases" -f tag_name="$tag" \
     -f target_commitish="$TARGET_SHA" -F draft=true -F prerelease=true \
-    -f name="$title" -f body="$marker" >/dev/null
-  release="$(find_release)"
+    -f name="$title" -f body="$marker")"
 fi
 
 release_id="$(jq -er --arg tag "$tag" --arg sha "$TARGET_SHA" --arg title "$title" --arg marker "$marker" '
@@ -162,7 +193,7 @@ check_assets "$release" "$manifest_hash" "$archive_hash" 0 || fail 'Existing CMS
 for asset in "$manifest_name" "$archive_name"; do
   if ! jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' <<< "$release" >/dev/null; then
     verify_release
-    gh release upload "$tag" "$package_dir/$asset" --repo "$GH_REPO"
+    upload_asset "$asset"
     release="$(gh api "$api/releases/$release_id")"
     check_assets "$release" "$manifest_hash" "$archive_hash" 1 || fail 'Uploaded CMS asset failed verification.'
   fi

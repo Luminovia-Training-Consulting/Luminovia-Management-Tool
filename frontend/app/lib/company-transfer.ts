@@ -71,13 +71,14 @@ export async function exportContacts(
     const page = await scopedRpc(ctx, 'organisation_directory', {
       p_lookup: 'contacts',
       company: company.id,
-      after,
+      after: after ?? null,
     })
     const data = contactPage(page, company.id, after)
+    const noteRows = z.array(z.object({ notes: z.string().nullable() })).parse(page)
     for (const [index, entry] of data.entries()) {
       if (!wanted.has(entry.id)) continue
       if (entry.archived_at) throw new Error('changed')
-      const notes = z.object({ notes: z.string().nullable() }).parse(page[index]).notes ?? ''
+      const notes = noteRows[index]?.notes ?? ''
       const draft = editFields(entry, notes)
       companyPayload(draft, true)
       rows.set(

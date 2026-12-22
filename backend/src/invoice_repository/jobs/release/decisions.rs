@@ -15,8 +15,13 @@ pub(in crate::invoice_repository::jobs) struct Target {
     p_claim: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ResolveCompanyInvoiceRejectionInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Resolve {
+pub(crate) struct Resolve {
     p_claim: String,
     p_note: String,
 }

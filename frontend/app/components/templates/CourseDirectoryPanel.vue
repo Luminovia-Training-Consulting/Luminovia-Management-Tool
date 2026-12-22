@@ -120,5 +120,8 @@ const rows = computed<CourseSummary[]>(() => entries.value.map((entry) => entry.
     <template #actions>
       <slot name="actions" :rows="rows" />
     </template>
+    <template #export>
+      <slot name="export" />
+    </template>
   </CourseDirectoryCard>
 </template>

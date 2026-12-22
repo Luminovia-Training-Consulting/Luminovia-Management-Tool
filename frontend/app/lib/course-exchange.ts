@@ -13,6 +13,7 @@ import {
 } from '../../shared/courses/course-json-batch-existing'
 import type { CourseJsonBatchAttempt } from '../../shared/courses/course-json-batch'
 import type { CourseJsonImportResult } from '../../shared/courses/course-json-import-review'
+import type { NativeRpcArgs, NativeRpcName } from './scoped-rpc'
 import {
   companyCourseJsonRejection,
   companyCourseJsonImportReceiptSchema,
@@ -28,7 +29,8 @@ export type ExchangeScope = 'staff' | 'company'
 export type ExchangeContext = CompanyContext & {
   config: { supabaseUrl: string; supabasePublishableKey: string }
 }
-type Endpoint =
+type Endpoint = Extract<
+  NativeRpcName,
   | 'session_directory'
   | 'document_index'
   | 'course_json_batch_existing'
@@ -36,12 +38,13 @@ type Endpoint =
   | 'import_course_json_batch_item'
   | 'company_import_course_json_batch_item'
   | 'course_library'
-export async function exchangeRpc(
+>
+export async function exchangeRpc<K extends Endpoint>(
   ctx: ExchangeContext,
-  name: Endpoint,
-  args: Record<string, unknown>,
+  name: K,
+  args: NativeRpcArgs<K>,
   internal = false,
-) {
+): Promise<unknown> {
   const { client, session, signal } = ctx
   signal.throwIfAborted()
   await assertCurrent(client, session)

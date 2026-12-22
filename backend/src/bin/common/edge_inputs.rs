@@ -1,4 +1,4 @@
-pub(super) const GROUPS: &[(&str, &[&str])] = &[
+pub const GROUPS: &[(&str, &[&str])] = &[
     (
         "no_edge",
         &[

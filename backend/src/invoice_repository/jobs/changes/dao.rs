@@ -1,5 +1,6 @@
 //! Typed SQL access for visible assignment change pages.
 use super::super::*;
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Order, Query};
 use sqlx::postgres::PgRow;
@@ -412,8 +413,7 @@ pub(super) async fn notify(
         Query::insert()
             .into_table(("private", table))
             .columns(["user_id", "kind", "resource_id"])
-            .select_from(missing)
-            .expect("fixed notification fields"),
+            .select_from_checked(missing),
     );
     sqlx::query_with(s, a).execute(db).await?;
     Ok(())

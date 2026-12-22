@@ -23,16 +23,23 @@ pub(super) async fn handle(
     input: &Value,
 ) -> Result<(Vec<u8>, String, String), (u16, &'static str)> {
     let action = input.get("action").and_then(Value::as_str);
-    let job_id = input.get("job_id").and_then(Value::as_str);
-    let source_id = input.get("source_id").and_then(Value::as_str);
-    if !matches!(action, Some("job_source_available" | "job_source_download"))
-        || !job_id.is_some_and(uuid)
-        || !source_id.is_some_and(uuid)
-    {
+    let Some(job_id) = input
+        .get("job_id")
+        .and_then(Value::as_str)
+        .filter(|s| uuid(s))
+    else {
+        return Err((400, "invalid_request"));
+    };
+    let Some(source_id) = input
+        .get("source_id")
+        .and_then(Value::as_str)
+        .filter(|s| uuid(s))
+    else {
+        return Err((400, "invalid_request"));
+    };
+    if !matches!(action, Some("job_source_available" | "job_source_download")) {
         return Err((400, "invalid_request"));
     }
-    let job_id = job_id.expect("validated job id");
-    let source_id = source_id.expect("validated source id");
     let available_only = action == Some("job_source_available");
 
     let Some(source) = select(service, token, job_id, source_id).await else {

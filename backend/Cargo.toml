@@ -9,6 +9,7 @@ autobins = false
 # The default library build keeps its empty normal dependency graph.
 [features]
 default = []
+ts-bindings = ["finance-db", "dep:ts-rs"]
 contract-review = ["dep:sha2"]
 revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
 # The packaging launcher uses the same packer as the deployed updater.
@@ -60,6 +61,11 @@ name = "luminovia-h5p"
 path = "src/bin/luminovia-h5p.rs"
 required-features = ["h5p-runtime"]
 
+[[bin]]
+name = "luminovia-ts-bindings"
+path = "src/bin/luminovia-ts-bindings.rs"
+required-features = ["ts-bindings"]
+
 [dependencies]
 futures-core = { version = "=0.3.34", default-features = false, optional = true }
 ed25519-dalek = { version = "=3.0.0", features = ["pem"], optional = true }
@@ -67,7 +73,7 @@ native-tls = { version = "0.2", optional = true }
 tempfile = { version = "3.27", optional = true }
 tokio-native-tls = { version = "0.3", optional = true }
 subtle = { version = "2.6", optional = true }
-zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"], optional = true }
+zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2"], optional = true }
 bytes = { version = "1", optional = true }
 http-body = { version = "1", optional = true }
 url = { version = "2", optional = true }
@@ -87,7 +93,7 @@ hmac = { version = "=0.12.1", optional = true }
 zeroize = { version = "1.9", features=["derive"], optional = true }
 md-5 = { version = "=0.11.0", default-features = false, optional = true }
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"], optional = true }
-base64 = { version = "=0.22.1", optional = true }
+base64 = { version = "=0.23.1", optional = true }
 getrandom = { version = "=0.4.4", optional = true }
 sea-query = { version = "=1.0.2", default-features = false, features = ["backend-postgres"], optional = true }
 sea-query-sqlx = { version = "=0.9.1", default-features = false, features = ["sqlx-postgres", "postgres-array"], optional = true }
@@ -95,8 +101,9 @@ sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "
 # Supabase Auth transport and date parsing for native requests.
 time = { version = "0.3", default-features = false, features = ["parsing"], optional = true }
 form_urlencoded = { version = "1.2", optional = true }
-reqwest = { version = "0.12", default-features = false, features = ["native-tls", "json"], optional = true }
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "json", "query"], optional = true }
 serde_json = { version = "1", optional = true }
+ts-rs = { version = "=12.0.1", features = ["serde-json-impl"], optional = true }
 sha1 = { version = "=0.10.7", optional = true }
 sha2 = { version = "0.10", optional = true }
 # Axum provides the Tower-backed middleware interfaces used by this binary.
@@ -119,8 +126,15 @@ libc = { version = "0.2", optional = true }
 
 [lints.rust]
 unsafe_code = "forbid"
+dead_code = "deny"
+unused_variables = "deny"
+unused_imports = "deny"
+unused_mut = "deny"
 
 [lints.clippy]
+all = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
 dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"

@@ -97,10 +97,20 @@ function richText(value) {
   return Array.from(html.childNodes, (node) => extract(node)).join("");
 }
 
+function isControlOrSpace(code) {
+  return code <= 0x20 || code === 0x7f;
+}
+
 function deobfuscate(value) {
   // URL parsers may ignore controls before interpreting the scheme.
-  // eslint-disable-next-line no-control-regex
-  return value.trim().replace(/[\u0000-\u0020\u007f]/g, "");
+  const trimmed = value.trim();
+  let result = "";
+  for (let i = 0; i < trimmed.length; i += 1) {
+    if (!isControlOrSpace(trimmed.charCodeAt(i))) {
+      result += trimmed[i];
+    }
+  }
+  return result;
 }
 
 export function sanitizePackageContent(raw, catalogue, depth = 0) {

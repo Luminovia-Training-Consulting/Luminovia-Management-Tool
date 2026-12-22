@@ -5,8 +5,10 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CreateAccountOrganisationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Company {
+pub(crate) struct Company {
     p_request_id: Option<String>,
     p_name: Option<String>,
 }

@@ -1,4 +1,5 @@
 //! SeaQuery persistence for support request idempotency.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{DeleteStatement, Expr, ExprTrait, Func, Query};
 use sqlx::PgConnection;
@@ -163,7 +164,7 @@ pub(super) async fn created_alerts(db: &mut PgConnection, key: &str) -> Result<(
         Query::insert()
             .into_table(("private", "assist_write_alerts"))
             .columns(["user_id", "kind", "resource_id"])
-            .select_from(
+            .select_from_checked(
                 Query::select()
                     .column("id")
                     .expr(Expr::val("support_update"))
@@ -172,7 +173,6 @@ pub(super) async fn created_alerts(db: &mut PgConnection, key: &str) -> Result<(
                     .and_where(Expr::col("id").ne(Func::cust("auth.uid")))
                     .take(),
             )
-            .expect("column arity")
             .on_conflict(sea_query::OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;
@@ -254,8 +254,7 @@ pub(super) async fn notify(
         Query::insert()
             .into_table(("private", "assist_write_alerts"))
             .columns(["user_id", "kind", "resource_id"])
-            .select_from(alerts)
-            .expect("fixed alert columns")
+            .select_from_checked(alerts)
             .on_conflict(
                 OnConflict::columns(["user_id", "kind", "resource_id"])
                     .value("read_at", Expr::Constant(Option::<String>::None.into()))

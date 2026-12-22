@@ -6,10 +6,10 @@ use sqlx::PgConnection;
 
 mod assignments;
 mod contacts;
-mod create;
+pub(crate) mod create;
 mod dao;
 pub(super) use dao::signatures;
-mod lms;
+pub(crate) mod lms;
 
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -28,8 +28,10 @@ super::api_routes::api_routes! {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "OrganisationsEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 
 fn uuid(value: &str) -> Result<String> {
     uuid_lower(value).map_err(|_| BAD)

@@ -18,14 +18,18 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 pub use timeline::PaymentRequest;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InvoiceRecordInput"))]
 #[serde(deny_unknown_fields)]
-struct Exact {
+pub(crate) struct Exact {
     p_invoice_id: String,
     p_all: Option<bool>,
 }
 #[derive(Deserialize, Default)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InvoiceRecordsInput"))]
 #[serde(deny_unknown_fields)]
-struct Page {
+pub(crate) struct Page {
     p_all: Option<bool>,
     p_page_limit: Option<u16>,
     p_before_at: Option<String>,

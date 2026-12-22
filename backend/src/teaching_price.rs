@@ -9,6 +9,8 @@
 //! version checks, persistence and audit.
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TeachingPriceMode"))]
 pub enum Mode {
     PerDay,
     PerHour,
@@ -16,12 +18,16 @@ pub enum Mode {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TeachingBreakWindow"))]
 pub struct BreakWindow {
     pub start_micros: i64,
     pub end_micros: i64,
 }
 
 #[derive(Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TeachingSession"))]
 pub struct Session {
     pub start_micros: i64,
     pub end_micros: i64,
@@ -31,6 +37,8 @@ pub struct Session {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TeachingPriceInput"))]
 pub struct PriceInput<'a> {
     pub mode: Mode,
     pub rate_cents: i64,
@@ -47,6 +55,8 @@ pub struct PriceInput<'a> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TeachingPriceQuote"))]
 pub struct Quote {
     pub total_cents: i64,
     pub quantity_numerator: i128,
@@ -54,6 +64,8 @@ pub struct Quote {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TeachingPriceError"))]
 pub enum PriceError {
     InvalidInput,
     Overflow,

@@ -71,10 +71,10 @@ pub(super) fn signature_with_pins<'a>(
     gate.push_str(PREFIX);
     for pin in pins {
         assert!(pin.len() == 64 && pin.bytes().all(|b| b.is_ascii_hexdigit()));
-        write!(gate, "'{pin}',").expect("writing to a String");
+        let _ = write!(gate, "'{pin}',");
     }
     for query in queries {
-        write!(gate, "'{:x}',", Sha256::digest(query.as_bytes())).expect("writing to a String");
+        let _ = write!(gate, "'{:x}',", Sha256::digest(query.as_bytes()));
     }
     assert_eq!(gate.pop(), Some(','), "empty audit signature list");
     gate.push(')');

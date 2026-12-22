@@ -19,7 +19,9 @@ fn admin() -> [String; 2] {
         .values_panic([uuid(USER), Expr::val("admin")])
         .on_conflict(OnConflict::new().do_nothing().to_owned())
         .to_string(PostgresQueryBuilder);
-    let (prefix, suffix) = sql.split_once(USER).expect("one fixed UUID slot");
+    let Some((prefix, suffix)) = sql.split_once(USER) else {
+        panic!("missing fixed user UUID slot");
+    };
     [prefix.to_owned(), format!("{suffix};\n")]
 }
 
@@ -58,8 +60,12 @@ fn identity() -> [String; 3] {
             .take(),
         None,
     );
-    let (prefix, tail) = sql.split_once(USER).expect("fixed user UUID slot");
-    let (between, suffix) = tail.split_once(SESSION).expect("fixed session UUID slot");
+    let Some((prefix, tail)) = sql.split_once(USER) else {
+        panic!("missing fixed user UUID slot");
+    };
+    let Some((between, suffix)) = tail.split_once(SESSION) else {
+        panic!("missing fixed session UUID slot");
+    };
     [prefix.to_owned(), between.to_owned(), suffix.to_owned()]
 }
 

@@ -54,7 +54,8 @@ async function act(change: NotificationAction) {
   actionError.value = ''
   try {
     await notificationAction(
-      (name, args) => sessionRequest(client, actor, name, args, signal),
+      (name, ...args) =>
+        sessionRequest(client, actor, name, (args[0] ?? {}) as Record<string, unknown>, signal),
       current,
       capabilities.value?.edition === 'internal',
       change,

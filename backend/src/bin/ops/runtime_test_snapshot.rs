@@ -6,20 +6,24 @@
 //! - `scripts/runtime-qa-memory.mjs`
 
 use std::fs;
+#[cfg(test)]
 use std::future::Future;
 use std::path::{Component, Path, PathBuf};
+#[cfg(test)]
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+#[cfg(test)]
 use tokio::sync::{Mutex, Semaphore};
+#[cfg(test)]
 use tokio::task::JoinSet;
 
 #[cfg(target_os = "linux")]
 const GIB: u64 = 1024 * 1024 * 1024;
 
 /// Runs independent tasks with bounded concurrency, stopping scheduling on first failure.
-#[allow(dead_code)]
+#[cfg(test)]
 pub async fn run_bounded<T, F, Fut>(items: Vec<T>, limit: usize, op: F) -> Result<(), String>
 where
     T: Send + 'static,

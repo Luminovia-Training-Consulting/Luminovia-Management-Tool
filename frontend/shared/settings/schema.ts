@@ -1,6 +1,7 @@
 /** Shared notification, preference and push projections for the browser and OpenAPI. */
 import { z } from 'zod'
 import { validZone } from '../courses/dates.ts'
+import { hasControlChars } from '../text/control-chars.ts'
 
 const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 export const zeroVersion = z.number().int().min(0).max(2147483647)
@@ -8,8 +9,10 @@ export const positiveVersion = zeroVersion.min(1)
 export const notificationInboxPageSize = 40
 export const notificationInboxWindowPages = 20
 
-// eslint-disable-next-line no-control-regex
-const localPath = z.string().regex(/^\/(?!\/)[^\\\x00-\x20\x7f]*$/)
+const localPath = z
+  .string()
+  .regex(/^\/(?!\/)[^ \\]*$/)
+  .refine((value) => !hasControlChars(value))
 
 /** Validate notification data and require a strictly internal, non-executable navigation destination. */
 const notificationItemSchema = z.object({

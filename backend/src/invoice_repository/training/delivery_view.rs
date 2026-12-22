@@ -7,13 +7,17 @@ use super::{
 use crate::invoice_repository::arguments;
 mod dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TrainingOfferDeliveryInput"))]
 #[serde(deny_unknown_fields)]
-struct Job {
+pub(crate) struct Job {
     p_job_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TrainingDeliveryViewInput"))]
 #[serde(deny_unknown_fields)]
-struct Run {
+pub(crate) struct Run {
     p_course_run_id: String,
 }
 enum Operation {

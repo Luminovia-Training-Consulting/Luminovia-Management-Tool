@@ -1,3 +1,4 @@
+import type { JsonValue } from '../../shared/generated/rust'
 import { z } from 'zod'
 import {
   enquiryDetailSchema,
@@ -73,7 +74,12 @@ export async function fetchDirectory(rpc: ScopedRpc) {
   return enquiryContextSchema.parse(await rpc('enquiry_context', {}))
 }
 
-export function enquiryInput(row: Enquiry, ctx: EnquiryContext, canPlan: boolean, decision: Decision) {
+export function enquiryInput(
+  row: Enquiry,
+  ctx: EnquiryContext,
+  canPlan: boolean,
+  decision: Decision,
+): { [key: string]: JsonValue } | null {
   const { action, value } = decision
   const note = decision.note.trim()
   if (!permittedActions(row, ctx, canPlan).includes(action)) return null

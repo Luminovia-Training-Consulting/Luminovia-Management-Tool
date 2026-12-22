@@ -99,7 +99,13 @@ export async function activeCompanies(ctx: RequestContext) {
     const page = z
       .array(company)
       .max(250)
-      .parse(await scopedRpc(ctx, 'organisation_directory', { p_lookup: 'companies', active: true, after }))
+      .parse(
+        await scopedRpc(ctx, 'organisation_directory', {
+          p_lookup: 'companies',
+          active: true,
+          after: after ?? null,
+        }),
+      )
     for (const row of page) {
       if (after && row.id <= after) throw new Error('invalid_cursor')
       rows.push(row)
@@ -137,7 +143,9 @@ export async function roleChange(ctx: PeopleContext, row: Person, draft: string[
       p_user_id: row.id,
       p_roles: next,
       p_expected_roles: previous,
-      ...(companyId && { p_organisation_id: companyId }),
+      p_organisation_id: companyId,
+      p_participant_organisation_id: null,
+      p_participant_class_id: null,
     })
   } else {
     await account(ctx, 'users/' + z.uuid().parse(row.id) + '/roles', 'PUT', {

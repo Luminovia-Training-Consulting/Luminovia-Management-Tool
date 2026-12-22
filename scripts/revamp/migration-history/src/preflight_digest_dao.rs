@@ -56,9 +56,9 @@ fn tables() -> String {
 pub(crate) fn render() -> String {
     let mut batch = String::new();
     for (name, projection) in sections() {
-        writeln!(batch, "\\echo {name}\n{};", sorted_rows(projection)).unwrap();
+        let _ = writeln!(batch, "\\echo {name}\n{};", sorted_rows(projection));
     }
-    writeln!(batch, "\\echo tables\n{}\n\\gexec\n\\echo end", tables()).unwrap();
+    let _ = writeln!(batch, "\\echo tables\n{}\n\\gexec\n\\echo end", tables());
     batch
 }
 

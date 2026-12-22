@@ -8,6 +8,8 @@ use serde::Deserialize;
 use serde_json::json;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InvoicePaymentsInput"))]
 #[serde(deny_unknown_fields)]
 pub struct PaymentRequest {
     p_invoice_id: String,

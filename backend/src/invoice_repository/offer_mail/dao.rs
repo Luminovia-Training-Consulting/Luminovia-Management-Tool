@@ -1,4 +1,5 @@
 //! Scoped publication reads and atomic, idempotent writes on the publisher's transaction.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, Func, JoinType, OnConflict, Query};
 use sqlx::{PgConnection, postgres::PgRow};
@@ -72,8 +73,7 @@ pub(super) async fn insert_notices(db: &mut PgConnection, job: &str) -> sqlx::Re
         Query::insert()
             .into_table(("private", "offer_mail_notices"))
             .columns(columns)
-            .select_from(selected)
-            .expect("same three notice fields")
+            .select_from_checked(selected)
             .on_conflict(OnConflict::new().do_nothing().to_owned())
             .returning(Query::returning().expr(text("id"))),
     );
@@ -112,8 +112,7 @@ pub(super) async fn enqueue(db: &mut PgConnection, ids: &[String]) -> sqlx::Resu
         Query::insert()
             .into_table(("private", "offer_mail_outbox"))
             .columns(["notification_id", "occurrence_at"])
-            .select_from(ready)
-            .expect("two outbox fields"),
+            .select_from_checked(ready),
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())

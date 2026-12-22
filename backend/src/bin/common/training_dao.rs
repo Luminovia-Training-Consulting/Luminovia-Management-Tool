@@ -2,7 +2,7 @@
 //! a fixed scope. Callers cannot supply a schema, relation or predicate.
 use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement};
 
-pub(crate) fn permission(name: &'static str) -> Expr {
+pub fn permission(name: &'static str) -> Expr {
     Expr::exists(
         Query::select()
             .expr(Expr::val(1))
@@ -31,9 +31,8 @@ fn role(predicate: Expr) -> Expr {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum Scope {
+pub enum Scope {
     Alerts,
-    #[allow(dead_code)] // Only the reader emits management views.
     Readiness,
 }
 
@@ -44,14 +43,14 @@ impl Scope {
             Self::Readiness => ("private", "readiness_runs"),
         }
     }
-    pub(crate) fn run(self) -> SelectStatement {
+    pub fn run(self) -> SelectStatement {
         Query::select()
             .expr_as(Expr::col(("r", "id")), "run_id")
             .from_as(self.relation(), "r")
             .take()
     }
 
-    pub(crate) fn training_slots(self) -> SelectStatement {
+    pub fn training_slots(self) -> SelectStatement {
         self.run()
             .columns([("s", "id"), ("s", "starts_at"), ("s", "ends_at")])
             .join_as(
@@ -63,7 +62,7 @@ impl Scope {
             .take()
     }
 
-    pub(crate) fn training_staff_slots(self) -> SelectStatement {
+    pub fn training_staff_slots(self) -> SelectStatement {
         self.run()
             .expr_as(Expr::col(("j", "id")), "job_id")
             .columns([
@@ -88,7 +87,7 @@ impl Scope {
             .take()
     }
 
-    pub(crate) fn training_access_checks(self) -> SelectStatement {
+    pub fn training_access_checks(self) -> SelectStatement {
         self.run()
             .columns([("p", "lecturer_id"), ("p", "access_key")])
             .join_as(
@@ -100,7 +99,7 @@ impl Scope {
             .take()
     }
 
-    pub(crate) fn training_prepared(self) -> SelectStatement {
+    pub fn training_prepared(self) -> SelectStatement {
         self.run()
             .columns([
                 ("p", "lecturer_id"),
@@ -116,7 +115,7 @@ impl Scope {
             .take()
     }
 
-    pub(crate) fn training_allocations(self) -> SelectStatement {
+    pub fn training_allocations(self) -> SelectStatement {
         let teacher = role(Expr::col(("u", "role")).is_in(["lecturer", "senior_lecturer"]));
         let admin = role(Expr::col(("u", "role")).eq("admin")).and(permission("jobs.manage"));
 
@@ -168,7 +167,7 @@ impl Scope {
             .take()
     }
 
-    pub(crate) fn start_delivery_slots(self) -> SelectStatement {
+    pub fn start_delivery_slots(self) -> SelectStatement {
         Query::select()
             .columns([("d", "run_id"), ("s", "id"), ("o", "config")])
             .from_as(
@@ -197,7 +196,7 @@ impl Scope {
             .take()
     }
 
-    pub(crate) fn start_contacts(self) -> SelectStatement {
+    pub fn start_contacts(self) -> SelectStatement {
         Query::select()
             .expr_as(Expr::col(("r", "id")), "run_id")
             .columns([("c", "id"), ("c", "name"), ("c", "email"), ("c", "phone")])
@@ -236,7 +235,7 @@ impl Scope {
             .take()
     }
 
-    pub(crate) fn exam_settings(self) -> SelectStatement {
+    pub fn exam_settings(self) -> SelectStatement {
         let present = |table: &'static str| {
             Expr::exists(
                 Query::select()

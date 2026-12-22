@@ -86,7 +86,7 @@ pub(super) fn render(
                 version.push(char::from(b));
             } else {
                 use std::fmt::Write;
-                write!(version, "%{b:02X}").expect("writing to a String");
+                let _ = write!(version, "%{b:02X}");
             }
         }
         components.push(Component {

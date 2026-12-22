@@ -8,8 +8,10 @@ mod dao;
 pub use dao::academy_customer_settings_hooks;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademyCustomerSetupInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Settings {
+pub(crate) struct Settings {
     p_organisation_id: Option<String>,
     p_expected_revision: Option<i32>,
     p_settings: Option<Value>,

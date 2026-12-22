@@ -1,3 +1,4 @@
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
 use sqlx::{Error, PgConnection};
@@ -26,8 +27,7 @@ pub(super) async fn publish(
         Query::insert()
             .into_table(("private", "published_notices"))
             .columns(KEYS)
-            .select_from(rows)
-            .expect("fixed notice fields")
+            .select_from_checked(rows)
             .on_conflict(OnConflict::columns(KEYS).do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;
@@ -67,8 +67,7 @@ pub(in crate::invoice_repository) async fn readiness(
         Query::insert()
             .into_table(("private", "learning_readiness_notice"))
             .columns(KEYS)
-            .select_from(rows)
-            .expect("fixed notice fields")
+            .select_from_checked(rows)
             .on_conflict(
                 OnConflict::columns(KEYS)
                     .value("read_at", Expr::Constant(Option::<String>::None.into()))

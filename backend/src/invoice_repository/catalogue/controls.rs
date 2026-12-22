@@ -4,28 +4,36 @@
 mod takeover_dao;
 use super::*;
 #[derive(Deserialize, Clone, Copy)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TakeoverTargetKind"))]
 #[serde(rename_all = "snake_case")]
-enum Kind {
+pub(crate) enum Kind {
     Lecturer,
     Organisation,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TakeoverExemptionInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Target {
+pub(crate) struct Target {
     p_id: String,
     p_kind: Kind,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetTakeoverExemptionInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Decision {
+pub(crate) struct Decision {
     p_id: String,
     p_kind: Kind,
     p_exempt: bool,
     p_expected: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetUserActiveInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Activation {
+pub(crate) struct Activation {
     p_user_id: String,
     p_active: bool,
 }

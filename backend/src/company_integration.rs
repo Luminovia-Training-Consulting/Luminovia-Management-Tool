@@ -160,11 +160,12 @@ pub fn validate_request<'a>(
                 || !is_json(content_type)
                 || body_size > 512
                 || declared_body_size.is_some_and(|size| size > 512)
-                || body_fields.is_none()
             {
                 return Err(RequestError::InvalidRequest);
             }
-            let fields = body_fields.expect("checked above");
+            let Some(fields) = body_fields else {
+                return Err(RequestError::InvalidRequest);
+            };
             if fields.len() != 2 {
                 return Err(RequestError::InvalidRequest);
             }
@@ -205,7 +206,9 @@ fn validate_courses<'a>(query: &[QueryPair<'a>]) -> Result<ValidatedRequest<'a>,
     if value.is_empty() || value.len() > 2 || !value.bytes().all(|b| b.is_ascii_digit()) {
         return Err(RequestError::InvalidQuery);
     }
-    let parsed: u8 = value.parse().expect("one or two ASCII digits");
+    let Ok(parsed) = value.parse::<u8>() else {
+        return Err(RequestError::InvalidQuery);
+    };
     if !(1..=50).contains(&parsed) || (value.len() == 2 && parsed < 10) {
         return Err(RequestError::InvalidQuery);
     }

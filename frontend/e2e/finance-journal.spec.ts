@@ -21,7 +21,7 @@ test('Staff export scopes, exact expense journal and earnings downloads', async 
       case 'accounting_invoices':
         return reply({ items: [], has_more: false })
       case 'finance_earnings_export':
-        expect(req.postDataJSON()).toEqual({ p_all: true })
+        expect(req.postDataJSON()).toEqual({ p_all: true, p_claim_id: null })
         return reply([
           {
             title: 'Lehre',

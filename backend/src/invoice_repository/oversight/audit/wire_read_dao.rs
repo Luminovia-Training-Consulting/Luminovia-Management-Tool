@@ -1,3 +1,4 @@
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid_set};
 use sea_query::{Condition, Expr, ExprTrait, Query};
 use sqlx::{PgConnection, postgres::PgRow};
@@ -73,8 +74,7 @@ fn clear_receipts() -> sea_query::WithQuery {
         Query::insert()
             .into_table(("private", "auth_clear_receipts"))
             .columns(["id"])
-            .select_from(pending)
-            .expect("one receipt id")
+            .select_from_checked(pending)
             .take(),
     );
     let gate = Query::select()

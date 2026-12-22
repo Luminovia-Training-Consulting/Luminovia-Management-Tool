@@ -26,7 +26,6 @@ pub struct AcademyBrand {
     pub name: String,
     pub short_name: String,
     pub default_language: String,
-    pub default_theme: String,
     pub theme_color: String,
 }
 
@@ -238,11 +237,10 @@ pub fn load_academy_brand(
         .filter(|l| matches!(*l, "de" | "en"))
         .ok_or_else(reject)?
         .to_owned();
-    let default_theme = obj["defaultTheme"]
+    let _ = obj["defaultTheme"]
         .as_str()
         .filter(|t| matches!(*t, "light" | "dark" | "system"))
-        .ok_or_else(reject)?
-        .to_owned();
+        .ok_or_else(reject)?;
     let theme_color = obj["themeColor"]
         .as_str()
         .filter(|c| {
@@ -297,7 +295,6 @@ pub fn load_academy_brand(
             name,
             short_name,
             default_language,
-            default_theme,
             theme_color,
         },
         assets,

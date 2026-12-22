@@ -7,6 +7,7 @@ use crate::invoice_submission::calendar_deadline;
 
 /// Candidate deadlines in canonical `YYYY-MM-DD` form when available.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 pub struct FrameworkPaymentDates {
     /// Legacy lexical order of the service inputs, including malformed dates.
     pub valid_order: bool,

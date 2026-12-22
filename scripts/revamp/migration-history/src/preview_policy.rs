@@ -82,7 +82,9 @@ fn visible_sql(source: &str) -> Result<String, &'static str> {
             let closing = content.find(delimiter).ok_or(INVALID_SQL)?;
             index += 2 * delimiter.len() + closing;
         } else {
-            let character = rest.chars().next().unwrap();
+            let Some(character) = rest.chars().next() else {
+                break;
+            };
             visible.push(character);
             index += character.len_utf8();
             continue;

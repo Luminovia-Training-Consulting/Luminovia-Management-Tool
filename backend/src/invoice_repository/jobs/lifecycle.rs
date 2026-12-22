@@ -17,13 +17,16 @@ mod edit;
 pub(super) use copy::{CopyRun, copy_run};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ManageJobOfferInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Request {
+pub(crate) struct Request {
     p_job_id: String,
     p_expected_version: i32,
     p_action: String,
     p_request_id: String,
     #[serde(default = "empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Value>", optional))]
     p_payload: Value,
 }
 fn empty() -> Value {

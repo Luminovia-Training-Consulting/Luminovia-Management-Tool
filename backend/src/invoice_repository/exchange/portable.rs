@@ -18,16 +18,21 @@ const DENIED: ReadError = ReadError::Denied;
 const INVALID: ReadError = ReadError::Invalid;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseJsonExportInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Request {
+pub(crate) struct Request {
     p_template_id: Option<String>,
     p_run_id: Option<String>,
     p_job_id: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_include_budget: bool,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_include_materials: bool,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_include_assignee: bool,
 }
 fn txt<'a>(r: &'a PgRow, k: &str) -> Result<&'a str> {

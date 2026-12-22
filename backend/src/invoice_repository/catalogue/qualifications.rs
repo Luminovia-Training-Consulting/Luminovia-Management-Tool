@@ -2,20 +2,27 @@ use super::*;
 use crate::invoice_repository::{
     canonical::canonical, period::Cursor, records::instant, training::receipts::fingerprint,
 };
-mod command;
+pub(crate) mod command;
 mod dao;
 pub(super) use command::{Decision, Save, Verify, attest, save, verify};
 fn limit() -> i64 {
     20
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "OwnQualificationCertificatesInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Search {
+pub(crate) struct Search {
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 #[derive(Deserialize)]
@@ -29,8 +36,10 @@ pub(super) struct History {
     p_limit: i64,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "QualificationReviewInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Key {
+pub(crate) struct Key {
     p_user_id: String,
     p_topic_id: String,
 }

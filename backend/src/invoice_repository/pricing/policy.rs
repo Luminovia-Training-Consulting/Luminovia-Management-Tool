@@ -82,8 +82,10 @@ pub(super) async fn offer(db: &mut PgConnection, id: &str) -> Result<Value> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveLecturerCompensationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Payment {
+pub(crate) struct Payment {
     pub p_user_id: String,
     p_expected_version: i32,
     p_mode: String,

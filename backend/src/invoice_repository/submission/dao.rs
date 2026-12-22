@@ -1,4 +1,5 @@
 use super::{DENIED, PgConnection, PgRow, Result};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     builder::{statement, text, uuid},
     context_dao::Lock,
@@ -189,8 +190,7 @@ pub(super) async fn credits(
         Query::insert()
             .into_table(("private", "submission_write_credits"))
             .columns(["invoice_id", "payment_id"])
-            .select_from(payments)
-            .expect("fixed credit fields"),
+            .select_from_checked(payments),
     );
     Ok(sqlx::query_with(s, a).execute(db).await?.rows_affected())
 }

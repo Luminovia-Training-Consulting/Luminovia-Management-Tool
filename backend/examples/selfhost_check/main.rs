@@ -45,12 +45,12 @@ fn docker(args: &[&str], timeout_seconds: u64) -> Check<String> {
         .map_err(|_| "cannot start bounded Docker command")?;
     let limit = 8 * 1024 * 1024;
     let mut bytes = Vec::new();
-    let read = child
-        .stdout
-        .take()
-        .unwrap()
-        .take(limit + 1)
-        .read_to_end(&mut bytes);
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("missing Docker stdout pipe");
+    };
+    let read = stdout.take(limit + 1).read_to_end(&mut bytes);
     if read.is_err() || bytes.len() as u64 > limit {
         let _ = child.kill();
         let _ = child.wait();
@@ -304,7 +304,7 @@ fn validate(routing: bool) -> Check<()> {
     let bin = binary()?;
     let here = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .unwrap()
+        .ok_or("missing repository root")?
         .join("deploy/hostinger/selfhost");
     let dir = temp.path();
     let data = dir.join("data");
@@ -368,9 +368,13 @@ fn validate(routing: bool) -> Check<()> {
             gateway::check(&here, dir, &server, image)?;
         }
     }
-    let web = render(here.parent().unwrap(), None, false)?
-        .to_string()
-        .to_ascii_lowercase();
+    let web = render(
+        here.parent().ok_or("missing hostinger directory")?,
+        None,
+        false,
+    )?
+    .to_string()
+    .to_ascii_lowercase();
     if web.contains("clamav") || web.contains("scanner") {
         return Err("unexpected web scanner configuration");
     }

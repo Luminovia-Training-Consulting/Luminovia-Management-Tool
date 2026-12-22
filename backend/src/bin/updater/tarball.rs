@@ -1057,9 +1057,10 @@ fn validate_plain_target_parent_and_file(path: &Path) -> Result<(&Path, &str), T
     Ok((parent, name))
 }
 
-fn make_temp_sibling(parent: &Path, name: &str) -> PathBuf {
-    let suffix = luminovia_backend::hex::random_hex(16).expect("system RNG unavailable");
-    parent.join(format!(".{name}.{suffix}.tmp"))
+fn make_temp_sibling(parent: &Path, name: &str) -> Result<PathBuf, TarballError> {
+    let suffix = luminovia_backend::hex::random_hex(16)
+        .map_err(|_| TarballError::new("system_rng_unavailable", "system RNG unavailable"))?;
+    Ok(parent.join(format!(".{name}.{suffix}.tmp")))
 }
 
 fn create_temp_file(temporary: &Path) -> Result<File, TarballError> {
@@ -1096,7 +1097,7 @@ pub(super) fn atomic_write_file(
         ));
     }
     let (parent, name) = validate_plain_target_parent_and_file(path)?;
-    let temporary = make_temp_sibling(parent, name);
+    let temporary = make_temp_sibling(parent, name)?;
 
     let outcome = (|| -> Result<(), TarballError> {
         let mut file = create_temp_file(&temporary)?;
@@ -1138,7 +1139,7 @@ pub(super) fn atomic_replace_file(
     }
     let mut src = open_regular_file_readonly(source)?;
     let (parent, name) = validate_plain_target_parent_and_file(target)?;
-    let temporary = make_temp_sibling(parent, name);
+    let temporary = make_temp_sibling(parent, name)?;
 
     let outcome = (|| -> Result<(), TarballError> {
         let mut dst = create_temp_file(&temporary)?;
@@ -1265,7 +1266,7 @@ pub(super) fn atomic_swap_symlink(link_path: &Path, target: &str) -> Result<(), 
 
     #[cfg(unix)]
     {
-        let temporary = make_temp_sibling(parent, name);
+        let temporary = make_temp_sibling(parent, name)?;
         symlink(target, &temporary).map_err(|e| {
             TarballError::new("atomic_stage_failed", format!("symlink create failed: {e}"))
         })?;

@@ -93,6 +93,7 @@ struct ApiReleaseAsset {
     name: Option<String>,
     state: Option<String>,
     browser_download_url: Option<String>,
+    #[cfg(test)]
     size: Option<u64>,
 }
 

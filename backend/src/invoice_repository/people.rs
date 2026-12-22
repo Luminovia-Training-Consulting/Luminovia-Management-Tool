@@ -24,8 +24,10 @@ super::api_routes::api_routes! {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PeopleDirectoryInput"))]
 #[serde(deny_unknown_fields)]
-struct Directory {
+pub(crate) struct Directory {
     p_search: Option<String>,
     p_label: Option<String>,
     p_topic_id: Option<String>,

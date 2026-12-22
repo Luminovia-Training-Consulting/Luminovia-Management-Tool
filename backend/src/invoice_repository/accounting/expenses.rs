@@ -1,13 +1,15 @@
 mod dao;
-pub(super) mod write;
+pub(crate) mod write;
 use super::*;
 use crate::invoice_repository::{records::day, settlement::decimal};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use std::collections::HashMap;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "LecturerExpenseReportInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Filters {
+pub(crate) struct Filters {
     p_staff: bool,
     p_from: String,
     p_through: String,
@@ -19,8 +21,10 @@ pub(super) struct Filters {
     p_course: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "LecturerExpenseKeyInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Key {
+pub(crate) struct Key {
     p_expense_id: String,
 }
 

@@ -1,5 +1,6 @@
 //! Dedicated worker writes. The installer signs the same builders as the workers.
 use super::builder::{statement, text, uuid};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use sea_query::{CommonTableExpression, Expr, ExprTrait, OnConflict, Query, WithQuery};
 use sqlx::{Error, PgConnection, postgres::PgQueryResult};
 use std::sync::LazyLock;
@@ -18,14 +19,13 @@ fn enquiry(sender: &str, key: &str, data: String) -> WithQuery {
     let event = Query::insert()
         .into_table(("private", "journal_enquiry"))
         .columns(["action", "resource_id"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .expr(Expr::Constant("enquiry.received".into()))
                 .column("id")
                 .from("received")
                 .take(),
         )
-        .expect("two receipt fields")
         .on_conflict(OnConflict::new().do_nothing().to_owned())
         .take();
     let mut receipt = CommonTableExpression::new();
@@ -62,8 +62,7 @@ fn stage(data: String) -> sea_query::InsertStatement {
     Query::insert()
         .into_table(("private", "lw_audit"))
         .columns(["actor_id", "action", "resource_id", "details"])
-        .select_from(source)
-        .expect("fixed audit source")
+        .select_from_checked(source)
         .take()
 }
 pub fn staged_signature() -> &'static str {

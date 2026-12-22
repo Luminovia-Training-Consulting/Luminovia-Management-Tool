@@ -1,7 +1,7 @@
 //! Sign-in challenges and the three fixed bootstrap reads. The public
 //! capability check cannot dispatch a session-bound request.
 use super::{InvoiceRepository, InvoiceSession, ReadError, arguments, period::stamp};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 
@@ -21,13 +21,18 @@ super::api_routes::api_routes! {
  Installation(Empty),"installation_capabilities",false,capabilities;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PortalEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PortalAccessInput"))]
 #[serde(deny_unknown_fields)]
-struct Access {
+pub(crate) struct Access {
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_include_actor: bool,
 }
 
@@ -126,6 +131,21 @@ pub(super) fn licence_period(r: &sqlx::postgres::PgRow) -> Result<&'static str> 
         "expired"
     })
 }
+#[derive(Serialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InstallationCapabilities"))]
+pub(crate) struct InstallationCapabilities {
+    installation_id: String,
+    edition: String,
+    licence_status: &'static str,
+    customer_ready: bool,
+    lms_available: bool,
+    marketplace_available: bool,
+    company_premium_switch_available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    academy_standard_only: Option<bool>,
+}
 impl Installation {
     async fn load(db: &mut PgConnection) -> Result<Self> {
         let r = crate::invoice_repository::projection_dao::portal_installation()
@@ -156,20 +176,23 @@ impl Installation {
     fn internal(&self) -> bool {
         self.edition == "internal"
     }
-    fn public_fields(&self) -> Value {
+    fn public_fields(&self) -> InstallationCapabilities {
         let internal = self.internal();
         let lms = internal && self.enabled;
-        let mut output = json!({"installation_id":self.id,"edition":self.edition,"licence_status":self.status,
- "customer_ready":false,"lms_available":lms,"marketplace_available":internal,
- "company_premium_switch_available":lms});
-        if self.matching_release && self.standard {
-            output["academy_standard_only"] = Value::Bool(true);
+        InstallationCapabilities {
+            installation_id: self.id.clone(),
+            edition: self.edition.clone(),
+            licence_status: self.status,
+            customer_ready: false,
+            lms_available: lms,
+            marketplace_available: internal,
+            company_premium_switch_available: lms,
+            academy_standard_only: (self.matching_release && self.standard).then_some(true),
         }
-        output
     }
 }
 async fn capabilities(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    Ok(Installation::load(db).await?.public_fields())
+    serde_json::to_value(Installation::load(db).await?.public_fields()).map_err(|_| INVALID)
 }
 impl InvoiceRepository {
     /// Restricted health and boot probe. The service login has only one

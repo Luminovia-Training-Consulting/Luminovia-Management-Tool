@@ -3,8 +3,10 @@ use crate::invoice_repository::course_edit_dao::{CourseWrite, EditFields};
 mod wire_read_dao;
 pub(super) use wire_read_dao::setup_signatures;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PlanCourseSeriesInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Input {
+pub(crate) struct Input {
     p_organisation_id: String,
     p_template_id: String,
     p_time_zone: String,

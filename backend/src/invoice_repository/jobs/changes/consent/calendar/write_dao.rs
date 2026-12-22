@@ -1,5 +1,6 @@
 //! Schedule mutations. Preserve the installer-reviewed activity signatures
 //! for edits of live courses and offers. Evidence uses bound array columns.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
 use crate::invoice_repository::jobs::change_activity_dao as changes_dao;
 use sea_query::{Expr, ExprTrait, Func, Query};
@@ -57,8 +58,7 @@ pub(super) async fn retire(
                 "course_session",
                 "offer_sessions",
             ])
-            .select_from(source)
-            .expect("four course retirement columns"),
+            .select_from_checked(source),
     );
     Ok(sqlx::query_with(sql, args)
         .execute(db)
@@ -95,8 +95,7 @@ pub(super) async fn supersede(
         Query::insert()
             .into_table(("private", "replan_outdated"))
             .columns(["session_id", "amendment_id"])
-            .select_from(source)
-            .expect("two supersession columns"),
+            .select_from_checked(source),
     );
     Ok(sqlx::query_with(sql, args)
         .execute(db)

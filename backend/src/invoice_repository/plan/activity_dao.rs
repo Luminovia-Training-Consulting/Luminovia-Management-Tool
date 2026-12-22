@@ -1,4 +1,5 @@
 //! Typed import writes and byte-identical installer statements.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::{business, business_write, wire},
     builder::{statement, uuid},
@@ -16,8 +17,7 @@ fn slots_query(job: &str) -> WithQuery {
     let write = Query::insert()
         .into_table(("private", "act_plan_cat_slots"))
         .columns(["job_id", "course_session_id", "starts_at", "ends_at"])
-        .select_from(sessions)
-        .expect("fixed session projection")
+        .select_from_checked(sessions)
         .returning_col("id")
         .take();
     business_write(

@@ -7,23 +7,30 @@ use crate::invoice_repository::{
 pub use wire_read_dao::enquiry_hooks;
 pub(in crate::invoice_repository) use wire_read_dao::intake_signatures;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "EnquiryDetailInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Key {
+pub(crate) struct Key {
     p_enquiry_id: String,
 }
 fn limit() -> i64 {
     40
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "EnquiryInboxInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_status: String,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 async fn allowed(db: &mut PgConnection, write: bool) -> Result<bool> {
@@ -166,8 +173,10 @@ pub(super) async fn detail(db: &mut PgConnection, p: Key) -> Result<Value> {
     )
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ManageEnquiryInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Command {
+pub(crate) struct Command {
     pub(super) p_enquiry_id: String,
     pub(super) p_action: String,
     pub(super) p_payload: Value,

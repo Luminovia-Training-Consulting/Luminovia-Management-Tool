@@ -7,8 +7,10 @@ mod wire_read_dao;
 use crate::invoice_repository::{links::reachable, period::bounded, records::instant};
 pub use wire_read_dao::class_activity_hooks;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveCompanyDispatchClassInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_organisation_id: String,
     p_class_id: Option<String>,
     p_name: String,
@@ -22,19 +24,28 @@ pub(super) struct Note {
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SaveCompanyDispatchSettingsInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Selection {
+pub(crate) struct Selection {
     p_organisation_id: String,
     p_contact_id: Option<String>,
     p_new_contact: Option<Contact>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CompanyDispatchContactPayload"))]
 #[serde(deny_unknown_fields)]
-struct Contact {
+pub(crate) struct Contact {
     name: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     email: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     phone: String,
 }
 

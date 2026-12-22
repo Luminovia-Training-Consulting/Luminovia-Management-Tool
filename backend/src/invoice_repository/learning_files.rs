@@ -7,13 +7,13 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
-mod archive;
+pub(crate) mod archive;
 mod write_dao;
 pub use write_dao::{material_restore_statement, material_statements};
 pub(super) mod dao;
 mod library;
 pub(super) mod metadata;
-pub(super) mod publish;
+pub(crate) mod publish;
 
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;

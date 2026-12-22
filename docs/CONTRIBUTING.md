@@ -12,7 +12,7 @@ External contributors use a fork; contributors with write access can use an owne
 
 ## Set up and check
 
-Use Linux, Rust `1.100.1`, Docker/Compose, util-linux `flock` and `age`/`age-keygen` for the backend and isolated runtime checks, plus the Node version in [.node-version](../.node-version) and npm for the Nuxt 4 frontend and Playwright browser tests (no Python 3, no Edge Functions, and no Node.js in the backend); see [local setup](README.md#run-locally).
+Use Linux, Rust `1.100.1`, Docker/Compose, util-linux `flock` and `age`/`age-keygen` for the backend and isolated runtime checks, plus Node `26.15.1` (pinned in [.node-version](../.node-version)) and npm for the Nuxt 4 frontend and Playwright browser tests (no Python 3, no Edge Functions, and no Node.js in the backend); see [local setup](README.md#run-locally).
 
 ```sh
 npm ci && npm --prefix frontend ci
@@ -22,13 +22,13 @@ npm ci && npm --prefix frontend ci
 ./portal stop
 ```
 
-`check` runs Atomic Design conformance (`npm --prefix frontend run check` / `npm run check:integrity`), type checking, unit tests, and the static production build. `start` preserves ordinary local data. `test` owns a separate disposable stack for actual database/API/browser/PWA acceptance; it must never target ordinary development or hosted data. `stop` preserves development volumes. Use focused unit/component checks while editing and the complete command for changes to behavior or infrastructure. Explain checks not run and any first failure; a written test or browser discovery is not executed acceptance.
+`check` runs Atomic Design conformance (`npm --prefix frontend run check` / `npm run check:integrity`), type checking, unit tests, and the static production build (`frontend/scripts/sync-dist.ts`). `start` preserves ordinary local data. `test` owns a separate disposable stack for actual database/API/browser/PWA acceptance; it must never target ordinary development or hosted data. `stop` preserves development volumes. Use focused unit/component checks while editing and the complete command for changes to behavior or infrastructure. Explain checks not run and any first failure; a written test or browser discovery is not executed acceptance.
 
-`npm --prefix frontend run typecheck` runs `nuxt typecheck` across the Nuxt application, shared schemas, and composables. `npm --prefix frontend run check` enforces Atomic Design layer boundaries, semantic Tailwind CSS v4 tokens, shadcn-vue primitives, and zero raw colors or inline styles via [conformance.ts](../frontend/scripts/conformance.ts).
+`npm --prefix frontend run typecheck` runs `nuxt typecheck` (`strict`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`) across the Nuxt application, shared schemas, generated `ts-rs` `12.0.1` Rust contracts, and composables. `npm --prefix frontend run check` enforces Atomic Design layer boundaries, semantic Tailwind CSS v4 tokens, shadcn-vue primitives, and zero raw colors or inline styles via [conformance.ts](../frontend/scripts/conformance.ts). `npm run check:ts-bindings` verifies that `frontend/shared/generated/rust/` matches Rust structs (regenerate via `npm run generate:ts-bindings`). Before finishing any change, satisfy the [Mandatory Quality Gate](AGENTS.md#mandatory-quality-gate-before-finishing-any-task) (zero Clippy warnings under `-D warnings`, passing tests, zero TS/ESLint warnings, and no `#[allow(dead_code)]`, `#[allow(unused)]`, or `// eslint-disable` suppressions).
 
 `./portal github` previews latest main separately; `./portal github test` verifies that source rather than your uncommitted edits. The shared QA lock stays in a fixed per-user directory under `/tmp` even when `TMPDIR` moves the larger temporary artifacts to another volume. Never terminate another checkout's services.
 
-Use `npm ci && npm --prefix frontend ci` and the lockfiles. Dependency updates must preserve compatible peer families; do not add unrelated upgrades or use blanket `audit fix --force`.
+Use `npm ci && npm --prefix frontend ci` and the lockfiles. Dependency updates follow the [Latest Stable Versions Policy](AGENTS.md#latest-stable-versions-policy) and must preserve compatible peer families; do not add unrelated upgrades or use blanket `audit fix --force`.
 
 ## Preserve application contracts
 

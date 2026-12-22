@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { hasControlChars } from '../text/control-chars.ts'
 
 /** Compatibility allowlist for server results and the public API. */
 export const searchKinds = [
@@ -24,8 +25,11 @@ const resultSchema = z.object({
   kind: z.enum(searchKinds),
   title: z.string(),
   detail: z.string(),
-  // eslint-disable-next-line no-control-regex -- Reject control characters in server-generated navigation targets.
-  url: z.string().regex(/^\/(?!\/)[^\u0000-\u0020\u007f\\]*$/),
+  // Reject control characters in server-generated navigation targets.
+  url: z
+    .string()
+    .regex(/^\/(?!\/)[^ \\]*$/)
+    .refine((value) => !hasControlChars(value)),
 })
 export const unifiedSearchPageSchema = z
   .object({

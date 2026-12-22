@@ -1,6 +1,7 @@
 //! Relay changes and their journal entries share a transaction and a statement.
 //! Readers sign these same builders. Delivery payloads never enter the signature.
 use super::{INVALID, PgConnection, Result};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid, uuid_set};
 use sea_query::{
     CommonTableExpression, Expr, ExprTrait, Func, InsertStatement, JoinType, Keyword, OnConflict,
@@ -57,16 +58,14 @@ fn mail(action: Expr) -> InsertStatement {
     Query::insert()
         .into_table(("private", "relay_transitions"))
         .columns(["action", "resource_id"])
-        .select_from(rows)
-        .expect("fixed relay transition")
+        .select_from_checked(rows)
         .take()
 }
 fn push(rows: SelectStatement) -> InsertStatement {
     Query::insert()
         .into_table(("private", "relay_delivery_events"))
         .columns(["id", "action", "resource_id", "created_at"])
-        .select_from(rows)
-        .expect("fixed push event")
+        .select_from_checked(rows)
         .on_conflict(OnConflict::column("id").do_nothing().to_owned())
         .take()
 }
@@ -182,14 +181,13 @@ fn tested(actor: &str, version: i32, protocol: &str, details: String) -> WithQue
     let insert = Query::insert()
         .into_table(("private", "relay_transitions"))
         .columns(["actor_id", "action"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .expr(uuid(actor))
                 .expr(Expr::val(format!("mail.{action}")))
                 .from("changed")
                 .take(),
         )
-        .expect("fixed relay audit")
         .take();
     let mut query = WithQuery::new();
     query.cte(changed).query(insert);

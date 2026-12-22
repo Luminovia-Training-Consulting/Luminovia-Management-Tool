@@ -1,3 +1,4 @@
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::{Expr, ExprTrait, Func, OnConflict, Query, UnionType};
 use sqlx::PgConnection;
@@ -99,8 +100,7 @@ pub(super) async fn copy_revision_links(
             Query::insert()
                 .into_table(("private", target))
                 .columns(columns)
-                .select_from(select)
-                .expect("revision links retain their source columns")
+                .select_from_checked(select)
                 .on_conflict(OnConflict::new().do_nothing().to_owned()),
         );
         sqlx::query_with(sql, args).execute(&mut *db).await?;

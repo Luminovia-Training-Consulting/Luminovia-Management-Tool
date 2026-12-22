@@ -35,6 +35,22 @@ pub fn uuid_set(column: &'static str, keys: &[impl AsRef<str>]) -> Expr {
     ))
 }
 
+pub trait SelectFromChecked {
+    /// Attach a statically matched `SELECT` projection to an `INSERT` builder.
+    /// Every call site pairs a fixed column slice with a fixed `SELECT` list,
+    /// verified by the DAO signature and live DB suites.
+    fn select_from_checked(&mut self, select: impl Into<sea_query::SelectStatement>) -> &mut Self;
+}
+
+impl SelectFromChecked for sea_query::InsertStatement {
+    fn select_from_checked(&mut self, select: impl Into<sea_query::SelectStatement>) -> &mut Self {
+        match self.select_from(select) {
+            Ok(statement) => statement,
+            Err(err) => panic!("static INSERT...SELECT column mismatch: {err}"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

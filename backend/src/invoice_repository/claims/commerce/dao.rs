@@ -1,6 +1,7 @@
 //! The native producer is usable only with the matching active webhook.
 //! Checking the hook and setting the batch marker share a single statement.
 use super::{PgConnection, Result, STALE, source::Source};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Func, Query, extension::postgres::PgExpr};
 
@@ -70,8 +71,7 @@ pub(super) async fn enqueue(db: &mut PgConnection, kind: &'static str, batch: &s
     insert
         .into_table(("private", "commerce_deliveries"))
         .columns(["event_id", "subscription_id", "invoice_id", "event_type"])
-        .select_from(recipients)
-        .expect("one delivery per subscription");
+        .select_from_checked(recipients);
     let (sql, args) = statement(&insert);
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())

@@ -152,8 +152,7 @@ mod entry_worker;
 mod evaluation;
 #[path = "reader/evidence.rs"]
 mod evidence;
-#[path = "common/exam_papers.rs"]
-mod exam_papers;
+use luminovia_backend::exam_papers;
 #[path = "reader/exams.rs"]
 mod exams;
 #[path = "reader/exchange.rs"]
@@ -376,8 +375,7 @@ mod targets;
 mod topics;
 #[path = "reader/training.rs"]
 mod training;
-#[path = "common/training_dao.rs"]
-mod training_dao;
+use luminovia_backend::training_dao;
 #[path = "reader/trigger_catalogue.rs"]
 mod trigger_catalogue;
 #[path = "reader/trigger_inventory.rs"]

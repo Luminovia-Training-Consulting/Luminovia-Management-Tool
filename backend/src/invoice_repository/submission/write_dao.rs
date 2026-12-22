@@ -1,4 +1,5 @@
 use super::{Invoice, Item, Request, decimal};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::{business, business_write, wire},
     builder::{statement, text, uuid},
@@ -94,8 +95,7 @@ fn item_query(key: &str, items: &[Item]) -> WithQuery {
     let write = Query::insert()
         .into_table(("private", "submission_write_items"))
         .columns(["invoice_id", "claim_id", "amendment_id", "interim"])
-        .select_from(source)
-        .expect("fixed invoice item columns")
+        .select_from_checked(source)
         .returning(Query::returning().expr(Expr::Constant(1.into())))
         .take();
     business_write(write, business("invoice_items", "created", uuid(key)), None)

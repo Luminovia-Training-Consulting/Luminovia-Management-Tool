@@ -140,8 +140,10 @@ pub(super) async fn list(db: &mut PgConnection, p: Selector) -> Result<Value> {
     Ok(Value::Array(items))
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseCreatorDraftActionInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Command {
+pub(crate) struct Command {
     p_action: String,
     p_draft_id: String,
     p_expected_revision: i32,

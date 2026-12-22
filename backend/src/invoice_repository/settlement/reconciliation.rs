@@ -12,6 +12,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 mod dao_postgres_tests;
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AssignmentFinanceReconciliationInput")
+)]
 #[serde(deny_unknown_fields)]
 pub struct ReconcileRequest {
     p_claim_id: String,
@@ -205,8 +210,10 @@ fn render(
 use crate::invoice_repository::period::{date, midnight, utc};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AssignmentFinanceExportInput"))]
 #[serde(deny_unknown_fields)]
-struct Dates {
+pub(crate) struct Dates {
     p_from: String,
     p_through: String,
 }

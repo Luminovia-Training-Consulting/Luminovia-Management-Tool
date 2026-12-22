@@ -46,14 +46,15 @@ pub(crate) fn is_reviewed_database_image(image: &str) -> bool {
 }
 
 /// Generate a random RFC 4122 version 4 UUID string in canonical lowercase form.
-pub(crate) fn random_uuid_v4() -> String {
-    luminovia_backend::identifiers::random_uuid_v4().expect("system RNG unavailable")
+pub(crate) fn random_uuid_v4() -> Result<String, String> {
+    luminovia_backend::identifiers::random_uuid_v4()
+        .map_err(|_| "system RNG unavailable".to_owned())
 }
 
-pub(crate) fn random_base64url(num_bytes: usize) -> String {
+pub(crate) fn random_base64url(num_bytes: usize) -> Result<String, String> {
     let mut bytes = vec![0u8; num_bytes];
-    getrandom::fill(&mut bytes).expect("system RNG unavailable");
-    URL_SAFE_NO_PAD.encode(&bytes)
+    getrandom::fill(&mut bytes).map_err(|_| "system RNG unavailable".to_owned())?;
+    Ok(URL_SAFE_NO_PAD.encode(&bytes))
 }
 
 #[cfg(unix)]
@@ -457,7 +458,7 @@ mod tests {
 
     #[test]
     fn random_uuid_v4_has_canonical_lowercase_layout() {
-        let id = random_uuid_v4();
+        let id = random_uuid_v4().unwrap();
         assert_eq!(id.len(), 36);
         let bytes = id.as_bytes();
         for idx in [8, 13, 18, 23] {

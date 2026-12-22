@@ -16,8 +16,10 @@ pub(super) struct Update {
     p_expected: Value,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetLecturerExpertiseInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Expertise {
+pub(crate) struct Expertise {
     p_user_id: String,
     p_topic_id: String,
     p_selected: bool,
@@ -112,8 +114,10 @@ pub(super) async fn update(db: &mut PgConnection, key: &str, v: &Value) -> Resul
     Ok(json!({"display_name":name,"locale":locale,"time_zone":zone}))
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveOwnExpertiseInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct OwnExpertise {
+pub(crate) struct OwnExpertise {
     p_topic_id: String,
     p_selected: bool,
 }

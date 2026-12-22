@@ -240,14 +240,13 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
             &headers,
         );
     }
-    if result
+    let Some(id) = result
         .get("id")
         .and_then(Value::as_str)
-        .is_none_or(|id| !uuid(id))
-    {
+        .filter(|id| uuid(id))
+    else {
         return error(503, "temporarily_unavailable");
-    }
-    let id = result["id"].as_str().unwrap();
+    };
     let location = format!("{canonical_collection}/{id}");
     let mut body = result;
     body["id"] = json!(location);

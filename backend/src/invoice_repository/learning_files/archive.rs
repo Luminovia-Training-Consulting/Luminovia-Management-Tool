@@ -3,11 +3,14 @@ fn size() -> i64 {
     30
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ArchivedPersonalMaterialsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct List {
+pub(crate) struct List {
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "size")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
@@ -20,8 +23,10 @@ pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
     Ok(Value::Array(items))
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RestorePersonalMaterialInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Restore {
+pub(crate) struct Restore {
     p_id: String,
 }
 pub(super) async fn restore(db: &mut PgConnection, p: Restore) -> Result<Value> {

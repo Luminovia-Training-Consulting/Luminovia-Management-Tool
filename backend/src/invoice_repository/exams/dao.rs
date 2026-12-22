@@ -1,6 +1,7 @@
 //! Shared revision shapes for timed and text exams. The reader installer
 //! derives its allowlist from the same projections the runtime executes.
 use super::{PgConnection, PgRow, Result, window::Source};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     builder::{statement, text, uuid, uuid_set},
     ordered_rows,
@@ -273,8 +274,7 @@ pub(super) async fn scores(
         Query::insert()
             .into_table(("private", "timed_grade_results"))
             .columns(["run_id", "participant_id", "score"])
-            .select_from(source)
-            .expect("three grade fields")
+            .select_from_checked(source)
             .on_conflict(
                 OnConflict::columns(["run_id", "participant_id"])
                     .update_column("score")

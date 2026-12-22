@@ -2,10 +2,8 @@
 use std::{ffi::OsString, process::ExitCode};
 
 // The updater also uses controller constants and platform-specific helpers.
-#[allow(dead_code)]
 #[path = "updater/package_config.rs"]
 mod config;
-#[allow(dead_code)]
 #[path = "updater/packer.rs"]
 mod packer;
 

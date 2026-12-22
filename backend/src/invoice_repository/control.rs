@@ -16,8 +16,10 @@ pub(super) use wire_read_dao::job_signature;
 const DISPLAY: usize = 200;
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ControlCenterInput"))]
 #[serde(deny_unknown_fields)]
-struct Args {
+pub(crate) struct Args {
     p_from: String,
     p_until: String,
 }

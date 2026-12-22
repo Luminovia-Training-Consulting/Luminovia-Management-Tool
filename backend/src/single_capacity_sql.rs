@@ -3,9 +3,9 @@
 macro_rules! sources {
     ($($kind:ident => $view:literal),+ $(,)?) => {
         #[derive(Clone, Copy)]
-        pub(crate) enum Source { $($kind),+ }
+        pub enum Source { $($kind),+ }
         impl Source {
-            pub(crate) fn retained_query(self, job: &str) -> sea_query::SelectStatement {
+            pub fn retained_query(self, job: &str) -> sea_query::SelectStatement {
                 use sea_query::{Expr, ExprTrait, Query};
                 let table = match self {$(Self::$kind => concat!("retained_", $view)),+};
                 Query::select()
@@ -16,12 +16,10 @@ macro_rules! sources {
                     .take()
             }
             // Exact prior wire signature for upgrading the reader view.
-            #[allow(dead_code)]
-            pub(crate) const fn lookup(self)-> &'static str {
+            pub const fn lookup(self)-> &'static str {
                 match self {$(Self::$kind => concat!("select occupied from private.retained_",$view," where job_id=$1::text::uuid limit 50001")),+}
             }
-            #[allow(dead_code)]
-            pub(crate) const ALL: &'static [(Self,&'static str)] = &[$((Self::$kind,$view)),+];
+            pub const ALL: &'static [(Self,&'static str)] = &[$((Self::$kind,$view)),+];
         }
     };
 }

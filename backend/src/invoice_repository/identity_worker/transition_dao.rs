@@ -1,6 +1,7 @@
 //! Commit state and its audit event together. The reader installer derives
 //! permitted statement fingerprints from these same builders.
 use super::{PgConnection, Result};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::wire,
     builder::{statement, text, uuid},
@@ -21,8 +22,7 @@ fn recorded(
     journal
         .into_table(("private", "identity_transitions"))
         .columns(["actor_id", "action", "resource_id"])
-        .select_from(events)
-        .expect("fixed worker event fields");
+        .select_from_checked(events);
     let mut logged = CommonTableExpression::new();
     logged.table_name("recorded").query(journal);
     let mut q = WithQuery::new();
@@ -63,8 +63,7 @@ fn reservation(name: &str) -> WithQuery {
             "delivery_course_bound",
             "delivery_course_id",
         ])
-        .select_from(source)
-        .expect("fixed identity reservation fields")
+        .select_from_checked(source)
         .on_conflict(OnConflict::new().do_nothing().to_owned())
         .returning(Query::returning().column("id"));
     let events = Query::select()

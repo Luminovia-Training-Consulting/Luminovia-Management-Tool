@@ -6,8 +6,13 @@ use std::cmp::Reverse;
 mod dao;
 use dao::Ledger;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AccountingSettlementWithExpensesInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Range {
+pub(crate) struct Range {
     p_from: String,
     p_to: String,
 }

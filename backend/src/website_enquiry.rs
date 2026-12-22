@@ -42,6 +42,8 @@ pub struct Validated<'a> {
 
 #[derive(Clone, PartialEq)]
 #[cfg_attr(feature = "finance-db", derive(serde::Serialize))]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "WebsiteEnquiryPayload"))]
 pub struct Payload<'a> {
     pub company_name: &'a str,
     pub contact_name: &'a str,
@@ -192,8 +194,9 @@ fn valid_email(value: &str) -> bool {
         let bytes = label.as_bytes();
         if !bytes.iter().all(|b| allowed(*b))
             || (labels.peek().is_none()
-                && !(bytes.last().unwrap().is_ascii_alphanumeric()
-                    || matches!(bytes.last().unwrap(), b'_' | b'+' | b'-')))
+                && !bytes
+                    .last()
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-')))
             || (local.split('.').next() != Some(label) && !allowed(bytes[0]))
         {
             return false;

@@ -13,8 +13,9 @@ export function meetingHref(raw: string) {
     const url = new URL(raw)
     if (!url.username && !url.password && url.port !== '0') return url.href
   } catch {
-    return
+    return undefined
   }
+  return undefined
 }
 export function localMinute(date: Date) {
   return (

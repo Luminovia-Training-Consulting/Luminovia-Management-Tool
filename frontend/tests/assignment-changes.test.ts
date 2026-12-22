@@ -35,7 +35,11 @@ it('forwards opaque cursors and never broadens an invalid link', async () => {
   })
   rpc.mockResolvedValueOnce({ items: [], next_cursor: null })
   await fetchWithdrawals(rpc, false)
-  expect(rpc).toHaveBeenLastCalledWith('assignment_withdrawal_cases', { p_history: false })
+  expect(rpc).toHaveBeenLastCalledWith('assignment_withdrawal_cases', {
+    p_history: false,
+    p_after_at: null,
+    p_after_id: null,
+  })
 })
 it('blocks missing disclosure, review and rejected versions without invoking a write', async () => {
   const rpc = vi.fn().mockResolvedValue(id)

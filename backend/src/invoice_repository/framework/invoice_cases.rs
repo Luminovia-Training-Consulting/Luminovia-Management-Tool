@@ -13,14 +13,21 @@ pub(super) const QUEUE: &str = "/rest/v1/rpc/invoice_review_cases";
 pub(super) const ASK: &str = "/rest/v1/rpc/request_invoice_review";
 pub(super) const CLOSE: &str = "/rest/v1/rpc/resolve_invoice_review_request";
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RequestInvoiceReviewInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Ask {
+pub(crate) struct Ask {
     p_claim_id: String,
     p_request_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ResolveInvoiceReviewRequestInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Close {
+pub(crate) struct Close {
     p_request_id: String,
     p_note: String,
 }

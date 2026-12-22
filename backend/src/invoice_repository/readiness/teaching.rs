@@ -1,8 +1,10 @@
 use super::*;
 mod dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveTeachingPreparationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Preparation {
+pub(crate) struct Preparation {
     p_claim_id: String,
     p_item: String,
     p_done: bool,

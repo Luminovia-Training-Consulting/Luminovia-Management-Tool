@@ -42,10 +42,8 @@ fn write(path: &Path, value: &Value) -> Result<()> {
         .map_err(|_| IO)
 }
 
-fn now() -> String {
-    OffsetDateTime::now_utc()
-        .format(&Rfc3339)
-        .expect("system UTC clock in RFC3339 range")
+fn now() -> Result<String> {
+    OffsetDateTime::now_utc().format(&Rfc3339).map_err(|_| IO)
 }
 fn timestamp(value: &Value) -> Result<OffsetDateTime> {
     value
@@ -180,7 +178,7 @@ fn drill(c: &Config, run: impl FnOnce(Drill<'_>) -> Result<()>) -> Result<Value>
         return Err("isolated_native_restore_evidence_missing");
     }
     let mut receipt = json!({"status":"isolated_restore_verified","backup":backup,
-        "manifestSha256":pin,"checkedAt":now(),"native":native});
+        "manifestSha256":pin,"checkedAt":now()?,"native":native});
     write(&c.replicas.join("verified-restore.json"), &receipt)?;
     receipt.as_object_mut().ok_or(IO)?.remove("native");
     Ok(receipt)

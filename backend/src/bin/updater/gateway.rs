@@ -1,6 +1,8 @@
 //! Caddy / gateway writer fencing & unfencing, gateway state verification,
 //! and edge group / Compose handoff verification for the host updater.
 
+#[cfg(test)]
+use super::compose::REMOVAL_AUTH_SERVICE;
 use super::config::{edge_group_digest, sha256_hex};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,7 +27,6 @@ pub(crate) type GatewayResult<T> = Result<T, &'static str>;
 
 pub(crate) const WRITERS: [&str; 6] =
     ["auth", "rest", "realtime", "storage", "api-gw", "functions"];
-pub(crate) const REMOVAL_AUTH_SERVICE: &str = "removal-auth";
 pub(crate) const MAX_GATEWAY_FILE_BYTES: usize = 512 * 1024;
 pub(crate) const MAX_EDGE_PLAN_BYTES: usize = 32_768;
 #[cfg(test)]
@@ -187,7 +188,7 @@ pub(crate) fn fence_gateway(www_dir: &Path, reason: FenceReason) -> GatewayResul
         return Err("unsafe_maintenance_marker");
     }
 
-    let suffix = luminovia_backend::hex::random_hex(8).expect("system RNG unavailable");
+    let suffix = luminovia_backend::hex::random_hex(8).map_err(|_| "system_rng_unavailable")?;
     let tmp_name = format!(".maintenance.enabled.{suffix}.tmp");
     let tmp_path = www_dir.join(tmp_name);
     let mut opts = OpenOptions::new();

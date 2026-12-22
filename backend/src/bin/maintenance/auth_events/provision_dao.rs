@@ -1,4 +1,5 @@
 //! Offline psql provisioning scripts and SeaQuery DML builders for `auth_events`.
+use luminovia_backend::invoice_repository::builder::SelectFromChecked as _;
 use sea_query::{Expr, ExprTrait, PostgresQueryBuilder, Query, SelectStatement};
 use std::io::{self, Write};
 
@@ -143,13 +144,12 @@ pub(super) fn seed_receipts_sql() -> String {
     Query::insert()
         .into_table(("portal_auth_events", "receipts"))
         .columns(["id"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .column("id")
                 .from(("auth", "audit_log_entries"))
                 .take(),
         )
-        .expect("one receipt id")
         .to_string(PostgresQueryBuilder)
 }
 

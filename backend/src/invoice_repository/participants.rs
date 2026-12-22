@@ -49,8 +49,10 @@ Save(changes::Profile),"save_company_participant_profile",true,changes::save;
 #[serde(deny_unknown_fields)]
 struct Empty {}
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ParticipantsCompanyInput"))]
 #[serde(deny_unknown_fields)]
-struct Company {
+pub(crate) struct Company {
     p_organisation_id: String,
 }
 #[derive(Deserialize)]
@@ -63,12 +65,15 @@ fn default_limit() -> i64 {
     25
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CompanyEmployeeAccountsInput"))]
 #[serde(deny_unknown_fields)]
-struct Page {
+pub(crate) struct Page {
     p_organisation_id: String,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
     #[serde(default = "default_limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i64>", optional))]
     p_limit: i64,
 }
 impl Page {

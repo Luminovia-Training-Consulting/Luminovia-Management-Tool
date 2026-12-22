@@ -11,18 +11,27 @@ use super::{
 };
 use crate::invoice_repository::arguments;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseCardReadinessInput"))]
 #[serde(deny_unknown_fields)]
-struct Cards {
+pub(crate) struct Cards {
     p_course_run_ids: Vec<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "DashboardNextCoursePreparationInput")
+)]
 #[serde(deny_unknown_fields)]
-struct Next {
+pub(crate) struct Next {
     p_job_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseReadinessOverviewInput"))]
 #[serde(deny_unknown_fields)]
-struct Overview {
+pub(crate) struct Overview {
     p_include_past: Option<bool>,
 }
 enum Request {

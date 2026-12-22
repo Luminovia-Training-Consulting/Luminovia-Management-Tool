@@ -99,7 +99,8 @@ export function useFinanceEarnings(deps: FinanceEarningsDeps) {
       reconciliationLoading.value = true
       try {
         const report = await reconciliation(
-          (method, args) => sessionRequest(deps.client!, owner, method, args, signal),
+          (method, ...args) =>
+            sessionRequest(deps.client!, owner, method, (args[0] ?? {}) as Record<string, unknown>, signal),
           row.claim_id,
         )
         if (!signal.aborted) reconciliationReport.value = report

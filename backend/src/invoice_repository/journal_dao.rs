@@ -1,6 +1,7 @@
 //! Every journal route is a compile-time capability. Only the recorded
 //! mutation may supply its event. Runtime and reader share the same builder.
 use super::builder::statement;
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use sea_query::{CommonTableExpression, Expr, ExprTrait, Func, OnConflict, Query, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
@@ -162,8 +163,7 @@ fn receipt(mut record: sea_query::InsertStatement, fields: Expr) -> WithQuery {
     event
         .into_table(("private", "journal_event"))
         .columns(RETURNED.into_iter().chain(["changed_fields"]))
-        .select_from(receipt)
-        .expect("one field per journal column")
+        .select_from_checked(receipt)
         .on_conflict(OnConflict::new().do_nothing().to_owned());
     let mut recorded = CommonTableExpression::new();
     recorded.table_name("recorded").query(record);
@@ -217,8 +217,7 @@ fn project(table: &'static str, select: sea_query::SelectStatement) -> sea_query
     write
         .into_table(("private", table))
         .columns(["actor_id", "action", "resource_id", "details"])
-        .select_from(select)
-        .expect("four journal columns");
+        .select_from_checked(select);
     write
 }
 // Each producer has an exact argument list, fixed source and action policy.

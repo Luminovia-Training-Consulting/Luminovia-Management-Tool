@@ -13,9 +13,16 @@ macro_rules! command{
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         pub(in crate::invoice_repository::preferences) struct $name{$($field:$ty),+}
-    }
+    };
+    ($name:ident as $ts_name:literal {$($field:ident:$ty:ty),+})=>{
+        #[derive(Deserialize)]
+        #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+        #[cfg_attr(feature = "ts-bindings", ts(rename = $ts_name))]
+        #[serde(deny_unknown_fields)]
+        pub(crate) struct $name{$($field:$ty),+}
+    };
 }
-command!(Approve {
+command!(Approve as "ApproveInvoiceExceptionInput" {
     p_request_id: String,
     p_contract_id: String,
     p_amount: Number,
@@ -39,7 +46,7 @@ command!(Proposal {
     p_note: String,
     p_client_id: String
 });
-command!(RevokeException {
+command!(RevokeException as "RevokeInvoiceExceptionInput" {
     p_exception_id: String,
     p_note: String
 });

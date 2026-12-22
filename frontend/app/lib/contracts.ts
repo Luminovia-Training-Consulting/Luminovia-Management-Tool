@@ -1,8 +1,11 @@
+import type { ContractRecordsInput, RegisterExecutedContractInput } from '../../shared/generated/rust'
 import { z } from 'zod'
 import type { CompanyContext } from './company-directory'
 import { scopedRpc } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { ensureProgress } from './profile'
+
+export type { ContractRecordsInput, RegisterExecutedContractInput }
 
 const uuid = z.uuid()
 const instant = z.iso.datetime({ offset: true })
@@ -98,8 +101,9 @@ export async function ownContractFiles(ctx: CompanyContext) {
           p_lookup: 'page',
           owner: ctx.session.user.id,
           kind: 'contract',
-          before_at: last?.created_at,
-          before_id: last?.id,
+          job: null,
+          before_at: last?.created_at ?? null,
+          before_id: last?.id ?? null,
         }),
       )
     for (const row of page) {
@@ -135,9 +139,12 @@ export async function eligibleLecturers(ctx: CompanyContext) {
 }
 export async function registrationCandidates(ctx: CompanyContext, user: string) {
   await assertManager(ctx)
-  return z
-    .array(candidate)
-    .parse(await scopedRpc(ctx, 'contract_registration_candidates', { p_user_id: uuid.parse(user) }))
+  return z.array(candidate).parse(
+    await scopedRpc(ctx, 'contract_registration_candidates', {
+      p_user_id: uuid.parse(user),
+      p_version_id: null,
+    }),
+  )
 }
 export async function candidateDetail(ctx: CompanyContext, user: string, version: string) {
   await assertManager(ctx)

@@ -30,6 +30,7 @@ const row = {
 }
 test('public help and scoped support remain isolated', async ({ page }) => {
   const unexpected: string[] = []
+  let deletedPayload: Record<string, unknown> | undefined
   page.on('pageerror', (error) => unexpected.push(error.message))
   await page.route('**/backend/**', (route) => {
     const request = route.request()
@@ -63,6 +64,9 @@ test('public help and scoped support remain isolated', async ({ page }) => {
         return reply({ items: [row], has_more: false, next_cursor: null })
       case 'support_ticket':
         return reply(row)
+      case 'update_support_ticket':
+        deletedPayload = request.postDataJSON() as Record<string, unknown>
+        return reply(id)
     }
     unexpected.push(path)
     return reply(null)
@@ -78,6 +82,7 @@ test('public help and scoped support remain isolated', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Antworten' })).toBeVisible()
   await expect(page.getByText('Interner Text')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Interne Notiz' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Ticket löschen' })).toHaveCount(0)
   await page.goto('/support?new=1')
   await expect(page.getByRole('button', { name: 'Ticket erstellen' })).toBeDisabled()
   await page.goto('/admin/platform/support/' + id)
@@ -85,6 +90,21 @@ test('public help and scoped support remain isolated', async ({ page }) => {
   await page.getByRole('button', { name: 'Interne Notiz' }).click()
   await page.getByLabel('Nur für das Supportteam').fill('Entwurf')
   await page.getByRole('button', { name: 'Abbrechen' }).click()
+  await page.getByRole('button', { name: 'Ticket löschen' }).click()
+  const confirmDelete = page.getByRole('button', { name: 'Ticket endgültig löschen' })
+  await expect(confirmDelete).toBeDisabled()
+  await page.getByLabel('Begründung (mindestens 5 Zeichen)').fill('Doppeltes Ticket')
+  await expect(confirmDelete).toBeDisabled()
+  await page.getByRole('checkbox', { name: 'Endgültige Löschung bestätigen' }).click()
+  await expect(confirmDelete).toBeEnabled()
+  await confirmDelete.click()
+  await expect(page).toHaveURL(/\/admin\/platform\/support$/)
+  expect(deletedPayload).toMatchObject({
+    p_ticket_id: id,
+    p_expected_version: 7,
+    p_action: 'delete',
+    p_payload: { reason: 'Doppeltes Ticket' },
+  })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(unexpected).toEqual([])
 })

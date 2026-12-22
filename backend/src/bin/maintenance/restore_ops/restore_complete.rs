@@ -204,7 +204,7 @@ pub(crate) fn write_private_json_atomic(path: &Path, value: &Value) -> Result<()
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| "Invalid report filename.".to_string())?;
-    let temporary = parent.join(format!("{file_name}.{}.tmp", random_uuid_v4()));
+    let temporary = parent.join(format!("{file_name}.{}.tmp", random_uuid_v4()?));
 
     let result: Result<(), String> = (|| {
         let mut file: File = open_private_file_exclusive(&temporary)
@@ -353,7 +353,7 @@ pub(crate) async fn restore_complete(options: RestoreCompleteOptions) -> Result<
     };
     create_private_dir_all(&private_root)
         .map_err(|_| "Could not create private recovery scratch root.".to_string())?;
-    let temporary = private_root.join(format!("complete-restore-{}", random_uuid_v4()));
+    let temporary = private_root.join(format!("complete-restore-{}", random_uuid_v4()?));
 
     let mut database: Option<IsolatedDatabase> = None;
     let mut owned_output: Option<DirIdentity> = None;

@@ -51,13 +51,12 @@ pub(super) async fn record(
                 "first_message_id",
                 "request_fingerprint",
             ])
-            .values([
+            .values_panic([
                 Expr::from(Func::cust("auth.uid")),
                 uuid(request),
                 uuid(first),
                 Expr::val(fingerprint.to_owned()),
-            ])
-            .expect("fixed four-column receipt"),
+            ]),
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())

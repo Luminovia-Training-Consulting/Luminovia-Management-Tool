@@ -50,7 +50,6 @@ pub struct GatewayState {
     pub anon_key: String,
     pub allowed_origins: BTreeSet<String>,
     pub primary_origin: String,
-    pub mailpit_url: Option<String>,
     pub clamav_addr: Option<String>,
     pub enquiry_config: Option<luminovia_backend::website_enquiry_http::Configuration>,
     pub local_reset_supervisor: Option<String>,
@@ -1037,10 +1036,6 @@ fn build_state(cli: &CliArgs) -> Result<Arc<GatewayState>, String> {
         allowed_origins.insert(format!("{}://localhost:{port}", parsed.scheme()));
     }
 
-    let mailpit_url = std::env::var("E2E_MAILPIT_URL")
-        .ok()
-        .map(|s| s.trim_end_matches('/').to_owned())
-        .filter(|s| !s.is_empty());
     let clamav_addr = std::env::var("LUMINOVIA_UPLOAD_CLAMAV_ADDR")
         .ok()
         .map(|s| s.trim().to_owned())
@@ -1078,7 +1073,6 @@ fn build_state(cli: &CliArgs) -> Result<Arc<GatewayState>, String> {
         anon_key,
         allowed_origins,
         primary_origin: primary_origin.trim_end_matches('/').to_owned(),
-        mailpit_url,
         clamav_addr,
         enquiry_config,
         local_reset_supervisor,

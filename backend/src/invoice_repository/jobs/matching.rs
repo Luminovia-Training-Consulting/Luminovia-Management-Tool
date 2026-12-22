@@ -4,14 +4,24 @@ use super::*;
 mod dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SaveLecturerMatchingPreferencesInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Change {
+pub(crate) struct Change {
     p_expected_version: i32,
     p_payload: Preferences,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "LecturerMatchingPreferencesPayload")
+)]
 #[serde(deny_unknown_fields)]
-struct Preferences {
+pub(crate) struct Preferences {
     delivery_formats: Vec<String>,
     teaching_languages: Vec<String>,
     teaching_days: Vec<i16>,
@@ -20,18 +30,26 @@ struct Preferences {
     urgent_cover: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SaveJobMatchingRequirementsInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository) struct Edit {
+pub(crate) struct Edit {
     p_job_id: String,
     p_expected_version: i32,
     p_payload: Requirements,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobMatchingRequirementsPayload"))]
 #[serde(deny_unknown_fields)]
-struct Requirements {
+pub(crate) struct Requirements {
     qualification_topics: Vec<String>,
     teaching_languages: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     document_evidence_required: bool,
 }
 

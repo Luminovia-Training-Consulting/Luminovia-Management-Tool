@@ -2,7 +2,7 @@
 use super::*;
 use jiff::tz::TimeZone;
 mod dao;
-pub(super) mod devices;
+pub(crate) mod devices;
 pub(super) mod reminders;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

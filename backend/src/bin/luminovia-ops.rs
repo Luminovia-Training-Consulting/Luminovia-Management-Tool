@@ -1,6 +1,5 @@
 //! Unified operational CLI entrypoint for `luminovia-ops`.
 
-#[allow(dead_code)]
 mod ops;
 
 #[tokio::main(flavor = "current_thread")]

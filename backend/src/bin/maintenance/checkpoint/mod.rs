@@ -128,7 +128,7 @@ impl Record {
         let now = jiff::Timestamp::now().to_string();
         let mut record = Self {
             format: FORMAT.into(),
-            id: luminovia_backend::hex::random_hex(16).expect("system RNG unavailable"),
+            id: luminovia_backend::hex::random_hex(16).map_err(|_| INVALID)?,
             status: Status::Incomplete,
             root: root.into(),
             backup: backup.into(),

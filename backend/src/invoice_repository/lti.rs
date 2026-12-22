@@ -4,8 +4,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod dao;
-mod review;
-pub(super) mod setup;
+pub(crate) mod review;
+pub(crate) mod setup;
 mod wire_read_dao;
 mod xapi;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -27,8 +27,10 @@ super::api_routes::api_routes! {
  Statements(xapi::Window),"course_xapi_statements",false,xapi::statements;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseLtiToolsInput"))]
 #[serde(deny_unknown_fields)]
-struct Run {
+pub(crate) struct Run {
     p_run_id: String,
 }
 fn id(s: &str) -> Result<String> {

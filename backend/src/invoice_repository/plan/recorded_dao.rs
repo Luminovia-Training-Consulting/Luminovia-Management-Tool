@@ -1,3 +1,4 @@
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     ReadError,
     activity_dao::{business, business_write, revised_by, wire},
@@ -83,13 +84,12 @@ fn topics(job: &str, ids: Vec<String>) -> InsertStatement {
     Query::insert()
         .into_table(("private", "plan_cat_requirements"))
         .columns(["job_id", "topic_id"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .expr(uuid(job))
                 .expr(Func::cust("unnest").arg(Expr::val(ids).cast_as("text[]").cast_as("uuid[]")))
                 .take(),
         )
-        .expect("two requirement keys")
         .take()
 }
 pub(super) async fn requirements(

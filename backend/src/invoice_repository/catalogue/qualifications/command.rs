@@ -1,16 +1,20 @@
 use super::*;
 mod wire_read_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveQualificationEvidenceInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::catalogue) struct Save {
+pub(crate) struct Save {
     p_topic_id: String,
     p_version_id: Option<String>,
     p_request_id: String,
     p_expected_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AttestQualificationInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::catalogue) struct Decision {
+pub(crate) struct Decision {
     p_user_id: String,
     p_topic_id: String,
     p_verified: bool,

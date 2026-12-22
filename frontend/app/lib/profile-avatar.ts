@@ -1,3 +1,4 @@
+import type { ProfileAvatarInput, SetProfileAvatarInput } from '../../shared/generated/rust'
 import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
 import { scopedRpc, type RequestContext } from './scoped-rpc'
@@ -5,6 +6,7 @@ import { documentEndpoint } from './document-download'
 import { uploadDocument } from './document-upload'
 import { prepareAvatar } from '../../shared/branding/avatar-image'
 import { validateAvatar, LEGACY_MAX_AVATAR_SIZE } from '../../shared/branding/canonical-png'
+export type { ProfileAvatarInput, SetProfileAvatarInput }
 type Config = { supabaseUrl: string; supabasePublishableKey: string }
 const selection = z.object({ version_id: z.uuid(), updated_at: z.iso.datetime({ offset: true }) }).nullable()
 export async function avatarVersion(ctx: RequestContext) {

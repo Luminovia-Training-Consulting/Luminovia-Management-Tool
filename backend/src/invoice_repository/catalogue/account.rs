@@ -4,8 +4,10 @@ use super::*;
 use crate::invoice_repository::records::instant;
 mod wire_read_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CatalogueEmptyInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Empty {}
+pub(crate) struct Empty {}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Name {
@@ -18,13 +20,17 @@ pub(super) struct Choice {
     p_visible: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ProfileAvatarInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Person {
+pub(crate) struct Person {
     p_user_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetProfileAvatarInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Version {
+pub(crate) struct Version {
     p_version_id: Option<String>,
 }
 async fn lock(db: &mut PgConnection) -> Result<String> {

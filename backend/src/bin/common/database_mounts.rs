@@ -25,8 +25,13 @@ pub(super) const OPTIONAL_SERVICE_MOUNTS: [&str; 3] = [MOUNTS[1], MOUNTS[6], MOU
 // service), a retired initializer must never enter a standalone release.
 pub(crate) fn mentions_optional_initializer(text: &str) -> bool {
     OPTIONAL_SERVICE_MOUNTS.iter().any(|mount| {
-        let source = mount.split_once(':').expect("static source and target").0;
-        text.contains(source.rsplit('/').next().expect("static filename"))
+        let Some((source, _)) = mount.split_once(':') else {
+            return false;
+        };
+        source
+            .rsplit('/')
+            .next()
+            .is_some_and(|file| text.contains(file))
     })
 }
 

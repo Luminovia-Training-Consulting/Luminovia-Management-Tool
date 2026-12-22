@@ -1,8 +1,11 @@
+import type { OrganisationContractsInput, ReviewOrganisationContractInput } from '../../shared/generated/rust'
 import { z } from 'zod'
 import type { CompanyContext } from './company-directory'
 import { scopedRpc } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { ensureProgress } from './profile'
+
+export type { OrganisationContractsInput, ReviewOrganisationContractInput }
 
 const id = z.uuid()
 const company = z.object({ id, name: z.string() })
@@ -48,7 +51,8 @@ export async function companyContracts(ctx: CompanyContext, organisation: string
   const result = page.parse(
     await scopedRpc(ctx, 'organisation_contracts', {
       p_organisation_id: id.parse(organisation),
-      ...(last && { p_before_at: last.created_at, p_before_id: last.id }),
+      p_before_at: last?.created_at ?? null,
+      p_before_id: last?.id ?? null,
     }),
   )
   if (result.has_more && !result.items.length) throw new Error('invalid_cursor')

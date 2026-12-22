@@ -6,7 +6,9 @@ pub(super) use course::CourseDigest;
 // Keep the original number spelling for previously issued Rust receipts.
 pub(super) fn canonical(value: &Value) -> String {
     let mut out = String::new();
-    encode(value, &mut out, None).expect("receipt encoding has no size or numeric limit");
+    if encode(value, &mut out, None).is_none() {
+        panic!("receipt encoding has no size or numeric limit");
+    }
     out
 }
 

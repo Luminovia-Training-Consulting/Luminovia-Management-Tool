@@ -11,6 +11,8 @@ pub fn canonical_sha256(value: &str) -> bool {
 
 /// A MIME result produced by an independent trusted byte detector.
 #[derive(Clone, Copy, Eq, PartialEq, Debug)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "UploadDetection"))]
 pub enum Detection {
     /// The detector recognized this MIME from bytes.
     Matched(&'static str),
@@ -22,6 +24,8 @@ pub enum Detection {
 
 /// Optional archive-specific validation mode.
 #[derive(Clone, Copy, Eq, PartialEq)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "UploadArchiveFormat"))]
 pub enum ArchiveFormat {
     Scorm,
     H5p,
@@ -29,6 +33,8 @@ pub enum ArchiveFormat {
 
 /// Stable policy failures, intentionally without input details.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "UploadPolicyError"))]
 pub enum PolicyError {
     FileSize,
     UnsupportedType,

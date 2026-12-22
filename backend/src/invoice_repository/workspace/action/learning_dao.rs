@@ -1,4 +1,5 @@
 use super::{Change, PgConnection, Result};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Func, LockType, Order, Query};
 use sqlx::postgres::PgRow;
@@ -19,8 +20,7 @@ pub(super) async fn acknowledge(db: &mut PgConnection, resource: &str) -> Result
         Query::insert()
             .into_table(table)
             .columns(["resource_id", "user_id"])
-            .select_from(source)
-            .expect("one resource and user"),
+            .select_from_checked(source),
     );
     sqlx::query_with(sql, args).execute(db).await?;
     Ok(())
@@ -40,8 +40,7 @@ pub(super) async fn advance_quiz(
         Query::insert()
             .into_table(table)
             .columns(["run_id"])
-            .select_from(source)
-            .expect("one run"),
+            .select_from_checked(source),
     );
     sqlx::query_with(sql, args).execute(&mut *db).await?;
     let (sql, args) = statement(

@@ -1,15 +1,8 @@
 //! Offline source and ingress parity check. Run from the repository root or backend.
 //! Reuse the release parser and the package planner's real retirement lists.
-#[path = "../src/bin/common/edge_inputs.rs"]
-mod edge;
 #[path = "../src/bin/common/storage_gateway.rs"]
 mod gateway;
-#[path = "../src/bin/common/native_inputs.rs"]
-#[allow(dead_code)]
-mod native;
-#[path = "../src/bin/common/retired_inputs.rs"]
-#[allow(dead_code)]
-mod retired;
+use luminovia_backend::{edge_inputs as edge, native_inputs as native, retired_inputs as retired};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -163,10 +156,17 @@ fn scan(root: &Path, dir: &Path, found: &mut BTreeSet<String>) {
     if !dir.exists() {
         return;
     }
-    for entry in fs::read_dir(dir).unwrap() {
-        let entry = entry.unwrap();
+    let Ok(entries) = fs::read_dir(dir) else {
+        panic!("failed to read {}", dir.display());
+    };
+    for entry in entries {
+        let Ok(entry) = entry else {
+            panic!("failed to read dir entry in {}", dir.display());
+        };
         let path = entry.path();
-        let ty = entry.file_type().unwrap();
+        let Ok(ty) = entry.file_type() else {
+            panic!("failed to inspect {}", path.display());
+        };
         if ty.is_dir() {
             scan(root, &path, found);
         } else if ty.is_file()
@@ -175,13 +175,13 @@ fn scan(root: &Path, dir: &Path, found: &mut BTreeSet<String>) {
                 Some("ts" | "js" | "mjs" | "mts")
             )
         {
-            let file = path
-                .strip_prefix(root)
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .replace('\\', "/");
-            found.insert(file);
+            let Ok(rel) = path.strip_prefix(root) else {
+                panic!("path {} outside root {}", path.display(), root.display());
+            };
+            let Some(file) = rel.to_str() else {
+                panic!("non-UTF-8 path {}", rel.display());
+            };
+            found.insert(file.replace('\\', "/"));
         }
     }
 }
@@ -214,8 +214,14 @@ fn check_entries(root: &Path, families: &BTreeSet<&str>) {
             .map(|p| format!("deploy/hostinger/{p}")),
     );
     let inputs = baseline.iter().map(String::as_str);
-    native::inventory(inputs.clone(), Some(true)).expect("positive package control");
-    native::inventory(inputs.clone(), None).expect("positive default package control");
+    assert!(
+        native::inventory(inputs.clone(), Some(true)).is_ok(),
+        "positive package control"
+    );
+    assert!(
+        native::inventory(inputs.clone(), None).is_ok(),
+        "positive default package control"
+    );
     for file in retired_entrypoints {
         assert!(
             retired::HISTORICAL.contains(&file.as_str())
@@ -246,8 +252,12 @@ fn check_entries(root: &Path, families: &BTreeSet<&str>) {
 }
 fn verify(root: &Path) {
     let caddy = read(root, "deploy/hostinger/Caddyfile");
-    let groups = gateway::parse(&caddy).expect("managed gateway changed");
-    let routes = gateway::function_routes(&groups).unwrap();
+    let Ok(groups) = gateway::parse(&caddy) else {
+        panic!("managed gateway changed");
+    };
+    let Ok(routes) = gateway::function_routes(&groups) else {
+        panic!("failed to extract function routes");
+    };
     let mut expected = BTreeMap::<_, BTreeSet<_>>::new();
     for &(family, matcher, socket, source) in ROUTES {
         assert!(expected.entry(family).or_default().insert(matcher));

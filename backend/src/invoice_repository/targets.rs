@@ -15,8 +15,10 @@ super::api_routes::api_routes! {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PlatformJsonTargetsInput"))]
 #[serde(deny_unknown_fields)]
-struct Search {
+pub(crate) struct Search {
     p_kind: String,
     p_query: Option<String>,
     p_after_id: Option<String>,

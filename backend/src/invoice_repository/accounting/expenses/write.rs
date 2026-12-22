@@ -4,8 +4,10 @@ use super::*;
 mod dao;
 const STALE: ReadError = ReadError::Conflict;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "LecturerExpenseActionInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::accounting) struct Input {
+pub(crate) struct Input {
     p_action: String,
     p_expense_id: Option<String>,
     p_request_id: String,

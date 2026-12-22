@@ -185,6 +185,7 @@ fn dir_dependencies_are_valid(dir: &Path) -> bool {
 
 /// Returns `true` when `node_modules/.package-lock.json` matches `package.json` and `package-lock.json`
 /// in the root checkout and (when present) in `frontend/`.
+#[cfg(test)]
 pub fn dependencies_are_valid(checkout: &Path) -> bool {
     let frontend = checkout.join("frontend");
     dir_dependencies_are_valid(checkout)

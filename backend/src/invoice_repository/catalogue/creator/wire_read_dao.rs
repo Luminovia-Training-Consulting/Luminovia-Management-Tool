@@ -1,5 +1,6 @@
 use crate::invoice_repository::activity_dao::{business, business_write, wire};
 use crate::invoice_repository::builder;
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use sea_query::{Condition, Expr, ExprTrait, Query, SelectStatement, WithQuery};
 use sqlx::{PgConnection, postgres::PgRow};
 use std::sync::LazyLock;
@@ -33,8 +34,7 @@ fn copy_query(source: &str, title: &str, target: &str) -> WithQuery {
             "owner_organisation_id",
             "exam_required",
         ])
-        .select_from(rows)
-        .expect("fixed template copy fields")
+        .select_from_checked(rows)
         .returning(Query::returning().column("id"))
         .take();
     business_write(

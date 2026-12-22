@@ -22,8 +22,7 @@ struct Report<'a> {
 
 pub fn write(outcome: &str, checks: &[Check]) -> io::Result<()> {
     let mut stdout = io::stdout().lock();
-    serde_json::to_writer(&mut stdout, &Report { outcome, checks })
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+    serde_json::to_writer(&mut stdout, &Report { outcome, checks }).map_err(io::Error::other)?;
     stdout.write_all(b"\n")?;
     if let Some(path) = env::var_os("GITHUB_OUTPUT") {
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;

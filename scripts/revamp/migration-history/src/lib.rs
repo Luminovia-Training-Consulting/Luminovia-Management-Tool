@@ -300,11 +300,8 @@ impl History {
     /// Both archive and directory loaders enforce UTF-8 and ordered filenames
     /// in append() before admitting a source.
     pub fn academy_sources(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.sources.iter().map(|(filename, bytes)| {
-            (
-                filename.as_str(),
-                std::str::from_utf8(bytes).expect("validated migration source"),
-            )
+        self.sources.iter().filter_map(|(filename, bytes)| {
+            Some((filename.as_str(), std::str::from_utf8(bytes).ok()?))
         })
     }
 
@@ -409,14 +406,13 @@ impl History {
     pub fn pack(&self) -> io::Result<Vec<u8>> {
         let mut manifest = String::from(HEADER);
         for (name, data) in &self.sources {
-            writeln!(
+            let _ = writeln!(
                 manifest,
                 "{}\t{name}\t{}\t{}",
                 &name[..14],
                 data.len(),
                 sha256(data)
-            )
-            .unwrap();
+            );
         }
         if self.sources.is_empty() || manifest.len() > MAX_MANIFEST {
             return Err(invalid());

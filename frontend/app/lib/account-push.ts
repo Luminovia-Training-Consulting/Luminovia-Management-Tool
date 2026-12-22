@@ -62,11 +62,21 @@ export async function subscribe(
   await pushWorker()
   await check(ctx)
   const subscription = await browserSubscription(key)
+  const payload = z
+    .object({
+      endpoint: z.string().min(1),
+      keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }),
+    })
+    .parse(subscription.toJSON())
   const token = current?.device_token ?? crypto.randomUUID()
   try {
     await check(ctx)
     const id = await scopedRpc(ctx, 'register_push_device', {
-      p_subscription: { ...subscription.toJSON(), application_server_key: key },
+      p_subscription: {
+        endpoint: payload.endpoint,
+        application_server_key: key,
+        keys: payload.keys,
+      },
       p_device_token: token,
       p_label: name,
     })

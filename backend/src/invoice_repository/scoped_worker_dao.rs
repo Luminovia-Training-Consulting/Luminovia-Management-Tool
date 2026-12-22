@@ -1,6 +1,7 @@
 //! Typed service-role writes. Journal rows only derive from an accepted source
 //! row. The installer signs the same statements as these workers execute.
 use super::builder::{statement, uuid};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use sea_query::{
     CommonTableExpression, Expr, ExprTrait, InsertStatement, JoinType, OnConflict, Query,
     SubQueryStatement, WithQuery, extension::postgres::PgBinOper,
@@ -48,8 +49,7 @@ fn enrol(course: &str, user: &str, actor: &str, at: String) -> WithQuery {
     let receipt = Query::insert()
         .into_table(("private", "ciw_participant_events"))
         .columns(["organisation_id", "kind", "occurred_at"])
-        .select_from(rows)
-        .expect("fixed participant event")
+        .select_from_checked(rows)
         .take();
     recorded(source, receipt)
 }
@@ -71,8 +71,7 @@ pub(super) fn receipt(
     let event = Query::insert()
         .into_table((schema, journal))
         .columns(columns)
-        .select_from(rows)
-        .expect("fixed journal columns")
+        .select_from_checked(rows)
         .on_conflict(OnConflict::new().do_nothing().to_owned())
         .take();
     recorded(source, event)
@@ -164,8 +163,7 @@ fn upload(source: sea_query::UpdateStatement) -> WithQuery {
     let receipt = Query::insert()
         .into_table(("private", "journal_upload"))
         .columns(["actor_id", "action", "resource_id"])
-        .select_from(rows)
-        .expect("fixed upload journal")
+        .select_from_checked(rows)
         .on_conflict(OnConflict::new().do_nothing().to_owned())
         .take();
     recorded(source, receipt)

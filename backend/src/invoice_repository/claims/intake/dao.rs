@@ -1,4 +1,4 @@
-use super::{Cursor, PgConnection, PgRow, Result, decimal, register::Bill};
+use super::{Cursor, PgConnection, PgRow, Result};
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use sea_query::{Expr, ExprTrait, Func, Order, Query, SelectStatement};
 fn cast(value: &str, ty: &'static str) -> Expr {
@@ -85,75 +85,6 @@ pub(super) async fn approved(
             .and_where(uuid_set("id", ids)),
     );
     Ok(sqlx::query_as_with(s, a).fetch_all(db).await?)
-}
-pub(super) async fn prior(db: &mut PgConnection, key: &str) -> Result<Option<(String, String)>> {
-    let (s, a) = statement(
-        Query::select()
-            .expr(text("id"))
-            .column("submission_fingerprint")
-            .from(("private", "receivable_submissions"))
-            .and_where(Expr::col("submission_key").eq(uuid(key))),
-    );
-    Ok(sqlx::query_as_with(s, a).fetch_optional(db).await?)
-}
-pub(super) async fn submit(
-    db: &mut PgConnection,
-    org: &str,
-    key: &str,
-    fingerprint: String,
-    bill: &Bill,
-    accepted: i128,
-    doc: &str,
-) -> Result<String> {
-    let (s, a) = statement(
-        Query::insert()
-            .into_table(("private", "receivable_submissions"))
-            .columns([
-                "organisation_id",
-                "submitted_by",
-                "submission_key",
-                "submission_fingerprint",
-                "number",
-                "issued_on",
-                "due_on",
-                "currency",
-                "total_amount",
-                "accepted_amount",
-                "difference_reason",
-                "document_id",
-                "document_version_id",
-            ])
-            .values_panic([
-                uuid(org),
-                Func::cust("auth.uid").into(),
-                uuid(key),
-                Expr::val(fingerprint),
-                Expr::val(bill.number.clone()),
-                cast(&bill.issued, "date"),
-                cast(&bill.due, "date"),
-                Expr::val(bill.currency.clone()),
-                cast(&decimal(bill.total), "numeric"),
-                cast(&decimal(accepted), "numeric"),
-                Expr::val(bill.reason.clone()),
-                uuid(doc),
-                uuid(&bill.version),
-            ])
-            .returning(Query::returning().expr(text("id"))),
-    );
-    Ok(sqlx::query_scalar_with(s, a).fetch_one(db).await?)
-}
-pub(super) async fn reserve(db: &mut PgConnection, entry: &str, ids: &[String]) -> Result<u64> {
-    // Validated bills contain one to fifty claims, reserved in one mutation.
-    if ids.is_empty() {
-        return Ok(0);
-    }
-    let (s, a) = statement(
-        Query::insert()
-            .into_table(("private", "receivable_reserve"))
-            .columns(["claim_id", "intake_id"])
-            .values_from_panic(ids.iter().map(|id| [uuid(id), uuid(entry)])),
-    );
-    Ok(sqlx::query_with(s, a).execute(db).await?.rows_affected())
 }
 pub(super) async fn review(db: &mut PgConnection) -> Result<Option<PgRow>> {
     let mut q = Query::select();

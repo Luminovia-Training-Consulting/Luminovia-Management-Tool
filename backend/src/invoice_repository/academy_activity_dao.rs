@@ -4,6 +4,7 @@ use super::{
     activity_dao::{business, business_write, wire},
     builder::{statement, text, uuid, uuid_set},
 };
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use sea_query::{
     CommonTableExpression, Expr, ExprTrait, Func, IntoIden, JoinType, Order, Query,
     SelectStatement, SubQueryStatement, TableRef, UpdateStatement, WithQuery,
@@ -63,8 +64,7 @@ fn insert(
     Query::insert()
         .into_table(("private", view))
         .columns(fields.iter().copied())
-        .select_from(rows)
-        .expect("fixed Academy projection")
+        .select_from_checked(rows)
         .returning_col(key)
         .take()
 }
@@ -174,7 +174,7 @@ pub(super) fn claim(id: &str) -> WithQuery {
         Query::insert()
             .into_table(("private", "command_transitions"))
             .columns(["actor_id", "action", "resource_id"])
-            .select_from(
+            .select_from_checked(
                 Query::select()
                     .expr(Func::cust("auth.uid"))
                     .expr(fixed("claim.confirmed"))
@@ -182,7 +182,6 @@ pub(super) fn claim(id: &str) -> WithQuery {
                     .from("changed")
                     .take(),
             )
-            .expect("fixed claim transition")
             .take(),
     );
     let mut q = WithQuery::new();
@@ -190,8 +189,7 @@ pub(super) fn claim(id: &str) -> WithQuery {
         Query::insert()
             .into_table(("private", "command_business_activity"))
             .columns(["actor_id", "action", "resource_id", "resource_kind"])
-            .select_from(business("job_claims", "created", Expr::col(("c", "id"))))
-            .expect("fixed claim activity")
+            .select_from_checked(business("job_claims", "created", Expr::col(("c", "id"))))
             .take(),
     );
     q

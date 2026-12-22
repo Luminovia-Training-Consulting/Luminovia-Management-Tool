@@ -1,4 +1,5 @@
 use super::{PgConnection, Result};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
 
@@ -172,8 +173,7 @@ fn create_settings_query(run: &str) -> sea_query::WithQuery {
     write
         .into_table(("private", "ws_edit_settings"))
         .columns(["run_id"])
-        .select_from(source)
-        .expect("one settings column")
+        .select_from_checked(source)
         .returning(Query::returning().expr(uuid(run)));
 
     crate::invoice_repository::course_edit_dao::contact_events(write)
@@ -246,8 +246,7 @@ fn update_settings_query(contact: Option<&str>, expected: i32, next: i32) -> sea
     transition
         .into_table(("private", "command_transitions"))
         .columns(["actor_id", "action", "resource_id"])
-        .select_from(source)
-        .expect("three transition columns");
+        .select_from_checked(source);
     let mut notified = CommonTableExpression::new();
     notified.table_name("notified").query(transition);
     query.cte(notified);

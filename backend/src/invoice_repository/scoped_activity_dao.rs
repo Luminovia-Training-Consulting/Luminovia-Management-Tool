@@ -5,6 +5,7 @@ use super::{
     builder::{statement, uuid},
     period::write_time,
 };
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use sea_query::{
     CommonTableExpression, Expr, ExprTrait, Func, JoinType, Keyword, Query, SelectStatement,
     SubQueryStatement, WithQuery,
@@ -110,7 +111,7 @@ fn roster(org: &str, user: &str, remove: bool) -> WithQuery {
         write
             .into_table(("private", "roster_add"))
             .columns(["organisation_id", "lecturer_id"])
-            .select_from(
+            .select_from_checked(
                 Query::select()
                     .expr(uuid(org))
                     .expr(uuid(user))
@@ -126,7 +127,6 @@ fn roster(org: &str, user: &str, remove: bool) -> WithQuery {
                     )
                     .take(),
             )
-            .expect("two roster keys")
             .returning(Query::returning().expr(one()));
         business_write(
             write,
@@ -228,8 +228,7 @@ fn participant(mut q: WithQuery, rows: SelectStatement) -> WithQuery {
     insert
         .into_table(("private", "command_participant_events"))
         .columns(["organisation_id", "kind", "occurred_at"])
-        .select_from(rows)
-        .expect("three participant fields");
+        .select_from_checked(rows);
     let mut cte = CommonTableExpression::new();
     cte.table_name("participant_event").query(insert);
     q.cte(cte);

@@ -127,7 +127,7 @@ fn verify_target(output: &mut String, target_oid: u32, signature: &str) {
         .table(("pg_temp", "restore_member"))
         .value("confirmed", same)
         .to_string(PostgresQueryBuilder);
-    writeln!(output, "{guard};").unwrap();
+    let _ = writeln!(output, "{guard};");
 }
 
 fn setting(option: &str) -> io::Result<(&str, &str)> {
@@ -187,7 +187,7 @@ fn render_plan(input: &Input) -> io::Result<String> {
         .columns(["confirmed"])
         .values_panic([Expr::val(true)])
         .to_string(PostgresQueryBuilder);
-    writeln!(output, "{table} ON COMMIT DROP;\n{initial};").unwrap();
+    let _ = writeln!(output, "{table} ON COMMIT DROP;\n{initial};");
     for item in &input.source {
         let Some(target) = by_identity.get(&(&item.schema, &item.name, &item.args)) else {
             // As in the original restore, leave ordinary functions untouched.
@@ -205,7 +205,7 @@ fn render_plan(input: &Input) -> io::Result<String> {
         verify_target(&mut output, oid(&target.oid)?, &signature);
         // SeaQuery has no ALTER FUNCTION settings builder. Only quoted
         // individual identifiers and a fixed grammar reach these lines.
-        writeln!(output, "ALTER FUNCTION {signature} RESET ALL;").unwrap();
+        let _ = writeln!(output, "ALTER FUNCTION {signature} RESET ALL;");
         for option in item.configuration.as_deref().unwrap_or_default() {
             let (key, value) = setting(option)?;
             // Preserve session settings via a temp row. SET FROM CURRENT
@@ -224,17 +224,16 @@ fn render_plan(input: &Input) -> io::Result<String> {
                         .into(),
                 ),
             );
-            writeln!(output, "{prior};").unwrap();
+            let _ = writeln!(output, "{prior};");
             emit(
                 &mut output,
                 Query::select().expr(set(key, data(value)).is_not_null()),
             );
-            writeln!(
+            let _ = writeln!(
                 output,
                 "ALTER FUNCTION {signature} SET {} FROM CURRENT;",
                 identifier(key)?
-            )
-            .unwrap();
+            );
             emit(
                 &mut output,
                 Query::select().expr(set(key, previous).is_not_null()),

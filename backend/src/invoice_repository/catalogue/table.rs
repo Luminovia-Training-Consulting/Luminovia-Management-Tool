@@ -4,8 +4,10 @@ use super::super::{access, canonical::canonical, editor, enrolments};
 use super::*;
 use sha2::{Digest, Sha256};
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ImportTableRowInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct RowInput {
+pub(crate) struct RowInput {
     p_row_key: String,
     p_kind: String,
     p_scope: Option<String>,

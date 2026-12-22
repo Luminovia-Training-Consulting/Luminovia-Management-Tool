@@ -1,5 +1,6 @@
 //! Each mutation writes its matching state event in the same statement.
 //! Missing optimistic matches never generate receipts or notifications.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::{state_write_for, wire},
     builder::{statement, text, uuid},
@@ -45,8 +46,7 @@ fn copy_tasks_query(run: &str, labels: Vec<String>, visibles: Vec<bool>) -> With
     write
         .into_table(("private", "copy_write_tasks"))
         .columns(["run_id", "label", "client_visible", "updated_by"])
-        .select_from(rows)
-        .expect("fixed copy task fields")
+        .select_from_checked(rows)
         // The copy view is insert-only. The target key comes from the same bound run.
         .returning(Query::returning().expr(Expr::Constant(1.into())));
     state_write_for(write, PREPARATION, uuid(run), None)

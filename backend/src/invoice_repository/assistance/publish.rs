@@ -6,13 +6,16 @@ fn empty() -> Value {
     json!({})
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ManageAnnouncementInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Input {
+pub(crate) struct Input {
     p_id: Option<String>,
     p_request_id: String,
     p_expected_version: i32,
     p_action: String,
     #[serde(default = "empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Value>", optional))]
     p_payload: Value,
 }
 #[derive(Deserialize)]

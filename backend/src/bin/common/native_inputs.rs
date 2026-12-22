@@ -2,7 +2,7 @@
 //! installed-profile inspector. Browser assets have a separate inventory.
 #[path = "delivery_inputs.rs"]
 mod delivery_inputs;
-pub(super) const DELIVERY_GROUPS: &[(&str, &[&str])] = delivery_inputs::DELIVERY;
+pub const DELIVERY_GROUPS: &[(&str, &[&str])] = delivery_inputs::DELIVERY;
 use std::collections::BTreeSet;
 
 // New standalone releases have no pg_net, Logflare or Supavisor service.
@@ -14,8 +14,8 @@ const DB: &str = "deploy/hostinger/supabase/upstream/volumes/db/";
 const WEBHOOK: &str = "webhooks.sql";
 const ANALYTICS: &str = "logs.sql";
 const POOLER: &str = "pooler.sql";
-pub(super) const MIXED_ONLY: [&str; 3] = [WEBHOOK, ANALYTICS, POOLER];
-pub(super) const BOOTSTRAP: &[(&str, &str)] = &[
+pub const MIXED_ONLY: [&str; 3] = [WEBHOOK, ANALYTICS, POOLER];
+pub const BOOTSTRAP: &[(&str, &str)] = &[
     (
         "_supabase.sql",
         "9dce462adc04137d6afabcf28efa60a6c355270a4b32d7af58891ac4eb964c5f",
@@ -46,11 +46,11 @@ pub(super) const BOOTSTRAP: &[(&str, &str)] = &[
     ),
 ];
 
-pub(super) const NOTICES: &str = "deploy/hostinger/licenses/DejaVu/";
+pub const NOTICES: &str = "deploy/hostinger/licenses/DejaVu/";
 
 // Only a previously installed inventory can still contain these entries.
 // The full reset replays historical migrations and is disabled in storage mode.
-pub(super) const LEGACY_RESET: &[&str] = &[
+pub const LEGACY_RESET: &[&str] = &[
     "deploy/hostinger/reset-live.py",
     "deploy/hostinger/luminovia-web-reset.socket",
     "deploy/hostinger/luminovia-web-reset@.service",
@@ -70,7 +70,7 @@ fn host_tool(path: &str) -> bool {
     )
 }
 
-pub(super) fn validate<'a>(
+pub fn validate<'a>(
     paths: impl Iterator<Item = &'a str>,
     standalone: Option<bool>,
 ) -> Result<(), &'static str> {
@@ -105,7 +105,7 @@ fn compressed_sql(path: &str, extension: Option<&str>) -> bool {
 
 // Transitional builds validate their explicit Edge and delivery exceptions
 // separately. The rest of the package must meet the native storage policy.
-pub(super) fn inventory<'a>(
+pub fn inventory<'a>(
     paths: impl Iterator<Item = &'a str>,
     standalone: Option<bool>,
 ) -> Result<BTreeSet<&'a str>, &'static str> {

@@ -368,8 +368,8 @@ fn compare(before: &Snapshot, after: &Snapshot) -> Value {
                 let mut row = key.report(old, new);
                 let mut fields: Vec<_> = a
                     .as_object()
-                    .unwrap()
-                    .keys()
+                    .into_iter()
+                    .flat_map(|obj| obj.keys())
                     .filter(|field| a[*field] != b[*field])
                     .collect();
                 fields.sort_unstable();

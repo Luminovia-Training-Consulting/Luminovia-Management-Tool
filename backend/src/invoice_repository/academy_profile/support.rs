@@ -7,10 +7,13 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademySupportAccessInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Command {
+pub(crate) struct Command {
     p_action: String,
     #[serde(default = "empty")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Value>", optional))]
     p_payload: Value,
 }
 

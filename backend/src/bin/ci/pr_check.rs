@@ -570,7 +570,7 @@ fn combine_errors(primary: Option<CiError>, secondary: CiError, label: &str) -> 
         None => secondary,
         Some(prev) => {
             let msg = format!("{prev}; {label}: {secondary}");
-            CiError::Aggregate(vec![prev, secondary], msg)
+            CiError::Aggregate(msg)
         }
     }
 }

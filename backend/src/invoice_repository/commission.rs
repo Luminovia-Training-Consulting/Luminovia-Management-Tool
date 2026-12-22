@@ -17,13 +17,17 @@ mod dao;
 use std::collections::HashMap;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobCommissionReportInput"))]
 #[serde(deny_unknown_fields)]
-struct Job {
+pub(crate) struct Job {
     p_job_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CommissionReportSnapshotInput"))]
 #[serde(deny_unknown_fields)]
-struct Report {
+pub(crate) struct Report {
     p_organisation_id: Option<String>,
 }
 pub struct CommissionRequest {

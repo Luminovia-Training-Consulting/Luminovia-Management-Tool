@@ -18,8 +18,6 @@ use std::process::ExitCode;
 use std::str::FromStr;
 use std::time::Duration;
 
-pub const LOCAL_RESET_PATH: &str = "/__portal/local-reset";
-
 /// Minimal HTTP response abstraction so `authorize_reset` can be tested offline.
 #[derive(Clone, Debug)]
 pub struct AuthResponse {
@@ -70,6 +68,7 @@ pub fn extract_bearer_token(header: &str) -> Option<&str> {
 }
 
 /// Verifies whether a remote socket address is a supported loopback address.
+#[cfg(test)]
 pub fn is_loopback_remote_addr(addr: &str) -> bool {
     matches!(addr, "127.0.0.1" | "::1" | "::ffff:127.0.0.1")
 }

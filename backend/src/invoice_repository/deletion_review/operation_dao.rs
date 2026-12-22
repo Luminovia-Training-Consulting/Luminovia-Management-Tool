@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::{Expr, ExprTrait, Query};
 
@@ -122,8 +123,7 @@ pub(super) async fn fences(db: &mut PgConnection, paths: Vec<String>) -> Result<
         Query::insert()
             .into_table(("private", "deletion_storage_fences"))
             .columns(["bucket", "path"])
-            .select_from(selection)
-            .expect("two fence fields")
+            .select_from_checked(selection)
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;

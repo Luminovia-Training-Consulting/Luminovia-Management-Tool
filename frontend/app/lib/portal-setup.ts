@@ -1,6 +1,8 @@
 import type { SupabaseClient, Session } from '@supabase/supabase-js'
+import type { InstallationCapabilities, PortalAccessInput } from '../../shared/generated/rust'
 import { z } from 'zod'
 
+export type { InstallationCapabilities, PortalAccessInput }
 export type PortalLink = { type: 'invite' | 'recovery' | 'pkce'; token: string } | { type: 'invalid' }
 
 export function readPortalLink(location: URL): PortalLink | null {

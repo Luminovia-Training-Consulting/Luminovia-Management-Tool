@@ -1,12 +1,19 @@
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AssignmentChangesInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Detail {
+pub(crate) struct Detail {
     p_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ChangeableAssignmentsForLinkInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Link {
+pub(crate) struct Link {
     p_job_id: Option<String>,
     p_claim_id: Option<String>,
 }

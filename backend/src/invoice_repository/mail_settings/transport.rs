@@ -2,8 +2,10 @@ use super::*;
 use zeroize::Zeroizing;
 mod wire_read_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveMailConfigurationInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Input {
+pub(crate) struct Input {
     p_expected_version: i32,
     p_smtp: Value,
     p_imap: Value,

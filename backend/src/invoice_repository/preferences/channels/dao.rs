@@ -1,4 +1,5 @@
 //! Bound reminder delivery, only for the recipients admitted by consent checks.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid_set};
 use sea_query::{Expr, ExprTrait, Func, OnConflict, Query};
 use sqlx::{PgConnection, postgres::PgQueryResult};
@@ -45,8 +46,7 @@ pub(super) async fn reminders(
         Query::insert()
             .into_table(("private", "channel_write_reminders"))
             .columns(["user_id", "kind", "resource_id", "created_at"])
-            .select_from(q)
-            .expect("four reminder fields")
+            .select_from_checked(q)
             .on_conflict(OnConflict::new().do_nothing().to_owned())
             .returning(Query::returning().expr(text("id"))),
     );
@@ -70,8 +70,7 @@ pub(super) async fn email(db: &mut PgConnection, ids: &[String]) -> sqlx::Result
         Query::insert()
             .into_table(("private", "channel_write_email"))
             .columns(["notification_id", "occurrence_at"])
-            .select_from(q)
-            .expect("email occurrence")
+            .select_from_checked(q)
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;
@@ -103,8 +102,7 @@ pub(super) async fn push(db: &mut PgConnection, ids: &[String], at: String) -> s
                 "subscription_id",
                 "subscription_generation",
             ])
-            .select_from(q)
-            .expect("four push fields")
+            .select_from_checked(q)
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;

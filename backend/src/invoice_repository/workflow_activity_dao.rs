@@ -169,6 +169,9 @@ fn template_query(
     events.and_where(Expr::col(("c", "shared")));
     let result = Some(Query::select().expr(text("id")).column("version").take());
     if let Some(version) = next {
+        let Some(key) = key else {
+            panic!("template update id");
+        };
         // A successful compare-and-set always changes the version.
         let write = Query::update()
             .table(table)
@@ -177,7 +180,7 @@ fn template_query(
             .value("archived", t.archived)
             .value("items", json(t.items))
             .value("version", version)
-            .and_where(Expr::col("id").eq(uuid(key.expect("template update id"))))
+            .and_where(Expr::col("id").eq(uuid(key)))
             .and_where(Expr::col("version").eq(version - 1))
             .returning(Query::returning().columns(["id", "version", "shared"]))
             .take();

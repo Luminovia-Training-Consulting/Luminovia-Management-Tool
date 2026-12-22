@@ -35,8 +35,10 @@ super::api_routes::api_routes! {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PlatformJsonPlanInput"))]
 #[serde(deny_unknown_fields)]
-struct Input {
+pub(crate) struct Input {
     p_document: Value,
     p_request_id: String,
     p_apply: bool,
@@ -239,7 +241,7 @@ pub(super) async fn execute_service(db: &mut PgConnection, args: Value) -> Resul
 }
 impl InvoiceRepository {
     pub async fn plan(&self, session: InvoiceSession, request: PlanRequest) -> Result<Vec<u8>> {
-        let Action::Plan(input) = &request.0;
+        let Endpoint::Plan(input) = &request.0;
         // A deletion must be the sole operation. Never execute ordinary
         // user commands on a connection with cross-tenant review authority.
         if !input.p_document["operations"]
@@ -248,7 +250,7 @@ impl InvoiceRepository {
         {
             return self.regular_plan(session, request).await;
         }
-        let Action::Plan(input) = request.0;
+        let Endpoint::Plan(input) = request.0;
         let request = id(&input.p_request_id)?;
         let wire = canonical(&input.p_document);
         if wire.len() > 524288 {

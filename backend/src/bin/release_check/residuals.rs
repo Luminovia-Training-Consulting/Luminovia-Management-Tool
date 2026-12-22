@@ -28,7 +28,7 @@ fn deferred_paths(state: &serde_json::Map<String, Value>) -> Result<BTreeSet<&st
 fn catalogue() -> impl Iterator<Item = &'static (&'static str, &'static [&'static str])> {
     super::edge_inputs::GROUPS
         .iter()
-        .chain(super::delivery_inputs::DELIVERY)
+        .chain(super::native_inputs::DELIVERY_GROUPS)
         .chain(&[
             ("historical", super::retired_inputs::HISTORICAL),
             ("assets", super::retired_inputs::ASSETS),

@@ -76,12 +76,9 @@ where
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join("; ");
-        return Err(CiError::Aggregate(
-            failures,
-            format!(
-                "PR SQL workers failed; owned cleanup completed or its errors are included. ({detail})"
-            ),
-        ));
+        return Err(CiError::Aggregate(format!(
+            "PR SQL workers failed; owned cleanup completed or its errors are included. ({detail})"
+        )));
     }
     if cancellation.is_aborted() {
         return Err(CiError::Subprocess("PR SQL checks cancelled.".to_owned()));

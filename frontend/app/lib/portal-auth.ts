@@ -434,6 +434,7 @@ export function createPortalAuth(
     } catch {
       if (start === revision)
         error.value = 'Der Sicherheitscode konnte nicht bestätigt werden. Bitte versuche es erneut.'
+      return false
     } finally {
       busy.value = false
     }

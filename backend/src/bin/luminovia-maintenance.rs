@@ -2,16 +2,14 @@
 //! This executable never installs grants, enables jobs, or edits pg_cron.
 #[path = "common/api_key_prefix.rs"]
 mod api_key_prefix;
-#[path = "common/exam_papers.rs"]
-mod exam_papers;
+use luminovia_backend::exam_papers;
 mod maintenance;
 #[path = "common/outline_dao.rs"]
 mod outline_dao;
 #[path = "common/statement_digest.rs"]
 mod statement_digest;
 mod storage;
-#[path = "common/training_dao.rs"]
-mod training_dao;
+use luminovia_backend::training_dao;
 #[cfg(unix)]
 mod xapi;
 

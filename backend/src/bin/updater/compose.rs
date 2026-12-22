@@ -24,17 +24,13 @@ use std::{
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     process::Command,
-    time::{Instant, sleep, timeout},
+    time::timeout,
 };
 
 #[cfg(unix)]
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
-#[cfg(unix)]
-use tokio::net::UnixStream;
+use std::os::unix::fs::MetadataExt;
 
 pub(super) const BACKEND_PROJECT: &str = "luminovia-supabase";
-pub(super) const WEB_PROJECT: &str = "luminovia-portal";
-pub(super) const DB_CONTAINER: &str = "luminovia-supabase-db-1";
 pub(super) const API_GW_CONTAINER: &str = "luminovia-supabase-api-gw-1";
 pub(super) const WEB_CONTAINER: &str = "luminovia-portal-web-1";
 pub(super) const REMOVAL_AUTH_SERVICE: &str = "removal-auth";
@@ -50,22 +46,21 @@ pub(super) const EDGE_WORKERS: [&str; 6] = [
     "platform",
 ];
 
+#[cfg(test)]
 pub(super) const NATIVE_API_UNIT: &str = "luminovia-finance.service";
+#[cfg(test)]
 pub(super) const WEBSITE_ENQUIRY_UNIT: &str = "luminovia-website-enquiry.service";
+#[cfg(test)]
 pub(super) const WEBSITE_ENQUIRY_BIN: &str = "deploy/hostinger/finance/luminovia-website-enquiry";
+#[cfg(test)]
 pub(super) const INVITE_HTTP_UNIT: &str = "luminovia-invite-http.service";
+#[cfg(test)]
 pub(super) const DELETIONS_HTTP_UNIT: &str = "luminovia-deletions-http.service";
-pub(super) const REMOVAL_UNIT: &str = "luminovia-worker@removal.service";
+#[cfg(test)]
 pub(super) const WEBHOOK_UNIT: &str = "luminovia-webhook.service";
+#[cfg(test)]
 pub(super) const WEBHOOK_BIN: &str = "deploy/hostinger/finance/luminovia-webhook";
 pub(super) const MONITOR_UNIT: &str = "luminovia-deployment-monitor.service";
-
-pub(super) const MAIL_ADMIN_DROPIN: &str = "luminovia-finance.service.d/mail-admin.conf";
-pub(super) const LOGIN_DROPIN: &str = "luminovia-worker@entry.service.d/login.conf";
-pub(super) const LTI_DROPIN: &str = "luminovia-worker@launch.service.d/lti.conf";
-pub(super) const DOCUMENTS_DROPIN: &str = "luminovia-worker@files.service.d/documents.conf";
-pub(super) const BRANDING_DROPIN: &str = "luminovia-worker@platform.service.d/branding.conf";
-pub(super) const INVITE_CREATION_DROPIN: &str = "luminovia-invite-http.service.d/creation.conf";
 
 pub(super) const CAPTURE_PLAN: &str = "deploy/hostinger/backups/database-queries.json";
 pub(super) const OLD_SUMMARY: &str = "deploy/hostinger/backups/database-summary.sql";
@@ -86,6 +81,7 @@ const MAX_CONTAINER_INSPECT: usize = 16 * 1024;
 const MAX_BUILD_JSON: u64 = 16 * 1024;
 const MAX_JWKS_BYTES: usize = 2 * 1024 * 1024;
 const MAX_CAPABILITIES_BYTES: usize = 4096;
+#[cfg(test)]
 const MAX_PROC_ENVIRON: usize = 1024 * 1024;
 const COMPOSE_TIMEOUT_SECS: u64 = 600;
 const SYSTEMCTL_TIMEOUT_SECS: u64 = 10;
@@ -202,6 +198,7 @@ pub(super) const LEGACY_RELAY_INPUTS: [&str; 2] = [
     "deploy/hostinger/selfhost/migrate-mail-relay-env.mjs",
 ];
 
+#[cfg(test)]
 const REMOTE_ENV_KEYS: [&str; 4] = [
     "LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY",
     "LUMINOVIA_CALENDAR_SUPABASE_URL",
@@ -209,6 +206,7 @@ const REMOTE_ENV_KEYS: [&str; 4] = [
     "SERVICE_ROLE_KEY",
 ];
 
+#[cfg(test)]
 const FORBIDDEN_SYSTEMD_PREFIXES: [&str; 8] = [
     "LUMINOVIA_PORTAL_",
     "LUMINOVIA_MAIL_ADMIN_",
@@ -327,8 +325,7 @@ pub(super) fn digest_file(path: &Path) -> Result<String, ComposeError> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-// Only called by Unix /proc inspection; unit-tested on all platforms.
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg(test)]
 pub(super) fn is_positive_pid(value: &str) -> bool {
     let bytes = value.as_bytes();
     !bytes.is_empty() && matches!(bytes[0], b'1'..=b'9') && bytes.iter().all(|b| b.is_ascii_digit())
@@ -376,6 +373,7 @@ pub(super) fn read_environment(
         .map_err(|e| ComposeError::new(e.code()))
 }
 
+#[cfg(test)]
 pub(super) fn mail_relay_services(tree: &Path) -> Result<Vec<&'static str>, ComposeError> {
     let path = tree.join("deploy/hostinger/selfhost/compose.yml");
     let Ok(meta) = fs::symlink_metadata(&path) else {
@@ -662,153 +660,6 @@ pub(super) async fn run_compose(
         "subprocess_docker_failed",
     )
     .await
-}
-
-pub(super) async fn detach_removal_auth(
-    private_dir: &Path,
-    source_tree: &Path,
-    profile: &ComposeProfile,
-) -> Result<(), ComposeError> {
-    if profile.removal_accounts {
-        run_compose(
-            private_dir,
-            source_tree,
-            ComposeKind::Backend,
-            profile,
-            false,
-            &["rm", "--force", "--stop", REMOVAL_AUTH_SERVICE],
-        )
-        .await?;
-    }
-    Ok(())
-}
-
-pub(super) async fn stop_writers(
-    private_dir: &Path,
-    source_tree: &Path,
-    profile: &ComposeProfile,
-    previous_relay: &[&str],
-) -> Result<(), ComposeError> {
-    let active_writers = writers(profile.no_edge);
-    let mut args = Vec::with_capacity(1 + active_writers.len() + previous_relay.len());
-    args.push("stop");
-    args.extend(active_writers);
-    args.extend_from_slice(previous_relay);
-    run_compose(
-        private_dir,
-        source_tree,
-        ComposeKind::Backend,
-        profile,
-        false,
-        &args,
-    )
-    .await?;
-    Ok(())
-}
-
-pub(super) async fn reconcile_base_services(
-    private_dir: &Path,
-    source_tree: &Path,
-    profile: &ComposeProfile,
-    force_recreate: bool,
-) -> Result<(), ComposeError> {
-    let mut args = vec!["up", "-d", "--wait"];
-    if force_recreate {
-        args.push("--force-recreate");
-    }
-    args.extend(["db", "mailpit"]);
-    run_compose(
-        private_dir,
-        source_tree,
-        ComposeKind::Backend,
-        profile,
-        false,
-        &args,
-    )
-    .await?;
-    Ok(())
-}
-
-pub(super) async fn start_writers(
-    private_dir: &Path,
-    source_tree: &Path,
-    profile: &ComposeProfile,
-) -> Result<(), ComposeError> {
-    let relay = mail_relay_services(source_tree)?;
-    let active_writers = writers(profile.no_edge);
-    let mut args = Vec::with_capacity(5 + relay.len() + active_writers.len());
-    args.extend(["up", "-d", "--wait", "--force-recreate", "--no-deps"]);
-    args.extend(relay);
-    args.extend(active_writers);
-    run_compose(
-        private_dir,
-        source_tree,
-        ComposeKind::Backend,
-        profile,
-        false,
-        &args,
-    )
-    .await?;
-
-    if profile.removal_accounts {
-        run_compose(
-            private_dir,
-            source_tree,
-            ComposeKind::Backend,
-            profile,
-            false,
-            &[
-                "up",
-                "-d",
-                "--wait",
-                "--force-recreate",
-                "--no-deps",
-                REMOVAL_AUTH_SERVICE,
-            ],
-        )
-        .await?;
-    }
-    Ok(())
-}
-
-pub(super) async fn activate_web(
-    private_dir: &Path,
-    source_tree: &Path,
-    profile: &ComposeProfile,
-    recreate: bool,
-) -> Result<(), ComposeError> {
-    let mut args = vec!["up", "-d", "--remove-orphans", "--wait"];
-    if recreate {
-        args.extend(["--force-recreate", "--no-deps"]);
-    }
-    args.push("web");
-    run_compose(
-        private_dir,
-        source_tree,
-        ComposeKind::Web,
-        profile,
-        false,
-        &args,
-    )
-    .await?;
-    Ok(())
-}
-
-pub(super) async fn remove_mail_relay(
-    private_dir: &Path,
-    source_tree: &Path,
-    profile: &ComposeProfile,
-) -> Result<(), ComposeError> {
-    run_compose(
-        private_dir,
-        source_tree,
-        ComposeKind::Backend,
-        profile,
-        false,
-        &["rm", "--force", "--stop", MAIL_RELAY_SERVICE],
-    )
-    .await?;
-    Ok(())
 }
 
 pub(super) async fn pull_runtime_images(
@@ -1217,18 +1068,6 @@ pub(super) async fn os_updates_busy() -> Result<bool, ComposeError> {
     ))
 }
 
-pub(super) async fn daemon_reload() -> Result<(), ComposeError> {
-    run_command(
-        "/usr/bin/systemctl",
-        &["daemon-reload"],
-        None,
-        30,
-        "subprocess_systemctl_failed",
-    )
-    .await?;
-    Ok(())
-}
-
 pub(super) async fn show_unit_property(unit: &str, property: &str) -> Result<String, ComposeError> {
     let prop_arg = format!("--property={property}");
     let out = run_command(
@@ -1244,86 +1083,7 @@ pub(super) async fn show_unit_property(unit: &str, property: &str) -> Result<Str
     Ok(text.trim().to_owned())
 }
 
-pub(super) async fn show_unit_properties(
-    unit: &str,
-    properties: &[&str],
-) -> Result<Vec<u8>, ComposeError> {
-    let joined = format!("--property={}", properties.join(","));
-    run_command(
-        "/usr/bin/systemctl",
-        &["show", "--all", &joined, unit],
-        None,
-        SYSTEMCTL_TIMEOUT_SECS,
-        "subprocess_systemctl_failed",
-    )
-    .await
-}
-
-pub(super) async fn is_unit_active(unit: &str) -> Result<bool, ComposeError> {
-    match run_command(
-        "/usr/bin/systemctl",
-        &["is-active", "--quiet", unit],
-        None,
-        SYSTEMCTL_TIMEOUT_SECS,
-        "subprocess_systemctl_failed",
-    )
-    .await
-    {
-        Ok(_) => Ok(true),
-        Err(_) => Ok(false),
-    }
-}
-
-pub(super) async fn require_units_active(units: &[&str]) -> Result<(), ComposeError> {
-    for unit in units {
-        run_command(
-            "/usr/bin/systemctl",
-            &["is-active", "--quiet", unit],
-            None,
-            SYSTEMCTL_TIMEOUT_SECS,
-            "subprocess_systemctl_failed",
-        )
-        .await?;
-    }
-    Ok(())
-}
-
-pub(super) async fn start_units(units: &[&str], timeout_secs: u64) -> Result<(), ComposeError> {
-    if units.is_empty() {
-        return Ok(());
-    }
-    let mut args = Vec::with_capacity(1 + units.len());
-    args.push("start");
-    args.extend_from_slice(units);
-    run_command(
-        "/usr/bin/systemctl",
-        &args,
-        None,
-        timeout_secs,
-        "subprocess_systemctl_failed",
-    )
-    .await?;
-    Ok(())
-}
-
-pub(super) async fn stop_units(units: &[&str], timeout_secs: u64) -> Result<(), ComposeError> {
-    if units.is_empty() {
-        return Ok(());
-    }
-    let mut args = Vec::with_capacity(1 + units.len());
-    args.push("stop");
-    args.extend_from_slice(units);
-    run_command(
-        "/usr/bin/systemctl",
-        &args,
-        None,
-        timeout_secs,
-        "subprocess_systemctl_failed",
-    )
-    .await?;
-    Ok(())
-}
-
+#[cfg(test)]
 pub(super) fn validate_legacy_delivery_unit_state(
     active_state: &str,
     unit_file_state: &str,
@@ -1341,178 +1101,7 @@ pub(super) fn validate_legacy_delivery_unit_state(
     Ok(())
 }
 
-pub(super) fn validate_systemd_unit_file(
-    path: &Path,
-    expected_sha256: Option<&str>,
-    error_code: &'static str,
-) -> Result<String, ComposeError> {
-    let info = fs::symlink_metadata(path).map_err(|_| ComposeError::new(error_code))?;
-    if info.file_type().is_symlink() || !info.is_file() {
-        return Err(ComposeError::new(error_code));
-    }
-    #[cfg(unix)]
-    if info.uid() != 0 || (info.mode() & 0o022) != 0 {
-        return Err(ComposeError::new(error_code));
-    }
-    let actual = digest_file(path).map_err(|_| ComposeError::new(error_code))?;
-    if let Some(expected) = expected_sha256
-        && actual != expected
-    {
-        return Err(ComposeError::new(error_code));
-    }
-    Ok(actual)
-}
-
-pub(super) async fn verify_unit_properties(
-    unit: &str,
-    expected: &[(&str, &str)],
-    error_code: &'static str,
-) -> Result<(), ComposeError> {
-    for (key, value) in expected {
-        let actual = show_unit_property(unit, key)
-            .await
-            .map_err(|_| ComposeError::new(error_code))?;
-        if actual != *value {
-            return Err(ComposeError::new(error_code));
-        }
-    }
-    Ok(())
-}
-
-pub(super) async fn verify_delivery_units(
-    stage: &Path,
-    deliveries: &[&str],
-) -> Result<BTreeMap<PathBuf, String>, ComposeError> {
-    let systemd_root = Path::new("/etc/systemd/system");
-    let source_root = stage.join("deploy/hostinger/finance");
-    let mut verified_files = BTreeMap::new();
-    let mut sorted: Vec<&str> = deliveries.to_vec();
-    sorted.sort_unstable();
-
-    for name in sorted {
-        let unit = format!("luminovia-{name}.service");
-        let dropin = format!("{unit}.d/managed-runtime.conf");
-        let mut files = vec![unit.clone(), dropin.clone()];
-        if matches!(name, "notices" | "push") {
-            files.push(format!("luminovia-{name}.timer"));
-            let old_worker = if name == "notices" { "mail" } else { "push" };
-            for ext in ["timer", "service"] {
-                let legacy = format!("luminovia-notification-{old_worker}.{ext}");
-                let state = show_unit_property(&legacy, "ActiveState").await?;
-                let policy = show_unit_property(&legacy, "UnitFileState").await?;
-                validate_legacy_delivery_unit_state(&state, &policy, old_worker)?;
-            }
-        }
-        for filename in &files {
-            let installed = systemd_root.join(filename);
-            let staged = source_root.join(filename);
-            let staged_hash = digest_file(&staged)
-                .map_err(|_| ComposeError::new("native_delivery_unit_mismatch"))?;
-            let actual = validate_systemd_unit_file(
-                &installed,
-                Some(&staged_hash),
-                "native_delivery_unit_mismatch",
-            )?;
-            verified_files.insert(installed, actual);
-        }
-        for service in files
-            .iter()
-            .filter(|u| u.ends_with(".service") || u.ends_with(".timer"))
-        {
-            let fragment = systemd_root.join(service).to_string_lossy().into_owned();
-            let dropin_path = if service == &unit {
-                systemd_root.join(&dropin).to_string_lossy().into_owned()
-            } else {
-                String::new()
-            };
-            verify_unit_properties(
-                service,
-                &[
-                    ("FragmentPath", &fragment),
-                    ("DropInPaths", &dropin_path),
-                    ("NeedDaemonReload", "no"),
-                ],
-                "native_delivery_unit_mismatch",
-            )
-            .await?;
-        }
-    }
-    Ok(verified_files)
-}
-
-pub(super) async fn verify_proxy_units(
-    stage: &Path,
-    manifest_hashes: &BTreeMap<String, String>,
-    units: &[&str],
-    account_create_ingress: bool,
-) -> Result<BTreeMap<PathBuf, String>, ComposeError> {
-    let systemd_root = Path::new("/etc/systemd/system");
-    let mut verified_files = BTreeMap::new();
-
-    for &unit in units {
-        let manifest_path = format!("deploy/hostinger/finance/{unit}");
-        let expected_hash = manifest_hashes
-            .get(&manifest_path)
-            .map(String::as_str)
-            .ok_or_else(|| ComposeError::new("native_proxy_unit_mismatch"))?;
-        let installed = systemd_root.join(unit);
-        let staged = stage.join(&manifest_path);
-        validate_systemd_unit_file(
-            &installed,
-            Some(expected_hash),
-            "native_proxy_unit_mismatch",
-        )?;
-        validate_systemd_unit_file(&staged, Some(expected_hash), "native_proxy_unit_mismatch")?;
-        verified_files.insert(installed.clone(), expected_hash.to_owned());
-
-        let installed_str = installed.to_string_lossy().into_owned();
-        if matches!(
-            unit,
-            LOGIN_DROPIN
-                | MAIL_ADMIN_DROPIN
-                | LTI_DROPIN
-                | DOCUMENTS_DROPIN
-                | BRANDING_DROPIN
-                | INVITE_CREATION_DROPIN
-        ) {
-            let target_unit = match unit {
-                MAIL_ADMIN_DROPIN => NATIVE_API_UNIT,
-                LTI_DROPIN => "luminovia-worker@launch.service",
-                DOCUMENTS_DROPIN => "luminovia-worker@files.service",
-                BRANDING_DROPIN => "luminovia-worker@platform.service",
-                INVITE_CREATION_DROPIN => INVITE_HTTP_UNIT,
-                _ => "luminovia-worker@entry.service",
-            };
-            verify_unit_properties(
-                target_unit,
-                &[("DropInPaths", &installed_str), ("NeedDaemonReload", "no")],
-                "native_proxy_unit_mismatch",
-            )
-            .await?;
-        } else {
-            let dropin = if unit == INVITE_HTTP_UNIT && account_create_ingress {
-                systemd_root
-                    .join(INVITE_CREATION_DROPIN)
-                    .to_string_lossy()
-                    .into_owned()
-            } else {
-                String::new()
-            };
-            verify_unit_properties(
-                unit,
-                &[
-                    ("FragmentPath", &installed_str),
-                    ("DropInPaths", &dropin),
-                    ("NeedDaemonReload", "no"),
-                ],
-                "native_proxy_unit_mismatch",
-            )
-            .await?;
-        }
-    }
-    Ok(verified_files)
-}
-
+#[cfg(test)]
 pub(super) fn expected_unit_binary(source_root: &Path, unit: &str) -> Option<PathBuf> {
     if unit == WEBHOOK_UNIT {
         return Some(source_root.join(WEBHOOK_BIN));
@@ -1532,6 +1121,7 @@ pub(super) fn expected_unit_binary(source_root: &Path, unit: &str) -> Option<Pat
     None
 }
 
+#[cfg(test)]
 pub(super) fn parse_proc_environ(
     raw: &[u8],
     expected: &BTreeMap<String, String>,
@@ -1575,158 +1165,6 @@ pub(super) fn parse_proc_environ(
         return Err(ComposeError::new("native_only_configuration_mismatch"));
     }
     Ok(())
-}
-
-#[cfg(unix)]
-fn same_file_identity(a: &Path, b: &Path) -> Result<bool, ComposeError> {
-    let ma = fs::metadata(a).map_err(|_| ComposeError::new("native_service_binary_mismatch"))?;
-    let mb = fs::metadata(b).map_err(|_| ComposeError::new("native_service_binary_mismatch"))?;
-    Ok(ma.dev() == mb.dev() && ma.ino() == mb.ino())
-}
-
-#[cfg(unix)]
-pub(super) async fn verify_process_binary_and_env(
-    unit: &str,
-    expected_binary: &Path,
-    expected_env: Option<&BTreeMap<String, String>>,
-    allowed_http_var: Option<&str>,
-) -> Result<u32, ComposeError> {
-    let pid_text = show_unit_property(unit, "MainPID").await?;
-    if !is_positive_pid(&pid_text) {
-        return Err(ComposeError::new("native_service_binary_mismatch"));
-    }
-    let pid: u32 = pid_text
-        .parse()
-        .map_err(|_| ComposeError::new("native_service_binary_mismatch"))?;
-    let proc_exe = PathBuf::from(format!("/proc/{pid}/exe"));
-    if !same_file_identity(expected_binary, &proc_exe)? {
-        return Err(ComposeError::new("native_service_binary_mismatch"));
-    }
-    if let Some(expected) = expected_env {
-        let proc_env = PathBuf::from(format!("/proc/{pid}/environ"));
-        let file = File::open(&proc_env)
-            .map_err(|_| ComposeError::new("native_only_service_unavailable"))?;
-        let mut raw = Vec::new();
-        file.take((MAX_PROC_ENVIRON + 1) as u64)
-            .read_to_end(&mut raw)
-            .map_err(|_| ComposeError::new("native_only_service_unavailable"))?;
-        parse_proc_environ(&raw, expected, allowed_http_var)?;
-    }
-    Ok(pid)
-}
-
-#[cfg(not(unix))]
-pub(super) async fn verify_process_binary_and_env(
-    _unit: &str,
-    _expected_binary: &Path,
-    _expected_env: Option<&BTreeMap<String, String>>,
-    _allowed_http_var: Option<&str>,
-) -> Result<u32, ComposeError> {
-    Err(ComposeError::new("unsupported_native_host"))
-}
-
-#[cfg(unix)]
-pub(super) fn verify_socket_metadata(
-    path: &Path,
-    expected_uid: u32,
-    expected_gid: u32,
-    expected_mode: u32,
-    error_code: &'static str,
-) -> Result<(), ComposeError> {
-    let info = fs::symlink_metadata(path).map_err(|_| ComposeError::new(error_code))?;
-    if info.file_type().is_symlink()
-        || !info.file_type().is_socket()
-        || info.nlink() != 1
-        || info.uid() != expected_uid
-        || info.gid() != expected_gid
-        || (info.mode() & 0o777) != expected_mode
-    {
-        return Err(ComposeError::new(error_code));
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-pub(super) fn verify_socket_metadata(
-    _path: &Path,
-    _expected_uid: u32,
-    _expected_gid: u32,
-    _expected_mode: u32,
-    error_code: &'static str,
-) -> Result<(), ComposeError> {
-    Err(ComposeError::new(error_code))
-}
-
-#[cfg(unix)]
-pub(super) fn is_non_symlink_socket(path: &Path) -> bool {
-    fs::symlink_metadata(path)
-        .is_ok_and(|info| !info.file_type().is_symlink() && info.file_type().is_socket())
-}
-
-#[cfg(not(unix))]
-pub(super) fn is_non_symlink_socket(_path: &Path) -> bool {
-    false
-}
-
-#[cfg(unix)]
-pub(super) async fn verify_removal_peer_pid(
-    socket_path: &Path,
-    expected_pid: u32,
-) -> Result<(), ComposeError> {
-    let stream = timeout(Duration::from_secs(2), UnixStream::connect(socket_path))
-        .await
-        .map_err(|_| ComposeError::new("native_removal_not_ready"))?
-        .map_err(|_| ComposeError::new("native_removal_not_ready"))?;
-    let peer = stream
-        .peer_cred()
-        .map_err(|_| ComposeError::new("native_removal_not_ready"))?;
-    let peer_pid = peer
-        .pid()
-        .and_then(|p| u32::try_from(p).ok())
-        .ok_or_else(|| ComposeError::new("native_removal_not_ready"))?;
-    if peer_pid != expected_pid {
-        return Err(ComposeError::new("native_removal_not_ready"));
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-pub(super) async fn verify_removal_peer_pid(
-    _socket_path: &Path,
-    _expected_pid: u32,
-) -> Result<(), ComposeError> {
-    Err(ComposeError::new("native_removal_not_ready"))
-}
-
-pub(super) async fn wait_native_live_health(
-    socket_paths: &[PathBuf],
-    timeout_secs: u64,
-) -> Result<(), ComposeError> {
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(2))
-        .build()
-        .map_err(|_| ComposeError::new("native_process_health_failed"))?;
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    while Instant::now() < deadline {
-        if let Ok(bytes) = http_get_bounded(
-            &client,
-            "http://127.0.0.1:18765/health/live",
-            None,
-            false,
-            64,
-            "native_process_health_failed",
-        )
-        .await
-            && bytes.as_slice() == b"ok\n"
-            && socket_paths.iter().all(|p| is_non_symlink_socket(p))
-        {
-            return Ok(());
-        }
-        sleep(Duration::from_millis(500)).await;
-    }
-    Err(ComposeError::new("native_process_health_failed"))
 }
 
 // ---------------------------------------------------------------------------

@@ -3,8 +3,6 @@
 pub(crate) mod release_paths;
 pub(crate) use luminovia_backend::hex::{is_lower_hex, sha256_hex};
 
-pub(crate) const CONTROLLER: &str = "deploy/hostinger/rust/luminovia-updater";
-
 /// Return `true` when `path` identifies a compiled native host executable in a release tree.
 pub(crate) fn is_native_binary_path(path: &str) -> bool {
     if path == "deploy/hostinger/updates/luminovia-release-check" {

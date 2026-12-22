@@ -87,7 +87,7 @@ impl IsolatedDatabase {
         let image = image.unwrap_or(DATABASE_IMAGE);
         checked_database_image(image, recovery_evidence)?;
 
-        let ownership = random_uuid_v4();
+        let ownership = random_uuid_v4()?;
         let compact = ownership.replace('-', "");
         let operator = format!("portal_restore_{compact}");
         let name = format!("portal-restore-{ownership}");
@@ -128,7 +128,7 @@ impl IsolatedDatabase {
         self.created_volume = true;
 
         let mut env_map: BTreeMap<String, String> = std::env::vars().collect();
-        env_map.insert("POSTGRES_PASSWORD".to_string(), random_base64url(32));
+        env_map.insert("POSTGRES_PASSWORD".to_string(), random_base64url(32)?);
         let operator_env = format!("PORTAL_RESTORE_OPERATOR={}", self.operator);
         let mount_arg = format!(
             "type=volume,src={},dst=/var/lib/postgresql/restore",
@@ -880,11 +880,11 @@ pub(crate) async fn restore_check(
         })?;
     check_free_space(&actual, required_bytes)?;
 
-    let temporary = actual.join(format!("restore-{}.partial", random_uuid_v4()));
+    let temporary = actual.join(format!("restore-{}.partial", random_uuid_v4()?));
     create_private_dir(&temporary)
         .map_err(|_| "Could not create isolated restore scratch directory.".to_string())?;
 
-    let diagnostic = actual.join(format!("restore-error-{}.stderr", random_uuid_v4()));
+    let diagnostic = actual.join(format!("restore-error-{}.stderr", random_uuid_v4()?));
     let mut database: Option<IsolatedDatabase> = None;
     let mut stage = "storage-bytes";
 
@@ -1034,7 +1034,7 @@ pub(crate) async fn restore_check(
         } else {
             "restore-result-"
         };
-        let result_file = actual.join(format!("{prefix}{}.json", random_uuid_v4()));
+        let result_file = actual.join(format!("{prefix}{}.json", random_uuid_v4()?));
         let body = format!(
             "{}\n",
             serde_json::to_string_pretty(&result).map_err(|_| "JSON serialization error".to_string())?

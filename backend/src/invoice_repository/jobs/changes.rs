@@ -6,7 +6,7 @@ use jiff::Timestamp;
 use sqlx::postgres::PgRow;
 use std::collections::{BTreeSet, HashMap};
 mod dao;
-mod detail;
+pub(crate) mod detail;
 pub(in crate::invoice_repository) use detail::desk;
 mod schedule;
 mod source;
@@ -14,7 +14,7 @@ pub(super) use detail::{Detail, Link, candidates, details, linked};
 mod amounts;
 pub(super) mod company;
 pub(super) mod consent;
-pub(super) mod draft;
+pub(crate) mod draft;
 mod validation;
 use source::{Actor, Source};
 fn text<'a>(r: &'a PgRow, k: &str) -> Result<&'a str> {
@@ -35,14 +35,17 @@ pub(in crate::invoice_repository) fn external_request(row: &PgRow) -> Result<boo
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AssignmentChangeCasesPageInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Page {
+pub(crate) struct Page {
     p_history: Option<bool>,
     p_after_at: Option<String>,
     p_after_id: Option<String>,
     p_job_id: Option<String>,
     p_claim_id: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_company_only: bool,
 }
 #[derive(Default)]

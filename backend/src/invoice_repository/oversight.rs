@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod actions;
 pub use audit::auth_clear_signature;
-mod audit;
+pub(crate) mod audit;
 mod mail;
 mod transport_dao;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -25,8 +25,10 @@ super::api_routes::api_routes! {
  Failures(Empty),"mail_delivery_failures",false,mail::failures;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "OversightEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 fn text(r: &PgRow, key: &str) -> Result<String> {
     Ok(r.try_get(key)?)
 }

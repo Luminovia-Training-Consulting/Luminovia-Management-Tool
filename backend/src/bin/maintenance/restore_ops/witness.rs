@@ -35,7 +35,7 @@ impl ReadOnlyStream {
         })
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn from_reader<R: AsyncRead + Send + Unpin + 'static>(reader: R) -> Self {
         Self {
             reader: Some(Box::pin(reader)),

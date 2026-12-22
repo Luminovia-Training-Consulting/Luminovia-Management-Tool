@@ -69,7 +69,7 @@ it('preserves original earnings decimals and requests only personal earnings', a
     },
   ])
   const file = await earningsFile(rpc, false)
-  expect(rpc).toHaveBeenCalledWith('finance_earnings_export', { p_all: false })
+  expect(rpc).toHaveBeenCalledWith('finance_earnings_export', { p_all: false, p_claim_id: null })
   const csv = await file!.blob.text()
   expect(csv).toContain("'=SUM(A1)")
   expect(csv).toContain('123456789012345.78')

@@ -11,13 +11,13 @@ mod availability;
 mod calendar_dao;
 mod calendar_effects;
 pub use calendar_dao::{CalendarCommand, calendar_hooks};
-mod channels;
+pub(crate) mod channels;
 mod dao;
-pub(super) mod inbox;
+pub(crate) mod inbox;
 mod invitations;
 pub use invitations::invitation_edit_activity_hooks;
-mod planner;
-pub(super) mod series;
+pub(crate) mod planner;
+pub(crate) mod series;
 pub(super) mod statement;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -25,8 +25,10 @@ const STALE: ReadError = ReadError::Conflict;
 const INVALID: ReadError = ReadError::Invalid;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PreferencesEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Update<T> {

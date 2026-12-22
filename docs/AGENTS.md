@@ -12,8 +12,8 @@ This repository contains the **Luminovia Management Tool / Luminovia Portal**, a
 
 The platform runs on **100% Nuxt 4** (`frontend/`) and **100% Rust** (`backend/`) over **PostgreSQL/Supabase** (Auth, Storage, Realtime). The legacy React/Vite frontend (`src/`) and all Edge Functions/legacy backend Node and Python workers have been retired.
 
-- **Frontend (`frontend/`):** Nuxt 4, Vue 3, TypeScript, Tailwind CSS v4, shadcn-vue (`reka-ui`), Zod, and Luxon. Strict **Atomic Design** layers (`ui -> atoms -> molecules -> organisms -> templates -> pages`) are enforced by [conformance.ts](../frontend/scripts/conformance.ts) (`npm --prefix frontend run check`). Keep data fetching and routing hooks in `templates/` and `pages/`, and route backend calls through typed RPCs and the native Rust API (zero direct `.from("...")` table queries in `frontend/app/`).
-- **Backend (`backend/`):** Rust `1.100.1` workspace (locked builds, rustfmt, Clippy, and Cargo integration tests). Rust owns application orchestration, domain rules, calculations, integrations, workers, HTTP APIs, and operational/deployment tooling. Do not add Node.js, Python, or Edge Functions to the backend.
+- **Frontend (`frontend/`):** Nuxt `4.7.1`, Vue `3.5.48`, TypeScript `6.0.3` (`strict`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`), Tailwind CSS `4.3.5`, shadcn-vue (`shadcn-nuxt` `2.9.0`, `reka-ui` `2.12.0`), Zod `4.6.7`, and Luxon. Strict **Atomic Design** layers (`ui -> atoms -> molecules -> organisms -> templates -> pages`) are enforced by [conformance.ts](../frontend/scripts/conformance.ts) (`npm --prefix frontend run check`). Keep data fetching and routing hooks in `templates/` and `pages/`, and route backend calls through typed RPCs backed by generated `ts-rs` `12.0.1` contracts and the native Rust API (zero direct `.from("...")` table queries in `frontend/app/`). Production packaging uses `frontend/scripts/sync-dist.ts` (replacing the retired `sync-dist.mjs`). Editor-specific `.vscode/` configuration has been removed from the repository.
+- **Backend (`backend/`):** Rust `1.100.1` workspace (locked builds, rustfmt, strict Clippy lints, and Cargo integration tests). Rust owns application orchestration, domain rules, calculations, integrations, workers, HTTP APIs, and operational/deployment tooling. Do not add Node.js, Python, or Edge Functions to the backend.
 - **Database (`supabase/`):** PostgreSQL retains relational queries, aggregation, RLS, grants, constraints, locks, isolation, atomic invariants, and durable queue/outbox state. Released migrations remain **byte-identical** (`supabase/migration-history.gz`); add forward changes only through reviewed migrations in `supabase/migrations/`.
 - **Single authority:** Keep one authoritative implementation per business operation. Validate all external input, use explicit errors and strong domain types, and avoid unsafe Rust. Never run duplicate writers or duplicate external side effects.
 
@@ -22,13 +22,14 @@ The platform runs on **100% Nuxt 4** (`frontend/`) and **100% Rust** (`backend/`
 | Path | Responsibility and entry point |
 | --- | --- |
 | `frontend/app/pages/` | 69 thin Nuxt 4 route wrappers (internal portal and customer-managed Academy). |
-| `frontend/app/components/{ui,atoms,molecules,organisms,templates}/` | Atomic Design UI components (16 `ui`, 9 `atoms`, 81 `molecules`, 113 `organisms`, 164 `templates`). |
-| `frontend/app/composables/`, `frontend/app/lib/` | Session/auth guards (`portal-auth.ts`), scoped RPC wrappers, and domain API clients. |
+| `frontend/app/components/{ui,atoms,molecules,organisms,templates}/` | Atomic Design UI components (24 `ui`, 10 `atoms`, 82 `molecules`, 133 `organisms`, 182 `templates`). |
+| `frontend/app/composables/`, `frontend/app/lib/` | Session/auth guards (`portal-auth.ts`), typed scoped RPC wrappers (`scoped-rpc.ts`, `course-exchange.ts`), and domain API clients. |
 | `frontend/shared/` | Framework-independent Zod schemas and browser-only TypeScript helpers. |
+| `frontend/shared/generated/rust/` | Generated `ts-rs` `12.0.1` TypeScript contracts from Rust (13 files, 229 exported types/interfaces, 209 RPCs in `NativeRpcRequestMap`). Do not edit manually. |
 | `frontend/app/assets/main.css` | Central Tailwind CSS v4 semantic theme tokens and styling. |
-| `frontend/scripts/conformance.ts` | Atomic Design, semantic color, raw-control, and layer-boundary enforcement. |
-| `frontend/tests/`, `frontend/e2e/`, `frontend/e2e-academy/`, `frontend/e2e-live/` | Vitest unit tests and Playwright desktop/mobile browser journeys. |
-| `backend/src/bin/` | Rust HTTP API (`luminovia-api`), workers (`luminovia-worker`, `luminovia-notices`, `luminovia-push`, `luminovia-webhook`, `luminovia-website-enquiry`), maintenance/updater (`luminovia-maintenance`, `luminovia-updater`), Reader (`luminovia-reader`), ops (`luminovia-ops`), and Academy (`luminovia-academy`). |
+| `frontend/scripts/conformance.ts`, `frontend/scripts/sync-dist.ts` | Atomic Design, semantic color, raw-control, and layer-boundary enforcement plus TypeScript static distribution packaging. |
+| `frontend/tests/`, `frontend/e2e/`, `frontend/e2e-academy/`, `frontend/e2e-live/` | Vitest unit tests (including `rust-bindings.test.ts`) and Playwright desktop/mobile browser journeys. |
+| `backend/src/bin/` | Rust HTTP API (`luminovia-api`), workers (`luminovia-worker`, `luminovia-notices`, `luminovia-push`, `luminovia-webhook`, `luminovia-website-enquiry`), maintenance/updater (`luminovia-maintenance`, `luminovia-updater`), Reader (`luminovia-reader`), ops (`luminovia-ops`), bindings generator (`luminovia-ts-bindings`, feature `ts-bindings`), and Academy (`luminovia-academy`). |
 | `backend/tests/` (`db`, `api`, `qa_smoke`, `ops_runtime_1`) | Rust PostgreSQL/Auth/REST/Storage/Realtime/policy integration suites (`PORTAL_TEST_MODE=1`). |
 | `portal` | Rust-backed local startup, preview, check, and isolated verification CLI. |
 | `supabase/migration-history.gz`, `supabase/migrations/` | Archived and forward SQL history, config (`supabase/config.toml`), and auth email templates (`supabase/templates/`). |
@@ -37,6 +38,52 @@ The platform runs on **100% Nuxt 4** (`frontend/`) and **100% Rust** (`backend/`
 | `.github/` | CI/security, maintenance, Dependabot, PR/issue templates, and governance sources. |
 | `frontend/public/brand/` | Official brand assets and provenance. |
 | `.local/` | Ignored private runtime/QA state and credentials. Never publish it. |
+
+## Mandatory Quality Gate (Before Finishing Any Task)
+
+1. Run `cargo clippy --all-targets --all-features -- -D warnings` — fix ALL errors.
+2. Run `cargo test` — all tests must pass.
+3. Run `npx nuxt typecheck` (with `strict`, `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`) and `npm run lint` — zero unused variables or warnings.
+4. Never use `#[allow(dead_code)]`, `#[allow(unused)]`, or `// eslint-disable` to bypass checks — delete the unused code instead.
+
+All three Rust manifests (`backend/Cargo.toml`, `scripts/revamp/migration-history/Cargo.toml`, and `deploy/hostinger/monitoring/Cargo.toml`) enforce strict lint tables: `[lints.rust]` sets `unsafe_code = "forbid"` and denies `dead_code`, `unused_variables`, `unused_imports`, and `unused_mut`; `[lints.clippy]` denies `all`, `unwrap_used`, `expect_used`, `dbg_macro`, `todo`, `unimplemented`, `await_holding_lock`, and `await_holding_refcell_ref`. Frontend linting runs `eslint . --max-warnings 0`, and `frontend/nuxt.config.ts` enables `strict`, `noUnusedLocals`, `noUnusedParameters`, and `noImplicitReturns` across app, shared, and node TypeScript configs.
+
+## Latest Stable Versions Policy
+
+Check and pin the latest stable compatible releases across the stack instead of floating ranges or unreviewed prereleases:
+
+| Component | Pinned stable version | Notes |
+| --- | --- | --- |
+| Rust | `1.100.1` | `rust-version` in all three `Cargo.toml` manifests |
+| Node.js | `26.15.1` | Pinned in `.node-version` (frontend tooling only) |
+| Nuxt | `4.7.1` | `frontend/package.json` |
+| Vue / Vue Router | `3.5.48` / `5.7.6` | `frontend/package.json` |
+| Tailwind CSS / `@tailwindcss/vite` | `4.3.5` | `frontend/package.json` |
+| shadcn-vue (`shadcn-nuxt`) / Reka UI | `2.9.0` / `2.12.0` | `frontend/package.json` |
+| Lucide Vue Next | `1.0.0` | `frontend/package.json` |
+| Zod | `4.6.7` | `frontend/package.json` |
+| Vite / Vitest | `8.4.5` / `5.1.2` | `frontend/package.json` |
+| Playwright | `1.66.1` | `frontend/package.json` |
+| `@supabase/supabase-js` | `2.121.0` | `frontend/package.json` |
+| TypeScript | `6.0.3` | Held on `6.0.x` because `typescript-eslint@8.77.0` requires peer `typescript: ">=4.8.4 <6.1.0"` |
+| ESLint / Prettier | `10.17.0` / `3.10.3` | Root `package.json` |
+| `typescript-eslint` / `globals` | `8.77.0` / `17.15.1` | Root `package.json` |
+| Supabase CLI | `3.7.0` | Root `package.json` |
+| `ts-rs` | `12.0.1` | Optional Rust feature `ts-bindings` in `backend/Cargo.toml` |
+| `zip` / `base64` / `tar` / `reqwest` | `9.10.0` / `0.23.1` / `0.4.47` / `0.13.5` | Rust crates; `redb` stays on `3.x` to preserve the on-disk database format |
+
+Check compatible peer families together during scheduled dependency updates; do not mix unrelated upgrades into feature PRs or run blanket `audit fix --force`.
+
+## Rust → TypeScript Contract Generation (ts-rs)
+
+Rust request/response structs are the single source of truth for typed native RPC contracts in `frontend/shared/generated/rust/` (13 files, 229 exported types/interfaces, 209 RPCs in `NativeRpcRequestMap`).
+
+```sh
+npm run generate:ts-bindings   # Regenerates and Prettier-formats frontend/shared/generated/rust/
+npm run check:ts-bindings      # Fails if generated contracts drift from Rust structs (enforced in CI)
+```
+
+We use `ts-rs` `12.0.1` (stable) rather than pre-1.0 `specta` (`2.0.0-rc`), and keep it feature-gated behind `ts-bindings` in `backend/Cargo.toml` so `default = []` stays empty and production binaries carry zero binding-generation dependencies. Do not edit files under `frontend/shared/generated/rust/` by hand; update the Rust type, rerun `npm run generate:ts-bindings`, and verify `frontend/app/lib/scoped-rpc.ts`, `frontend/app/lib/course-exchange.ts`, and `frontend/tests/rust-bindings.test.ts`.
 
 ## Rules the code already follows
 
@@ -60,7 +107,7 @@ The platform runs on **100% Nuxt 4** (`frontend/`) and **100% Rust** (`backend/`
 
 ## Build and check
 
-See [Local setup](README.md#run-locally) and [Contribution checks](CONTRIBUTING.md#set-up-and-check). Use Rust `1.100.1` for `backend/` and `./portal`, and Node (`.node-version`) with npm strictly for `frontend/` builds, conformance checks, Vitest, and Playwright.
+See [Local setup](README.md#run-locally) and [Contribution checks](CONTRIBUTING.md#set-up-and-check). Use Rust `1.100.1` for `backend/` and `./portal`, and Node `26.15.1` (`.node-version`) with npm strictly for `frontend/` builds, conformance checks, Vitest, and Playwright.
 
 ```sh
 npm ci && npm --prefix frontend ci
@@ -76,16 +123,20 @@ Frontend-only commands inside `frontend/`:
 
 ```sh
 npm run check                  # Atomic Design / Tailwind v4 / shadcn-vue conformance
-npm run typecheck              # Nuxt TypeScript checking
+npm run typecheck              # Nuxt TypeScript checking (strict + unused checks)
 npm test                       # Vitest unit suites (or: npm test -- tests/example.test.ts)
-npm run build                  # Static production build (.output/public)
+npm run build:prod             # Static production build (.output/public) + sync-dist.ts
 npm run e2e                    # Mocked Playwright desktop/mobile journeys
 ```
 
-Backend Rust commands from the repository root:
+Backend Rust and contract commands from the repository root:
 
 ```sh
 cargo fmt --all -- --check
+cargo clippy --locked --manifest-path backend/Cargo.toml --all-targets --all-features -- -D warnings
+npm run check:ts-bindings
+npm run lint
+npm run format:check
 cargo test --locked --manifest-path backend/Cargo.toml --features finance-db,calendar-api --test ops_runtime_1 docs_and_policy
 ```
 
@@ -97,7 +148,7 @@ On failure, read `.local/tests/<run>/RESULT.txt` and the first relevant trace. F
 
 - Use a separate branch/worktree when working in parallel. Never switch branches in a working directory concurrently used by another agent, stop foreign processes, reset files, or stage unrelated changes.
 - Sign commits, describe changes plainly, preserve published tags and release/maintenance gates, and open a PR against `main` with required labels and actual validation results. See [pull request requirements](CONTRIBUTING.md#prepare-the-pull-request).
-- Check dependencies and compatible peer families together; do not add blanket `audit fix --force` or version upgrades to an unrelated task.
+- Check dependencies and compatible peer families together per the [Latest Stable Versions Policy](#latest-stable-versions-policy); do not add blanket `audit fix --force` or version upgrades to an unrelated task.
 - Never assume merging or pushing `main` proves publication or installation. Release publication requires explicit authorization or the exact-main automatic CMS release rules.
 
 ## What is authorized and what needs approval

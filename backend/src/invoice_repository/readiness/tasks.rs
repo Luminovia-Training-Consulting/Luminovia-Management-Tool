@@ -310,8 +310,10 @@ pub(super) async fn acknowledge(db: &mut PgConnection, p: Instructions) -> Resul
     .await
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TrainingIssueAckInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Issue {
+pub(crate) struct Issue {
     p_run_id: String,
     p_issue: String,
     p_fingerprint: String,
@@ -357,8 +359,10 @@ pub(super) async fn issue(db: &mut PgConnection, p: Issue) -> Result<Value> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "EscalateTrainingIssueInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Escalate {
+pub(crate) struct Escalate {
     p_run_id: String,
     p_issue: String,
     p_fingerprint: String,

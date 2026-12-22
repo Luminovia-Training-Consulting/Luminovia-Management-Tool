@@ -1,3 +1,4 @@
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid_set};
 use sea_query::{Expr, ExprTrait, OnConflict, Query};
 use sqlx::PgConnection;
@@ -28,8 +29,7 @@ fn insert(
     Query::insert()
         .into_table(("private", write_view))
         .columns(fields)
-        .select_from(recipients)
-        .expect("fixed projection")
+        .select_from_checked(recipients)
         .on_conflict(conflict)
         .take()
 }

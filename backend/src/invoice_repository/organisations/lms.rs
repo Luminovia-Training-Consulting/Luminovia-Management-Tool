@@ -6,8 +6,10 @@ use sqlx::{PgConnection, Row};
 use std::collections::HashMap;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetPlatformLmsEnabledInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Set {
+pub(crate) struct Set {
     p_enabled: Option<bool>,
     p_expected_version: Option<i32>,
 }

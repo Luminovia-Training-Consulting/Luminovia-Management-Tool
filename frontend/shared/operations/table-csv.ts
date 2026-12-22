@@ -31,6 +31,7 @@ export async function readSpreadsheetCsv(file: File, headers: readonly string[])
     } catch (cause) {
       if (!(cause instanceof AttendanceImportError)) throw cause
     }
+    return undefined
   }
   const records = recordsWithHeader(',') ?? recordsWithHeader(';')
   if (!records) throw new AttendanceImportError(1)

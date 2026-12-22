@@ -138,7 +138,13 @@ fn probe(get: impl Fn(&str, bool, &str) -> Response + Sync) -> [Check; 3] {
                 duration_ms: 0,
             },
         };
-        [shell, module, auth.join().expect("Auth probe failed")]
+        let auth_check = auth.join().unwrap_or(Check {
+            name: "auth_jwks",
+            outcome: "fail",
+            status: None,
+            duration_ms: 0,
+        });
+        [shell, module, auth_check]
     })
 }
 

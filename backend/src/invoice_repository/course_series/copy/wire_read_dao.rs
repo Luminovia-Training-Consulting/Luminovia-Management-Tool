@@ -1,3 +1,4 @@
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::statement;
 use sea_query::{Expr, ExprTrait, Func, Order, Query};
 use sqlx::{PgConnection, postgres::PgRow};
@@ -39,8 +40,7 @@ pub(super) async fn insert_overrides(
         Query::insert()
             .into_table(("private", "copy_write_overrides"))
             .columns(["course_session_id", "config"])
-            .select_from(rows)
-            .expect("fixed override projection"),
+            .select_from_checked(rows),
     );
     Ok(sqlx::query_with(sql, args)
         .execute(db)
@@ -83,8 +83,7 @@ fn template_statement(title: &str, org: Option<&str>, source: Option<&str>) -> W
                 "owner_organisation_id",
                 "exam_required",
             ])
-            .select_from(rows)
-            .expect("fixed template copy fields")
+            .select_from_checked(rows)
             .returning(Query::returning().column("id"))
             .take()
     } else {

@@ -6,28 +6,36 @@ use luminovia_backend::teaching_price::{PriceError, Session};
 use std::io::{self, BufRead};
 
 fn number(text: &str) -> i64 {
-    text.parse().expect("signed integer")
+    let Ok(value) = text.parse() else {
+        panic!("invalid signed integer: {text}");
+    };
+    value
 }
 
 fn expected(fields: &[&str]) -> Result<Split, PriceError> {
     match fields {
         ["invalid"] => Err(PriceError::InvalidInput),
-        [rate, total, share, bps] => Ok(Split {
-            lecturer: Budget {
-                rate: number(rate),
-                total: number(total),
-            },
-            platform_total: number(share),
-            platform_basis_points: bps.parse().expect("valid percentage"),
-        }),
+        [rate, total, share, bps] => {
+            let Ok(platform_basis_points) = bps.parse() else {
+                panic!("invalid percentage: {bps}");
+            };
+            Ok(Split {
+                lecturer: Budget {
+                    rate: number(rate),
+                    total: number(total),
+                },
+                platform_total: number(share),
+                platform_basis_points,
+            })
+        }
         _ => panic!("invalid reference split"),
     }
 }
 
-fn main() {
+fn main() -> io::Result<()> {
     let (mut fixed, mut daily) = (0, 0);
     for line in io::stdin().lock().lines() {
-        let line = line.expect("fixture read");
+        let line = line?;
         let fields: Vec<_> = line.split_whitespace().collect();
         let (actual, reference) = match fields.as_slice() {
             [rate, total, platform, _, _, _, _] => {
@@ -64,7 +72,9 @@ fn main() {
                         last_day: number(last),
                     })
                     .collect();
-                let schedule = Schedule::from_sessions(&sessions).expect("valid fixture schedule");
+                let Ok(schedule) = Schedule::from_sessions(&sessions) else {
+                    panic!("invalid fixture schedule");
+                };
                 daily += 1;
                 (
                     Budget {
@@ -86,4 +96,5 @@ fn main() {
     if daily > 0 {
         println!("{daily} daily splits matched");
     }
+    Ok(())
 }

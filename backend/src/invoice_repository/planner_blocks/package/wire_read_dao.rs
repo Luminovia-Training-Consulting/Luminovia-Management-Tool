@@ -1,4 +1,5 @@
 use super::super::Result;
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Query, SelectStatement};
 use sqlx::PgConnection;
@@ -116,8 +117,7 @@ fn times_query(run: &str, starts: Vec<String>, ends: Vec<String>) -> sea_query::
     let write = Query::insert()
         .into_table(("private", "block_load_times"))
         .columns(["course_run_id", "starts_at", "ends_at"])
-        .select_from(rows)
-        .expect("fixed block load time fields")
+        .select_from_checked(rows)
         .returning(Query::returning().column("id"))
         .take();
     business_write(

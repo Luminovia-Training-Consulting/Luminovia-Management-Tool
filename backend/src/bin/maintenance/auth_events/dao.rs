@@ -1,5 +1,6 @@
 //! Both service and installer use the same fixed shapes even for empty batches.
 use super::{PgConnection, Result, refused};
+use luminovia_backend::invoice_repository::builder::SelectFromChecked as _;
 use luminovia_backend::invoice_repository::builder::statement;
 use sea_query::{Expr, ExprTrait, Func, Query};
 
@@ -23,8 +24,7 @@ fn ack_query(seen: Vec<String>) -> sea_query::InsertStatement {
     Query::insert()
         .into_table((NS, "acknowledge"))
         .columns(["id"])
-        .select_from(rows)
-        .expect("one acknowledgement key")
+        .select_from_checked(rows)
         .take()
 }
 fn journal_query(
@@ -67,8 +67,7 @@ fn journal_query(
     Query::insert()
         .into_table((NS, "journal"))
         .columns(["actor_id", "action", "created_at"])
-        .select_from(rows)
-        .expect("three journal fields")
+        .select_from_checked(rows)
         .take()
 }
 pub(super) fn signatures() -> [String; 3] {

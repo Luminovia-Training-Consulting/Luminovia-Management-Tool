@@ -7,12 +7,16 @@ use crate::teaching_price::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PlatformSplitBudget"))]
 pub struct Budget {
     pub rate: i64,
     pub total: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PlatformSplit"))]
 pub struct Split {
     pub lecturer: Budget,
     pub platform_total: i64,
@@ -21,10 +25,16 @@ pub struct Split {
 
 /// The agreed quantity for teaching units is total / rate, not elapsed hours.
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PlatformRateUnit"))]
 pub enum RateUnit {
+    #[cfg_attr(feature = "ts-bindings", ts(rename = "fixed_total"))]
     Course,
+    #[cfg_attr(feature = "ts-bindings", ts(rename = "per_day"))]
     Day,
+    #[cfg_attr(feature = "ts-bindings", ts(rename = "per_hour"))]
     Hour,
+    #[cfg_attr(feature = "ts-bindings", ts(rename = "per_teaching_unit"))]
     TeachingUnit,
 }
 
@@ -51,6 +61,8 @@ pub fn lecturer_share(gross: i64, basis_points: i64) -> Result<i64, PriceError> 
 /// Derived from all sessions in a single read. Days are the union of local
 /// calendar dates in the course timezone with exclusive session ends.
 #[derive(Clone, Copy)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "PlatformSplitSchedule"))]
 pub struct Schedule {
     pub teaching_days: u32,
     pub elapsed_micros: i64,

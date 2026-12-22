@@ -3,18 +3,23 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+#[cfg(test)]
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+#[cfg(test)]
 use flate2::read::GzDecoder;
 use luminovia_backend::hex::{is_lower_hex, sha256_hex};
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use serde_json::Value;
 
 const IDENTITIES_HASH: &str = "38731a3bca468ea34593388ebc59428a06880cb84623ad8d175a9045b91652b2";
+#[cfg(test)]
 const NEUTRAL_MIGRATION_HASH: &str =
     "27f64eaa6b79778cf7c94add760fe6d98c9d0bbbcd34a3c98fadd37de4c026ef";
+#[cfg(test)]
 const ARCHIVE_PAYLOAD_HASH: &str =
     "d4d4ad2f3864f30503f37fcf3b2bb615d13424711d578f2344da18103c4fdea3";
 const CONTINUATION_NOTES: &str = "LPC3/LPC4 sind die Bausteinnamen gemäß Kurzzeichen im Quelldokument. Die Dateinamen LPIC3/LPIC4 enthalten dieselben Bausteininhalte in einer neueren Layoutfassung. Die Einordnung folgt auf bereits absolvierte 101-500-Inhalte. Historische Titel und Inhalte bleiben als Quelle erkennbar.";
@@ -140,6 +145,7 @@ pub struct SourceFileInput {
     pub sha256: String,
 }
 
+#[cfg(test)]
 #[derive(Debug, Serialize)]
 struct NeutralRow<'a> {
     id: &'a str,
@@ -327,6 +333,7 @@ fn is_beratung_line(line: &str) -> bool {
         .is_some_and(|c| c == '|' || c == '·')
 }
 
+#[cfg(test)]
 pub fn extract_building_block(
     root: &Path,
     text: &str,
@@ -689,6 +696,7 @@ pub fn render_catalogue_sql(root: &Path, catalogue: &CourseCatalogue) -> Result<
     .join("\n"))
 }
 
+#[cfg(test)]
 pub fn read_historical_migration(root: &Path, prefix: &str) -> Result<String, String> {
     let missing = || {
         "Original catalogue provenance is unavailable. Reading historical labels requires the reviewed migration history.".to_owned()
@@ -749,6 +757,7 @@ pub fn read_historical_migration(root: &Path, prefix: &str) -> Result<String, St
     Err(missing())
 }
 
+#[cfg(test)]
 pub fn original_catalogue(root: &Path) -> Result<Value, String> {
     let source = read_historical_migration(root, "20261115155208_")?;
     let marker = "declare catalogue jsonb := $";
@@ -768,6 +777,7 @@ pub fn original_catalogue(root: &Path) -> Result<Value, String> {
     serde_json::from_str(&body_start[..end]).map_err(|e| e.to_string())
 }
 
+#[cfg(test)]
 pub fn render_neutral_catalogue_migration(
     root: &Path,
     catalogue: &CourseCatalogue,

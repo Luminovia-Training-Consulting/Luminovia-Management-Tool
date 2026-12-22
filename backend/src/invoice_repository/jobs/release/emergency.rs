@@ -17,8 +17,10 @@ use std::collections::BTreeMap;
 mod wire_read_dao;
 const REVIEW: ReadError = ReadError::FinancialReview;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReportAssignmentSickDayInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Request {
+pub(crate) struct Request {
     p_claim_id: String,
     p_session_id: String,
     p_request_id: String,

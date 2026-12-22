@@ -9,6 +9,7 @@ import Card from '~/components/ui/Card.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseExchangeImport from '~/components/templates/CourseExchangeImport.vue'
 import ExchangeExport from '~/components/templates/ExchangeExport.vue'
+import CourseCatalogueExportDialog from '~/components/templates/CourseCatalogueExportDialog.vue'
 import { exchangeAccess, type ExchangeContext } from '~/lib/course-exchange'
 import { exchangeError } from '~/lib/exchange-errors'
 import type { Access } from '~/lib/exchange-review'
@@ -80,15 +81,28 @@ onScopeDispose(() => {
     <AsyncState v-else-if="!access" :state="denied ? 'denied' : 'unavailable'" @retry="initialize" />
     <div v-else class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <CourseExchangeImport :access="access" :initial-company="initialCompany" :make-context="context" />
-      <aside v-if="access.scope === 'staff'" class="min-w-0">
-        <ExchangeExport v-if="exportContext" :context="exportContext" :offers="access.offers" />
-        <Card v-else class="grid gap-3"
-          ><h2 class="font-semibold">JSON exportieren</h2>
+      <aside class="grid min-w-0 gap-4">
+        <template v-if="access.scope === 'staff'">
+          <ExchangeExport v-if="exportContext" :context="exportContext" :offers="access.offers" />
+          <Card v-else class="grid gap-3"
+            ><h2 class="font-semibold">JSON exportieren</h2>
+            <p class="text-sm text-muted-foreground">
+              Vorlagen, Durchführungen und Aufträge mit ausgewählten Anhängen herunterladen.
+            </p>
+            <Button variant="outline" @click="showExport = true">Export öffnen</Button></Card
+          >
+        </template>
+        <Card class="grid gap-3">
+          <h2 class="font-semibold">Katalogexport (JSON)</h2>
           <p class="text-sm text-muted-foreground">
-            Vorlagen, Durchführungen und Aufträge mit ausgewählten Anhängen herunterladen.
+            {{
+              access.scope === 'staff'
+                ? 'Mehrere Kurse, Entwürfe oder Vorlagen gefiltert oder einzeln als JSON-Datei exportieren.'
+                : 'Kurse und Vorlagen deines Unternehmens ohne interne Preisdaten als JSON herunterladen.'
+            }}
           </p>
-          <Button variant="outline" @click="showExport = true">Export öffnen</Button></Card
-        >
+          <CourseCatalogueExportDialog :actor="session?.user.id" />
+        </Card>
       </aside>
     </div>
   </div>

@@ -1,4 +1,7 @@
+import type { DashboardFinancialSummaryRow } from '../../shared/generated/rust'
 import { z } from 'zod'
+
+export type { DashboardFinancialSummaryRow }
 import { hasJobStaffRole, hasTeachingRole } from '../../shared/auth/internal-capabilities'
 import { jobDashboardSchema } from '../../shared/jobs/discovery-schema'
 import { currencyCodes } from '../../shared/courses/currencies'

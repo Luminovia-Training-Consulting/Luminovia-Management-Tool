@@ -1,10 +1,8 @@
 //! New jobs have one position. While legacy jobs still have multiple
 //! confirmed lecturers, keep those positions but never introduce a vacancy.
 use super::ReadError;
+pub(super) use crate::single_capacity_sql::Source;
 use sqlx::PgConnection;
-#[path = "../single_capacity_sql.rs"]
-mod sql;
-pub(super) use sql::Source;
 
 pub(super) struct Retained(i32);
 impl Retained {

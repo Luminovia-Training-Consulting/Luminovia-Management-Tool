@@ -114,11 +114,15 @@ fn settings() -> String {
 fn updater() -> Value {
     let source = "journal-source";
     let query = crate::journal_dao::insert("journal-version", "journal-name", source);
-    let (prefix, tail) = query.split_once("journal-version").unwrap();
-    let (version, tail) = tail.split_once("journal-name").unwrap();
-    let (name, suffix) = tail
-        .split_once(&crate::journal_dao::source_hex(source))
-        .unwrap();
+    let Some((prefix, tail)) = query.split_once("journal-version") else {
+        panic!("missing journal-version placeholder in journal insert");
+    };
+    let Some((version, tail)) = tail.split_once("journal-name") else {
+        panic!("missing journal-name placeholder in journal insert");
+    };
+    let Some((name, suffix)) = tail.split_once(&crate::journal_dao::source_hex(source)) else {
+        panic!("missing journal-source placeholder in journal insert");
+    };
     json!({
         "record": [prefix, version, name, suffix],
         "lock": crate::journal_dao::lock(),

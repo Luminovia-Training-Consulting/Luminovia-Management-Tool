@@ -136,7 +136,7 @@ pub(crate) fn validate_pitr_evidence(evidence: &Value, image: &str) -> Result<()
 
 pub(crate) async fn run_pitr_rehearsal(requested_image: Option<&str>) -> Result<Value, String> {
     let image = select_pitr_image(requested_image)?;
-    let owner = random_uuid_v4();
+    let owner = random_uuid_v4()?;
     let name = format!("luminovia-pitr-{owner}");
     let docker = Path::new("docker");
 

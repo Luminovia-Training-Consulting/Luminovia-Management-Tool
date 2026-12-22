@@ -22,16 +22,18 @@
     "test:db": "bash scripts/db-test.sh",
     "db:pack": "cargo run --quiet --locked --manifest-path scripts/revamp/migration-history/Cargo.toml -- zip supabase/migrations .local",
     "format:check": "prettier --check frontend/app frontend/shared frontend/scripts frontend/tests frontend/e2e frontend/e2e-academy frontend/e2e-live",
+    "generate:ts-bindings": "cargo run --quiet --locked --manifest-path backend/Cargo.toml --features ts-bindings --bin luminovia-ts-bindings -- --write && npx prettier --write frontend/shared/generated/rust",
+    "check:ts-bindings": "cargo run --quiet --locked --manifest-path backend/Cargo.toml --features ts-bindings --bin luminovia-ts-bindings -- --check",
     "check:integrity": "npm --prefix frontend run check"
   },
   "dependencies": {},
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "eslint": "10.15.0",
-    "globals": "17.14.0",
-    "prettier": "3.10.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
+    "prettier": "3.10.3",
     "supabase": "3.7.0",
-    "typescript-eslint": "8.72.2"
+    "typescript-eslint": "8.77.0"
   },
   "overrides": {
     "minimatch": "11.0.10",

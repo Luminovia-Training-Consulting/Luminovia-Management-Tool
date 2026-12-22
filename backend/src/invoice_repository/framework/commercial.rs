@@ -10,21 +10,28 @@ pub(super) const ACK: &str = "/rest/v1/rpc/acknowledge_contract";
 pub(super) const SPENDING: &str = "/rest/v1/rpc/client_spend_summary";
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ContractRecordsInput"))]
 #[serde(deny_unknown_fields)]
-struct Scope {
+pub(crate) struct Scope {
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_all: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcknowledgeContractInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Receipt {
+pub(crate) struct Receipt {
     p_contract_id: String,
     p_sha256: String,
     p_client_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetContractStatusInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Status {
+pub(crate) struct Status {
     p_contract_id: String,
     p_status: String,
 }

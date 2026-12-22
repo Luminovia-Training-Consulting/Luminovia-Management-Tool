@@ -9,8 +9,10 @@ mod index_dao;
 use sqlx::{Row, postgres::PgRow};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "DocumentIndexInput"))]
 #[serde(tag = "p_lookup", rename_all = "snake_case", deny_unknown_fields)]
-pub(super) enum Query {
+pub(crate) enum Query {
     Page {
         owner: Option<String>,
         kind: Option<String>,

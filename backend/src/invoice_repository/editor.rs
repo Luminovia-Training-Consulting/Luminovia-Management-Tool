@@ -45,14 +45,21 @@ const BAD: EditError = EditError::Storage(ReadError::BadRequest);
 const DENIED: EditError = EditError::Storage(ReadError::Denied);
 const STALE: EditError = EditError::Storage(ReadError::Conflict);
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CompanyCourseDraftSnapshotInput")
+)]
 #[serde(deny_unknown_fields)]
-struct Snapshot {
+pub(crate) struct Snapshot {
     p_organisation_id: String,
     p_run_id: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseEditorSaveInput"))]
 #[serde(deny_unknown_fields)]
-struct Edit {
+pub(crate) struct Edit {
     #[serde(deserialize_with = "nullable_id")]
     p_id: Option<String>,
     p_payload: Value,

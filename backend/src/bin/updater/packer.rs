@@ -37,24 +37,9 @@ use rustix::{
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 
-// Shared module with sibling maintenance binaries; not all items are used here.
-#[allow(dead_code)]
 #[path = "../common/database_mounts.rs"]
 mod database_mounts;
-#[path = "../common/edge_inputs.rs"]
-mod edge_inputs;
-#[cfg(test)]
-pub(super) fn edge_input_groups() -> &'static [(&'static str, &'static [&'static str])] {
-    edge_inputs::GROUPS
-}
-// Shared module with sibling maintenance binaries; not all items are used here.
-#[allow(dead_code)]
-#[path = "../common/native_inputs.rs"]
-mod native_inputs;
-// Shared module with sibling maintenance binaries; not all items are used here.
-#[allow(dead_code)]
-#[path = "../common/retired_inputs.rs"]
-mod retired_inputs;
+use luminovia_backend::{edge_inputs, native_inputs, retired_inputs};
 #[path = "../common/storage_pin.rs"]
 mod storage_pin;
 
@@ -5287,7 +5272,7 @@ mod tests {
 
     #[test]
     fn generated_elf_accepts_only_standalone_pem_delimiters() {
-        let controller = super::super::config::CONTROLLER;
+        let controller = "deploy/hostinger/rust/luminovia-updater";
         let marker = "-----BEGIN PRIVATE KEY-----";
         let library = format!("\x7fELF\0{marker}-----END PRIVATE KEY-----\0{marker}\0");
         let check = |data: &[u8], name: &str, generated: bool| {
@@ -5993,10 +5978,11 @@ mod tests {
     fn pack_archive_writes_0755_mode_for_native_binaries_and_0644_for_configs() {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("release.tar.gz");
+        let controller = "deploy/hostinger/rust/luminovia-updater";
         let entries = vec![
             ArchiveEntry {
-                path: super::super::config::CONTROLLER,
-                mode: if is_native_binary_path(super::super::config::CONTROLLER) {
+                path: controller,
+                mode: if is_native_binary_path(controller) {
                     0o755
                 } else {
                     0o644
@@ -6016,7 +6002,7 @@ mod tests {
         let mut out_file = File::create(&out).unwrap();
         write_ustar_gz(&mut out_file, &entries).unwrap();
         let members = read_tar_gz_with_modes(&out);
-        assert_eq!(members[super::super::config::CONTROLLER].1, 0o755);
+        assert_eq!(members[controller].1, 0o755);
         assert_eq!(members["deploy/hostinger/rust/build.json"].1, 0o644);
     }
 }

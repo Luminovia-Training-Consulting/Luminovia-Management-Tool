@@ -3,8 +3,13 @@ use crate::invoice_repository::period as clock;
 mod dao;
 pub(super) use dao::signatures;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SetCourseStartResponsibilityInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Assign {
+pub(crate) struct Assign {
     p_course_run_id: String,
     p_responsible: String,
     p_backup: Option<String>,

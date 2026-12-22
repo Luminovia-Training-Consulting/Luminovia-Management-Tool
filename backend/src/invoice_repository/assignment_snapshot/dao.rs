@@ -1,5 +1,6 @@
 //! Storage access for a single locked claim. The only command allowed to
 //! see the sealed source is a blind insert, with no output projection.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{
     CommonTableExpression, Expr, ExprTrait, Func, InsertStatement, JoinType, Order, Query,
@@ -142,12 +143,9 @@ fn copy(claim: &str, data: String) -> WithQuery {
         .and_where(Expr::exists(missing).not())
         .take();
     let mut command = WithQuery::new();
-    command.cte(slots).query(
-        target()
-            .select_from(row)
-            .expect("fixed claim and session projection")
-            .take(),
-    );
+    command
+        .cte(slots)
+        .query(target().select_from_checked(row).take());
     command
 }
 pub(super) async fn persist(

@@ -9,8 +9,10 @@ mod dao;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveTrainingVenueInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_organisation_id: String,
     #[serde(deserialize_with = "nullable_id")]
     p_venue_id: Option<String>,
@@ -23,8 +25,10 @@ fn nullable_id<'de, D: serde::Deserializer<'de>>(
     Option::<String>::deserialize(d)
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TrainingVenuePayload"))]
 #[serde(deny_unknown_fields)]
-struct Venue {
+pub(crate) struct Venue {
     details: BTreeMap<String, String>,
     is_default: bool,
     archived: bool,

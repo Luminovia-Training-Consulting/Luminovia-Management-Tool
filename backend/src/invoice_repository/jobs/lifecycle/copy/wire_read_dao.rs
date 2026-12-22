@@ -1,3 +1,4 @@
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::{Expr, ExprTrait, Query};
 use sqlx::PgConnection;
@@ -36,8 +37,7 @@ pub(super) async fn copy_prices(
     insert
         .into_table(("private", "lifecycle_prices"))
         .columns(std::iter::once("job_id").chain(columns))
-        .select_from(select)
-        .expect("matching price columns");
+        .select_from_checked(select);
     let (sql, args) = statement(&insert);
     Ok(sqlx::query_with(sql, args)
         .execute(db)

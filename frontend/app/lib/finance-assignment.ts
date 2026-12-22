@@ -57,7 +57,9 @@ export async function assignmentFile(rpc: ScopedRpc, input: AssignmentPeriod, fo
   }
 }
 export async function earningsFile(rpc: ScopedRpc, all: boolean) {
-  const rows = financeEarningsExportSchema.parse(await rpc('finance_earnings_export', { p_all: all }))
+  const rows = financeEarningsExportSchema.parse(
+    await rpc('finance_earnings_export', { p_all: all, p_claim_id: null }),
+  )
   if (!rows.length) return
   const text = csvText([
     ['Auftrag', 'Lehrkraft', 'Kunde', 'Beginn', 'Gesamt', 'ISO 4217', 'Status'],

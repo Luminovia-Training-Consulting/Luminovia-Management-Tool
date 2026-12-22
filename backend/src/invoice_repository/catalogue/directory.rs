@@ -3,8 +3,10 @@ use super::*;
 mod wire_read_dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "OrganisationDirectoryInput"))]
 #[serde(tag = "p_lookup", rename_all = "snake_case", deny_unknown_fields)]
-pub(super) enum Query {
+pub(crate) enum Query {
     Companies {
         after: Option<String>,
         active: bool,

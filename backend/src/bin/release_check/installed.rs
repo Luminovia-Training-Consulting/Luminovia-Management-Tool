@@ -5,17 +5,7 @@
 //! snapshot with the updater and other writers that honor its advisory lock.
 
 #[cfg(target_os = "linux")]
-#[path = "../common/delivery_inputs.rs"]
-mod delivery_inputs;
-#[cfg(target_os = "linux")]
-#[path = "../common/edge_inputs.rs"]
-mod edge_inputs;
-#[cfg(target_os = "linux")]
-#[path = "../common/native_inputs.rs"]
-mod native_inputs;
-#[cfg(target_os = "linux")]
-#[path = "../common/retired_inputs.rs"]
-mod retired_inputs;
+use luminovia_backend::{edge_inputs, native_inputs, retired_inputs};
 #[cfg(target_os = "linux")]
 mod linux {
     use super::native_inputs;

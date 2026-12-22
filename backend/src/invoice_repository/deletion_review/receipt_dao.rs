@@ -1,5 +1,6 @@
 //! Audit and deletion receipt stay in one statement. Only the enumerated
 //! resource kind is copied to the journal. Both reader gates use this shape.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::extension::postgres::PgExpr;
 use sea_query::{
@@ -62,8 +63,7 @@ fn receipt(phase: Phase, target: &str, details: String) -> WithQuery {
     event
         .into_table(("private", table))
         .columns(fields.into_iter().chain(["resource_kind"]))
-        .select_from(rows)
-        .expect("fixed receipt projection")
+        .select_from_checked(rows)
         .on_conflict(OnConflict::new().do_nothing().to_owned());
     let mut written = CommonTableExpression::new();
     written.table_name("receipt").query(event);

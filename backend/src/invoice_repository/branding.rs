@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 
-mod changes;
+pub(crate) mod changes;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const DENIED: ReadError = ReadError::Denied;
@@ -22,8 +22,10 @@ super::api_routes::api_routes! {
  UpdateBrand(changes::Name),"save_academy_public_branding",true,changes::name;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "BrandingEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 const NAME: &str = "/rpc/academy_public_branding";
 const LOGO: &str = "/rpc/academy_public_logo";
 const ICON: &str = "/rpc/academy_pwa_icon";

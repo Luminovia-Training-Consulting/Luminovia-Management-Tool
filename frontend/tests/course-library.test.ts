@@ -57,6 +57,8 @@ describe('Kursbibliothek', () => {
   it('uses the exact Rust selector and keeps detail requests separate from cursors', () => {
     expect(courseRequest(actor, run)).toEqual({
       actor,
+      company: null,
+      run: null,
       p_lookup: 'runs',
       assignments: false,
       own: false,
@@ -67,12 +69,15 @@ describe('Kursbibliothek', () => {
     })
     expect(courseRequest(actor, id, true)).toEqual({
       actor,
+      company: null,
       p_lookup: 'runs',
       assignments: true,
       own: false,
       metadata: true,
       internal: false,
       run: id,
+      before_at: null,
+      before_id: null,
     })
     expect(() => courseRequest(actor, 'kein-kurs')).toThrow()
   })
@@ -119,7 +124,7 @@ describe('Kursbibliothek', () => {
         {
           ...run.jobs[0],
           capacity: 2,
-          job_claims: [{ status: 'confirmed', profiles: { display_name: 'Beispiel' } }],
+          job_claims: [{ status: 'confirmed', lecturer_id: actor, profiles: { display_name: 'Beispiel' } }],
         },
       ],
     }

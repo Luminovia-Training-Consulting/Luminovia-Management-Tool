@@ -11,15 +11,19 @@ use super::{
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveTrainingDeliveryInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Edit {
+pub(crate) struct Edit {
     p_course_run_id: String,
     p_expected_revision: i32,
     p_payload: Plan,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TrainingDeliveryPlan"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository) struct Plan {
+pub(crate) struct Plan {
     pub defaults: Value,
     pub overrides_enabled: bool,
     pub overrides: BTreeMap<String, Value>,

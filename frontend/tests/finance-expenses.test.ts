@@ -48,7 +48,17 @@ const row: Expense = {
 const f = { ...filters(), p_from: '2026-01-01', p_through: '2026-12-31' }
 afterEach(() => vi.unstubAllGlobals())
 it('scopes filters to the account, caps the range, rejects mismatches and escapes authored CSV', async () => {
-  expect(expenseQuery('personal', f)).toEqual({ p_staff: false, p_from: f.p_from, p_through: f.p_through })
+  expect(expenseQuery('personal', f)).toEqual({
+    p_staff: false,
+    p_from: f.p_from,
+    p_through: f.p_through,
+    p_state: null,
+    p_currency: null,
+    p_assignment: null,
+    p_lecturer: null,
+    p_customer: null,
+    p_course: null,
+  })
   expect(() => expenseQuery('personal', { ...f, p_lecturer: actor })).toThrow('denied')
   expect(() => expenseQuery('staff', { ...f, p_through: '2027-01-02' })).toThrow('period')
   const rpc = vi.fn().mockResolvedValue({ items: [row], totals: [] })

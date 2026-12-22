@@ -28,8 +28,8 @@ use batch::Batch;
 mod checklist;
 mod confirmations;
 mod facts;
-mod meeting;
-mod planning;
+pub(crate) mod meeting;
+pub(crate) mod planning;
 mod schedule;
 
 pub(super) async fn confirmation_receipt(
@@ -42,8 +42,8 @@ pub(super) async fn confirmation_receipt(
     Ok((receipt.schedule, receipt.staffing))
 }
 
-mod tasks;
-mod teaching;
+pub(crate) mod tasks;
+pub(crate) mod teaching;
 mod work_edit;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
@@ -70,11 +70,15 @@ super::api_routes::api_routes! {
  Preparation(teaching::Preparation),"save_teaching_preparation",true,teaching::prepare;
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReadinessEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ReadinessCourseInput"))]
 #[serde(deny_unknown_fields)]
-struct Course {
+pub(crate) struct Course {
     p_course_run_id: Option<String>,
 }
 fn id(s: &str) -> Result<String> {

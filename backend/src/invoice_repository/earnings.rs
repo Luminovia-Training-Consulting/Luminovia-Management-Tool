@@ -12,10 +12,19 @@ use std::collections::HashMap;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "FinanceEarningsSnapshotInput"))]
 #[serde(deny_unknown_fields)]
-struct Args {
+pub(crate) struct Args {
     p_all: Option<bool>,
     p_claim_id: Option<String>,
+}
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "FinanceEarningsInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Rows {
+    p_all: Option<bool>,
 }
 pub struct EarningsRequest {
     all: bool,
@@ -31,11 +40,6 @@ impl EarningsRequest {
         } else {
             body
         };
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Rows {
-            p_all: Option<bool>,
-        }
         let args: Rows = super::arguments(body)?;
         Some(Self {
             all: args.p_all.unwrap_or(false),

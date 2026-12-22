@@ -15,7 +15,7 @@ pub(super) fn append_jsonb_text(out: &mut Vec<u8>, value: &Value) {
         return;
     }
     let Value::Object(object) = value else {
-        serde_json::to_writer(out, value).expect("JSON value writes to memory");
+        let _ = serde_json::to_writer(out, value);
         return;
     };
     let mut fields: Vec<_> = object.iter().collect();
@@ -25,7 +25,7 @@ pub(super) fn append_jsonb_text(out: &mut Vec<u8>, value: &Value) {
         if index != 0 {
             out.extend_from_slice(b", ");
         }
-        serde_json::to_writer(&mut *out, name).expect("JSON key writes to memory");
+        let _ = serde_json::to_writer(&mut *out, name);
         out.extend_from_slice(b": ");
         append_jsonb_text(out, field);
     }

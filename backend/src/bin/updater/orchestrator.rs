@@ -14,7 +14,7 @@ use super::{
         REQUIRED_RELEASE_CONFIGS, REVIEWED_ROOT_UID, UpdaterConfig, is_pinned_image, is_sha40,
         is_sha256_hex, is_valid_migration_name, is_valid_migration_version, is_valid_service_name,
     },
-    gateway::{self, FenceReason, NativeHandoffContext, NativeHandoffFlags},
+    gateway::{self, FenceReason, NativeHandoffContext},
     github::{GitHubClient, ReleaseCandidate},
     migration::{self, PendingMigration, ReviewedHostLock, ReviewedMigrationPlan, UpdaterQueries},
     packer,
@@ -1160,7 +1160,6 @@ fn is_executable_file(path: &Path) -> bool {
 
 #[derive(Debug, Clone, Default)]
 struct ReleaseHandoff {
-    flags: Option<NativeHandoffFlags>,
     native_compose: bool,
     native_relay: bool,
     function_only: bool,
@@ -1303,7 +1302,9 @@ impl SystemHostDriver {
         if self.github.is_none() {
             self.github = Some(GitHubClient::new(&self.config)?);
         }
-        Ok(self.github.as_ref().unwrap())
+        self.github
+            .as_ref()
+            .ok_or_else(|| UpdateFailure::new("github_client_unavailable"))
     }
 }
 
@@ -2224,7 +2225,8 @@ impl<D: HostDriver> UpdateController<D> {
     async fn legacy_backup(&mut self, commit: &str) -> OrchestratorResult<PathBuf> {
         let root = self.config.private_dir.join("update-backups");
         let stamp = self.driver.now_utc().strftime("%Y%m%dT%H%M%SZ").to_string();
-        let rand_suffix = luminovia_backend::hex::random_hex(4).expect("system RNG unavailable");
+        let rand_suffix = luminovia_backend::hex::random_hex(4)
+            .map_err(|_| UpdateFailure::new("system_rng_unavailable"))?;
         let dir_name = format!("{stamp}-{}-{rand_suffix}", &commit[..12]);
         let backup_dir = tokio::task::spawn_blocking(move || -> OrchestratorResult<PathBuf> {
             config::ensure_private_directory(&root)?;
@@ -3009,7 +3011,6 @@ impl<D: HostDriver> UpdateController<D> {
             function_only: flags.function_only,
             delivery_only: flags.delivery_only,
             delivery_plan: flags.delivery_plan,
-            flags: Some(flags),
         })
     }
 
@@ -6872,7 +6873,7 @@ mod tests {
                             .iter()
                             .map(|s| (*s).to_owned())
                             .collect(),
-                        other => super::packer::edge_input_groups()
+                        other => luminovia_backend::edge_inputs::GROUPS
                             .iter()
                             .find(|(g, _)| *g == other)
                             .map(|(_, paths)| paths.iter().map(|s| (*s).to_owned()).collect())

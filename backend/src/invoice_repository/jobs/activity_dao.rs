@@ -1,5 +1,6 @@
 //! A single typed statement supplies the write, per-row activity and installer
 //! digest. Legacy digests stay in the reader during rolling upgrades.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::{business, business_write, wire},
     builder::{statement, text, uuid, uuid_set},
@@ -252,8 +253,7 @@ pub(super) fn copy_slots(source: &str, target: &str, run: &str) -> Mutation {
         Query::insert()
             .into_table(("private", "lifecycle_slots"))
             .columns(SLOTS)
-            .select_from(rows)
-            .expect("fixed session projection")
+            .select_from_checked(rows)
             .returning_col("id")
             .take(),
         "job_sessions",
@@ -271,8 +271,7 @@ pub(super) fn duplicate(source: &str, target: &str) -> Mutation {
         Query::insert()
             .into_table(("private", "act_duplicate_times"))
             .columns(["course_run_id", "starts_at", "ends_at"])
-            .select_from(rows)
-            .expect("fixed course projection")
+            .select_from_checked(rows)
             .returning_col("id")
             .take(),
         "course_sessions",
@@ -290,8 +289,7 @@ pub(super) fn sessions(job: &str, run: &str) -> Mutation {
         Query::insert()
             .into_table(("private", "act_create_job_sessions"))
             .columns(SLOTS)
-            .select_from(rows)
-            .expect("fixed session projection")
+            .select_from_checked(rows)
             .returning_col("id")
             .take(),
         "job_sessions",

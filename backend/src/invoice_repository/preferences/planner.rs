@@ -8,7 +8,7 @@ use super::{
 use jiff::{SignedDuration, tz::TimeZone};
 use sha2::{Digest, Sha256};
 use sqlx::postgres::PgRow;
-pub(super) mod batch;
+pub(crate) mod batch;
 mod course_dao;
 pub(super) mod global;
 mod personal_dao;

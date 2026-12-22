@@ -139,7 +139,8 @@ pub(super) fn open(backup: &Path, name: &str, part: &Value) -> io::Result<File> 
     let mut read_bytes = 0u64;
     loop {
         let remaining = expected_bytes.saturating_sub(read_bytes).saturating_add(1);
-        let limit = usize::try_from(remaining.min(buffer.len() as u64)).unwrap();
+        let limit =
+            usize::try_from(remaining.min(buffer.len() as u64)).map_err(|_| error(CHECKSUM))?;
         let size = file.read(&mut buffer[..limit])?;
         if size == 0 {
             break;

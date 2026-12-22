@@ -190,7 +190,7 @@ pub(super) fn calendar_history() -> SelectStatement {
         )
     })
     .reduce(Expr::or)
-    .expect("linked relation list is nonempty");
+    .unwrap_or_else(|| Expr::val(false));
     Query::select()
         .columns([
             ("s", "id"),

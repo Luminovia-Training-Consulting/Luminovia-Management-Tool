@@ -148,9 +148,12 @@ pub(super) fn collations(raw: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub(super) fn witness(image: &str, baseline: &BTreeMap<String, String>) -> Value {
-    let canonical = serde_json::to_vec(baseline).expect("string map serializes");
-    json!({
+pub(super) fn witness(
+    image: &str,
+    baseline: &BTreeMap<String, String>,
+) -> Result<Value, &'static str> {
+    let canonical = serde_json::to_vec(baseline).map_err(|_| "baseline_serialization_failed")?;
+    Ok(json!({
         "status": "passed",
         "candidateImage": image,
         "major": 17,
@@ -159,7 +162,7 @@ pub(super) fn witness(image: &str, baseline: &BTreeMap<String, String>) -> Value
         "dataAndPermissionsExact": true,
         "network": "none",
         "sourceClusterNeverMounted": true,
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -220,7 +223,7 @@ mod tests {
             ("postgres".to_owned(), "a".repeat(64)),
             ("academy".to_owned(), "b".repeat(64)),
         ]);
-        let proof = witness("supabase/postgres:17.12@sha256:abc", &baseline);
+        let proof = witness("supabase/postgres:17.12@sha256:abc", &baseline).unwrap();
         let expected = digest(
             br#"{"academy":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","postgres":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
         );

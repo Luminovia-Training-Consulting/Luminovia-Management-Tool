@@ -4,6 +4,7 @@ use super::{
     activity_dao::{Mutation, cast, changed, val},
     decision_dao::revise_as,
 };
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::wire,
     builder::{statement, uuid},
@@ -332,8 +333,7 @@ pub(super) fn schedule(run: &str, slots: &[(String, String)]) -> Mutation {
         Query::insert()
             .into_table(("private", "create_job_courses"))
             .columns(["course_run_id", "starts_at", "ends_at"])
-            .select_from(source)
-            .expect("fixed course session fields")
+            .select_from_checked(source)
             .returning_col("id")
             .take(),
         "course_sessions",
@@ -366,8 +366,7 @@ pub(super) fn replacement(job: &str, slots: &[String]) -> Mutation {
         Query::insert()
             .into_table(("private", "act_sick_times"))
             .columns(["job_id", "course_session_id", "starts_at", "ends_at"])
-            .select_from(source)
-            .expect("fixed job session fields")
+            .select_from_checked(source)
             .returning_col("id")
             .take(),
         "job_sessions",

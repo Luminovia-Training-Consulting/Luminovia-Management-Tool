@@ -17,8 +17,10 @@ pub(in crate::invoice_repository) fn https(s: &str) -> bool {
             .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '#' | '\\'))
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveCourseLtiToolInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_id: String,
     p_run_id: String,
     p_title: String,

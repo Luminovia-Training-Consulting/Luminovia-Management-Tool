@@ -1,3 +1,4 @@
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid, uuid_set};
 use sea_query::{Condition, Expr, ExprTrait, JoinType, Order, Query};
 use sqlx::{PgConnection, postgres::PgRow};
@@ -57,8 +58,7 @@ pub(super) async fn offer(
     insert
         .into_table(("private", "sick_offer"))
         .columns(columns)
-        .select_from(select.to_owned())
-        .expect("matching sick offer columns");
+        .select_from_checked(select.to_owned());
     let (sql, args) = statement(&insert);
     sqlx::query_with(sql, args).execute(db).await
 }

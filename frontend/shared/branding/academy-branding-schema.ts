@@ -1,14 +1,13 @@
 import { z } from 'zod'
+import { hasControlChars } from '../text/control-chars.ts'
 
 const brandName = (length: number) =>
   z
     .string()
     .min(1)
     .max(length)
-    .regex(
-      // eslint-disable-next-line no-control-regex -- Public text must exclude control characters.
-      /^[^\u0000-\u001f\u007f-\u009f<>\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]+$/u,
-    )
+    .regex(/^[^\u0080-\u009f<>\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]+$/u)
+    .refine((value) => !hasControlChars(value))
 
 export const academyBrandName = brandName(72)
 export const academyBrandShortName = brandName(20)

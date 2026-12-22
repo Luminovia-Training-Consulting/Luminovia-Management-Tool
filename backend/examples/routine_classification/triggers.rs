@@ -50,7 +50,7 @@ fn attachments<'a>(
     let mut relations = BTreeSet::new();
     for row in doc["objects"]
         .as_array()
-        .expect("validated catalogue objects")
+        .ok_or("missing catalogue objects")?
     {
         if row["kind"] != "trigger" {
             continue;

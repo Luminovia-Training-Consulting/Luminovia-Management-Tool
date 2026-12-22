@@ -2,28 +2,42 @@ use super::*;
 mod dao;
 mod wire_read_dao;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AssignmentWithdrawalCasesInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Cases {
+pub(crate) struct Cases {
     p_history: bool,
     p_after_at: Option<String>,
     p_after_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AssignmentRemovalAppealsInput"))]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Page {
+pub(crate) struct Page {
     p_pending: bool,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "SubmitAssignmentRemovalAppealInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Submit {
+pub(crate) struct Submit {
     p_claim_id: String,
     p_reason: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ReviewAssignmentRemovalAppealInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Review {
+pub(crate) struct Review {
     p_claim_id: String,
     p_reason: String,
     p_approve: bool,

@@ -133,8 +133,13 @@ pub(in crate::invoice_repository) async fn reuse(db: &mut PgConnection, p: Reuse
     Ok(json!(to))
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "AcademyCourseMaterialActionInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Action {
+pub(crate) struct Action {
     p_run_id: String,
     p_action: String,
     p_id: String,

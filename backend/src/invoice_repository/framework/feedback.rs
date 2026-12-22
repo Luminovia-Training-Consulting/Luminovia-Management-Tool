@@ -3,8 +3,10 @@
 use super::*;
 const PAGE: usize = 25;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CompanyLecturerFeedbackInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Query {
+pub(crate) struct Query {
     p_user_id: Option<String>,
     p_search: String,
     p_after: Option<String>,

@@ -1,8 +1,7 @@
 #[path = "package_config.rs"]
 mod package_config;
-pub(crate) use package_config::{
-    CONTROLLER, is_lower_hex, is_native_binary_path, release_paths, sha256_hex,
-};
+pub(crate) use package_config::{is_lower_hex, is_native_binary_path, release_paths, sha256_hex};
+pub(crate) const CONTROLLER: &str = "deploy/hostinger/rust/luminovia-updater";
 
 use reqwest::Url;
 use std::{
@@ -37,21 +36,19 @@ pub(crate) const ALLOWED_REDIRECT_HOSTS: &[&str] = &[
 ];
 
 pub(crate) const DB_CONTAINER: &str = "luminovia-supabase-db-1";
-pub(crate) const WRITERS: &[&str] = &["auth", "rest", "realtime", "storage", "api-gw", "functions"];
 
 pub(crate) const DEFAULT_ROOT: &str = "/opt/luminovia-portal";
 pub(crate) const REBOOT_PENDING_PATH: &str = "/run/luminovia-reboot-pending";
 pub(crate) const MAINTENANCE_LOCK_PATH: &str = "/run/lock/luminovia-maintenance.lock";
 pub(crate) const REVIEWED_ROOT_UID: u32 = 0;
-pub(crate) const REVIEWED_PLAN_FORMAT: &str = "luminovia-reviewed-migration-plan-v1";
 
-pub(crate) const CAPTURE_PLAN: &str = "deploy/hostinger/backups/database-queries.json";
 pub(crate) const MONITOR_SCRIPT: &str = "deploy/hostinger/maintenance/deployment_monitor.py";
 pub(crate) const MONITOR_SERVICE: &str =
     "deploy/hostinger/maintenance/luminovia-deployment-monitor.service";
+#[cfg(test)]
 pub(crate) const MONITOR_LAUNCHER_HASH: &str =
     "93c1adfd6b26b41faeeba123454dbd332bf6b78653ef75857a514e98bd066a66";
-pub(crate) const OLD_SUMMARY: &str = "deploy/hostinger/backups/database-summary.sql";
+#[cfg(test)]
 pub(crate) const OLD_SUMMARY_HASH: &str =
     "3d61275808ecf0a67d10887f7a1435aa75603a4c8f0e597728b8966c31ba109b";
 
@@ -62,6 +59,7 @@ pub(crate) const SCHEDULE_QUERY_SHA256: &str =
     "c3022275025ec656c57c6943bd4cdebfe8e2462781a12e32cb10876253e55319";
 pub(crate) const STORAGE_HISTORY_QUERY_SHA256: &str =
     "f9a603ae3c4789f6b0a55fc871d821553ba909c0949c865e4207b2a9263266cd";
+#[cfg(test)]
 pub(crate) const UPDATER_PLAN_SHA256: &str =
     "fbf2126c0a74fa0189446d086bbca6af72c23570c610b7944345b3d3abe0ca41";
 
@@ -89,15 +87,12 @@ pub(crate) const MAX_GITHUB_API_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 pub(crate) const MAX_ENV_FILE_BYTES: u64 = 1024 * 1024;
 pub(crate) const MIN_FREE: u64 = 2 * 1024 * 1024 * 1024;
 
-pub(crate) const MIGRATION_LOCK_TIMEOUT_MS: u64 = 5_000;
-pub(crate) const MIGRATION_STATEMENT_TIMEOUT_MS: u64 = 180_000;
 pub(crate) const MIGRATION_TRANSACTION_TIMEOUT_MS: u64 = 240_000;
 pub(crate) const MIGRATION_BATCH_TIMEOUT_SECONDS: u64 = 900;
 
 pub(crate) const GITHUB_API_TIMEOUT_SECS: u64 = 20;
 pub(crate) const RELEASE_DOWNLOAD_TIMEOUT_SECS: u64 = 60;
 pub(crate) const COMMAND_TIMEOUT_SECS: u64 = 300;
-pub(crate) const COMPOSE_TIMEOUT_SECS: u64 = 600;
 pub(crate) const MAX_REDIRECTS: usize = 10;
 
 pub(crate) const EDGE_RUNTIME: &[&str] = &[
@@ -167,6 +162,7 @@ pub(crate) const EDGE_GROUP_DIGESTS: &[(&str, &str)] = &[
     ),
 ];
 
+#[cfg(test)]
 pub(crate) const RETIRED_DATABASE_HELPERS: &[(&str, &str)] = &[
     (
         "deploy/hostinger/maintenance/pg_preflight.py",
@@ -178,6 +174,7 @@ pub(crate) const RETIRED_DATABASE_HELPERS: &[(&str, &str)] = &[
     ),
 ];
 
+#[cfg(test)]
 pub(crate) const NATIVE_COMPOSE_RETIREMENTS: &[(&str, &str)] = &[
     (
         "deploy/hostinger/finance/native-compose.yml",
@@ -197,6 +194,7 @@ pub(crate) const NATIVE_COMPOSE_RETIREMENTS: &[(&str, &str)] = &[
     ),
 ];
 
+#[cfg(test)]
 pub(crate) const RETIRED_EDGE_MODULES: &[&str] = &[
     "supabase/functions/_shared/invitation-rejection-legacy.ts",
     "supabase/functions/_shared/portal-http-methods.ts",
@@ -243,13 +241,9 @@ pub(crate) const RETIRED_EDGE_MODULES: &[&str] = &[
     "supabase/functions/website-enquiries/legacy.ts",
 ];
 
-pub(crate) const PDF_NOTICES: &str = "deploy/hostinger/licenses/DejaVu/";
+#[cfg(test)]
 pub(crate) const PDF_LICENSE_HASH: &str =
     "7a083b136e64d064794c3419751e5c7dd10d2f64c108fe5ba161eae5e5958a93";
-pub(crate) const LEGACY_RELAY_INPUTS: &[&str] = &[
-    "scripts/mail-relay.py",
-    "deploy/hostinger/selfhost/migrate-mail-relay-env.mjs",
-];
 
 /// Stable, non-sensitive operator reason code matching `UpdateError` in `updater.py`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -300,11 +294,6 @@ pub(crate) struct UpdaterConfig {
 }
 
 impl UpdaterConfig {
-    /// Build a configuration rooted at `DEFAULT_ROOT`.
-    pub(crate) fn default_root() -> Result<Self, UpdaterError> {
-        Self::from_root(Path::new(DEFAULT_ROOT))
-    }
-
     /// Derive all instance paths from an explicit installation root.
     pub(crate) fn from_root(root: &Path) -> Result<Self, UpdaterError> {
         if root.as_os_str().is_empty()
@@ -352,21 +341,6 @@ impl UpdaterConfig {
             api_timeout: Duration::from_secs(GITHUB_API_TIMEOUT_SECS),
             download_timeout: Duration::from_secs(RELEASE_DOWNLOAD_TIMEOUT_SECS),
         })
-    }
-
-    /// Ensure the private control/downloads directories exist with strict ownership/mode checks.
-    pub(crate) fn ensure_private_directory(&self, path: &Path) -> Result<(), UpdaterError> {
-        ensure_private_directory(path)
-    }
-
-    /// Verify available free bytes on the filesystem containing `path`.
-    pub(crate) fn check_disk_space(
-        &self,
-        path: &Path,
-        required_bytes: u64,
-        reason: &'static str,
-    ) -> Result<u64, UpdaterError> {
-        require_free_disk(path, required_bytes, reason)
     }
 
     /// Read and validate `private/selfhost.env` as inert key-value data.
@@ -561,16 +535,6 @@ pub(crate) fn validate_free_disk_bytes(
         return Err(UpdaterError::new(reason));
     }
     Ok(available)
-}
-
-/// Check live filesystem free space against `required`.
-pub(crate) fn require_free_disk(
-    path: &Path,
-    required: u64,
-    reason: &'static str,
-) -> Result<u64, UpdaterError> {
-    let available = disk_free_bytes(path).map_err(|_| UpdaterError::new(reason))?;
-    validate_free_disk_bytes(available, required, reason)
 }
 
 /// Parse simple `KEY=VALUE` assignments as data without evaluating shell expressions.

@@ -22,7 +22,7 @@ const props = defineProps<{
 }>()
 defineEmits<{ priceRequest: [id: string]; reload: [] }>()
 const route = useRoute()
-const { permissions } = usePortalAuth()
+const { permissions, session } = usePortalAuth()
 const router = useRouter()
 const allowedSections = [
   'dates',
@@ -101,6 +101,7 @@ const tabs = computed<TabItem[]>(() => [
           v-for="job in course.jobs"
           :key="job.id"
           :order="job"
+          :actor="session?.user.id"
           :show-prices="showPrices"
           :price="price?.job === job.id ? price : undefined"
           @price-request="$emit('priceRequest', $event)"

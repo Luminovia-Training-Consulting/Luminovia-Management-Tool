@@ -1,6 +1,8 @@
+import type { CourseLibraryInput, CourseLibraryRunsPage } from '../../shared/generated/rust'
 import { classifyCourseOffer, type CourseOfferGroup } from '../../shared/courses/course-offer-status'
 import { z } from 'zod'
 
+export type { CourseLibraryInput, CourseLibraryRunsPage }
 export const coursePageSize = 50
 const id = z.uuid()
 const instant = z.iso.datetime({ offset: true })
@@ -23,6 +25,7 @@ const order = z.object({
     .array(
       z.object({
         status: z.literal('confirmed'),
+        lecturer_id: id.optional(),
         profiles: z.object({ display_name: z.string() }).nullable(),
       }),
     )
@@ -59,17 +62,22 @@ export type CourseSession = CourseDetail['course_sessions'][number]
 export type CourseFailure = 'denied' | 'unavailable'
 export type CourseCursor = Pick<CourseSummary, 'id' | 'created_at'>
 
-export function courseRequest(actor: string, selection?: CourseCursor | string, assignments = false) {
+export function courseRequest(
+  actor: string,
+  selection?: CourseCursor | string,
+  assignments = false,
+): Extract<CourseLibraryInput, { p_lookup: 'runs' }> {
   return {
     p_lookup: 'runs',
     actor,
+    company: null,
+    run: typeof selection === 'string' ? id.parse(selection) : null,
+    before_at: typeof selection === 'object' ? selection.created_at : null,
+    before_id: typeof selection === 'object' ? selection.id : null,
     metadata: true,
     assignments,
     own: false,
     internal: false,
-    ...(typeof selection === 'string'
-      ? { run: id.parse(selection) }
-      : selection && { before_at: selection.created_at, before_id: selection.id }),
   }
 }
 

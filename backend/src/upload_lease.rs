@@ -70,6 +70,8 @@ impl UploadWrites {
 
 /// Returned when a writer attempts to register work after it has settled.
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "UploadWritesClosed"))]
 pub struct WritesClosed;
 
 /// A definite response that this particular remote write has settled.

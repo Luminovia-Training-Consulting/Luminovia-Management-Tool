@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import CourseCreator from '~/components/templates/CourseCreator.vue'
 import CourseArchive from '~/components/templates/CourseArchive.vue'
+import CourseCatalogueExportDialog from '~/components/templates/CourseCatalogueExportDialog.vue'
 import { useRoute, useRouter } from '#app'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { useCourseRemoval } from '~/composables/useCourseRemoval'
@@ -154,6 +155,9 @@ function saved(ids: string[]) {
         <Button variant="outline" as-child
           ><NuxtLink to="/courses/exchange">JSON-Import / Export</NuxtLink></Button
         >
+      </template>
+      <template #export>
+        <CourseCatalogueExportDialog :actor="actor" />
       </template>
     </CourseDirectoryPanel>
     <CourseDirectoryInspector

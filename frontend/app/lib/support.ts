@@ -1,3 +1,9 @@
+import type {
+  CreateSupportTicketInput,
+  JsonValue,
+  SupportInboxInput,
+  UpdateSupportTicketInput,
+} from '../../shared/generated/rust'
 import { z } from 'zod'
 import {
   newTicketSchema,
@@ -14,11 +20,20 @@ import {
 import { scopedRpc as rpc, type RequestContext } from './scoped-rpc'
 import { ensureProgress } from './profile'
 
-export { supportCategories, supportStatuses, type SupportTicket, type SupportContext, type Cursor }
+export {
+  supportCategories,
+  supportStatuses,
+  type CreateSupportTicketInput,
+  type SupportInboxInput,
+  type UpdateSupportTicketInput,
+  type SupportTicket,
+  type SupportContext,
+  type Cursor,
+}
 export type Desk = RequestContext & { staff: boolean; context: SupportContext }
 export type Draft = z.infer<typeof newTicketSchema>
 export type Inbox = z.infer<typeof supportPageSchema>
-export type Action = Exclude<SupportAction, 'delete'>
+export type Action = SupportAction
 export const categories = {
   technical: 'Technik',
   account: 'Konto',
@@ -47,6 +62,7 @@ export const actions = {
   links: 'Verknüpfungen',
   attach: 'Datei anhängen',
   reopen: 'Erneut öffnen',
+  delete: 'Ticket löschen',
 }
 export const relations = [
   ['course_run_id', 'courses', 'Kurs'],
@@ -157,7 +173,7 @@ export function permittedActions(ctx: Desk, row: SupportTicket) {
   if (manager(ctx) && row.can_manage) {
     if (open) list.push('internal_note')
     if (transitions[row.status].length) list.push('status')
-    list.push('assign', 'priority', 'links')
+    list.push('assign', 'priority', 'links', 'delete')
   }
   return list
 }
@@ -185,7 +201,13 @@ export function ticketDraft(row: SupportTicket): TicketEdit {
     organisation_id: row.organisation_id ?? '',
   }
 }
-function actionBody(ctx: Desk, row: SupportTicket, action: Action, draft: TicketEdit, documentId?: string) {
+function actionBody(
+  ctx: Desk,
+  row: SupportTicket,
+  action: Action,
+  draft: TicketEdit,
+  documentId?: string,
+): { [key: string]: JsonValue } {
   if (!permittedActions(ctx, row).includes(action)) throw new Error('denied')
   switch (action) {
     case 'reply':
@@ -213,6 +235,8 @@ function actionBody(ctx: Desk, row: SupportTicket, action: Action, draft: Ticket
     case 'attach':
       if (draft.internal && (!manager(ctx) || !row.can_manage)) throw new Error('denied')
       return { document_id: z.uuid().parse(documentId), internal: draft.internal }
+    case 'delete':
+      return { reason: z.string().trim().min(5).max(2000).parse(draft.reason) }
   }
 }
 export async function updateTicket(
@@ -237,6 +261,8 @@ export async function updateTicket(
   if (result !== row.id) throw new Error('changed')
 }
 export function supportFailure(error: unknown) {
+  if (error instanceof z.ZodError)
+    return 'Bitte prüfe die Eingaben (für eine Löschung sind mindestens 5 Zeichen Begründung erforderlich).'
   const code = (error as { code?: string })?.code
   if (code === 'PT409' || code === '40001')
     return 'Das Ticket wurde geändert. Bitte lade den aktuellen Stand und prüfe deine Eingaben.'

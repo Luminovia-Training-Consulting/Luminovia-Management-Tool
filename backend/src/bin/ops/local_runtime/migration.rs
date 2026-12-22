@@ -491,23 +491,10 @@ fn stage_workspace(
     staged
 }
 
-/// Executes `operation` in `root` for loose checkouts, or in a staged private workspace
-/// under `runtime_dir` when `supabase/migration-history.gz` is present (cleaning up on drop).
-pub async fn with_migration_workspace<F, Fut, T>(
-    root: &Path,
-    runtime_dir: &Path,
-    operation: F,
-) -> Result<T, RuntimeError>
-where
-    F: FnOnce(&Path) -> Fut,
-    Fut: Future<Output = Result<T, RuntimeError>>,
-{
-    with_migration_workspace_api_port(root, runtime_dir, None, operation).await
-}
-
-/// Same as [`with_migration_workspace`], optionally rewriting `[api] port` strictly
-/// inside the disposable staged `supabase/config.toml` so Kong can bind behind the
-/// local gateway.
+/// Stages a private migration workspace under `runtime_dir` when
+/// `supabase/migration-history.gz` is present (cleaning up on drop), optionally
+/// rewriting `[api] port` strictly inside the disposable staged
+/// `supabase/config.toml` so Kong can bind behind the local gateway.
 pub async fn with_migration_workspace_api_port<F, Fut, T>(
     root: &Path,
     runtime_dir: &Path,

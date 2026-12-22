@@ -11,8 +11,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InvoiceSnapshotRow"))]
 #[serde(deny_unknown_fields)]
-struct Row<'a> {
+pub(crate) struct Row<'a> {
     id: &'a str,
     issued_on: &'a str,
     currency: &'a str,
@@ -27,15 +29,19 @@ struct Row<'a> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InvoiceSnapshotEntry"))]
 #[serde(deny_unknown_fields)]
-struct Entry<'a> {
+pub(crate) struct Entry<'a> {
     id: &'a str,
     amount: &'a str,
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "InvoiceSnapshotLastEntry"))]
 #[serde(deny_unknown_fields)]
-struct Last<'a> {
+pub(crate) struct Last<'a> {
     id: &'a str,
 }
 

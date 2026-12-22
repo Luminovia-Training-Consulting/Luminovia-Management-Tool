@@ -294,7 +294,7 @@ fn build_academy_browser_package(output: &Path) -> Result<BrowserManifest, Acade
             "Customer browser compilation failed. Run the customer Nuxt build locally for details.",
         ));
     }
-    let sync_script = frontend_dir.join("scripts/sync-dist.mjs");
+    let sync_script = frontend_dir.join("scripts/sync-dist.ts");
     let built_dir = if sync_script.is_file() {
         let sync_status = Command::new("node")
             .arg(&sync_script)

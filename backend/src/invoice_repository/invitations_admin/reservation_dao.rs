@@ -1,6 +1,7 @@
 //! Durable account reservations and their atomic activity receipts.
 //! All command fingerprints are built by the same functions as runtime writes.
 use super::{CONFLICT, PgConnection, Request, Result, Target};
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::{state_write_for, wire},
     builder::{statement, text, uuid},
@@ -201,8 +202,7 @@ fn academy_query(
             "delivery_course_id",
             "retry_of",
         ])
-        .select_from(select)
-        .expect("fixed academy reservation fields")
+        .select_from_checked(select)
         .on_conflict(OnConflict::new().do_nothing().to_owned());
     q
 }

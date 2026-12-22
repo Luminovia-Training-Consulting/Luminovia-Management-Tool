@@ -23,25 +23,34 @@ pub(super) struct Save {
     p_archived: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "TaxonomyCatalogueInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Filter {
+pub(crate) struct Filter {
     p_search: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_kind: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
     p_include_archived: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveTaxonomyTopicInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Topic {
+pub(crate) struct Topic {
     p_id: Option<String>,
     p_payload: Value,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_version: i32,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetTaxonomyTopicArchivedInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Archive {
+pub(crate) struct Archive {
     p_id: String,
     p_archived: bool,
     p_version: i32,

@@ -1,3 +1,9 @@
+import type {
+  CompanyLecturerBlocksInput,
+  CompanyLecturerRosterInput,
+  SetCompanyLecturerBlockInput,
+  SetCompanyLecturerInput,
+} from '../../shared/generated/rust'
 import { z } from 'zod'
 import {
   companyLecturerBlock,
@@ -12,7 +18,13 @@ const lecturer = z.object({ id: z.uuid(), display_name: z.string() })
 const roster = z.object({ can_add: z.boolean(), members: z.array(lecturer), candidates: z.array(lecturer) })
 export type Roster = Awaited<ReturnType<typeof readRoster>>
 export type Restrictions = z.infer<typeof companyLecturerBlocks>
-export type { CompanyLecturerBlock }
+export type {
+  CompanyLecturerBlock,
+  CompanyLecturerBlocksInput,
+  CompanyLecturerRosterInput,
+  SetCompanyLecturerBlockInput,
+  SetCompanyLecturerInput,
+}
 export function isBlockConflict(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
   const record = error as {

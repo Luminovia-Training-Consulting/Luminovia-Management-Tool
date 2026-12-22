@@ -74,6 +74,7 @@ pub struct CalculationEntry {
     pub metadata: Map<String, Value>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CalculationDiff {
     pub added: Vec<String>,
@@ -430,6 +431,7 @@ pub fn calculation_baseline(inventory: &[CalculationEntry]) -> BTreeMap<String, 
         .collect()
 }
 
+#[cfg(test)]
 pub fn compare_calculations(
     previous: &BTreeMap<String, String>,
     current: &BTreeMap<String, String>,

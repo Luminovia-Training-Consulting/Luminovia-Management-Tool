@@ -77,15 +77,22 @@ fn validate_manifest(v: &Value) -> Check<()> {
     let mut by_path = std::collections::BTreeMap::<&str, (&Value, u64)>::new();
     let mut total = 0u64;
     for item in files {
-        if object(item).is_none() || !str_field(item, "path").is_some_and(allowed_path) {
+        if object(item).is_none() {
             return err("unsafe_release_path");
         }
-        let name = str_field(item, "path").unwrap();
-        let size = item.get("size").and_then(Value::as_u64);
-        if by_path.contains_key(name) || size.is_none_or(|n| n > MAX_FILE) {
+        let Some(name) = str_field(item, "path").filter(|s| allowed_path(s)) else {
+            return err("unsafe_release_path");
+        };
+        let Some(size) = item
+            .get("size")
+            .and_then(Value::as_u64)
+            .filter(|&n| n <= MAX_FILE)
+        else {
+            return err("invalid_release_file_size_or_duplicate");
+        };
+        if by_path.contains_key(name) {
             return err("invalid_release_file_size_or_duplicate");
         }
-        let size = size.unwrap();
         if !is_hash(item.get("sha256")) {
             return err("invalid_release_file_hash");
         }

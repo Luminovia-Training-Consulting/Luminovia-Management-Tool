@@ -5,8 +5,10 @@ use super::*;
 use crate::invoice_repository::{participants, period::stamp, role_admission};
 use jiff::SignedDuration;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetAccountRolesCheckedInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Apply {
+pub(crate) struct Apply {
     p_user_id: String,
     p_roles: Vec<String>,
     p_expected_roles: Vec<String>,

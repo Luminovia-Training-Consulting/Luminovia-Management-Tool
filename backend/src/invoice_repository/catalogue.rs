@@ -5,9 +5,9 @@ use jiff::{Timestamp, tz::TimeZone};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
-mod account;
+pub(crate) mod account;
 mod archive;
-mod classes;
+pub(crate) mod classes;
 mod taxonomy_dao;
 pub use taxonomy_dao::{TaxonomyWrite, catalogue_topic_hooks, taxonomy_writes};
 mod catalogue_activity_dao;
@@ -16,31 +16,31 @@ pub use catalogue_activity_dao::request_publication_signature;
 pub use classes::class_activity_hooks;
 mod company;
 pub use company::company_activity_hooks;
-mod controls;
+pub(crate) mod controls;
 pub(super) mod courses;
-mod creator;
+pub(crate) mod creator;
 pub use creator::creator_copy_hooks;
-mod directory;
-mod enquiries;
+pub(crate) mod directory;
+pub(crate) mod enquiries;
 pub use enquiries::enquiry_hooks;
 pub(super) use enquiries::intake_signatures;
-mod grants;
-mod knowledge;
-mod library;
+pub(crate) mod grants;
+pub(crate) mod knowledge;
+pub(crate) mod library;
 mod operational;
 mod operations_dao;
 mod placement;
 mod premium;
 pub use premium::{premium_create_hooks, premium_settings_hooks};
-mod profile;
+pub(crate) mod profile;
 pub use profile::profile_activity_hooks;
-mod qualifications;
+pub(crate) mod qualifications;
 mod ratings;
 pub(super) mod records;
 mod requests;
 pub use requests::{cancellation_hooks, cancellation_signature, submission_hooks};
 mod settings;
-mod table;
+pub(crate) mod table;
 pub use catalogue_activity_dao::{import_receipt_signatures, role_signature};
 mod tokens;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -180,8 +180,10 @@ async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -
     Ok(())
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CatalogueOrganisationInput"))]
 #[serde(deny_unknown_fields)]
-struct Organisation {
+pub(crate) struct Organisation {
     p_organisation_id: String,
 }
 pub(super) async fn context(db: &mut PgConnection, key: &str) -> Result<()> {

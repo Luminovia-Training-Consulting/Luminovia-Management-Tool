@@ -19,7 +19,6 @@ pub mod runtime_github_cli;
 pub mod runtime_github_config;
 pub mod runtime_github_fs;
 pub mod runtime_guard;
-pub mod runtime_h5p_fixture;
 pub mod runtime_pr_preview;
 pub mod runtime_test;
 pub mod runtime_test_browser;

@@ -1,4 +1,5 @@
 //! Bound operations for coursework teams, using the caller's connection.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, uuid};
 use sea_query::{Expr, ExprTrait, Query};
 use sqlx::PgConnection;
@@ -126,8 +127,7 @@ pub(super) async fn insert_members(
     insert
         .into_table(("private", "cw_assign_members"))
         .columns(["assignment_id", "team_id", "user_id"])
-        .select_from(select)
-        .expect("three member columns");
+        .select_from_checked(select);
     let (sql, args) = statement(&insert);
     sqlx::query_with(sql, args).execute(db).await.map(|_| ())
 }

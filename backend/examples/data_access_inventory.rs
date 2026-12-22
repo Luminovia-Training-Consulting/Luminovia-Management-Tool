@@ -57,7 +57,9 @@ fn visit(
 /// Look beyond the SQLx crate, including shell installers, tests and frontend
 /// sources. Emit paths and counts only. Avoid traversing local build caches.
 fn repository(out: &mut impl Write) -> io::Result<()> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or_else(|| io::Error::other("missing repository root"))?;
     let files = std::process::Command::new("git")
         .current_dir(root)
         .args(["ls-files", "-z", "--cached", "--deduplicate"])

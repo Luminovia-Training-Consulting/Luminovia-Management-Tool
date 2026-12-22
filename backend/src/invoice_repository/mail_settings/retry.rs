@@ -2,8 +2,10 @@ use super::*;
 use crate::invoice_repository::period::{calendar_precision, stamp};
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "RetryCourseMailDeliveryInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Input {
+pub(crate) struct Input {
     p_delivery_id: String,
     p_failed_at: String,
     p_request_id: String,

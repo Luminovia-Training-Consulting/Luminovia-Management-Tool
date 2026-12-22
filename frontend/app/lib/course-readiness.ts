@@ -1,12 +1,15 @@
 /** Readiness wire shapes shared by the browser and the internal OpenAPI contract. */
 import { z } from 'zod'
+import { hasControlChars } from '../../shared/text/control-chars.ts'
 
 const instant = z.string().datetime({ offset: true })
 export const readinessReceiptSchema = z.string().uuid()
 const uuid = readinessReceiptSchema
 // Keep direct links local and reject backslashes, whitespace and control characters.
-// eslint-disable-next-line no-control-regex
-const localPath = z.string().regex(/^\/(?!\/)[^\\\s\x00-\x20\x7f]*$/)
+const localPath = z
+  .string()
+  .regex(/^\/(?!\/)[^\\\s]*$/)
+  .refine((value) => !hasControlChars(value))
 const requirementFlags = {
   materials_required: z.boolean(),
   customer_required: z.boolean(),

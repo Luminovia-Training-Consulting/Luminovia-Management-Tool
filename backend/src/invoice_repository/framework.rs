@@ -11,19 +11,19 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet};
 
-mod commercial;
+pub(crate) mod commercial;
 mod dao;
 pub(super) mod evaluation;
-mod feedback;
+pub(crate) mod feedback;
 mod finance_dao;
-pub(super) mod invoice_cases;
+pub(crate) mod invoice_cases;
 mod learning_dao;
 mod roster_dao;
 pub(super) use invoice_cases::resolve;
-mod lecturer;
+pub(crate) mod lecturer;
 mod reviews;
-mod roster;
-mod spending;
+pub(crate) mod roster;
+pub(crate) mod spending;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const DENIED: ReadError = ReadError::Denied;
@@ -76,15 +76,22 @@ pub const FRAMEWORK_ROUTES: &[&str] = &[
 ];
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "OrganisationContractsInput"))]
 #[serde(deny_unknown_fields)]
-struct Page {
+pub(crate) struct Page {
     p_organisation_id: String,
     p_before_at: Option<String>,
     p_before_id: Option<String>,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ReviewOrganisationContractInput")
+)]
 #[serde(deny_unknown_fields)]
-struct Review {
+pub(crate) struct Review {
     p_organisation_id: String,
     p_document_id: String,
     p_approved: bool,

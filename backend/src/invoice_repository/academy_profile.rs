@@ -4,14 +4,14 @@ use crate::identifiers::uuid_lower;
 use serde::Deserialize;
 use sqlx::PgConnection;
 
-mod branding;
-mod customer;
+pub(crate) mod branding;
+pub(crate) mod customer;
 pub use customer::academy_customer_settings_hooks;
 mod dao;
 mod exams;
 use dao::{Gate, lock};
-mod personal;
-mod support;
+pub(crate) mod personal;
+pub(crate) mod support;
 pub use support::support_grant_signatures;
 
 type Result<T> = std::result::Result<T, ReadError>;
@@ -34,8 +34,10 @@ super::api_routes::api_routes! {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "AcademyProfileEmptyInput"))]
 #[serde(deny_unknown_fields)]
-struct Empty {}
+pub(crate) struct Empty {}
 
 fn uuid(value: &str) -> Result<String> {
     uuid_lower(value).map_err(|_| BAD)

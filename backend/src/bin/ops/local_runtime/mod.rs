@@ -23,6 +23,7 @@ pub mod persistence;
 mod persistence_probe;
 pub mod qa_memory;
 pub mod redact;
+#[cfg(test)]
 pub mod snapshot;
 pub mod supervisor;
 pub mod supervisor_dao;

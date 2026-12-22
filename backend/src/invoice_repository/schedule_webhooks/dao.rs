@@ -1,3 +1,4 @@
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text};
 use sea_query::{Expr, ExprTrait, Func, InsertStatement, JoinType, OnConflict, Order, Query};
 use sqlx::PgConnection;
@@ -73,8 +74,7 @@ fn queue(ids: Vec<String>, runs: Vec<String>, kinds: Vec<&'static str>) -> Inser
             "event_type",
             "academy_release_commit",
         ])
-        .select_from(eligible)
-        .expect("five queue fields")
+        .select_from_checked(eligible)
         .on_conflict(OnConflict::new().do_nothing().to_owned())
         .take()
 }

@@ -17,7 +17,7 @@ use serde::{
 use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
 #[cfg(test)]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
@@ -25,7 +25,6 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    time::Instant,
 };
 
 #[cfg(unix)]
@@ -37,6 +36,7 @@ pub(crate) type MigrationResult<T> = Result<T, &'static str>;
 pub(crate) const MIGRATION_LOCK_TIMEOUT_MS: u64 = 5_000;
 pub(crate) const MIGRATION_STATEMENT_TIMEOUT_MS: u64 = 180_000;
 pub(crate) const MIGRATION_TRANSACTION_TIMEOUT_MS: u64 = 240_000;
+#[cfg(test)]
 pub(crate) const MIGRATION_BATCH_TIMEOUT_SECONDS: u64 = 900;
 
 pub(crate) const REPOSITORY: &str = "Luminovia-Training-Consulting/Luminovia-Management-Tool";
@@ -103,12 +103,13 @@ fn is_canonical_uuid(s: &str) -> bool {
     true
 }
 
-fn generate_uuid_v4() -> String {
-    luminovia_backend::identifiers::random_uuid_v4().expect("system RNG unavailable")
+fn generate_uuid_v4() -> MigrationResult<String> {
+    luminovia_backend::identifiers::random_uuid_v4().map_err(|_| "system_rng_unavailable")
 }
 
 /// Produce canonical JSON matching Python's
 /// `json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)`.
+#[cfg(test)]
 pub(crate) fn canonical_json_string(value: &Value) -> MigrationResult<String> {
     Ok(luminovia_backend::canonical_json::canonical_json_string(
         value,
@@ -771,7 +772,6 @@ fn check_manifest_prefix(manifest: &Value, versions: &BTreeSet<String>) -> Migra
 
 #[derive(Debug, Clone)]
 struct CandidateMigration {
-    version: String,
     path: String,
 }
 
@@ -798,7 +798,6 @@ fn extract_manifest_migrations(
         out.insert(
             version.to_owned(),
             CandidateMigration {
-                version: version.to_owned(),
                 path: path.to_owned(),
             },
         );
@@ -988,7 +987,7 @@ pub(crate) fn make_reviewed_migration_plan(
         .map_err(|_| "invalid_reviewed_plan_ttl")?;
     Ok(ReviewedMigrationPlan {
         format: REVIEWED_PLAN_FORMAT.to_owned(),
-        id: generate_uuid_v4(),
+        id: generate_uuid_v4()?,
         root: root.to_string_lossy().into_owned(),
         repository: REPOSITORY.to_owned(),
         branch: BRANCH.to_owned(),
@@ -1342,6 +1341,7 @@ pub(crate) fn consume_reviewed_migration_plan(
 #[derive(Debug)]
 pub(crate) struct ReviewedHostLock {
     _file: File,
+    #[cfg(test)]
     pub(crate) inherited: bool,
 }
 
@@ -1428,6 +1428,7 @@ pub(crate) fn acquire_reviewed_host_lock(
         }
         Ok(ReviewedHostLock {
             _file: file,
+            #[cfg(test)]
             inherited,
         })
     }
@@ -1445,6 +1446,7 @@ pub(crate) fn acquire_reviewed_host_lock(
         match file.try_lock() {
             Ok(()) => Ok(ReviewedHostLock {
                 _file: file,
+                #[cfg(test)]
                 inherited: false,
             }),
             Err(fs::TryLockError::WouldBlock) => Err("another_host_maintenance_running"),
@@ -1496,6 +1498,7 @@ pub(crate) trait MigrationSqlRunner {
     fn execute_sql(&mut self, sql: &str) -> MigrationResult<String>;
 }
 
+#[cfg(test)]
 pub(crate) trait BatchClock {
     fn now(&self) -> Instant;
 }

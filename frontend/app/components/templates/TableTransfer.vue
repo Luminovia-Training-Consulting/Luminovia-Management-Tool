@@ -1,7 +1,13 @@
-<script setup lang="ts" generic="T extends object">
+<script setup lang="ts" generic="T extends TablePayload">
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { shallowRef, ref } from 'vue'
-import { downloadTable, tableError, type TableFormat, type TableRow } from '~/lib/table-transfer'
+import {
+  downloadTable,
+  tableError,
+  type TableFormat,
+  type TablePayload,
+  type TableRow,
+} from '~/lib/table-transfer'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import FilePicker from '~/components/ui/FilePicker.vue'
 import Button from '~/components/ui/Button.vue'

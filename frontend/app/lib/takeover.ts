@@ -1,9 +1,10 @@
+import type { TakeoverTargetKind } from '../../shared/generated/rust'
 import { z } from 'zod'
 import type { RequestContext } from './scoped-rpc'
 import { scopedRpc } from './scoped-rpc'
 import { readProfileRoles } from './profile'
 import { assertCurrent } from './portal-setup'
-export type TakeoverKind = 'lecturer' | 'organisation'
+export type TakeoverKind = TakeoverTargetKind
 export async function takeover(ctx: RequestContext, kind: TakeoverKind, id: string, expected?: boolean) {
   if (!ctx.permissions.includes(kind === 'lecturer' ? 'users.manage' : 'organisations.manage'))
     throw new Error('denied')

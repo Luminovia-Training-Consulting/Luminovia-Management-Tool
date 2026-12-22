@@ -1,4 +1,5 @@
 //! Scoped queries for course exchange intake.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{Expr, ExprTrait, Query};
 use sqlx::{Error, PgConnection};
@@ -73,8 +74,7 @@ fn sessions_statement(run: &str, starts: Vec<String>, ends: Vec<String>) -> sea_
     let write = Query::insert()
         .into_table(("private", "import_sessions"))
         .columns(["course_run_id", "starts_at", "ends_at"])
-        .select_from(slots)
-        .expect("fixed session fields")
+        .select_from_checked(slots)
         .returning_col("id")
         .take();
     business_write(

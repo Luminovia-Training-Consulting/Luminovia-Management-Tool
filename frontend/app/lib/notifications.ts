@@ -1,7 +1,10 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import type { MarkNotificationsInput, NotificationInboxInput } from '../../shared/generated/rust'
 import { z } from 'zod'
 import { inboxPageSchema } from '../../shared/settings/schema'
 import { assertCurrent } from './portal-setup'
+
+export type { MarkNotificationsInput, NotificationInboxInput }
 
 const limit = 40
 // Keep title-only legacy notifications, but never render a destination rejected by the shared contract.

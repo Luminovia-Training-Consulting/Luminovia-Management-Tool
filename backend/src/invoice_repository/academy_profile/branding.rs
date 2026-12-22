@@ -6,8 +6,10 @@ use sqlx::PgConnection;
 mod dao;
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveAcademyWhiteLabelInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct WhiteLabel {
+pub(crate) struct WhiteLabel {
     p_expected_brand_version: Option<i32>,
     p_expected_links_version: Option<i32>,
     #[serde(deserialize_with = "present")]
@@ -33,8 +35,10 @@ fn present<'de, D: serde::Deserializer<'de>>(
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ClearAcademyBrandAssetInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Clear {
+pub(crate) struct Clear {
     p_expected_version: Option<i32>,
 }
 

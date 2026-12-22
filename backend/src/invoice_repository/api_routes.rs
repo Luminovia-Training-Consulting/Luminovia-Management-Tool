@@ -5,8 +5,6 @@ macro_rules! api_routes{
     ($paths:ident,$request:ident,$execute:ident; $($name:ident($input:ty),$route:literal,$write:literal,$handler:path $(, $fresh:path)?);+ $(;)?)=>{
         pub const $paths:&[&str]=&[$(concat!("/rest/v1/rpc/",$route)),+];
         enum Endpoint{$($name($input)),+}
-        #[allow(dead_code)]
-        type Action = Endpoint;
         pub struct $request(Endpoint);
         impl $request{
             // The release verifier uses the very same write flag as the transaction.

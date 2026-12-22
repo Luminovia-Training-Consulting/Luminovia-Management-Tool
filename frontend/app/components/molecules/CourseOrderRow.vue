@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { ReceiptText } from 'lucide-vue-next'
+import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import type { CourseOrder, PriceView } from '~/lib/course-library'
 
-defineProps<{ order: CourseOrder; showPrices: boolean; price?: PriceView }>()
+defineProps<{ order: CourseOrder; showPrices: boolean; price?: PriceView; actor?: string }>()
 defineEmits<{ priceRequest: [id: string] }>()
 const statuses: Record<string, string> = {
   draft: 'Entwurf',
@@ -49,9 +50,13 @@ const statuses: Record<string, string> = {
         }}
       </Button>
     </div>
-    <p v-for="(claim, index) in order.job_claims" :key="index" class="text-xs wrap-anywhere">
-      {{ claim.profiles?.display_name || 'Lehrkraft bestätigt' }}
-    </p>
+    <div v-for="(claim, index) in order.job_claims" :key="index" class="grid gap-1 text-xs wrap-anywhere">
+      <p>{{ claim.profiles?.display_name || 'Lehrkraft bestätigt' }}</p>
+      <LecturerDirectLinks
+        v-if="claim.lecturer_id && claim.lecturer_id !== actor"
+        :lecturer-id="claim.lecturer_id"
+      />
+    </div>
     <div v-if="price" class="space-y-1 text-xs text-muted-foreground" aria-live="polite">
       <p v-if="price.state === 'denied'">Keine Berechtigung für Preisdaten.</p>
       <p v-else-if="price.state === 'unavailable'">Preisdaten momentan nicht verfügbar.</p>

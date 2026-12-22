@@ -23,7 +23,6 @@ pub const LOCK_FILE: &str = ".academy-drafts.lock";
 pub struct PlannedDraft {
     pub draft: AcademyCustomerDraft,
     pub runtime: Value,
-    pub unsigned_licence_selection: Value,
     pub approval_sha256: String,
 }
 
@@ -198,7 +197,6 @@ pub fn plan_customer_academy_draft(input: &Value) -> Result<PlannedDraft, Academ
     Ok(PlannedDraft {
         draft,
         runtime: plan["runtime"].clone(),
-        unsigned_licence_selection: plan["unsigned_licence_selection"].clone(),
         approval_sha256: approval.to_owned(),
     })
 }

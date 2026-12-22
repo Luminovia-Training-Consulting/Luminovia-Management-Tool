@@ -16,12 +16,15 @@ fn next_version(expected: i32) -> Result<i32> {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CourseWorkspaceActionInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Input {
+pub(crate) struct Input {
     p_run_id: String,
     p_action: String,
     p_payload: Value,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<i32>", optional))]
     p_expected_version: i32,
 }
 struct Change<'a> {

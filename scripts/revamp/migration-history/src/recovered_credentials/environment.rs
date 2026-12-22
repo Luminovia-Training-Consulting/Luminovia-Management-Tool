@@ -82,68 +82,71 @@ pub(super) fn load(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+    use std::{fs, io, os::unix::fs::PermissionsExt, path::PathBuf};
 
-    fn write_private(path: &Path, contents: &str) {
-        fs::write(path, contents).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    fn write_private(path: &Path, contents: &str) -> io::Result<()> {
+        fs::write(path, contents)?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
     }
 
-    fn fixture() -> (tempfile::TempDir, PathBuf) {
-        let tmp = tempfile::tempdir().unwrap();
+    fn fixture() -> io::Result<(tempfile::TempDir, PathBuf)> {
+        let tmp = tempfile::tempdir()?;
         let root = tmp.path().join("filesystem/opt/luminovia-portal/private");
-        fs::create_dir_all(&root).unwrap();
-        (tmp, root)
+        fs::create_dir_all(&root)?;
+        Ok((tmp, root))
     }
 
     #[test]
-    fn loads_credentials_and_checks_notification_pairing() {
-        let (tmp, root) = fixture();
+    fn loads_credentials_and_checks_notification_pairing() -> io::Result<()> {
+        let (tmp, root) = fixture()?;
         write_private(
             &root.join("selfhost.env"),
             "POSTGRES_PASSWORD='db-secret'\nSERVICE_ROLE_KEY='service-secret'\nMAIL_RELAY_USERNAME='mailer'\nMAIL_RELAY_PASSWORD='mail-secret'\n",
-        );
+        )?;
         write_private(
             &root.join("selfhost.env.notification.env"),
             "PORTAL_NOTIFICATION_SERVICE_KEY='service-secret'\nPORTAL_NOTIFICATION_SMTP_USERNAME='mailer'\nPORTAL_NOTIFICATION_SMTP_PASSWORD='mail-secret'\nPORTAL_NOTIFICATION_SMTP_PORT='2526'\nPORTAL_NOTIFICATION_MAIL_ENABLED='false'\n",
-        );
+        )?;
         let (db, key) = load(tmp.path(), true).unwrap();
         assert_eq!(&*db, "db-secret");
         assert_eq!(&*key, "service-secret");
         let path = root.join("selfhost.env.notification.env");
-        let correct = fs::read_to_string(&path).unwrap();
+        let correct = fs::read_to_string(&path)?;
         for field in ["service-secret", "mailer", "mail-secret", "2526", "false"] {
-            write_private(&path, &correct.replace(field, "wrong-secret"));
+            write_private(&path, &correct.replace(field, "wrong-secret"))?;
             let Err(reason) = load(tmp.path(), true) else {
                 panic!("unexpected success")
             };
             assert!(!reason.contains("secret"));
         }
+        Ok(())
     }
 
     #[test]
-    fn rejects_duplicate_and_malformed_lines_without_echoing_values() {
-        let (tmp, root) = fixture();
+    fn rejects_duplicate_and_malformed_lines_without_echoing_values() -> io::Result<()> {
+        let (tmp, root) = fixture()?;
         write_private(
             &root.join("selfhost.env"),
             "POSTGRES_PASSWORD='one'\nPOSTGRES_PASSWORD='two'\nSERVICE_ROLE_KEY='secret'\n",
-        );
+        )?;
         assert!(load(tmp.path(), false).is_err());
-        write_private(&root.join("selfhost.env"), "bad line with secret\n");
+        write_private(&root.join("selfhost.env"), "bad line with secret\n")?;
         let error = match load(tmp.path(), false) {
             Ok(_) => panic!("malformed environment unexpectedly accepted"),
             Err(error) => error,
         };
         assert!(!error.contains("secret"));
+        Ok(())
     }
 
     #[test]
-    fn refuses_symlink_files() {
+    fn refuses_symlink_files() -> io::Result<()> {
         use std::os::unix::fs::symlink;
-        let (tmp, root) = fixture();
+        let (tmp, root) = fixture()?;
         let target = tmp.path().join("outside");
-        write_private(&target, "POSTGRES_PASSWORD='x'\nSERVICE_ROLE_KEY='y'\n");
-        symlink(&target, root.join("selfhost.env")).unwrap();
+        write_private(&target, "POSTGRES_PASSWORD='x'\nSERVICE_ROLE_KEY='y'\n")?;
+        symlink(&target, root.join("selfhost.env"))?;
         assert!(load(tmp.path(), false).is_err());
+        Ok(())
     }
 }

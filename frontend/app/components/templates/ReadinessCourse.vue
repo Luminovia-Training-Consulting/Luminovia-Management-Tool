@@ -16,8 +16,10 @@ import {
 import { meetingHref } from '~/lib/agenda-command'
 import { courseTime } from '~/lib/course-library'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
+import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ReadinessSettings from '~/components/organisms/ReadinessSettings.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 const props = defineProps<{ id: string }>()
@@ -142,6 +144,22 @@ const responsibilities = {
         >Hinweise gelesen</Button
       ></Card
     >
+    <Card v-if="row.lecturers.length" class="grid gap-3">
+      <h3 class="font-semibold">Zugewiesene Lehrkräfte</h3>
+      <div
+        v-for="lecturer in row.lecturers"
+        :key="lecturer.id"
+        class="flex flex-wrap items-center justify-between gap-2 border-t pt-3 first-of-type:border-t-0 first-of-type:pt-0"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <p class="font-medium">{{ lecturer.display_name }}</p>
+          <Badge :variant="lecturer.acknowledged ? 'secondary' : 'outline'">
+            {{ lecturer.acknowledged ? 'Hinweise bestätigt' : 'Ausstehend' }}
+          </Badge>
+        </div>
+        <LecturerDirectLinks v-if="lecturer.id !== actor" :lecturer-id="lecturer.id" />
+      </div>
+    </Card>
     <Card
       v-if="
         row.access_checks?.length ||

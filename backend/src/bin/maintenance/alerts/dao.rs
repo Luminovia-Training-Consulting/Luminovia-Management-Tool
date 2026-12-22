@@ -1,6 +1,7 @@
 //! Transaction-scoped course start alert storage. All runtime identifiers are
 //! fixed. The same connection holds both the cursor and course row locks.
 use super::{PgConnection, Result, Timestamp, Window, refused};
+use luminovia_backend::invoice_repository::builder::SelectFromChecked as _;
 use luminovia_backend::invoice_repository::builder::{statement, text, uuid};
 use sea_query::{
     Expr, ExprTrait, Func, JoinType, LockBehavior, LockType, OnConflict, Order, Query,
@@ -84,8 +85,7 @@ pub(super) async fn ensure_policies(db: &mut PgConnection, window: &Window) -> R
         Query::insert()
             .into_table(("portal_alerts", "policies"))
             .columns(["course_run_id"])
-            .select_from(missing_policies(window))
-            .expect("one run column")
+            .select_from_checked(missing_policies(window))
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     );
     sqlx::query_with(sql, args).execute(db).await?;

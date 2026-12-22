@@ -7,7 +7,7 @@ use crate::identifiers::parse_uuid_bytes;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
-mod closeout;
+pub(crate) mod closeout;
 mod dao;
 pub(super) use dao::signatures;
 mod policy;

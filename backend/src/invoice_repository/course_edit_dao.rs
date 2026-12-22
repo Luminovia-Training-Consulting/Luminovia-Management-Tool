@@ -5,6 +5,7 @@ use super::{
     builder::{statement, text, uuid},
     business_activity as legacy, taxonomy,
 };
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use sea_query::{Expr, ExprTrait, Query, WithQuery};
 use sqlx::PgConnection;
 use std::sync::LazyLock;
@@ -210,27 +211,25 @@ pub(super) fn contact_events(write: sea_query::InsertStatement) -> WithQuery {
     transition
         .into_table(("private", "command_transitions"))
         .columns(["actor_id", "action", "resource_id"])
-        .select_from(
+        .select_from_checked(
             Query::select()
                 .expr(Func::cust("auth.uid"))
                 .expr(Expr::Constant("course.contact_changed".into()))
                 .expr(Expr::col("target"))
                 .from("changed")
                 .take(),
-        )
-        .expect("three transition columns");
+        );
     let mut notified = CommonTableExpression::new();
     notified.table_name("notified").query(transition);
     let mut events = Query::insert();
     events
         .into_table(("private", "command_business_activity"))
         .columns(["actor_id", "action", "resource_id", "resource_kind"])
-        .select_from(business(
+        .select_from_checked(business(
             "course_workspace_settings",
             "created",
             Expr::col(("c", "target")),
-        ))
-        .expect("four activity columns");
+        ));
     let mut query = WithQuery::new();
     query.cte(changed).cte(notified).query(events);
     query

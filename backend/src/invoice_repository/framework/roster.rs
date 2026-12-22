@@ -17,8 +17,10 @@ pub(super) fn handles(path: &str) -> bool {
     )
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CompanyLecturerRosterInput"))]
 #[serde(deny_unknown_fields)]
-struct Organisation {
+pub(crate) struct Organisation {
     p_organisation_id: String,
 }
 #[derive(Deserialize)]
@@ -32,22 +34,29 @@ struct Rejected {
     p_job: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetCompanyLecturerInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Change {
+pub(crate) struct Change {
     p_organisation_id: String,
     p_lecturer_id: String,
     p_remove: bool,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "CompanyLecturerBlocksInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Search {
+pub(crate) struct Search {
     p_organisation_id: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
     p_search: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SetCompanyLecturerBlockInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Restriction {
+pub(crate) struct Restriction {
     p_organisation_id: String,
     p_lecturer_id: String,
     p_blocked: bool,

@@ -14,7 +14,7 @@ const EXPECTED_SERVICES: [&str; 8] = [
     "api-gw", "auth", "db", "mailpit", "realtime", "rest", "storage", "web",
 ];
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub(super) fn expected_service_names() -> &'static [&'static str] {
     &EXPECTED_SERVICES
 }

@@ -782,6 +782,7 @@ export function companyCourseJsonRejection({ course, run, offer, materials }: Co
     run?.exam_required !== undefined
   )
     return 'companyOfferCourseOptions'
+  return undefined
 }
 
 type CourseJsonValidationIssue = {

@@ -4,6 +4,11 @@ use serde::Deserialize;
 use time::Date;
 
 #[derive(Clone, Copy, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ForecastProjection", rename_all = "snake_case")
+)]
 #[serde(try_from = "String")]
 pub(crate) enum Projection {
     #[default]
@@ -38,13 +43,17 @@ impl Projection {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ForecastRequest"))]
 #[serde(deny_unknown_fields)]
 pub struct Forecast {
     p_from: String,
     p_until: String,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<Projection>", optional))]
     p_projection: Projection,
     #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<f64>", optional))]
     p_pipeline_probability: f64,
 }
 

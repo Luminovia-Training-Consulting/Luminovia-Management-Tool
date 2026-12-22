@@ -57,6 +57,7 @@ export default defineNuxtConfig({
   components: false,
   css: ['~/assets/main.css'],
   vite: {
+    define: { __VUE_OPTIONS_API__: false },
     ...(customBuildDir
       ? { cacheDir: fileURLToPath(new URL(`./${customBuildDir}/vite-cache`, import.meta.url)) }
       : {}),
@@ -77,6 +78,7 @@ export default defineNuxtConfig({
       : {}),
     build: {
       target: 'es2022',
+      sourcemap: false,
       reportCompressedSize: false,
       cssMinify: 'lightningcss',
       rolldownOptions: {
@@ -123,6 +125,33 @@ export default defineNuxtConfig({
         { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' },
       ],
       script: [{ src: '/theme.js', tagPosition: 'head', tagPriority: 'critical' }],
+    },
+  },
+  typescript: {
+    strict: true,
+    tsConfig: {
+      compilerOptions: {
+        strict: true,
+        noUnusedLocals: true,
+        noUnusedParameters: true,
+        noImplicitReturns: true,
+      },
+    },
+    sharedTsConfig: {
+      compilerOptions: {
+        strict: true,
+        noUnusedLocals: true,
+        noUnusedParameters: true,
+        noImplicitReturns: true,
+      },
+    },
+    nodeTsConfig: {
+      compilerOptions: {
+        strict: true,
+        noUnusedLocals: true,
+        noUnusedParameters: true,
+        noImplicitReturns: true,
+      },
     },
   },
   telemetry: false,

@@ -207,6 +207,9 @@ export async function presetsFor(rpc: ScopedRpc, company: string) {
   const data = await rpc('training_commercial_presets', {
     p_organisation_id: z.uuid().parse(company),
     p_action: 'list',
+    p_preset_id: null,
+    p_expected_revision: null,
+    p_payload: null,
   })
   const rows = z.array(trainingCommercialPresetSchema).parse(data)
   if (new Set(rows.map((s) => s.id)).size !== rows.length) throw new Error('preset_duplicate')

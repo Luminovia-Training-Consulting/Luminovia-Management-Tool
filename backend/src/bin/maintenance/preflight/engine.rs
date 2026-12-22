@@ -276,7 +276,7 @@ async fn verify(request: Request, plan: catalogue::Plan, root: &Path) -> Result<
         within(90, resume(&source.id)).await?;
     }
     copied?;
-    let suffix = luminovia_backend::hex::random_hex(16).expect("system RNG unavailable");
+    let suffix = luminovia_backend::hex::random_hex(16).map_err(|_| PRIVATE)?;
     let name = format!("luminovia-pg-preflight-{suffix}");
     let result = within(210, rehearse(&name, args, &plan, &baseline)).await;
     if let Err(error) = cleanup(&name).await {
@@ -286,7 +286,7 @@ async fn verify(request: Request, plan: catalogue::Plan, root: &Path) -> Result<
     }
     dir.close().map_err(|_| PRIVATE)?;
     result?;
-    Ok(catalogue::witness(&request.image, &baseline))
+    catalogue::witness(&request.image, &baseline)
 }
 
 pub(crate) fn check_plan(tree: &Path) -> Result<()> {

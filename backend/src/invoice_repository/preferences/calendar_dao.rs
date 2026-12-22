@@ -1,4 +1,5 @@
 //! Calendar writes and exact signatures for the offline reader installer.
+use crate::invoice_repository::builder::SelectFromChecked as _;
 use crate::invoice_repository::{
     activity_dao::{business, business_write, wire},
     builder::{statement, text, uuid},
@@ -200,8 +201,7 @@ fn series(s: Series<'_>) -> Bound {
                 "ends_at",
                 "recurrence_series_id",
             ])
-            .select_from(rows)
-            .expect("fixed recurrence fields"),
+            .select_from_checked(rows),
     )
 }
 pub(super) async fn create_series(db: &mut PgConnection, s: Series<'_>) -> Result<u64, Error> {
@@ -242,8 +242,7 @@ fn import(batch: Import) -> Bound {
                 "time_zone",
                 "import_key",
             ])
-            .select_from(rows)
-            .expect("fixed calendar fields")
+            .select_from_checked(rows)
             .on_conflict(OnConflict::new().do_nothing().to_owned()),
     )
 }
