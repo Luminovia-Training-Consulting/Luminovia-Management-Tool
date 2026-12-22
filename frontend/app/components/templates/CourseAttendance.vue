@@ -9,6 +9,8 @@ import { useCourseQuery } from '~/composables/useCourseQuery'
 import { courseTime } from '~/lib/course-library'
 import { downloadable, type CourseWorkspace } from '~/lib/course-workspace'
 import { readRegister, markRegister, type AttendanceRow, type RegisterEdit } from '~/lib/course-attendance'
+import ExportButton from '~/components/atoms/ExportButton.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -102,8 +104,8 @@ function evidence(key: string) {
       </Disclosure>
       <template v-if="value && !warning">
         <div class="flex flex-wrap gap-2">
-          <Button variant="outline" :disabled="busy" @click="download('pdf')">Liste als PDF</Button
-          ><Button variant="outline" :disabled="busy" @click="download('csv')">Liste als CSV</Button>
+          <ExportButton format="pdf" :disabled="busy" @click="download('pdf')">Liste als PDF</ExportButton>
+          <ExportButton format="csv" :disabled="busy" @click="download('csv')">Liste als CSV</ExportButton>
         </div>
         <Disclosure v-if="room.writable" label="Nachweis hinzufügen">
           <CourseAttachmentPicker
@@ -113,7 +115,7 @@ function evidence(key: string) {
             @upload="upload"
           />
         </Disclosure>
-        <p v-if="transferError" role="alert" class="text-danger">{{ transferError }}</p>
+        <Alert v-if="transferError" tone="destructive">{{ transferError }}</Alert>
       </template>
       <Button v-if="value && !warning" variant="outline" :disabled="busy" @click="reload"
         >Liste aktualisieren</Button

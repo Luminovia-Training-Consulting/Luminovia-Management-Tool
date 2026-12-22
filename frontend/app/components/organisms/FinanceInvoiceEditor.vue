@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Check } from 'lucide-vue-next'
+import { Check, ReceiptText } from 'lucide-vue-next'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import EmptyState from '~/components/ui/EmptyState.vue'
 import Input from '~/components/ui/Input.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -80,14 +82,14 @@ function toggle(id: string) {
       <p v-if="due" class="text-xs text-muted-foreground">
         Fälligkeit {{ due.split('-').reverse().join('.') }} · ohne Angabe 30 Kalendertage ab Rechnungsdatum
       </p>
-      <p v-else role="alert">Prüfe Rechnungsdatum und Fälligkeit.</p>
+      <Alert v-else tone="destructive">Prüfe Rechnungsdatum und Fälligkeit.</Alert>
       <FilePicker
         label="Rechnungs-PDF auswählen"
         accept=".pdf"
         :disabled="busy"
         @select="emit('pick', $event)"
       />
-      <p v-if="pdf" class="wrap-anywhere">PDF geprüft · {{ pdf.name }}</p>
+      <Alert v-if="pdf" tone="success">PDF geprüft · {{ pdf.name }}</Alert>
       <template v-else-if="selected"
         ><p class="wrap-anywhere">{{ selected }}</p>
         <Button variant="outline" :disabled="busy" @click="emit('upload')">{{
@@ -95,9 +97,15 @@ function toggle(id: string) {
         }}</Button></template
       >
     </fieldset>
+    <Alert v-if="!pdf" tone="info">1. PDF hochladen → 2. Rechnung verbindlich einreichen</Alert>
     <Button type="submit" class="w-full" :disabled="busy || !pdf || !quote || !due || !model.number.trim()"
       >Rechnung verbindlich einreichen</Button
     >
   </form>
-  <p v-else>Aktuell gibt es keine abrechenbaren Aufträge für eine reguläre Rechnung.</p>
+  <EmptyState
+    v-else
+    :icon="ReceiptText"
+    title="Keine abrechenbaren Aufträge"
+    message="Aktuell gibt es keine abrechenbaren Aufträge für eine reguläre Rechnung."
+  />
 </template>

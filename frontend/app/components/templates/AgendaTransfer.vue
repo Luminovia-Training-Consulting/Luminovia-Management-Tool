@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch, onScopeDispose } from 'vue'
 import { DateTime } from 'luxon'
+import ExportButton from '~/components/atoms/ExportButton.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
@@ -77,12 +79,12 @@ async function run(action: 'export' | 'read' | 'import', file?: File) {
     <h3 class="border-t pt-3 font-semibold">Kalender exportieren</h3>
     <p>Der Export umfasst bis zu 500 Termine innerhalb eines Monats.</p>
     <label class="flex items-center gap-2"><Checkbox v-model="personal" />Private Termine einschließen</label>
-    <Button variant="outline" @click="run('export')">ICS herunterladen</Button>
+    <ExportButton format="ics" @click="run('export')">ICS herunterladen</ExportButton>
     <h3 class="border-t pt-3 font-semibold">Private Termine importieren</h3>
     <FilePicker label="ICS oder JSON auswählen" accept=".ics,.json" @select="run('read', $event)" />
-    <p v-if="busy" role="status">Verarbeitung läuft …</p>
-    <p v-if="message" role="status">{{ message }}</p>
-    <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
+    <Alert v-if="busy" tone="info">Verarbeitung läuft …</Alert>
+    <Alert v-if="message" tone="success">{{ message }}</Alert>
+    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     <template v-if="preview">
       <p>
         Vorschau · {{ preview.p_events.length }} {{ preview.p_events.length === 1 ? 'Termin' : 'Termine' }}

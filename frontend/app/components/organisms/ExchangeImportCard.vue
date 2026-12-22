@@ -64,17 +64,28 @@ defineEmits<{
       }}
     </p>
     <TransferDiagnostic v-if="issue" :issue="issue" />
-    <div v-if="entryCount" class="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-      <span class="text-sm font-medium" role="status"
-        >{{ entryCount }} {{ entryCount === 1 ? 'Eintrag' : 'Einträge' }} · {{ complete }} importiert ·
-        {{ commitCount }} ausgewählt</span
-      >
-      <Button v-if="!locked" variant="outline" size="sm" @click="$emit('check')"
-        ><RefreshCw aria-hidden="true" />Erneut abgleichen</Button
-      >
-      <Button v-if="busy === 'read' || busy === 'check'" variant="outline" @click="$emit('reset')"
-        >Abbrechen</Button
-      >
+    <div v-if="entryCount" class="grid gap-3 border-t pt-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-sm font-medium" role="status"
+          >{{ entryCount }} {{ entryCount === 1 ? 'Eintrag' : 'Einträge' }} · {{ complete }} importiert ·
+          {{ commitCount }} ausgewählt</span
+        >
+        <div class="flex flex-wrap items-center gap-2">
+          <Button v-if="!locked" variant="outline" size="sm" @click="$emit('check')"
+            ><RefreshCw aria-hidden="true" />Erneut abgleichen</Button
+          >
+          <Button v-if="busy === 'read' || busy === 'check'" variant="outline" @click="$emit('reset')"
+            >Abbrechen</Button
+          >
+        </div>
+      </div>
+      <progress
+        v-if="complete + commitCount > 0"
+        :value="complete"
+        :max="complete + commitCount"
+        aria-label="Importfortschritt"
+        class="h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary accent-primary [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-secondary [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
+      />
     </div>
   </Card>
 </template>

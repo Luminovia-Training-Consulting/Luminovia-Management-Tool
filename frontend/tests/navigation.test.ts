@@ -85,3 +85,212 @@ it('wires /assistance and /help in both internal and Academy navigation', () => 
       .map((i) => i.to),
   ).toEqual(['/help'])
 })
+
+describe('Role-aware navigation and finance route resolution', () => {
+  const internalLms: Installation = { edition: 'internal', academy: false, lms: true, writable: true }
+  const fullPortal = new Set([
+    '/',
+    '/search',
+    '/calendar',
+    '/courses',
+    '/templates',
+    '/courses/exchange',
+    '/jobs',
+    '/orders',
+    '/changes',
+    '/files',
+    '/chat',
+    '/chats/forum',
+    '/notifications',
+    '/announcements',
+    '/readiness',
+    '/lms',
+    '/delivery',
+    '/my-reviews',
+    '/companies',
+    '/people',
+    '/finance',
+    '/profile/contracts',
+    '/profile',
+    '/settings',
+    '/assistance',
+    '/help',
+    '/support',
+    '/admin',
+    '/admin/accounts',
+    '/admin/contracts',
+    '/admin/audit',
+  ])
+
+  it('allows /finance/analytics/learning in academy edition and highlights /finance for workspace prefixes', () => {
+    expect(editionAllows(academy, '/finance/analytics/learning')).toBe(true)
+    const clientFinance = navigation(internalLms, [], fullPortal, '/client/finance/accounting', false, [
+      'client',
+    ]).flatMap((g) => g.items)
+    expect(clientFinance.filter((item) => item.active).map((item) => [item.to, item.label])).toEqual([
+      ['/finance', 'Finanzen'],
+    ])
+    const adminFinance = navigation(
+      internalLms,
+      ['finance.manage'],
+      fullPortal,
+      '/admin/finance/exports',
+      false,
+      ['admin'],
+    ).flatMap((g) => g.items)
+    expect(adminFinance.filter((item) => item.active).map((item) => [item.to, item.label])).toEqual([
+      ['/finance', 'Finanzen'],
+    ])
+  })
+
+  it('shows tailored Company navigation with dynamic labels and hides lecturer-only routes', () => {
+    const items = navigation(internalLms, [], fullPortal, '/companies', false, ['client']).flatMap(
+      (g) => g.items,
+    )
+    const paths = items.map((item) => item.to)
+    for (const expected of [
+      '/',
+      '/search',
+      '/calendar',
+      '/courses',
+      '/templates',
+      '/courses/exchange',
+      '/files',
+      '/chat',
+      '/chats/forum',
+      '/notifications',
+      '/announcements',
+      '/readiness',
+      '/companies',
+      '/people',
+      '/finance',
+      '/profile/contracts',
+      '/profile',
+      '/settings',
+      '/assistance',
+      '/help',
+      '/support',
+    ]) {
+      expect(paths).toContain(expected)
+    }
+    for (const hidden of ['/jobs', '/orders', '/changes', '/delivery', '/my-reviews', '/lms', '/admin']) {
+      expect(paths).not.toContain(hidden)
+    }
+    expect(items.find((i) => i.to === '/companies')?.label).toBe('Mein Unternehmen')
+    expect(items.find((i) => i.to === '/people')?.label).toBe('Dozenten & Bewertungen')
+    expect(items.find((i) => i.to === '/profile/contracts')?.label).toBe('Verträge')
+  })
+
+  it('shows tailored Lecturer navigation and hides /people and /companies', () => {
+    for (const role of ['lecturer', 'senior_lecturer']) {
+      const paths = navigation(internalLms, [], fullPortal, '/jobs', false, [role]).flatMap((g) =>
+        g.items.map((i) => i.to),
+      )
+      for (const expected of [
+        '/',
+        '/search',
+        '/calendar',
+        '/jobs',
+        '/orders',
+        '/courses',
+        '/templates',
+        '/readiness',
+        '/lms',
+        '/delivery',
+        '/my-reviews',
+        '/files',
+        '/chat',
+        '/chats/forum',
+        '/notifications',
+        '/announcements',
+        '/changes',
+        '/finance',
+        '/profile/contracts',
+        '/profile',
+        '/settings',
+        '/assistance',
+        '/help',
+        '/support',
+      ]) {
+        expect(paths).toContain(expected)
+      }
+      for (const hidden of ['/people', '/companies', '/courses/exchange', '/admin']) {
+        expect(paths).not.toContain(hidden)
+      }
+    }
+  })
+
+  it('shows clean Participant-only LMS navigation', () => {
+    const paths = navigation(internalLms, [], fullPortal, '/lms', false, ['participant']).flatMap((g) =>
+      g.items.map((i) => i.to),
+    )
+    expect(paths).toEqual([
+      '/',
+      '/calendar',
+      '/files',
+      '/chat',
+      '/chats/forum',
+      '/notifications',
+      '/announcements',
+      '/lms',
+      '/my-reviews',
+      '/profile',
+      '/settings',
+      '/assistance',
+      '/help',
+      '/support',
+    ])
+    for (const hidden of [
+      '/templates',
+      '/jobs',
+      '/orders',
+      '/changes',
+      '/finance',
+      '/profile/contracts',
+      '/readiness',
+      '/delivery',
+      '/people',
+      '/companies',
+      '/courses/exchange',
+    ]) {
+      expect(paths).not.toContain(hidden)
+    }
+  })
+
+  it('unions routes for multi-role users without admin permissions', () => {
+    const items = navigation(internalLms, [], fullPortal, '/', false, ['client', 'lecturer']).flatMap(
+      (g) => g.items,
+    )
+    const paths = items.map((item) => item.to)
+    for (const expected of [
+      '/companies',
+      '/people',
+      '/courses/exchange',
+      '/jobs',
+      '/orders',
+      '/delivery',
+      '/changes',
+      '/my-reviews',
+      '/lms',
+    ]) {
+      expect(paths).toContain(expected)
+    }
+    expect(items.find((i) => i.to === '/companies')?.label).toBe('Unternehmen')
+    expect(items.find((i) => i.to === '/people')?.label).toBe('Personen')
+    expect(items.find((i) => i.to === '/profile/contracts')?.label).toBe('Meine Verträge')
+  })
+
+  it('keeps full permission-based admin navigation when admin/management role or adminAccess permission is present', () => {
+    const paths = navigation(
+      internalLms,
+      ['organisations.manage', 'users.manage'],
+      fullPortal,
+      '/admin',
+      false,
+      ['client'],
+    ).flatMap((g) => g.items.map((i) => i.to))
+    expect(paths).toContain('/admin')
+    expect(paths).toContain('/admin/accounts')
+    expect(paths).toContain('/companies')
+  })
+})

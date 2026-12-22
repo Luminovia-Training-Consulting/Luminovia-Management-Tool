@@ -36,6 +36,8 @@ use tokio::{net::TcpListener, time::timeout};
 
 const BODY_LIMIT: usize = 16 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+#[cfg(feature = "finance-db")]
+const IMPORT_TIMEOUT: Duration = Duration::from_secs(40);
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(8);
 
 // IDs correlate responses within this process. They can repeat across restarts
@@ -241,9 +243,10 @@ fn request_budget(path: &str, method: &axum::http::Method) -> Duration {
     if cfg!(feature = "finance-db") && path == "/functions/v1/mail-admin" {
         return Duration::from_secs(32);
     }
-    // A package creates a template, sessions, job, files and a replay receipt
-    // in one transaction. Allow for several bounded statements while staying
-    // below the proxy's 12 s response deadline. Reads keep the short deadline.
+    // Import, batch, export, and document-reservation RPCs run multi-step
+    // transactions with an extended 15 s PostgreSQL statement_timeout. Allow
+    // up to 40 s while staying below the proxy's 45 s response deadline. Reads
+    // outside these endpoints keep the short deadline.
     #[cfg(feature = "finance-db")]
     if method == axum::http::Method::POST
         && (luminovia_backend::invoice_repository::IMPORT_ROUTES.contains(&path)
@@ -251,11 +254,16 @@ fn request_budget(path: &str, method: &axum::http::Method) -> Duration {
                 path,
                 "/rest/v1/rpc/company_import_course_json"
                     | "/rest/v1/rpc/company_import_course_json_batch_item"
+                    | "/rest/v1/rpc/platform_json_plan"
                     | "/rest/v1/rpc/course_json_batch_existing"
+                    | "/rest/v1/rpc/course_json_export"
+                    | "/rest/v1/rpc/course_catalogue_json_apply"
+                    | "/rest/v1/rpc/import_training_blocks"
+                    | "/rest/v1/rpc/import_table_row"
                     | "/rest/v1/rpc/reserve_document"
             ))
     {
-        return Duration::from_secs(10);
+        return IMPORT_TIMEOUT;
     }
     #[cfg(not(feature = "finance-db"))]
     let _ = method;
@@ -270,13 +278,20 @@ fn import_deadline_is_exact_and_inside_the_proxy_window() {
         .iter()
         .copied()
         .chain([
-            "/rest/v1/rpc/reserve_document",
+            "/rest/v1/rpc/company_import_course_json",
+            "/rest/v1/rpc/company_import_course_json_batch_item",
+            "/rest/v1/rpc/platform_json_plan",
             "/rest/v1/rpc/course_json_batch_existing",
+            "/rest/v1/rpc/course_json_export",
+            "/rest/v1/rpc/course_catalogue_json_apply",
+            "/rest/v1/rpc/import_training_blocks",
+            "/rest/v1/rpc/import_table_row",
+            "/rest/v1/rpc/reserve_document",
         ])
     {
         let budget = request_budget(path, &Method::POST);
-        assert!(budget >= REQUEST_TIMEOUT && budget < Duration::from_secs(12));
-        assert_eq!(budget, Duration::from_secs(10));
+        assert!(budget >= REQUEST_TIMEOUT && budget < Duration::from_secs(45));
+        assert_eq!(budget, Duration::from_secs(40));
         assert_eq!(request_budget(path, &Method::GET), REQUEST_TIMEOUT);
         assert_eq!(
             request_budget(&format!("{path}/extra"), &Method::POST),

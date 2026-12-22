@@ -13,7 +13,8 @@ export type DispatchAction =
   | { kind: 'select'; id: string }
   | { kind: 'create'; contact: NewContact }
 function target(ctx: CompanyContext, company: Company) {
-  if (company.archived_at || !companyAccess(ctx.permissions)) throw new Error('denied')
+  if (company.archived_at || (!companyAccess(ctx.permissions) && !ctx.companySelfService))
+    throw new Error('denied')
   return { p_organisation_id: z.uuid().parse(company.id) }
 }
 function checked(company: Company, raw: unknown) {

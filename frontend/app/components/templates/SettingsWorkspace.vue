@@ -11,6 +11,7 @@ import AccountPush from '~/components/templates/AccountPush.vue'
 import AccountDelivery from '~/components/templates/AccountDelivery.vue'
 import AccountRetention from '~/components/templates/AccountRetention.vue'
 import PageTitle from '~/components/atoms/PageTitle.vue'
+import Alert from '~/components/ui/Alert.vue'
 
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
@@ -32,8 +33,8 @@ watch(
 </script>
 <template>
   <section v-if="ctx" :key="revision" class="mx-auto grid w-full max-w-5xl min-w-0 gap-5">
-    <PageTitle title="Einstellungen" :level="1" />
-    <p v-if="!ctx.writable" role="status">Die Einstellungen sind momentan schreibgeschützt.</p>
+    <PageTitle title="Einstellungen" :level="2" />
+    <Alert v-if="!ctx.writable" tone="info">Die Einstellungen sind momentan schreibgeschützt.</Alert>
     <AccountPanel :ctx="ctx" />
     <AccountAuthenticator v-if="ctx.writable" :ctx="ctx" />
     <AccountLayout v-if="!ctx.academy" :ctx="ctx" />

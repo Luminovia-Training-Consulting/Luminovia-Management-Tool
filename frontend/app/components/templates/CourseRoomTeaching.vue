@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { RefreshCw } from 'lucide-vue-next'
 import CourseClassroom from '~/components/organisms/CourseClassroom.vue'
 import CourseAttendance from './CourseAttendance.vue'
 import CourseProgress from './CourseProgress.vue'
@@ -9,7 +10,9 @@ import CourseAssignments from './CourseAssignments.vue'
 import CourseSubmissions from './CourseSubmissions.vue'
 import AcademyPlanning from './AcademyPlanning.vue'
 import CourseSeriesRevision from './CourseSeriesRevision.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
 import type { ClassroomChange, CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
 
 defineProps<{
@@ -18,7 +21,7 @@ defineProps<{
   run: string
   zone: string | null
   permissions: readonly string[]
-  section?: 'teaching' | 'materials' | 'assignments' | 'submissions'
+  section?: 'teaching' | 'materials' | 'assignments' | 'submissions' | 'lti'
   busy: boolean
   locked: boolean
   error: string
@@ -33,20 +36,14 @@ defineEmits<{
 </script>
 
 <template>
-  <p v-if="busy" role="status">Änderung wird gespeichert …</p>
-  <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
-  <AcademyPlanning
-    v-if="workspace.academy && workspace.access.manager"
-    :room="workspace"
-    :disabled="busy || locked"
-    @reload="$emit('refresh')"
-  />
-  <CourseSeriesRevision
-    v-if="workspace.academy && workspace.access.manager && workspace.writable"
-    :run="run"
-    :disabled="busy || locked"
-    @changed="$emit('refresh')"
-  />
+  <Alert v-if="busy" tone="info">Änderung wird gespeichert …</Alert>
+  <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+  <Card v-if="workspace.academy && workspace.access.manager" class="min-w-0 p-4">
+    <AcademyPlanning :room="workspace" :disabled="busy || locked" @reload="$emit('refresh')" />
+  </Card>
+  <Card v-if="workspace.academy && workspace.access.manager && workspace.writable" class="min-w-0 p-4">
+    <CourseSeriesRevision :run="run" :disabled="busy || locked" @changed="$emit('refresh')" />
+  </Card>
   <CourseStudio
     v-if="(workspace.academy || workspace.lms) && (workspace.access.learner || workspace.access.staff)"
     :room="workspace"
@@ -98,7 +95,7 @@ defineEmits<{
     :disabled="busy || locked"
     :eager="Boolean(eagerCoursework)"
   />
-  <CourseCloseout
+  <Card
     v-if="
       !workspace.academy &&
       workspace.lms &&
@@ -106,20 +103,30 @@ defineEmits<{
       permissions.includes('courses.manage') &&
       ctx
     "
-    :key="run"
-    :ctx="{ ...ctx, permissions }"
-    :run="run"
-    :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
-  />
+    class="min-w-0 p-4"
+  >
+    <CourseCloseout
+      :key="run"
+      :ctx="{ ...ctx, permissions }"
+      :run="run"
+      :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
+    />
+  </Card>
   <CourseGradebook
     v-if="workspace.lms && (workspace.access.staff || workspace.access.learner)"
     :room="workspace"
   />
-  <CourseAttendance
-    v-if="workspace.registerSessions.length"
-    :room="workspace"
-    :zone="zone ?? workspace.zone ?? null"
-    @download="$emit('download', $event)"
-  />
-  <Button variant="outline" :disabled="busy" @click="$emit('refresh')">Unterricht aktualisieren</Button>
+  <Card v-if="workspace.registerSessions.length" class="min-w-0 p-4">
+    <CourseAttendance
+      :room="workspace"
+      :zone="zone ?? workspace.zone ?? null"
+      @download="$emit('download', $event)"
+    />
+  </Card>
+  <div class="flex justify-start">
+    <Button variant="outline" :disabled="busy" @click="$emit('refresh')">
+      <RefreshCw class="size-4" aria-hidden="true" />
+      Unterricht aktualisieren
+    </Button>
+  </div>
 </template>

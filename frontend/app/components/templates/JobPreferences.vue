@@ -10,6 +10,7 @@ import {
   toggleOption,
   type LecturerPreferences,
 } from '~/lib/job-matching'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Input from '~/components/ui/Input.vue'
@@ -83,7 +84,9 @@ function toggle(value: boolean) {
           <label>Unterricht ab<Input v-model="start" type="time" :required="!!end" /></label>
           <label>Unterricht bis<Input v-model="end" type="time" :required="!!start" /></label>
         </div>
-        <p v-if="start && end && start >= end" role="alert">Das Ende muss nach dem Beginn liegen.</p>
+        <Alert v-if="start && end && start >= end" tone="warning" role="alert">
+          Das Ende muss nach dem Beginn liegen.
+        </Alert>
         <Button
           variant="outline"
           :aria-pressed="draft.urgent_cover"
@@ -93,8 +96,8 @@ function toggle(value: boolean) {
           }}</Button
         >
         <Button type="submit" :disabled="!!start && !!end && start >= end">Präferenzen speichern</Button>
-        <p v-if="error" role="alert">{{ error }}</p>
-        <p v-if="saved" role="status">Präferenzen gespeichert.</p>
+        <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+        <Alert v-if="saved" tone="success">Präferenzen gespeichert.</Alert>
       </fieldset>
     </form>
   </Disclosure>

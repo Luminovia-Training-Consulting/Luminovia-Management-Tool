@@ -152,6 +152,7 @@ const academyRoutes = new Set([
   '/security',
   '/notifications',
   '/analytics/learning',
+  '/finance/analytics/learning',
   '/administration',
   '/administration/audit',
   '/administration/mail',
@@ -165,6 +166,49 @@ const academyRoutes = new Set([
   '/lti/authorize',
   '/lti/selection',
 ])
+const commonRoleRoutes = new Set([
+  '/',
+  '/calendar',
+  '/files',
+  '/chat',
+  '/chats/forum',
+  '/notifications',
+  '/announcements',
+  '/profile',
+  '/settings',
+  '/assistance',
+  '/help',
+  '/support',
+])
+const clientRoutes = new Set([
+  '/search',
+  '/courses',
+  '/templates',
+  '/courses/exchange',
+  '/readiness',
+  '/companies',
+  '/people',
+  '/finance',
+  '/profile/contracts',
+])
+const lecturerRoutes = new Set([
+  '/search',
+  '/jobs',
+  '/orders',
+  '/courses',
+  '/templates',
+  '/readiness',
+  '/lms',
+  '/delivery',
+  '/my-reviews',
+  '/changes',
+  '/finance',
+  '/profile/contracts',
+])
+const participantRoutes = new Set(['/lms', '/my-reviews'])
+function normalizeActivePath(path: string) {
+  return path.replace(/^\/(?:client|admin)(?=\/finance(?:\/|$))/, '')
+}
 export function editionAllows(flags: Installation, path: string) {
   if (flags.academy) return academyRoutes.has(path)
   return ![
@@ -175,31 +219,62 @@ export function editionAllows(flags: Installation, path: string) {
     '/timetable',
   ].includes(path)
 }
+export function hasAdminAccess(permissions: readonly string[]) {
+  return adminAccess.some((p) => permissions.includes(p))
+}
 export function navigation(
   flags: Installation,
   permissions: readonly string[],
   paths: ReadonlySet<string>,
   path: string,
   academyAdmin = false,
+  roles?: readonly string[],
 ) {
+  const hasStaffOrAdmin =
+    Boolean(roles?.some((r) => r === 'admin' || r === 'management')) || hasAdminAccess(permissions)
+  const isClient = Boolean(roles?.includes('client'))
+  const isLecturer = Boolean(roles?.some((r) => r === 'lecturer' || r === 'senior_lecturer'))
+  const isParticipant = Boolean(roles?.includes('participant'))
+  const roleFiltered =
+    !flags.academy && Boolean(roles?.length) && !hasStaffOrAdmin && (isClient || isLecturer || isParticipant)
+  const allowedByRole = new Set(commonRoleRoutes)
+  if (roleFiltered) {
+    if (isClient) for (const route of clientRoutes) allowedByRole.add(route)
+    if (isLecturer) for (const route of lecturerRoutes) allowedByRole.add(route)
+    if (isParticipant) for (const route of participantRoutes) allowedByRole.add(route)
+  }
+  const clientOnly = roleFiltered && isClient && !isLecturer
+  const labelFor = (link: Page) => {
+    if (!clientOnly) return link.label
+    if (link.to === '/companies') return 'Mein Unternehmen'
+    if (link.to === '/people') return 'Dozenten & Bewertungen'
+    if (link.to === '/profile/contracts') return 'Verträge'
+    return link.label
+  }
   const groups = (flags.academy ? academy : portal)
     .map((group) => ({
       ...group,
-      items: group.items.filter(
-        (link) =>
-          paths.has(link.to) &&
-          (!link.learning || flags.lms) &&
-          (!link.academyAdmin || academyAdmin) &&
-          (!link.any || link.any.some((p) => permissions.includes(p))),
-      ),
+      items: group.items.filter((link) => {
+        if (!paths.has(link.to)) return false
+        if (link.learning && !flags.lms) return false
+        if (link.academyAdmin && !academyAdmin) return false
+        if (roleFiltered) return allowedByRole.has(link.to)
+        return !link.any || link.any.some((p) => permissions.includes(p))
+      }),
     }))
     .filter((group) => group.items.length > 0)
+  const normalizedPath = normalizeActivePath(path)
   const current = groups
     .flatMap((g) => g.items)
-    .filter((link) => path === link.to || path.startsWith(link.to + '/'))
+    .filter((link) => normalizedPath === link.to || normalizedPath.startsWith(link.to + '/'))
     .sort((a, b) => b.to.length - a.to.length)[0]
   return groups.map((group) => ({
     ...group,
-    items: group.items.map(({ to, label, icon }) => ({ to, label, icon, active: to === current?.to })),
+    items: group.items.map((link) => ({
+      to: link.to,
+      label: labelFor(link),
+      icon: link.icon,
+      active: link.to === current?.to,
+    })),
   }))
 }

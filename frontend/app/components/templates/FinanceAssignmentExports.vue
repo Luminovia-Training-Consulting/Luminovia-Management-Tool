@@ -6,8 +6,9 @@ import { useScopedAction } from '~/composables/useScopedAction'
 import { saveBlob } from '~/lib/document-download'
 import { assignmentFile, assignmentPeriod, earningsFile } from '~/lib/finance-assignment'
 import type { FinanceMode } from '~/lib/finance'
+import ExportButton from '~/components/atoms/ExportButton.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Input from '~/components/ui/Input.vue'
-import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 const props = defineProps<{ mode: FinanceMode }>()
 const now = DateTime.local(),
@@ -49,26 +50,30 @@ function download(kind: 'csv' | 'json' | 'earnings') {
       <h2 class="font-semibold">
         {{ mode === 'staff' ? 'Honorare und Auftragsabrechnung' : 'Meine Honorare' }}
       </h2>
-      <Button variant="outline" :disabled="busy || !data" @click="download('earnings')"
-        >Honorare als CSV</Button
+      <ExportButton format="csv" :disabled="busy || !data" @click="download('earnings')"
+        >Honorare als CSV</ExportButton
       >
     </header>
     <template v-if="mode === 'staff'">
       <div class="flex flex-wrap items-end gap-2 text-sm">
         <label>Abrechnung von<Input type="date" v-model="p_from" :disabled="busy" /></label>
         <label>Abrechnung bis<Input type="date" v-model="p_through" :disabled="busy" /></label>
-        <Button :disabled="!period.success || busy || !data" @click="download('csv')"
-          >Aufträge als CSV</Button
+        <ExportButton
+          format="csv"
+          variant="default"
+          :disabled="!period.success || busy || !data"
+          @click="download('csv')"
+          >Aufträge als CSV</ExportButton
         >
-        <Button variant="outline" :disabled="!period.success || busy || !data" @click="download('json')"
-          >Aufträge als JSON</Button
+        <ExportButton format="json" :disabled="!period.success || busy || !data" @click="download('json')"
+          >Aufträge als JSON</ExportButton
         >
       </div>
-      <p v-if="!period.success">Bitte höchstens 93 Tage wählen.</p>
+      <Alert v-if="!period.success" tone="warning">Bitte höchstens 93 Tage wählen.</Alert>
     </template>
-    <p v-if="status" role="status">{{ status }}</p>
-    <p v-if="error || (!data && state === 'denied')" role="alert">
+    <Alert v-if="status" tone="info">{{ status }}</Alert>
+    <Alert v-if="error || (!data && state === 'denied')" tone="destructive">
       Export nicht verfügbar. Bitte Zugriff und Zeitraum prüfen.
-    </p>
+    </Alert>
   </Card>
 </template>

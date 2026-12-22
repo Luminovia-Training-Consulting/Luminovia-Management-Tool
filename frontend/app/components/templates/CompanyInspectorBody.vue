@@ -2,6 +2,7 @@
 import CompanyContacts from '~/components/molecules/CompanyContacts.vue'
 import CompanyMembers from '~/components/organisms/CompanyMembers.vue'
 import CompanyContracts from '~/components/templates/CompanyContracts.vue'
+import CompanyDispatch from '~/components/templates/CompanyDispatch.vue'
 import CompanyEdit from '~/components/templates/CompanyEdit.vue'
 import CompanyParticipants from '~/components/templates/CompanyParticipants.vue'
 import CompanyRoster from '~/components/templates/CompanyRoster.vue'
@@ -111,6 +112,13 @@ defineEmits<{
       :key="'presets-' + selected.id"
       :company="selected.id"
       :contacts="contactsState.rows"
+    />
+    <CompanyDispatch
+      v-if="detail && !selected.archived_at"
+      :key="'dispatch-' + selected.id"
+      :ctx="detail"
+      :company="selected"
+      @changed="$emit('refresh-contacts')"
     />
     <CompanyRoster
       v-if="detail && !selected.archived_at"

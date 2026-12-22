@@ -4,6 +4,8 @@ import { SlidersHorizontal, Wallet } from 'lucide-vue-next'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
+import { hasAdminAccess } from '~/lib/navigation'
 import {
   assignmentPreview,
   displayedPanels,
@@ -16,8 +18,10 @@ import {
 } from '~/lib/dashboard'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AssignmentPreview from '~/components/organisms/AssignmentPreview.vue'
+import DashboardQuickActions from '~/components/molecules/DashboardQuickActions.vue'
 import OverviewMetrics from '~/components/molecules/OverviewMetrics.vue'
 import DashboardFollowups from '~/components/molecules/DashboardFollowups.vue'
+import ParticipantOverviewPanel from '~/components/templates/ParticipantOverviewPanel.vue'
 import Button from '~/components/ui/Button.vue'
 import Skeleton from '~/components/ui/Skeleton.vue'
 import Agenda from '~/components/templates/Agenda.vue'
@@ -27,6 +31,7 @@ import Disclosure from '~/components/ui/Disclosure.vue'
 const PersonalMonthPanel = defineAsyncComponent(() => import('./PersonalMonthPanel.vue'))
 const showMonth = ref(false)
 const { session, permissions } = usePortalAuth()
+const { roles } = useSessionRoles(() => !hasAdminAccess(permissions.value))
 const actor = computed(() => session.value?.user.id ?? '')
 // Navigation away immediately after login must not start a fleet of private reads.
 const settled = ref(false)
@@ -89,6 +94,16 @@ const {
 )
 const dates = computed(() => (summary.value ? assignmentPreview(summary.value, feeMap.value) : []))
 const hasSide = computed(() => dates.value.length || summary.value?.suggestions.length)
+const showParticipantOverview = computed(() =>
+  Boolean(
+    scope.value &&
+    !scope.value.summary &&
+    !scope.value.teaching &&
+    !scope.value.company &&
+    !scope.value.manage &&
+    roles.value.includes('participant'),
+  ),
+)
 const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new Date())
 </script>
 <template>
@@ -117,6 +132,12 @@ const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new D
     <AsyncState v-else-if="!scope" :state="scopeState" @retry="refresh" />
     <OverviewMetrics v-else-if="summary" :company="scope.company" :summary="summary" />
     <AsyncState v-else-if="scope.summary" :state="summaryState" @retry="retrySummary" />
+    <DashboardQuickActions
+      v-if="scope && (scope.company || scope.teaching)"
+      :company="scope.company"
+      :teaching="scope.teaching"
+    />
+    <ParticipantOverviewPanel v-if="showParticipantOverview" />
     <AsyncState
       v-if="request && !layout && layoutState !== 'loading'"
       :state="layoutState"

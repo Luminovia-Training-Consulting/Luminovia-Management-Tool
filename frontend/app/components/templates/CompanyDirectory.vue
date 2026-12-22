@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import SearchField from '~/components/atoms/SearchField.vue'
-import AsyncState from '~/components/molecules/AsyncState.vue'
 import CompanyListCard from '~/components/organisms/CompanyListCard.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
 import CompanyEdit from '~/components/templates/CompanyEdit.vue'
 import CompanyInspectorBody from '~/components/templates/CompanyInspectorBody.vue'
+import CompanySelfService from '~/components/templates/CompanySelfService.vue'
 import CompanyTransfer from '~/components/templates/CompanyTransfer.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -40,7 +40,7 @@ const {
 </script>
 
 <template>
-  <AsyncState v-if="!canView" state="denied" />
+  <CompanySelfService v-if="!canView" />
   <div v-else class="flex items-start gap-6">
     <section class="grid min-w-0 flex-1 gap-4" aria-label="Unternehmensverzeichnis">
       <SearchField
@@ -71,6 +71,7 @@ const {
       :open="!!selected"
       :title="selected?.name ?? 'Unternehmen'"
       :description="[selected?.city, selected?.country].filter(Boolean).join(', ')"
+      wide
       @update:open="!$event && (selected = undefined)"
     >
       <template v-if="selected" #metadata>

@@ -5,13 +5,16 @@ import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 
-withDefaults(defineProps<{ open?: boolean; title: string; description?: string }>(), { open: false })
+const props = withDefaults(
+  defineProps<{ open?: boolean; title: string; description?: string; wide?: boolean }>(),
+  { open: false, wide: false },
+)
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
 const query = typeof window === 'undefined' ? undefined : window.matchMedia('(min-width: 80rem)')
-const wide = ref(Boolean(query?.matches))
+const isDesktop = ref(Boolean(query?.matches))
 function resize() {
-  wide.value = Boolean(query?.matches)
+  isDesktop.value = Boolean(query?.matches)
 }
 onMounted(() => {
   resize()
@@ -21,7 +24,11 @@ onUnmounted(() => query?.removeEventListener('change', resize))
 </script>
 
 <template>
-  <aside v-if="open && wide" :aria-label="title" class="sticky top-20 w-80 max-w-full shrink-0 self-start">
+  <aside
+    v-if="open && isDesktop"
+    :aria-label="title"
+    :class="['sticky top-20 max-w-full shrink-0 self-start', props.wide ? 'w-80 xl:w-[28rem]' : 'w-80']"
+  >
     <Card
       class="flex max-h-[calc(100dvh-6.25rem)] flex-col overflow-hidden rounded-xl border border-hairline bg-surface p-0 shadow-none"
     >
@@ -51,7 +58,7 @@ onUnmounted(() => query?.removeEventListener('change', resize))
     </Card>
   </aside>
   <PanelDrawer
-    v-else-if="!wide"
+    v-else-if="!isDesktop"
     :open="open"
     :title="title"
     :description="description"

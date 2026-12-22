@@ -48,15 +48,22 @@ describe('course import upload retries', () => {
   })
 
   it('pauses the batch after a repeated upload timeout', async () => {
-    const plan = await attempts()
-    const importer = vi.fn(async () => courseJsonUploadFailure(new DOMException('timeout', 'TimeoutError')))
-    const result = await applyCourseJsonBatch(plan, importer)
-    expect(importer).toHaveBeenCalledTimes(2)
-    expect(result.map((row) => row.status)).toEqual(['failed'])
-    const failed = result[0]
-    if (failed?.status !== 'failed') throw new Error('Expected failed upload')
-    expect(courseJsonContext(failed.error).step).toBe('upload')
-    expect(temporaryUploadFailure(failed.error)).toBe(true)
+    vi.useFakeTimers()
+    try {
+      const plan = await attempts()
+      const importer = vi.fn(async () => courseJsonUploadFailure(new DOMException('timeout', 'TimeoutError')))
+      const promise = applyCourseJsonBatch(plan, importer)
+      await vi.runAllTimersAsync()
+      const result = await promise
+      expect(importer).toHaveBeenCalledTimes(4)
+      expect(result.map((row) => row.status)).toEqual(['failed'])
+      const failed = result[0]
+      if (failed?.status !== 'failed') throw new Error('Expected failed upload')
+      expect(courseJsonContext(failed.error).step).toBe('upload')
+      expect(temporaryUploadFailure(failed.error)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('preserves cancellation and does not retry ordinary validation errors', () => {

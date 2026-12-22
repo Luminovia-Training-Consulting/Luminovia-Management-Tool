@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'
@@ -50,12 +52,18 @@ const emit = defineEmits<{
       Steueranteile sind nicht erfasst.
     </p>
     <div class="flex flex-wrap gap-2">
-      <Button :disabled="busy || !selectedCount" @click="emit('export', 'csv')">CSV exportieren</Button>
-      <Button :disabled="busy || !selectedCount" variant="outline" @click="emit('export', 'json')"
-        >JSON exportieren</Button
+      <ExportButton
+        format="csv"
+        variant="default"
+        :disabled="busy || !selectedCount"
+        @click="emit('export', 'csv')"
+        >CSV exportieren</ExportButton
+      >
+      <ExportButton format="json" :disabled="busy || !selectedCount" @click="emit('export', 'json')"
+        >JSON exportieren</ExportButton
       >
     </div>
-    <p role="status" class="break-words">{{ success }}</p>
+    <Alert v-if="success" tone="success">{{ success }}</Alert>
   </Card>
-  <p v-if="errorText" role="alert" class="text-destructive">{{ errorText }}</p>
+  <Alert v-if="errorText" tone="destructive">{{ errorText }}</Alert>
 </template>

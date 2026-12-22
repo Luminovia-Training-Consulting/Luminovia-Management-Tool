@@ -2,7 +2,8 @@
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { RouterLink } from 'vue-router'
 import { money } from '~/lib/finance'
-import { Download, FileText } from 'lucide-vue-next'
+import { Download, FilePlus2, FileText } from 'lucide-vue-next'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -29,11 +30,23 @@ const date = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 
     <p class="text-sm text-muted-foreground">
       Angenommen am {{ date.format(new Date(allocation.created_at)) }}
     </p>
-    <RouterLink
-      :to="{ path: '/finance', query: { claim: allocation.id } }"
-      class="block text-sm text-primary underline"
-      >Honorar und Abrechnung</RouterLink
-    >
+    <div class="flex flex-wrap items-center gap-3">
+      <RouterLink
+        :to="{ path: '/finance', query: { claim: allocation.id } }"
+        class="text-sm text-primary underline"
+        >Honorar und Abrechnung</RouterLink
+      >
+      <Button
+        v-if="allocation.total_amount !== undefined && allocation.total_amount > 0"
+        as-child
+        variant="outline"
+        size="sm"
+      >
+        <RouterLink :to="{ path: '/finance', query: { invoice: 'new', claim: allocation.id } }">
+          <FilePlus2 aria-hidden="true" />Rechnung einreichen
+        </RouterLink>
+      </Button>
+    </div>
   </div>
   <section class="space-y-2">
     <h3 class="font-semibold">Auftragstermine</h3>
@@ -80,9 +93,9 @@ const date = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 
           </Button>
           <span v-else class="text-xs text-muted-foreground">Nicht verfügbar</span>
         </div>
-        <div v-if="failed === file.id" role="alert" class="text-sm text-danger">
+        <Alert v-if="failed === file.id" tone="destructive" class="mt-2">
           Download fehlgeschlagen. <Button variant="link" @click="$emit('retry')">Auftrag neu laden</Button>
-        </div>
+        </Alert>
       </li>
     </ul>
   </section>

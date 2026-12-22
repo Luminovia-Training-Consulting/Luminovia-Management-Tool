@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FilePlus2 } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import { ref } from 'vue'
 import { money, type FinanceError } from '~/lib/finance'
@@ -10,6 +11,15 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 defineProps<{ rows: Earning[]; staff: boolean; linked: boolean; failure?: FinanceError; loading: boolean }>()
 defineEmits<{ reconcile: [row: Earning]; retry: []; clear: []; series: [claim: string] }>()
 const limit = ref(25)
+function canSubmitInvoice(row: Earning) {
+  return (
+    !row.invoice_id &&
+    row.total_amount > 0 &&
+    !row.invoice_review_required &&
+    row.invoice_eligible_at !== null &&
+    Date.parse(row.invoice_eligible_at) <= Date.now()
+  )
+}
 </script>
 <template>
   <Card class="space-y-3">
@@ -36,24 +46,31 @@ const limit = ref(25)
           >
           <span class="font-semibold tabular-nums">{{ money(row.total_amount, row.currency) }}</span>
         </div>
-        <Button variant="outline" class="me-2" @click="$emit('reconcile', row)">{{
-          staff ? 'Auftragsabrechnung' : 'Auftragsbestätigung als PDF'
-        }}</Button>
-        <Button v-if="staff" variant="outline" class="me-2" @click="$emit('series', row.claim_id)"
-          >Teil- und Schlussrechnungen</Button
-        >
-        <Badge variant="secondary">{{ earningStatus[row.stage] }}</Badge>
-        <RouterLink
-          v-if="row.invoice_id"
-          class="ms-2 text-primary underline"
-          :to="{
-            path: '/finance',
-            query: staff
-              ? { mode: 'staff', reviewInvoice: row.invoice_id }
-              : { mode: 'personal', invoice: row.invoice_id },
-          }"
-          >Rechnung anzeigen</RouterLink
-        >
+        <div class="flex flex-wrap items-center gap-2">
+          <Button variant="outline" @click="$emit('reconcile', row)">{{
+            staff ? 'Auftragsabrechnung' : 'Auftragsbestätigung als PDF'
+          }}</Button>
+          <Button v-if="staff" variant="outline" @click="$emit('series', row.claim_id)"
+            >Teil- und Schlussrechnungen</Button
+          >
+          <Badge variant="secondary">{{ earningStatus[row.stage] }}</Badge>
+          <RouterLink
+            v-if="row.invoice_id"
+            class="text-primary underline"
+            :to="{
+              path: '/finance',
+              query: staff
+                ? { mode: 'staff', reviewInvoice: row.invoice_id }
+                : { mode: 'personal', invoice: row.invoice_id },
+            }"
+            >Rechnung anzeigen</RouterLink
+          >
+          <Button v-else-if="!staff && canSubmitInvoice(row)" as-child size="sm">
+            <RouterLink :to="{ path: '/finance', query: { invoice: 'new', claim: row.claim_id } }">
+              <FilePlus2 aria-hidden="true" />Rechnung einreichen
+            </RouterLink>
+          </Button>
+        </div>
         <p v-if="row.invoice_review_required">
           Abrechnungsprüfung
           {{

@@ -101,7 +101,7 @@ async function publishSelection() {
 
 <template>
   <main class="mx-auto max-w-2xl space-y-4 p-4">
-    <PageHeader title="Gewähltes Lernmaterial prüfen" :level="1" />
+    <PageHeader title="Gewähltes Lernmaterial prüfen" :level="2" />
     <StatusNotice v-if="state === 'invalid'" tone="destructive">
       {{ failedMessage }}
     </StatusNotice>

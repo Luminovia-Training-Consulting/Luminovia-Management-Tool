@@ -1,14 +1,65 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { localReview, matchReview, reviewedAction } from '../app/lib/exchange-review'
 import { exchangeError } from '../app/lib/exchange-errors'
 import { inspectPackages } from '../app/lib/exchange-inspect'
+import { reviewDestination, type ExchangeContext } from '../app/lib/course-exchange'
 import { courseJsonExample, courseJsonSha256 } from '../shared/courses/course-json-package'
+import { courseJsonFailure, temporaryRpcFailure } from '../shared/courses/course-json-context'
 import { prepareCourseJsonImport } from '../shared/courses/prepare'
 import { exportMaterials } from '../shared/courses/export-materials'
-import { createCourseJsonBatchPlan } from '../shared/courses/course-json-batch'
+import {
+  applyCourseJsonBatch,
+  createCourseJsonBatchPlan,
+  readCourseJsonBatch,
+  type CourseJsonBatchAttempt,
+} from '../shared/courses/course-json-batch'
+import type { CourseJsonExistingCandidate } from '../shared/courses/course-json-batch-existing'
 const actor = '86027c97-4536-4518-878d-37aaf37a3c30'
 const company = '4feb9bf8-a954-4a56-886a-2862c55de1b9'
 const staff = { scope: 'staff', offers: true, companies: [{ id: company, name: 'Company' }] } as const
+function mockExchangeContext(
+  rpcImpl: (
+    name: string,
+    args: { p_items: CourseJsonExistingCandidate[] },
+  ) => {
+    data: unknown
+    error: unknown
+    status: number
+  },
+): ExchangeContext {
+  const session = {
+    access_token: 'test-token',
+    user: { id: actor },
+  }
+  const client = {
+    auth: {
+      getSession: async () => ({ data: { session }, error: null }),
+    },
+    rpc: (name: string, args: { p_items: CourseJsonExistingCandidate[] }) => {
+      const builder = {
+        setHeader: () => builder,
+        abortSignal: async () => rpcImpl(name, args),
+      }
+      return builder
+    },
+  }
+  return {
+    client: client as unknown as ExchangeContext['client'],
+    session: session as unknown as ExchangeContext['session'],
+    permissions: ['courses.manage', 'jobs.manage'],
+    signal: new AbortController().signal,
+    config: { supabaseUrl: 'https://example.supabase.co', supabasePublishableKey: 'anon' },
+  }
+}
+function candidate(index: number): CourseJsonExistingCandidate {
+  return {
+    key: 'item-' + index,
+    organisation_id: company,
+    kind: 'course_run',
+    title: 'Course ' + index,
+    sessions: [{ starts_at: '2026-06-01T09:00:00Z', ends_at: '2026-06-01T12:00:00Z' }],
+  }
+}
 describe('nuxt course import and durable file references', () => {
   it('uses the pinned document for a staff import and strips internal IDs on export', async () => {
     const bytes = new TextEncoder().encode('abc')
@@ -155,5 +206,106 @@ describe('nuxt course import and durable file references', () => {
     expect(
       exchangeError({ code: '22023', message: 'course_json_delivery_meeting_required' }).message,
     ).toContain('Besprechungslink')
+  })
+  it('classifies temporary RPC and gateway failures accurately', () => {
+    expect(temporaryRpcFailure({ status: 408 })).toBe(true)
+    expect(temporaryRpcFailure({ status: 502 })).toBe(true)
+    expect(temporaryRpcFailure({ status: 503 })).toBe(true)
+    expect(temporaryRpcFailure({ status: 504 })).toBe(true)
+    expect(temporaryRpcFailure({ code: '40001' })).toBe(true)
+    expect(temporaryRpcFailure({ code: '40P01' })).toBe(true)
+    expect(temporaryRpcFailure({ code: '57014' })).toBe(true)
+    expect(temporaryRpcFailure(new DOMException('timeout', 'TimeoutError'))).toBe(true)
+    expect(temporaryRpcFailure(new TypeError('Failed to fetch'))).toBe(true)
+    expect(
+      temporaryRpcFailure({ code: '', message: 'NetworkError when attempting to fetch resource.' }),
+    ).toBe(true)
+    expect(temporaryRpcFailure({ status: 429 })).toBe(false)
+    expect(temporaryRpcFailure({ status: 403, code: '42501' })).toBe(false)
+    expect(temporaryRpcFailure(new Error('invalid_input'))).toBe(false)
+  })
+  it('chunks reviewDestination calls over 25 items and retries transient 408/504/57014 errors', async () => {
+    const items = Array.from({ length: 53 }, (_, i) => candidate(i))
+    const chunkSizes: number[] = []
+    let call = 0
+    const ctx = mockExchangeContext((name, args) => {
+      expect(name).toBe('course_json_batch_existing')
+      chunkSizes.push(args.p_items.length)
+      call++
+      if (call === 1) return { data: null, error: { message: 'timeout' }, status: 408 }
+      if (call === 2) return { data: null, error: { message: 'gateway' }, status: 504 }
+      if (call === 4) return { data: null, error: { code: '57014', message: 'canceled' }, status: 500 }
+      const data = Object.fromEntries(
+        args.p_items.map((item) => [
+          item.key,
+          item.key === 'item-0' || item.key === 'item-52'
+            ? [{ id: actor, label: item.title, kind: 'course_run' as const }]
+            : [],
+        ]),
+      )
+      return { data, error: null, status: 200 }
+    })
+    const merged = await reviewDestination(ctx, items, [0, 0, 0])
+    expect(chunkSizes).toEqual([25, 25, 25, 25, 25, 3])
+    expect(Object.keys(merged)).toHaveLength(53)
+    expect(merged['item-0']).toHaveLength(1)
+    expect(merged['item-52']).toHaveLength(1)
+  })
+  it('keeps single RPC call for 25 or fewer items and rejects unknown candidate keys', async () => {
+    const items = Array.from({ length: 25 }, (_, i) => candidate(i))
+    let calls = 0
+    const ctx = mockExchangeContext((_name, args) => {
+      calls++
+      return {
+        data: Object.fromEntries(args.p_items.map((item) => [item.key, []])),
+        error: null,
+        status: 200,
+      }
+    })
+    const result = await reviewDestination(ctx, items, [0, 0, 0])
+    expect(calls).toBe(1)
+    expect(Object.keys(result)).toHaveLength(25)
+
+    const badCtx = mockExchangeContext(() => ({
+      data: { unexpected: [] },
+      error: null,
+      status: 200,
+    }))
+    await expect(reviewDestination(badCtx, [candidate(1)], [0, 0, 0])).rejects.toThrow('unknown_candidate')
+  })
+  it('retries 408/504/57014 in applyCourseJsonBatch and continues past one exhausted 408 item', async () => {
+    const first = courseJsonExample('course')
+    const second = structuredClone(first)
+    second.course.title += ' 2'
+    const third = structuredClone(first)
+    third.course.title += ' 3'
+    const entries = await readCourseJsonBatch(
+      [first, second, third].map((data, i) => new File([JSON.stringify(data)], `batch-${i}.json`)),
+    )
+    const ready = entries.filter((entry) => entry.status === 'ready')
+    const plan = await createCourseJsonBatchPlan(
+      ready.map((entry) => ({ entry, organisationId: company, publish: false, assign: false })),
+      actor,
+    )
+    const callsByKey = new Map<string, number>()
+    const importer = vi.fn(async (attempt: CourseJsonBatchAttempt) => {
+      const count = (callsByKey.get(attempt.key) ?? 0) + 1
+      callsByKey.set(attempt.key, count)
+      if (attempt.key === plan[0]!.key) {
+        courseJsonFailure({ message: 'request timeout' }, { status: 408 })
+      }
+      if (attempt.key === plan[1]!.key && count === 1) {
+        throw { code: '57014', message: 'statement timeout' }
+      }
+      if (attempt.key === plan[1]!.key && count === 2) {
+        courseJsonFailure({ message: 'gateway timeout' }, { status: 504 })
+      }
+      return 'imported-' + attempt.key
+    })
+    const outcomes = await applyCourseJsonBatch(plan, importer, { retryDelaysMs: [0, 0, 0] })
+    expect(outcomes.map((item) => item.status)).toEqual(['failed', 'imported', 'imported'])
+    expect(callsByKey.get(plan[0]!.key)).toBe(4)
+    expect(callsByKey.get(plan[1]!.key)).toBe(3)
+    expect(callsByKey.get(plan[2]!.key)).toBe(1)
   })
 })

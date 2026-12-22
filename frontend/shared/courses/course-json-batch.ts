@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import { parseInstantPoint } from './dates'
 import { isCourseJsonSessionFailure } from './course-json-session'
-import { courseJsonContext, temporaryUploadFailure } from './course-json-context'
+import { courseJsonContext, temporaryRpcFailure, temporaryUploadFailure } from './course-json-context'
 import type { CourseJsonExistingCandidate } from './course-json-batch-existing'
 import { consumePackageEntry } from './course-package-archive'
 import {
@@ -354,6 +354,24 @@ export async function createCourseJsonBatchPlan(
   return attempts
 }
 
+const defaultRetryDelaysMs = [500, 1500, 3000] as const
+
+async function sleepWithSignal(ms: number, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  if (ms <= 0) return
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 /** Keep scans and assignment locks bounded. Possession of a plan confers no native write permission. */
 export async function applyCourseJsonBatch<T>(
   attempts: readonly CourseJsonBatchAttempt[],
@@ -362,11 +380,13 @@ export async function applyCourseJsonBatch<T>(
     signal?: AbortSignal
     onOutcome?: (outcome: CourseJsonBatchOutcome<T>) => void
     importedKeys?: readonly string[]
+    retryDelaysMs?: readonly number[]
   },
 ): Promise<CourseJsonBatchOutcome<T>[]> {
   const active = attempts.filter(({ duplicateOf }) => duplicateOf === undefined)
   if (new Set(active.map(({ requestId }) => requestId)).size !== active.length)
     throw new Error('course_json_batch_duplicate_attempt')
+  const retryDelaysMs = options?.retryDelaysMs ?? defaultRetryDelaysMs
   const outcomes: CourseJsonBatchOutcome<T>[] = []
   const importedKeys = new Set(options?.importedKeys)
   for (const attempt of attempts) {
@@ -378,26 +398,18 @@ export async function applyCourseJsonBatch<T>(
       if (attempt.parallelBaseKey !== undefined && !importedKeys.has(attempt.parallelBaseKey))
         throw new Error('course_json_parallel_base_not_imported')
       let receipt: T
-      try {
-        receipt = await importer(attempt, options?.signal)
-      } catch (error) {
-        const code = error && typeof error === 'object' && 'code' in error ? error.code : null
-        const connectionLost =
-          (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) ||
-          (code === '' &&
-            Boolean(
-              error &&
-              typeof error === 'object' &&
-              'message' in error &&
-              typeof error.message === 'string' &&
-              /failed to fetch|networkerror|load failed/i.test(error.message),
-            ))
-        const uploadRetry = temporaryUploadFailure(error)
-        if (!uploadRetry && !connectionLost && code !== '40001' && code !== '40P01') throw error
-        options?.signal?.throwIfAborted()
-        await new Promise((resolve) => setTimeout(resolve, uploadRetry ? 1000 : 350))
-        options?.signal?.throwIfAborted()
-        receipt = await importer(attempt, options?.signal)
+      for (let retry = 0; ; retry++) {
+        try {
+          receipt = await importer(attempt, options?.signal)
+          break
+        } catch (error) {
+          options?.signal?.throwIfAborted()
+          const delay = retryDelaysMs[retry]
+          if (delay === undefined || (!temporaryUploadFailure(error) && !temporaryRpcFailure(error))) {
+            throw error
+          }
+          await sleepWithSignal(delay, options?.signal)
+        }
       }
       importedKeys.add(key)
       outcome = { key, name, status: 'imported', receipt }

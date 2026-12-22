@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Coins, ReceiptText } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceWorkspaceHeader from '~/components/molecules/FinanceWorkspaceHeader.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
@@ -11,6 +12,7 @@ import FinanceActionPanel from '~/components/templates/FinanceActionPanel.vue'
 import FinanceExpenses from '~/components/templates/FinanceExpenses.vue'
 import FinanceReviews from '~/components/templates/FinanceReviews.vue'
 import FinanceSeries from '~/components/templates/FinanceSeries.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import { useFinanceWorkspace } from '~/composables/useFinanceWorkspace'
 
@@ -85,7 +87,7 @@ const {
       @switch-mode="switchMode"
       @refresh="refresh(mode)"
     />
-    <p v-if="saved" role="status" class="text-sm">{{ saved }}</p>
+    <Alert v-if="saved" tone="success">{{ saved }}</Alert>
     <FinanceSeries
       v-if="series"
       :mode="mode"
@@ -116,21 +118,25 @@ const {
       />
     </PanelDrawer>
     <FinanceTotals :overview="overview" />
-    <Button v-if="mode === 'personal'" variant="outline" @click="series = 'personal'"
-      >Teil- und Schlussrechnungen</Button
-    >
-    <FinanceExpenses v-if="mode === 'staff' || canSubmit" :key="mode" :mode="mode" />
-    <FinanceReviews
-      v-if="mode === 'staff' || canSubmit"
-      :mode="mode"
-      :linked="reviewRequest"
-      @clear="switchMode(mode)"
-    />
-    <p v-if="confirmationBusy" role="status" class="text-sm">Auftragsbestätigung wird geladen …</p>
-    <p v-if="confirmationError" role="alert" class="text-sm text-destructive">{{ confirmationError }}</p>
-    <Button v-if="!earningsOpen" variant="outline" @click="loadEarnings()">Honorare anzeigen</Button>
+    <div class="flex flex-wrap items-start gap-2 [&>section:has(h2)]:basis-full">
+      <Button v-if="mode === 'personal'" variant="outline" @click="series = 'personal'"
+        ><ReceiptText aria-hidden="true" />Teil- und Schlussrechnungen</Button
+      >
+      <FinanceExpenses v-if="mode === 'staff' || canSubmit" :key="mode" :mode="mode" />
+      <FinanceReviews
+        v-if="mode === 'staff' || canSubmit"
+        :mode="mode"
+        :linked="reviewRequest"
+        @clear="switchMode(mode)"
+      />
+      <Button v-if="!earningsOpen" variant="outline" @click="loadEarnings()"
+        ><Coins aria-hidden="true" />Honorare anzeigen</Button
+      >
+    </div>
+    <Alert v-if="confirmationBusy" tone="info">Auftragsbestätigung wird geladen …</Alert>
+    <Alert v-if="confirmationError" tone="destructive">{{ confirmationError }}</Alert>
     <FinanceEarnings
-      v-else
+      v-if="earningsOpen"
       :rows="earnings"
       :loading="earningsLoading"
       :failure="earningsError"

@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import TemplateRemovalNotices from '~/components/molecules/TemplateRemovalNotices.vue'
 import TemplateDirectoryList from '~/components/organisms/TemplateDirectoryList.vue'
 import TemplateDirectoryInspector from '~/components/templates/TemplateDirectoryInspector.vue'
 import Button from '~/components/ui/Button.vue'
 import { useTemplateDirectory } from '~/composables/templates/useTemplateDirectory'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import { mayPlan } from '~/lib/course-planning'
 
 const {
@@ -41,13 +43,18 @@ const {
   confirm,
   execute,
 } = useTemplateDirectory()
+
+const { roles } = useSessionRoles(() => !mayPlan(permissions.value))
+const isCompany = computed(() => roles.value.includes('client'))
 </script>
 
 <template>
   <div class="flex items-start gap-6">
     <section class="grid min-w-0 flex-1 gap-4" aria-label="Kursvorlagen">
-      <div v-if="mayPlan(permissions)" class="flex flex-wrap gap-2">
-        <Button :disabled="saving || reviewing" @click="editor = 'new'">Vorlage anlegen</Button>
+      <div v-if="mayPlan(permissions) || isCompany" class="flex flex-wrap gap-2">
+        <Button v-if="mayPlan(permissions)" :disabled="saving || reviewing" @click="editor = 'new'"
+          >Vorlage anlegen</Button
+        >
         <Button variant="outline" as-child>
           <NuxtLink to="/courses/exchange">JSON-Import / Export</NuxtLink>
         </Button>

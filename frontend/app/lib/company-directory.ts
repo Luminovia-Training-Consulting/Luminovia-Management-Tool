@@ -56,6 +56,8 @@ export type CompanyContext = {
   session: Session
   permissions: readonly string[]
   signal: AbortSignal
+  /** Set strictly by CompanySelfService after membershipCompanies verifies ownership. */
+  companySelfService?: boolean
 }
 export type CompanySetup = 'eligible' | 'restricted' | SendResult
 export const companyLimit = 250
@@ -133,9 +135,15 @@ export function companyFailure(error: unknown) {
     : 'unavailable'
 }
 
-async function rpc(ctx: CompanyContext, route: string, args: Record<string, unknown>) {
+async function rpc(
+  ctx: CompanyContext,
+  route: string,
+  args: Record<string, unknown>,
+  allowSelfService = false,
+) {
   const { client, session, signal } = ctx
-  if (!companyAccess(ctx.permissions)) throw new Error('denied')
+  if (!companyAccess(ctx.permissions) && !(allowSelfService && ctx.companySelfService))
+    throw new Error('denied')
   await assertCurrent(client, session)
   signal.throwIfAborted()
   const { data, error } = await client
@@ -168,14 +176,15 @@ export async function readCompanyContacts(ctx: CompanyContext, companyId: string
     after,
   )
 }
-export async function readCompanyParticipants(ctx: CompanyContext, company: Company) {
-  if (company.archived_at || !ctx.permissions.includes('courses.manage')) throw new Error('denied')
+export async function readCompanyParticipants(ctx: CompanyContext, company: ActiveCompany) {
+  if (company.archived_at || (!ctx.permissions.includes('courses.manage') && !ctx.companySelfService))
+    throw new Error('denied')
   const args = { p_organisation_id: id.parse(company.id) }
   const access = z
     .object({ organisation_id: id, standard_enabled: z.boolean() })
-    .parse(await rpc(ctx, 'company_participant_access', args))
+    .parse(await rpc(ctx, 'company_participant_access', args, true))
   if (access.organisation_id !== company.id || !access.standard_enabled) throw new Error('denied')
-  const rows = z.array(participant).parse(await rpc(ctx, 'company_participants', args))
+  const rows = z.array(participant).parse(await rpc(ctx, 'company_participants', args, true))
   if (new Set(rows.map((row) => row.user_id)).size !== rows.length)
     throw new Error('company_duplicate_member')
   return rows

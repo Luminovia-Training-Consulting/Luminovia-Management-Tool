@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileEditor from '~/components/organisms/ProfileEditor.vue'
 import JobPreferences from '~/components/templates/JobPreferences.vue'
@@ -92,12 +92,24 @@ async function save(fields: ProfileFields) {
     if (!signal.aborted) saving.value = false
   }
 }
+const showPreferences = computed(
+  () =>
+    capabilities.value?.edition === 'internal' &&
+    Boolean(roles.value?.some((role) => role === 'lecturer' || role === 'senior_lecturer')),
+)
+const showRightColumn = computed(
+  () => showPreferences.value || rolesFailed.value || !roles.value || hasProfileDocuments(roles.value),
+)
 </script>
 
 <template>
   <AsyncState v-if="profileFailure" state="unavailable" @retry="load" />
   <AsyncState v-else-if="!profile" state="loading" />
-  <div v-else class="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+  <div
+    v-else
+    class="grid min-w-0 items-start gap-5"
+    :class="showRightColumn ? 'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''"
+  >
     <div class="grid min-w-0 gap-5">
       <Card class="min-w-0">
         <ProfileEditor
@@ -121,14 +133,11 @@ async function save(fields: ProfileFields) {
         :ctx="{ client, session, permissions, signal: controller.signal }"
       />
     </div>
-    <JobPreferences
-      v-if="
-        capabilities?.edition === 'internal' &&
-        roles?.some((role) => role === 'lecturer' || role === 'senior_lecturer')
-      "
-    />
-    <AsyncState v-if="rolesFailed" state="unavailable" @retry="load" />
-    <AsyncState v-else-if="!roles" state="loading" />
-    <ProfileDocumentsSection v-else-if="hasProfileDocuments(roles)" :roles="roles" />
+    <div v-if="showRightColumn" class="grid min-w-0 content-start gap-5">
+      <JobPreferences v-if="showPreferences" />
+      <AsyncState v-if="rolesFailed" state="unavailable" @retry="load" />
+      <AsyncState v-else-if="!roles" state="loading" />
+      <ProfileDocumentsSection v-else-if="hasProfileDocuments(roles)" :roles="roles" />
+    </div>
   </div>
 </template>

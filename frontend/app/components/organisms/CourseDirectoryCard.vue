@@ -16,6 +16,7 @@ defineProps<{
   more: boolean
   failure?: CourseFailure
   canPlan: boolean
+  isCompany?: boolean
 }>()
 
 const search = defineModel<string>('search', { required: true })
@@ -53,6 +54,7 @@ defineEmits<{
       <slot name="removal" />
       <div class="flex flex-wrap gap-2">
         <slot v-if="canPlan" name="actions" />
+        <slot v-if="canPlan || isCompany" name="exchange" />
         <slot name="export" />
       </div>
       <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_auto_auto]">

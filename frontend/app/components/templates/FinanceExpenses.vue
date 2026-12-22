@@ -2,11 +2,14 @@
 import { useRuntimeConfig } from '#app'
 import { DateTime } from 'luxon'
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { Wallet } from 'lucide-vue-next'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import FinanceExpenseEditor from '~/components/organisms/FinanceExpenseEditor.vue'
 import FinanceExpenseFilterBar from '~/components/organisms/FinanceExpenseFilterBar.vue'
 import FinanceExpenseList from '~/components/organisms/FinanceExpenseList.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { useScopedAction } from '~/composables/useScopedAction'
@@ -193,9 +196,9 @@ function close() {
 </script>
 
 <template>
-  <section class="space-y-3">
+  <section class="space-y-3" :class="{ 'w-full': visible }">
     <Button variant="outline" :aria-expanded="visible" :disabled="busy" @click="visible = !visible"
-      >Auslagen</Button
+      ><Wallet aria-hidden="true" />Auslagen</Button
     >
     <Card v-if="visible" class="space-y-3 p-4">
       <div class="flex flex-wrap items-center gap-2">
@@ -203,12 +206,12 @@ function close() {
         <Button v-if="data && mode === 'personal'" :disabled="busy" @click="edit()"
           >Auslage einreichen</Button
         >
-        <Button
+        <ExportButton
           v-if="data"
+          format="csv"
           :disabled="busy || JSON.stringify(form) !== JSON.stringify(applied)"
-          variant="outline"
           @click="exportCsv"
-          >Auslagen als CSV</Button
+          >Auslagen als CSV</ExportButton
         >
       </div>
       <FinanceExpenseFilterBar
@@ -220,8 +223,8 @@ function close() {
         @apply="apply"
         @reset="reset"
       />
-      <p v-if="saved" role="status">{{ saved }}</p>
-      <p v-if="error && !editor" role="alert">{{ error }}</p>
+      <Alert v-if="saved" tone="success">{{ saved }}</Alert>
+      <Alert v-if="error && !editor" tone="destructive">{{ error }}</Alert>
       <AsyncState v-if="!data" :state="state" @retry="retry++" />
       <FinanceExpenseList
         v-else

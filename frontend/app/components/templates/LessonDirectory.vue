@@ -10,7 +10,10 @@ import { csvText } from '~/lib/finance-csv'
 import { saveBlob } from '~/lib/document-download'
 import { deliveryPageSchema } from '~/lib/session-delivery'
 import { courseTime } from '~/lib/course-library'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 const props = defineProps<{ evidence: boolean; run?: string }>()
@@ -29,6 +32,15 @@ const { value, status, reload, transfer, transferError, busy } = useCourseQuery(
     return { scopes, scope, ...page }
   },
 )
+function statusBadgeVariant(row: { status?: string; signed?: unknown }) {
+  if ('status' in row && row.status) {
+    if (row.status === 'confirmed') return 'success'
+    if (row.status === 'disputed' || row.status === 'missing' || row.status === 'correction_requested')
+      return 'destructive'
+    return 'warning'
+  }
+  return row.signed ? 'success' : 'warning'
+}
 function exportPage() {
   void transfer(async (ctx, current) => {
     if (!current || !props.evidence) return
@@ -115,13 +127,15 @@ function page(next: boolean) {
             {{ row.time_zone }}
           </p>
         </div>
-        <span>{{ 'status' in row ? states[row.status] : row.signed ? 'Signiert' : 'Offen' }}</span>
+        <Badge :variant="statusBadgeVariant(row)">{{
+          'status' in row ? states[row.status] : row.signed ? 'Signiert' : 'Offen'
+        }}</Badge>
       </NuxtLink></Card
     >
-    <Button v-if="evidence && value.items.length" variant="outline" :disabled="busy" @click="exportPage"
-      >Aktuelle Seite als CSV</Button
+    <ExportButton v-if="evidence && value.items.length" format="csv" :disabled="busy" @click="exportPage"
+      >Aktuelle Seite als CSV</ExportButton
     >
-    <p v-if="transferError" role="alert" class="text-danger">{{ transferError }}</p>
+    <Alert v-if="transferError" tone="destructive">{{ transferError }}</Alert>
     <nav
       v-if="value.has_more || filter.cursors.length"
       class="flex items-center justify-between"

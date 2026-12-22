@@ -6,10 +6,15 @@ import { planCompanies } from './course-planning'
 import { assertCurrent } from './portal-setup'
 import { uploadDocument } from './document-upload'
 import { prepareCourseJsonImport } from '../../shared/courses/prepare'
-import { courseJsonFailure, courseJsonUploadFailure } from '../../shared/courses/course-json-context'
+import {
+  courseJsonFailure,
+  courseJsonUploadFailure,
+  temporaryRpcFailure,
+} from '../../shared/courses/course-json-context'
 import {
   courseJsonMatchResults,
   type CourseJsonExistingCandidate,
+  type CourseJsonExistingMatch,
 } from '../../shared/courses/course-json-batch-existing'
 import type { CourseJsonBatchAttempt } from '../../shared/courses/course-json-batch'
 import type { CourseJsonImportResult } from '../../shared/courses/course-json-import-review'
@@ -24,6 +29,25 @@ import {
   isCourseJsonJobFile,
   type CourseJsonMaterial,
 } from '../../shared/courses/course-json-package'
+
+const MATCH_CHUNK_SIZE = 25
+const MATCH_RETRY_DELAYS_MS = [400, 1200, 2500] as const
+
+async function sleepWithSignal(ms: number, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  if (ms <= 0) return
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
 
 export type ExchangeScope = 'staff' | 'company'
 export type ExchangeContext = CompanyContext & {
@@ -91,15 +115,39 @@ export async function exchangeAccess(ctx: ExchangeContext) {
 }
 
 // Only public scheduling fields and a title go into the read-only match check.
-export async function reviewDestination(ctx: ExchangeContext, items: CourseJsonExistingCandidate[]) {
+export async function reviewDestination(
+  ctx: ExchangeContext,
+  items: CourseJsonExistingCandidate[],
+  retryDelaysMs: readonly number[] = MATCH_RETRY_DELAYS_MS,
+) {
   if (!items.length) return {}
   const expected = new Set(items.map((item) => item.key))
   if (expected.size !== items.length) throw new Error('duplicate_candidate')
-  const records = courseJsonMatchResults.parse(
-    await exchangeRpc(ctx, 'course_json_batch_existing', { p_items: items }),
-  )
-  if (Object.keys(records).some((key) => !expected.has(key))) throw new Error('unknown_candidate')
-  return records
+  const merged: Record<string, CourseJsonExistingMatch[]> = {}
+  for (let offset = 0; offset < items.length; offset += MATCH_CHUNK_SIZE) {
+    const chunk = items.slice(offset, offset + MATCH_CHUNK_SIZE)
+    const chunkExpected = new Set(chunk.map((item) => item.key))
+    let records: Record<string, CourseJsonExistingMatch[]>
+    for (let attempt = 0; ; attempt++) {
+      try {
+        records = courseJsonMatchResults.parse(
+          await exchangeRpc(ctx, 'course_json_batch_existing', { p_items: chunk }),
+        )
+        break
+      } catch (error) {
+        ctx.signal.throwIfAborted()
+        const delay = retryDelaysMs[attempt]
+        if (delay === undefined || !temporaryRpcFailure(error)) throw error
+        await sleepWithSignal(delay, ctx.signal)
+      }
+    }
+    for (const [key, value] of Object.entries(records)) {
+      if (!expected.has(key) || !chunkExpected.has(key)) throw new Error('unknown_candidate')
+      if (Object.hasOwn(merged, key)) throw new Error('duplicate_candidate')
+      merged[key] = value
+    }
+  }
+  return merged
 }
 async function stageMaterial(ctx: ExchangeContext, item: CourseJsonMaterial, clientId: string) {
   const { session, client, config, signal } = ctx

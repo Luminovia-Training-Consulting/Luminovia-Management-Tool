@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch } from 'vue'
+import { Star } from 'lucide-vue-next'
 import {
   companyLecturers,
   companyFeedback,
@@ -9,12 +10,14 @@ import {
 } from '~/lib/people-details'
 import { companyFailure } from '~/lib/company-directory'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
 const props = defineProps<{ ctx: PeopleContext; search: string }>()
 const list = shallowRef<CompanyLecturers>()
 const details = shallowRef<CompanyFeedback>()
+const ratings = ref<Record<string, { avg: string; count: number }>>({})
 const selected = ref('')
 const pages = ref<string[]>([])
 const reviews = ref<string[]>([])
@@ -22,6 +25,17 @@ const failure = ref<'unavailable' | 'denied'>()
 const unavailable = ref<'unavailable' | 'denied'>()
 const reload = ref(0)
 const refresh = ref(0)
+function summarize(data: CompanyFeedback) {
+  if (!data.reviews.length) return undefined
+  const total = data.reviews.reduce((sum, item) => sum + item.score, 0)
+  return {
+    avg: (total / data.reviews.length).toLocaleString('de-DE', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }),
+    count: data.reviews.length,
+  }
+}
 watch(
   () => props.search,
   () => {
@@ -71,7 +85,11 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
       selected.value,
       reviews.value.at(-1) ?? null,
     )
-    if (!signal.aborted) details.value = result
+    if (!signal.aborted) {
+      details.value = result
+      const summary = summarize(result)
+      if (summary) ratings.value = { ...ratings.value, [selected.value]: summary }
+    }
   } catch (error) {
     if (!signal.aborted) unavailable.value = companyFailure(error)
   }
@@ -87,14 +105,18 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
       </p>
       <AsyncState v-if="!list.lecturers.length" state="empty" />
       <ul class="divide-y">
-        <li v-for="row in list.lecturers" :key="row.id">
+        <li v-for="row in list.lecturers" :key="row.id" class="flex items-center justify-between gap-2 py-1">
           <Button
-            class="w-full justify-start whitespace-normal text-left wrap-anywhere"
+            class="min-w-0 flex-1 justify-start whitespace-normal text-left wrap-anywhere"
             variant="ghost"
             :aria-expanded="selected === row.id"
             @click="selected = row.id"
             >{{ row.display_name || 'Lehrkraft' }}</Button
           >
+          <Badge v-if="ratings[row.id]" variant="secondary" class="shrink-0 tabular-nums">
+            <Star class="size-3.5" aria-hidden="true" />
+            {{ ratings[row.id]!.avg }} / 5
+          </Badge>
         </li>
       </ul>
       <div v-if="pages.length || list.next" class="flex flex-wrap gap-2">
@@ -112,6 +134,13 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
       :title="list.lecturers.find((row) => row.id === selected)?.display_name || 'Lehrkraft'"
       @update:open="!$event && (selected = '')"
     >
+      <template v-if="selected" #metadata>
+        <Badge v-if="ratings[selected]" variant="secondary" class="tabular-nums">
+          <Star class="size-3.5" aria-hidden="true" />
+          {{ ratings[selected]!.avg }} / 5 ({{ ratings[selected]!.count }})
+        </Badge>
+        <LecturerDirectLinks :lecturer-id="selected" />
+      </template>
       <AsyncState v-if="unavailable" :state="unavailable" @retry="refresh++" />
       <AsyncState v-else-if="!details" state="loading" />
       <template v-else>
@@ -133,9 +162,8 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
         </p>
         <ul v-else class="divide-y">
           <li v-for="item in details.reviews" :key="item.id" class="flex justify-between gap-2 py-2 text-sm">
-            <span>{{ item.rater_role === 'company' ? 'Unternehmen' : 'Teilnehmende' }}</span><strong
-              >{{ item.score }} / 5</strong
-            >
+            <span>{{ item.rater_role === 'company' ? 'Unternehmen' : 'Teilnehmende' }}</span>
+            <Badge variant="outline" class="tabular-nums">{{ item.score }} / 5</Badge>
           </li>
         </ul>
         <div v-if="reviews.length || details.next" class="flex flex-wrap gap-2">

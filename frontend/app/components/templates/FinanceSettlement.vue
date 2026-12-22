@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
-import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import FinanceSettlementJournalForm from '~/components/organisms/FinanceSettlementJournalForm.vue'
@@ -45,21 +45,23 @@ const notes = shallowRef<CustomerCreditNote[]>([])
 const more = ref(false)
 const manager = computed(() => props.manager && !props.company && (!props.invoice || data.value?.can_manage))
 const register = ref(!props.invoice)
-const input = reactive<JournalInput>({ action: 'payment', target: '', reference: '', at: '', amount: '' })
-const cash = computed(() => input.action === 'payment' || input.action === 'refund')
+const input = ref<JournalInput>({ action: 'payment', target: '', reference: '', at: '', amount: '' })
+const cash = computed(() => input.value.action === 'payment' || input.value.action === 'refund')
 const choices = computed(() =>
-  props.invoice && data.value ? journalChoices(props.invoice, data.value, notes.value)[input.action] : [],
+  props.invoice && data.value
+    ? journalChoices(props.invoice, data.value, notes.value)[input.value.action]
+    : [],
 )
 const command = computed(() =>
   props.invoice && data.value && manager.value
-    ? journalCommand(props.invoice, data.value, notes.value, input)
+    ? journalCommand(props.invoice, data.value, notes.value, input.value)
     : null,
 )
 
 watch(
-  () => input.action,
+  () => input.value.action,
   () => {
-    input.target = input.reference = input.amount = input.at = ''
+    input.value = { action: input.value.action, target: '', reference: '', at: '', amount: '' }
     confirmed.value = false
   },
 )

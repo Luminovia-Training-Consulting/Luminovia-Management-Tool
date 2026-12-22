@@ -192,7 +192,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="grid min-w-0 gap-5">
-    <PageHeader :level="1" :title="headerCopy.title" :description="headerCopy.description">
+    <PageHeader :level="2" :title="headerCopy.title" :description="headerCopy.description">
       <template #actions>
         <ApiPageActions :mode="mode" />
       </template>

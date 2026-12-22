@@ -983,7 +983,7 @@
 					header_up -apikey
 					transport http {
 						dial_timeout 2s
-						response_header_timeout 12s
+						response_header_timeout 45s
 					}
 				}
 				@rustDeletion {
@@ -1025,7 +1025,7 @@
 					header_up -apikey
 					transport http {
 						dial_timeout 2s
-						response_header_timeout 12s
+						response_header_timeout 45s
 					}
 				}
 				@rustPricing {
@@ -1039,7 +1039,7 @@
 					header_up -apikey
 					transport http {
 						dial_timeout 2s
-						response_header_timeout 12s
+						response_header_timeout 45s
 					}
 				}
 				@rustInternalImport {
@@ -1054,7 +1054,7 @@
 					header_up -apikey
 					transport http {
 						dial_timeout 2s
-						response_header_timeout 12s
+						response_header_timeout 45s
 					}
 				}
 				@rustCourseEditor {
@@ -1083,7 +1083,7 @@
 					header_up -apikey
 					transport http {
 						dial_timeout 2s
-						response_header_timeout 12s
+						response_header_timeout 45s
 					}
 				}
 				# Only the explicit socket routes above may serve browser RPC and calendar requests.

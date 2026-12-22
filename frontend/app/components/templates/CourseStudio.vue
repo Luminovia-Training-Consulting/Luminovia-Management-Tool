@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { BookOpen } from 'lucide-vue-next'
 import Disclosure from '~/components/ui/Disclosure.vue'
+import Card from '~/components/ui/Card.vue'
 import { ref } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { readStudio, changeStudio, type StudioChange } from '~/lib/course-studio'
@@ -21,10 +23,17 @@ function change(action: StudioChange) {
 }
 </script>
 <template>
-  <section id="course-curriculum" class="grid min-w-0 gap-3 border-t pt-4 wrap-anywhere">
-    <Button variant="outline" :aria-expanded="open" :disabled="busy || disabled" @click="open = !open">{{
-      open ? 'Lehrplan schließen' : 'Lehrplan öffnen'
-    }}</Button>
+  <Card id="course-curriculum" class="grid min-w-0 gap-3 p-4 wrap-anywhere">
+    <Button
+      variant="outline"
+      class="justify-self-start"
+      :aria-expanded="open"
+      :disabled="busy || disabled"
+      @click="open = !open"
+      ><BookOpen class="size-4" aria-hidden="true" />{{
+        open ? 'Lehrplan schließen' : 'Lehrplan öffnen'
+      }}</Button
+    >
     <template v-if="open">
       <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
       <AsyncState v-if="!value" :state="status" @retry="reload" />
@@ -44,5 +53,5 @@ function change(action: StudioChange) {
           <CourseStudioEditor :room="room" :data="value" @change="change" />
         </Disclosure></fieldset
     ></template>
-  </section>
+  </Card>
 </template>

@@ -6,8 +6,10 @@ import { financeAccounts, lecturerDetails } from '~/lib/finance-lecturer'
 import { saveLecturerFinance } from '~/lib/finance-lecturer-export'
 import type { FinanceRequest } from '~/lib/finance-routes'
 import { reportUntil } from '~/lib/finance-reports'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
@@ -109,9 +111,9 @@ onMounted(find)
       /></label>
       <Button type="submit" :disabled="busy || !valid">Abrechnung laden</Button>
     </form>
-    <p v-if="!reportUntil(period.from, period.through)" role="alert">
+    <Alert v-if="!reportUntil(period.from, period.through)" tone="warning" role="alert">
       Bitte höchstens 731 Kalendertage auswählen.
-    </p>
+    </Alert>
     <AsyncState v-if="busy || failure" :state="failure ?? 'loading'" @retry="selected ? load() : find()" />
     <AsyncState v-else-if="!accounts.length" state="empty" />
     <template v-else-if="visible">
@@ -124,8 +126,8 @@ onMounted(find)
           </p>
         </div>
         <div class="flex gap-2">
-          <Button variant="outline" @click="load('csv')">CSV</Button
-          ><Button variant="outline" @click="load('json')">JSON</Button>
+          <ExportButton format="csv" @click="load('csv')">CSV</ExportButton>
+          <ExportButton format="json" @click="load('json')">JSON</ExportButton>
         </div>
       </div>
       <Card v-for="entry in visible.report.totals.currencies" :key="entry.currency" class="space-y-1">

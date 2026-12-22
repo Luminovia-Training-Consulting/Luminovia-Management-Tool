@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Award, FileCheck2 } from 'lucide-vue-next'
 import { ref, shallowRef } from 'vue'
 import { downloadCourseDocument } from '~/lib/document-download'
 import {
@@ -10,7 +11,10 @@ import {
 } from '~/lib/course-quiz'
 import type { CourseWorkspace, WorkspaceContext } from '~/lib/course-workspace'
 import CourseQuiz from '~/components/organisms/CourseQuiz.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
 const props = defineProps<{ ctx: WorkspaceContext; room: CourseWorkspace; disabled: boolean }>()
 const emit = defineEmits<{ reload: [] }>()
 const status = shallowRef<Completion>()
@@ -61,49 +65,94 @@ function download(id: string, kind: 'exam' | 'completion') {
       :disabled="disabled || busy || locked || !room.writable"
       @action="quiz"
     />
-    <fieldset class="grid min-w-0 gap-3" :disabled="disabled || busy || locked">
-      <section
-        v-if="room.exams?.documents.length || room.exams?.required"
-        class="grid min-w-0 gap-2 border-t pt-3"
-      >
-        <h3 class="font-semibold">Prüfung</h3>
-        <p v-if="!room.exams.documents.length">Keine Prüfungsunterlagen freigegeben.</p>
+    <fieldset
+      v-if="
+        room.exams?.documents.length || room.exams?.required || (room.access.learner && !room.access.staff)
+      "
+      class="grid min-w-0 gap-4"
+      :disabled="disabled || busy || locked"
+    >
+      <Card v-if="room.exams?.documents.length || room.exams?.required" class="grid min-w-0 gap-3 p-4">
+        <h3 class="flex items-center gap-2 font-semibold">
+          <FileCheck2 class="size-4 text-primary" aria-hidden="true" />
+          Prüfung
+        </h3>
+        <p v-if="!room.exams.documents.length" class="text-muted-foreground">
+          Keine Prüfungsunterlagen freigegeben.
+        </p>
         <Button
           v-for="document in room.exams.documents"
           :key="document.id"
           variant="outline"
-          class="min-w-0 wrap-anywhere"
+          class="min-w-0 justify-self-start wrap-anywhere"
           @click="download(document.id, 'exam')"
           >{{ document.name }} · Version {{ document.version }}</Button
         >
-      </section>
-      <template v-if="room.access.learner && !room.access.staff">
-        <Button v-if="room.completion" variant="outline" @click="download(room.completion.id, 'completion')"
+      </Card>
+      <Card v-if="room.access.learner && !room.access.staff" class="grid min-w-0 gap-3 p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="flex items-center gap-2 font-semibold">
+            <Award class="size-4 text-primary" aria-hidden="true" />
+            Abschluss &amp; Bescheinigung
+          </h3>
+          <Badge v-if="room.completion || status?.state === 'issued'" variant="success">Ausgestellt</Badge>
+          <Badge v-else-if="status?.state === 'ready'" variant="success">Bereit</Badge>
+          <Badge v-else-if="status?.reverify_required" variant="warning">Prüfung nötig</Badge>
+          <Badge v-else-if="status" variant="secondary">Offen</Badge>
+        </div>
+        <Button
+          v-if="room.completion"
+          variant="outline"
+          class="justify-self-start"
+          @click="download(room.completion.id, 'completion')"
           >Bescheinigung herunterladen</Button
         >
         <template v-else>
-          <Button variant="outline" @click="check">Abschlussvoraussetzungen prüfen</Button>
+          <Button variant="outline" class="justify-self-start" @click="check"
+            >Abschlussvoraussetzungen prüfen</Button
+          >
           <template v-if="status">
+            <div class="grid gap-1.5">
+              <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>Bestätigte Anwesenheit</span>
+                <span class="tabular-nums">{{ status.verified_count }} von {{ status.session_count }}</span>
+              </div>
+              <progress
+                :value="status.verified_count"
+                :max="Math.max(status.session_count, 1)"
+                aria-label="Fortschritt der Anwesenheit"
+                class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
+              />
+            </div>
             <p>
               {{ status.verified_count }} von {{ status.session_count }} Terminen bestätigt ·
               {{ status.enrolment_completed ? 'Teilnahme abgeschlossen' : 'Teilnahme noch offen' }}
             </p>
-            <p v-if="status.quiz_version !== null">
-              {{ status.quiz_passed ? 'Wissenscheck bestanden' : 'Wissenscheck noch offen' }}
-            </p>
-            <p v-if="status.reverify_required">Erneute Prüfung der Anwesenheit erforderlich.</p>
+            <div v-if="status.quiz_version !== null" class="flex flex-wrap items-center gap-2">
+              <Badge :variant="status.quiz_passed ? 'success' : 'secondary'">
+                {{ status.quiz_passed ? 'Wissenscheck bestanden' : 'Wissenscheck noch offen' }}
+              </Badge>
+            </div>
+            <Alert v-if="status.reverify_required" tone="warning">
+              Erneute Prüfung der Anwesenheit erforderlich.
+            </Alert>
             <Button
               v-if="room.writable && status.state === 'ready'"
+              class="justify-self-start"
               @click="perform(() => issueCompletion(ctx, room), true)"
               >Bescheinigung ausstellen</Button
             >
-            <Button v-if="status.state === 'issued'" variant="outline" @click="emit('reload')"
+            <Button
+              v-if="status.state === 'issued'"
+              variant="outline"
+              class="justify-self-start"
+              @click="emit('reload')"
               >Bescheinigung laden</Button
             >
           </template>
         </template>
-      </template>
+      </Card>
     </fieldset>
-    <p v-if="warning" class="text-danger" role="alert">{{ warning }}</p>
+    <Alert v-if="warning" tone="destructive">{{ warning }}</Alert>
   </div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { BookOpen, Building2, CalendarDays, ClipboardList, FolderOpen, UserRound } from 'lucide-vue-next'
 import CourseCreator from './CourseCreator.vue'
 import CourseArchive from './CourseArchive.vue'
 import { draftOptions } from '~/lib/academy-courses'
@@ -6,6 +7,7 @@ import { ref, shallowRef } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { readLearning, type LearningCursor } from '~/lib/course-learning'
@@ -44,29 +46,69 @@ function page(next?: LearningCursor) {
   <AsyncState v-if="value === undefined" :state="status" @retry="reload" />
   <AsyncState v-else-if="!value" state="empty" message="Das LMS ist für diese Installation deaktiviert." />
   <template v-else>
+    <div v-if="value.items.length" class="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <p class="text-muted-foreground" aria-live="polite">
+        {{ value.items.length }} {{ value.items.length === 1 ? 'Kurs' : 'Kurse' }} auf dieser Seite
+      </p>
+      <Badge :variant="installation.lms || installation.academy ? 'success' : 'secondary'">
+        {{ installation.academy ? 'Akademie' : installation.lms ? 'LMS aktiv' : 'Basis' }}
+      </Badge>
+    </div>
     <AsyncState v-if="!value.items.length" state="empty" message="Keine passenden Kurse gefunden." />
     <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       <Card
         v-for="row in value.items"
         :key="row.id"
-        class="flex min-w-0 flex-col gap-3 wrap-anywhere text-sm"
+        class="flex min-w-0 flex-col gap-3 p-4 wrap-anywhere text-sm"
       >
-        <div>
-          <p class="text-muted-foreground">{{ row.organisation_name }}</p>
-          <h2 class="text-lg font-semibold">{{ row.title }}</h2>
-          <p>{{ row.instructor_names.join(', ') }}</p>
+        <div class="flex flex-wrap items-center gap-2">
+          <Badge v-if="row.organisation_name" variant="secondary">
+            <Building2 class="size-3.5" aria-hidden="true" />
+            {{ row.organisation_name }}
+          </Badge>
+          <Badge :variant="row.lms_enabled ? 'success' : 'outline'">
+            {{ row.lms_enabled ? 'LMS aktiv' : 'Basis' }}
+          </Badge>
         </div>
-        <p v-if="row.starts_at">{{ courseTime(row.starts_at, row.time_zone) }} · {{ row.time_zone }}</p>
-        <p v-if="row.lms_enabled" class="text-muted-foreground">
-          {{ row.elapsed_session_count }} von {{ row.session_count }} Terminen vergangen
+        <div class="space-y-1">
+          <h2 class="text-lg font-semibold tracking-tight">{{ row.title }}</h2>
+          <p v-if="row.instructor_names.length" class="flex items-center gap-1.5 text-muted-foreground">
+            <UserRound class="size-3.5 shrink-0" aria-hidden="true" />
+            <span>{{ row.instructor_names.join(', ') }}</span>
+          </p>
+        </div>
+        <p v-if="row.starts_at" class="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <CalendarDays class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ courseTime(row.starts_at, row.time_zone) }} · {{ row.time_zone }}</span>
         </p>
-        <div class="mt-auto flex flex-wrap gap-2">
-          <Button v-if="row.lms_enabled || installation.academy" as-child
-            ><NuxtLink :to="{ path: '/lms', query: { run: row.id } }">Unterricht</NuxtLink></Button
+        <div v-if="row.lms_enabled" class="grid gap-1.5">
+          <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>Fortschritt</span>
+            <span class="tabular-nums"
+              >{{ row.elapsed_session_count }} von {{ row.session_count }} Terminen vergangen</span
+            >
+          </div>
+          <progress
+            :value="row.elapsed_session_count"
+            :max="Math.max(row.session_count, 1)"
+            :aria-label="'Fortschritt ' + row.title"
+            class="h-2 w-full overflow-hidden rounded-full bg-surface-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-surface-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
+          />
+        </div>
+        <div class="mt-auto flex flex-wrap gap-2 pt-1">
+          <Button v-if="row.lms_enabled || installation.academy" as-child size="sm"
+            ><NuxtLink :to="{ path: '/lms', query: { run: row.id } }"
+              ><BookOpen class="size-4" aria-hidden="true" />Unterricht</NuxtLink
+            ></Button
           >
-          <Button as-child variant="outline"
+          <Button v-if="row.lms_enabled" as-child size="sm" variant="outline"
+            ><NuxtLink :to="{ path: '/lms', query: { run: row.id, section: 'assignments' } }"
+              ><ClipboardList class="size-4" aria-hidden="true" />Aufgaben</NuxtLink
+            ></Button
+          >
+          <Button as-child size="sm" variant="outline"
             ><NuxtLink :to="{ path: '/lms', query: { run: row.id, section: 'materials' } }"
-              >Materialien</NuxtLink
+              ><FolderOpen class="size-4" aria-hidden="true" />Materialien</NuxtLink
             ></Button
           >
         </div>

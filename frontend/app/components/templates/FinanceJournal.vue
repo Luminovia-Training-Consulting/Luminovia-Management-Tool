@@ -16,8 +16,10 @@ import {
 } from '../../../shared/finance/settlement-journal'
 import { invoiceDate, financeCurrencies, money } from '~/lib/finance'
 import { saveBlob } from '~/lib/document-download'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import Button from '~/components/ui/Button.vue'
@@ -94,14 +96,18 @@ function close() {
           >
           <div class="flex flex-wrap gap-2">
             <Button type="submit" :disabled="!valid || busy">Vorschau</Button>
-            <Button variant="outline" :disabled="!valid || busy" @click="execute('json')">JSON</Button>
-            <Button variant="outline" :disabled="!valid || busy" @click="execute('csv')">CSV</Button>
-            <Button variant="outline" :disabled="!valid || busy" @click="execute('totals_csv')"
-              >Summen als CSV</Button
+            <ExportButton format="json" :disabled="!valid || busy" @click="execute('json')"
+              >JSON</ExportButton
+            >
+            <ExportButton format="csv" :disabled="!valid || busy" @click="execute('csv')">CSV</ExportButton>
+            <ExportButton format="csv" :disabled="!valid || busy" @click="execute('totals_csv')"
+              >Summen als CSV</ExportButton
             >
           </div>
         </fieldset>
-        <p v-if="error" role="alert">Journal nicht verfügbar. Bitte Zeitraum und Zugriff prüfen.</p>
+        <Alert v-if="error" tone="destructive"
+          >Journal nicht verfügbar. Bitte Zeitraum und Zugriff prüfen.</Alert
+        >
       </form>
       <section v-if="report" class="mt-4 space-y-3 text-sm">
         <p role="status">

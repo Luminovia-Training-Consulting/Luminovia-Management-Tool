@@ -5,6 +5,7 @@ import { financeError, money, type FinanceError } from '~/lib/finance'
 import { saveBlob } from '~/lib/document-download'
 import { csvText } from '~/lib/finance-csv'
 import type { FinanceRequest } from '~/lib/finance-routes'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
@@ -63,7 +64,9 @@ async function load(id = '', download = false) {
           <strong class="tabular-nums">{{ money(row.gross_amount, row.currency) }}</strong>
         </li>
       </ul>
-      <Button v-if="exportsOnly" variant="outline" @click="load(result.id, true)">Ausgaben als CSV</Button>
+      <ExportButton v-if="exportsOnly" format="csv" @click="load(result.id, true)"
+        >Ausgaben als CSV</ExportButton
+      >
     </template>
   </Card>
 </template>

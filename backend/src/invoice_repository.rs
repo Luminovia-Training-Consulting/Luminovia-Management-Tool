@@ -479,6 +479,21 @@ impl InvoiceRepository {
             (&self.reader, session_dao::Isolation::Read)
         };
         let mut tx = session_dao::begin(pool, isolation).await?;
+        if matches!(
+            path,
+            "/rpc/import_course_json"
+                | "/rpc/import_course_json_batch_item"
+                | "/rpc/company_import_course_json"
+                | "/rpc/company_import_course_json_batch_item"
+                | "/rpc/platform_json_plan"
+                | "/rpc/course_json_batch_existing"
+                | "/rpc/course_json_export"
+                | "/rpc/course_catalogue_json_apply"
+                | "/rpc/import_training_blocks"
+                | "/rpc/import_table_row"
+        ) {
+            session_dao::extend_import_timeout(&mut tx).await?;
+        }
         let id = session.actor.to_string();
         let claims = serde_json::json!({"sub":id,"role":"authenticated","aal":session.assurance,"session_id":session.session_id}).to_string();
         crate::invoice_repository::session_dao::request(&mut tx, claims, path).await?;

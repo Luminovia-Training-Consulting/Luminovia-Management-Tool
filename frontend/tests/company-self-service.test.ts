@@ -1,0 +1,165 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { Session, SupabaseClient } from '@supabase/supabase-js'
+import {
+  readCompanies,
+  readCompanyContacts,
+  readCompanyEmployees,
+  readCompanyParticipants,
+  type Company,
+  type CompanyContext,
+} from '../app/lib/company-directory'
+import { dispatch, updateDispatch } from '../app/lib/company-dispatch'
+import { changeRoster, readRoster, restrictions, setRestriction } from '../app/lib/company-roster'
+
+const companyId = 'c1000000-0000-4000-8000-000000000001'
+const lecturerId = 'c2000000-0000-4000-8000-000000000001'
+const participantId = 'c3000000-0000-4000-8000-000000000001'
+const contactId = 'c4000000-0000-4000-8000-000000000001'
+const classId = 'c5000000-0000-4000-8000-000000000001'
+const actorId = 'c6000000-0000-4000-8000-000000000001'
+
+const company: Company = {
+  id: companyId,
+  name: 'Nordlicht GmbH',
+  country: 'DE',
+  city: 'Hamburg',
+  industry: null,
+  time_zone: 'Europe/Berlin',
+  tags: [],
+  archived_at: null,
+}
+
+function makeFixture(companySelfService: boolean) {
+  const session = { user: { id: actorId }, access_token: 'client-token' } as Session
+  const responses: Record<string, { data: unknown; error?: unknown }> = {}
+  const rpc = vi.fn((route: string) => ({
+    setHeader: () => ({
+      abortSignal: async () => responses[route] ?? { data: null },
+    }),
+  }))
+  const client = {
+    rpc,
+    auth: { getSession: vi.fn().mockResolvedValue({ data: { session } }) },
+  } as unknown as SupabaseClient
+  const ctx: CompanyContext = {
+    client,
+    session,
+    permissions: [],
+    signal: new AbortController().signal,
+    ...(companySelfService ? { companySelfService: true } : {}),
+  }
+  return { ctx, rpc, responses }
+}
+
+describe('company self-service authorization boundaries', () => {
+  it('denies roster, dispatch, and participant reads without companySelfService or admin permissions', async () => {
+    const { ctx, rpc } = makeFixture(false)
+    await expect(readRoster(ctx, company)).rejects.toThrow('denied')
+    await expect(restrictions(ctx, company, '')).rejects.toThrow('denied')
+    await expect(dispatch(ctx, company)).rejects.toThrow('denied')
+    await expect(readCompanyParticipants(ctx, company)).rejects.toThrow('denied')
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it('keeps staff-only directory, contacts, and employee endpoints denied even with companySelfService', async () => {
+    const { ctx, rpc } = makeFixture(true)
+    await expect(readCompanies(ctx)).rejects.toThrow('denied')
+    await expect(readCompanyContacts(ctx, companyId)).rejects.toThrow('denied')
+    await expect(readCompanyEmployees(ctx, companyId, [])).rejects.toThrow('denied')
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
+  it('allows verified company self-service roster read, remove-only mutation, and blocks', async () => {
+    const { ctx, rpc, responses } = makeFixture(true)
+    responses.company_lecturer_roster = {
+      data: {
+        can_add: false,
+        members: [{ id: lecturerId, display_name: 'Dr. Clara Muster' }],
+        candidates: [{ id: participantId, display_name: 'Hidden Candidate' }],
+      },
+    }
+    const roster = await readRoster(ctx, company)
+    expect(roster.can_add).toBe(false)
+    expect(roster.candidates).toEqual([])
+    expect(roster.members).toHaveLength(1)
+
+    await expect(changeRoster(ctx, company, roster, participantId, false)).rejects.toThrow('denied')
+
+    responses.set_company_lecturer = { data: null }
+    await changeRoster(ctx, company, roster, lecturerId, true)
+    expect(rpc).toHaveBeenLastCalledWith('set_company_lecturer', {
+      p_organisation_id: companyId,
+      p_lecturer_id: lecturerId,
+      p_remove: true,
+    })
+
+    const blockRow = {
+      lecturer_id: lecturerId,
+      display_name: 'Dr. Clara Muster',
+      blocked: false,
+      version: 0,
+    }
+    responses.company_lecturer_blocks = {
+      data: { organisation_id: companyId, can_write: true, rows: [blockRow], more: false },
+    }
+    const blockList = await restrictions(ctx, company, '')
+    expect(blockList.rows).toEqual([blockRow])
+
+    responses.set_company_lecturer_block = { data: { ...blockRow, blocked: true, version: 1 } }
+    await setRestriction(ctx, company, blockList, blockList.rows[0]!)
+    expect(rpc).toHaveBeenLastCalledWith('set_company_lecturer_block', {
+      p_organisation_id: companyId,
+      p_lecturer_id: lecturerId,
+      p_blocked: true,
+      p_expected_version: 0,
+    })
+  })
+
+  it('allows verified company self-service dispatch and participants reads/updates', async () => {
+    const { ctx, rpc, responses } = makeFixture(true)
+    const dir = {
+      classes: [{ id: classId, name: 'Team A', meeting_url: 'https://meet.example.invalid/a' }],
+      contacts: [{ id: contactId, name: 'Erika Muster', email: 'erika@example.invalid', phone: '' }],
+      contact_id: contactId,
+      contact_source: 'company_default' as const,
+    }
+    responses.company_class_directory = { data: dir }
+    const loaded = await dispatch(ctx, company)
+    expect(loaded.classes).toHaveLength(1)
+
+    responses.save_company_dispatch_class = { data: dir }
+    await updateDispatch(
+      ctx,
+      company,
+      loaded,
+      {
+        kind: 'class',
+        draft: { id: classId, name: 'Team A', meeting_url: 'https://meet.example.invalid/a' },
+      },
+      true,
+    )
+    expect(rpc).toHaveBeenLastCalledWith('save_company_dispatch_class', {
+      p_organisation_id: companyId,
+      p_class_id: classId,
+      p_name: 'Team A',
+      p_meeting_url: 'https://meet.example.invalid/a',
+    })
+
+    responses.company_participant_access = { data: { organisation_id: companyId, standard_enabled: true } }
+    responses.company_participants = {
+      data: [
+        {
+          user_id: participantId,
+          display_name: 'Kim Lernend',
+          luminovia_user_id: 'L-100',
+          joined_at: '2026-01-10T10:00:00Z',
+          company_reference: 'REF-1',
+          class_name: 'Team A',
+        },
+      ],
+    }
+    const people = await readCompanyParticipants(ctx, company)
+    expect(people).toHaveLength(1)
+    expect(people[0]!.display_name).toBe('Kim Lernend')
+  })
+})

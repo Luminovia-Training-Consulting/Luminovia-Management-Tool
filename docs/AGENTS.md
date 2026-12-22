@@ -22,7 +22,7 @@ The platform runs on **100% Nuxt 4** (`frontend/`) and **100% Rust** (`backend/`
 | Path | Responsibility and entry point |
 | --- | --- |
 | `frontend/app/pages/` | 69 thin Nuxt 4 route wrappers (internal portal and customer-managed Academy). |
-| `frontend/app/components/{ui,atoms,molecules,organisms,templates}/` | Atomic Design UI components (24 `ui`, 10 `atoms`, 82 `molecules`, 133 `organisms`, 182 `templates`). |
+| `frontend/app/components/{ui,atoms,molecules,organisms,templates}/` | Atomic Design UI components (24 `ui`, 11 `atoms`, 83 `molecules`, 133 `organisms`, 184 `templates`). |
 | `frontend/app/composables/`, `frontend/app/lib/` | Session/auth guards (`portal-auth.ts`), typed scoped RPC wrappers (`scoped-rpc.ts`, `course-exchange.ts`), and domain API clients. |
 | `frontend/shared/` | Framework-independent Zod schemas and browser-only TypeScript helpers. |
 | `frontend/shared/generated/rust/` | Generated `ts-rs` `12.0.1` TypeScript contracts from Rust (13 files, 229 exported types/interfaces, 209 RPCs in `NativeRpcRequestMap`). Do not edit manually. |

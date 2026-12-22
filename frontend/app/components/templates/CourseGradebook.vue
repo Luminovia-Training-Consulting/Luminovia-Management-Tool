@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { GraduationCap } from 'lucide-vue-next'
 import { ref } from 'vue'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { readGrades, markText, changeGrade, exportGrades, type GradeChange } from '~/lib/course-gradebook'
 import type { CourseWorkspace } from '~/lib/course-workspace'
@@ -8,7 +10,9 @@ import CourseGradePolicy from '~/components/organisms/CourseGradePolicy.vue'
 import CourseGradeHistory from './CourseGradeHistory.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
 const props = defineProps<{ room: CourseWorkspace }>()
 const offset = ref(0)
 const open = ref(false)
@@ -21,11 +25,19 @@ function change(action: GradeChange) {
 }
 </script>
 <template>
-  <section class="grid min-w-0 gap-3 border-t pt-4 wrap-anywhere">
-    <h3 class="font-semibold">Bewertungen zum Wissenscheck</h3>
-    <Button variant="outline" :aria-expanded="open" :disabled="busy" @click="open = !open">{{
-      open ? 'Bewertungen schließen' : 'Bewertungen öffnen'
-    }}</Button>
+  <Card class="grid min-w-0 gap-3 p-4 wrap-anywhere">
+    <h3 class="flex items-center gap-2 font-semibold">
+      <GraduationCap class="size-4 text-primary" aria-hidden="true" />
+      Bewertungen zum Wissenscheck
+    </h3>
+    <Button
+      variant="outline"
+      class="justify-self-start"
+      :aria-expanded="open"
+      :disabled="busy"
+      @click="open = !open"
+      >{{ open ? 'Bewertungen schließen' : 'Bewertungen öffnen' }}</Button
+    >
     <template v-if="open">
       <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
       <AsyncState v-if="!value" :state="status" @retry="reload" />
@@ -33,10 +45,13 @@ function change(action: GradeChange) {
         <template v-if="room.access.staff">
           <p v-if="value.policy">Bewertungsschlüssel · Version {{ value.policy.version }}</p>
           <CourseGradePolicy v-if="value.can_manage && room.writable" :book="value" @change="change" />
-          <Button variant="outline" @click="transfer((ctx) => exportGrades(ctx, room))"
-            >Veröffentlichte Noten als CSV</Button
+          <ExportButton
+            format="csv"
+            class="justify-self-start"
+            @click="transfer((ctx) => exportGrades(ctx, room))"
+            >Veröffentlichte Noten als CSV</ExportButton
           >
-          <p v-if="transferError" role="alert" class="text-danger">{{ transferError }}</p>
+          <Alert v-if="transferError" tone="destructive">{{ transferError }}</Alert>
           <p v-if="!value.learners.length">Keine Teilnehmenden auf dieser Seite.</p>
           <CourseGradeRow
             v-for="person in value.learners"
@@ -67,5 +82,5 @@ function change(action: GradeChange) {
         <p v-else>Noch keine Bewertung veröffentlicht.</p>
       </fieldset>
     </template>
-  </section>
+  </Card>
 </template>

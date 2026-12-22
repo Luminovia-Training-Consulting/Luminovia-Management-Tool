@@ -11,9 +11,11 @@ import {
   type ControlCenter,
 } from '~/lib/control'
 import { exportForecast } from '~/lib/finance-forecast'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import OperationsQueue from '~/components/molecules/OperationsQueue.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Input from '~/components/ui/Input.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -90,7 +92,7 @@ void refresh()
 <template>
   <div class="space-y-5">
     <header class="flex flex-wrap items-center justify-between gap-3">
-      <h1 class="text-xl font-semibold">Leitstand</h1>
+      <h2 class="text-xl font-semibold">Leitstand</h2>
       <div class="flex flex-wrap gap-3 text-sm underline">
         <NuxtLink to="/changes">Änderungsanträge</NuxtLink
         ><NuxtLink v-if="has('audit.read') || has('audit.activity.read')" to="/admin/audit"
@@ -103,7 +105,9 @@ void refresh()
       ><label>Bis (exklusiv)<Input v-model="draft.until" type="date" required /></label
       ><Button type="submit" :disabled="!validPeriod(draft) || exporting">Aktualisieren</Button>
     </form>
-    <p v-if="!validPeriod(draft)" role="alert">Bitte einen Zeitraum von 1 bis 93 Tagen wählen.</p>
+    <Alert v-if="!validPeriod(draft)" tone="warning" role="alert">
+      Bitte einen Zeitraum von 1 bis 93 Tagen wählen.
+    </Alert>
     <AsyncState v-if="error" :state="error" @retry="refresh" />
     <AsyncState v-else-if="!report" state="loading" />
     <template v-else>
@@ -129,13 +133,13 @@ void refresh()
       <Card v-if="has('finance.manage')" class="grid gap-3 p-4 text-sm">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="font-semibold">Bestätigte Aufträge und Zahlungen</h2>
-          <Button
+          <ExportButton
             v-if="finance?.months.length"
-            size="sm"
-            variant="outline"
+            format="csv"
             :disabled="exporting"
+            :loading="exporting"
             @click="download"
-            >CSV exportieren</Button
+            >CSV exportieren</ExportButton
           >
         </div>
         <AsyncState v-if="financeError" state="unavailable" @retry="refresh" />

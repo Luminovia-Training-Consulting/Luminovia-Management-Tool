@@ -46,7 +46,8 @@ export function isBlockConflict(error: unknown): boolean {
   )
 }
 function scope(ctx: CompanyContext, company: ActiveCompany) {
-  if (company.archived_at || !companyAccess(ctx.permissions)) throw new Error('denied')
+  if (company.archived_at || (!companyAccess(ctx.permissions) && !ctx.companySelfService))
+    throw new Error('denied')
   return { p_organisation_id: z.uuid().parse(company.id) }
 }
 export async function readRoster(ctx: CompanyContext, company: ActiveCompany) {

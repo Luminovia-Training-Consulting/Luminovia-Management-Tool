@@ -3,6 +3,7 @@ import { analyticsPresets, staffAnalyticsPresets, type AnalyticsPreset } from '.
 import { financeCurrencies } from '~/lib/finance'
 import type { FinanceScope } from '~/lib/finance-routes'
 import { learningReportStatus, type AnalyticsCurrency } from '~/lib/finance-report-schema'
+import ExportButton from '~/components/atoms/ExportButton.vue'
 import Select from '~/components/ui/Select.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
@@ -123,11 +124,17 @@ const statusLabels = {
     <Button type="submit" :disabled="busy || !valid">Bericht laden</Button>
   </form>
   <div v-if="canExport" class="flex flex-wrap gap-2">
-    <Button variant="outline" @click="emit('export', 'csv')">{{
+    <ExportButton format="csv" @click="emit('export', 'csv')">{{
       learning ? 'Aktuelle Seite als CSV' : 'Bericht als CSV'
-    }}</Button>
-    <Button v-if="learning" variant="outline" @click="emit('export', 'xlsx')">Aktuelle Seite als XLSX</Button>
-    <Button v-if="learning" variant="outline" @click="emit('export', 'print')">Aktuelle Seite drucken</Button>
-    <Button v-if="!learning" variant="outline" @click="emit('export', 'json')">Bericht als JSON</Button>
+    }}</ExportButton>
+    <ExportButton v-if="learning" format="xlsx" @click="emit('export', 'xlsx')"
+      >Aktuelle Seite als XLSX</ExportButton
+    >
+    <ExportButton v-if="learning" format="print" @click="emit('export', 'print')"
+      >Aktuelle Seite drucken</ExportButton
+    >
+    <ExportButton v-if="!learning" format="json" @click="emit('export', 'json')"
+      >Bericht als JSON</ExportButton
+    >
   </div>
 </template>

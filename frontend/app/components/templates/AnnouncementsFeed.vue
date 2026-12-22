@@ -6,6 +6,7 @@ import PageTitle from '~/components/atoms/PageTitle.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AnnouncementCard from '~/components/organisms/AnnouncementCard.vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import { useNoticeRevision, useNotices } from '~/composables/useNotices'
 import {
@@ -101,7 +102,7 @@ async function confirm(item: Announcement) {
 <template>
   <section class="mx-auto max-w-4xl space-y-4">
     <header class="flex flex-wrap items-center justify-between gap-2">
-      <PageTitle title="Ankündigungen" :level="1" />
+      <PageTitle title="Ankündigungen" :level="2" />
       <Button v-if="allowed" as-child variant="outline">
         <RouterLink to="/admin/announcements">Verwalten</RouterLink>
       </Button>
@@ -116,7 +117,7 @@ async function confirm(item: Announcement) {
       />
       <Button type="submit" :disabled="busy">Suchen</Button>
     </form>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     <AsyncState v-if="!rows" :state="state" @retry="retry++" />
     <template v-else>
       <AsyncState v-if="!rows.length" state="empty" />

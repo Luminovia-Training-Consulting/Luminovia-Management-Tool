@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { withdrawalLabels, validReason, type OrderContext, type Withdrawal } from '~/lib/order-inspector'
+import Alert from '~/components/ui/Alert.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import Button from '~/components/ui/Button.vue'
 defineProps<{ context?: OrderContext; withdrawal?: Withdrawal; busy: boolean; failure: boolean }>()
@@ -74,9 +75,9 @@ const format = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle
         <Button variant="ghost" :disabled="busy" @click="active = false">Abbrechen</Button>
       </form>
     </template>
-    <p v-if="failure" role="alert">
+    <Alert v-if="failure" tone="destructive">
       Rückgabe nicht bestätigt. Bitte aktualisiere den Auftrag und prüfe den Status.
-    </p>
+    </Alert>
     <Button v-if="failure" variant="link" @click="$emit('retry')">Auftrag neu laden</Button>
   </section>
 </template>

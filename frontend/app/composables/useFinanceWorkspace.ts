@@ -182,7 +182,6 @@ export function useFinanceWorkspace() {
       rolesForNavigation.value = roles
       modes.value = allowed
       mode.value = current
-      if (current === 'personal' && creatingInvoice.value && canSubmit.value) panel.value = 'new'
       if (current === 'staff' && route.query.series !== undefined && linked.value === undefined)
         series.value = jobId(route.query.series)
       void history.loadHistory()
@@ -196,6 +195,7 @@ export function useFinanceWorkspace() {
       )
       if (signal.aborted) return
       overview.value = financeOverview(data)
+      if (current === 'personal' && creatingInvoice.value && canSubmit.value) panel.value = 'new'
     } catch (error) {
       if (!signal.aborted) fail(error)
     }

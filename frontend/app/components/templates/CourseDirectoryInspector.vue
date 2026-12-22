@@ -137,6 +137,7 @@ onScopeDispose(() => {
 <template>
   <DetailInspector
     v-model:open="open"
+    wide
     :title="course ? courseTitle(course) : 'Kursdetails'"
     :description="course?.organisations?.name"
   >

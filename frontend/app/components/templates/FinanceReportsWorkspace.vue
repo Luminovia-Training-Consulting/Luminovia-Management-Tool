@@ -9,6 +9,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import { sessionRequest } from '~/lib/order-request'
 import { financeWorkspaceAccess, financeRoute, type FinanceRequest } from '~/lib/finance-routes'
 import { financeError, type FinanceError } from '~/lib/finance'
+import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceNavigation from '~/components/organisms/FinanceNavigation.vue'
 import FinanceLecturer from '~/components/templates/FinanceLecturer.vue'
@@ -38,6 +39,15 @@ const lecturerView = computed(
     current.value.route.section === 'analytics',
 )
 const section = computed(() => current.value?.route.section)
+const scopeLabels = { company: 'Firmenkonto', personal: 'Mein Konto', staff: 'Verwaltung' } as const
+const sectionTitles = {
+  overview: 'Übersicht',
+  accounting: 'Rechnungslegung',
+  incoming: 'Rechnungseingang',
+  exports: 'Exporte',
+  analytics: 'Auswertung',
+  learning: 'Lernbericht',
+} as const
 watch(
   [session, authenticated, () => JSON.stringify(permissions.value), () => route.fullPath, retry],
   async (_, __, cleanup) => {
@@ -83,9 +93,11 @@ watch(
       :permissions="permissions"
       :section="current.route.section"
     />
-    <p class="text-sm text-muted-foreground">
-      {{ { company: 'Firmenkonto', personal: 'Mein Konto', staff: 'Verwaltung' }[current.route.scope] }}
-    </p>
+    <PageHeader
+      :level="2"
+      :eyebrow="scopeLabels[current.route.scope]"
+      :title="lecturerView ? 'Abrechnung je Lehrkraft' : sectionTitles[current.route.section]"
+    />
     <div
       v-if="
         current.route.scope === 'staff' && section === 'analytics' && permissions.includes('finance.manage')

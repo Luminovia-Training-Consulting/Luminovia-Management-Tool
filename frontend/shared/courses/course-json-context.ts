@@ -29,6 +29,29 @@ export function temporaryUploadFailure(error: unknown) {
   )
 }
 
+const temporaryHttpStatuses = [408, 502, 503, 504]
+const temporaryPgCodes = ['40001', '40P01', '57014']
+
+/** Classify temporary HTTP, database, timeout, or browser network failures safe to retry. */
+export function temporaryRpcFailure(error: unknown): boolean {
+  const { status } = courseJsonContext(error)
+  if (status !== undefined && temporaryHttpStatuses.includes(status)) return true
+  if (!error || typeof error !== 'object') return false
+  const code = 'code' in error && typeof error.code === 'string' ? error.code : ''
+  if (temporaryPgCodes.includes(code)) return true
+  if ('name' in error && error.name === 'TimeoutError') return true
+  if ('transport' in error && (error.transport === 'timeout' || error.transport === 'network')) return true
+  if (error instanceof TypeError && /fetch|network|load failed/i.test(error.message)) return true
+  if (
+    code === '' &&
+    'message' in error &&
+    typeof error.message === 'string' &&
+    /failed to fetch|networkerror|load failed/i.test(error.message)
+  )
+    return true
+  return false
+}
+
 /** Classify browser transport failures so a batch can retry and pause consistently. */
 export function courseJsonUploadFailure(error: unknown, signal?: AbortSignal): never {
   signal?.throwIfAborted()

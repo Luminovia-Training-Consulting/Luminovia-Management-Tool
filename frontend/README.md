@@ -1,6 +1,6 @@
 # Luminovia frontend
 
-This **Nuxt 4** (`4.7.1`) application (`frontend/`) is the sole production frontend for both the internal portal and the customer-managed Academy edition, built with Vue `3.5.48`, Vue Router `5.7.6`, TypeScript `6.0.3`, Tailwind CSS `4.3.5`, shadcn-vue (`shadcn-nuxt` `2.9.0`, `reka-ui` `2.12.0`), Zod `4.6.7`, and Atomic Design (69 route pages; 24 `ui`, 10 `atoms`, 82 `molecules`, 133 `organisms`, 182 `templates`).
+This **Nuxt 4** (`4.7.1`) application (`frontend/`) is the sole production frontend for both the internal portal and the customer-managed Academy edition, built with Vue `3.5.48`, Vue Router `5.7.6`, TypeScript `6.0.3`, Tailwind CSS `4.3.5`, shadcn-vue (`shadcn-nuxt` `2.9.0`, `reka-ui` `2.12.0`), Zod `4.6.7`, and Atomic Design (69 route pages; 24 `ui`, 11 `atoms`, 83 `molecules`, 133 `organisms`, 184 `templates`).
 
 ## Development
 

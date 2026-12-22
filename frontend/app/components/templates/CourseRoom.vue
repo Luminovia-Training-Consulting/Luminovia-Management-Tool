@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
+import Card from '~/components/ui/Card.vue'
 import { useRoute, useRuntimeConfig } from '#app'
 import { computed, ref, shallowRef, watch } from 'vue'
 import type { Installation } from '~/lib/installation'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseAssignments from './CourseAssignments.vue'
+import CourseLtiTools from './CourseLtiTools.vue'
 import CourseSubmissions from './CourseSubmissions.vue'
 import CourseRoomTeaching from './CourseRoomTeaching.vue'
 import CourseRoomMaterials from './CourseRoomMaterials.vue'
@@ -28,7 +32,7 @@ const props = defineProps<{
   zone: string | null
   standalone?: boolean
   installation?: Installation
-  section?: 'teaching' | 'materials' | 'assignments' | 'submissions'
+  section?: 'teaching' | 'materials' | 'assignments' | 'submissions' | 'lti'
 }>()
 const route = useRoute()
 const hasAssignmentLink = computed(() => Boolean(route.query.assignment))
@@ -138,28 +142,48 @@ async function download(id: string) {
 </script>
 <template>
   <div class="grid min-w-0 gap-4 text-sm">
-    <h2 v-if="standalone && workspace?.title" class="wrap-anywhere text-xl font-semibold">
-      {{ workspace.title }}
-    </h2>
-    <Disclosure
-      v-if="standalone && (workspace?.description || workspace?.syllabus)"
-      class="wrap-anywhere"
-      trigger-class="font-semibold"
-      label="Kursinhalte"
-    >
-      <p class="whitespace-pre-wrap">{{ workspace.description }}</p>
-      <p class="whitespace-pre-wrap">{{ workspace.syllabus }}</p>
-    </Disclosure>
-    <p v-if="notice" role="status" class="text-success">{{ notice }}</p>
+    <Card v-if="standalone && workspace?.title" class="grid min-w-0 gap-3 p-5">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <h2 class="wrap-anywhere text-xl font-semibold tracking-tight">
+          {{ workspace.title }}
+        </h2>
+        <div class="flex flex-wrap gap-2">
+          <Badge :variant="workspace.lms ? 'success' : 'secondary'">
+            {{ workspace.lms ? 'LMS aktiv' : 'Basis' }}
+          </Badge>
+          <Badge v-if="!workspace.writable" variant="warning">Lesemodus</Badge>
+          <Badge v-if="workspace.completion" variant="success">Abgeschlossen</Badge>
+          <Badge v-if="zone ?? workspace.zone" variant="outline">{{ zone ?? workspace.zone }}</Badge>
+        </div>
+      </div>
+      <Disclosure
+        v-if="workspace.description || workspace.syllabus"
+        class="wrap-anywhere"
+        trigger-class="font-semibold"
+        label="Kursinhalte"
+      >
+        <p v-if="workspace.description" class="whitespace-pre-wrap">{{ workspace.description }}</p>
+        <p v-if="workspace.syllabus" class="whitespace-pre-wrap">{{ workspace.syllabus }}</p>
+      </Disclosure>
+    </Card>
+    <Alert v-if="notice" tone="success">{{ notice }}</Alert>
     <AsyncState v-if="workspace === undefined" :state="state" @retry="retry++" />
-    <p v-else-if="workspace === null" role="status" class="text-muted-foreground">
+    <Alert v-else-if="workspace === null" tone="info">
       Das LMS ist für diese Installation deaktiviert. Kursdaten, Termine und Aufträge bleiben verfügbar.
-    </p>
+    </Alert>
+    <template v-else-if="section === 'lti'">
+      <Alert v-if="!workspace.lms" tone="info">
+        Das LMS ist für diesen Kurs deaktiviert. Externe Lernwerkzeuge sind nicht verfügbar.
+      </Alert>
+      <Card v-else class="min-w-0 p-4">
+        <CourseLtiTools :run="run" :read-only="!workspace.writable" />
+      </Card>
+    </template>
     <template v-else-if="section === 'assignments'">
-      <p v-if="!workspace.lms" class="text-muted-foreground">
+      <Alert v-if="!workspace.lms" tone="info">
         Das LMS ist für diesen Kurs deaktiviert. Aufgaben sind nicht verfügbar.
-      </p>
-      <p
+      </Alert>
+      <Alert
         v-else-if="
           !(
             workspace.access.staff ||
@@ -167,10 +191,10 @@ async function download(id: string) {
             (!workspace.academy && workspace.access.client)
           )
         "
-        class="text-muted-foreground"
+        tone="warning"
       >
         Kein Zugriff auf die Kursaufgaben.
-      </p>
+      </Alert>
       <CourseAssignments
         v-else-if="ctx"
         :ctx="ctx"
@@ -180,10 +204,10 @@ async function download(id: string) {
       />
     </template>
     <template v-else-if="section === 'submissions'">
-      <p v-if="!workspace.lms" class="text-muted-foreground">
+      <Alert v-if="!workspace.lms" tone="info">
         Das LMS ist für diesen Kurs deaktiviert. Abgaben sind nicht verfügbar.
-      </p>
-      <p
+      </Alert>
+      <Alert
         v-else-if="
           !(
             workspace.access.staff ||
@@ -191,10 +215,10 @@ async function download(id: string) {
             (!workspace.academy && workspace.access.client)
           )
         "
-        class="text-muted-foreground"
+        tone="warning"
       >
         Kein Zugriff auf die Kursabgaben.
-      </p>
+      </Alert>
       <CourseSubmissions
         v-else-if="ctx"
         :ctx="ctx"

@@ -25,12 +25,14 @@ const route = useRoute()
 const router = useRouter()
 const { capabilities, state: installationState, refresh: refreshInstallation } = useInstallation()
 const directory = ref<'pending' | 'learning' | 'courses' | 'denied'>('pending')
+const isCompany = ref(false)
 watch(
   [() => session.value?.access_token, () => capabilities.value?.academy, () => permissions.value.join(',')],
   (_, __, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
     directory.value = 'pending'
+    isCompany.value = false
     if (!capabilities.value || !portal || !session.value) return
     if (capabilities.value.academy) {
       directory.value = 'learning'
@@ -42,11 +44,12 @@ watch(
     }
     void readProfileRoles(portal, session.value, controller.signal)
       .then((roles) => {
-        if (!controller.signal.aborted)
-          directory.value =
-            roles.includes('participant') && roles.every((role) => role === 'participant' || role === 'guest')
-              ? 'learning'
-              : 'courses'
+        if (controller.signal.aborted) return
+        isCompany.value = roles.includes('client')
+        directory.value =
+          roles.includes('participant') && roles.every((role) => role === 'participant' || role === 'guest')
+            ? 'learning'
+            : 'courses'
       })
       .catch(() => {
         if (!controller.signal.aborted) directory.value = 'courses'
@@ -123,10 +126,7 @@ function saved(ids: string[]) {
     :state="installationState === 'ready' ? 'loading' : installationState"
     @retry="refreshInstallation"
   />
-  <div
-    v-else
-    class="flex items-start gap-5 xl:[&>aside]:sticky xl:[&>aside]:top-4 xl:[&>aside]:max-h-[calc(100dvh-2rem)] xl:[&>aside]:overflow-y-auto"
-  >
+  <div v-else class="flex items-start gap-5">
     <CourseDirectoryPanel
       :actor="actor"
       :selected="selected"
@@ -152,11 +152,11 @@ function saved(ids: string[]) {
         <Button variant="outline" @click="planning = { mode: 'series' }">Kursserie planen</Button>
         <CourseCreator v-if="capabilities" :flags="capabilities" @created="refreshCourse" />
         <CourseArchive :rows="rows" @changed="refreshCourse" />
-        <Button variant="outline" as-child
-          ><NuxtLink to="/courses/exchange">JSON-Import / Export</NuxtLink></Button
-        >
       </template>
       <template #export>
+        <Button v-if="canPlan || isCompany" variant="outline" as-child
+          ><NuxtLink to="/courses/exchange">JSON-Import / Export</NuxtLink></Button
+        >
         <CourseCatalogueExportDialog :actor="actor" />
       </template>
     </CourseDirectoryPanel>

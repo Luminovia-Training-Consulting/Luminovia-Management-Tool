@@ -235,7 +235,11 @@ function downloadFile(file: ContractFile) {
         <CompanyContracts v-for="company in companies" :key="company.id" :ctx="ctx" :company="company" />
       </Card>
       <AsyncState v-if="filesFailed || companyFailed" state="unavailable" @retry="retry++" />
-      <AsyncState v-if="!filtered.length" state="empty" message="Keine registrierten Verträge gefunden." />
+      <AsyncState
+        v-if="!filtered.length && !companies.length"
+        state="empty"
+        message="Keine registrierten Verträge gefunden."
+      />
       <ContractCard
         v-for="row in filtered.slice(0, limit)"
         :key="row.id"

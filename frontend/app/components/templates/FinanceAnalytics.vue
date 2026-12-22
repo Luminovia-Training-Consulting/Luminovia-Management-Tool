@@ -16,6 +16,7 @@ import { fetchReport, reportOrganisations, reportUntil } from '~/lib/finance-rep
 import type { FinanceRequest, FinanceScope } from '~/lib/finance-routes'
 import type { AnalyticsCurrency } from '~/lib/finance-report-schema'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
 
 const props = defineProps<{
   request: FinanceRequest
@@ -157,12 +158,14 @@ onMounted(() => load())
       @submit="load()"
       @export="load(page, $event)"
     />
-    <p v-if="downloadFailed" role="alert" class="text-destructive">
+    <Alert v-if="downloadFailed" tone="destructive">
       Download fehlgeschlagen. Bitte die Verbindung prüfen.
-    </p>
-    <p v-if="!valid" role="alert">Bitte einen gültigen Zeitraum mit höchstens 731 Tagen auswählen.</p>
+    </Alert>
+    <Alert v-if="!valid" tone="warning" role="alert">
+      Bitte einen gültigen Zeitraum mit höchstens 731 Tagen auswählen.
+    </Alert>
     <AsyncState v-else-if="busy || failure" :state="failure ?? 'loading'" @retry="load()" />
-    <p v-else-if="modified" role="status">Bitte den Bericht für die neuen Filter laden.</p>
+    <Alert v-else-if="modified" tone="info">Bitte den Bericht für die neuen Filter laden.</Alert>
     <FinanceAnalyticsLearningResults
       v-else-if="report?.learning"
       :report="report.learning"

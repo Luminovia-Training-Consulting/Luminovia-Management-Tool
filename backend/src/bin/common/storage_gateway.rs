@@ -872,6 +872,14 @@ pub(super) fn function_routes(
     Ok(routes)
 }
 
+fn response_header_timeout(group: &str) -> &'static str {
+    match group {
+        "rustInternalImport" | "rustStorageCourses" | "rustPlans" | "rustPricing"
+        | "rustFinance" => "response_header_timeout 45s",
+        _ => "response_header_timeout 12s",
+    }
+}
+
 pub(super) fn parse(raw: &str) -> Result<BTreeMap<&str, BTreeSet<&str>>, &'static str> {
     if raw.len() > 512 * 1024 {
         return Err(BAD);
@@ -986,7 +994,7 @@ pub(super) fn parse(raw: &str) -> Result<BTreeMap<&str, BTreeSet<&str>>, &'stati
             || ![
                 "transport http {",
                 "dial_timeout 2s",
-                "response_header_timeout 12s",
+                response_header_timeout(group),
                 "}",
                 "}",
             ]

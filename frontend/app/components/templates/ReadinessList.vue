@@ -4,6 +4,7 @@ import { useCourseQuery } from '~/composables/useCourseQuery'
 import { readinessOverview, progressLabels } from '~/lib/course-readiness'
 import { courseTime } from '~/lib/course-library'
 import SearchField from '~/components/atoms/SearchField.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Card from '~/components/ui/Card.vue'
@@ -24,6 +25,11 @@ const rows = computed(() =>
         .includes(search.value.trim().toLowerCase()),
   ),
 )
+function statusVariant(state: string) {
+  if (state === 'ready') return 'success'
+  if (state === 'blocked') return 'destructive'
+  return 'warning'
+}
 </script>
 <template>
   <div class="flex flex-wrap gap-3">
@@ -44,7 +50,7 @@ const rows = computed(() =>
       :to="'/readiness/' + row.id"
       class="flex flex-wrap items-center justify-between gap-3 py-4 text-sm hover:text-primary"
     >
-      <div class="wrap-anywhere">
+      <div class="min-w-0 flex-1 wrap-anywhere">
         <h2 class="font-semibold">{{ row.title }}</h2>
         <p class="text-muted-foreground">
           {{ row.organisation_name }}
@@ -54,9 +60,16 @@ const rows = computed(() =>
           Vorbereiten bis {{ courseTime(row.preparation_deadline, row.time_zone) }}
         </p>
       </div>
-      <p :class="{ 'text-danger': row.status === 'blocked', 'text-success': row.status === 'ready' }">
-        {{ progressLabels[row.status] }} · {{ row.percentage }} %
-      </p>
-    </NuxtLink></Card
-  >
+      <div class="grid min-w-36 justify-items-end gap-1.5">
+        <Badge :variant="statusVariant(row.status)">
+          {{ progressLabels[row.status] }} · {{ row.percentage }} %
+        </Badge>
+        <progress
+          :value="row.percentage"
+          :max="100"
+          :aria-label="row.title + ' Fortschritt'"
+          class="h-2 w-36 appearance-none overflow-hidden rounded-full bg-secondary accent-primary [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-secondary [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"
+        />
+      </div> </NuxtLink
+  ></Card>
 </template>

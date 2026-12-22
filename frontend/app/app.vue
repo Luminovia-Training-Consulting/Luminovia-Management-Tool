@@ -2,11 +2,12 @@
 import { computed, ref } from 'vue'
 import { useHead, useRoute, useRuntimeConfig, useRouter } from '#app'
 import { RouterLink } from 'vue-router'
-import { LogOut, Search } from 'lucide-vue-next'
+import { Bell, LogOut, Search, UserRound } from 'lucide-vue-next'
 import { useAcademyAuthority } from '~/composables/useAcademyAuthority'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortalBrand } from '~/composables/usePortalBrand'
-import { navigation, editionAllows } from '~/lib/navigation'
+import { useSessionRoles } from '~/composables/useSessionRoles'
+import { navigation, editionAllows, hasAdminAccess } from '~/lib/navigation'
 import AnnouncementBanners from '~/components/templates/AnnouncementBanners.vue'
 import AppShell from '~/components/organisms/AppShell.vue'
 import Button from '~/components/ui/Button.vue'
@@ -23,6 +24,9 @@ const router = useRouter()
 const { name: brandName, logo: brandLogo } = usePortalBrand()
 const { capabilities, state, refresh } = useInstallation()
 const { directory } = useAcademyAuthority()
+const { roles } = useSessionRoles(
+  () => Boolean(capabilities.value && !capabilities.value.academy) && !hasAdminAccess(permissions.value),
+)
 const routes = new Set(router.getRoutes().map((r) => r.path.replace(/\/:id\?$/, '')))
 const path = computed(() => route.path.replace(/\/$/, '') || '/')
 const current = computed(() => {
@@ -31,7 +35,14 @@ const current = computed(() => {
 })
 const groups = computed(() =>
   capabilities.value
-    ? navigation(capabilities.value, permissions.value, routes, current.value, Boolean(directory.value))
+    ? navigation(
+        capabilities.value,
+        permissions.value,
+        routes,
+        current.value,
+        Boolean(directory.value),
+        roles.value,
+      )
     : [],
 )
 const title = computed(
@@ -67,6 +78,16 @@ const accessible = computed(() => capabilities.value && editionAllows(capabiliti
         <Button v-if="capabilities && !capabilities.academy" as-child variant="ghost" size="icon">
           <RouterLink to="/search" aria-label="Portal durchsuchen" title="Portal durchsuchen"
             ><Search aria-hidden="true"
+          /></RouterLink>
+        </Button>
+        <Button as-child variant="ghost" size="icon">
+          <RouterLink to="/notifications" aria-label="Benachrichtigungen" title="Benachrichtigungen"
+            ><Bell aria-hidden="true"
+          /></RouterLink>
+        </Button>
+        <Button v-if="capabilities && !capabilities.academy" as-child variant="ghost" size="icon">
+          <RouterLink to="/profile" aria-label="Mein Profil" title="Mein Profil"
+            ><UserRound aria-hidden="true"
           /></RouterLink>
         </Button>
         <Button
