@@ -2788,18 +2788,61 @@ async fn db_api_surface() {
             and has_function_privilege('authenticated',p.oid,'execute')
         )
         select coalesce(string_agg(distinct name, ', ' order by name),'') from reviewed
-        where oid is null or prosecdef or
+        where oid is not null and (prosecdef or
           (method='GET' and provolatile not in ('i','s')) or
           (method<>'GET' and provolatile<>'v') or
           (target is not null and not coalesce(proargtypes[array_position(proargnames,target)-1]='uuid'::regtype,false)) or
           (version is not null and not coalesce(proargtypes[array_position(proargnames,version)-1]='integer'::regtype,false)) or
-          (action is not null and not coalesce(proargtypes[array_position(proargnames,action)-1]=action_type::regtype,false))
+          (action is not null and not coalesce(proargtypes[array_position(proargnames,action)-1]=action_type::regtype,false)))
     "
             ))
             .await?,
             "",
             "HTTP aliases must keep their authenticated invoker, read/write and version boundaries"
         );
+        let native_only_aliases = db
+            .sql(&format!(
+                "
+        with aliases(name,method,target,version,action,action_type) as (values {method_rows}),
+        reviewed as (
+          select alias.*, p.oid
+          from aliases alias left join pg_proc p on p.pronamespace='public'::regnamespace
+            and p.proname=alias.name and p.prokind='f'
+            and has_function_privilege('authenticated',p.oid,'execute')
+        )
+        select coalesce(string_agg(distinct name, ',' order by name),'') from reviewed
+        where oid is null
+    "
+            ))
+            .await?;
+        for name in native_only_aliases.split(',').filter(|s| !s.is_empty()) {
+            assert!(
+                reader_routes.contains(name),
+                "HTTP alias {name} missing from both pg_proc and luminovia-reader routes"
+            );
+            let method = portal_contract
+                .portal_http_methods
+                .get(name)
+                .unwrap_or_else(|| {
+                    panic!("pure-Rust HTTP alias {name} must use portal_http_methods")
+                });
+            assert!(
+                !portal_contract.portal_http_put_targets.contains_key(name)
+                    && !portal_contract.portal_http_put_versions.contains_key(name),
+                "pure-Rust HTTP alias {name} must not bypass SQL target/version verification"
+            );
+            let writes = luminovia_backend::invoice_repository::PortalRequest::requires_write(
+                &format!("/rest/v1/rpc/{name}"),
+            )
+            .unwrap_or_else(|| {
+                panic!("pure-Rust HTTP alias {name} missing from PortalRequest")
+            });
+            assert_eq!(
+                writes,
+                method != "GET",
+                "pure-Rust HTTP alias {name} ({method}) must match PortalRequest write boundary ({writes})"
+            );
+        }
         assert!(
             !portal_contract
                 .portal_http_methods

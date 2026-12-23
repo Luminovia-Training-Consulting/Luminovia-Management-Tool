@@ -241,7 +241,6 @@ async function openPassport() {
       {
         p_locale: locale,
         p_as_of: new Date().toISOString(),
-        p_render_lines: false,
       },
     )
     if (signal.aborted) return

@@ -7,6 +7,7 @@ type Parse = fn(&str, &[u8]) -> Option<PortalRequest>;
 struct Endpoint {
     parse: Parse,
     gateway: &'static str,
+    write: bool,
 }
 type Index = HashMap<&'static str, Endpoint>;
 
@@ -41,14 +42,16 @@ macro_rules! modules {
      let mut index=Index::new();
      $(for &path in super::$module::$paths{
        let parse:Parse=|path,bytes|super::$module::$request::parse(path,bytes).map(Box::new).map(PortalRequest::$request);
-       let gateway=gate(stringify!($module),path,super::$module::$request::requires_write(path));
-       assert!(index.insert(path,Endpoint{parse,gateway}).is_none(),"duplicate portal method {path}");
+       let write=super::$module::$request::requires_write(path);
+       let gateway=gate(stringify!($module),path,write);
+       assert!(index.insert(path,Endpoint{parse,gateway,write}).is_none(),"duplicate portal method {path}");
      })+
      index
     })
    }
    pub fn paths()->impl Iterator<Item=&'static &'static str>{Self::index().keys()}
    pub(super) fn gateway(path:&str)->Option<&'static str>{Self::index().get(path).map(|e|e.gateway)}
+   pub fn requires_write(path:&str)->Option<bool>{Self::index().get(path).map(|e|e.write)}
    pub fn contains(path:&str)->bool{Self::index().contains_key(path)}
    pub fn parse(path:&str,body:&[u8])->Option<Self>{
     (Self::index().get(path)?.parse)(path,body)
