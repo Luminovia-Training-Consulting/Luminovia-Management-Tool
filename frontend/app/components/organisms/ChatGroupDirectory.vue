@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import type { ChatGroups, GroupChange } from '~/lib/chat-management'
 import type { PickerPage } from '../../../shared/jobs/job-picker'
 import Select from '~/components/ui/Select.vue'
 import Input from '~/components/ui/Input.vue'
 import Button from '~/components/ui/Button.vue'
-defineProps<{ data: ChatGroups; busy: boolean; courses?: PickerPage }>()
+defineProps<{ data: ChatGroups; busy: boolean; courses?: PickerPage; failed?: boolean }>()
 const emit = defineEmits<{ apply: [value: GroupChange]; search: [term: string, more?: boolean] }>()
 const course = ref(false),
   job = ref(''),
@@ -42,7 +43,7 @@ function toggle(id: string) {
       variant="outline"
       :disabled="busy"
       @click="$emit('apply', { action: 'lounge' })"
-      >Allgemeinen Chat öffnen</Button
+      >Dozierenden-Lounge öffnen</Button
     >
     <section class="space-y-3">
       <h3 class="font-medium">Einladungen</h3>
@@ -89,9 +90,10 @@ function toggle(id: string) {
               </option></Select
             ></label
           >
-          <Button v-if="courses?.has_more" variant="outline" @click="emit('search', term, true)"
-            >Mehr Aufträge anzeigen</Button
-          >
+          <InfiniteSentinel
+            v-if="courses?.has_more && !busy && !failed"
+            @visible="emit('search', term, true)"
+          />
         </template>
         <label>Gruppenname<Input v-model="title" required maxlength="120" /></label>
         <Button v-if="!course" :aria-pressed="strict" variant="outline" @click="strict = !strict">{{

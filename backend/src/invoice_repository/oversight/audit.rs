@@ -35,8 +35,13 @@ pub(crate) struct Export {
     p_search: String,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "ClearAdministrationActivityInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Clear {
+pub(crate) struct Clear {
     p_confirm: bool,
 }
 pub(super) async fn clear(db: &mut PgConnection, q: Clear) -> Result<Value> {

@@ -16,7 +16,9 @@ import { useSessionRoles } from '~/composables/useSessionRoles'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseRemovalBanner from '~/components/molecules/CourseRemovalBanner.vue'
 import CourseDirectoryPanel from '~/components/templates/CourseDirectoryPanel.vue'
-import CourseDirectoryInspector from '~/components/templates/CourseDirectoryInspector.vue'
+const CourseDirectoryInspector = defineAsyncComponent(
+  () => import('~/components/templates/CourseDirectoryInspector.vue'),
+)
 import { mayPlan } from '~/lib/course-planning'
 import Button from '~/components/ui/Button.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
@@ -85,6 +87,15 @@ function select(id: string) {
   void router.replace({ query: { ...route.query, run: id, view: 'course', section: undefined } })
 }
 
+const moreOpen = ref(false)
+// A creator deep link (?creator=…) must find the creator mounted inside the collapsed actions.
+watch(
+  () => route.query.creator !== undefined,
+  (active) => {
+    if (active) moreOpen.value = true
+  },
+  { immediate: true },
+)
 const refreshTick = ref(0)
 const course = shallowRef<CourseDetail>()
 const removal = reactive(
@@ -131,7 +142,7 @@ function saved(ids: string[]) {
           @resume="removal.execute"
         />
       </template>
-      <template #actions="{ rows }">
+      <template #actions>
         <Button variant="brand" shape="pill" @click="planning = { mode: 'single' }">
           <Plus class="size-4" aria-hidden="true" />
           Durchführung planen
@@ -140,31 +151,36 @@ function saved(ids: string[]) {
           <Layers class="size-4" aria-hidden="true" />
           Kursserie planen
         </Button>
-        <CourseCreator v-if="capabilities" :flags="capabilities" @created="refreshCourse" />
-        <CourseArchive :rows="rows" @changed="refreshCourse" />
       </template>
-      <template #export>
-        <CourseCatalogueExportDialog :actor="actor" />
+      <template #export="{ rows }">
         <Disclosure
-          v-if="canPlan || isCompany"
+          v-model:open="moreOpen"
           label="Weitere Aktionen"
           class="w-full"
           trigger-class="text-xs font-medium text-muted-foreground hover:text-foreground"
-          content-class="flex flex-wrap gap-2 pt-2"
+          content-class="flex flex-wrap gap-3 pt-2"
         >
-          <Button variant="outline" size="sm" shape="pill" as-child>
-            <NuxtLink to="/templates">Kursvorlagen</NuxtLink>
-          </Button>
-          <Button variant="outline" size="sm" shape="pill" as-child>
-            <NuxtLink to="/courses/exchange">
-              <FileJson class="size-4" aria-hidden="true" />
-              JSON-Import / Export
-            </NuxtLink>
-          </Button>
+          <template v-if="canPlan">
+            <CourseCreator v-if="capabilities" :flags="capabilities" @created="refreshCourse" />
+            <CourseArchive :rows="rows" @changed="refreshCourse" />
+          </template>
+          <CourseCatalogueExportDialog :actor="actor" />
+          <template v-if="canPlan || isCompany">
+            <Button variant="outline" shape="pill" as-child>
+              <NuxtLink to="/courses/exchange">
+                <FileJson class="size-4" aria-hidden="true" />
+                JSON-Import / Export
+              </NuxtLink>
+            </Button>
+            <Button variant="outline" shape="pill" as-child>
+              <NuxtLink to="/templates">Kursvorlagen</NuxtLink>
+            </Button>
+          </template>
         </Disclosure>
       </template>
     </CourseDirectoryPanel>
     <CourseDirectoryInspector
+      v-if="inspectorOpen || selected"
       v-model:open="inspectorOpen"
       v-model:acknowledged="removal.ack"
       v-model:confirmation="removal.confirmation"

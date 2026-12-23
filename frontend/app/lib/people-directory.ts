@@ -74,7 +74,9 @@ async function addressKey(email: string) {
 
 export function peopleAccess(roles: readonly string[], permissions: readonly string[], view: unknown) {
   const company = roles.includes('client')
-  const staff = roles.some((role) => ['management', 'admin', 'lecturer', 'senior_lecturer'].includes(role))
+  const staff = roles.some((role) =>
+    ['management', 'admin', 'owner', 'lecturer', 'senior_lecturer'].includes(role),
+  )
   const manager = roles.some((role) => ['management', 'admin', 'owner'].includes(role))
   return {
     company,
@@ -127,12 +129,13 @@ export async function readPeople(
   search: string,
   signal: AbortSignal,
   session?: Session,
+  topicId: string | null = null,
 ) {
   signal.throwIfAborted()
   const request = client.rpc('people_directory', {
     p_search: search.trim(),
     p_label: '',
-    p_topic_id: null,
+    p_topic_id: topicId,
   })
   if (session) request.setHeader('Authorization', 'Bearer ' + session.access_token)
   const { data, error } = await request.abortSignal(signal)

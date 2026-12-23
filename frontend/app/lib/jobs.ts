@@ -2,6 +2,7 @@ import { jobFiltersSchema } from '../../shared/jobs/discovery-schema'
 import { sessionRequest } from './order-request'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
+import { formatCurrencyDe, getDateTimeFormatter } from './format-cache'
 
 const id = z.uuid()
 const instant = z.iso.datetime({ offset: true })
@@ -27,7 +28,7 @@ const job = z.object({
   location: z.string(),
   time_zone: z.string().refine((zone) => {
     try {
-      new Intl.DateTimeFormat('de-DE', { timeZone: zone })
+      getDateTimeFormatter('de-DE', { timeZone: zone })
       return true
     } catch {
       return false
@@ -77,13 +78,11 @@ export function jobCustomer(value: JobCard | JobDetail) {
 
 export function jobTotal(value: JobCard | JobDetail) {
   if (value.dispatch_only || value.company_internal || value.total_amount === null) return null
-  return new Intl.NumberFormat('de-DE', { style: 'currency', currency: value.currency }).format(
-    value.total_amount,
-  )
+  return formatCurrencyDe(value.total_amount, value.currency)
 }
 
 export function jobTime(zone: string, start: string, end?: string) {
-  const format = new Intl.DateTimeFormat('de-DE', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' })
+  const format = getDateTimeFormatter('de-DE', { timeZone: zone, dateStyle: 'medium', timeStyle: 'short' })
   return end ? format.formatRange(new Date(start), new Date(end)) : format.format(new Date(start))
 }
 

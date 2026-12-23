@@ -36,6 +36,8 @@ test('Finance review deep link filters by exact request and checks the contract 
         return reply({ items: [], has_more: false })
       case 'commercial_access':
         return reply({ can_manage_finance: true, can_submit_invoice: false })
+      case 'finance_earnings_snapshot':
+        return reply([])
       case 'invoice_history':
         return reply({ items: [], next_cursor: null })
       case 'invoice_history_overview':

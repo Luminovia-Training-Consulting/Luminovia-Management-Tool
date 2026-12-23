@@ -105,6 +105,9 @@ pub(super) fn allowed(n: &Value, internal: bool, push: bool) -> bool {
     if !push && category == "company_orders" {
         return true;
     }
+    if !push && kind == "claim_confirmed" {
+        return n["participant"] != true;
+    }
     if !push && n["email_enabled"] != true {
         return false;
     }
@@ -326,5 +329,38 @@ mod publication_tests {
         // backend/tests/db/operational_forward.rs asserts both stay suppressed.
         assert_eq!(categories("readiness_task"), ("other", "never"));
         assert_eq!(categories("support_update"), ("other", "never"));
+    }
+
+    #[test]
+    fn claim_confirmed_email_is_transactional_unless_assignments_opted_out() {
+        let base = json!({
+            "kind": "claim_confirmed",
+            "email": "teacher@example.test",
+            "email_enabled": false,
+            "has_preferences": false,
+            "participant": false,
+            "delivery_channels": {
+                "email": {"assignments": true},
+                "push": {"assignments": true}
+            }
+        });
+        assert!(allowed(&base, true, false));
+        assert!(!allowed(&base, true, true));
+
+        let mut opted_out = base.clone();
+        opted_out["delivery_channels"]["email"]["assignments"] = json!(false);
+        assert!(!allowed(&opted_out, true, false));
+
+        let mut participant = base.clone();
+        participant["participant"] = json!(true);
+        assert!(!allowed(&participant, true, false));
+
+        let mut invalid_email = base.clone();
+        invalid_email["email"] = json!("not-an-email");
+        assert!(!allowed(&invalid_email, true, false));
+
+        let mut push_ready = base;
+        push_ready["has_preferences"] = json!(true);
+        assert!(allowed(&push_ready, true, true));
     }
 }

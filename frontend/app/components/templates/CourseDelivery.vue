@@ -9,10 +9,14 @@ import CourseDeliveryForm from '~/components/organisms/CourseDeliveryForm.vue'
 import CourseVenueForm from '~/components/organisms/CourseVenueForm.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { courseFailure, courseTime, type CourseDetail, type CourseFailure } from '~/lib/course-library'
+import { dateTimeRange } from '../../../shared/courses/dates'
+import { courseFailure, type CourseDetail, type CourseFailure } from '~/lib/course-library'
 import { mayPlan, type PlannerContext } from '~/lib/course-planning'
+import { assertCurrent } from '~/lib/portal-setup'
 import {
   createVenue,
+  deliveryRequest,
+  parseDelivery,
   readDelivery,
   readVenues,
   saveDelivery,
@@ -31,9 +35,7 @@ const client = usePortal()
 const { session, permissions } = usePortalAuth()
 const state = ref<CourseFailure | 'loading'>('loading')
 const view = shallowRef<DeliveryView | null>()
-const editable = computed(
-  () => !props.course.archived_at && !!view.value?.can_edit && mayPlan(permissions.value),
-)
+const editable = computed(() => !props.course.archived_at && !!view.value?.can_edit)
 const venues = shallowRef<CourseVenue[]>([])
 const venue = ref<VenueDraft>()
 const draft = ref<DeliveryDraft>()
@@ -73,7 +75,7 @@ watch(
   { immediate: true, flush: 'sync' },
 )
 async function locations(scope: PlannerContext, current: DeliveryView) {
-  if (!current.organisation_id) return
+  if (!current.organisation_id || !mayPlan(scope.permissions)) return
   try {
     const rows = await readVenues(scope, current)
     if (!scope.signal.aborted) {
@@ -83,6 +85,13 @@ async function locations(scope: PlannerContext, current: DeliveryView) {
   } catch {
     if (!scope.signal.aborted) venueUnavailable.value = true
   }
+}
+function openVenue() {
+  if (!mayPlan(permissions.value)) {
+    failure.value = 'Neue Veranstaltungsorte können derzeit nur durch die Verwaltung angelegt werden.'
+    return
+  }
+  venue.value = venueDraft(props.course.time_zone)
 }
 async function edit() {
   const scope = ctx
@@ -126,7 +135,25 @@ async function save() {
         : 'Ort gespeichert. Bitte lade die Liste neu.'
       return
     }
-    const saved = await saveDelivery(scope, props.course, current, draft.value)
+    let saved: DeliveryView
+    if (mayPlan(scope.permissions)) {
+      saved = await saveDelivery(scope, props.course, current, draft.value)
+    } else {
+      const request = deliveryRequest(props.course, current, draft.value)
+      await assertCurrent(scope.client, scope.session)
+      scope.signal.throwIfAborted()
+      const { data, error } = await scope.client
+        .rpc('save_training_delivery', request)
+        .setHeader('Authorization', 'Bearer ' + scope.session.access_token)
+        .abortSignal(scope.signal)
+      scope.signal.throwIfAborted()
+      if (error) throw error
+      await assertCurrent(scope.client, scope.session)
+      scope.signal.throwIfAborted()
+      saved = parseDelivery(data, props.course)
+      if (saved.revision !== current.revision + 1 || saved.organisation_id !== current.organisation_id)
+        throw new Error('unconfirmed')
+    }
     scope.signal.throwIfAborted()
     view.value = saved
     draft.value = undefined
@@ -169,7 +196,7 @@ async function save() {
         :busy="busy"
         :locked="locked"
         :zone="course.time_zone"
-        @venue="venue = venueDraft(course.time_zone)"
+        @venue="openVenue"
         @save="save"
         @cancel="cancel"
       />
@@ -178,7 +205,10 @@ async function save() {
       <Button v-if="editable" :disabled="busy" class="justify-self-start whitespace-normal" @click="edit">{{
         busy ? 'Wird geladen …' : 'Ort und Meeting-Link einrichten'
       }}</Button>
-      <p v-else-if="mayPlan(permissions)" class="text-muted-foreground">
+      <p
+        v-else-if="mayPlan(permissions) || (view.organisation_id && !course.archived_at)"
+        class="text-muted-foreground"
+      >
         Die Durchführung ist für Änderungen gesperrt. Bereits veröffentlichte Aufträge, Einschreibungen oder
         begonnene Termine können Änderungen verhindern.
       </p>
@@ -187,7 +217,7 @@ async function save() {
       </p>
       <ol class="grid gap-3">
         <li
-          v-for="(slot, index) in view.sessions"
+          v-for="(slot, index) in view.sessions.filter((row) => row.effective)"
           :key="slot.id"
           :class="[
             'space-y-2 rounded-xl border border-l-4 border-hairline/90 bg-surface-muted/30 px-4 py-3',
@@ -195,7 +225,7 @@ async function save() {
           ]"
         >
           <h3 class="font-display font-bold tracking-tight tabular-nums">
-            {{ courseTime(slot.starts_at, course.time_zone) }}
+            {{ dateTimeRange(slot.starts_at, slot.ends_at, 'de-DE', course.time_zone || 'UTC') }}
           </h3>
           <CourseDeliveryFacts v-if="slot.effective" :value="slot.effective" />
         </li>

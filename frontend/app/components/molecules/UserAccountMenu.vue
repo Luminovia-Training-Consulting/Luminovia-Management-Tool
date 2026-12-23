@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FolderOpen, LogOut, SlidersHorizontal, UserRound } from 'lucide-vue-next'
+import { FileSignature, FolderOpen, LogOut, SlidersHorizontal, UserRound } from 'lucide-vue-next'
 import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import ThemePicker from '~/components/atoms/ThemePicker.vue'
@@ -61,6 +61,10 @@ function handleSignOut() {
           <RouterLink to="/files" :class="linkClass" @click="close">
             <FolderOpen class="size-4 text-calendar-pink" aria-hidden="true" />
             Meine Dateien
+          </RouterLink>
+          <RouterLink to="/profile/contracts" :class="linkClass" @click="close">
+            <FileSignature class="size-4 text-calendar-mint" aria-hidden="true" />
+            Meine Verträge
           </RouterLink>
           <RouterLink to="/settings" :class="linkClass" @click="close">
             <SlidersHorizontal class="size-4 text-calendar-lilac" aria-hidden="true" />

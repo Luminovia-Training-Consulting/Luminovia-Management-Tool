@@ -38,8 +38,9 @@ pub(super) async fn find(
             "wiki" => format!("/wiki?page={id}"),
             _ => return Err(INVALID),
         };
+        let sort_key: Option<String> = row.try_get("sort_key")?;
         hits.push(Hit {
-            sort_key: row.try_get("sort_key")?,
+            sort_key: sort_key.unwrap_or_default(),
             item: json!({"id":id,"kind":kind,"title":title,"detail":detail,"url":url}),
         });
     }

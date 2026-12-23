@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import CompanyListCard from '~/components/organisms/CompanyListCard.vue'
 import DetailInspector from '~/components/organisms/DetailInspector.vue'
-import CompanyEdit from '~/components/templates/CompanyEdit.vue'
+const CompanyEdit = defineAsyncComponent(() => import('~/components/templates/CompanyEdit.vue'))
 import CompanyInspectorBody from '~/components/templates/CompanyInspectorBody.vue'
 import CompanySelfService from '~/components/templates/CompanySelfService.vue'
-import CompanyTransfer from '~/components/templates/CompanyTransfer.vue'
+const CompanyTransfer = defineAsyncComponent(() => import('~/components/templates/CompanyTransfer.vue'))
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'

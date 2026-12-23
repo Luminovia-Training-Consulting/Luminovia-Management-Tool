@@ -7,7 +7,13 @@ import { accentCardClass, featureAccent } from '~/lib/feature-accents'
 import { templateName, type CourseTemplate } from '~/lib/template-library'
 import { cn } from '~/lib/utils'
 
-const props = defineProps<{ item: CourseTemplate; selected: boolean; removable: boolean; busy: boolean }>()
+const props = defineProps<{
+  item: CourseTemplate
+  selected: boolean
+  removable: boolean
+  busy: boolean
+  ownerName?: string
+}>()
 defineEmits<{ select: []; review: [] }>()
 const accent = computed(() => featureAccent(props.item.id))
 </script>
@@ -16,7 +22,7 @@ const accent = computed(() => featureAccent(props.item.id))
   <li
     :class="
       cn(
-        'group flex h-full min-w-0 flex-col rounded-2xl border border-hairline/90 p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md motion-reduce:hover:translate-y-0',
+        'list-row-virtual group flex h-full min-w-0 flex-col rounded-2xl border border-hairline/90 p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md motion-reduce:hover:translate-y-0',
         accentCardClass(accent),
         selected && 'ring-2 ring-primary/45',
       )
@@ -39,7 +45,7 @@ const accent = computed(() => featureAccent(props.item.id))
         </span>
         <span class="flex flex-wrap justify-end gap-1.5">
           <Badge :variant="item.owner_organisation_id ? 'info' : 'secondary'">
-            {{ item.owner_organisation_id ? 'Unternehmen' : 'Plattform' }}
+            {{ item.owner_organisation_id ? ownerName || 'Unternehmen' : 'Plattform' }}
           </Badge>
           <Badge v-if="item.archived_at" variant="outline">Archiviert</Badge>
           <Badge v-if="item.exam_required" variant="warning">Prüfung</Badge>

@@ -18,11 +18,14 @@ defineProps<{
   rights: ReturnType<typeof assignmentRights>
   meeting?: string
   contact?: StaffingInfo['dispatch_contact']
+  canBlock?: boolean
+  blocking?: boolean
 }>()
 
 const emit = defineEmits<{
   start: [claim?: Booking]
   operate: [action: StaffAction]
+  block: [claim: Booking]
   retry: []
 }>()
 </script>
@@ -91,16 +94,27 @@ const emit = defineEmits<{
         <p v-for="(event, i) in claim.events?.filter((e) => e.reason)" :key="i">
           {{ jobTime(job.time_zone, event.created_at) }} · {{ event.reason }}
         </p>
-        <Button v-if="rights.replace(claim)" size="sm" variant="outline" @click="emit('start', claim)"
-          >Lehrkraft wechseln</Button
-        >
-        <Button
-          v-if="rights.cancel(claim)"
-          size="sm"
-          variant="outline"
-          @click="emit('operate', { action: 'cancel', claim: claim.id, why: '' })"
-          >Zuweisung stornieren</Button
-        >
+        <div class="flex flex-wrap gap-2">
+          <Button v-if="rights.replace(claim)" size="sm" variant="outline" @click="emit('start', claim)"
+            >Lehrkraft wechseln</Button
+          >
+          <Button
+            v-if="rights.cancel(claim)"
+            size="sm"
+            variant="outline"
+            @click="emit('operate', { action: 'cancel', claim: claim.id, why: '' })"
+            >Zuweisung stornieren</Button
+          >
+          <Button
+            v-if="canBlock && claim.status === 'confirmed'"
+            size="sm"
+            variant="outline"
+            class="text-danger"
+            :disabled="blocking"
+            @click="emit('block', claim)"
+            >Für Unternehmen sperren</Button
+          >
+        </div>
       </section>
     </template>
     <Button

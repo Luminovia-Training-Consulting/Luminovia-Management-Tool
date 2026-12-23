@@ -26,9 +26,13 @@ function ask(label: string, value: RoomChange) {
 <template>
   <div v-if="confirm" class="space-y-4 [overflow-wrap:anywhere]">
     <p>{{ confirm.label }}</p>
+    <p v-if="busy" role="status" class="text-sm text-muted-foreground">
+      {{ confirm.value.action === 'clear' ? 'Gespräch wird entfernt …' : 'Aktion wird ausgeführt …' }}
+    </p>
     <div class="flex flex-wrap gap-2">
-      <Button :disabled="busy" @click="emit('apply', confirm.value)">Bestätigen</Button
-      ><Button :disabled="busy" variant="outline" @click="confirm = undefined">Abbrechen</Button>
+      <Button :disabled="busy" @click="emit('apply', confirm.value)">{{
+        busy ? (confirm.value.action === 'clear' ? 'Wird entfernt …' : 'Wird ausgeführt …') : 'Bestätigen'
+      }}</Button><Button :disabled="busy" variant="outline" @click="confirm = undefined">Abbrechen</Button>
     </div>
   </div>
   <div v-else class="grid min-w-0 gap-4 [overflow-wrap:anywhere]">
@@ -184,8 +188,9 @@ function ask(label: string, value: RoomChange) {
     >
     <Button
       variant="destructive"
+      :disabled="busy"
       @click="ask('Gespräch und bisherige Nachrichten nur für dich entfernen?', { action: 'clear' })"
-      >Für mich entfernen</Button
+      >Gespräch für mich entfernen</Button
     >
   </div>
 </template>

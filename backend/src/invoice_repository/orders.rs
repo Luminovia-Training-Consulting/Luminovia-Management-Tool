@@ -126,7 +126,9 @@ fn unambiguous<'a>(ids: impl Iterator<Item = &'a str>, requester: Option<&str>) 
     ids.find(|id| Some(*id) == requester)
 }
 
-async fn recipient(db: &mut PgConnection, actor: Option<&str>) -> Result<Option<String>> {
+type Candidate = (String, jiff::Timestamp, String);
+
+async fn load_candidates(db: &mut PgConnection) -> Result<Vec<Candidate>> {
     let mut candidates = Vec::new();
     for r in bounded(wire_read_dao::accounts(db).await?)? {
         let who: String = r.try_get("user_id")?;
@@ -135,6 +137,11 @@ async fn recipient(db: &mut PgConnection, actor: Option<&str>) -> Result<Option<
         };
         candidates.push((who, stamp(r.try_get("created_at")?)?, email.to_lowercase()));
     }
+    Ok(candidates)
+}
+
+async fn recipient(db: &mut PgConnection, actor: Option<&str>) -> Result<Option<String>> {
+    let candidates = load_candidates(db).await?;
     if candidates.is_empty() {
         return Ok(None);
     }
@@ -149,6 +156,39 @@ async fn recipient(db: &mut PgConnection, actor: Option<&str>) -> Result<Option<
         .map(|(_, _, id)| id))
 }
 
+fn order_recipients(
+    mut candidates: Vec<Candidate>,
+    requester: Option<&str>,
+    preferred: Option<&str>,
+) -> Vec<String> {
+    candidates.sort_by(|(id_a, at_a, email_a), (id_b, at_b, email_b)| {
+        let rank = |id: &str, email: &str| {
+            (
+                requester != Some(id),
+                preferred.is_none_or(|target| target != email),
+            )
+        };
+        rank(id_a, email_a)
+            .cmp(&rank(id_b, email_b))
+            .then_with(|| at_a.cmp(at_b))
+            .then_with(|| id_a.cmp(id_b))
+    });
+    let mut seen = BTreeSet::new();
+    candidates
+        .into_iter()
+        .filter_map(|(id, ..)| seen.insert(id.clone()).then_some(id))
+        .collect()
+}
+
+async fn recipients(db: &mut PgConnection, actor: Option<&str>) -> Result<Vec<String>> {
+    let candidates = load_candidates(db).await?;
+    if candidates.len() <= 1 {
+        return Ok(candidates.into_iter().map(|(id, ..)| id).collect());
+    }
+    let contact = preferred_email(db).await?;
+    Ok(order_recipients(candidates, actor, contact.as_deref()))
+}
+
 #[test]
 fn address_book_is_needed_only_to_break_a_tie_without_the_requester() {
     assert_eq!(unambiguous([].into_iter(), None), None);
@@ -160,6 +200,46 @@ fn address_book_is_needed_only_to_break_a_tie_without_the_requester() {
     assert_eq!(unambiguous(ids.into_iter(), None), None);
     assert_eq!(unambiguous(ids.into_iter(), Some("missing")), None);
 }
+
+#[test]
+fn confirmed_recipients_prioritize_requester_then_preferred_then_created_at() {
+    let ts = |secs: i64| jiff::Timestamp::from_second(secs).unwrap();
+    let candidates = vec![
+        (
+            "member-late".to_owned(),
+            ts(30),
+            "late@example.test".to_owned(),
+        ),
+        (
+            "preferred".to_owned(),
+            ts(25),
+            "pref@example.test".to_owned(),
+        ),
+        (
+            "requester".to_owned(),
+            ts(40),
+            "req@example.test".to_owned(),
+        ),
+        (
+            "member-early".to_owned(),
+            ts(10),
+            "early@example.test".to_owned(),
+        ),
+    ];
+    assert_eq!(
+        order_recipients(
+            candidates.clone(),
+            Some("requester"),
+            Some("pref@example.test")
+        ),
+        vec!["requester", "preferred", "member-early", "member-late"]
+    );
+    assert_eq!(
+        order_recipients(candidates, None, Some("pref@example.test")),
+        vec!["preferred", "member-early", "member-late", "requester"]
+    );
+}
+
 async fn send(
     db: &mut PgConnection,
     org: &str,
@@ -168,8 +248,17 @@ async fn send(
     submitted: bool,
 ) -> Result<()> {
     local_context!(&mut *db, "order_company" => org).await?;
-    let Some(user) = recipient(db, requester).await? else {
-        return Ok(());
+    let users = if submitted {
+        let Some(user) = recipient(db, requester).await? else {
+            return Ok(());
+        };
+        vec![user]
+    } else {
+        let users = recipients(db, requester).await?;
+        if users.is_empty() {
+            return Ok(());
+        }
+        users
     };
     let kind = if submitted {
         "customer_order_submitted"
@@ -178,14 +267,31 @@ async fn send(
     };
     // A previous receipt can belong to another account. Roll back this
     // notice on conflict without granting DELETE on any notification.
-    if let Some((notice, at)) = receipt_dao::reserve(db, &user, kind, key, org, submitted).await? {
-        let allowed = super::consent_effects::Source::Orders
-            .select(db, kind, std::slice::from_ref(&notice), &[])
-            .await?;
-        if !allowed.email.is_empty() {
-            crate::invoice_repository::insert_dao::order_mail(&mut *db, &notice, &at).await?;
+    let mut iter = users.iter();
+    let Some(primary) = iter.next() else {
+        return Ok(());
+    };
+    let Some(first) = receipt_dao::reserve(db, primary, kind, key, org, submitted).await? else {
+        return Ok(());
+    };
+    let mut reserved = vec![first];
+    if !submitted {
+        for user in iter {
+            if let Some(extra) = receipt_dao::reserve_notice(db, user, kind, key).await? {
+                reserved.push(extra);
+            }
         }
-        super::consent_effects::finish(db).await?;
     }
+    let notice_ids: Vec<String> = reserved.iter().map(|(id, _)| id.clone()).collect();
+    let allowed = super::consent_effects::Source::Orders
+        .select(db, kind, &notice_ids, &[])
+        .await?;
+    let approved: BTreeSet<&str> = allowed.email.iter().map(String::as_str).collect();
+    for (notice, at) in &reserved {
+        if approved.contains(notice.as_str()) {
+            crate::invoice_repository::insert_dao::order_mail(&mut *db, notice, at).await?;
+        }
+    }
+    super::consent_effects::finish(db).await?;
     Ok(())
 }

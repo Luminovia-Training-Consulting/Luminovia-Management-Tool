@@ -46,13 +46,14 @@ pub(super) async fn load(
     let roles = crate::invoice_repository::projection_dao::catalogue_roles()
         .scalar_all::<String>(db)
         .await?;
-    // Administrators may manage their peers. Management must not edit a
-    // management or admin profile, even if it also has a lecturer role.
+    // Owners and administrators may manage their peers. Management must not edit
+    // an owner, management or admin profile, even if it also has a lecturer role.
     if !flag(a, "admin")?
+        && !flag(a, "owner")?
         && (!flag(a, "management")?
             || roles
                 .iter()
-                .any(|r| matches!(r.as_str(), "admin" | "management")))
+                .any(|r| matches!(r.as_str(), "admin" | "management" | "owner")))
     {
         return Err(DENIED);
     }

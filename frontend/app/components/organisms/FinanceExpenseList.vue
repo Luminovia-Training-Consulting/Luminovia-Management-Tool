@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Button from '~/components/ui/Button.vue'
 import { invoiceDate, money, type FinanceMode } from '~/lib/finance'
 import { expenseActions, expenseNames, type Expense, type expenses } from '~/lib/finance-expenses'
@@ -49,5 +50,5 @@ const emit = defineEmits<{
       }}</Button>
     </div>
   </article>
-  <Button v-if="limit < items.length" variant="outline" @click="emit('more')">Mehr anzeigen</Button>
+  <InfiniteSentinel v-if="limit < items.length && !busy" @visible="emit('more')" />
 </template>

@@ -1,11 +1,31 @@
 <script setup lang="ts">
 import { DateTime } from 'luxon'
-import { computed, nextTick, onMounted, onScopeDispose, reactive, ref, shallowRef } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onMounted,
+  onScopeDispose,
+  reactive,
+  ref,
+  shallowRef,
+} from 'vue'
 import { analyticsPreset, type AnalyticsPreset } from '../../../shared/finance/period'
-import FinanceForecast from '~/components/organisms/FinanceForecast.vue'
 import FinanceAnalyticsFilters from '~/components/organisms/FinanceAnalyticsFilters.vue'
-import FinanceAnalyticsLearningResults from '~/components/organisms/FinanceAnalyticsLearningResults.vue'
 import FinanceAnalyticsMonthGrid from '~/components/organisms/FinanceAnalyticsMonthGrid.vue'
+const FinanceForecast = defineAsyncComponent(() => import('~/components/organisms/FinanceForecast.vue'))
+const FinanceAnalyticsLearningResults = defineAsyncComponent(
+  () => import('~/components/organisms/FinanceAnalyticsLearningResults.vue'),
+)
+const FinanceAnalyticsCharts = defineAsyncComponent(
+  () => import('~/components/organisms/FinanceAnalyticsCharts.vue'),
+)
+const FinancePersonalScenario = defineAsyncComponent(
+  () => import('~/components/organisms/FinancePersonalScenario.vue'),
+)
+const FinanceRevenueReport = defineAsyncComponent(
+  () => import('~/components/organisms/FinanceRevenueReport.vue'),
+)
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { assertCurrent } from '~/lib/portal-setup'
@@ -17,6 +37,7 @@ import type { FinanceRequest, FinanceScope } from '~/lib/finance-routes'
 import type { AnalyticsCurrency } from '~/lib/finance-report-schema'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 
 const props = defineProps<{
   request: FinanceRequest
@@ -136,6 +157,14 @@ async function load(next = 1, format?: 'csv' | 'json' | 'xlsx' | 'print') {
   }
 }
 
+const canViewCommission = computed(
+  () =>
+    props.scope === 'staff' &&
+    !props.learning &&
+    (props.permissions.includes('finance.gross.read') || props.permissions.includes('finance.manage')),
+)
+const commissionOpen = ref(false)
+
 onMounted(() => load())
 </script>
 <template>
@@ -186,11 +215,27 @@ onMounted(() => load())
         :until="reportUntil(filter.from, filter.through) ?? ''"
         :zone="report.analytics.time_zone"
       />
+      <FinanceAnalyticsCharts :months="report.analytics.months" :currency="currency" :scope="scope" />
+      <FinancePersonalScenario
+        v-if="scope === 'personal'"
+        :report="report.analytics"
+        :period="{ from: filter.from, through: filter.through }"
+        :currency="currency"
+      />
       <FinanceAnalyticsMonthGrid
         :months="months"
         :time-zone="report.analytics.time_zone"
         :currency="currency"
       />
     </template>
+    <Disclosure
+      v-if="canViewCommission"
+      label="Provisionen & Umsatzübersicht"
+      trigger-class="text-sm font-semibold"
+      content-class="pt-3"
+      @toggle="commissionOpen = $event"
+    >
+      <FinanceRevenueReport v-if="commissionOpen" :request="request" :organisation-id="filter.organisation" />
+    </Disclosure>
   </section>
 </template>

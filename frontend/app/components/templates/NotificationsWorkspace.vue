@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { Megaphone } from 'lucide-vue-next'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
@@ -12,6 +13,7 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import NotificationToolbar from '~/components/organisms/NotificationToolbar.vue'
 import NotificationGroupList from '~/components/organisms/NotificationGroupList.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 
 const { capabilities } = useInstallation()
@@ -148,32 +150,46 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <Card accent="peach" class="overflow-hidden rounded-2xl p-0">
-    <NotificationToolbar
-      v-model:query="query"
-      v-model:confirm="confirm"
-      :inbox="inbox"
-      :zone="zone"
-      :unread-only="unreadOnly"
-      :busy="busy"
-      @refresh="load()"
-      @toggle-unread="toggleUnread"
-      @action="act"
-    />
-    <div class="space-y-5 p-5">
-      <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
-      <AsyncState v-if="failure" :state="failure" @retry="load()" />
-      <NotificationGroupList
-        v-else-if="inbox"
-        :groups="groups"
-        :empty-message="emptyMessage"
-        :internal="capabilities?.edition === 'internal'"
+  <div class="space-y-4">
+    <nav
+      v-if="!capabilities?.academy"
+      aria-label="Mitteilungen"
+      class="flex flex-wrap items-center justify-end gap-2"
+    >
+      <Button variant="outline" shape="pill" as-child>
+        <NuxtLink to="/announcements">
+          <Megaphone aria-hidden="true" />
+          Ankündigungen
+        </NuxtLink>
+      </Button>
+    </nav>
+    <Card accent="peach" class="overflow-hidden rounded-2xl p-0">
+      <NotificationToolbar
+        v-model:query="query"
+        v-model:confirm="confirm"
+        :inbox="inbox"
+        :zone="zone"
+        :unread-only="unreadOnly"
         :busy="busy"
-        :has-more="inbox.more"
+        @refresh="load()"
+        @toggle-unread="toggleUnread"
         @action="act"
-        @load-more="load(true)"
       />
-      <AsyncState v-if="busy" state="loading" />
-    </div>
-  </Card>
+      <div class="space-y-5 p-5">
+        <Alert v-if="actionError" tone="destructive">{{ actionError }}</Alert>
+        <AsyncState v-if="failure" :state="failure" @retry="load()" />
+        <NotificationGroupList
+          v-else-if="inbox"
+          :groups="groups"
+          :empty-message="emptyMessage"
+          :internal="capabilities?.edition === 'internal'"
+          :busy="busy"
+          :has-more="inbox.more"
+          @action="act"
+          @load-more="load(true)"
+        />
+        <AsyncState v-if="busy" state="loading" />
+      </div>
+    </Card>
+  </div>
 </template>

@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { BookOpen, Code2, LifeBuoy, ShieldCheck } from 'lucide-vue-next'
+import { BookOpen, Code2, Inbox, LifeBuoy, ShieldCheck } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { useHead, useRoute, useRuntimeConfig } from '#imports'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import HelpCatalog from '~/components/templates/HelpCatalog.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import { usePortalAuth } from '~/composables/usePortalAuth'
 
 const route = useRoute()
+const { permissions } = usePortalAuth()
 const isInternal = useRuntimeConfig().public.installationEdition === 'internal'
+const canManageSupport = computed(() => isInternal && permissions.value.includes('support.manage'))
 const isEnglish = computed(() => {
   if (route.query.lang === 'en') return true
   if (route.query.lang === 'de') return false
@@ -23,7 +26,11 @@ useHead(() => ({ title: word('Hilfe & Support', 'Help & support') }))
 </script>
 <template>
   <section class="grid min-w-0 gap-5">
-    <nav :aria-label="word('Hilfebereiche', 'Support sections')" class="grid gap-3 md:grid-cols-3">
+    <nav
+      :aria-label="word('Hilfebereiche', 'Support sections')"
+      class="grid gap-3 md:grid-cols-3"
+      :class="{ 'xl:grid-cols-4': canManageSupport }"
+    >
       <Card accent="mint" surface="tinted" class="flex items-start gap-3 rounded-2xl p-4 ring-1 ring-tone/45">
         <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/20 text-tone">
           <BookOpen class="size-5" aria-hidden="true" />
@@ -58,6 +65,25 @@ useHead(() => ({ title: word('Hilfe & Support', 'Help & support') }))
                   ? word('Tickets erstellen und Antworten verfolgen.', 'Create tickets and track replies.')
                   : word('Freigegebene Zugriffe prüfen.', 'Review authorised access.')
               }}
+            </p>
+          </div>
+        </Card>
+      </NuxtLink>
+      <NuxtLink
+        v-if="canManageSupport"
+        to="/admin/platform/support"
+        class="rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <Card accent="yellow" interactive class="flex h-full items-start gap-3 rounded-2xl p-4">
+          <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
+            <Inbox class="size-5" aria-hidden="true" />
+          </span>
+          <div class="grid min-w-0 gap-0.5">
+            <h2 class="font-display text-base font-semibold tracking-tight">
+              {{ word('Support-Posteingang', 'Support inbox') }}
+            </h2>
+            <p class="text-sm text-muted-foreground">
+              {{ word('Tickets des Teams bearbeiten.', 'Handle tickets for the team.') }}
             </p>
           </div>
         </Card>

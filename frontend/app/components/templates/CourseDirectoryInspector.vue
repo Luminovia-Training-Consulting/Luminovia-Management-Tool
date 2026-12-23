@@ -15,9 +15,9 @@ import {
 } from '~/lib/course-library'
 import type { RunPlan } from '~/lib/template-removal'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import DetailInspector from '~/components/organisms/DetailInspector.vue'
 import CourseInspectorActions from '~/components/organisms/CourseInspectorActions.vue'
 import CourseWorkspace from '~/components/templates/CourseWorkspace.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 
 const props = defineProps<{
   actor?: string
@@ -76,7 +76,7 @@ async function inspect() {
   detailRequest = new AbortController()
   const { signal } = detailRequest
   try {
-    const args = courseRequest(props.actor, requested, props.manageOrders)
+    const args = courseRequest(props.actor, requested, true)
     const coursePromise = portal.rpc('course_library', args).abortSignal(signal)
     const accessPromise = props.manageOrders ? portal.rpc('commission_access').abortSignal(signal) : undefined
     const [{ data, error }, access] = await Promise.all([coursePromise, accessPromise])
@@ -136,9 +136,9 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <DetailInspector
+  <Dialog
     v-model:open="open"
-    wide
+    class="max-h-[92dvh] w-[min(72rem,calc(100%-2rem))]"
     :title="course ? courseTitle(course) : 'Kursdetails'"
     :description="course?.organisations?.name"
   >
@@ -178,5 +178,5 @@ onScopeDispose(() => {
       :message="detailState === 'empty' ? 'Dieser Kurs ist nicht verfügbar.' : undefined"
       @retry="inspect"
     />
-  </DetailInspector>
+  </Dialog>
 </template>

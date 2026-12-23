@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { DateTime } from 'luxon'
 import { forecastPeriod, type ForecastWindow } from '../../../shared/finance/period'
 import { validForecast, financeForecast, exportForecast } from '~/lib/finance-forecast'
@@ -11,6 +11,9 @@ import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import FinanceBarChart from '~/components/atoms/FinanceBarChart.vue'
+import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
+import { monthLabel, sumKnown, type ChartSeries } from '~/lib/finance-charts'
 const props = defineProps<{
   permissions: readonly string[]
   request: FinanceRequest
@@ -75,6 +78,84 @@ async function load(exporting = false) {
     busy.value = false
   }
 }
+onMounted(() => void load())
+const chartCurrency = ref('')
+const currencies = computed(() => [...new Set(result.value?.months.map((row) => row.currency) ?? [])])
+const activeCurrency = computed(() =>
+  currencies.value.includes(chartCurrency.value as never) ? chartCurrency.value : (currencies.value[0] ?? ''),
+)
+const rows = computed(() => result.value?.months.filter((row) => row.currency === activeCurrency.value) ?? [])
+const hasUnpricedInternal = computed(
+  () =>
+    Boolean(result.value?.gross_authorized) &&
+    rows.value.some((r) => typeof r.unpriced_internal_count === 'number'),
+)
+const hasCounts = computed(
+  () =>
+    result.value?.confirmed_course_count !== undefined ||
+    result.value?.confirmed_assignment_count !== undefined ||
+    hasUnpricedInternal.value,
+)
+const chartSeries = computed<ChartSeries[]>(() => {
+  const list: ChartSeries[] = [
+    {
+      key: 'accepted',
+      label: 'Bestätigte Honorare',
+      values: rows.value.map((r) => r.accepted_lecturer_cost),
+    },
+  ]
+  if (result.value?.pipeline_probability) {
+    list.push({
+      key: 'pipeline',
+      label: 'Potenzielle Honorare',
+      values: rows.value.map((r) => r.pipeline_lecturer_cost_known),
+    })
+  }
+  if (result.value?.gross_authorized) {
+    list.push({
+      key: 'gross',
+      label: 'Auftragswert bestätigt',
+      values: rows.value.map((r) => r.accepted_gross_known),
+    })
+  }
+  if (result.value?.gross_authorized && result.value.pipeline_probability) {
+    list.push({
+      key: 'pipeline_gross',
+      label: 'Auftragswert potenziell',
+      values: rows.value.map((r) => r.pipeline_gross_known),
+    })
+  }
+  return list
+})
+const marginSeries = computed<ChartSeries[]>(() => {
+  if (!result.value?.gross_authorized) return []
+  const list: ChartSeries[] = [
+    {
+      key: 'accepted_margin',
+      label: 'Bestätigte Marge',
+      values: rows.value.map((r) => r.accepted_margin_known),
+    },
+  ]
+  if (result.value.pipeline_probability) {
+    list.push({
+      key: 'pipeline_margin',
+      label: 'Potenzielle Marge',
+      values: rows.value.map((r) => r.pipeline_margin_known ?? null),
+    })
+  }
+  return list
+})
+const hasMarginChart = computed(() =>
+  marginSeries.value.some((entry) => entry.values.some((value) => value !== null)),
+)
+const totals = computed(() => ({
+  fees: sumKnown(rows.value.map((r) => r.accepted_lecturer_cost)),
+  gross: sumKnown(rows.value.map((r) => r.accepted_gross_known)),
+  margin: sumKnown(rows.value.map((r) => r.accepted_margin_known)),
+  pipeline: sumKnown(rows.value.map((r) => r.pipeline_lecturer_cost_known)),
+  unpricedInternal: sumKnown(rows.value.map((r) => r.unpriced_internal_count)),
+}))
+const fmt = (value: number) => money(value, activeCurrency.value as 'EUR')
 </script>
 <template>
   <Card accent="mint" class="space-y-3 rounded-2xl">
@@ -113,7 +194,73 @@ async function load(exporting = false) {
       <p class="text-sm text-muted-foreground tabular-nums">
         {{ result.from }} bis {{ result.until }} (exklusiv) · {{ result.time_zone }}
       </p>
+      <div v-if="hasCounts" class="grid gap-3 sm:grid-cols-3">
+        <FinanceKpi
+          v-if="result.confirmed_course_count !== undefined"
+          label="Bestätigte Kurse"
+          :value="String(result.confirmed_course_count)"
+          tone="blue"
+        />
+        <FinanceKpi
+          v-if="result.confirmed_assignment_count !== undefined"
+          label="Bestätigte Einsätze"
+          :value="String(result.confirmed_assignment_count)"
+          tone="mint"
+        />
+        <FinanceKpi
+          v-if="hasUnpricedInternal"
+          label="Interne ohne Preis"
+          :value="String(totals.unpricedInternal)"
+          tone="peach"
+        />
+      </div>
       <AsyncState v-if="!result.months.length" state="empty" />
+      <template v-if="result.months.length">
+        <label v-if="currencies.length > 1" class="grid max-w-40 gap-1 text-sm font-medium"
+          >Währung<Select :model-value="activeCurrency" @update:model-value="chartCurrency = $event ?? ''"
+            ><option v-for="code in currencies" :key="code" :value="code">{{ code }}</option></Select
+          ></label
+        >
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <FinanceKpi label="Bestätigte Honorare gesamt" :value="fmt(totals.fees)" tone="mint" />
+          <FinanceKpi
+            v-if="result.gross_authorized"
+            label="Auftragswert gesamt"
+            :value="fmt(totals.gross)"
+            tone="blue"
+          />
+          <FinanceKpi
+            v-if="result.gross_authorized"
+            label="Marge gesamt"
+            :value="fmt(totals.margin)"
+            tone="lilac"
+          />
+          <FinanceKpi
+            v-if="result.pipeline_probability"
+            label="Potenzielle Honorare gesamt"
+            :value="fmt(totals.pipeline)"
+            tone="yellow"
+          />
+        </div>
+        <div class="space-y-2">
+          <h4 class="text-sm font-semibold text-foreground">Volumen je Monat</h4>
+          <FinanceBarChart
+            label="Volumen je Monat"
+            :labels="rows.map((row) => monthLabel(row.month))"
+            :series="chartSeries"
+            :format="fmt"
+          />
+        </div>
+        <div v-if="hasMarginChart" class="space-y-2">
+          <h4 class="text-sm font-semibold text-foreground">Marge je Monat</h4>
+          <FinanceBarChart
+            label="Marge je Monat"
+            :labels="rows.map((row) => monthLabel(row.month))"
+            :series="marginSeries"
+            :format="fmt"
+          />
+        </div>
+      </template>
       <ul class="grid gap-3 md:grid-cols-2">
         <li
           v-for="item in result.months"

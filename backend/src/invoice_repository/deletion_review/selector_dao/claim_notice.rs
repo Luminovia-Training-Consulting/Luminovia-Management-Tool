@@ -3,7 +3,8 @@ use super::super::{Result, uuid};
 use crate::invoice_repository::builder;
 use sea_query::{Expr, ExprTrait, Query};
 
-const CONFIRM_KIND: &str = "kind in('claim_confirmed','claim_cancelled')";
+const CONFIRM_KIND: &str =
+    "kind in('claim_confirmed','claim_cancelled','customer_order_lecturer_confirmed')";
 const SESSION_KIND: &str = "kind='session_reminder'";
 const SESSION_FROM: &str =
     "resource_id in(select id from public.assignment_sessions where claim_id='";
@@ -28,6 +29,7 @@ impl Link {
             Self::Confirmation => resource.eq(builder::uuid(id)).and(kind.is_in([
                 Expr::Constant("claim_confirmed".into()),
                 Expr::Constant("claim_cancelled".into()),
+                Expr::Constant("customer_order_lecturer_confirmed".into()),
             ])),
             Self::Session => kind.eq(Expr::Constant("session_reminder".into())).and(
                 resource.in_subquery(

@@ -12,10 +12,7 @@ export default defineConfig({
   ...(browserStage
     ? {
         outputDir: `../.local/browser/${browserStage}/results`,
-        reporter: [
-          ['list'],
-          ['json', { outputFile: `../.local/browser/${browserStage}/report.json` }],
-        ],
+        reporter: [['list'], ['json', { outputFile: `../.local/browser/${browserStage}/report.json` }]],
       }
     : {}),
   use: {

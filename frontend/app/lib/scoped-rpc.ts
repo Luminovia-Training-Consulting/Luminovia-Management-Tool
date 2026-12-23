@@ -32,6 +32,8 @@ export type RequestContext = {
 }
 
 const BUSY_RETRY_DELAYS_MS = [250, 750] as const
+/** Upper bound per RPC attempt so loading states can never hang on a stalled connection. */
+export const RPC_TIMEOUT_MS = 30_000
 
 export function isBusyRpcError(error: unknown, status?: number): boolean {
   if (typeof error !== 'object' || error === null) return false
@@ -71,7 +73,7 @@ export async function scopedRpc<R extends string>(
     const { data, error, status } = await client
       .rpc(route, args)
       .setHeader('Authorization', 'Bearer ' + session.access_token)
-      .abortSignal(signal)
+      .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]))
     signal.throwIfAborted()
     if (!error) return data
     const delay = BUSY_RETRY_DELAYS_MS[attempt]

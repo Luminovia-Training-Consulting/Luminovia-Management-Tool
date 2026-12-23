@@ -6,8 +6,13 @@ use crate::invoice_repository::records::instant;
 use crate::invoice_repository::write_limits::Capacity;
 pub use wire_read_dao::creator_copy_hooks;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-bindings",
+    ts(rename = "CourseTemplatePlanningBudgetInput")
+)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Template {
+pub(crate) struct Template {
     p_template_id: String,
 }
 #[derive(Deserialize)]

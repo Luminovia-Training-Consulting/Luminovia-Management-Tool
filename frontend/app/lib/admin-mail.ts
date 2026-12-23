@@ -59,11 +59,12 @@ async function invoke(ctx: AdminContext, endpoint: string, body?: Record<string,
 export async function mailRuntime(ctx: AdminContext) {
   return runtime.parse(await invoke(ctx, 'mail-admin'))
 }
-export async function testMail(ctx: AdminContext, protocol: Protocol) {
+export async function testMail(ctx: AdminContext, protocol: Protocol, sendToSelf = false) {
+  if (sendToSelf && protocol !== 'smtp') throw new Error('denied')
   if (ctx.academy && (!ctx.academy.writable || protocol !== 'smtp')) throw new Error('denied')
   return z
     .object({ status, error_code: z.string().nullable() })
-    .parse(await invoke(ctx, 'mail-admin', { protocol }))
+    .parse(await invoke(ctx, 'mail-admin', sendToSelf ? { protocol, send_to_self: true } : { protocol }))
 }
 export async function failures(ctx: AdminContext) {
   requireAdminRoute(ctx, '/admin/mail')

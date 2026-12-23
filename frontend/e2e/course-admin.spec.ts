@@ -28,8 +28,13 @@ test('draft series changes need preview and archive needs separate review', asyn
     switch (path) {
       case 'access':
         return reply({ can_admin: false, kinds: [] })
-      case 'course_library':
-        return reply(req.postDataJSON().run ? [rows[0]] : rows)
+      case 'course_library': {
+        const args = req.postData() ? req.postDataJSON() : null
+        if (args?.p_lookup === 'facets') return reply({ lecturers: [], companies: [] })
+        return reply(args?.run ? [rows[0]] : rows)
+      }
+      case 'course_card_readiness':
+        return reply([])
       case 'course_series_for_run':
         return reply({
           revision: 'a'.repeat(64),
@@ -83,6 +88,7 @@ test('draft series changes need preview and archive needs separate review', asyn
   await page.getByRole('button', { name: 'Serienänderungen speichern' }).click()
   await expect.poll(() => requests).toEqual(['preview', 'confirm'])
   await page.goto('/courses')
+  await page.getByRole('button', { name: 'Weitere Aktionen' }).click()
   await page.getByRole('button', { name: 'Kursarchiv' }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('checkbox').first().click()

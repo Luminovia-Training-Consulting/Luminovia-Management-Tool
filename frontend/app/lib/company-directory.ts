@@ -271,3 +271,22 @@ export async function companySetup(
   if (prior && !sameRecipient(prior, account)) return 'changed'
   return resendSetup(client, session, permissions, account, member.id, signal)
 }
+
+/** Removes a user's organisation link via the accounts edge function after checking membership capability. */
+export async function unlinkCompanyMember(ctx: CompanyContext, companyId: string, userId: string) {
+  await checkRoster(ctx)
+  const targetUser = id.parse(userId)
+  const targetCompany = id.parse(companyId)
+  await assertCurrent(ctx.client, ctx.session)
+  ctx.signal.throwIfAborted()
+  const { error } = await ctx.client.functions.invoke(
+    'accounts/v1/users/' + targetUser + '/organisations/' + targetCompany,
+    {
+      method: 'DELETE',
+      signal: ctx.signal,
+      headers: { Authorization: 'Bearer ' + ctx.session.access_token },
+    },
+  )
+  ctx.signal.throwIfAborted()
+  if (error) throw error
+}

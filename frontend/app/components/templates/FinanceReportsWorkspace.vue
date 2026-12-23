@@ -98,6 +98,7 @@ watch(
       :roles="current.roles"
       :permissions="permissions"
       :section="current.route.section"
+      :lecturer-view="lecturerView"
     />
     <PageHeader
       :level="2"

@@ -3,6 +3,7 @@ import type { MarkNotificationsInput, NotificationInboxInput } from '../../share
 import { z } from 'zod'
 import { inboxPageSchema } from '../../shared/settings/schema'
 import { assertCurrent } from './portal-setup'
+import { getDateTimeFormatter } from './format-cache'
 
 export type { MarkNotificationsInput, NotificationInboxInput }
 
@@ -76,7 +77,7 @@ export async function readNotifications(
 export function notificationZone(zone?: string | null) {
   if (zone) {
     try {
-      return new Intl.DateTimeFormat('de', { timeZone: zone }).resolvedOptions().timeZone
+      return getDateTimeFormatter('de', { timeZone: zone }).resolvedOptions().timeZone
     } catch {
       /* Older profiles may carry an unavailable IANA zone. */
     }
@@ -85,8 +86,8 @@ export function notificationZone(zone?: string | null) {
 }
 
 export function notificationGroups(items: readonly NotificationItem[], asOf: string, timeZone: string) {
-  const day = new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short' })
-  const stamp = new Intl.DateTimeFormat('de-DE', { timeZone, dateStyle: 'medium', timeStyle: 'short' })
+  const day = getDateTimeFormatter('sv-SE', { timeZone, dateStyle: 'short' })
+  const stamp = getDateTimeFormatter('de-DE', { timeZone, dateStyle: 'medium', timeStyle: 'short' })
   const today = day.format(new Date(asOf))
   // Subtract a calendar day from the local date, including 23/25-hour days.
   const prior = new Date(today + 'T00:00:00Z')

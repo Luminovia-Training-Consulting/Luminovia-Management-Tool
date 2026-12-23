@@ -2,7 +2,17 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { assertCurrent } from './portal-setup'
 
-const deletableKindSchema = z.enum(['account', 'contract', 'document', 'organisation'])
+const deletableKindSchema = z.enum([
+  'account',
+  'contract',
+  'course_run',
+  'course_template',
+  'document',
+  'job',
+  'organisation',
+  'organisation_contact',
+  'topic',
+])
 const idSchema = z.uuid()
 const countSchema = z.int().nonnegative()
 const accessSchema = z.object({ can_admin: z.boolean(), kinds: z.array(z.string()) })
@@ -23,7 +33,7 @@ const planSchema = z.object({
   counts: z.record(z.string(), countSchema),
 })
 
-export type DeletableKind = 'account' | 'contract' | 'document' | 'organisation'
+export type DeletableKind = z.infer<typeof deletableKindSchema>
 export type DeletionContext = { client: SupabaseClient; session: Session; signal: AbortSignal }
 export type DeletionAccess = { can_admin: boolean; kinds: string[] }
 export type DeletionPlan = {

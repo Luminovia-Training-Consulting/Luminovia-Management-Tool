@@ -28,6 +28,9 @@ const summary = z.object({
   teaching_minutes: z.number().int().nullable(),
   topics: z.array(label.extend({ verified: z.boolean() })),
   cv: z.object({ id, current_version_id: id, name: z.string() }).nullable(),
+  certificates: z
+    .array(z.object({ id, current_version_id: id, name: z.string(), status: z.string() }))
+    .optional(),
 })
 const directory = z.object({ lecturers: z.array(lecturer).max(25), next: id.nullable() })
 const feedback = z.object({
@@ -81,7 +84,7 @@ export function evidenceAllowed(ctx: PeopleContext, row: Person) {
     row.id !== ctx.session.user.id &&
     row.account?.active === true &&
     row.account.id === row.id &&
-    row.account.roles.some((role) => ['lecturer', 'senior_lecturer', 'admin'].includes(role))
+    row.account.roles.some((role) => ['lecturer', 'senior_lecturer', 'admin', 'owner'].includes(role))
   )
 }
 export function activationAllowed(ctx: PeopleContext, row: Person) {
@@ -123,8 +126,9 @@ export function certificateAllowed(ctx: PeopleContext, row: Person) {
     evidenceAllowed(ctx, row) &&
     ctx.permissions.includes('users.roles.manage') &&
     roles.some((role) => role === 'lecturer' || role === 'senior_lecturer') &&
-    (ctx.roles.includes('admin') ||
-      (ctx.roles.includes('management') && !roles.some((role) => role === 'management' || role === 'admin')))
+    (ctx.roles.some((role) => role === 'admin' || role === 'owner') ||
+      (ctx.roles.includes('management') &&
+        !roles.some((role) => role === 'management' || role === 'admin' || role === 'owner')))
   )
 }
 export async function delegatedTarget(ctx: PeopleContext, row: Person) {

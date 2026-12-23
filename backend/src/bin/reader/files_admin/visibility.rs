@@ -137,7 +137,7 @@ fn job_access() -> Expr {
         .and(Expr::exists(published)))
 }
 
-fn booked_lecturer_cv() -> Expr {
+fn booked_lecturer_document(kind: &'static str) -> Expr {
     let client = Expr::exists(
         Query::select()
             .expr(Expr::val(1))
@@ -200,7 +200,7 @@ fn booked_lecturer_cv() -> Expr {
         .and_where(blocked.not())
         .take();
     doc("kind")
-        .eq("cv")
+        .eq(kind)
         .and(doc("status").eq("clean"))
         .and(doc("current_version_id").is_not_null())
         .and(actor("route").is_in(["/rpc/document_index", "/rpc/file_delivery_metadata"]))
@@ -215,11 +215,20 @@ fn booked_lecturer_cv() -> Expr {
         .and(Expr::exists(active_booking))
 }
 
+fn booked_lecturer_cv() -> Expr {
+    booked_lecturer_document("cv")
+}
+
+fn booked_lecturer_certificate() -> Expr {
+    booked_lecturer_document("certificate")
+}
+
 fn standard_access() -> Expr {
     let personal = doc("owner_id")
         .eq(actor("id"))
         .or(doc("kind").eq("cv").and(actor("users")))
         .or(booked_lecturer_cv())
+        .or(booked_lecturer_certificate())
         .or(doc("kind").eq("contract").and(grant("contracts.read")))
         .or(doc("kind").eq("invoice").and(grant("finance.manage")));
     let room = listed(doc("room_id"), "reader_task_rooms", "id");
@@ -284,7 +293,6 @@ fn visibility() -> Expr {
     let certificate = doc("scope")
         .eq("personal")
         .and(doc("kind").eq("certificate"))
-        .and(doc("uploaded_by").eq(actor("id")))
         .and(listed(doc("owner_id"), "filing_certificate_targets", "id"));
     Expr::case(
         linked("accounting_customer_credit_notes"),
@@ -493,8 +501,8 @@ pub(super) fn filing_delivery() -> SelectStatement {
 }
 
 /// Read the revision only through the authorized document. Both shared
-/// files and booked CVs permit exactly the current revision. Never join a
-/// historical version or disclose its storage path through the upload view.
+/// files and booked lecturer CVs/certificates permit exactly the current revision.
+/// Never join a historical version or disclose its storage path through the upload view.
 pub(super) fn filing_upload_state() -> SelectStatement {
     Query::select()
         .columns([
@@ -553,6 +561,9 @@ fn upload_state_reuses_authorized_document_and_only_its_current_revision() {
 fn filing_visible_scopes_booked_company_cv_access() {
     let sql = filing_visible().to_string(sea_query::PostgresQueryBuilder);
     for marker in [
+        r#""d"."kind" = 'cv'"#,
+        r#""d"."kind" = 'certificate'"#,
+        "filing_certificate_targets",
         "reader_job_owners",
         "dashboard_memberships",
         "company_lecturer_blocks",
@@ -564,4 +575,15 @@ fn filing_visible_scopes_booked_company_cv_access() {
     ] {
         assert!(sql.contains(marker), "missing {marker} in {sql}");
     }
+    let cert_branch = sql
+        .split_once(r#"WHEN "d"."scope" = 'personal' AND "d"."kind" = 'certificate'"#)
+        .and_then(|(_, rest)| rest.split_once("THEN TRUE"))
+        .expect("certificate visibility branch")
+        .0;
+    assert!(
+        cert_branch.contains("filing_certificate_targets"),
+        "{cert_branch}"
+    );
+    assert!(!cert_branch.contains("uploaded_by"), "{cert_branch}");
+    assert_eq!(sql.matches("company_lecturer_blocks").count(), 2, "{sql}");
 }

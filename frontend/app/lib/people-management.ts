@@ -13,12 +13,21 @@ export const roleNames: Record<string, string> = {
   participant: 'Teilnehmer',
   guest: 'Gast',
 }
-const role = z.enum(['admin', 'management', 'senior_lecturer', 'lecturer', 'client', 'participant', 'guest'])
+const role = z.enum([
+  'admin',
+  'owner',
+  'management',
+  'senior_lecturer',
+  'lecturer',
+  'client',
+  'participant',
+  'guest',
+])
 const roles = z
   .array(role)
-  .max(7)
+  .max(8)
   .refine((rows) => new Set(rows).size === rows.length)
-const catalogue = z.array(z.object({ role, assignable: z.boolean() })).max(7)
+const catalogue = z.array(z.object({ role, assignable: z.boolean() })).max(8)
 const company = z.object({ id: z.uuid(), name: z.string() })
 export type AccountCompany = z.infer<typeof company>
 const invite = z.object({
@@ -37,7 +46,8 @@ export function canEditRoles(ctx: PeopleContext, person?: Person) {
   if (!person) return true
   if (!person.account || person.account.id !== person.id) return false
   return person.id === ctx.session.user.id
-    ? person.account.roles.includes('admin') && ctx.roles.includes('admin')
+    ? person.account.roles.some((r) => r === 'admin' || r === 'owner') &&
+        ctx.roles.some((r) => r === 'admin' || r === 'owner')
     : person.account.can_assign_roles
 }
 async function account(
@@ -78,7 +88,7 @@ export async function accountRoles(ctx: PeopleContext, person?: Person) {
     .filter(
       (item) =>
         item.assignable &&
-        (!own || ['admin', 'management', 'lecturer', 'participant', 'client'].includes(item.role)),
+        (!own || ['admin', 'owner', 'management', 'lecturer', 'participant', 'client'].includes(item.role)),
     )
     .map((item) => item.role)
 }

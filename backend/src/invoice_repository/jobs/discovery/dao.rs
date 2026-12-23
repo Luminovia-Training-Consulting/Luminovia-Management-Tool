@@ -6,7 +6,21 @@ use super::{
 use crate::invoice_repository::period::visit_limited;
 
 use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
-use sea_query::{Expr, ExprTrait, JoinType, Order, Query};
+use sea_query::{Expr, ExprTrait, Func, JoinType, Order, Query};
+
+fn literal_pattern(search: &str) -> String {
+    let mut pattern = String::with_capacity(search.len() + 2);
+    pattern.push('%');
+    for ch in search.chars() {
+        if matches!(ch, '\\' | '%' | '_') {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    pattern.push('%');
+    pattern
+}
+
 pub(super) struct BoardItem {
     pub id: String,
     pub title: String,
@@ -40,6 +54,189 @@ pub(super) async fn board(db: &mut PgConnection) -> Result<Vec<BoardItem>> {
             capacity,
         })
         .collect())
+}
+
+pub(super) struct BoardPageQuery<'a> {
+    pub limit: usize,
+    pub before_at: Option<&'a str>,
+    pub before_id: Option<&'a str>,
+    pub status: Option<&'a str>,
+    pub search: Option<&'a str>,
+    pub lecturer_id: Option<&'a str>,
+}
+
+pub(super) struct BoardPageItem {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub version: i32,
+    pub capacity: i32,
+    pub created_at: String,
+    pub course_run_id: Option<String>,
+}
+
+fn board_page_query(params: &BoardPageQuery<'_>) -> sea_query::SelectStatement {
+    use sea_query::extension::postgres::PgExpr as _;
+    let mut q = Query::select();
+    q.expr_as(Expr::col(("j", "id")).cast_as("text"), "id")
+        .column(("j", "title"))
+        .column(("j", "status"))
+        .column(("j", "lifecycle_version"))
+        .expr_as(Expr::col(("j", "capacity")).cast_as("int"), "capacity")
+        .expr_as(Expr::col(("j", "created_at")).cast_as("text"), "created_at")
+        .expr_as(
+            Expr::col(("c", "course_run_id")).cast_as("text"),
+            "course_run_id",
+        )
+        .from_as(("private", "discovery_jobs"), "j")
+        .join_as(
+            JoinType::LeftJoin,
+            ("private", "discovery_customers"),
+            "c",
+            Expr::col(("j", "id")).equals(("c", "id")),
+        )
+        .and_where(Expr::col(("j", "manager")));
+    if let Some(status) = params.status {
+        q.and_where(Expr::col(("j", "status")).eq(status));
+    }
+    if let (Some(at), Some(bid)) = (params.before_at, params.before_id) {
+        let timestamp = Expr::val(at.to_owned())
+            .cast_as("text")
+            .cast_as("timestamptz");
+        q.and_where(
+            Expr::col(("j", "created_at"))
+                .lt(timestamp.clone())
+                .or(Expr::col(("j", "created_at"))
+                    .eq(timestamp)
+                    .and(Expr::col(("j", "id")).gt(uuid(bid)))),
+        );
+    }
+    if let Some(lecturer_id) = params.lecturer_id {
+        let assigned = Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "dispatch_bookings"), "b")
+            .and_where(Expr::col(("b", "job_id")).equals(("j", "id")))
+            .and_where(Expr::col(("b", "status")).eq("confirmed"))
+            .and_where(Expr::col(("b", "lecturer_id")).eq(uuid(lecturer_id)))
+            .take();
+        q.and_where(Expr::exists(assigned));
+    }
+    if let Some(term) = params.search {
+        let pattern = literal_pattern(term);
+        let title_match = Expr::col(("j", "title")).ilike(pattern.clone());
+        let lecturer_match = Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from_as(("private", "dispatch_bookings"), "sb")
+                .and_where(Expr::col(("sb", "job_id")).equals(("j", "id")))
+                .and_where(Expr::col(("sb", "status")).eq("confirmed"))
+                .and_where(Expr::col(("sb", "display_name")).ilike(pattern))
+                .take(),
+        );
+        q.and_where(title_match.or(lecturer_match));
+    }
+    q.order_by(("j", "created_at"), Order::Desc)
+        .order_by(("j", "id"), Order::Asc)
+        .limit((params.limit + 1) as u64)
+        .take()
+}
+
+pub(super) async fn board_page(
+    db: &mut PgConnection,
+    params: &BoardPageQuery<'_>,
+) -> Result<Vec<BoardPageItem>> {
+    let (sql, args) = statement(&board_page_query(params));
+    type RowTuple = (String, String, String, i32, i32, String, Option<String>);
+    let rows = sqlx::query_as_with::<_, RowTuple, _>(sql, args)
+        .fetch_all(db)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, title, status, version, capacity, created_at, course_run_id)| BoardPageItem {
+                id,
+                title,
+                status,
+                version,
+                capacity,
+                created_at,
+                course_run_id,
+            },
+        )
+        .collect())
+}
+
+pub(super) struct BoardBooking {
+    pub job_id: String,
+    pub status: String,
+    pub lecturer_id: String,
+    pub display_name: String,
+}
+
+pub(super) async fn board_bookings(
+    db: &mut PgConnection,
+    ids: &[&str],
+    mut visit: impl FnMut(BoardBooking),
+) -> Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let (sql, args) = statement(
+        Query::select()
+            .expr_as(Expr::col("job_id").cast_as("text"), "job_id")
+            .column("status")
+            .expr_as(Expr::col("lecturer_id").cast_as("text"), "lecturer_id")
+            .column("display_name")
+            .from(("private", "dispatch_bookings"))
+            .and_where(uuid_set("job_id", ids))
+            .limit(LIMIT as u64),
+    );
+    visit_limited(db, sqlx::query_with(sql, args), |row| {
+        visit(BoardBooking {
+            job_id: row.try_get(0)?,
+            status: row.try_get(1)?,
+            lecturer_id: row.try_get(2)?,
+            display_name: row.try_get::<Option<String>, _>(3)?.unwrap_or_default(),
+        });
+        Ok(())
+    })
+    .await
+}
+
+fn board_lecturers_query() -> sea_query::SelectStatement {
+    Query::select()
+        .distinct()
+        .expr_as(Expr::col(("b", "lecturer_id")).cast_as("text"), "id")
+        .expr_as(Expr::col(("b", "display_name")), "display_name")
+        .expr_as(
+            Expr::from(Func::lower(Expr::col(("b", "display_name")))),
+            "sort_key",
+        )
+        .from_as(("private", "dispatch_bookings"), "b")
+        .join_as(
+            JoinType::InnerJoin,
+            ("private", "discovery_jobs"),
+            "j",
+            Expr::col(("j", "id"))
+                .equals(("b", "job_id"))
+                .and(Expr::col(("j", "manager"))),
+        )
+        .and_where(Expr::col(("b", "status")).eq("confirmed"))
+        .and_where(Expr::col(("b", "display_name")).is_not_null())
+        .and_where(Expr::from(Func::cust("btrim").arg(Expr::col(("b", "display_name")))).ne(""))
+        .order_by("sort_key", Order::Asc)
+        .order_by("display_name", Order::Asc)
+        .order_by("id", Order::Asc)
+        .limit(500)
+        .take()
+}
+
+pub(super) async fn board_lecturers(db: &mut PgConnection) -> Result<Vec<(String, String)>> {
+    let (sql, args) = statement(&board_lecturers_query());
+    let rows = sqlx::query_as_with::<_, (String, String, String), _>(sql, args)
+        .fetch_all(db)
+        .await?;
+    Ok(rows.into_iter().map(|(id, name, _)| (id, name)).collect())
 }
 
 pub(super) async fn bookings(
@@ -578,6 +775,73 @@ fn company_jobs_selects_course_run_id_from_discovery_customers() {
         "{sql}"
     );
     assert!(!sql.contains(r#""j"."course_run_id""#), "{sql}");
+}
+
+#[cfg(test)]
+#[test]
+fn board_page_and_lecturers_queries_filter_and_bound_safely() {
+    assert_eq!(literal_pattern(r"50%_!\x"), r"%50\%\_!\\x%");
+    let (plain_sql, _) = statement(&board_page_query(&BoardPageQuery {
+        limit: 50,
+        before_at: None,
+        before_id: None,
+        status: None,
+        search: None,
+        lecturer_id: None,
+    }));
+    assert!(
+        plain_sql
+            .0
+            .contains(r#"CAST("c"."course_run_id" AS text) AS "course_run_id""#),
+        "{}",
+        plain_sql.0
+    );
+    assert!(!plain_sql.0.contains("ILIKE"), "{}", plain_sql.0);
+    assert!(
+        !plain_sql.0.contains("dispatch_bookings"),
+        "{}",
+        plain_sql.0
+    );
+
+    let (filtered_sql, _) = statement(&board_page_query(&BoardPageQuery {
+        limit: 25,
+        before_at: Some("2026-01-01T00:00:00Z"),
+        before_id: Some("00000000-0000-4000-8000-000000000001"),
+        status: Some("published"),
+        search: Some(r"50%_Berlin"),
+        lecturer_id: Some("00000000-0000-4000-8000-000000000002"),
+    }));
+    assert!(
+        filtered_sql.0.contains("dispatch_bookings"),
+        "{}",
+        filtered_sql.0
+    );
+    assert_eq!(
+        filtered_sql.0.matches("ILIKE").count(),
+        2,
+        "{}",
+        filtered_sql.0
+    );
+    assert!(!filtered_sql.0.contains("50%_Berlin"), "{}", filtered_sql.0);
+    assert!(filtered_sql.0.contains("LIMIT"), "{}", filtered_sql.0);
+
+    let (lecturers_sql, _) = statement(&board_lecturers_query());
+    assert!(
+        lecturers_sql.0.contains("SELECT DISTINCT"),
+        "{}",
+        lecturers_sql.0
+    );
+    assert!(
+        lecturers_sql.0.contains(r#""sort_key""#),
+        "{}",
+        lecturers_sql.0
+    );
+    assert!(
+        lecturers_sql.0.contains(r#""j"."manager""#),
+        "{}",
+        lecturers_sql.0
+    );
+    assert!(lecturers_sql.0.contains("LIMIT"), "{}", lecturers_sql.0);
 }
 
 pub(super) async fn pending_company_requests(db: &mut PgConnection) -> Result<usize> {

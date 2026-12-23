@@ -39,5 +39,9 @@ defineEmits<{
 
   <p v-if="!assignments.length && !creating" class="text-muted-foreground">
     Es sind keine Aufgaben verfügbar.
+    {{ canManage ? 'Mit „Neue Aufgabe“ legst du die erste Aufgabe an.' : '' }}
+    <NuxtLink to="/help" class="font-medium text-primary underline underline-offset-4"
+      >Mehr dazu in der Dokumentation</NuxtLink
+    >
   </p>
 </template>

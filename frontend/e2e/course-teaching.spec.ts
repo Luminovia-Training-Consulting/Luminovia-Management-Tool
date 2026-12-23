@@ -40,12 +40,17 @@ test('authorized linked schedule, LMS access and teaching checklist', async ({ p
         return reply({ can_admin: false, kinds: [] })
       case 'commission_access':
         return reply({ can_manage_gross: false })
-      case 'course_library':
+      case 'course_library': {
+        const args = req.postData() ? req.postDataJSON() : null
+        if (args?.p_lookup === 'facets') return reply({ lecturers: [], companies: [] })
         return reply(
-          req.postDataJSON().run
+          args?.run
             ? [{ ...course, course_templates: content }]
             : [{ ...course, course_template_summary: content }],
         )
+      }
+      case 'course_card_readiness':
+        return reply([])
       case 'job_lifecycle':
         expect(req.postDataJSON()).toEqual({ p_job_id: job })
         return reply({

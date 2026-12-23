@@ -181,8 +181,8 @@ mod facts {
     }
 }
 mod scope {
-    use crate::commands::{path, uid};
-    use crate::reader_scope::{grant, role};
+    use crate::commands::{path, scalar_field, uid};
+    use crate::reader_scope::{grant, operational, role};
     use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement, UnionType};
 
     pub(super) fn company_job(job_id: Expr) -> Expr {
@@ -264,13 +264,7 @@ mod scope {
                     .and(template_visible),
             )
             .and_where(path().eq("/rpc/calendar_course_runs"))
-            .and_where(Expr::exists(
-                Query::select()
-                    .expr(Expr::val(1))
-                    .from(("private", "reader_identity"))
-                    .and_where(Expr::col("operational"))
-                    .take(),
-            ))
+            .and_where(operational().or(scalar_field("reader_identity", "participant")))
             .and_where(
                 Expr::col(("a", "manager")).or(Expr::col(("a", "teacher"))
                     .or(Expr::col(("a", "client")).or(Expr::col(("a", "learner"))))),
@@ -317,13 +311,7 @@ mod scope {
                     .and_where(Expr::col(("r", "title")).is_not_null())
                     .take(),
             ))
-            .and_where(Expr::exists(
-                Query::select()
-                    .expr(Expr::val(1))
-                    .from(("private", "reader_identity"))
-                    .and_where(Expr::col("operational"))
-                    .take(),
-            ))
+            .and_where(operational().or(scalar_field("reader_identity", "participant")))
             .take()
     }
     pub(super) fn planner_course_lecturers() -> SelectStatement {

@@ -92,7 +92,7 @@ const group = z.object({
   version: z.number().int().positive(),
 })
 const contacts = z.array(z.object({ id, display_name: z.string(), roles: z.array(z.string()) }))
-const staff = ['admin', 'management', 'lecturer', 'senior_lecturer']
+const staff = ['admin', 'owner', 'management', 'lecturer', 'senior_lecturer']
 const outgoing = z.array(z.object({ id, invitee_name: z.string() }))
 const incoming = z.array(z.object({ id, room_id: id, title: z.string(), inviter_name: z.string() }))
 export async function roomDetails(
@@ -253,7 +253,7 @@ export async function chatGroups(request: ChatRpc, actor: string, courseAccess =
     people,
     coursePeople: courseAccess && canCreate ? directory : undefined,
     canCreate,
-    lounge: roles.some((role) => ['admin', 'lecturer', 'senior_lecturer'].includes(role)),
+    lounge: roles.some((role) => ['admin', 'owner', 'lecturer', 'senior_lecturer'].includes(role)),
   }
 }
 export type ChatGroups = Awaited<ReturnType<typeof chatGroups>>
@@ -299,4 +299,24 @@ export async function changeGroup(request: ChatRpc, groups: ChatGroups, change: 
       ? request('create_invitation_only_topic', { p_title: title, p_invitee_ids: ids })
       : request('create_chat_group', { p_kind: 'topic', p_title: title, p_member_ids: ids, p_job_id: null })),
   )
+}
+export async function loungeAccess(request: ChatRpc, actor: string) {
+  const roles = z
+    .array(z.string())
+    .parse(await request('session_directory', { p_lookup: 'roles', user: actor }))
+  return roles.some((role) => ['admin', 'owner', 'lecturer', 'senior_lecturer'].includes(role))
+}
+export async function openLounge(request: ChatRpc, rooms: readonly ChatRoom[]) {
+  const existing = rooms.find((item) => item.kind === 'general')
+  return existing ? existing.id : id.parse(await request('ensure_general_chat'))
+}
+/** Remove conversations only for the current user; every id must be a listed room. Returns the failed ids. */
+export async function clearRooms(request: ChatRpc, rooms: readonly ChatRoom[], ids: readonly string[]) {
+  const unique = [...new Set(ids)]
+  if (!unique.length || unique.length > 100 || unique.some((key) => !rooms.some((item) => item.id === key)))
+    return denied()
+  const results = await Promise.allSettled(
+    unique.map((key) => request('clear_personal_chat', { p_room_id: key })),
+  )
+  return unique.filter((_, index) => results[index]?.status === 'rejected')
 }

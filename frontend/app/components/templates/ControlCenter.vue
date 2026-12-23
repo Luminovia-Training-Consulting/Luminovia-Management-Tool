@@ -10,9 +10,11 @@ import {
   queueGroups,
   type ControlCenter,
 } from '~/lib/control'
+import { toneAt } from '~/lib/tones'
 import { exportForecast } from '~/lib/finance-forecast'
 import { invoiceDate, money } from '~/lib/finance'
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import OperationsQueue from '~/components/molecules/OperationsQueue.vue'
@@ -45,6 +47,12 @@ const error = ref<'unavailable' | 'denied'>(),
   training = ref(false),
   exporting = ref(false)
 const groups = computed(() => (report.value ? queueGroups(report.value, props.ctx.permissions) : []))
+const openQueueCount = computed(() => groups.value.reduce((sum, group) => sum + group.items.length, 0))
+const activeSections = computed(
+  () =>
+    groups.value.filter((group) => group.items.length > 0).length +
+    ((report.value?.requests.length ?? 0) > 0 ? 1 : 0),
+)
 const requests = computed(() => {
   const query = search.value.trim().toLocaleLowerCase('de')
   const data = report.value
@@ -132,15 +140,38 @@ void refresh()
       <p class="text-sm text-muted-foreground">
         {{ invoiceDate(report.from) }} bis vor {{ invoiceDate(report.until) }} · {{ report.time_zone }}
       </p>
+      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Kennzahlenübersicht">
+        <FinanceKpi tone="peach" label="Offene Anfragen" :value="String(report.requests.length)" />
+        <FinanceKpi tone="mint" label="Offene Vorgänge" :value="String(openQueueCount)" />
+        <FinanceKpi
+          tone="blue"
+          label="Gebuchte Finanzmonate"
+          :value="
+            has('finance.manage') ? (finance ? String(finance.months.length) : financeError ? '–' : '…') : '–'
+          "
+        />
+        <FinanceKpi
+          tone="lilac"
+          label="Aktive Rubriken"
+          :value="String(activeSections)"
+          :hint="`von ${groups.length + 1} Bereichen`"
+        />
+      </div>
+      <h2 class="font-display text-lg font-semibold tracking-tight">Tagesgeschäft</h2>
       <div class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-        <OperationsQueue title="Unternehmensanfragen" :items="requests"
+        <OperationsQueue title="Unternehmensanfragen" accent="peach" :items="requests"
           ><SearchField
             v-if="report.requests.length > 8"
             v-model="search"
             label="Anfragen durchsuchen"
             placeholder="Unternehmen oder Titel"
         /></OperationsQueue>
-        <OperationsQueue v-for="group in groups" :key="group.title" v-bind="group" />
+        <OperationsQueue
+          v-for="(group, index) in groups"
+          :key="group.title"
+          v-bind="group"
+          :accent="toneAt(index + 1)"
+        />
       </div>
       <template v-if="has('courses.manage') || has('finance.gross.read')">
         <Button variant="outline" shape="pill" :aria-expanded="training" @click="training = !training"
@@ -150,7 +181,7 @@ void refresh()
       </template>
       <Card v-if="has('finance.manage')" accent="yellow" class="grid gap-3 rounded-2xl p-5 text-sm">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <h2 class="font-semibold">Bestätigte Aufträge und Zahlungen</h2>
+          <h2 class="font-display text-lg font-semibold tracking-tight">Bestätigte Aufträge und Zahlungen</h2>
           <ExportButton
             v-if="finance?.months.length"
             format="csv"

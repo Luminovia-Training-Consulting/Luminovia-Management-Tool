@@ -19,7 +19,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         ),
         (
             "orders",
-            "exists(select from private.order_records x where x.notification_id=n.id)",
+            "exists(select from private.order_records x where x.notification_id=n.id) or (n.kind='customer_order_lecturer_confirmed' and exists(select from private.order_notices x where x.id=n.id))",
         ),
         (
             "publication",
@@ -154,7 +154,14 @@ fn choices_only_expand_the_authorized_event_source() {
         ] {
             assert!(body.contains(gate), "missing {gate}");
         }
-        assert_eq!(body.matches(" x where x.").count(), 1);
+        assert_eq!(
+            body.matches(" x where x.").count(),
+            if origin == "orders" { 2 } else { 1 }
+        );
+        if origin == "orders" {
+            assert!(body.contains("from private.order_notices x"));
+            assert!(body.contains("customer_order_lecturer_confirmed"));
+        }
         assert_eq!(
             body.contains("/rpc/refresh_my_notifications"),
             origin == "reminders"

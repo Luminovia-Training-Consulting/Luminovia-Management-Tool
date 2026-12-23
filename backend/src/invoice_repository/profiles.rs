@@ -10,8 +10,9 @@ pub(crate) mod account;
 mod dao;
 pub use dao::account_hooks;
 mod courses;
-mod details;
+pub(crate) mod details;
 pub(crate) mod directory;
+pub(crate) mod managed;
 mod welcome;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -28,6 +29,8 @@ super::api_routes::api_routes! {
  Progress(welcome::Save),"save_welcome_progress",true,welcome::save;
  Account(Empty),"account_me",false,account::get;
  Update(account::Save),"save_account_profile",true,account::save;
+ ManagedRead(Person),"managed_profile_details",false,managed::read;
+ ManagedSave(managed::Save),"save_managed_profile_details",true,managed::save;
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

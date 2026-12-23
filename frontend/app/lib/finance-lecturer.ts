@@ -1,3 +1,4 @@
+import type { DateTime } from 'luxon'
 import { z } from 'zod'
 import type { FinanceRequest } from './finance-routes'
 import { reportUntil } from './finance-reports'
@@ -65,4 +66,50 @@ export async function lecturerDetails(
     report.can_gross,
   )
   return { report, assignments }
+}
+
+export type LecturerPreset = 'year' | 'previousYear' | 'rolling' | 'quarter' | 'previousMonth'
+export const lecturerPresetLabels: Record<LecturerPreset, string> = {
+  year: 'Dieses Jahr',
+  previousYear: 'Letztes Jahr',
+  rolling: 'Letzte 12 Monate',
+  quarter: 'Dieses Quartal',
+  previousMonth: 'Letzter Monat',
+}
+/** Inclusive date ranges for the quick period buttons. */
+export function lecturerPeriod(preset: LecturerPreset, now: DateTime): Period {
+  const ranges = {
+    year: [now.startOf('year'), now.endOf('year')],
+    previousYear: [now.startOf('year').minus({ years: 1 }), now.startOf('year').minus({ days: 1 })],
+    rolling: [now.startOf('month').minus({ months: 11 }), now.endOf('month')],
+    quarter: [now.startOf('quarter'), now.endOf('quarter')],
+    previousMonth: [now.startOf('month').minus({ months: 1 }), now.startOf('month').minus({ days: 1 })],
+  } as const
+  const [from, through] = ranges[preset]
+  return { from: from.toISODate() ?? '', through: through.toISODate() ?? '' }
+}
+
+type LecturerMonth = { month: string; currencies: readonly { currency: string; [key: string]: unknown }[] }
+export const lecturerMeasures = {
+  confirmed_fee: 'Honorar',
+  invoiced: 'Berechnet',
+  paid: 'Bezahlt',
+  outstanding: 'Offen',
+} as const
+export type LecturerMeasure = keyof typeof lecturerMeasures
+
+export function lecturerCurrencies(months: readonly LecturerMonth[]): string[] {
+  return [...new Set(months.flatMap((month) => month.currencies.map((entry) => entry.currency)))]
+}
+
+/** One value per month for a currency and measure; months without that currency count as 0. */
+export function lecturerMonthValues(
+  months: readonly LecturerMonth[],
+  currency: string,
+  measure: LecturerMeasure,
+): number[] {
+  return months.map((month) => {
+    const value = Number(month.currencies.find((entry) => entry.currency === currency)?.[measure])
+    return Number.isFinite(value) ? value : 0
+  })
 }

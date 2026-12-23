@@ -19,7 +19,7 @@ const labels = {
 }
 </script>
 <template>
-  <li class="flex items-start gap-3 py-4">
+  <li class="list-row-virtual flex items-start gap-3 py-4">
     <component
       :is="item.read_at ? MailOpen : Mail"
       aria-hidden="true"

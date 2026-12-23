@@ -6,6 +6,7 @@ import CourseLtiLaunchList from '~/components/organisms/CourseLtiLaunchList.vue'
 import CourseLtiToolSettings from '~/components/organisms/CourseLtiToolSettings.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { courseFailure } from '~/lib/course-library'
 import {
   beginLtiLaunch,
   loadCourseLtiTools,
@@ -83,8 +84,8 @@ watch(
         toolList.value = data
         state.value = 'ready'
       })
-      .catch(() => {
-        if (!controller.signal.aborted) state.value = 'unavailable'
+      .catch((error) => {
+        if (!controller.signal.aborted) state.value = courseFailure(error)
       })
   },
   { immediate: true, flush: 'sync' },

@@ -29,7 +29,7 @@ const allowJobLink = computed(() => {
   if (!loaded.value || !roles.value.length) return true
   const pureClient =
     roles.value.includes('client') &&
-    !roles.value.some((r) => ['admin', 'management', 'lecturer', 'senior_lecturer'].includes(r))
+    !roles.value.some((r) => ['admin', 'management', 'owner', 'lecturer', 'senior_lecturer'].includes(r))
   return !pureClient
 })
 

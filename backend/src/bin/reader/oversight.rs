@@ -500,6 +500,249 @@ mod transport {
         assert!(sql.contains(r#"SELECT "mail" FROM "private"."oversight_actor""#));
     }
 }
+mod system {
+    //! Redacted installation, storage, queue, and entity counts for admins/owners.
+    use crate::commands::path;
+    use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
+
+    fn system_admin() -> Expr {
+        let operational = Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "reader_identity"), "ri")
+            .and_where(Expr::col(("ri", "operational")))
+            .take();
+        let privileged = Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "reader_roles"), "rr")
+            .and_where(Expr::col(("rr", "role")).is_in(["admin", "owner"]))
+            .take();
+        path()
+            .eq("/rpc/platform_system_overview")
+            .and(Expr::exists(operational))
+            .and(Expr::exists(privileged))
+    }
+
+    fn count_of(schema: &'static str, table: &'static str, filter: Option<Expr>) -> Expr {
+        let mut query = Query::select();
+        query
+            .expr(
+                Expr::from(Func::cust("pg_catalog.count").arg(Expr::col(("t", "id"))))
+                    .cast_as("bigint"),
+            )
+            .from_as((schema, table), "t");
+        if let Some(cond) = filter {
+            query.and_where(cond);
+        }
+        Expr::from(query.take())
+    }
+
+    pub(super) fn oversight_installation() -> SelectStatement {
+        Query::select()
+            .columns([
+                ("i", "edition"),
+                ("i", "installed_release"),
+                ("i", "licensed_release"),
+            ])
+            .expr_as(
+                Func::coalesce([Expr::col(("i", "enabled")), Expr::val(false)]),
+                "lms_enabled",
+            )
+            .expr_as(Func::cust("pg_catalog.now"), "server_time")
+            .from_as(("private", "reader_installation"), "i")
+            .and_where(system_admin())
+            .take()
+    }
+
+    pub(super) fn oversight_storage() -> SelectStatement {
+        let base = Query::select()
+            .columns([
+                ("d", "id"),
+                ("d", "kind"),
+                ("d", "status"),
+                ("d", "size_bytes"),
+            ])
+            .expr_as(Expr::col(("d", "deleted_at")).is_not_null(), "archived")
+            .from_as(("public", "documents"), "d")
+            .and_where(system_admin())
+            .take();
+        Query::select()
+            .columns([("s", "kind"), ("s", "status"), ("s", "archived")])
+            .expr_as(
+                Expr::from(Func::cust("pg_catalog.count").arg(Expr::col(("s", "id"))))
+                    .cast_as("bigint"),
+                "document_count",
+            )
+            .expr_as(
+                Expr::from(Func::coalesce([
+                    Expr::from(Func::cust("pg_catalog.sum").arg(Expr::col(("s", "size_bytes")))),
+                    Expr::val(0_i64),
+                ]))
+                .cast_as("bigint"),
+                "total_bytes",
+            )
+            .from_subquery(base, "s")
+            .group_by_columns([("s", "kind"), ("s", "status"), ("s", "archived")])
+            .take()
+    }
+
+    pub(super) fn oversight_storage_versions() -> SelectStatement {
+        let version_count = count_of("public", "document_versions", None);
+        let total_bytes = Expr::from(
+            Query::select()
+                .expr(
+                    Expr::from(Func::coalesce([
+                        Expr::from(
+                            Func::cust("pg_catalog.sum").arg(Expr::col(("v", "size_bytes"))),
+                        ),
+                        Expr::val(0_i64),
+                    ]))
+                    .cast_as("bigint"),
+                )
+                .from_as(("public", "document_versions"), "v")
+                .take(),
+        );
+        Query::select()
+            .expr_as(version_count, "version_count")
+            .expr_as(total_bytes, "total_bytes")
+            .from_as(("private", "reader_installation"), "i")
+            .and_where(system_admin())
+            .take()
+    }
+
+    pub(super) fn oversight_entities() -> SelectStatement {
+        let lecturer_role = Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from_as(("public", "user_roles"), "r")
+                .and_where(Expr::col(("r", "user_id")).equals(("t", "id")))
+                .and_where(Expr::col(("r", "role")).is_in(["lecturer", "senior_lecturer"]))
+                .take(),
+        );
+        let latest_audit = Expr::from(
+            Query::select()
+                .expr(Func::cust("pg_catalog.max").arg(Expr::col(("t", "created_at"))))
+                .from_as(("public", "audit_events"), "t")
+                .take(),
+        );
+        Query::select()
+            .expr_as(
+                count_of("public", "profiles", Some(Expr::col(("t", "active")))),
+                "profiles",
+            )
+            .expr_as(
+                count_of(
+                    "public",
+                    "profiles",
+                    Some(Expr::col(("t", "active")).and(lecturer_role)),
+                ),
+                "lecturers",
+            )
+            .expr_as(
+                count_of(
+                    "public",
+                    "organisations",
+                    Some(Expr::col(("t", "archived_at")).is_null()),
+                ),
+                "organisations",
+            )
+            .expr_as(
+                count_of(
+                    "public",
+                    "course_templates",
+                    Some(Expr::col(("t", "archived_at")).is_null()),
+                ),
+                "course_templates",
+            )
+            .expr_as(
+                count_of(
+                    "public",
+                    "course_runs",
+                    Some(Expr::col(("t", "archived_at")).is_null()),
+                ),
+                "course_runs",
+            )
+            .expr_as(
+                count_of(
+                    "public",
+                    "jobs",
+                    Some(Expr::col(("t", "status")).eq("published")),
+                ),
+                "jobs_published",
+            )
+            .expr_as(
+                count_of(
+                    "public",
+                    "jobs",
+                    Some(Expr::col(("t", "status")).eq("filled")),
+                ),
+                "jobs_filled",
+            )
+            .expr_as(
+                count_of(
+                    "private",
+                    "support_tickets",
+                    Some(Expr::col(("t", "status")).is_in([
+                        "open",
+                        "in_progress",
+                        "waiting_for_user",
+                    ])),
+                ),
+                "support_tickets_open",
+            )
+            .expr_as(
+                count_of(
+                    "private",
+                    "notification_email_outbox",
+                    Some(Expr::col(("t", "state")).is_in(["pending", "leased", "sending"])),
+                ),
+                "mail_outbox_pending",
+            )
+            .expr_as(
+                count_of(
+                    "private",
+                    "notification_email_outbox",
+                    Some(Expr::col(("t", "state")).is_in(["failed", "uncertain"])),
+                ),
+                "mail_outbox_failed",
+            )
+            .expr_as(
+                count_of("public", "audit_events", None),
+                "audit_events_total",
+            )
+            .expr_as(latest_audit, "latest_audit_at")
+            .from_as(("private", "reader_installation"), "i")
+            .and_where(system_admin())
+            .take()
+    }
+
+    #[test]
+    fn system_views_are_strictly_scoped_to_operational_admins_and_owners() {
+        use sea_query::PostgresQueryBuilder;
+        let views = [
+            oversight_installation().to_string(PostgresQueryBuilder),
+            oversight_storage().to_string(PostgresQueryBuilder),
+            oversight_storage_versions().to_string(PostgresQueryBuilder),
+            oversight_entities().to_string(PostgresQueryBuilder),
+        ];
+        for sql in &views {
+            assert!(sql.contains("/rpc/platform_system_overview"), "{sql}");
+            assert!(sql.contains(r#""private"."reader_identity""#), "{sql}");
+            assert!(sql.contains(r#""private"."reader_roles""#), "{sql}");
+            assert!(sql.contains("'admin'") && sql.contains("'owner'"), "{sql}");
+            for forbidden in ["secret", "password", "token", "vault"] {
+                assert!(
+                    !sql.to_ascii_lowercase().contains(forbidden),
+                    "unexpected {forbidden} in {sql}"
+                );
+            }
+        }
+        assert!(views[0].contains("pg_catalog.now()"));
+        assert!(views[1].contains("GROUP BY"));
+        assert!(views[2].contains(r#""public"."document_versions""#));
+        assert!(views[3].contains(r#""private"."support_tickets""#));
+        assert!(views[3].contains(r#""private"."notification_email_outbox""#));
+    }
+}
 pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("oversight_actor", actor::oversight_actor()),
     built_view!("oversight_activity", activity()),
@@ -511,6 +754,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("oversight_academy", invites::oversight_academy()),
     built_view!("oversight_failures", failures::oversight_failures()),
     built_view!("oversight_retries", failures::oversight_retries()),
+    built_view!("oversight_installation", system::oversight_installation()),
+    built_view!("oversight_storage", system::oversight_storage()),
+    built_view!(
+        "oversight_storage_versions",
+        system::oversight_storage_versions()
+    ),
+    built_view!("oversight_entities", system::oversight_entities()),
 ];
 
 fn activity() -> SelectStatement {

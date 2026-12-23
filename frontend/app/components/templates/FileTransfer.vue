@@ -2,6 +2,7 @@
 import { useRuntimeConfig } from '#app'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { BookOpen, FolderOpen, Paperclip } from 'lucide-vue-next'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import Alert from '~/components/ui/Alert.vue'
@@ -360,11 +361,10 @@ async function submit() {
               </option></Select
             ></label
           >
-          <Button v-if="cursor" variant="outline" :disabled="pending || busy" @click="loadJobs"
-            >Weitere Aufträge</Button
-          >
-          <Button v-else-if="error && !jobs.length" variant="outline" @click="retry++">
-            Erneut versuchen
+          <InfiniteSentinel v-if="cursor && !pending && !busy && !error" @visible="loadJobs" />
+          <Button v-if="error && !jobs.length" variant="outline" @click="retry++"> Erneut versuchen </Button>
+          <Button v-else-if="error && cursor" variant="outline" :disabled="pending || busy" @click="loadJobs">
+            Weitere Aufträge laden
           </Button>
         </div>
       </template>

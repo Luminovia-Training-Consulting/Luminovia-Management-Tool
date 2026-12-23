@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { ArrowLeftRight, ChevronRight } from 'lucide-vue-next'
-import { defineAsyncComponent, ref, watch } from 'vue'
+import { ArrowLeftRight, ChevronRight, ClipboardCheck } from 'lucide-vue-next'
+import { defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 const InternalCoursePricesCard = defineAsyncComponent(
   () => import('~/components/templates/InternalCoursePricesCard.vue'),
+)
+const JobSubstitutionsCard = defineAsyncComponent(
+  () => import('~/components/organisms/JobSubstitutionsCard.vue'),
 )
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import OrderHistorySection from '~/components/molecules/OrderHistorySection.vue'
@@ -17,13 +20,69 @@ import JobSickDay from '~/components/templates/JobSickDay.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { useOrdersWorkspace } from '~/composables/useOrdersWorkspace'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { jobError, type JobError } from '~/lib/jobs'
+import { loadJobSubstitutions, type JobSubstitution } from '~/lib/job-substitutions'
 
 const { capabilities } = useInstallation()
+const client = usePortal()
+const { session, permissions } = usePortalAuth()
 const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const sickDayNotice = ref('')
 const pricesNotice = ref('')
+const substitutionsOpen = ref(false)
+const substitutions = shallowRef<JobSubstitution[]>([])
+const substitutionsState = ref<JobError | 'loading'>()
+const substitutionsLoaded = ref(false)
+let substitutionsController: AbortController | undefined
+
+onScopeDispose(() => substitutionsController?.abort())
+
+async function loadSubstitutions() {
+  const actor = session.value
+  substitutionsController?.abort()
+  if (!client || !actor) {
+    substitutions.value = []
+    substitutionsState.value = 'denied'
+    substitutionsLoaded.value = false
+    return
+  }
+  const controller = new AbortController()
+  substitutionsController = controller
+  substitutionsState.value = 'loading'
+  try {
+    const items = await loadJobSubstitutions(client, actor, controller.signal, null)
+    if (controller.signal.aborted) return
+    substitutions.value = items
+    substitutionsLoaded.value = true
+    substitutionsState.value = undefined
+  } catch (error) {
+    if (controller.signal.aborted) return
+    substitutionsState.value = jobError(error)
+  }
+}
+
+watch(
+  () => session.value?.user.id,
+  () => {
+    substitutionsController?.abort()
+    substitutions.value = []
+    substitutionsLoaded.value = false
+    substitutionsState.value = undefined
+    if (substitutionsOpen.value) void loadSubstitutions()
+  },
+  { flush: 'sync' },
+)
+
+watch(substitutionsOpen, (open) => {
+  if (open && !substitutionsLoaded.value && substitutionsState.value !== 'loading') {
+    void loadSubstitutions()
+  }
+})
 
 const {
   month,
@@ -73,11 +132,35 @@ function released() {
 <template>
   <div class="flex items-start gap-5">
     <div class="grid min-w-0 flex-1 gap-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <Button v-if="canManageJobs" variant="accent" shape="pill" as-child>
+          <RouterLink to="/job-board">Alle besetzten Aufträge (Auftragsverwaltung)</RouterLink>
+        </Button>
+        <Button variant="outline" shape="pill" as-child>
+          <RouterLink to="/changes"><ArrowLeftRight aria-hidden="true" />Auftragsänderungen</RouterLink>
+        </Button>
+        <Button variant="outline" shape="pill" as-child>
+          <RouterLink to="/delivery?view=evidence"
+            ><ClipboardCheck aria-hidden="true" />Leistungsnachweise</RouterLink
+          >
+        </Button>
+      </div>
       <Alert v-if="pricesNotice" tone="success">{{ pricesNotice }}</Alert>
       <InternalCoursePricesCard
-        v-if="currentUserId"
+        v-if="currentUserId && permissions.includes('finance.manage')"
         @saved="(count) => (pricesNotice = `${count} Kundenpreise wurden gespeichert.`)"
       />
+      <Disclosure v-model:open="substitutionsOpen" label="Vertretungen" class="rounded-2xl">
+        <JobSubstitutionsCard
+          v-if="substitutionsOpen"
+          :items="substitutions"
+          :state="substitutionsState"
+          :loaded="substitutionsLoaded"
+          :busy="substitutionsState === 'loading'"
+          @refresh="loadSubstitutions"
+          @retry="loadSubstitutions"
+        />
+      </Disclosure>
       <Card accent="peach" class="min-w-0 overflow-hidden rounded-2xl p-0">
         <OrderListHeader
           v-model:query="query"

@@ -58,11 +58,23 @@ type Endpoint = Extract<
   | 'session_directory'
   | 'document_index'
   | 'course_json_batch_existing'
+  | 'course_json_lecturer_candidates'
+  | 'course_json_marketplace_lecturer_candidates'
   | 'course_json_export'
   | 'import_course_json_batch_item'
   | 'company_import_course_json_batch_item'
   | 'course_library'
 >
+const MAX_COMPANY_PAGES = 10
+const RPC_TIMEOUT_MS = 30_000
+
+export const exchangeLecturerCandidateSchema = z.strictObject({
+  id: z.uuid(),
+  display_name: z.string().trim().min(1).max(200),
+})
+export type ExchangeLecturerCandidate = z.infer<typeof exchangeLecturerCandidateSchema>
+const lecturerCandidatesSchema = z.array(exchangeLecturerCandidateSchema)
+
 export async function exchangeRpc<K extends Endpoint>(
   ctx: ExchangeContext,
   name: K,
@@ -71,15 +83,16 @@ export async function exchangeRpc<K extends Endpoint>(
 ): Promise<unknown> {
   const { client, session, signal } = ctx
   signal.throwIfAborted()
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)])
   await assertCurrent(client, session)
-  signal.throwIfAborted()
+  requestSignal.throwIfAborted()
   const request = client.rpc(name, args).setHeader('Authorization', 'Bearer ' + session.access_token)
   if (internal) request.setHeader('X-Luminovia-Exchange', 'internal-eur-v1')
-  const { data, error, status } = await request.abortSignal(signal)
-  signal.throwIfAborted()
+  const { data, error, status } = await request.abortSignal(requestSignal)
+  requestSignal.throwIfAborted()
   if (error) courseJsonFailure(error, { status })
   await assertCurrent(client, session)
-  signal.throwIfAborted()
+  requestSignal.throwIfAborted()
   return data as unknown
 }
 
@@ -91,11 +104,12 @@ export async function exchangeAccess(ctx: ExchangeContext) {
     }),
   )
   const staff =
-    roles.some((r) => r === 'management' || r === 'admin') && ctx.permissions.includes('courses.manage')
+    roles.some((r) => r === 'management' || r === 'admin' || r === 'owner') &&
+    ctx.permissions.includes('courses.manage')
   if (staff) {
     const companies: { id: string; name: string }[] = []
     let after: string | undefined
-    for (;;) {
+    for (let page = 0; page < MAX_COMPANY_PAGES; page++) {
       const rows = await planCompanies(ctx, after)
       companies.push(...rows.filter((r) => !r.archived_at).map(({ id, name }) => ({ id, name })))
       if (rows.length < companyLimit) break
@@ -148,6 +162,42 @@ export async function reviewDestination(
     }
   }
   return merged
+}
+
+export async function listLecturerCandidates(
+  ctx: ExchangeContext,
+  input: {
+    rosterOrganisationIds: string[]
+    marketplaceOrganisationIds: string[]
+    search?: string
+    limit?: number
+  },
+): Promise<ExchangeLecturerCandidate[]> {
+  const args: NativeRpcArgs<'course_json_lecturer_candidates'> = {
+    p_roster_organisation_ids: [...new Set(input.rosterOrganisationIds)],
+    p_marketplace_organisation_ids: [...new Set(input.marketplaceOrganisationIds)],
+    ...(input.search !== undefined ? { p_search: input.search.trim().slice(0, 120) } : {}),
+    ...(input.limit !== undefined ? { p_limit: Math.min(50, Math.max(1, Math.trunc(input.limit))) } : {}),
+  }
+  return lecturerCandidatesSchema.parse(await exchangeRpc(ctx, 'course_json_lecturer_candidates', args))
+}
+
+export async function listMarketplaceLecturerCandidates(
+  ctx: ExchangeContext,
+  input: {
+    organisationIds?: string[]
+    search?: string
+    limit?: number
+  } = {},
+): Promise<ExchangeLecturerCandidate[]> {
+  const args: NativeRpcArgs<'course_json_marketplace_lecturer_candidates'> = {
+    ...(input.organisationIds ? { p_organisation_ids: [...new Set(input.organisationIds)] } : {}),
+    ...(input.search !== undefined ? { p_search: input.search.trim().slice(0, 120) } : {}),
+    ...(input.limit !== undefined ? { p_limit: Math.min(50, Math.max(1, Math.trunc(input.limit))) } : {}),
+  }
+  return lecturerCandidatesSchema.parse(
+    await exchangeRpc(ctx, 'course_json_marketplace_lecturer_candidates', args),
+  )
 }
 async function stageMaterial(ctx: ExchangeContext, item: CourseJsonMaterial, clientId: string) {
   const { session, client, config, signal } = ctx

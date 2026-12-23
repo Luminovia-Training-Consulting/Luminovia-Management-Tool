@@ -23,29 +23,32 @@ function pager<T>() {
   const loading = ref(false)
   const failure = ref<'unavailable' | 'denied'>()
   const more = ref(false)
+  let generation = 0
   function clear() {
+    generation++
     rows.value = []
     failure.value = undefined
     loading.value = more.value = false
   }
   async function load(ctx: CompanyContext, request: () => Promise<{ items: T[]; has_more: boolean }>) {
     if (loading.value || ctx.signal.aborted) return
+    const current = generation
     loading.value = true
     failure.value = undefined
     try {
       const pageData = await request()
-      if (ctx.signal.aborted) return
+      if (ctx.signal.aborted || current !== generation) return
       rows.value = [...rows.value, ...pageData.items]
       more.value = pageData.has_more
     } catch (error) {
-      if (ctx.signal.aborted) return
+      if (ctx.signal.aborted || current !== generation) return
       failure.value = companyFailure(error)
       if (failure.value === 'denied') {
         rows.value = []
         more.value = false
       }
     } finally {
-      if (!ctx.signal.aborted) loading.value = false
+      if (!ctx.signal.aborted && current === generation) loading.value = false
     }
   }
   const props = computed(() => ({
@@ -136,11 +139,15 @@ export function useCompanyDirectory() {
       return { items, has_more: items.length === companyLimit }
     })
   }
-  function loadMembers() {
+  function loadMembers(reset = false) {
     const ctx = detail.value
     const id = selected.value?.id
     if (!ctx || !id || !canViewMembers.value) return
+    if (reset) members.clear()
     void members.load(ctx, () => readCompanyEmployees(ctx, id, members.rows.value))
+  }
+  function refreshMembers() {
+    loadMembers(true)
   }
 
   async function toggleCompanyBlock(company: Company) {
@@ -255,6 +262,7 @@ export function useCompanyDirectory() {
     closeEdit,
     saved,
     refreshContacts,
+    refreshMembers,
     loadCompanies,
     loadContacts,
     loadMembers,

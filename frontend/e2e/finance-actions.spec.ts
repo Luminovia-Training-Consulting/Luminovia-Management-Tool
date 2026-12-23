@@ -43,6 +43,13 @@ test('versioned board changes and isolated PDF submission, approval and payment'
         return reply({ items: [], has_more: false })
       case 'commercial_access':
         return reply({ can_manage_finance: true, can_submit_invoice: true })
+      case 'course_library': {
+        const args = request.postData() ? request.postDataJSON() : null
+        if (args?.p_lookup === 'facets') return reply({ lecturers: [], companies: [] })
+        return reply([])
+      }
+      case 'course_card_readiness':
+        return reply([])
       case 'job_board':
         return reply([
           {
@@ -64,6 +71,39 @@ test('versioned board changes and isolated PDF submission, approval and payment'
             version: 1,
           },
         ])
+      case 'job_board_page':
+        return reply({
+          items: [
+            {
+              id: job,
+              title: 'Methodik',
+              status: moves.length ? 'published' : 'draft',
+              capacity: 1,
+              version: 4 + moves.length,
+              can_transition: true,
+              confirmed_count: 0,
+              created_at: at,
+              course_run_id: null,
+              assigned_lecturers: [],
+            },
+            {
+              id: claim,
+              title: 'Gebucht',
+              status: 'filled',
+              capacity: 1,
+              confirmed_count: 1,
+              can_transition: false,
+              version: 1,
+              created_at: at,
+              course_run_id: null,
+              assigned_lecturers: [],
+            },
+          ],
+          has_more: false,
+          next_before_at: null,
+          next_before_id: null,
+          lecturers: [],
+        })
       case 'manage_job_offer':
         moves.push(request.postDataJSON())
         return reply(job)

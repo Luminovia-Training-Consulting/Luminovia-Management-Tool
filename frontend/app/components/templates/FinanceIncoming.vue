@@ -17,6 +17,7 @@ import {
 } from '~/lib/finance-ledger-schema'
 import type { FinanceRequest } from '~/lib/finance-routes'
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Select from '~/components/ui/Select.vue'
@@ -261,9 +262,7 @@ onMounted(() => load())
         </div>
       </Card>
       <AsyncState v-if="!rows.length && !cursor" :state="busy ? 'loading' : 'empty'" />
-      <Button v-if="cursor" variant="tinted" shape="pill" :disabled="busy" @click="load(true)"
-        >Weitere Eingänge laden</Button
-      >
+      <InfiniteSentinel v-if="cursor && !busy" @visible="load(true)" />
     </template>
   </section>
 </template>

@@ -192,7 +192,7 @@ export async function relatedLinks(request: ScopedRpc, job: string, lms: boolean
     })
     .parse(await request('job_related_navigation', { p_job_id: job }))
   return {
-    course: lms ? result.course_id : null,
+    course: result.course_id,
     rooms: result.rooms.filter((r) => lms || r.kind === 'lecturer_course'),
   }
 }

@@ -206,7 +206,6 @@ async function download(id: string) {
           :room="workspace"
           :zone="zone ?? workspace.zone ?? 'Europe/Berlin'"
           :disabled="busy || locked"
-          :eager="hasAssignmentLink"
         />
         <CourseSubmissions
           v-if="hasAssignmentLink"

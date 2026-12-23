@@ -43,6 +43,14 @@ test('own CV and explicit qualification consent', async ({ page }) => {
     switch (path) {
       case 'profile_avatar':
         return reply(null)
+      case 'own_profile_details':
+        return reply({
+          country: '',
+          teaching_experience: '',
+          languages: [],
+          labels: [],
+          teaching_minutes: 0,
+        })
       case 'contact_visibility_preferences':
         return reply({
           email_visible: false,

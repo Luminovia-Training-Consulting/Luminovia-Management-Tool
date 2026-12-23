@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import { computed, ref } from 'vue'
 import Input from '~/components/ui/Input.vue'
@@ -77,18 +78,10 @@ function change() {
             ><Button variant="outline" @click="emit('search', org, title)">Auswahl laden</Button>
           </div>
         </Disclosure>
-        <Button
-          v-if="options.companyCursor || options.templateCursor"
-          variant="outline"
-          @click="emit('search', '', '')"
-          >{{
-            options.companyCursor && options.templateCursor
-              ? 'Weitere Organisationen und Vorlagen laden'
-              : options.companyCursor
-                ? 'Weitere Organisationen laden'
-                : 'Weitere Vorlagen laden'
-          }}</Button
-        >
+        <InfiniteSentinel
+          v-if="(options.companyCursor || options.templateCursor) && !locked && !saving"
+          @visible="emit('search', '', '')"
+        />
         <label class="grid gap-1"
           >Organisation<Select
             v-model="run.organisation_id"

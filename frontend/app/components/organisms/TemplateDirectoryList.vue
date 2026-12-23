@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { CourseTemplate } from '~/lib/template-library'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import TemplateRow from '~/components/molecules/TemplateRow.vue'
-import Button from '~/components/ui/Button.vue'
 
 defineProps<{
   total: number
@@ -12,6 +12,7 @@ defineProps<{
   listFailure?: 'denied' | 'unavailable'
   more: boolean
   saving: boolean
+  owners?: ReadonlyMap<string, string>
 }>()
 
 defineEmits<{
@@ -37,6 +38,7 @@ defineEmits<{
         :selected="selectedId === item.row.id"
         :removable="item.removable"
         :busy="saving"
+        :owner-name="item.row.owner_organisation_id ? owners?.get(item.row.owner_organisation_id) : undefined"
         @select="$emit('select', item.row)"
         @review="$emit('review', item.row)"
       />
@@ -44,8 +46,6 @@ defineEmits<{
     <AsyncState v-if="loading" state="loading" />
     <AsyncState v-else-if="listFailure" :state="listFailure" @retry="$emit('load')" />
     <AsyncState v-else-if="!items.length" state="empty" message="Keine passenden Vorlagen geladen." />
-    <div v-if="more && !loading && !listFailure" class="flex justify-center">
-      <Button shape="pill" variant="outline" @click="$emit('load')">Weitere Vorlagen laden</Button>
-    </div>
+    <InfiniteSentinel v-if="more && !loading && !listFailure" @visible="$emit('load')" />
   </section>
 </template>

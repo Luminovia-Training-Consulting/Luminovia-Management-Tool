@@ -1,6 +1,12 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { assertCurrent } from './portal-setup'
-import { isBusyRpcError, sleepAbortable, type NativeRpcArgs, type NativeRpcName } from './scoped-rpc'
+import {
+  RPC_TIMEOUT_MS,
+  isBusyRpcError,
+  sleepAbortable,
+  type NativeRpcArgs,
+  type NativeRpcName,
+} from './scoped-rpc'
 
 const BUSY_RETRY_DELAYS_MS = [250, 750] as const
 
@@ -23,7 +29,7 @@ export async function sessionRequest<R extends string>(
     const query = client.rpc(name, args as Record<string, unknown>)
     const { data, error, status } = await (rowId ? query.eq('id', rowId) : query)
       .setHeader('Authorization', 'Bearer ' + session.access_token)
-      .abortSignal(signal)
+      .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]))
     signal.throwIfAborted()
     if (!error) {
       await assertCurrent(client, session)

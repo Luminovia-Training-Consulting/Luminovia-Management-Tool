@@ -1,12 +1,16 @@
 use super::*;
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "SaveProfileDetailsInput"))]
 #[serde(deny_unknown_fields)]
-pub(super) struct Save {
+pub(crate) struct Save {
     p_payload: Details,
 }
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "ProfileDetailsPayload"))]
 #[serde(deny_unknown_fields)]
-struct Details {
+pub(crate) struct Details {
     country: Option<String>,
     teaching_experience: Option<String>,
     #[serde(default)]
@@ -136,6 +140,33 @@ async fn read(db: &mut PgConnection, full: bool) -> Result<Value> {
             }
             _ => Value::Null,
         };
+        let (cert_sql, cert_args) = crate::invoice_repository::builder::statement(
+            sea_query::Query::select()
+                .expr_as(crate::invoice_repository::builder::text("id"), "id")
+                .expr_as(
+                    crate::invoice_repository::builder::text("current_version_id"),
+                    "current_version_id",
+                )
+                .column("original_name")
+                .column("status")
+                .from(("private", "profiles_certificates"))
+                .order_by("created_at", sea_query::Order::Desc)
+                .order_by("id", sea_query::Order::Desc)
+                .limit(50),
+        );
+        let cert_rows = sqlx::query_with(cert_sql, cert_args)
+            .fetch_all(&mut *db)
+            .await?;
+        let mut certificates = Vec::with_capacity(cert_rows.len());
+        for cert in cert_rows {
+            certificates.push(json!({
+                "id": cert.try_get::<String, _>("id")?,
+                "current_version_id": cert.try_get::<String, _>("current_version_id")?,
+                "name": cert.try_get::<String, _>("original_name")?,
+                "status": cert.try_get::<String, _>("status")?,
+            }));
+        }
+        data["certificates"] = Value::Array(certificates);
     }
     Ok(data)
 }

@@ -21,7 +21,7 @@ const valid = computed(
 )
 </script>
 <template>
-  <section class="grid min-w-0 gap-2 border-t pt-3">
+  <section class="list-row-virtual grid min-w-0 gap-2 border-t pt-3">
     <h4 class="font-semibold">{{ row.name }}</h4>
     <p>
       Veröffentlicht · {{ markText(row.grade) }}

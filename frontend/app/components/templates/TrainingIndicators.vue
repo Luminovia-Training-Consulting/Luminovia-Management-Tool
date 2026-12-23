@@ -13,7 +13,10 @@ import {
   type TrainingIssue,
   type Staff,
 } from '~/lib/control'
+import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
@@ -33,6 +36,14 @@ const busy = ref(false),
   warning = ref(''),
   show = ref(false),
   selected = shallowRef<TrainingIssue>()
+const numberFormat = new Intl.NumberFormat('de-DE')
+const hourFormat = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+function formatMinutes(minutes: number) {
+  return `${numberFormat.format(minutes)} Min.`
+}
+function formatHoursHint(minutes: number) {
+  return `${hourFormat.format(minutes / 60)} Std.`
+}
 const labels = {
   staffing: 'Besetzung',
   delivery: 'Durchführung',
@@ -91,13 +102,13 @@ function submit() {
 void load()
 </script>
 <template>
-  <Card accent="lilac" class="grid gap-4 rounded-2xl p-4 text-sm">
-    <h2 class="font-display font-semibold">Trainingssteuerung</h2>
+  <Card accent="lilac" class="grid gap-4 rounded-2xl p-5 text-sm">
+    <h2 class="font-display text-lg font-semibold tracking-tight">Trainingssteuerung</h2>
     <AsyncState v-if="error" state="unavailable" @retry="load()" />
     <AsyncState v-else-if="!report" state="loading" />
     <template v-else>
       <div class="grid gap-3 md:grid-cols-2">
-        <label
+        <label class="grid gap-1 font-medium"
           >Unternehmen<Select v-model="filters.organisation" :disabled="busy" @change="load()"
             ><option value="">Alle Unternehmen</option>
             <option v-for="row in report.filters.organisations" :key="row.id" :value="row.id">
@@ -105,7 +116,7 @@ void load()
             </option></Select
           ></label
         >
-        <label
+        <label class="grid gap-1 font-medium"
           >Thema<Select v-model="filters.topic" :disabled="busy" @change="load()"
             ><option value="">Alle Themen</option>
             <option v-for="row in report.filters.topics" :key="row.id" :value="row.id">
@@ -115,31 +126,67 @@ void load()
         >
       </div>
       <template v-if="report.operations">
-        <p>
-          {{ report.operations.upcoming }} geplant · {{ report.operations.active }} aktiv ·
-          {{ report.operations.unstaffed }} unbesetzt · {{ report.operations.partly_staffed }} teilweise
-          besetzt · {{ report.operations.attention }} mit Handlungsbedarf
-        </p>
-        <p>
-          {{ report.operations.assigned_minutes }} Minuten zugewiesen ·
-          {{ report.operations.unassigned_minutes }} Minuten offen
-        </p>
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" aria-label="Trainingskennzahlen">
+          <FinanceKpi tone="blue" label="Geplant" :value="numberFormat.format(report.operations.upcoming)" />
+          <FinanceKpi tone="mint" label="Aktiv" :value="numberFormat.format(report.operations.active)" />
+          <FinanceKpi
+            tone="peach"
+            label="Unbesetzt"
+            :value="numberFormat.format(report.operations.unstaffed)"
+          />
+          <FinanceKpi
+            tone="yellow"
+            label="Teilweise besetzt"
+            :value="numberFormat.format(report.operations.partly_staffed)"
+          />
+          <FinanceKpi
+            tone="pink"
+            label="Handlungsbedarf"
+            :value="numberFormat.format(report.operations.attention)"
+          />
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2" aria-label="Unterrichtsvolumen">
+          <FinanceKpi
+            tone="mint"
+            label="Zugewiesene Minuten"
+            :value="formatMinutes(report.operations.assigned_minutes)"
+            :hint="formatHoursHint(report.operations.assigned_minutes)"
+          />
+          <FinanceKpi
+            tone="peach"
+            label="Offene Minuten"
+            :value="formatMinutes(report.operations.unassigned_minutes)"
+            :hint="formatHoursHint(report.operations.unassigned_minutes)"
+          />
+        </div>
         <Checkbox v-model="show">Bestätigte Hinweise anzeigen</Checkbox>
         <div
           v-for="issue in issues"
           :key="issue.run_id + issue.code"
           class="grid gap-2 border-t border-hairline/80 pt-3"
         >
-          <NuxtLink
-            class="font-medium underline"
-            :to="issue.code === 'staffing' ? '/courses?run=' + issue.run_id : '/readiness/' + issue.run_id"
-            >{{ issue.title }}</NuxtLink
-          >
-          <p>{{ labels[issue.code] }} · {{ dateTime(issue.starts_at, 'de', report.time_zone) }}</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <NuxtLink
+              class="font-medium underline"
+              :to="issue.code === 'staffing' ? '/courses?run=' + issue.run_id : '/readiness/' + issue.run_id"
+              >{{ issue.title }}</NuxtLink
+            >
+            <Badge variant="neutral">{{ labels[issue.code] }}</Badge>
+            <Badge v-if="issue.acknowledged" variant="success">Bestätigt</Badge>
+            <Badge
+              v-if="issue.escalation"
+              :variant="issue.escalation.state === 'done' ? 'success' : 'warning'"
+            >
+              {{ states[issue.escalation.state] }}
+            </Badge>
+          </div>
+          <p class="text-muted-foreground tabular-nums">
+            {{ dateTime(issue.starts_at, 'de', report.time_zone) }}
+          </p>
           <NuxtLink
             v-if="issue.escalation"
             :to="{ path: '/workbench', query: { escalation: issue.escalation.id } }"
-            class="underline"
+            class="underline tabular-nums"
             >{{ issue.escalation.assignee }} · {{ states[issue.escalation.state] }}
             {{
               issue.escalation.due_at ? ' · ' + dateTime(issue.escalation.due_at, 'de', report.time_zone) : ''
@@ -163,7 +210,7 @@ void load()
             >
           </div>
           <form v-if="selected === issue" class="grid gap-2" @submit.prevent="submit">
-            <label
+            <label class="grid gap-1 font-medium"
               >Zuständig<Select v-model="draft.assignee" required
                 ><option value="">Bitte auswählen</option>
                 <option v-for="person in staff" :key="person.id" :value="person.id">
@@ -171,11 +218,13 @@ void load()
                 </option></Select
               ></label
             >
-            <label
+            <label class="grid gap-1 font-medium"
               >Frist ({{ report.time_zone }})<Input v-model="draft.deadline" required type="datetime-local"
             /></label>
-            <label>Begründung<Textarea v-model="draft.reason" required maxlength="1000" /></label>
-            <p v-if="warning" role="alert">{{ warning }}</p>
+            <label class="grid gap-1 font-medium"
+              >Begründung<Textarea v-model="draft.reason" required maxlength="1000"
+            /></label>
+            <Alert v-if="warning" tone="destructive" role="alert">{{ warning }}</Alert>
             <div class="flex flex-wrap gap-2">
               <Button
                 type="submit"
@@ -190,23 +239,55 @@ void load()
         </div>
       </template>
       <Disclosure v-if="report.capacity" label="Freie Kapazität und Abwesenheiten">
-        <p v-for="item in report.capacity.weeks" :key="item.week">
-          {{ item.week }} · {{ item.people }} Personen · {{ item.free_minutes }} Min.
-        </p>
-        <p v-for="row in report.capacity.absences" :key="row.id">
-          {{ row.name }} · {{ dateTime(row.starts_at, 'de', report.time_zone) }} –
-          {{ dateTime(row.ends_at, 'de', report.time_zone) }}
-        </p>
+        <div class="grid gap-3 pt-2">
+          <div v-if="report.capacity.weeks.length" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div
+              v-for="item in report.capacity.weeks"
+              :key="item.week"
+              class="grid gap-0.5 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3 tabular-nums"
+            >
+              <span class="text-xs font-medium text-muted-foreground">Woche ab {{ item.week }}</span>
+              <strong class="font-display text-base font-semibold">
+                {{ formatMinutes(item.free_minutes) }} frei
+              </strong>
+              <span class="text-xs text-muted-foreground">
+                {{ numberFormat.format(item.people) }} Personen
+              </span>
+            </div>
+          </div>
+          <p v-for="row in report.capacity.absences" :key="row.id" class="text-muted-foreground tabular-nums">
+            {{ row.name }} · {{ dateTime(row.starts_at, 'de', report.time_zone) }} –
+            {{ dateTime(row.ends_at, 'de', report.time_zone) }}
+          </p>
+        </div>
       </Disclosure>
       <Disclosure v-if="report.receivables" label="Forderungen">
-        <p v-for="row in report.receivables.currencies" :key="row.currency">
-          {{ row.currency }} · {{ row.invoiced }} berechnet · {{ row.received }} bezahlt ·
-          {{ row.outstanding }} offen
-        </p>
-        <p v-for="row in report.receivables.overdue" :key="row.id">
-          {{ row.number }} · {{ row.organisation }} · fällig {{ row.due_on }} · {{ row.outstanding_total }}
-          {{ row.currency }}
-        </p>
+        <div class="grid gap-3 pt-2">
+          <div v-if="report.receivables.currencies.length" class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div
+              v-for="row in report.receivables.currencies"
+              :key="row.currency"
+              class="grid gap-1 rounded-xl border border-hairline/80 bg-surface-muted/40 p-3 tabular-nums"
+            >
+              <strong class="font-display text-base font-semibold">{{ row.currency }}</strong>
+              <span class="text-xs text-muted-foreground">
+                Berechnet: {{ numberFormat.format(row.invoiced) }} · Bezahlt:
+                {{ numberFormat.format(row.received) }}
+              </span>
+              <span class="text-sm font-medium">
+                Offen: {{ numberFormat.format(row.outstanding) }} {{ row.currency }}
+              </span>
+            </div>
+          </div>
+          <p
+            v-for="row in report.receivables.overdue"
+            :key="row.id"
+            class="text-muted-foreground tabular-nums"
+          >
+            {{ row.number }} · {{ row.organisation }} · fällig {{ row.due_on }} ·
+            {{ numberFormat.format(row.outstanding_total) }} {{ row.currency }}
+          </p>
+        </div>
       </Disclosure></template
     ></Card
   >

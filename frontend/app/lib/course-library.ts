@@ -1,6 +1,7 @@
 import type { CourseLibraryInput, CourseLibraryRunsPage } from '../../shared/generated/rust'
 import { classifyCourseOffer, type CourseOfferGroup } from '../../shared/courses/course-offer-status'
 import { z } from 'zod'
+import { deCollator, formatCurrencyDe, getDateTimeFormatter } from './format-cache'
 
 export type { CourseLibraryInput, CourseLibraryRunsPage }
 export const coursePageSize = 50
@@ -31,6 +32,7 @@ const order = z.object({
     )
     .optional(),
 })
+const topic = z.object({ id: z.string(), name: z.string() })
 const run = z.object({
   id,
   template_id: id.nullish(),
@@ -51,6 +53,7 @@ const run = z.object({
       .refine((slot) => Date.parse(slot.starts_at) < Date.parse(slot.ends_at)),
   ),
   jobs: z.array(order),
+  topics: z.array(topic).optional(),
 })
 const listSchema = z.array(run.extend({ course_template_summary: content.nullable() })).max(coursePageSize)
 const detailSchema = z.array(run.extend({ course_templates: content.nullable() })).max(1)
@@ -58,6 +61,7 @@ const detailSchema = z.array(run.extend({ course_templates: content.nullable() }
 export type CourseSummary = z.infer<typeof listSchema>[number]
 export type CourseDetail = z.infer<typeof detailSchema>[number]
 export type CourseOrder = z.infer<typeof order>
+export type CourseTopic = z.infer<typeof topic>
 export type CourseSession = CourseDetail['course_sessions'][number]
 export type CourseFailure = 'denied' | 'unavailable'
 export type CourseCursor = Pick<CourseSummary, 'id' | 'created_at'>
@@ -121,9 +125,57 @@ export function courseTitle(row: CourseDetail | CourseSummary) {
   return template?.title?.trim() || row.jobs[0]?.title || 'Kurs ohne Titel'
 }
 
+export type CourseOfferBadge = { label: string; variant: 'success' | 'warning' | 'secondary' | 'outline' }
+const offerBadges: Record<CourseOfferGroup, CourseOfferBadge> = {
+  openOffer: { label: 'Offene Ausschreibung', variant: 'warning' },
+  filledOffer: { label: 'Besetzt', variant: 'success' },
+  draftOffer: { label: 'Entwurf', variant: 'secondary' },
+  closedOffer: { label: 'Geschlossen', variant: 'outline' },
+  noOffer: { label: 'Ohne Auftrag', variant: 'outline' },
+  archivedRun: { label: 'Archiviert', variant: 'outline' },
+}
+/** The staffing state of a run as shown to people, derived from its linked jobs and claims. */
+export function courseOfferBadge(row: CourseDetail | CourseSummary, now = Date.now()): CourseOfferBadge {
+  return offerBadges[classifyCourseOffer(row, now)]
+}
+
+/** Names of lecturers with a confirmed assignment, in first-seen order and without duplicates. */
+export function courseLecturers(row: CourseDetail | CourseSummary) {
+  const names = new Set<string>()
+  for (const job of row.jobs)
+    for (const claim of job.job_claims ?? []) {
+      const name = claim.profiles?.display_name.trim()
+      if (name) names.add(name)
+    }
+  return [...names]
+}
+
+export type CoursePhase = 'upcoming' | 'running' | 'past' | 'unscheduled'
+export const phaseFilters: Record<CoursePhase, string> = {
+  upcoming: 'Bevorstehend',
+  running: 'Laufend',
+  past: 'Abgeschlossen',
+  unscheduled: 'Ohne Termin',
+}
+export function coursePhase(row: Pick<CourseSummary, 'course_sessions'>, now = Date.now()): CoursePhase {
+  const sessions = row.course_sessions
+  if (!sessions.length) return 'unscheduled'
+  if (sessions.every((slot) => Date.parse(slot.starts_at) > now)) return 'upcoming'
+  return sessions.some((slot) => Date.parse(slot.ends_at) > now) ? 'running' : 'past'
+}
+
 export function courseStatus(row: CourseDetail | CourseSummary) {
   if (row.archived_at) return 'Archiviert'
   return row.published ? 'Veröffentlicht' : 'Entwurf'
+}
+
+/** Avoids duplicate or contradictory status badges (e.g. "Entwurf" beside "Besetzt" or "Offene Ausschreibung"). */
+export function showCourseStatusBadge(row: CourseDetail | CourseSummary, offer: CourseOfferBadge) {
+  if (row.archived_at) return false
+  const status = courseStatus(row)
+  if (status === offer.label) return false
+  if (!row.published && (offer.label === 'Besetzt' || offer.label === 'Offene Ausschreibung')) return false
+  return true
 }
 
 function fold(value: string) {
@@ -138,11 +190,14 @@ export function indexCourse(row: CourseSummary) {
       row.organisations?.name,
       row.venue,
       courseStatus(row),
+      courseOfferBadge(row).label,
+      ...courseLecturers(row),
+      ...(row.topics ?? []).map((topic) => topic.name),
       row.delivery_type === 'online' ? 'Online' : row.delivery_type === 'onsite' ? 'Vor Ort' : '',
       ...row.jobs.map((job) => job.title),
     ].join(' '),
   )
-  return { row, title, search }
+  return { row, title, search, lecturers: courseLecturers(row) }
 }
 export type CourseEntry = ReturnType<typeof indexCourse>
 
@@ -154,40 +209,83 @@ export const offerFilters: Record<CourseOfferGroup, string> = {
   noOffer: 'Ohne Auftrag',
   archivedRun: 'Archivierter Kurs',
 }
+export type CourseFacets = {
+  lecturer?: string
+  company?: string
+  phase?: string
+  /** Only courses the given user is confirmed to teach. */
+  mine?: string
+}
 export function filterCourses(
   entries: CourseEntry[],
   term: string,
   status = 'all',
   offer = 'all',
   now = Date.now(),
+  facets: CourseFacets = {},
 ) {
-  if (!term.trim() && status === 'all' && offer === 'all') return entries
+  const { lecturer = 'all', company = 'all', phase = 'all', mine } = facets
+  if (
+    !term.trim() &&
+    status === 'all' &&
+    offer === 'all' &&
+    lecturer === 'all' &&
+    company === 'all' &&
+    phase === 'all' &&
+    !mine
+  )
+    return entries
   const words = fold(term.trim()).split(/\s+/)
   return entries.filter((entry) => {
     const state = entry.row.archived_at ? 'archived' : entry.row.published ? 'published' : 'draft'
     return (
       (status === 'all' || status === state) &&
       (offer === 'all' || classifyCourseOffer(entry.row, now) === offer) &&
+      (lecturer === 'all' || entry.lecturers.includes(lecturer)) &&
+      (company === 'all' || entry.row.organisations?.name === company) &&
+      (phase === 'all' || coursePhase(entry.row, now) === phase) &&
+      (!mine || entry.row.jobs.some((job) => job.job_claims?.some((claim) => claim.lecturer_id === mine))) &&
       words.every((word) => entry.search.includes(word))
     )
   })
 }
 
-const dates = new Map<string, Intl.DateTimeFormat>()
+/** Sorted, unique values to offer as filter choices. */
+export function courseFacetOptions(entries: CourseEntry[]) {
+  const lecturers = new Set<string>()
+  const companies = new Set<string>()
+  for (const { row, lecturers: names } of entries) {
+    names.forEach((name) => lecturers.add(name))
+    if (row.organisations?.name) companies.add(row.organisations.name)
+  }
+  return {
+    lecturers: [...lecturers].sort(deCollator.compare),
+    companies: [...companies].sort(deCollator.compare),
+  }
+}
+
+export type CourseSortKey = 'date' | 'title' | 'company' | 'status'
+export function sortCourses(entries: readonly CourseEntry[], sortBy: CourseSortKey): CourseEntry[] {
+  if (sortBy === 'date') return [...entries]
+  return [...entries].sort((a, b) => {
+    if (sortBy === 'title') return deCollator.compare(a.title ?? '', b.title ?? '')
+    if (sortBy === 'company')
+      return deCollator.compare(a.row.organisations?.name ?? '', b.row.organisations?.name ?? '')
+    return deCollator.compare(courseStatus(a.row), courseStatus(b.row))
+  })
+}
+
 export function courseTime(value: string, timeZone: string | null) {
   const zone = timeZone || 'UTC'
-  let formatter = dates.get(zone)
-  if (!formatter) {
-    try {
-      formatter = new Intl.DateTimeFormat('de-DE', {
-        timeZone: zone,
-        dateStyle: 'medium',
-        timeStyle: 'short',
-      })
-    } catch {
-      return courseTime(value, 'UTC')
-    }
-    dates.set(zone, formatter)
+  let formatter: Intl.DateTimeFormat
+  try {
+    formatter = getDateTimeFormatter('de-DE', {
+      timeZone: zone,
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    })
+  } catch {
+    return courseTime(value, 'UTC')
   }
   return formatter.format(new Date(value)) + (zone === 'UTC' ? ' UTC' : '')
 }
@@ -210,9 +308,7 @@ export function orderPrices(data: unknown, job: string) {
       value:
         row.gross_total_amount === null
           ? 'Nicht hinterlegt'
-          : new Intl.NumberFormat('de-DE', { style: 'currency', currency: row.currency }).format(
-              row.gross_total_amount,
-            ),
+          : formatCurrencyDe(row.gross_total_amount, row.currency),
     }
   })
 }

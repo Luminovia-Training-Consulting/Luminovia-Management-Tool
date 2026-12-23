@@ -97,10 +97,14 @@ describe('structured delivery setup', () => {
   it('requires active permissions and the same session, and accepts only the expected new revision', async () => {
     const { ctx, rpc, getSession, abortSignal } = fixture()
     const draft = deliveryDraft(view)
-    await expect(saveDelivery({ ...ctx, permissions: [] }, run, view, draft)).rejects.toThrow('denied')
+    await expect(readVenues({ ...ctx, permissions: [] }, view)).rejects.toThrow('denied')
+    await expect(
+      saveDelivery({ ...ctx, permissions: [] }, run, { ...view, can_edit: false }, draft),
+    ).rejects.toThrow('denied')
     getSession.mockResolvedValueOnce({ data: { session: null } })
     await expect(saveDelivery(ctx, run, view, draft)).rejects.toThrow('session_changed')
     expect(rpc).not.toHaveBeenCalled()
+    await expect(saveDelivery({ ...ctx, permissions: [] }, run, view, draft)).rejects.toThrow('unconfirmed')
     await expect(saveDelivery(ctx, run, view, draft)).rejects.toThrow('unconfirmed')
     abortSignal.mockResolvedValueOnce({ data: { ...view, revision: 3 } })
     expect((await saveDelivery(ctx, run, view, draft)).revision).toBe(3)

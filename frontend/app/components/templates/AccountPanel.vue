@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import { useRuntimeConfig } from '#imports'
 import { savePortalEmail } from '~/lib/portal-setup'
 import { useThemePreference } from '~/composables/useTheme'
@@ -31,13 +31,28 @@ async function load() {
   try {
     const result = await readAppearance(ctx)
     name.value = result.display_name
-    appearance.value = result.appearance
-    theme.value = result.appearance.theme
+    appearance.value = { ...result.appearance, theme: theme.value }
   } catch {
     failed.value = true
   }
 }
 onMounted(load)
+watch(theme, (value) => {
+  if (appearance.value && appearance.value.theme !== value) {
+    appearance.value = { ...appearance.value, theme: value }
+  }
+})
+async function chooseTheme(value: Appearance['theme']) {
+  if (!appearance.value) return
+  appearance.value = { ...appearance.value, theme: value }
+  theme.value = value
+  if (!ctx.writable || ctx.signal.aborted) return
+  try {
+    await saveAppearance(ctx, appearance.value)
+  } catch {
+    /* Best effort: the choice already applies locally and persists in this browser. */
+  }
+}
 async function save(key: 'name' | 'appearance' | 'email') {
   if (!ctx.writable || busy.value || ctx.signal.aborted) return
   active.value = key
@@ -129,7 +144,10 @@ async function save(key: 'name' | 'appearance' | 'email') {
           <p v-if="active === 'name'" role="status">{{ message }}</p>
         </form>
         <label class="grid gap-1"
-          >Farbschema<Select v-model="appearance.theme" :disabled="busy || !ctx.writable"
+          >Farbschema<Select
+            :model-value="appearance.theme"
+            :disabled="busy"
+            @update:model-value="chooseTheme($event as Appearance['theme'])"
             ><option value="system">System</option>
             <option value="dark">Dunkel</option>
             <option value="light">Hell</option></Select

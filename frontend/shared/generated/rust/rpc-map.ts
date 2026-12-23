@@ -88,6 +88,8 @@ import type {
   ChatMessagesInput,
   ChatReplyPreviewsInput,
   ChatRetentionPolicyInput,
+  ClearAdministrationActivityInput,
+  CourseChatProtectionInput,
   CreateChatGroupInput,
   CreateForumThreadInput,
   CreateInvitationOnlyTopicInput,
@@ -116,6 +118,7 @@ import type {
   RevokeInvoiceExceptionInput,
   SaveDocumentOrganisationInput,
   SetChatRetentionPolicyInput,
+  SetCourseChatProtectionInput,
   TopicsEmptyInput,
   TopicsRoomInput,
   UnifiedSearchInput,
@@ -134,6 +137,7 @@ import type {
   CourseEditorSaveInput,
   CourseLibraryInput,
   CourseReadinessOverviewInput,
+  CourseTemplatePlanningBudgetInput,
   CourseWorkspaceActionInput,
   CourseWorkspaceDetailInput,
   CourseWorkspaceNavigationInput,
@@ -184,6 +188,7 @@ import type {
   ClaimReplacementInput,
   ConfigureCompensationPolicyInput,
   DecideCompanyLecturerInput,
+  JobBoardPageInput,
   JobCandidatesSearchInput,
   JobDiscoveryInput,
   JobDispatchOptionsInput,
@@ -246,7 +251,9 @@ import type {
   SaveAccountProfileInput,
   SaveCompanyDispatchClassInput,
   SaveCompanyDispatchSettingsInput,
+  SaveManagedProfileDetailsInput,
   SaveOwnExpertiseInput,
+  SaveProfileDetailsInput,
   SaveQualificationEvidenceInput,
   SaveTaxonomyTopicInput,
   SessionDirectoryInput,
@@ -335,6 +342,7 @@ export interface NativeRpcRequestMap {
   claim_replacement: ClaimReplacementInput
   clear_academy_public_logo: ClearAcademyBrandAssetInput
   clear_academy_pwa_icon: ClearAcademyBrandAssetInput
+  clear_administration_activity: ClearAdministrationActivityInput
   client_organisations: OrganisationsEmptyInput
   commercial_access: OrganisationsEmptyInput
   commercial_people: OrganisationsEmptyInput
@@ -362,6 +370,7 @@ export interface NativeRpcRequestMap {
   control_center: ControlCenterInput
   course_card_readiness: CourseCardReadinessInput
   course_catalogue_json_apply: CourseCatalogueJsonApplyInput
+  course_chat_protection: CourseChatProtectionInput
   course_closeout: CourseCloseoutKeyInput
   course_closeout_followups: CourseCloseoutFollowupsInput
   course_creator_draft_action: CourseCreatorDraftActionInput
@@ -375,6 +384,7 @@ export interface NativeRpcRequestMap {
   course_readiness: ReadinessCourseInput
   course_readiness_overview: CourseReadinessOverviewInput
   course_start_planning: ReadinessCourseInput
+  course_template_planning_budget: CourseTemplatePlanningBudgetInput
   course_workspace: CourseWorkspaceDetailInput
   course_workspace_action: CourseWorkspaceActionInput
   course_workspace_navigation: CourseWorkspaceNavigationInput
@@ -383,6 +393,7 @@ export interface NativeRpcRequestMap {
   create_forum_thread: CreateForumThreadInput
   create_invitation_only_topic: CreateInvitationOnlyTopicInput
   create_support_ticket: CreateSupportTicketInput
+  dashboard_financial_summary: PortalEmptyInput
   dashboard_next_course_preparation: DashboardNextCoursePreparationInput
   dashboard_preferences: CatalogueEmptyInput
   decide_company_lecturer: DecideCompanyLecturerInput
@@ -423,6 +434,7 @@ export interface NativeRpcRequestMap {
   invoice_series_options: InvoiceSeriesOptionsInput
   invoice_series_records: InvoiceSeriesRecordsInput
   job_board: JobsEmptyInput
+  job_board_page: JobBoardPageInput
   job_briefing: JobKeyInput
   job_building_block_reference: JobKeyInput
   job_commission_report: JobCommissionReportInput
@@ -455,6 +467,7 @@ export interface NativeRpcRequestMap {
   manage_announcement: ManageAnnouncementInput
   manage_enquiry: ManageEnquiryInput
   manage_job_offer: ManageJobOfferInput
+  managed_profile_details: PersonProfileInput
   manual_assignment_candidates: JobCandidatesSearchInput
   mark_notifications: MarkNotificationsInput
   my_assignment_fees: MyAssignmentFeesInput
@@ -465,6 +478,7 @@ export interface NativeRpcRequestMap {
   organisation_contracts: OrganisationContractsInput
   organisation_directory: OrganisationDirectoryInput
   own_lecturer_matching_preferences: JobsEmptyInput
+  own_profile_details: PortalEmptyInput
   own_qualification_certificates: OwnQualificationCertificatesInput
   people_directory: PeopleDirectoryInput
   person_profile: PersonProfileInput
@@ -472,6 +486,7 @@ export interface NativeRpcRequestMap {
   platform_json_plan: PlatformJsonPlanInput
   platform_json_targets: PlatformJsonTargetsInput
   platform_lms_settings: OrganisationsEmptyInput
+  platform_system_overview: OversightEmptyInput
   portal_access: PortalAccessInput
   profile_avatar: ProfileAvatarInput
   qualification_review: QualificationReviewInput
@@ -517,7 +532,9 @@ export interface NativeRpcRequestMap {
   save_lecturer_compensation: SaveLecturerCompensationInput
   save_lecturer_matching_preferences: SaveLecturerMatchingPreferencesInput
   save_mail_configuration: SaveMailConfigurationInput
+  save_managed_profile_details: SaveManagedProfileDetailsInput
   save_own_expertise: SaveOwnExpertiseInput
+  save_profile_details: SaveProfileDetailsInput
   save_qualification_evidence: SaveQualificationEvidenceInput
   save_taxonomy_topic: SaveTaxonomyTopicInput
   save_teaching_preparation: SaveTeachingPreparationInput
@@ -532,6 +549,7 @@ export interface NativeRpcRequestMap {
   set_company_participant_class: SetCompanyParticipantClassInput
   set_company_participant_reference: SetCompanyParticipantReferenceInput
   set_contract_status: SetContractStatusInput
+  set_course_chat_protection: SetCourseChatProtectionInput
   set_course_company_platform: SetCourseCompanyPlatformInput
   set_course_meeting_link: SetCourseMeetingLinkInput
   set_course_start_responsibility: SetCourseStartResponsibilityInput

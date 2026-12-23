@@ -27,12 +27,17 @@ function toggle(value: boolean) {
     <AsyncState v-if="!data" :state="state" @retry="retry++" />
     <nav v-else class="grid gap-1" aria-label="Zum Auftrag">
       <Button v-if="data.course" variant="outline" as-child
-        ><RouterLink :to="'/courses/' + data.course + '/workspace'">Kurs öffnen</RouterLink></Button
+        ><RouterLink :to="{ path: '/courses', query: { run: data.course, view: 'course' } }"
+          >Kurs öffnen</RouterLink
+        ></Button
       >
       <Button v-for="room in data.rooms" :key="room.id" variant="outline" as-child
         ><RouterLink :to="{ path: '/chat', query: { room: room.id } }">{{
           room.kind === 'lecturer_course' ? 'Lehrkräfte-Chat' : 'Teilnehmenden-Chat'
         }}</RouterLink></Button
+      >
+      <Button v-if="data.course" variant="outline" as-child
+        ><RouterLink :to="'/readiness/' + data.course">Bereitschaft prüfen</RouterLink></Button
       >
       <p v-if="!data.course && !data.rooms.length">Keine Verknüpfungen verfügbar.</p>
     </nav>

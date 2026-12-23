@@ -17,6 +17,7 @@ import {
 import { invoiceDate, financeCurrencies, money } from '~/lib/finance'
 import { saveBlob } from '~/lib/document-download'
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -162,9 +163,7 @@ function close() {
             <p>{{ new Date(row.recorded_at).toLocaleString('de-DE') }}</p>
           </Disclosure>
         </article>
-        <Button v-if="limit < report.items.length" variant="tinted" shape="pill" @click="limit += 20"
-          >Mehr anzeigen</Button
-        >
+        <InfiniteSentinel v-if="limit < report.items.length" @visible="limit += 20" />
       </section>
     </template>
   </PanelDrawer>

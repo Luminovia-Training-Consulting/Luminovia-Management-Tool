@@ -18,6 +18,7 @@ import { requireAdminRoute, type AdminContext } from './admin'
 import { scopedRpc } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { saveBlob } from './document-download'
+import { cachedRead, invalidateQueryCache } from './query-cache'
 export type {
   SaveTaxonomyTopicInput,
   SetTaxonomyTopicArchivedInput,
@@ -42,14 +43,25 @@ const entry = z.object({
 })
 export async function catalogue(ctx: AdminContext, search: string, kind: string, archived: boolean) {
   if (archived) requireAdminRoute(ctx, '/topics')
-  const data = await scopedRpc(ctx, 'taxonomy_catalogue', {
+  const args = {
     p_search: search.trim(),
     p_kind: kind,
     p_include_archived: archived,
-  })
-  const items = z.array(entry).max(500).parse(data)
-  if (!archived && items.some((row) => row.archived_at)) throw new Error('denied')
-  return items
+  }
+  return cachedRead(
+    {
+      userId: ctx.session.user.id,
+      key: 'taxonomy:' + JSON.stringify(args),
+      ttlMs: 30_000,
+      signal: ctx.signal,
+    },
+    async (signal) => {
+      const data = await scopedRpc({ ...ctx, signal }, 'taxonomy_catalogue', args)
+      const items = z.array(entry).max(500).parse(data)
+      if (!archived && items.some((row) => row.archived_at)) throw new Error('denied')
+      return items
+    },
+  )
 }
 export function topicDraft(topic?: TaxonomyTopic): TaxonomyFormValues {
   if (topic?.aliases.some((alias) => alias.includes(','))) throw new Error('JSON_ALIAS_SEPARATOR')
@@ -84,6 +96,7 @@ export async function saveTopic(
   )
   if (topic && id !== topic.id) throw new Error('changed')
   await assertCurrent(ctx.client, ctx.session)
+  invalidateQueryCache('taxonomy:')
 }
 export async function archiveTopic(ctx: AdminContext, topic: TaxonomyTopic) {
   requireAdminRoute(ctx, '/topics')
@@ -93,6 +106,7 @@ export async function archiveTopic(ctx: AdminContext, topic: TaxonomyTopic) {
     p_archived: !topic.archived_at,
   })
   await assertCurrent(ctx.client, ctx.session)
+  invalidateQueryCache('taxonomy:')
 }
 export function topicBlob(items: TaxonomyTopic[]) {
   return tableJsonBlob(
@@ -131,4 +145,15 @@ export type TopicRow = Awaited<ReturnType<typeof topicPreview>>[number]
 export async function importTopic(ctx: AdminContext, row: TopicRow) {
   requireAdminRoute(ctx, '/topics')
   await transferRow(ctx, 'taxonomy', null, row)
+  invalidateQueryCache('taxonomy:')
+}
+
+/** Assign a topic to a lecturer's expertise; the backend enforces the delegation rules. */
+export async function assignLecturerTopic(ctx: AdminContext, userId: string, topicId: string) {
+  await assertCurrent(ctx.client, ctx.session)
+  await scopedRpc(ctx, 'set_lecturer_expertise', {
+    p_user_id: z.uuid().parse(userId),
+    p_topic_id: z.uuid().parse(topicId),
+    p_selected: true,
+  })
 }

@@ -177,7 +177,7 @@ export async function readQualificationDirectory(
   knownRoles?: readonly string[],
 ) {
   const roles = knownRoles ?? (await readProfileRoles(client, session, signal))
-  if (!roles.some((role) => ['lecturer', 'senior_lecturer', 'admin'].includes(role)))
+  if (!roles.some((role) => ['lecturer', 'senior_lecturer', 'admin', 'owner', 'management'].includes(role)))
     return { rows: [], options: [] }
   return qualificationTopics(client, session, signal, session.user.id)
 }
@@ -296,4 +296,76 @@ export async function readProfileFiles(
     }
     if (page.length < 250) return rows
   }
+}
+
+const profileDetails = z.object({
+  country: z.string(),
+  teaching_experience: z.string(),
+  languages: z.array(z.string()),
+  labels: z.array(z.string()),
+  teaching_minutes: z.number().int().nullable(),
+})
+export type ProfileDetails = z.infer<typeof profileDetails>
+export interface ProfileDetailsInput {
+  country: string
+  teaching_experience: string
+  languages: string[]
+  labels: string[]
+}
+
+function normalizeDetailList(values: readonly string[], limit: number, maxWidth: number) {
+  const deduped = new Map<string, string>()
+  for (const raw of values) {
+    const cleaned = raw.trim()
+    if (!cleaned) continue
+    if (cleaned.length > maxWidth || /[\p{Cc}]/u.test(cleaned)) throw new Error('profile_details_invalid')
+    const key = cleaned.toLowerCase()
+    const current = deduped.get(key)
+    if (!current || cleaned < current) deduped.set(key, cleaned)
+  }
+  if (deduped.size > limit) throw new Error('profile_details_invalid')
+  return Array.from(deduped.values())
+}
+
+/** Reads own extended profile details (country, languages, experience, labels, teaching minutes). */
+export async function readOwnProfileDetails(
+  client: SupabaseClient,
+  session: Session,
+  signal: AbortSignal,
+): Promise<ProfileDetails> {
+  signal.throwIfAborted()
+  const { data, error } = await client
+    .rpc('own_profile_details', {})
+    .setHeader('Authorization', 'Bearer ' + session.access_token)
+    .abortSignal(signal)
+  signal.throwIfAborted()
+  if (error) throw error
+  return profileDetails.parse(data)
+}
+
+/** Saves own extended profile details matching Rust save_profile_details validation bounds. */
+export async function saveOwnProfileDetails(
+  client: SupabaseClient,
+  session: Session,
+  input: ProfileDetailsInput,
+  signal: AbortSignal,
+): Promise<void> {
+  const country = input.country.trim()
+  const teaching_experience = input.teaching_experience
+  if (country.length > 100 || teaching_experience.length > 4000) throw new Error('profile_details_invalid')
+  const payload = {
+    country,
+    teaching_experience,
+    languages: normalizeDetailList(input.languages, 15, 50),
+    labels: normalizeDetailList(input.labels, 20, 40),
+  }
+  await assertCurrent(client, session)
+  signal.throwIfAborted()
+  const { error } = await client
+    .rpc('save_profile_details', { p_payload: payload })
+    .setHeader('Authorization', 'Bearer ' + session.access_token)
+    .abortSignal(signal)
+  signal.throwIfAborted()
+  if (error) throw error
+  await assertCurrent(client, session)
 }

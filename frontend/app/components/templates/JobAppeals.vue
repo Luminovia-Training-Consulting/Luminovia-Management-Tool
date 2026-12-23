@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-vue-next'
 import { ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -153,9 +154,7 @@ function confirm() {
           <Alert v-if="error" tone="destructive">{{ error }}</Alert>
         </div>
       </Card>
-      <Button v-if="data.more" :disabled="busy" variant="outline" shape="pill" @click="more"
-        >Weitere Einsprüche laden</Button
-      >
+      <InfiniteSentinel v-if="data.more && !busy && !error" @visible="more" />
       <Alert v-if="error && !selection" tone="destructive">{{ error }}</Alert>
     </template>
   </section>

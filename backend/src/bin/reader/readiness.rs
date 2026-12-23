@@ -22,6 +22,13 @@ mod actor {
                 .and_where(Expr::col("role").is_in(["lecturer", "senior_lecturer"]))
                 .take(),
         );
+        let client = Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from(("private", "reader_roles"))
+                .and_where(Expr::col("role").eq("client"))
+                .take(),
+        );
         Query::select()
             .columns([("p", "id"), ("p", "display_name"), ("p", "time_zone")])
             .expr_as(grant("courses.manage"), "manager")
@@ -40,6 +47,7 @@ mod actor {
                 .cast_as("uuid"),
                 "target",
             )
+            .expr_as(client, "client")
             .from_as(("public", "profiles"), "p")
             .join_as(
                 JoinType::InnerJoin,
@@ -74,6 +82,15 @@ mod actor {
                 .and_where(Expr::col(("c", "status")).eq("confirmed"))
                 .take(),
         );
+        let company_member = Expr::col(("a", "client"))
+            .and(Expr::col(("r", "archived_at")).is_null())
+            .and(Expr::exists(
+                Query::select()
+                    .expr(Expr::val(1))
+                    .from_as(("private", "dashboard_memberships"), "m")
+                    .and_where(Expr::col(("m", "organisation_id")).equals(("r", "organisation_id")))
+                    .take(),
+            ));
         Query::select()
             .columns([
                 ("r", "id"),
@@ -93,7 +110,11 @@ mod actor {
                 Expr::val(true),
             )
             .and_where(Expr::col(("a", "internal")))
-            .and_where(Expr::col(("a", "manager")).or(Expr::col(("a", "lecturer")).and(claim)))
+            .and_where(
+                Expr::col(("a", "manager"))
+                    .or(Expr::col(("a", "lecturer")).and(claim))
+                    .or(company_member),
+            )
             .take()
     }
 
@@ -361,6 +382,16 @@ mod index {
                         .take(),
                 ))
                 .and(Expr::col(("r", "published")).or(publication.clone())));
+        let company_member = Expr::col(("a", "client"))
+            .and(Expr::col(("r", "archived_at")).is_null())
+            .and(Expr::exists(
+                Query::select()
+                    .expr(Expr::val(1))
+                    .from_as(("private", "dashboard_memberships"), "m")
+                    .and_where(Expr::col(("m", "organisation_id")).equals(("r", "organisation_id")))
+                    .take(),
+            ));
+        let company_manager = company_member.and(Expr::col(("a", "manager")).not());
         let organisation_name = Expr::case(
             Expr::col(("vis", "id")).is_not_null(),
             Expr::col(("o", "name")),
@@ -378,6 +409,7 @@ mod index {
             .expr_as(Expr::col(("own", "id")).is_null(), "company_only")
             .expr_as(Expr::col(("r", "published")).or(publication), "offered")
             .column(("s", "preparation_deadline"))
+            .expr_as(company_manager, "company_manager")
             .from_as(("public", "course_runs"), "r")
             .join_as(
                 JoinType::CrossJoin,

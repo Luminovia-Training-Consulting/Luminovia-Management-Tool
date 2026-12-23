@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   courseDetail,
+  courseFacetOptions,
   courseFailure,
+  courseLecturers,
+  courseOfferBadge,
+  coursePhase,
   coursePage,
   courseRequest,
   courseTime,
@@ -147,5 +151,46 @@ describe('Kursbibliothek', () => {
     expect(priceAccess.safeParse({ can_manage_gross: 'true' }).success).toBe(false)
     expect(courseFailure({ code: '42501' })).toBe('denied')
     expect(courseFailure({ code: '503' })).toBe('unavailable')
+  })
+
+  it('derives staffing badges, lecturers, phases and facet filters from linked jobs and claims', () => {
+    const staffed = {
+      ...row,
+      published: true,
+      jobs: [
+        {
+          ...row.jobs[0],
+          status: 'filled',
+          capacity: 1,
+          job_claims: [
+            { status: 'confirmed', lecturer_id: actor, profiles: { display_name: 'Ada Lovelace' } },
+          ],
+        },
+      ],
+    }
+    const [staffedRun, openRun] = coursePage([
+      staffed,
+      { ...row, id: job, published: true, jobs: [{ ...row.jobs[0], status: 'published' }] },
+    ])
+    const now = Date.parse('2026-03-01T00:00Z')
+    expect(courseOfferBadge(staffedRun!, now)).toEqual({ label: 'Besetzt', variant: 'success' })
+    expect(courseOfferBadge(openRun!, now).label).toBe('Offene Ausschreibung')
+    expect(courseOfferBadge({ ...openRun!, archived_at: row.created_at }, now).label).toBe('Archiviert')
+    expect(courseOfferBadge({ ...openRun!, jobs: [] }, now).label).toBe('Ohne Auftrag')
+    expect(courseLecturers(staffedRun!)).toEqual(['Ada Lovelace'])
+    expect(coursePhase(row, now)).toBe('upcoming')
+    expect(coursePhase(row, Date.parse('2026-03-29T01:00Z'))).toBe('running')
+    expect(coursePhase(row, Date.parse('2026-04-01T00:00Z'))).toBe('past')
+    expect(coursePhase({ course_sessions: [] })).toBe('unscheduled')
+
+    const entries = [staffedRun!, openRun!].map(indexCourse)
+    expect(courseFacetOptions(entries)).toEqual({ lecturers: ['Ada Lovelace'], companies: ['Köln GmbH'] })
+    expect(filterCourses(entries, 'lovelace')).toHaveLength(1)
+    expect(filterCourses(entries, '', 'all', 'all', now, { lecturer: 'Ada Lovelace' })).toEqual([entries[0]])
+    expect(filterCourses(entries, '', 'all', 'all', now, { mine: actor })).toEqual([entries[0]])
+    expect(filterCourses(entries, '', 'all', 'all', now, { mine: job })).toEqual([])
+    expect(filterCourses(entries, '', 'all', 'all', now, { company: 'Andere AG' })).toEqual([])
+    expect(filterCourses(entries, '', 'all', 'all', now, { phase: 'upcoming' })).toHaveLength(2)
+    expect(filterCourses(entries, '', 'all', 'all', now, { phase: 'past' })).toEqual([])
   })
 })

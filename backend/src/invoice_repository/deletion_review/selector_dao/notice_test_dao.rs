@@ -42,7 +42,7 @@ async fn job_notification_arms_preserve_each_resource_kind_and_active_guard() {
         (id(1), format!("x.kind='course_offer_published' and x.resource_id='{}'::uuid", id(1)), &["course_offer_published"][..]),
         (id(2), format!("x.resource_id='{}'::uuid and x.kind in('job_matching','job_reopened','job_waitlist_available')", id(2)), &["job_matching", "job_reopened", "job_waitlist_available"]),
         (id(3), format!("x.kind='chat_message' and x.resource_id=any('{{{}}}'::uuid[])", id(3)), &["chat_message"]),
-        (id(4), format!("x.kind in ('claim_confirmed', 'claim_cancelled') and x.resource_id=any('{{{}}}'::uuid[])", id(4)), &["claim_confirmed", "claim_cancelled"]),
+        (id(4), format!("x.kind in ('claim_confirmed', 'claim_cancelled', 'customer_order_lecturer_confirmed') and x.resource_id=any('{{{}}}'::uuid[])", id(4)), &["claim_confirmed", "claim_cancelled", "customer_order_lecturer_confirmed"]),
         (id(5), format!("x.kind='session_reminder' and x.resource_id=any('{{{}}}'::uuid[])", id(5)), &["session_reminder"]),
         (id(6), format!("x.kind in ('assignment_withdrawal_requested', 'assignment_withdrawal_withdrawn', 'assignment_withdrawal_approved', 'assignment_withdrawal_rejected')
           and x.resource_id=any('{{{}}}'::uuid[])", id(6)), &["assignment_withdrawal_requested", "assignment_withdrawal_withdrawn", "assignment_withdrawal_approved", "assignment_withdrawal_rejected"]),

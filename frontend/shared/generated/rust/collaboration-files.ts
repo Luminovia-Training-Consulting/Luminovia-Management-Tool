@@ -182,6 +182,15 @@ export type AddForumPostInput = {
   p_client_id: string
 }
 
+export type CourseChatProtectionInput = { p_run_id: string | null }
+
+export type SetCourseChatProtectionInput = {
+  p_run_id: string | null
+  p_global: boolean
+  p_enabled: boolean
+  p_expected_version: number
+}
+
 export type OversightEmptyInput = Record<symbol, never>
 
 export type AdminAuditEventsInput = {
@@ -200,6 +209,8 @@ export type ExportAdminAuditEventsInput = {
   p_action: string
   p_search: string
 }
+
+export type ClearAdministrationActivityInput = { p_confirm: boolean }
 
 export type PreferencesEmptyInput = Record<symbol, never>
 

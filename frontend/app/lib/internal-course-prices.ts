@@ -1,7 +1,7 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import type { SaveInternalCoursePricesInput } from '../../shared/generated/rust'
-import { courseRequest } from './course-library'
+import { coursePageSize, courseRequest, type CourseCursor } from './course-library'
 import { sessionRequest } from './order-request'
 
 export type PricePeriod = {
@@ -204,6 +204,7 @@ export function matchInternalCourses(
 const internalRunsSchema = z.array(
   z.object({
     id: z.string(),
+    created_at: z.string(),
     jobs: z.array(
       z.object({
         id: z.string(),
@@ -222,19 +223,32 @@ const internalPriceSchema = z
   })
   .nullable()
 
+export type InternalCoursePage = {
+  items: InternalCourseItem[]
+  nextCursor: CourseCursor | null
+  hasMore: boolean
+}
+
 export async function loadInternalCourses(
   client: SupabaseClient,
   session: Session,
   signal: AbortSignal,
-): Promise<InternalCourseItem[]> {
+  own = false,
+  cursor?: CourseCursor,
+): Promise<InternalCoursePage> {
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
   const request = {
-    ...courseRequest(session.user.id, undefined, false),
+    ...courseRequest(session.user.id, cursor, false),
     metadata: false,
-    own: true,
+    own,
     internal: true,
   }
-  const raw = await sessionRequest(client, session, 'course_library', request, signal)
+  const raw = await sessionRequest(client, session, 'course_library', request, requestSignal)
   const runs = internalRunsSchema.parse(raw)
+  const lastRun = runs.at(-1)
+  const hasMore = runs.length === coursePageSize && Boolean(lastRun)
+  const nextCursor: CourseCursor | null =
+    hasMore && lastRun ? { id: lastRun.id, created_at: lastRun.created_at } : null
   const jobs: Array<{ jobId: string; title: string; firstSessionAt: string | null }> = []
   const seen = new Set<string>()
   for (const run of runs) {
@@ -258,7 +272,7 @@ export async function loadInternalCourses(
           session,
           'internal_course_price',
           { p_job_id: job.jobId },
-          signal,
+          requestSignal,
         )
         const parsed = internalPriceSchema.parse(res)
         const amount =
@@ -272,7 +286,7 @@ export async function loadInternalCourses(
     )
     items.push(...prices)
   }
-  return items
+  return { items, nextCursor, hasMore }
 }
 
 export async function saveInternalCoursePrices(

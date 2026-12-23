@@ -197,3 +197,7 @@ it('keeps withdrawal decisions tied to the actor, exact claim, start and approva
     ).capability,
   ).toBeUndefined()
 })
+it('allows management with jobs.manage to read orders', () => {
+  expect(canReadOrders(['management'], ['jobs.manage'])).toBe(true)
+  expect(canReadOrders(['management'], [])).toBe(false)
+})

@@ -142,6 +142,21 @@ mod scope {
                 .and_where(Expr::col(("x", "organisation_id")).equals(("r", "organisation_id")))
                 .take(),
         );
+        let company_member = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from(("private", "reader_roles"))
+                .and_where(Expr::col("role").eq("client"))
+                .take(),
+        )
+        .and(Expr::col(("i", "edition")).eq("internal"))
+        .and(Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("private", "dashboard_memberships"), "m")
+                .and_where(Expr::col(("m", "organisation_id")).equals(("r", "organisation_id")))
+                .take(),
+        ));
         Query::select()
             .columns([
                 ("r", "id"),
@@ -149,7 +164,8 @@ mod scope {
                 ("r", "delivery_type"),
             ])
             .expr_as(grant("courses.manage"), "manager")
-            .expr_as(client, "client")
+            .expr_as(client.clone().or(company_member.clone()), "client")
+            .expr_as(company_member, "company_manager")
             .expr_as(teacher(), "teacher")
             .expr_as(learner(), "learner")
             .from_as(("public", "course_runs"), "r")
@@ -427,7 +443,7 @@ pub(super) fn commands(
             .expr(1)
             .from_as(("private", "delivery_scope"), "s")
             .and_where(Expr::col(("s", "id")).equals(("training_course_delivery", "course_run_id")))
-            .and_where(Expr::col(("s", "manager")))
+            .and_where(Expr::col(("s", "manager")).or(Expr::col(("s", "company_manager"))))
             .take(),
     );
     let managed_slot = Expr::exists(
@@ -443,7 +459,7 @@ pub(super) fn commands(
             .and_where(
                 Expr::col(("s", "id")).equals(("training_session_delivery", "course_session_id")),
             )
-            .and_where(Expr::col(("r", "manager")))
+            .and_where(Expr::col(("r", "manager")).or(Expr::col(("r", "company_manager"))))
             .take(),
     );
     access.install_built(

@@ -33,7 +33,10 @@ pub(super) fn learning_readiness_recipient() -> SelectStatement {
             Expr::col(("pref", "user_id")).equals(("p", "id")),
         )
         .and_where(crate::commands::path().eq("/rpc/save_readiness_task"))
-        .and_where(Expr::col(("a", "manager")).and(Expr::col(("a", "internal"))))
+        .and_where(
+            Expr::col(("a", "internal"))
+                .and(Expr::col(("a", "manager")).or(Expr::col(("a", "client")))),
+        )
         .and_where(Expr::col(("t", "id")).eq(crate::commands::setting_uuid(
             "luminovia.readiness_notice_task",
         )))

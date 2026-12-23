@@ -1,4 +1,5 @@
 import { accessDenied } from './scoped-rpc'
+import { getDateTimeFormatter } from './format-cache'
 
 // A transport error may follow a commit. Tie retries to the exact reviewed
 // operation including the record identity and optimistic-lock version.
@@ -33,9 +34,7 @@ export function shortInstant(stamp: string, timeZone?: string) {
   const date = new Date(stamp)
   if (!Number.isFinite(date.valueOf())) return '–'
   try {
-    return new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(
-      date,
-    )
+    return getDateTimeFormatter('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(date)
   } catch {
     return date.toISOString()
   }

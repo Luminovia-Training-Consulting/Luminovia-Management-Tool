@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { globalEventSchema, type GlobalEvent } from '../../shared/calendar/publications-schema'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { ScopedRpcArgTuple } from './scoped-rpc'
+import { isBusyRpcError, sleepAbortable, type ScopedRpcArgTuple } from './scoped-rpc'
 const instant = z.iso.datetime({ offset: true })
 const slot = z.object({ id: z.uuid(), starts_at: instant, ends_at: instant })
 const shapes = {
@@ -86,6 +86,9 @@ const metadata = z
   )
   .max(1000)
 
+const BUSY_RETRY_DELAYS_MS = [250, 750, 1500] as const
+const REQUEST_TIMEOUT_MS = 20_000
+
 async function request<R extends string>(
   client: SupabaseClient,
   name: R,
@@ -93,10 +96,16 @@ async function request<R extends string>(
   signal: AbortSignal,
 ): Promise<unknown> {
   signal.throwIfAborted()
-  const { data, error } = await client.rpc(name, params ?? {}).abortSignal(signal)
-  signal.throwIfAborted()
-  if (error) throw error
-  return data
+  for (let attempt = 0; ; attempt++) {
+    // A slow read fails visibly after the timeout, a caller abort still stays silent.
+    const guarded = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+    const { data, error, status } = await client.rpc(name, params ?? {}).abortSignal(guarded)
+    signal.throwIfAborted()
+    if (!error) return data
+    const delay = BUSY_RETRY_DELAYS_MS[attempt]
+    if (delay === undefined || !isBusyRpcError(error, status)) throw error
+    await sleepAbortable(delay, signal)
+  }
 }
 
 export async function courseRows(client: SupabaseClient, from: Date, to: Date, signal: AbortSignal) {

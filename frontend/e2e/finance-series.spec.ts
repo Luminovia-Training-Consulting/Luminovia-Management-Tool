@@ -88,7 +88,10 @@ test('staff series approvals, scoped forecast and local metadata fill', async ({
   await page.getByLabel('Wahrscheinlichkeit (%)').fill('50')
   await page.getByRole('button', { name: 'Prognose laden' }).click()
   await expect(page.getByText(/Bestätigte Honorare 100/)).toBeVisible()
-  expect(forecasts).toEqual([expect.objectContaining({ p_pipeline_probability: 0.5 })])
+  expect(forecasts).toEqual([
+    expect.objectContaining({ p_pipeline_probability: 0, p_projection: 'browser_confirmed' }),
+    expect.objectContaining({ p_pipeline_probability: 0.5 }),
+  ])
   await page.goto('/admin/finance/accounting')
   await page.getByRole('button', { name: 'Kundenrechnung erfassen' }).click()
   await page.getByText('Rechnungsdaten aus JSON übernehmen').click()

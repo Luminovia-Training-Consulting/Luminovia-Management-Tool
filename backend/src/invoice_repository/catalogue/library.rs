@@ -33,12 +33,21 @@ pub(crate) enum Query {
         before_at: Option<String>,
         before_id: Option<String>,
     },
+    Facets {
+        #[serde(default)]
+        #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+        internal: bool,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+        own: bool,
+    },
 }
 
 pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
     let mut list = Vec::new();
     match q {
         Query::Runs(page) => return runs::page(db, page).await,
+        Query::Facets { internal, own } => return runs::facets(db, internal, own).await,
         Query::Export {
             company,
             run,

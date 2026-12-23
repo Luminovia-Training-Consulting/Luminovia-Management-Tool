@@ -56,6 +56,19 @@ test('library renders scoped links, versions and preview without public URLs or 
           ])
         if (request.postDataJSON().ids?.[0] === id) return reply([row])
         break
+      case 'access':
+        return reply({ can_admin: true, kinds: ['document'] })
+      case 'preview':
+        return reply({
+          plan_id: version,
+          id,
+          kind: 'document',
+          label: 'Test.txt',
+          expires_at: '2999-01-01T00:00:00Z',
+          can_confirm: true,
+          blockers: [],
+          counts: { documents: 1 },
+        })
       case 'files':
         transfers.push(request.postDataJSON())
         return route.fulfill({ body: 'abc', contentType: 'application/octet-stream' })
@@ -69,6 +82,9 @@ test('library renders scoped links, versions and preview without public URLs or 
   await expect(page).toHaveURL(new RegExp('/files#document=' + id + '$'))
   await page.getByRole('button', { name: 'Vorschau' }).click()
   await expect(page.getByText('abc', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Endgültig löschen' }).click()
+  await expect(page.getByText('Dokument endgültig löschen')).toBeVisible()
+  await page.getByRole('button', { name: 'Abbrechen' }).click()
   await page.getByRole('button', { name: 'Versionen anzeigen' }).click()
   await expect(page.getByRole('button', { name: 'Version 2 laden' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

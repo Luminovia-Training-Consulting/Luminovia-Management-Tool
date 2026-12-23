@@ -131,12 +131,17 @@ test('private appointment, course detail and calendar round trip', async ({ page
         })
         writes.push(path)
         return reply({ id: created })
-      case 'course_library':
-        if (req.postDataJSON().run) {
+      case 'course_library': {
+        const args = req.postData() ? req.postDataJSON() : null
+        if (args?.p_lookup === 'facets') return reply({ lecturers: [], companies: [] })
+        if (args?.run) {
           details++
           return reply([{ ...course, course_templates: content }])
         }
         return reply([{ ...course, course_template_summary: content }])
+      }
+      case 'course_card_readiness':
+        return reply([])
       case 'access':
         return reply({ can_admin: false, kinds: [] })
       default:
@@ -150,11 +155,11 @@ test('private appointment, course detail and calendar round trip', async ({ page
   await click('Privater Termin')
   await page.getByLabel('Titel', { exact: true }).fill('Vorbereitung')
   await click('Speichern')
-  await page.getByRole('button', { name: /Vorbereitung/ }).click()
+  await page.getByRole('button', { name: /Privat Vorbereitung/ }).click()
   await click('Termin bearbeiten')
   await page.getByLabel('Titel', { exact: true }).fill('Geändert')
   await click('Speichern')
-  await page.getByRole('button', { name: /Geändert/ }).click()
+  await page.getByRole('button', { name: /Privat Geändert/ }).click()
   await click('Termin bearbeiten')
   await click('Löschen')
   expect(writes).toEqual(['create', 'update'])
@@ -163,7 +168,7 @@ test('private appointment, course detail and calendar round trip', async ({ page
   expect(writes).toEqual(['create', 'update', 'delete'])
   await click('Kurse & Veranstaltungen')
   await page.getByRole('link', { name: /Planungsseminar/ }).click()
-  await expect(page.getByText('Kapitel 1')).toBeVisible()
+  await expect(page.getByRole('tabpanel', { name: 'Übersicht' }).getByText('Kapitel 1')).toBeVisible()
   expect(details).toBe(1)
   expect(materialReads).toBe(0)
   await page.getByRole('tab', { name: 'Materialien' }).click()
@@ -199,6 +204,19 @@ test('private appointment, course detail and calendar round trip', async ({ page
   await expect(page.getByText('Keine passenden Termine an diesem Tag.')).toBeVisible()
   await click('2030-07-08 · 1 Termin')
   await expect(page.getByRole('link', { name: /Planungsseminar/ })).toBeVisible()
+  // Exactly one appointment on the day opens its detail with a link to the course.
+  const courseLink = page.getByRole('link', { name: 'Zum Kurs', exact: true })
+  await expect(courseLink).toHaveAttribute('href', /\/courses\?run=.*view=course/)
+  const dialog = page.getByRole('dialog')
+  if (await dialog.isVisible()) {
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  } else {
+    await click('Details: Planungsseminar')
+    await expect(courseLink).toBeVisible()
+  }
+  await click('2030-07-09 · 0 Termine')
+  await expect(courseLink).toHaveCount(0)
   expect(monthReads).toBe(reads)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await click('Kalenderoptionen')

@@ -324,26 +324,22 @@ mod identity {
             .take()
     }
 
-    pub(super) fn filing_certificate_targets() -> SelectStatement {
-        let lecturer = exists(
+    fn target_has_role(roles: &'static [&'static str]) -> Expr {
+        exists(
             Query::select()
                 .expr(Expr::val(1))
                 .from_as(("public", "user_roles"), "u")
                 .and_where(Expr::col(("u", "user_id")).equals(("p", "id")))
-                .and_where(Expr::col(("u", "role")).is_in(["lecturer", "senior_lecturer"]))
+                .and_where(Expr::col(("u", "role")).is_in(roles.iter().copied()))
                 .take(),
-        );
-        let admin_or_manager = role("admin").or(role("management").and(
-            exists(
-                Query::select()
-                    .expr(Expr::val(1))
-                    .from_as(("public", "user_roles"), "u")
-                    .and_where(Expr::col(("u", "user_id")).equals(("p", "id")))
-                    .and_where(Expr::col(("u", "role")).is_in(["admin", "management"]))
-                    .take(),
-            )
-            .not(),
-        ));
+        )
+    }
+
+    pub(super) fn filing_certificate_targets() -> SelectStatement {
+        let lecturer = target_has_role(&["lecturer", "senior_lecturer"]);
+        let authority = role("owner")
+            .or(role("admin").and(target_has_role(&["owner"]).not()))
+            .or(role("management").and(target_has_role(&["owner", "admin", "management"]).not()));
         Query::select()
             .column(("p", "id"))
             .from_as(("public", "profiles"), "p")
@@ -360,7 +356,7 @@ mod identity {
             .and_where(grant("qualifications.verify"))
             .and_where(grant("users.roles.manage"))
             .and_where(lecturer)
-            .and_where(admin_or_manager)
+            .and_where(authority)
             .take()
     }
 }
@@ -445,6 +441,10 @@ mod write {
             .column("id")
             .from(("private", "filing_visible"))
             .take();
+        let targets = Query::select()
+            .column("id")
+            .from(("private", "filing_certificate_targets"))
+            .take();
         c.install_built(
             "filing_",
             path().eq("/rpc/rename_document"),
@@ -463,7 +463,7 @@ mod write {
                     "id,deleted_at",
                     "public.documents",
                     Expr::col("id")
-                        .in_subquery(visible)
+                        .in_subquery(visible.clone())
                         .and(Expr::col("owner_id").ne(uid()))
                         .and(Expr::col("scope").is_in(["job_before", "job_after"]))
                         .and(Expr::col("kind").eq("material"))
@@ -479,6 +479,18 @@ mod write {
                             ),
                         )),
                     "select,update(deleted_at)",
+                ),
+                (
+                    "managed",
+                    "id,original_name,deleted_at",
+                    "public.documents",
+                    Expr::col("id")
+                        .in_subquery(visible)
+                        .and(Expr::col("owner_id").ne(uid()))
+                        .and(Expr::col("scope").eq("personal"))
+                        .and(Expr::col("kind").is_in(["cv", "certificate"]))
+                        .and(Expr::col("owner_id").in_subquery(targets)),
+                    "select,update(original_name,deleted_at)",
                 ),
             ],
         )?;
@@ -521,6 +533,13 @@ mod write {
                                 Query::select()
                                     .column("id")
                                     .from(("private", "filing_archive"))
+                                    .take(),
+                            )
+                            .union(
+                                sea_query::UnionType::All,
+                                Query::select()
+                                    .column("id")
+                                    .from(("private", "filing_managed"))
                                     .take(),
                             )
                             .take(),
@@ -779,8 +798,8 @@ mod write_course {
 pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("book_documents", visibility::book_documents()),
     built_view!("filing_actor", identity::filing_actor()),
-    // An admin may manage any other account. Management can only manage
-    // lower roles, and lecturers cannot outrank a lecturer target.
+    // Owners may target any active non-self lecturer; admins any non-owner
+    // lecturer; management only lecturers without owner/admin/management roles.
     built_view!(
         "filing_certificate_targets",
         identity::filing_certificate_targets()
@@ -911,6 +930,46 @@ mod tests {
         assert!(protected.contains("select id from public.documents"));
         assert!(!protected.contains("current_version_id"));
         assert!(sql.contains("grant select(id) on private.filing_protected to authenticated"));
+        assert!(protected.contains("filing_managed"));
+    }
+
+    #[test]
+    fn certificate_targets_enforce_owner_admin_management_hierarchy() {
+        let sql = identity::filing_certificate_targets().to_string(PostgresQueryBuilder);
+        for marker in [
+            r#""role" = 'owner'"#,
+            r#""role" = 'admin'"#,
+            r#""role" = 'management'"#,
+            r#""u"."role" IN ('lecturer', 'senior_lecturer')"#,
+            r#""u"."role" IN ('owner')"#,
+            r#""u"."role" IN ('owner', 'admin', 'management')"#,
+            "qualifications.verify",
+            "users.roles.manage",
+            r#""a"."internal""#,
+            r#""a"."users""#,
+            r#""p"."active""#,
+            r#""p"."id" <> "a"."id""#,
+        ] {
+            assert!(sql.contains(marker), "missing {marker} in {sql}");
+        }
+        let mut output = Vec::new();
+        commands(&mut Commands::new(&mut output, Some("filing_fixture"))).unwrap();
+        let ddl = String::from_utf8(output).unwrap();
+        let managed = definition(&ddl, "managed");
+        for marker in [
+            "select id,original_name,deleted_at from public.documents",
+            r#""scope" = 'personal'"#,
+            r#""kind" IN ('cv', 'certificate')"#,
+            "filing_certificate_targets",
+        ] {
+            assert!(managed.contains(marker), "missing {marker} in {managed}");
+        }
+        assert!(
+            ddl.contains(
+                "grant select,update(original_name,deleted_at) on private.filing_managed to authenticated"
+            ),
+            "{ddl}"
+        );
     }
 
     fn definition<'a>(sql: &'a str, name: &str) -> &'a str {

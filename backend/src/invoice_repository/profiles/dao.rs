@@ -191,6 +191,122 @@ pub(super) async fn directory(
     let (s, a) = statement(q.order_by(("d", key), Order::Asc).limit(500));
     Ok(sqlx::query_with(s, a).fetch_all(db).await?)
 }
+pub(super) async fn managed_target(db: &mut PgConnection, user_id: &str) -> Result<Option<PgRow>> {
+    let (s, a) = statement(
+        Query::select()
+            .expr_as(text("id"), "id")
+            .columns([
+                "display_name",
+                "bio_de",
+                "bio_en",
+                "phone",
+                "time_zone",
+                "country",
+                "teaching_experience",
+                "languages",
+                "labels",
+            ])
+            .expr_as(text("locale"), "locale")
+            .from(("private", "profiles_managed_target"))
+            .and_where(Expr::col("id").eq(uuid(user_id))),
+    );
+    Ok(sqlx::query_with(s, a).fetch_optional(db).await?)
+}
+#[derive(Default)]
+pub(super) struct ManagedAccount<'a> {
+    pub display_name: &'a str,
+    pub bio_de: Option<String>,
+    pub bio_en: Option<String>,
+    pub phone: Option<String>,
+    pub time_zone: &'a str,
+    pub locale: &'a str,
+}
+fn managed_account_query(user_id: &str, p: &ManagedAccount<'_>) -> WithQuery {
+    let q = Query::update()
+        .table(("private", "profiles_managed_account"))
+        .value("display_name", p.display_name.to_owned())
+        .value("bio_de", p.bio_de.clone())
+        .value("bio_en", p.bio_en.clone())
+        .value("phone", p.phone.clone())
+        .value("time_zone", p.time_zone.to_owned())
+        .value("locale", p.locale.to_owned())
+        .and_where(Expr::col("id").eq(uuid(user_id)))
+        .take();
+    revised_by(
+        q,
+        "profiles",
+        "profiles_managed_account",
+        "id",
+        Expr::Constant(1.into()),
+    )
+}
+pub(super) async fn save_managed_account(
+    db: &mut PgConnection,
+    user_id: &str,
+    p: ManagedAccount<'_>,
+) -> Result<()> {
+    let (s, a) = statement(&managed_account_query(user_id, &p));
+    sqlx::query_with(s, a)
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
+    Ok(())
+}
+pub(super) async fn upsert_managed_details(
+    db: &mut PgConnection,
+    user_id: &str,
+    d: Details<'_>,
+) -> Result<PgQueryResult> {
+    let at = crate::invoice_repository::period::write_time();
+    let (s, a) = statement(
+        Query::insert()
+            .into_table(("private", "profiles_managed_details"))
+            .columns([
+                "user_id",
+                "country",
+                "languages",
+                "teaching_experience",
+                "labels",
+            ])
+            .values_panic([
+                uuid(user_id),
+                Expr::val(d.country.to_owned()),
+                Expr::val(d.languages),
+                Expr::val(d.experience),
+                Expr::val(d.labels),
+            ])
+            .on_conflict(
+                OnConflict::column("user_id")
+                    .update_columns(["country", "languages", "teaching_experience", "labels"])
+                    .value(
+                        "updated_at",
+                        Expr::val(at).cast_as("text").cast_as("timestamptz"),
+                    )
+                    .to_owned(),
+            ),
+    );
+    Ok(sqlx::query_with(s, a).execute(db).await?)
+}
+pub(super) async fn insert_managed_audit(
+    db: &mut PgConnection,
+    user_id: &str,
+    details_json: &str,
+) -> Result<PgQueryResult> {
+    let (s, a) = statement(
+        Query::insert()
+            .into_table(("private", "profiles_managed_audit"))
+            .columns(["actor_id", "action", "resource_id", "details"])
+            .values_panic([
+                Func::cust("auth.uid").into(),
+                Expr::val("account.profile_details_updated"),
+                uuid(user_id),
+                Expr::val(details_json.to_owned())
+                    .cast_as("text")
+                    .cast_as("jsonb"),
+            ]),
+    );
+    Ok(sqlx::query_with(s, a).execute(db).await?)
+}
 type Hook = (
     &'static str,
     &'static str,
@@ -198,19 +314,20 @@ type Hook = (
     &'static [&'static str],
 );
 pub fn account_hooks() -> &'static [Hook] {
-    static SQL: LazyLock<[String; 3]> = LazyLock::new(|| {
+    static SQL: LazyLock<[String; 4]> = LazyLock::new(|| {
         [
             account_query(Account::default()),
+            managed_account_query("", &ManagedAccount::default()),
             details_query(&Details::default(), None),
             details_query(&Details::default(), Some(String::new())),
         ]
         .map(wire)
     });
-    static LIST: LazyLock<[&str; 3]> = LazyLock::new(|| [&SQL[0], &SQL[1], &SQL[2]]);
+    static LIST: LazyLock<[&str; 4]> = LazyLock::new(|| [&SQL[0], &SQL[1], &SQL[2], &SQL[3]]);
     static HOOKS: LazyLock<[Hook; 2]> = LazyLock::new(|| {
         [
-            ("public.profiles", "id", "all", &LIST[..1]),
-            ("public.profile_details", "user_id", "all", &LIST[1..]),
+            ("public.profiles", "id", "all", &LIST[..2]),
+            ("public.profile_details", "user_id", "all", &LIST[2..]),
         ]
     });
     &*HOOKS
@@ -226,6 +343,18 @@ mod tests {
             ..Account::default()
         };
         assert_eq!(wire(account_query(p)), account_hooks()[0].3[0]);
+        let managed = ManagedAccount {
+            display_name: "D'Angelo",
+            phone: Some("555".to_owned()),
+            ..ManagedAccount::default()
+        };
+        assert_eq!(
+            wire(managed_account_query(
+                "11111111-1111-4111-8111-111111111111",
+                &managed
+            )),
+            account_hooks()[0].3[1]
+        );
         let details = Details {
             languages: vec!["fr".into(), "de".into()],
             ..Details::default()

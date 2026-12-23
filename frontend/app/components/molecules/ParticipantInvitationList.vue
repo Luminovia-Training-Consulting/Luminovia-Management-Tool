@@ -5,6 +5,7 @@ import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import type { ParticipantInvitation } from '~/lib/participant-invitations'
+import { formatDateDe } from '~/lib/format-cache'
 
 defineProps<{
   invitations: readonly ParticipantInvitation[]
@@ -18,7 +19,7 @@ defineEmits<{ accept: [invitation: ParticipantInvitation] }>()
 function formatExpiry(value: string) {
   const time = Date.parse(value)
   if (!Number.isFinite(time)) return value
-  return new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date(time))
+  return formatDateDe(time)
 }
 </script>
 

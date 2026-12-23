@@ -1,26 +1,43 @@
 <script setup lang="ts">
-import { Ban, CheckCircle2 } from 'lucide-vue-next'
-import { defineAsyncComponent, ref, watch } from 'vue'
+import { Ban, CheckCircle2, MapPin, Plus } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
 import CompanyContacts from '~/components/molecules/CompanyContacts.vue'
 import CompanyMembers from '~/components/organisms/CompanyMembers.vue'
-import CompanyContracts from '~/components/templates/CompanyContracts.vue'
+import CourseVenueForm from '~/components/organisms/CourseVenueForm.vue'
 import CompanyDispatch from '~/components/templates/CompanyDispatch.vue'
-import CompanyEdit from '~/components/templates/CompanyEdit.vue'
-import CompanyParticipants from '~/components/templates/CompanyParticipants.vue'
-import CompanyRoster from '~/components/templates/CompanyRoster.vue'
-import CompanyTransfer from '~/components/templates/CompanyTransfer.vue'
+const CompanyContracts = defineAsyncComponent(() => import('~/components/templates/CompanyContracts.vue'))
+const CompanyEdit = defineAsyncComponent(() => import('~/components/templates/CompanyEdit.vue'))
+const CompanyParticipants = defineAsyncComponent(
+  () => import('~/components/templates/CompanyParticipants.vue'),
+)
+const CompanyRoster = defineAsyncComponent(() => import('~/components/templates/CompanyRoster.vue'))
+const CompanyTransfer = defineAsyncComponent(() => import('~/components/templates/CompanyTransfer.vue'))
 const CoursePresetEditor = defineAsyncComponent(() => import('~/components/templates/CoursePresetEditor.vue'))
-import CustomerVisibility from '~/components/templates/CustomerVisibility.vue'
+const CustomerVisibility = defineAsyncComponent(() => import('~/components/templates/CustomerVisibility.vue'))
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
-import type {
-  Company,
-  CompanyContact,
-  CompanyContext,
-  CompanyEmployee,
-  CompanySetup,
+import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
+import {
+  companyFailure,
+  rosterAccess,
+  unlinkCompanyMember,
+  type Company,
+  type CompanyContact,
+  type CompanyContext,
+  type CompanyEmployee,
+  type CompanySetup,
 } from '~/lib/company-directory'
+import { deliveryError, locationLabel, venueDraft, type VenueDraft } from '~/lib/course-delivery'
+import { presetVenues } from '~/lib/course-presets'
+import { courseRpc } from '~/lib/course-request'
+import { deletionAccess, type DeletableKind } from '~/lib/entity-removal'
+import type { Venue } from '../../../shared/courses/delivery-schema'
 
 const props = defineProps<{
   detail?: CompanyContext
@@ -56,11 +73,303 @@ const emit = defineEmits<{
   'refresh-contacts': []
   'load-contacts': []
   'edit-contact': [contact: CompanyContact | null]
-  'load-members': []
+  'load-members': [reset?: boolean]
   setup: [member: CompanyEmployee]
 }>()
 
 const confirmingBlock = ref(false)
+const deletable = ref<readonly string[]>([])
+const removal = shallowRef<{ kind: DeletableKind; id: string; label: string }>()
+const activeTab = ref('overview')
+const unlinkedIds = ref<string[]>([])
+const unlinkBusy = ref('')
+const unlinkNotice = ref('')
+const unlinkError = ref('')
+
+const dispatchRef = ref<InstanceType<typeof CompanyDispatch>>()
+const defaultContactId = ref<string | null>(null)
+const defaultContactSource = ref<'company_default' | 'company_single' | 'none' | null>(null)
+const defaultContactReady = ref(false)
+const defaultContactBusy = ref(false)
+
+const venues = shallowRef<Venue[]>([])
+const venuesLoaded = ref(false)
+const venuesLoading = ref(false)
+const venuesError = ref<'unavailable' | 'denied'>()
+const venueForm = ref<VenueDraft>()
+const editingVenue = shallowRef<Venue>()
+const venueBusy = ref(false)
+const venueNotice = ref('')
+const venueFormError = ref('')
+let venueController: AbortController | undefined
+
+const canRoster = computed(() => Boolean(props.detail && !props.selected.archived_at))
+const canVenues = computed(() =>
+  Boolean(props.detail && !props.selected.archived_at && props.permissions.includes('courses.manage')),
+)
+const canContracts = computed(() => Boolean(props.detail && props.permissions.includes('contracts.manage')))
+const canParticipants = computed(() =>
+  Boolean(props.detail && !props.selected.archived_at && props.permissions.includes('courses.manage')),
+)
+const canUnlinkMembers = computed(() =>
+  Boolean(props.detail && !props.selected.archived_at && rosterAccess(props.permissions)),
+)
+const visibleMembersState = computed(() => ({
+  ...props.membersState,
+  rows: props.membersState.rows.filter((row) => !unlinkedIds.value.includes(row.id)),
+}))
+
+const tabItems = computed<TabItem[]>(() => [
+  { value: 'overview', label: 'Übersicht & Kontakte' },
+  ...(props.canViewMembers ? [{ value: 'members', label: 'Mitarbeitende' }] : []),
+  ...(canRoster.value ? [{ value: 'roster', label: 'Lehrkräfte & Sperren' }] : []),
+  ...(canVenues.value ? [{ value: 'venues', label: 'Standorte' }] : []),
+  ...(canContracts.value ? [{ value: 'contracts', label: 'Verträge' }] : []),
+  ...(canParticipants.value ? [{ value: 'participants', label: 'Teilnehmende' }] : []),
+])
+
+onMounted(async () => {
+  const ctx = props.detail
+  if (!ctx) return
+  try {
+    const access = await deletionAccess(ctx)
+    if (!ctx.signal.aborted) deletable.value = access.kinds
+  } catch {
+    deletable.value = []
+  }
+})
+onScopeDispose(() => venueController?.abort())
+
+function resetDefaultContact() {
+  defaultContactId.value = null
+  defaultContactSource.value = null
+  defaultContactReady.value = false
+  defaultContactBusy.value = false
+}
+
+function onDefaultContact(payload: {
+  contactId: string | null
+  source: 'company_default' | 'company_single' | 'none' | null
+  ready: boolean
+}) {
+  defaultContactId.value = payload.contactId
+  defaultContactSource.value = payload.source
+  defaultContactReady.value = payload.ready
+}
+
+async function setDefaultContact(contact: CompanyContact) {
+  if (!dispatchRef.value || defaultContactBusy.value) return
+  defaultContactBusy.value = true
+  try {
+    await dispatchRef.value.setDefaultContact(contact.id)
+  } finally {
+    if (!props.detail?.signal.aborted) defaultContactBusy.value = false
+  }
+}
+
+function removed() {
+  const done = removal.value
+  removal.value = undefined
+  if (done?.kind === 'organisation') emit('saved')
+  else if (done?.kind === 'account') emit('load-members', true)
+  else {
+    emit('refresh-contacts')
+    void dispatchRef.value?.refresh()
+  }
+}
+
+async function unlinkMember(member: CompanyEmployee) {
+  const ctx = props.detail
+  if (!ctx || unlinkBusy.value || !canUnlinkMembers.value) return
+  unlinkBusy.value = member.id
+  unlinkNotice.value = ''
+  unlinkError.value = ''
+  try {
+    await unlinkCompanyMember(ctx, props.selected.id, member.id)
+    if (ctx.signal.aborted) return
+    unlinkedIds.value = [...unlinkedIds.value, member.id]
+    unlinkNotice.value = `Zuordnung für ${member.display_name || 'Firmenkonto'} aufgehoben.`
+  } catch (error) {
+    if (!ctx.signal.aborted) {
+      unlinkError.value =
+        companyFailure(error) === 'denied'
+          ? 'Keine Berechtigung zum Aufheben dieser Zuordnung.'
+          : 'Zuordnung konnte nicht aufgehoben werden. Bitte prüfe den aktuellen Stand.'
+    }
+  } finally {
+    if (!ctx.signal.aborted) unlinkBusy.value = ''
+  }
+}
+
+async function loadVenues() {
+  const ctx = props.detail
+  if (!ctx || !canVenues.value) return
+  venueController?.abort()
+  venueController = new AbortController()
+  const signal = AbortSignal.any([venueController.signal, ctx.signal])
+  venuesLoading.value = true
+  venuesError.value = undefined
+  try {
+    const rows = await presetVenues({ client: ctx.client, session: ctx.session, signal }, props.selected.id)
+    if (signal.aborted) return
+    venues.value = rows
+    venuesLoaded.value = true
+  } catch (error) {
+    if (!signal.aborted) venuesError.value = companyFailure(error)
+  } finally {
+    if (!signal.aborted) venuesLoading.value = false
+  }
+}
+
+function venueDetailsMap(source: Record<string, unknown>): Record<string, string> {
+  const clean: Record<string, string> = {}
+  for (const [key, value] of Object.entries(source)) {
+    if (typeof value === 'string') clean[key] = value
+  }
+  return clean
+}
+
+function startVenue(venue?: Venue) {
+  editingVenue.value = venue
+  venueNotice.value = ''
+  venueFormError.value = ''
+  const base = venueDraft(props.selected.time_zone)
+  venueForm.value = venue
+    ? {
+        name: venue.details.name ?? '',
+        street: venue.details.street ?? '',
+        house_number: venue.details.house_number ?? '',
+        postal_code: venue.details.postal_code ?? '',
+        city: venue.details.city ?? '',
+        country: venue.details.country ?? '',
+        room: venue.details.room ?? '',
+        time_zone: venue.details.time_zone ?? base.time_zone,
+      }
+    : base
+}
+
+function cancelVenue() {
+  venueForm.value = undefined
+  editingVenue.value = undefined
+  venueFormError.value = ''
+}
+
+async function persistVenue(
+  current: Venue | undefined,
+  details: Record<string, string>,
+  options: { isDefault: boolean; archived: boolean; successMessage: string; closeForm?: boolean },
+) {
+  const ctx = props.detail
+  if (!ctx || venueBusy.value) return
+  venueController?.abort()
+  venueController = new AbortController()
+  const signal = AbortSignal.any([venueController.signal, ctx.signal])
+  venueBusy.value = true
+  venueNotice.value = ''
+  venueFormError.value = ''
+  try {
+    await courseRpc({ client: ctx.client, session: ctx.session, signal }, 'save_training_venue', {
+      p_organisation_id: props.selected.id,
+      p_venue_id: current?.id ?? null,
+      p_expected_revision: current?.revision ?? 0,
+      p_payload: {
+        details,
+        is_default: options.archived ? false : options.isDefault,
+        archived: options.archived,
+      },
+    })
+    if (signal.aborted) return
+    if (options.closeForm) cancelVenue()
+    venueNotice.value = options.successMessage
+    await loadVenues()
+  } catch (error) {
+    if (!signal.aborted) venueFormError.value = deliveryError(error)
+  } finally {
+    if (!signal.aborted) venueBusy.value = false
+  }
+}
+
+async function saveVenue() {
+  const draft = venueForm.value
+  if (!props.detail || !draft || venueBusy.value) return
+  const name = draft.name.trim()
+  const city = draft.city.trim()
+  const country = draft.country.trim()
+  const zone = draft.time_zone.trim()
+  if (!name || !city || !country || !zone) {
+    venueFormError.value = 'Bitte Bezeichnung, Ort, Land und Zeitzone angeben.'
+    return
+  }
+  try {
+    new Intl.DateTimeFormat('de', { timeZone: zone })
+  } catch {
+    venueFormError.value = 'Bitte eine gültige Zeitzone eingeben, zum Beispiel Europe/Berlin.'
+    return
+  }
+  const current = editingVenue.value
+  const cleanDetails = venueDetailsMap({
+    ...(current?.details ?? {}),
+    ...draft,
+    name,
+    city,
+    country,
+    time_zone: zone,
+  })
+  const archived = Boolean(current?.archived_at)
+  await persistVenue(current, cleanDetails, {
+    isDefault: archived ? false : (current?.is_default ?? false),
+    archived,
+    successMessage: current ? 'Standort aktualisiert.' : 'Standort gespeichert.',
+    closeForm: true,
+  })
+}
+
+async function setDefaultVenue(venue: Venue) {
+  if (venue.archived_at || venue.is_default) return
+  await persistVenue(venue, venueDetailsMap(venue.details), {
+    isDefault: true,
+    archived: false,
+    successMessage: 'Standard-Standort aktualisiert.',
+  })
+}
+
+async function toggleVenueArchive(venue: Venue) {
+  const archiving = !venue.archived_at
+  await persistVenue(venue, venueDetailsMap(venue.details), {
+    isDefault: false,
+    archived: archiving,
+    successMessage: archiving ? 'Standort archiviert.' : 'Standort wiederhergestellt.',
+  })
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'venues' && !venuesLoaded.value && !venuesLoading.value) void loadVenues()
+})
+
+watch([() => props.edit, () => props.contact !== undefined], ([editing, editingContact]) => {
+  if (editing || editingContact) resetDefaultContact()
+})
+
+watch(
+  () => props.selected.id,
+  () => {
+    venueController?.abort()
+    activeTab.value = 'overview'
+    unlinkedIds.value = []
+    unlinkBusy.value = ''
+    unlinkNotice.value = ''
+    unlinkError.value = ''
+    resetDefaultContact()
+    venues.value = []
+    venuesLoaded.value = false
+    venuesLoading.value = false
+    venuesError.value = undefined
+    venueForm.value = undefined
+    editingVenue.value = undefined
+    venueNotice.value = ''
+    venueFormError.value = ''
+  },
+)
 
 watch([() => props.selected.id, () => props.selected.archived_at], () => {
   confirmingBlock.value = false
@@ -134,84 +443,246 @@ function confirmBlock() {
       </div>
       <Alert v-if="blockError" tone="destructive">{{ blockError }}</Alert>
     </div>
-    <Disclosure
-      v-if="
-        !selected.archived_at &&
-        (detail ||
-          canViewMembers ||
-          (permissions.includes('jobs.manage') && permissions.includes('organisations.manage')))
+
+    <Tabs v-model="activeTab" :items="tabItems" label="Unternehmensbereiche" content-class="grid gap-4 pt-2">
+      <template #overview>
+        <p v-if="selected.industry || selected.time_zone" class="text-sm text-muted-foreground wrap-anywhere">
+          {{ [selected.industry, selected.time_zone].filter(Boolean).join(' · ') }}
+        </p>
+        <Disclosure
+          v-if="
+            !selected.archived_at &&
+            (detail ||
+              canViewMembers ||
+              (permissions.includes('jobs.manage') && permissions.includes('organisations.manage')))
+          "
+          label="Weitere Unternehmensaktionen"
+          trigger-class="text-xs text-muted-foreground"
+          content-class="grid gap-3 pt-2"
+        >
+          <CompanyTransfer
+            v-if="detail"
+            :key="'transfer-' + selected.id"
+            :ctx="detail"
+            :company="selected"
+            :contacts="contactsState.rows"
+            @changed="$emit('refresh-contacts')"
+          />
+          <Button v-if="canViewMembers" variant="outline" size="sm" as-child
+            ><NuxtLink :to="'/admin/accounts?company=' + selected.id">Firmenkonto einladen</NuxtLink></Button
+          >
+          <CustomerVisibility
+            v-if="
+              detail && permissions.includes('jobs.manage') && permissions.includes('organisations.manage')
+            "
+            :key="'visibility-' + selected.id"
+            :ctx="detail"
+            :company="selected.id"
+          />
+        </Disclosure>
+        <CoursePresetEditor
+          v-if="detail && !selected.archived_at && permissions.includes('courses.manage')"
+          :key="'presets-' + selected.id"
+          :company="selected.id"
+          :contacts="contactsState.rows"
+        />
+        <CompanyDispatch
+          v-if="detail && !selected.archived_at"
+          ref="dispatchRef"
+          :key="'dispatch-' + selected.id"
+          :ctx="detail"
+          :company="selected"
+          auto-load
+          @changed="$emit('refresh-contacts')"
+          @default-contact="onDefaultContact"
+        />
+        <CompanyContacts
+          v-bind="contactsState"
+          :can-delete="deletable.includes('organisation_contact')"
+          :default-contact-id="defaultContactId"
+          :default-contact-source="defaultContactSource"
+          :can-set-default="Boolean(detail && !selected.archived_at && defaultContactReady)"
+          :default-busy="defaultContactBusy"
+          @load="$emit('load-contacts')"
+          @edit="$emit('edit-contact', $event)"
+          @set-default="setDefaultContact"
+          @remove="
+            removal = { kind: 'organisation_contact', id: $event.id, label: $event.name || 'Ohne Namen' }
+          "
+        />
+        <section
+          v-if="detail && deletable.includes('organisation')"
+          class="grid gap-2 rounded-lg border border-danger/30 p-3"
+          aria-label="Gefahrenbereich"
+        >
+          <h3 class="font-semibold text-danger">Gefahrenbereich</h3>
+          <p class="text-sm text-muted-foreground">
+            Das Unternehmen und abhängige Daten werden nach Prüfung endgültig entfernt.
+          </p>
+          <Button
+            variant="destructive"
+            size="sm"
+            class="justify-self-start"
+            @click="removal = { kind: 'organisation', id: selected.id, label: selected.name }"
+          >
+            Unternehmen endgültig löschen
+          </Button>
+        </section>
+      </template>
+
+      <template #members>
+        <Alert v-if="unlinkNotice" tone="success">{{ unlinkNotice }}</Alert>
+        <Alert v-if="unlinkError" tone="destructive">{{ unlinkError }}</Alert>
+        <CompanyMembers
+          v-if="canViewMembers"
+          v-bind="visibleMembersState"
+          :actor="actor"
+          :company="selected"
+          :states="states"
+          :busy="busy || unlinkBusy"
+          :can-delete="deletable.includes('account')"
+          :can-unlink="canUnlinkMembers"
+          @setup="$emit('setup', $event)"
+          @unlink="unlinkMember"
+          @remove="removal = { kind: 'account', id: $event.id, label: $event.display_name || 'Firmenkonto' }"
+          @load="$emit('load-members')"
+        />
+      </template>
+
+      <template #roster>
+        <CompanyRoster
+          v-if="detail && !selected.archived_at"
+          :key="'roster-' + selected.id"
+          :ctx="detail"
+          :company="selected"
+        />
+      </template>
+
+      <template #venues>
+        <section class="grid min-w-0 gap-3 text-sm" aria-label="Standorte">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-semibold">Standorte</h3>
+            <Button v-if="!venueForm" size="sm" variant="outline" :disabled="venueBusy" @click="startVenue()">
+              <Plus class="size-4" aria-hidden="true" />Neuer Standort
+            </Button>
+          </div>
+          <Alert v-if="venueNotice" tone="success">{{ venueNotice }}</Alert>
+          <Alert v-if="venueFormError" tone="destructive">{{ venueFormError }}</Alert>
+          <CourseVenueForm
+            v-if="venueForm"
+            v-model="venueForm"
+            :busy="venueBusy"
+            :editing="Boolean(editingVenue)"
+            @save="saveVenue"
+            @cancel="cancelVenue"
+          />
+          <template v-else>
+            <AsyncState v-if="venuesLoading" state="loading" />
+            <AsyncState v-else-if="venuesError" :state="venuesError" @retry="loadVenues" />
+            <AsyncState
+              v-else-if="!venues.length"
+              state="empty"
+              message="Noch keine Standorte für dieses Unternehmen hinterlegt."
+            />
+            <ul v-else class="divide-y divide-hairline">
+              <li v-for="venue in venues" :key="venue.id" class="grid gap-2 py-3 wrap-anywhere">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex min-w-0 flex-wrap items-center gap-2">
+                    <MapPin class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <strong class="font-medium">{{ locationLabel(venue.details) || 'Standort' }}</strong>
+                    <Badge v-if="venue.is_default && !venue.archived_at" variant="secondary">Standard</Badge>
+                    <Badge v-if="venue.archived_at" variant="outline">Archiviert</Badge>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1">
+                    <Button
+                      v-if="!venue.archived_at && !venue.is_default"
+                      size="sm"
+                      variant="outline"
+                      :disabled="venueBusy"
+                      @click="setDefaultVenue(venue)"
+                    >
+                      Als Standard-Standort
+                    </Button>
+                    <Button size="sm" variant="ghost" :disabled="venueBusy" @click="startVenue(venue)">
+                      Bearbeiten
+                    </Button>
+                    <Button
+                      v-if="!venue.archived_at"
+                      size="sm"
+                      variant="ghost"
+                      class="text-danger"
+                      :disabled="venueBusy"
+                      @click="toggleVenueArchive(venue)"
+                    >
+                      Archivieren
+                    </Button>
+                    <Button
+                      v-else
+                      size="sm"
+                      variant="outline"
+                      :disabled="venueBusy"
+                      @click="toggleVenueArchive(venue)"
+                    >
+                      Wiederherstellen
+                    </Button>
+                  </div>
+                </div>
+                <p
+                  v-if="venue.details.street || venue.details.postal_code || venue.details.city"
+                  class="text-xs text-muted-foreground"
+                >
+                  {{
+                    [
+                      [venue.details.street, venue.details.house_number].filter(Boolean).join(' '),
+                      [venue.details.postal_code, venue.details.city].filter(Boolean).join(' '),
+                      venue.details.country,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')
+                  }}
+                </p>
+              </li>
+            </ul>
+          </template>
+        </section>
+      </template>
+
+      <template #contracts>
+        <CompanyContracts
+          v-if="detail && permissions.includes('contracts.manage')"
+          :key="'contract-' + selected.id"
+          :ctx="detail"
+          :company="selected"
+          management
+          auto-open
+        />
+      </template>
+
+      <template #participants>
+        <CompanyParticipants
+          v-if="detail && !selected.archived_at && permissions.includes('courses.manage')"
+          :key="selected.id"
+          :ctx="detail"
+          :company="selected"
+          auto-load
+          embedded
+        />
+      </template>
+    </Tabs>
+
+    <PermanentDeletionDialog
+      v-if="detail && removal"
+      :open="!!removal"
+      :ctx="detail"
+      :kind="removal.kind"
+      :target-id="removal.id"
+      :target-label="removal.label"
+      @update:open="
+        (value) => {
+          if (!value) removal = undefined
+        }
       "
-      label="Weitere Unternehmensaktionen"
-      trigger-class="text-xs text-muted-foreground"
-      content-class="grid gap-3 pt-2"
-    >
-      <CompanyTransfer
-        v-if="detail"
-        :key="'transfer-' + selected.id"
-        :ctx="detail"
-        :company="selected"
-        :contacts="contactsState.rows"
-        @changed="$emit('refresh-contacts')"
-      />
-      <Button v-if="canViewMembers" variant="outline" size="sm" as-child
-        ><NuxtLink :to="'/admin/accounts?company=' + selected.id">Firmenkonto einladen</NuxtLink></Button
-      >
-      <CustomerVisibility
-        v-if="detail && permissions.includes('jobs.manage') && permissions.includes('organisations.manage')"
-        :key="'visibility-' + selected.id"
-        :ctx="detail"
-        :company="selected.id"
-      />
-    </Disclosure>
-    <CompanyContracts
-      v-if="detail && permissions.includes('contracts.manage')"
-      :key="'contract-' + selected.id"
-      :ctx="detail"
-      :company="selected"
-      management
-    />
-    <p v-if="selected.industry || selected.time_zone" class="text-sm text-muted-foreground wrap-anywhere">
-      {{ [selected.industry, selected.time_zone].filter(Boolean).join(' · ') }}
-    </p>
-    <CompanyMembers
-      v-if="canViewMembers"
-      v-bind="membersState"
-      :actor="actor"
-      :company="selected"
-      :states="states"
-      :busy="busy"
-      @setup="$emit('setup', $event)"
-      @load="$emit('load-members')"
-    />
-    <CoursePresetEditor
-      v-if="detail && !selected.archived_at && permissions.includes('courses.manage')"
-      :key="'presets-' + selected.id"
-      :company="selected.id"
-      :contacts="contactsState.rows"
-    />
-    <CompanyDispatch
-      v-if="detail && !selected.archived_at"
-      :key="'dispatch-' + selected.id"
-      :ctx="detail"
-      :company="selected"
-      @changed="$emit('refresh-contacts')"
-    />
-    <CompanyRoster
-      v-if="detail && !selected.archived_at"
-      :key="'roster-' + selected.id"
-      :ctx="detail"
-      :company="selected"
-    />
-    <CompanyParticipants
-      v-if="detail && !selected.archived_at && permissions.includes('courses.manage')"
-      :key="selected.id"
-      :ctx="detail"
-      :company="selected"
-    />
-    <CompanyContacts
-      v-bind="contactsState"
-      @load="$emit('load-contacts')"
-      @edit="$emit('edit-contact', $event)"
+      @deleted="removed"
     />
   </template>
 </template>

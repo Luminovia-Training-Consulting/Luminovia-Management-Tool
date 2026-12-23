@@ -61,8 +61,9 @@ test('enquiries expose a scoped detail and replay only an unchanged note after a
     return route.fulfill({ json: id })
   })
   await signIn(page, ['organisations.manage'])
-  if (page.viewportSize()!.width < 1024) await page.getByRole('button', { name: 'Navigation öffnen' }).click()
-  await page.getByRole('link', { name: 'Kundenanfragen', exact: true }).click()
+  // Kundenanfragen has no sidebar entry; it is reached from /admin and by direct link.
+  await page.goto('/enquiries')
+  await expect(page.getByRole('heading', { level: 1, name: 'Kundenanfragen' })).toBeVisible()
   await page.getByRole('link', { name: /Vue Schulung/ }).click()
   await expect(page.getByText('test@example.invalid', { exact: false })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Kursentwurf erstellen' })).toHaveCount(0)

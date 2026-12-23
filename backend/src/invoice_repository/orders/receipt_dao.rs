@@ -56,3 +56,22 @@ pub(super) async fn reserve(
     tx.commit().await?;
     Ok(inserted)
 }
+
+/// Reserve an additional confirmed-lecturer notification without creating a
+/// duplicate `private.customer_order_receipts` row (`claim_id` is UNIQUE).
+pub(super) async fn reserve_notice(
+    db: &mut PgConnection,
+    user: &str,
+    kind: &str,
+    key: &str,
+) -> Result<Option<(String, String)>> {
+    let (sql, args) = statement(
+        Query::insert()
+            .into_table(("private", "order_notices"))
+            .columns(["user_id", "kind", "resource_id"])
+            .values_panic([uuid(user), Expr::val(kind), uuid(key)])
+            .on_conflict(OnConflict::new().do_nothing().to_owned())
+            .returning(Query::returning().exprs([text("id"), text("created_at")])),
+    );
+    Ok(sqlx::query_as_with(sql, args).fetch_optional(db).await?)
+}

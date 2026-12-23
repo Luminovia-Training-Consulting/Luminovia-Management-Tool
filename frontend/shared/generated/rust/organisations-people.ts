@@ -185,6 +185,33 @@ export type PersonProfileInput = { p_user_id: string }
 
 export type SaveAccountProfileInput = { p_payload: JsonValue }
 
+export type ProfileDetailsPayload = {
+  country: string | null
+  teaching_experience: string | null
+  languages: Array<string>
+  labels: Array<string>
+}
+
+export type SaveProfileDetailsInput = { p_payload: ProfileDetailsPayload }
+
+export type ManagedProfileDetailsPayload = {
+  display_name: string
+  bio_de: string | null
+  bio_en: string | null
+  phone: string | null
+  time_zone: string
+  locale: string
+  country: string | null
+  teaching_experience: string | null
+  languages: Array<string>
+  labels: Array<string>
+}
+
+export type SaveManagedProfileDetailsInput = {
+  p_user_id: string
+  p_payload: ManagedProfileDetailsPayload
+}
+
 export type SessionDirectoryInput =
   | {
       p_lookup: 'roles'

@@ -6,6 +6,7 @@ import ChatGroupDirectory from '~/components/organisms/ChatGroupDirectory.vue'
 import ChatMentionsEditor from '~/components/organisms/ChatMentionsEditor.vue'
 import ChatMessageActions from '~/components/organisms/ChatMessageActions.vue'
 import ChatRoomSettings from '~/components/organisms/ChatRoomSettings.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import { useChatTools } from '~/composables/chat/useChatTools'
 import type { ChatMention, ChatMessage, ChatRoom } from '~/lib/chat-history'
 import { checkedMentions, type ChatTool } from '~/lib/chat-management'
@@ -65,7 +66,28 @@ const {
 </script>
 
 <template>
-  <PanelDrawer open :title="title[props.mode]" @update:open="!busy && emit('close')">
+  <Dialog
+    v-if="props.mode === 'directory'"
+    open
+    :title="title[props.mode]"
+    class="w-[min(42rem,calc(100%-2rem))]"
+    @update:open="!busy && emit('close')"
+  >
+    <AsyncState v-if="state" :state="state" @retry="retry++" />
+    <template v-else>
+      <ChatGroupDirectory
+        v-if="groups"
+        :data="groups"
+        :busy="busy"
+        :courses="courses"
+        :failed="Boolean(error)"
+        @search="searchCourses"
+        @apply="group"
+      />
+      <p v-if="error" role="alert" class="mt-4 text-destructive">{{ error }}</p>
+    </template>
+  </Dialog>
+  <PanelDrawer v-else open :title="title[props.mode]" @update:open="!busy && emit('close')">
     <AsyncState v-if="state" :state="state" @retry="retry++" />
     <template v-else>
       <ChatRoomSettings
@@ -77,14 +99,6 @@ const {
         :busy="busy"
         @apply="manage"
         @jump="emit('jump', $event)"
-      />
-      <ChatGroupDirectory
-        v-else-if="groups"
-        :data="groups"
-        :busy="busy"
-        :courses="courses"
-        @search="searchCourses"
-        @apply="group"
       />
       <ChatMentionsEditor
         v-else-if="props.mode === 'mentions' || mode === 'edit'"

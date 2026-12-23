@@ -269,7 +269,12 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
                 "mail",
                 "notification_id,occurrence_at",
                 "private.notification_email_outbox",
-                member("notification_id", "order_records", "notification_id"),
+                member("notification_id", "order_records", "notification_id").or(filtered_member(
+                    "notification_id",
+                    "order_notices",
+                    "id",
+                    Expr::col("kind").eq("customer_order_lecturer_confirmed"),
+                )),
                 "insert",
             ),
         ],
@@ -285,6 +290,9 @@ fn order_writer_retains_current_xid_and_recipient_scope() {
     assert!(sql.contains("email_confirmed_at"));
     assert!(sql.contains("insert(user_id,kind,resource_id) on private.order_notices"));
     for (view, gate) in [
+        ("order_mail", "order_records"),
+        ("order_mail", "order_notices"),
+        ("order_mail", "customer_order_lecturer_confirmed"),
         ("order_records", "luminovia.order_company"),
         ("order_records", "order_notices"),
         ("order_notices", "order_addresses"),

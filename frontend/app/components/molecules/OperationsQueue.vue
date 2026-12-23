@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import type { Tone } from '~/lib/tones'
 const props = withDefaults(
   defineProps<{ title: string; items: { title: string; detail: string; to: string }[]; accent?: Tone }>(),
@@ -20,7 +20,7 @@ watch(
   <Card :accent="accent" class="min-w-0 space-y-3 self-start rounded-2xl p-4 text-sm">
     <div class="flex items-center justify-between gap-2">
       <h2 class="font-display font-semibold">{{ title }}</h2>
-      <Badge>{{ items.length }}</Badge>
+      <Badge class="tabular-nums">{{ items.length }}</Badge>
     </div>
     <slot />
     <ul v-if="items.length" class="divide-y divide-hairline/80">
@@ -32,8 +32,11 @@ watch(
       </li>
     </ul>
     <p v-else class="text-muted-foreground">Keine Einträge.</p>
-    <Button v-if="count < items.length" size="sm" variant="outline" shape="pill" @click="count += 8"
-      >Weitere anzeigen</Button
-    >
+    <template v-if="count < items.length">
+      <p class="text-xs text-muted-foreground tabular-nums">
+        {{ Math.min(count, items.length) }} von {{ items.length }} angezeigt
+      </p>
+      <InfiniteSentinel :key="count" @visible="count += 8" />
+    </template>
   </Card>
 </template>

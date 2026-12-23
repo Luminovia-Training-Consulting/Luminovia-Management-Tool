@@ -3,7 +3,7 @@ use crate::invoice_repository::builder::{statement, text, uuid, uuid_set};
 use sea_query::{
     Expr, ExprTrait, Func, Order, Query, SelectStatement, extension::postgres::PgExpr,
 };
-use sqlx::{PgConnection, postgres::PgRow};
+use sqlx::{PgConnection, Row, postgres::PgRow};
 pub(super) const PAGE: usize = 250;
 fn overlap(start: &str, end: &str) -> SelectStatement {
     let at = |s: &str| {
@@ -21,29 +21,45 @@ async fn load(db: &mut PgConnection, q: &mut SelectStatement) -> sqlx::Result<Ve
     let (sql, args) = statement(q);
     sqlx::query_with(sql, args).fetch_all(db).await
 }
+/// Drives from the requested session window. Visibility is enforced by the
+/// `planner_course_slots` view, so only runs that own a visible session in range are
+/// resolved, never the whole run table.
 pub(super) async fn runs(
     db: &mut PgConnection,
     start: &str,
     end: &str,
     after: Option<&str>,
 ) -> sqlx::Result<Vec<PgRow>> {
-    let slots = overlap(start, end)
-        .column(("s", "id"))
-        .and_where(Expr::col(("s", "course_run_id")).equals(("r", "id")))
-        .take();
+    let mut windowed = overlap(start, end);
+    windowed
+        .expr_as(text("course_run_id"), "course_run_id")
+        .group_by_col(("s", "course_run_id"));
+    if let Some(after) = after {
+        windowed.and_where(Expr::col(("s", "course_run_id")).gt(uuid(after)));
+    }
+    let ids = load(
+        db,
+        windowed
+            .order_by(("s", "course_run_id"), Order::Asc)
+            .limit(PAGE as u64 + 1),
+    )
+    .await?
+    .iter()
+    .map(|row| row.try_get::<String, _>("course_run_id"))
+    .collect::<sqlx::Result<Vec<_>>>()?;
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
     let mut q = Query::select();
     for field in ["id", "template_id", "organisation_id"] {
         q.expr_as(text(field), field);
     }
-    q.columns(["time_zone", "title", "name"])
-        .from_as(("private", "planner_runs"), "r")
-        .and_where(Expr::exists(slots));
-    if let Some(after) = after {
-        q.and_where(Expr::col(("r", "id")).gt(uuid(after)));
-    }
     load(
         db,
-        q.order_by(("r", "id"), Order::Asc).limit(PAGE as u64 + 1),
+        q.columns(["time_zone", "title", "name"])
+            .from_as(("private", "planner_runs"), "r")
+            .and_where(uuid_set("id", &ids))
+            .order_by(("r", "id"), Order::Asc),
     )
     .await
 }

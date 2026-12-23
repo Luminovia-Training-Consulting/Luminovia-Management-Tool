@@ -1,22 +1,28 @@
 <script setup lang="ts">
-import { CalendarDays, ClipboardCheck, Hourglass } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { CalendarDays, ClipboardCheck, ExternalLink, Hourglass } from 'lucide-vue-next'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import {
   readinessOverview,
   progressLabels,
   checkLabels,
   type ReadinessOverviewItem,
 } from '~/lib/course-readiness'
-import { courseTime } from '~/lib/course-library'
+import { coursePage, courseRequest, courseTime, courseTitle, type CourseSummary } from '~/lib/course-library'
 import { accentCardClass, featureAccent } from '~/lib/feature-accents'
 import { cn } from '~/lib/utils'
 import ProgressRing from '~/components/atoms/ProgressRing.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Badge from '~/components/ui/Badge.vue'
+import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+const portal = usePortal()
+const { session } = usePortalAuth()
 const past = ref(false)
 const own = ref(false)
 const search = ref('')
@@ -24,6 +30,40 @@ const { value, status, reload } = useCourseQuery(
   () => String(past.value),
   (ctx) => readinessOverview(ctx, past.value),
 )
+const needsFallback = computed(() => Array.isArray(value.value) && value.value.length === 0)
+const { roles } = useSessionRoles(() => needsFallback.value)
+const isClient = computed(() => roles.value.includes('client'))
+const fallbackRuns = shallowRef<CourseSummary[]>([])
+const fallbackLoading = ref(false)
+let fallbackController: AbortController | undefined
+
+watch(
+  [needsFallback, isClient, () => session.value?.user.id, () => session.value?.access_token],
+  async ([empty, client, userId]) => {
+    fallbackController?.abort()
+    fallbackController = undefined
+    fallbackRuns.value = []
+    fallbackLoading.value = false
+    if (!empty || !client || !userId || !portal) return
+    const controller = new AbortController()
+    fallbackController = controller
+    fallbackLoading.value = true
+    try {
+      const { data, error } = await portal
+        .rpc('course_library', courseRequest(userId, undefined, false))
+        .abortSignal(controller.signal)
+      if (controller.signal.aborted || error) return
+      fallbackRuns.value = coursePage(data)
+    } catch {
+      // Leave fallback list empty; normal empty state stays visible.
+    } finally {
+      if (!controller.signal.aborted) fallbackLoading.value = false
+    }
+  },
+  { immediate: true },
+)
+onScopeDispose(() => fallbackController?.abort())
+
 const rows = computed(() =>
   value.value?.filter(
     (item) =>
@@ -34,6 +74,12 @@ const rows = computed(() =>
         .includes(search.value.trim().toLowerCase()),
   ),
 )
+const filteredFallbackRuns = computed(() => {
+  const needle = search.value.trim().toLowerCase()
+  return fallbackRuns.value.filter((run) =>
+    [courseTitle(run), run.organisations?.name ?? ''].join(' ').toLowerCase().includes(needle),
+  )
+})
 const responsibilities = {
   management: 'Verwaltung',
   company: 'Unternehmen',
@@ -64,7 +110,60 @@ function openChecks(row: ReadinessOverviewItem) {
     /><Checkbox v-model="own">Meine Kurse</Checkbox
     ><Checkbox v-model="past">Vergangene einschließen</Checkbox>
   </Card>
-  <AsyncState v-if="!rows" :state="status" @retry="reload" />
+  <AsyncState
+    v-if="!rows || (needsFallback && fallbackLoading)"
+    :state="!rows ? status : 'loading'"
+    @retry="reload"
+  />
+  <template v-else-if="!rows.length && isClient && filteredFallbackRuns.length">
+    <p class="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+      {{ filteredFallbackRuns.length }} {{ filteredFallbackRuns.length === 1 ? 'Kurs' : 'Kurse' }}
+    </p>
+    <ul class="grid gap-4 md:grid-cols-2">
+      <li v-for="run in filteredFallbackRuns" :key="run.id" class="min-w-0">
+        <article
+          :class="
+            cn(
+              'grid h-full gap-4 rounded-2xl border border-hairline/90 p-5 text-sm shadow-xs',
+              accentCardClass(featureAccent(run.id)),
+            )
+          "
+        >
+          <div class="flex items-start justify-between gap-2">
+            <span
+              :class="cn('grid size-10 shrink-0 place-items-center rounded-xl', featureAccent(run.id).chip)"
+            >
+              <ClipboardCheck class="size-5" aria-hidden="true" />
+            </span>
+            <Badge :variant="run.archived_at ? 'outline' : run.published ? 'success' : 'secondary'">
+              {{ run.archived_at ? 'Archiviert' : run.published ? 'Veröffentlicht' : 'Entwurf' }}
+            </Badge>
+          </div>
+          <div class="grid min-w-0 gap-1 wrap-anywhere">
+            <h3 class="font-display text-lg leading-snug font-bold tracking-tight">
+              {{ courseTitle(run) }}
+            </h3>
+            <p v-if="run.organisations?.name" class="text-muted-foreground">{{ run.organisations.name }}</p>
+            <p v-if="run.course_sessions[0]" class="inline-flex items-center gap-2 tabular-nums">
+              <CalendarDays :class="cn('size-4 shrink-0', featureAccent(run.id).ink)" aria-hidden="true" />
+              {{ courseTime(run.course_sessions[0].starts_at, run.time_zone) }}
+            </p>
+          </div>
+          <div class="mt-auto flex flex-wrap gap-2">
+            <Button size="sm" variant="accent" shape="pill" as-child>
+              <NuxtLink :to="'/readiness/' + run.id">Vorbereitung öffnen</NuxtLink>
+            </Button>
+            <Button size="sm" variant="outline" shape="pill" as-child>
+              <NuxtLink :to="{ path: '/courses', query: { run: run.id } }">
+                <ExternalLink class="size-4" aria-hidden="true" />
+                Kurs öffnen
+              </NuxtLink>
+            </Button>
+          </div>
+        </article>
+      </li>
+    </ul>
+  </template>
   <AsyncState v-else-if="!rows.length" state="empty" />
   <template v-else>
     <p class="text-sm text-muted-foreground tabular-nums" aria-live="polite">

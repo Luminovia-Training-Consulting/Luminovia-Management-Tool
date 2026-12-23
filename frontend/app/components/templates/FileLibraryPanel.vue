@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
 import { ref, shallowRef, watch } from 'vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FileFiltersBar from '~/components/organisms/FileFiltersBar.vue'
 import FileList from '~/components/organisms/FileList.vue'
-import Button from '~/components/ui/Button.vue'
 import { saveBlob } from '~/lib/document-download'
 import { fileArchive } from '~/lib/file-batch'
 import { discoverFiles, type LibraryFile } from '~/lib/files'
@@ -165,5 +165,5 @@ watch(
   <AsyncState v-if="loading" state="loading" />
   <AsyncState v-else-if="error" :state="error" @retry="load" />
   <AsyncState v-else-if="!rows.length" state="empty" message="Keine passenden Dateien gefunden." />
-  <Button v-else-if="more" variant="outline" @click="load">Weitere Dateien</Button>
+  <InfiniteSentinel v-else-if="more" @visible="load" />
 </template>

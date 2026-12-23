@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { BookOpen, FileJson, FileSignature, Wallet } from 'lucide-vue-next'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import CompanyContracts from '~/components/templates/CompanyContracts.vue'
 import CompanyDispatch from '~/components/templates/CompanyDispatch.vue'
-import CompanyParticipants from '~/components/templates/CompanyParticipants.vue'
+const CompanyParticipants = defineAsyncComponent(
+  () => import('~/components/templates/CompanyParticipants.vue'),
+)
 import CompanyRoster from '~/components/templates/CompanyRoster.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
@@ -29,6 +32,7 @@ const tabItems = [
   { value: 'roster', label: 'Dozenten & Sperren' },
   { value: 'dispatch', label: 'Klassen & Standardkontakt' },
   { value: 'participants', label: 'Teilnehmende' },
+  { value: 'contracts', label: 'Rahmenverträge' },
 ]
 
 watch(
@@ -169,6 +173,16 @@ const selfCtx = computed<CompanyContext | undefined>(() => {
             :company="selectedCompany"
             auto-load
             embedded
+          />
+        </Card>
+      </template>
+      <template #contracts>
+        <Card accent="lilac" class="rounded-2xl p-5">
+          <CompanyContracts
+            :key="'contracts-' + selectedCompany.id"
+            :ctx="selfCtx"
+            :company="selectedCompany"
+            auto-open
           />
         </Card>
       </template>

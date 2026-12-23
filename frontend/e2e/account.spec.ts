@@ -63,3 +63,30 @@ test('requires a login and checks the active account before a confirmed password
   await expect(page.getByText('Dein Passwort wurde geändert.')).toBeVisible()
   expect(calls).toEqual(['email', 'password'])
 })
+test('keeps the chosen colour scheme when stored preferences differ and saves changes best-effort', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('luminovia.theme', 'light'))
+  await signIn(page, [])
+  const saved: unknown[] = []
+  await page.route('**/backend/**', (route) => {
+    const path = new URL(route.request().url()).pathname.split('/').pop()!
+    if (path === 'ui_preferences')
+      return route.fulfill({
+        json: { theme: 'dark', language: 'de', sidebar_collapsed: false, version: 1 },
+      })
+    if (path === 'save_ui_preferences') {
+      saved.push(route.request().postDataJSON().p_patch)
+      return route.fulfill({ status: 500, json: { code: 'XX000', message: 'unavailable' } })
+    }
+    return route.fallback()
+  })
+  await page.goto('/security')
+  const scheme = page.getByRole('combobox', { name: 'Farbschema' })
+  await expect(scheme).toHaveValue('light')
+  await expect(page.locator('html')).not.toHaveClass(/dark/)
+  await scheme.selectOption('dark')
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect.poll(() => saved).toEqual([{ theme: 'dark', language: 'de' }])
+  await expect(page.locator('html')).toHaveClass(/dark/)
+})

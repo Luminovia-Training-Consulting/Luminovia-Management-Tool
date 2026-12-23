@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import CourseClassSelector from '~/components/organisms/CourseClassSelector.vue'
 import CoursePlanForm from '~/components/organisms/CoursePlanForm.vue'
 import CourseSeriesReview from '~/components/organisms/CourseSeriesReview.vue'
@@ -51,8 +51,9 @@ const {
 </script>
 
 <template>
-  <PanelDrawer
+  <Dialog
     open
+    class="max-h-[90dvh] w-[min(64rem,calc(100%-2rem))]"
     :title="mode === 'series' ? 'Kursserie planen' : run ? 'Durchführung bearbeiten' : 'Durchführung planen'"
     :description="run ? courseTitle(run) : 'Neue Durchführungen werden als Entwurf angelegt.'"
     @update:open="!$event && close()"
@@ -133,5 +134,5 @@ const {
       </div>
     </form>
     <p v-else role="alert">Keine Berechtigung für die Kursplanung.</p>
-  </PanelDrawer>
+  </Dialog>
 </template>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import NotificationRow from '~/components/molecules/NotificationRow.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Button from '~/components/ui/Button.vue'
 import type { NotificationItem } from '~/lib/notifications'
 import type { NotificationAction } from '~/lib/notification-actions'
 
@@ -34,7 +34,5 @@ const emit = defineEmits<{
       />
     </ul>
   </section>
-  <Button v-if="hasMore" variant="outline" shape="pill" :disabled="busy" @click="emit('loadMore')"
-    >Weitere laden</Button
-  >
+  <InfiniteSentinel v-if="hasMore && !busy" @visible="emit('loadMore')" />
 </template>

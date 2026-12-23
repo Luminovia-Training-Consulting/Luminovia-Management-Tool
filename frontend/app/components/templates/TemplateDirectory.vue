@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { useRoute } from '#app'
 import { FileJson, Plus } from 'lucide-vue-next'
-import { computed } from 'vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import TemplateRemovalNotices from '~/components/molecules/TemplateRemovalNotices.vue'
@@ -8,11 +8,13 @@ import TemplateDirectoryList from '~/components/organisms/TemplateDirectoryList.
 import TemplateDirectoryInspector from '~/components/templates/TemplateDirectoryInspector.vue'
 import Button from '~/components/ui/Button.vue'
 import { useTemplateDirectory } from '~/composables/templates/useTemplateDirectory'
-import { useSessionRoles } from '~/composables/useSessionRoles'
-import { mayPlan } from '~/lib/course-planning'
+
+const route = useRoute()
 
 const {
-  permissions,
+  canPlan,
+  canManage,
+  roles,
   editor,
   search,
   rows,
@@ -34,6 +36,7 @@ const {
   success,
   accessError,
   retry,
+  owners,
   listItems,
   canShowActions,
   saved,
@@ -44,10 +47,7 @@ const {
   preview,
   confirm,
   execute,
-} = useTemplateDirectory()
-
-const { roles } = useSessionRoles(() => !mayPlan(permissions.value))
-const isCompany = computed(() => roles.value.includes('client'))
+} = useTemplateDirectory(() => (typeof route.query.search === 'string' ? route.query.search : ''))
 </script>
 
 <template>
@@ -59,13 +59,8 @@ const isCompany = computed(() => roles.value.includes('client'))
         title="Kursvorlagen"
         description="Vorlagen anlegen, strukturieren und für neue Durchführungen wiederverwenden."
       >
-        <template v-if="mayPlan(permissions) || isCompany" #actions>
-          <Button
-            v-if="mayPlan(permissions)"
-            shape="pill"
-            :disabled="saving || reviewing"
-            @click="editor = 'new'"
-          >
+        <template v-if="canManage" #actions>
+          <Button shape="pill" :disabled="saving || reviewing" @click="editor = 'new'">
             <Plus aria-hidden="true" />
             Vorlage anlegen
           </Button>
@@ -101,6 +96,7 @@ const isCompany = computed(() => roles.value.includes('client'))
         :list-failure="listFailure"
         :more="more"
         :saving="saving"
+        :owners="owners"
         @select="select"
         @review="preview"
         @load="load"
@@ -111,6 +107,9 @@ const isCompany = computed(() => roles.value.includes('client'))
       v-model:acknowledged="acknowledged"
       v-model:confirmation="confirmation"
       :selected="selected"
+      :owners="owners"
+      :roles="roles"
+      :can-plan="canPlan"
       :show-actions="canShowActions"
       :reviewing="reviewing"
       :removable="selected ? removable(selected) : false"

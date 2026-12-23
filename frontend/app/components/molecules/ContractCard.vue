@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Trash2 } from 'lucide-vue-next'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import type { Contract } from '~/lib/contracts'
+import { getDateTimeFormatter } from '~/lib/format-cache'
 
-defineProps<{
+const props = defineProps<{
   contract: Contract
   manager: boolean
   mine: boolean
@@ -14,6 +16,7 @@ defineProps<{
   busy: boolean
   confirmKey: string
   deletable?: boolean
+  timeZone?: string
 }>()
 const emit = defineEmits<{
   download: [contract: Contract]
@@ -22,12 +25,44 @@ const emit = defineEmits<{
   remove: [contract: Contract]
 }>()
 
-const date = new Intl.DateTimeFormat('de', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-  timeZone: 'Europe/Berlin',
+const resolvedTimeZone = computed(
+  () => props.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin',
+)
+const date = computed(() => {
+  try {
+    return getDateTimeFormatter('de-DE', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: resolvedTimeZone.value,
+    })
+  } catch {
+    return getDateTimeFormatter('de-DE', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: 'Europe/Berlin',
+    })
+  }
 })
-const display = (instant: string) => date.format(new Date(instant))
+const display = (instant: string) => date.value.format(new Date(instant))
+
+const statusLabels: Record<string, string> = {
+  active: 'Aktiv',
+  expired: 'Abgelaufen',
+  draft: 'Entwurf',
+  pending: 'Ausstehend',
+  archived: 'Archiviert',
+  cancelled: 'Storniert',
+}
+function statusLabel(status: string) {
+  return statusLabels[status] ?? status
+}
+function statusVariant(status: string) {
+  if (status === 'active') return 'success'
+  if (status === 'expired' || status === 'archived') return 'neutral'
+  if (status === 'cancelled') return 'destructive'
+  if (status === 'pending') return 'warning'
+  return 'outline'
+}
 </script>
 <template>
   <Card
@@ -36,18 +71,7 @@ const display = (instant: string) => date.format(new Date(instant))
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-display font-semibold wrap-anywhere">{{ contract.title }}</h3>
-      <Badge
-        :variant="
-          contract.status === 'active' ? 'success' : contract.status === 'expired' ? 'neutral' : 'outline'
-        "
-        >{{
-          contract.status === 'active'
-            ? 'Aktiv'
-            : contract.status === 'expired'
-              ? 'Abgelaufen'
-              : contract.status
-        }}</Badge
-      >
+      <Badge :variant="statusVariant(contract.status)">{{ statusLabel(contract.status) }}</Badge>
     </div>
     <p v-if="manager" class="font-medium wrap-anywhere">{{ contract.user_name }}</p>
     <p class="text-muted-foreground tabular-nums">

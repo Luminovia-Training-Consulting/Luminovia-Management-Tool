@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Search } from 'lucide-vue-next'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Button from '~/components/ui/Button.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Select from '~/components/ui/Select.vue'
@@ -48,8 +49,6 @@ defineEmits<{ search: []; next: [] }>()
         </option></Select
       >
     </label>
-    <Button v-if="more" size="sm" variant="outline" :disabled="disabled || busy" @click="$emit('next')"
-      >Weitere Treffer</Button
-    >
+    <InfiniteSentinel v-if="more" @visible="!disabled && !busy && $emit('next')" />
   </div>
 </template>

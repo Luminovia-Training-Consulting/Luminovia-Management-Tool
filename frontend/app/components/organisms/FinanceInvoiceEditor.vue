@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Check, ReceiptText } from 'lucide-vue-next'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import Input from '~/components/ui/Input.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import { money } from '~/lib/finance'
 import { dueDate, invoiceQuote, type InvoiceDraft, type InvoicePDF } from '~/lib/finance-actions'
@@ -23,6 +24,9 @@ const quote = computed(() => invoiceQuote(props.choices, model.value.claims))
 const due = computed(() => dueDate(model.value.issued, model.value.due))
 const search = ref('')
 const limit = ref(25)
+watch(search, () => {
+  limit.value = 25
+})
 const visible = computed(() =>
   props.choices.filter((item) => item.title.toLowerCase().includes(search.value.trim().toLowerCase())),
 )
@@ -69,10 +73,10 @@ function toggle(id: string) {
             }}</span>
           </Button>
         </li>
+        <li v-if="visible.length > limit" aria-hidden="true">
+          <InfiniteSentinel margin="120px" @visible="limit += 25" />
+        </li>
       </ul>
-      <Button v-if="visible.length > limit" variant="tinted" shape="pill" @click="limit += 25"
-        >Weitere Aufträge</Button
-      >
       <p v-if="quote" class="font-semibold tabular-nums" aria-live="polite">
         {{ model.claims.length }} ausgewählt · {{ money(quote.total, quote.currency) }}
       </p>

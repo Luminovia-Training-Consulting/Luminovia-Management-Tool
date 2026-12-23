@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRuntimeConfig } from '#app'
 import { downloadCourseDocument } from '~/lib/document-download'
 import { uploadOutline, type CourseAttachment } from '~/lib/course-attachment'
@@ -13,8 +13,13 @@ import {
   changeReadiness,
   progressLabels,
   checkLabels,
+  readinessReceiptSchema,
+  readinessTaskInputSchema,
   type ReadinessChange,
+  type ReadinessTask,
 } from '~/lib/course-readiness'
+import { courseRpc } from '~/lib/course-request'
+import { changedTime, localTime } from '~/lib/course-clock'
 import {
   changeClassroom,
   readWorkspace,
@@ -27,7 +32,7 @@ import { invoiceDate } from '~/lib/finance'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import ReadinessSettings from '~/components/organisms/ReadinessSettings.vue'
+const ReadinessSettings = defineAsyncComponent(() => import('~/components/organisms/ReadinessSettings.vue'))
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import ProgressRing from '~/components/atoms/ProgressRing.vue'
 import { featureAccent } from '~/lib/feature-accents'
@@ -38,6 +43,7 @@ import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Input from '~/components/ui/Input.vue'
+import Select from '~/components/ui/Select.vue'
 
 const props = defineProps<{ id: string }>()
 const config = useRuntimeConfig().public
@@ -50,9 +56,17 @@ const examMarked = ref(false)
 const workspace = shallowRef<CourseWorkspace | null>(null)
 const companyPlatform = ref(false)
 const meetingUrl = ref('')
+const directMeetingUrl = ref('')
 const accessBusy = ref(false)
 const accessNotice = ref('')
 const accessError = ref('')
+const editingTaskId = ref('')
+const editTaskTitle = ref('')
+const editTaskResponsible = ref('')
+const editTaskDue = ref('')
+const editTaskRequired = ref(false)
+const editTaskError = ref('')
+const confirmArchiveTaskId = ref('')
 let accessController: AbortController | undefined
 
 const {
@@ -70,6 +84,9 @@ const {
   (ctx) => {
     confirm.value = false
     examMarked.value = false
+    editingTaskId.value = ''
+    confirmArchiveTaskId.value = ''
+    editTaskError.value = ''
     return readReadiness(ctx, props.id)
   },
 )
@@ -77,6 +94,14 @@ const {
 onScopeDispose(() => {
   accessController?.abort()
 })
+
+watch(
+  row,
+  (current) => {
+    directMeetingUrl.value = current?.settings.meeting_url ?? ''
+  },
+  { immediate: true },
+)
 
 watch(
   [row, () => session.value?.access_token, () => capabilities.value?.lms],
@@ -131,14 +156,23 @@ const canEditCompanyAccess = computed(() =>
     workspace.value.link?.can_edit,
   ),
 )
+const canEditDirectMeetingUrl = computed(() =>
+  Boolean(row.value && !capabilities.value?.lms && row.value.can_manage),
+)
+const showCompanyDeliveryLink = computed(() =>
+  Boolean(row.value && !capabilities.value?.lms && row.value.company_preparation),
+)
 const accessTaskExists = computed(() =>
   Boolean(row.value?.tasks.some((task) => task.title.toLowerCase().includes('zugang') && !task.completed_at)),
 )
 const canMarkExam = computed(() =>
   Boolean(
+    capabilities.value?.lms === true &&
     row.value?.exam_decision &&
-    (row.value.exam_decision.state === 'required' || row.value.exam_decision.state === 'prepared') &&
-    (row.value.can_manage || isAssignedLecturer.value),
+    (row.value.exam_decision.state === 'required' ||
+      row.value.exam_decision.state === 'undecided' ||
+      row.value.exam_decision.state === 'prepared') &&
+    ((row.value.can_manage && !row.value.company_preparation) || isAssignedLecturer.value),
   ),
 )
 
@@ -147,6 +181,111 @@ function change(action: ReadinessChange) {
     const result = await changeReadiness(ctx, data, action)
     if (action.kind === 'prepareExam') examMarked.value = true
     return result
+  })
+}
+
+function saveDirectMeetingUrl() {
+  const current = row.value
+  if (!current || !current.can_manage) return
+  accessError.value = ''
+  const trimmed = directMeetingUrl.value.trim()
+  if (trimmed && !meetingHref(trimmed)) {
+    accessError.value = 'Bitte einen gültigen HTTPS-Link ohne Zugangsdaten eingeben.'
+    return
+  }
+  change({
+    kind: 'settings',
+    settings: {
+      materials_required: current.settings.materials_required,
+      customer_required: current.settings.customer_required,
+      contact_required: current.settings.contact_required,
+      agreement_required: current.settings.agreement_required,
+      instructions_required: current.settings.instructions_required,
+      instructions: current.settings.instructions,
+      meeting_url: trimmed,
+      preparation_deadline: current.settings.preparation_deadline,
+    },
+  })
+}
+
+function startEditTask(task: ReadinessTask) {
+  confirmArchiveTaskId.value = ''
+  editingTaskId.value = task.id
+  editTaskTitle.value = task.title
+  editTaskResponsible.value = task.responsible_user_id
+  editTaskDue.value = localTime(task.due_at)
+  editTaskRequired.value = task.required
+  editTaskError.value = ''
+}
+
+function cancelEditTask() {
+  editingTaskId.value = ''
+  editTaskError.value = ''
+}
+
+function saveEditedTask(task: ReadinessTask) {
+  const title = editTaskTitle.value.trim()
+  if (!title) {
+    editTaskError.value = 'Bitte einen Titel eingeben.'
+    return
+  }
+  let dueAt: string | null
+  try {
+    dueAt = changedTime(editTaskDue.value, task.due_at)
+  } catch {
+    editTaskError.value = 'Bitte die Fälligkeit prüfen.'
+    return
+  }
+  editTaskError.value = ''
+  const parsed = readinessTaskInputSchema.safeParse({
+    title,
+    responsible_user_id: editTaskResponsible.value,
+    required: editTaskRequired.value,
+    due_at: dueAt,
+    archived: false,
+  })
+  if (!parsed.success) {
+    editTaskError.value = 'Bitte die Aufgabendaten prüfen.'
+    return
+  }
+  void save(async (ctx, data) => {
+    if (!data.can_manage) throw new Error('denied')
+    const receipt = readinessReceiptSchema.parse(
+      await courseRpc(ctx, 'save_readiness_task', {
+        p_course_run_id: data.id,
+        p_task_id: task.id,
+        p_expected_version: task.version,
+        p_request_id: crypto.randomUUID(),
+        p_payload: parsed.data,
+      }),
+    )
+    editingTaskId.value = ''
+    return receipt
+  })
+}
+
+function archiveTask(task: ReadinessTask) {
+  const parsed = readinessTaskInputSchema.safeParse({
+    title: task.title,
+    responsible_user_id: task.responsible_user_id,
+    required: task.required,
+    due_at: task.due_at,
+    archived: true,
+  })
+  if (!parsed.success) return
+  void save(async (ctx, data) => {
+    if (!data.can_manage) throw new Error('denied')
+    const receipt = readinessReceiptSchema.parse(
+      await courseRpc(ctx, 'save_readiness_task', {
+        p_course_run_id: data.id,
+        p_task_id: task.id,
+        p_expected_version: task.version,
+        p_request_id: crypto.randomUUID(),
+        p_payload: parsed.data,
+      }),
+    )
+    confirmArchiveTaskId.value = ''
+    return receipt
   })
 }
 
@@ -312,24 +451,39 @@ function formatDay(value: string) {
         class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3"
       >
         <p>{{ checkLabels[check.code] }} · {{ responsibilities[check.responsible] }}</p>
-        <Badge :variant="check.complete ? 'success' : check.blocking ? 'destructive' : 'warning'">
-          {{ check.complete ? 'Erledigt' : check.blocking ? 'Blockiert' : 'Offen' }}
-        </Badge>
-        <Button
-          v-if="
-            check.code === 'sessions' && !check.complete && row.can_manage && row.staffed && row.starts_at
-          "
-          variant="tinted"
-          size="sm"
-          shape="pill"
-          @click="change({ kind: 'sessions' })"
-          ><CheckCircle2 aria-hidden="true" />Termine bestätigen</Button
-        >
+        <div class="flex flex-wrap items-center gap-2">
+          <Button v-if="check.href" variant="link" size="sm" as-child>
+            <NuxtLink :to="check.href">Öffnen</NuxtLink>
+          </Button>
+          <Badge :variant="check.complete ? 'success' : check.blocking ? 'destructive' : 'warning'">
+            {{ check.complete ? 'Erledigt' : check.blocking ? 'Blockiert' : 'Offen' }}
+          </Badge>
+          <Button
+            v-if="
+              check.code === 'sessions' &&
+              !check.complete &&
+              row.can_manage &&
+              !row.company_preparation &&
+              row.staffed &&
+              row.starts_at
+            "
+            variant="tinted"
+            size="sm"
+            shape="pill"
+            @click="change({ kind: 'sessions' })"
+            ><CheckCircle2 aria-hidden="true" />Termine bestätigen</Button
+          >
+        </div>
       </div>
       <ReadinessSettings v-if="row.can_manage" :course="row" @change="change" />
     </Card>
     <Card
-      v-if="canEditCompanyAccess || (row.can_manage && !accessTaskExists)"
+      v-if="
+        canEditCompanyAccess ||
+        canEditDirectMeetingUrl ||
+        showCompanyDeliveryLink ||
+        (row.can_manage && !accessTaskExists)
+      "
       accent="mint"
       class="grid gap-3 rounded-2xl"
     >
@@ -361,6 +515,33 @@ function formatDay(value: string) {
           {{ accessBusy ? 'Wird gespeichert …' : 'Zugang speichern' }}
         </Button>
       </template>
+      <template v-else-if="canEditDirectMeetingUrl">
+        <FieldLabel label="Meeting- oder Kurslink (HTTPS)">
+          <Input
+            v-model="directMeetingUrl"
+            type="url"
+            maxlength="2000"
+            placeholder="https://..."
+            :disabled="busy"
+          />
+        </FieldLabel>
+        <Alert v-if="accessError" tone="destructive">{{ accessError }}</Alert>
+        <Button shape="pill" class="justify-self-start" :disabled="busy" @click="saveDirectMeetingUrl">
+          Meeting-Link speichern
+        </Button>
+      </template>
+      <Button
+        v-if="showCompanyDeliveryLink"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        class="justify-self-start"
+        as-child
+      >
+        <NuxtLink :to="{ path: '/courses', query: { run: id, view: 'course', section: 'delivery' } }">
+          <ExternalLink aria-hidden="true" />Ort &amp; Zugang einrichten
+        </NuxtLink>
+      </Button>
       <Button
         v-if="row.can_manage && !accessTaskExists"
         variant="accent"
@@ -522,30 +703,107 @@ function formatDay(value: string) {
     </Card>
     <Card v-if="row.tasks.length" accent="peach" class="grid gap-3 rounded-2xl"
       ><h3 class="font-display text-base font-bold tracking-tight">Aufgaben</h3>
-      <div
-        v-for="task in row.tasks"
-        :key="task.id"
-        class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3"
-      >
-        <div class="space-y-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <p>{{ task.title }}</p>
-            <Badge :variant="task.completed_at ? 'success' : 'warning'">
-              {{ task.completed_at ? 'Erledigt' : 'Offen' }}
-            </Badge>
-          </div>
-          <p class="text-muted-foreground tabular-nums">
-            {{ task.responsible_name }} {{ task.due_at ? courseTime(task.due_at, row.time_zone) : '' }}
-          </p>
-        </div>
-        <Button
-          v-if="task.can_complete"
-          variant="tinted"
-          size="sm"
-          shape="pill"
-          @click="change({ kind: 'task', id: task.id })"
-          >{{ task.completed_at ? 'Wieder öffnen' : 'Erledigen' }}</Button
+      <div v-for="task in row.tasks" :key="task.id" class="grid gap-3 border-t border-hairline/80 pt-3">
+        <form
+          v-if="row.can_manage && editingTaskId === task.id"
+          class="grid min-w-0 gap-3"
+          @submit.prevent="saveEditedTask(task)"
         >
+          <FieldLabel label="Titel">
+            <Input v-model="editTaskTitle" maxlength="500" required :disabled="busy" />
+          </FieldLabel>
+          <FieldLabel label="Zuständige Person">
+            <Select v-model="editTaskResponsible" :disabled="busy">
+              <option
+                v-if="!row.responsible_people.some((person) => person.id === task.responsible_user_id)"
+                :value="task.responsible_user_id"
+              >
+                {{ task.responsible_name }}
+              </option>
+              <option v-for="person in row.responsible_people" :key="person.id" :value="person.id">
+                {{ person.display_name }}
+              </option>
+            </Select>
+          </FieldLabel>
+          <FieldLabel label="Fälligkeit (Ortszeit dieses Geräts)">
+            <Input v-model="editTaskDue" type="datetime-local" :disabled="busy" />
+          </FieldLabel>
+          <Checkbox v-model="editTaskRequired" :disabled="busy">Erforderlich</Checkbox>
+          <Alert v-if="editTaskError" tone="destructive">{{ editTaskError }}</Alert>
+          <div class="flex flex-wrap gap-2">
+            <Button type="submit" size="sm" shape="pill" :disabled="busy">Speichern</Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              shape="pill"
+              :disabled="busy"
+              @click="cancelEditTask"
+            >
+              Abbrechen
+            </Button>
+          </div>
+        </form>
+        <div v-else class="flex flex-wrap items-center justify-between gap-2">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <p>{{ task.title }}</p>
+              <Badge :variant="task.completed_at ? 'success' : 'warning'">
+                {{ task.completed_at ? 'Erledigt' : 'Offen' }}
+              </Badge>
+              <Badge v-if="task.required" variant="outline">Erforderlich</Badge>
+            </div>
+            <p class="text-muted-foreground tabular-nums">
+              {{ task.responsible_name }} {{ task.due_at ? courseTime(task.due_at, row.time_zone) : '' }}
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button
+              v-if="task.can_complete"
+              variant="tinted"
+              size="sm"
+              shape="pill"
+              @click="change({ kind: 'task', id: task.id })"
+              >{{ task.completed_at ? 'Wieder öffnen' : 'Erledigen' }}</Button
+            >
+            <template v-if="row.can_manage">
+              <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="startEditTask(task)">
+                Bearbeiten
+              </Button>
+              <template v-if="confirmArchiveTaskId === task.id">
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  shape="pill"
+                  :disabled="busy"
+                  @click="archiveTask(task)"
+                >
+                  Archivieren bestätigen
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  shape="pill"
+                  :disabled="busy"
+                  @click="confirmArchiveTaskId = ''"
+                >
+                  Abbrechen
+                </Button>
+              </template>
+              <Button
+                v-else
+                variant="outline"
+                size="sm"
+                shape="pill"
+                class="text-danger"
+                :disabled="busy"
+                @click="confirmArchiveTaskId = task.id"
+              >
+                Archivieren
+              </Button>
+            </template>
+          </div>
+        </div>
       </div></Card
     >
     <Button variant="tinted" shape="pill" class="justify-self-start" @click="reload"

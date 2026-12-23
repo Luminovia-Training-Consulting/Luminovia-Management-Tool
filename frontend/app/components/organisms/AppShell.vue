@@ -1,6 +1,15 @@
 <script setup lang="ts">
-import { House, Layers, Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { House, Keyboard, Menu, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-vue-next'
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+} from 'vue'
 import { RouterLink } from 'vue-router'
 import ShellNavigation from '~/components/organisms/ShellNavigation.vue'
 import type { NavigationGroupData } from '~/components/molecules/NavigationGroup.vue'
@@ -8,6 +17,9 @@ import HeaderSearch from '~/components/molecules/HeaderSearch.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import Button from '~/components/ui/Button.vue'
 import { cn } from '~/lib/utils'
+
+const CommandPalette = defineAsyncComponent(() => import('~/components/molecules/CommandPalette.vue'))
+const ShortcutsDialog = defineAsyncComponent(() => import('~/components/organisms/ShortcutsDialog.vue'))
 
 type Theme = 'light' | 'dark' | 'system'
 const props = withDefaults(
@@ -17,6 +29,7 @@ const props = withDefaults(
     subtitle?: string
     build: string | number
     brand?: string
+    /** Logo shown next to the brand name; defaults to the static Luminovia mark. */
     brandLogo?: string
     collapsed?: boolean
     mobileOpen?: boolean
@@ -31,6 +44,7 @@ const props = withDefaults(
   }>(),
   {
     brand: 'Luminovia',
+    brandLogo: '/brand/luminovia-logo-mark-160.webp',
     collapsed: false,
     mobileOpen: false,
     theme: 'system',
@@ -50,6 +64,17 @@ const emit = defineEmits<{
 }>()
 
 const main = ref<HTMLElement>()
+const paletteOpen = ref(false)
+const paletteLoaded = ref(false)
+const shortcutsOpen = ref(false)
+const shortcutsLoaded = ref(false)
+watch(
+  paletteOpen,
+  (open) => {
+    if (open) paletteLoaded.value = true
+  },
+  { flush: 'sync' },
+)
 const navigation = computed(() => ({
   groups: props.groups,
   build: props.build,
@@ -57,12 +82,111 @@ const navigation = computed(() => ({
   showSignOut: props.showSignOut,
   signingOut: props.signingOut,
 }))
+const chordTargets = computed<Record<string, string>>(() => {
+  const allowed = new Set(props.groups.flatMap((group) => group.items.map((item) => item.to)))
+  const targets: Record<string, string> = {}
+  if (props.homeTo && (props.groups.length > 0 || allowed.has(props.homeTo))) targets.o = props.homeTo
+  if (allowed.has('/courses')) targets.c = '/courses'
+  else if (allowed.has('/learning')) targets.c = '/learning'
+  if (allowed.has('/calendar')) targets.k = '/calendar'
+  else if (allowed.has('/timetable')) targets.k = '/timetable'
+  if (allowed.has('/jobs')) targets.j = '/jobs'
+  if (allowed.has('/chat') || allowed.has('/communication')) targets.m = '/chat'
+  if (allowed.has('/finance')) targets.f = '/finance'
+  else if (allowed.has('/admin/finance')) targets.f = '/admin/finance'
+  else if (allowed.has('/client/finance')) targets.f = '/client/finance'
+  return targets
+})
 let followedLink = false
+let awaitingGo = false
+let chordTimer: ReturnType<typeof setTimeout> | undefined
+
+function clearChord() {
+  awaitingGo = false
+  if (chordTimer !== undefined) {
+    clearTimeout(chordTimer)
+    chordTimer = undefined
+  }
+}
+
+function toggleShortcuts() {
+  shortcutsLoaded.value = true
+  shortcutsOpen.value = !shortcutsOpen.value
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  const element = target instanceof HTMLElement ? target : null
+  if (!element) return false
+  if (element.isContentEditable) return true
+  return element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT'
+}
 
 function navigate(to: string) {
+  clearChord()
   followedLink = !!props.mobileOpen
   if (props.mobileOpen) emit('update:mobileOpen', false)
   emit('navigate', to)
+}
+
+function onGlobalKeydown(event: KeyboardEvent) {
+  if (event.isComposing) return
+  if (
+    !event.altKey &&
+    !event.shiftKey &&
+    (event.metaKey || event.ctrlKey) &&
+    event.key.toLowerCase() === 'k'
+  ) {
+    const target = event.target as HTMLElement | null
+    if (target?.isContentEditable || target?.tagName === 'TEXTAREA') return
+    clearChord()
+    event.preventDefault()
+    paletteOpen.value = !paletteOpen.value
+    return
+  }
+  if (event.key === 'Escape') {
+    clearChord()
+    return
+  }
+  if (isEditableTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) {
+    clearChord()
+    return
+  }
+  if (event.key === '?') {
+    if (
+      !shortcutsOpen.value &&
+      (paletteOpen.value || props.mobileOpen || document.querySelector('[role="dialog"]'))
+    ) {
+      return
+    }
+    clearChord()
+    event.preventDefault()
+    toggleShortcuts()
+    return
+  }
+  if (
+    event.shiftKey ||
+    paletteOpen.value ||
+    shortcutsOpen.value ||
+    props.mobileOpen ||
+    document.querySelector('[role="dialog"]')
+  ) {
+    clearChord()
+    return
+  }
+  const key = event.key.toLowerCase()
+  if (awaitingGo) {
+    const destination = chordTargets.value[key]
+    clearChord()
+    if (destination) {
+      event.preventDefault()
+      navigate(destination)
+    }
+    return
+  }
+  if (key === 'g' && Object.keys(chordTargets.value).length > 0) {
+    awaitingGo = true
+    chordTimer = setTimeout(clearChord, 800)
+  }
 }
 
 let desktop: MediaQueryList | undefined
@@ -89,6 +213,13 @@ onMounted(() => {
   desktop = window.matchMedia('(min-width: 64rem)')
   closeMobileOnDesktop()
   desktop.addEventListener('change', closeMobileOnDesktop)
+  window.addEventListener('keydown', onGlobalKeydown)
+  window.addEventListener('blur', clearChord)
+})
+onBeforeUnmount(() => {
+  clearChord()
+  window.removeEventListener('keydown', onGlobalKeydown)
+  window.removeEventListener('blur', clearChord)
 })
 onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
 </script>
@@ -102,31 +233,47 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       id="desktop-navigation"
       :class="
         cn(
-          'dark sidebar-surface sticky top-0 hidden h-dvh shrink-0 flex-col overflow-y-auto border-r border-hairline/60 text-foreground motion-safe:transition-[width] duration-200 lg:flex',
+          'dark sidebar-surface sticky top-0 hidden h-dvh shrink-0 flex-col overflow-hidden border-r border-hairline/60 text-foreground motion-safe:transition-[width] duration-200 lg:flex',
           collapsed ? 'w-20' : 'w-66',
         )
       "
     >
       <div
-        :class="cn('flex min-h-18 shrink-0 items-center gap-3 px-5 pt-2', collapsed && 'justify-center px-0')"
+        :class="
+          cn(
+            'flex min-h-18 shrink-0 items-center gap-3 px-4 pt-2',
+            collapsed && 'flex-col justify-center gap-2 px-0 py-3',
+          )
+        "
       >
         <slot name="logo">
           <span
-            v-if="brandLogo"
             class="grid size-10 shrink-0 place-items-center rounded-xl bg-white p-1 shadow-sm ring-1 ring-white/20"
           >
             <img :src="brandLogo" class="size-full object-contain" alt="" />
           </span>
-          <span
-            v-else
-            class="grid size-10 shrink-0 place-items-center rounded-xl bg-linear-135 from-brand to-brand-deep text-white shadow-sm"
-          >
-            <Layers class="size-5" aria-hidden="true" />
-          </span>
         </slot>
-        <span :class="collapsed ? 'sr-only' : 'truncate font-display text-xl font-semibold tracking-tight'">{{
-          brand
-        }}</span>
+        <span
+          :class="
+            collapsed
+              ? 'sr-only'
+              : 'min-w-0 flex-1 truncate font-display text-xl font-semibold tracking-tight'
+          "
+          >{{ brand }}</span
+        >
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          class="shrink-0 rounded-xl text-muted-foreground"
+          :title="collapsed ? 'Navigation ausklappen' : 'Navigation einklappen'"
+          aria-controls="desktop-navigation"
+          :aria-expanded="!collapsed"
+          :aria-label="collapsed ? 'Navigation ausklappen' : 'Navigation einklappen'"
+          @click="emit('update:collapsed', !collapsed)"
+        >
+          <component :is="collapsed ? PanelLeftOpen : PanelLeftClose" class="size-5" aria-hidden="true" />
+        </Button>
       </div>
       <ShellNavigation
         v-bind="navigation"
@@ -145,12 +292,9 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
       @update:open="emit('update:mobileOpen', $event)"
     >
       <template #icon>
-        <slot name="logo"
-          ><img v-if="brandLogo" :src="brandLogo" class="size-7 shrink-0 object-contain" alt="" /><Layers
-            v-else
-            class="size-5 text-primary"
-            aria-hidden="true"
-        /></slot>
+        <slot name="logo">
+          <img :src="brandLogo" class="size-7 shrink-0 object-contain" alt="" />
+        </slot>
       </template>
       <ShellNavigation
         v-bind="navigation"
@@ -175,19 +319,6 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
               <House aria-hidden="true" />
             </RouterLink>
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            class="hidden shrink-0 rounded-xl text-muted-foreground lg:inline-flex"
-            :title="collapsed ? 'Navigation ausklappen' : 'Navigation einklappen'"
-            aria-controls="desktop-navigation"
-            :aria-expanded="!collapsed"
-            :aria-label="collapsed ? 'Navigation ausklappen' : 'Navigation einklappen'"
-            @click="emit('update:collapsed', !collapsed)"
-          >
-            <component :is="collapsed ? PanelLeftOpen : PanelLeftClose" class="size-5" aria-hidden="true" />
-          </Button>
           <div class="min-w-0 flex-1 lg:max-w-xs lg:flex-none xl:max-w-sm">
             <h1
               class="truncate font-display text-base font-semibold tracking-tight sm:text-lg"
@@ -205,6 +336,38 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
             @submit="emit('search', $event)"
           />
           <div v-else class="hidden flex-1 lg:block" />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            class="shrink-0 gap-2 text-muted-foreground hover:text-foreground max-sm:size-9 max-sm:px-0"
+            aria-label="Schnellsuche öffnen"
+            aria-keyshortcuts="Control+K Meta+K"
+            title="Schnellsuche (Strg+K / ⌘K)"
+            @click="paletteOpen = true"
+          >
+            <Search class="size-4" aria-hidden="true" />
+            <span class="hidden sm:inline">Schnellsuche</span>
+            <kbd
+              class="hidden rounded border border-hairline bg-surface-muted px-1.5 py-0.5 font-sans text-[0.65rem] font-medium text-muted-foreground md:inline"
+            >
+              ⌘K
+            </kbd>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            shape="pill"
+            class="hidden shrink-0 text-muted-foreground hover:text-foreground sm:inline-flex"
+            aria-label="Tastaturkürzel anzeigen"
+            aria-keyshortcuts="?"
+            title="Tastaturkürzel (?)"
+            @click="toggleShortcuts"
+          >
+            <Keyboard class="size-4" aria-hidden="true" />
+          </Button>
           <div
             v-if="$slots.actions"
             class="order-last flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto"
@@ -242,5 +405,15 @@ onUnmounted(() => desktop?.removeEventListener('change', closeMobileOnDesktop))
         <slot name="inspector" />
       </div>
     </div>
+    <CommandPalette
+      v-if="paletteLoaded || paletteOpen"
+      v-model:open="paletteOpen"
+      :groups="groups"
+      :home-to="homeTo"
+      :search-enabled="search"
+      @navigate="navigate"
+      @search="emit('search', $event)"
+    />
+    <ShortcutsDialog v-if="shortcutsLoaded" v-model:open="shortcutsOpen" />
   </div>
 </template>

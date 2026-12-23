@@ -160,7 +160,7 @@ describe('staffing', () => {
     })
     await expect(blockLecturerForCompany(readOnly, orgId, lecturer, 'Mia')).resolves.toBe('unavailable')
   })
-  it('does not expose LMS destinations without LMS access', async () => {
+  it('keeps the course link but hides participant chats without LMS access', async () => {
     const request = vi.fn().mockResolvedValue({
       course_id: id,
       rooms: [
@@ -169,7 +169,7 @@ describe('staffing', () => {
       ],
     })
     expect(await relatedLinks(request, id, false)).toEqual({
-      course: null,
+      course: id,
       rooms: [{ id: actor, kind: 'lecturer_course' }],
     })
   })

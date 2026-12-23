@@ -12,6 +12,7 @@ import {
   type Task,
   type Followups,
 } from '~/lib/closeout'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -146,9 +147,7 @@ void load()
           </div>
         </NuxtLink>
       </Card>
-      <Button v-if="page.next_cursor" :disabled="busy" variant="outline" shape="pill" @click="load(true)"
-        >Weitere Aufgaben</Button
-      >
+      <InfiniteSentinel v-if="page.next_cursor && !busy && !error" @visible="load(true)" />
     </template>
     <AsyncState v-else state="loading" />
   </div>

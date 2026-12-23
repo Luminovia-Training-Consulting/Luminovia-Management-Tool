@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ArrowLeft, MessageSquarePlus } from 'lucide-vue-next'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Button from '~/components/ui/Button.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -52,9 +53,7 @@ const filtered = computed(() =>
           </Button>
         </li>
       </ul>
-      <Button v-if="filtered.length > limit" variant="outline" class="m-2" @click="limit += 50"
-        >Weitere Kontakte</Button
-      >
+      <InfiniteSentinel v-if="filtered.length > limit" :key="limit" @visible="limit += 50" />
     </template>
   </div>
 </template>

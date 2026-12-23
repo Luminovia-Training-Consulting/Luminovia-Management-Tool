@@ -100,7 +100,7 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
         s.add("private.replacement_offers", Key::Id.many(&repl));
         s.add("private.replacement_requests", replacement_requests);
         notice+=&format!(" or (x.kind='chat_message' and x.resource_id=any({messages}))
-        or (x.kind in ('claim_confirmed', 'claim_cancelled') and x.resource_id=any({cl}))
+        or (x.kind in ('claim_confirmed', 'claim_cancelled', 'customer_order_lecturer_confirmed') and x.resource_id=any({cl}))
         or (x.kind='session_reminder' and x.resource_id=any({sessions}))
         or (x.kind in ('assignment_withdrawal_requested', 'assignment_withdrawal_withdrawn', 'assignment_withdrawal_approved', 'assignment_withdrawal_rejected')
           and x.resource_id=any({w}))

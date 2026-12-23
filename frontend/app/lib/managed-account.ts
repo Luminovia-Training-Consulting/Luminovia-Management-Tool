@@ -22,13 +22,13 @@ export function editProfileAllowed(ctx: PeopleContext, row: Person) {
     row.id !== ctx.session.user.id &&
     !!row.account?.can_change_active &&
     ctx.permissions.includes('users.roles.manage') &&
-    (ctx.roles.includes('admin') ||
+    (ctx.roles.some((role) => role === 'admin' || role === 'owner') ||
       (ctx.roles.includes('management') &&
-        !row.account.roles.some((role) => role === 'admin' || role === 'management')))
+        !row.account.roles.some((role) => role === 'admin' || role === 'owner' || role === 'management')))
   )
 }
 export function apiAllowed(ctx: PeopleContext, row: Person) {
-  return allowed(ctx, row) && ctx.roles.includes('admin')
+  return allowed(ctx, row) && ctx.roles.some((role) => role === 'admin' || role === 'owner')
 }
 async function request(ctx: PeopleContext, row: Person, name: string, args: Record<string, unknown> = {}) {
   const result = await scopedRpc(ctx, name, { p_user_id: z.uuid().parse(row.id), ...args })

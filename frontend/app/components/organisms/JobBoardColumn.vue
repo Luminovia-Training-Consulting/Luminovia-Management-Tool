@@ -2,13 +2,19 @@
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { GripVertical, LockKeyhole } from 'lucide-vue-next'
-import Button from '~/components/ui/Button.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Select from '~/components/ui/Select.vue'
 import { featureAccent, type FeatureAccentTone } from '~/lib/feature-accents'
 import { jobStatus } from '~/lib/jobs'
 import { cn } from '~/lib/utils'
 import type { Offer } from '~/lib/job-board'
-const props = defineProps<{ status: Offer['status']; cards: Offer[]; busy: boolean; drag?: Offer }>()
+const props = defineProps<{
+  status: Offer['status']
+  cards: Offer[]
+  busy: boolean
+  drag?: Offer
+  lecturers?: ReadonlyMap<string, string[]>
+}>()
 const emit = defineEmits<{
   move: [card: Offer, status: string]
   drag: [card?: Offer]
@@ -33,6 +39,11 @@ function change(card: Offer, event: Event) {
 }
 function mutable(row: Offer) {
   return row.status !== 'filled' && row.can_transition && row.confirmed_count === 0
+}
+function assignedNames(card: Offer): string[] {
+  const mapped = props.lecturers?.get(card.id)
+  if (mapped?.length) return mapped
+  return card.assigned_lecturers.map((lecturer) => lecturer.name).filter(Boolean)
 }
 </script>
 <template>
@@ -80,6 +91,9 @@ function mutable(row: Offer) {
         <p class="text-xs text-muted-foreground tabular-nums">
           {{ card.confirmed_count }} von {{ card.capacity }} Plätzen belegt
         </p>
+        <p v-if="assignedNames(card).length" class="text-xs text-muted-foreground wrap-anywhere">
+          Lehrkräfte: {{ assignedNames(card).join(', ') }}
+        </p>
         <Select
           v-if="mutable(card)"
           :model-value="card.status"
@@ -93,9 +107,7 @@ function mutable(row: Offer) {
         </Select>
       </li>
     </ul>
-    <Button v-if="cards.length > limit" variant="outline" shape="pill" class="mt-3" @click="limit += 24"
-      >Weitere laden</Button
-    >
+    <InfiniteSentinel v-if="cards.length > limit" @visible="limit += 24" />
     <p v-if="!cards.length" class="text-sm text-muted-foreground">Keine Aufträge</p>
   </section>
 </template>

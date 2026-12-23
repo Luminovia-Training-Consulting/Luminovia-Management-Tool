@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Filter } from 'lucide-vue-next'
+import { BookOpen, Building2, FileJson, Filter } from 'lucide-vue-next'
 import { useRoute } from '#app'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -83,8 +83,29 @@ function statusVariant(value: keyof typeof statuses) {
       accent="lilac"
       eyebrow="Kundenanfragen"
       title="Anfragen-Posteingang"
-      description="Neue Schulungsanfragen sichten, zuweisen und in Kursentwürfe überführen."
-    />
+      description="Neue Schulungsanfragen sichten, zuweisen und in Kursentwürfe überführen. Unternehmen können Kurse und JSON-Daten auch selbst über Kurse bzw. Kursimport hochladen."
+    >
+      <template #actions>
+        <Button variant="outline" size="sm" shape="pill" as-child>
+          <RouterLink to="/courses">
+            <BookOpen class="size-4" aria-hidden="true" />
+            Kurse
+          </RouterLink>
+        </Button>
+        <Button variant="outline" size="sm" shape="pill" as-child>
+          <RouterLink to="/companies">
+            <Building2 class="size-4" aria-hidden="true" />
+            Unternehmen / Self-Service
+          </RouterLink>
+        </Button>
+        <Button variant="outline" size="sm" shape="pill" as-child>
+          <RouterLink to="/courses/exchange">
+            <FileJson class="size-4" aria-hidden="true" />
+            Kursimport &amp; Export
+          </RouterLink>
+        </Button>
+      </template>
+    </PageHeader>
     <Card accent="blue" class="rounded-2xl">
       <form
         role="search"

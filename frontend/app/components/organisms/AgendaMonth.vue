@@ -10,7 +10,7 @@ const props = defineProps<{
   rows: Map<string, Appointment[]>
   palette?: Palette
 }>()
-defineEmits<{ select: [day: string] }>()
+defineEmits<{ select: [day: string]; open: [item: Appointment, day: string] }>()
 const weekdays = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 const today = dayKey(new Date())
 const offset = computed(() => DateTime.fromISO(props.days[0]!, { zone: 'UTC' }).weekday - 1)
@@ -49,22 +49,25 @@ function description(key: string) {
     </div>
     <div class="grid grid-cols-7 gap-px bg-hairline">
       <span v-for="n in offset" :key="'lead-' + n" class="bg-surface-muted/60" aria-hidden="true" />
-      <Button
+      <div
         v-for="cell in cells"
         :key="cell.key"
-        :aria-pressed="day === cell.key"
-        :aria-label="description(cell.key)"
-        :aria-current="cell.key === today ? 'date' : undefined"
-        variant="ghost"
-        class="relative grid h-auto min-h-16 min-w-0 grid-cols-1 content-start justify-stretch gap-1 rounded-none px-1 py-1.5 text-xs whitespace-normal focus-visible:z-10 sm:min-h-20 md:min-h-28 md:px-1.5"
+        class="relative grid min-h-16 min-w-0 grid-cols-1 content-start gap-1 px-1 py-1.5 text-xs sm:min-h-20 md:min-h-28 md:px-1.5"
         :class="[
           cell.weekend ? 'bg-surface-muted/40' : 'bg-card',
-          day === cell.key ? 'bg-calendar/10 ring-2 ring-calendar ring-inset hover:bg-calendar/15' : '',
+          day === cell.key ? 'bg-calendar/10 ring-2 ring-calendar ring-inset' : '',
         ]"
-        @click="$emit('select', cell.key)"
       >
+        <Button
+          variant="ghost"
+          :aria-pressed="day === cell.key"
+          :aria-label="description(cell.key)"
+          :aria-current="cell.key === today ? 'date' : undefined"
+          class="absolute inset-0 h-auto rounded-none p-0 hover:bg-calendar/15 focus-visible:z-10"
+          @click="$emit('select', cell.key)"
+        />
         <span
-          class="grid size-7 place-items-center justify-self-center rounded-full text-sm font-semibold tabular-nums md:justify-self-start"
+          class="pointer-events-none grid size-7 place-items-center justify-self-center rounded-full text-sm font-semibold tabular-nums md:justify-self-start"
           :class="
             cell.key === today
               ? 'bg-primary text-primary-foreground shadow-sm'
@@ -72,11 +75,12 @@ function description(key: string) {
                 ? 'text-muted-foreground'
                 : 'text-foreground'
           "
+          aria-hidden="true"
           >{{ cell.number }}</span
         >
         <span
           v-if="cell.items.length"
-          class="flex flex-wrap justify-center gap-0.5 md:hidden"
+          class="pointer-events-none flex flex-wrap justify-center gap-0.5 md:hidden"
           aria-hidden="true"
         >
           <span
@@ -86,19 +90,22 @@ function description(key: string) {
             :class="chip.tone.dot"
           />
         </span>
-        <span
+        <Button
           v-for="chip in cell.chips"
-          :key="chip.item.id"
-          class="hidden truncate rounded-md border-l-[3px] px-1.5 py-0.5 text-left text-[0.7rem] leading-tight font-medium text-foreground md:block"
+          :key="(chip.item.job ? 'job-' : '') + chip.item.id"
+          variant="ghost"
+          class="relative z-10 hidden h-auto min-h-0 min-w-0 justify-start truncate rounded-md border-l-[3px] px-1.5 py-0.5 text-left text-[0.7rem] leading-tight font-medium text-foreground md:block"
           :class="chip.tone.chip"
-          >{{ chip.item.title }}</span
+          :aria-label="'Details: ' + chip.item.title"
+          @click="$emit('open', chip.item, cell.key)"
+          >{{ chip.item.title }}</Button
         >
         <span
           v-if="cell.items.length > 3"
-          class="hidden px-1.5 text-left text-[0.7rem] font-medium text-muted-foreground md:block"
+          class="pointer-events-none hidden px-1.5 text-left text-[0.7rem] font-medium text-muted-foreground md:block"
           >+{{ cell.items.length - 3 }} weitere</span
         >
-      </Button>
+      </div>
       <span v-for="n in trailing" :key="'trail-' + n" class="bg-surface-muted/60" aria-hidden="true" />
     </div>
   </div>

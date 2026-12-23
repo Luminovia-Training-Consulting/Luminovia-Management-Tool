@@ -127,6 +127,16 @@ describe('course planning', () => {
     expect(() => templatePayload({ ...values, topic_ids: [other, other] }, item)).toThrow()
     expect(payload.p_payload).not.toHaveProperty('owner_organisation_id')
     expect(payload.p_payload).not.toHaveProperty('planning_budget')
+    const fees = templatePayload(
+      { ...values, budget_amount: '12,5', budget_currency: 'CHF', budget_unit: 'per_day' },
+      item,
+    )
+    expect(fees.p_payload.planning_budget).toEqual({ amount: 12.5, currency: 'CHF', rate_unit: 'per_day' })
+    expect(() => templatePayload({ ...values, budget_amount: 'abc' }, item)).toThrow()
+    expect(templatePayload({ ...values, owner: id }, item).p_payload).not.toHaveProperty(
+      'owner_organisation_id',
+    )
+    expect(templatePayload({ ...values, owner: id }).p_payload.owner_organisation_id).toBe(id)
     const { ctx, rpc, setHeader } = fixture()
     await saveTemplate(ctx, values, item)
     expect(rpc).toHaveBeenCalledWith('save_course_template', payload)

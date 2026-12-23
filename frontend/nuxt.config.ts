@@ -113,6 +113,29 @@ export default defineNuxtConfig({
               { name: 'luxon', test: /node_modules[\\/]luxon[\\/]/ },
               { name: 'zod', test: /node_modules[\\/]zod[\\/]/ },
               { name: 'zip-js', test: /node_modules[\\/]@zip\.js[\\/]/ },
+              {
+                name: 'ui-primitives',
+                test: /frontend[\\/]app[\\/]components[\\/](?:ui|atoms)[\\/]/,
+                includeDependenciesRecursively: false,
+              },
+              {
+                name: 'shared-molecules',
+                test: /frontend[\\/]app[\\/]components[\\/]molecules[\\/]/,
+                minShareCount: 2,
+                includeDependenciesRecursively: false,
+              },
+              {
+                name: 'portal-lib',
+                test: /frontend[\\/]app[\\/]lib[\\/]/,
+                minShareCount: 2,
+                includeDependenciesRecursively: false,
+              },
+              {
+                name: 'shared-domain',
+                test: /frontend[\\/]shared[\\/]/,
+                minShareCount: 2,
+                includeDependenciesRecursively: false,
+              },
             ],
           },
         },
@@ -124,7 +147,9 @@ export default defineNuxtConfig({
       supabaseUrl: process.env.NUXT_PUBLIC_SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? '',
       supabasePublishableKey:
         process.env.NUXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '',
-      buildId: process.env.NUXT_PUBLIC_BUILD_ID ?? 'local',
+      // Not named after NUXT_PUBLIC_BUILD_ID: Nuxt's env override would parse a hex SHA such as
+      // 6e83480 as the number 6e83480 (Infinity). The id is baked in at build time as a string.
+      releaseLabel: String(process.env.NUXT_PUBLIC_BUILD_ID ?? 'local'),
       installationId: process.env.NUXT_PUBLIC_INSTALLATION_ID ?? '',
       installationEdition: process.env.NUXT_PUBLIC_INSTALLATION_EDITION ?? 'internal',
     },

@@ -2,6 +2,9 @@ import { useHead, useState, useRuntimeConfig } from '#imports'
 import { computed, onMounted, onUnmounted } from 'vue'
 import { usePortal } from './usePortal'
 import { readPublicBrand, type PublicBrand, type PublicLogo } from '~/lib/portal-brand'
+/** Static Luminovia marks used whenever an installation has not uploaded its own logo. */
+export const brandMarkFallback = '/brand/luminovia-logo-mark-160.webp'
+export const brandFullFallback = '/brand/luminovia-logo-full.webp'
 let request: AbortController | undefined
 let last = 0
 export function usePortalBrand() {
@@ -17,6 +20,10 @@ export function usePortalBrand() {
   const logo = computed(() =>
     state.value.asset?.png_base64 ? 'data:image/png;base64,' + state.value.asset.png_base64 : undefined,
   )
+  /** Logo for navigation chrome: the uploaded logo, else the static mark. */
+  const mark = computed(() => logo.value ?? brandMarkFallback)
+  /** Logo for the login page: the uploaded logo, else the full static logo. */
+  const fullLogo = computed(() => logo.value ?? brandFullFallback)
   async function refresh(force = false) {
     if (!client || (!force && (request || Date.now() - last < 30000))) return
     request?.abort()
@@ -50,5 +57,5 @@ export function usePortalBrand() {
       ? [{ name: 'theme-color', content: state.value.appearance.theme_color }]
       : [],
   }))
-  return { name, logo, refresh, installation }
+  return { name, logo, mark, fullLogo, refresh, installation }
 }

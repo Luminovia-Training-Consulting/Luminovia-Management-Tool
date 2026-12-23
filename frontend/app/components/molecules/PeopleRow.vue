@@ -37,7 +37,7 @@ const outcomes = {
 
 <template>
   <article
-    class="grid min-w-0 gap-4 p-5 lg:grid-cols-[minmax(12rem,1fr)_2fr] lg:items-start"
+    class="list-row-virtual grid min-w-0 gap-4 p-5 lg:grid-cols-[minmax(12rem,1fr)_2fr] lg:items-start"
     :class="person.account && !person.account.active && 'bg-danger/5'"
   >
     <div class="min-w-0 space-y-1">

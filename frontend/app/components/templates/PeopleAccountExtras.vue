@@ -19,6 +19,7 @@ defineProps<{
 defineEmits<{
   busy: [active: boolean]
   saved: []
+  close: []
 }>()
 </script>
 
@@ -57,6 +58,7 @@ defineEmits<{
     :person="person"
     @busy="$emit('busy', $event)"
     @saved="$emit('saved')"
+    @close="$emit('close')"
   />
   <LecturerCompensation v-if="selected" :ctx="ctx" :person="person" />
   <PeopleEvidence v-if="selected" :ctx="ctx" :person="person" />

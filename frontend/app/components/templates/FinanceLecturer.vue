@@ -1,13 +1,21 @@
 <script setup lang="ts">
-import Disclosure from '~/components/ui/Disclosure.vue'
+import { DateTime } from 'luxon'
 import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
 import { financeError, money, type FinanceError } from '~/lib/finance'
-import { financeAccounts, lecturerDetails } from '~/lib/finance-lecturer'
+import {
+  financeAccounts,
+  lecturerDetails,
+  lecturerPeriod,
+  lecturerPresetLabels,
+  type LecturerPreset,
+} from '~/lib/finance-lecturer'
 import { saveLecturerFinance } from '~/lib/finance-lecturer-export'
 import type { FinanceRequest } from '~/lib/finance-routes'
 import { reportUntil } from '~/lib/finance-reports'
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
+import FinanceLecturerReport from '~/components/organisms/FinanceLecturerReport.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
@@ -16,16 +24,6 @@ import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
 import Input from '~/components/ui/Input.vue'
 const props = defineProps<{ request: FinanceRequest; gross: boolean }>()
-const monthFormatter = new Intl.DateTimeFormat('de-DE', {
-  month: 'long',
-  year: 'numeric',
-  timeZone: 'UTC',
-})
-function formatMonth(value: string) {
-  const key = value.slice(0, 7)
-  const parsed = new Date(key + '-01T00:00:00Z')
-  return Number.isNaN(parsed.getTime()) ? key : monthFormatter.format(parsed)
-}
 function stateBadgeVariant(state: 'upcoming' | 'in_progress' | 'completed') {
   if (state === 'completed') return 'success'
   if (state === 'in_progress') return 'info'
@@ -44,6 +42,12 @@ const labels = { upcoming: 'Anstehend', in_progress: 'Laufend', completed: 'Abge
 const active = ref('')
 const selection = computed(() => JSON.stringify([period.from, period.through, selected.value]))
 const visible = computed(() => (selection.value === active.value ? result.value : undefined))
+function applyPreset(preset: LecturerPreset) {
+  Object.assign(
+    period,
+    lecturerPeriod(preset, DateTime.now().setZone(visible.value?.report.time_zone ?? 'UTC')),
+  )
+}
 async function find() {
   if (busy.value) return
   busy.value = true
@@ -126,6 +130,19 @@ onMounted(find)
           >Bis einschließlich<Input type="date" v-model="period.through" :disabled="busy"
         /></label>
         <Button type="submit" shape="pill" :disabled="busy || !valid">Abrechnung laden</Button>
+        <div class="flex w-full flex-wrap gap-2" role="group" aria-label="Zeitraum wählen">
+          <Button
+            v-for="(label, preset) in lecturerPresetLabels"
+            :key="preset"
+            type="button"
+            variant="tinted"
+            shape="pill"
+            size="sm"
+            :disabled="busy"
+            @click="applyPreset(preset)"
+            >{{ label }}</Button
+          >
+        </div>
       </form>
     </Card>
     <Alert v-if="!reportUntil(period.from, period.through)" tone="warning" role="alert">
@@ -149,40 +166,7 @@ onMounted(find)
           <ExportButton format="json" class="rounded-full" @click="load('json')">JSON</ExportButton>
         </div>
       </div>
-      <Card
-        v-for="entry in visible.report.totals.currencies"
-        :key="entry.currency"
-        accent="yellow"
-        class="space-y-1 rounded-2xl"
-      >
-        <h3 class="font-display font-semibold tracking-tight">Honorare · {{ entry.currency }}</h3>
-        <p class="tabular-nums">
-          Bestätigt {{ money(entry.confirmed_fee, entry.currency) }} · Berechnet
-          {{ money(entry.invoiced, entry.currency) }} · Bezahlt {{ money(entry.paid, entry.currency) }} ·
-          Offen {{ money(entry.outstanding, entry.currency) }}
-        </p>
-        <p v-if="entry.gross !== null" class="tabular-nums">
-          Auftragswert {{ money(entry.gross, entry.currency) }} · Plattformanteil
-          {{ entry.platform !== null ? money(entry.platform, entry.currency) : '–' }}
-        </p>
-        <p v-if="entry.missing_gross">Fehlende Auftragswerte ({{ entry.missing_gross }})</p>
-      </Card>
-      <Disclosure label="Monatsübersicht">
-        <ul class="grid gap-3 md:grid-cols-2">
-          <li
-            v-for="month in visible.report.months"
-            :key="month.month"
-            class="rounded-xl border border-hairline bg-surface-muted/40 p-3.5 text-sm"
-          >
-            <strong>{{ formatMonth(month.month) }}</strong> · {{ month.sessions }} Termine ·
-            {{ month.teaching_minutes }} Min.
-            <p v-for="entry in month.currencies" :key="entry.currency" class="tabular-nums">
-              {{ entry.currency }} · Honorar {{ money(entry.confirmed_fee, entry.currency) }} · Bezahlt
-              {{ money(entry.paid, entry.currency) }} · Offen {{ money(entry.outstanding, entry.currency) }}
-            </p>
-          </li>
-        </ul>
-      </Disclosure>
+      <FinanceLecturerReport :report="visible.report" />
       <p v-if="visible.assignments.summary" class="text-sm text-muted-foreground tabular-nums">
         {{ visible.assignments.summary.assignments }} Aufträge ·
         {{ visible.assignments.summary.upcoming }} anstehend ·
@@ -213,9 +197,7 @@ onMounted(find)
           {{ item.platform !== null ? money(item.platform, item.currency) : '–' }}
         </p>
       </Card>
-      <Button v-if="visible.assignments.next_cursor" variant="tinted" shape="pill" @click="load('more')"
-        >Weitere Aufträge anzeigen</Button
-      >
+      <InfiniteSentinel v-if="visible.assignments.next_cursor && !busy" @visible="load('more')" />
     </template>
   </section>
 </template>

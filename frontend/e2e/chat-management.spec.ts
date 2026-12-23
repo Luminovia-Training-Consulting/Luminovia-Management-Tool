@@ -82,3 +82,57 @@ test('Edit a chat message with an explicit room mention, then inspect privacy co
   await expect(page.getByRole('button', { name: 'Gruppe speichern' })).toHaveCount(0)
   expect(errors).toEqual([])
 })
+test('Open the Dozierenden-Lounge and remove a chat only for me from the list', async ({ page }) => {
+  const dm = crypto.randomUUID(),
+    lounge = crypto.randomUUID()
+  const base = {
+    owner_id: null,
+    unread_count: 0,
+    manual_unread: false,
+    personal_deleted: false,
+    last_message_at: null,
+    last_message_preview: null,
+    muted: false,
+  }
+  const rooms = [
+    { ...base, id: dm, kind: 'dm', title: 'Besprechung' },
+    { ...base, id: lounge, kind: 'general', title: 'Allgemein' },
+  ]
+  const cleared: unknown[] = []
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await page.route('**/backend/**', async (route) => {
+    const req = route.request(),
+      name = new URL(req.url()).pathname.split('/').pop()
+    const reply = (json: unknown) => route.fulfill({ json })
+    switch (name) {
+      case 'personal_calendar_window':
+        return reply({ items: [], has_more: false })
+      case 'session_directory':
+        return reply(['admin'])
+      case 'chat_rooms_with_manual_unread':
+        return reply(rooms)
+      case 'chat_personal_archives':
+      case 'chat_pinned_rooms':
+      case 'chat_history_page':
+        return reply([])
+      case 'clear_personal_chat':
+        cleared.push(req.postDataJSON())
+        rooms[0]!.personal_deleted = true
+        return reply(null)
+    }
+    errors.push('Unexpected request ' + name)
+    return reply(null)
+  })
+  await signIn(page, [])
+  await page.goto('/chat')
+  await page.getByRole('button', { name: 'Dozierenden-Lounge', exact: true }).first().click()
+  await expect(page).toHaveURL(new RegExp('room=' + lounge))
+  const back = page.getByRole('button', { name: 'Zurück zur Chatliste' })
+  if (await back.isVisible()) await back.click()
+  await page.getByRole('button', { name: 'Chat für mich löschen: Besprechung' }).click()
+  await page.getByRole('button', { name: 'Chat für mich löschen', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Chat für mich löschen: Besprechung' })).toHaveCount(0)
+  expect(cleared).toEqual([{ p_room_id: dm }])
+  expect(errors).toEqual([])
+})

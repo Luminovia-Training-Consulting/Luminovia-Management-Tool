@@ -1,21 +1,34 @@
 <script setup lang="ts">
-import { Trash2 } from 'lucide-vue-next'
+import { Building2, CalendarPlus, ReceiptText, Trash2 } from 'lucide-vue-next'
+import { computed } from 'vue'
+import { budgetUnits } from '~/lib/course-planning'
+import { formatCurrencyDe } from '~/lib/format-cache'
 import type { CourseTemplate } from '~/lib/template-library'
 import type { TemplatePlan } from '~/lib/template-removal'
 import TemplateReview from '~/components/organisms/TemplateReview.vue'
 import Button from '~/components/ui/Button.vue'
 
-defineProps<{
-  selected: CourseTemplate
-  showActions: boolean
-  reviewing: boolean
-  removable: boolean
-  saving: boolean
-  checking: boolean
-  plan?: TemplatePlan
-  linked: { id: string }[]
-  reviewError: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    selected: CourseTemplate
+    showActions: boolean
+    canPlan?: boolean
+    ownerName?: string
+    budget?: { amount: number; currency: string; rate_unit?: string } | null
+    reviewing: boolean
+    removable: boolean
+    saving: boolean
+    checking: boolean
+    plan?: TemplatePlan
+    linked: { id: string }[]
+    reviewError: string
+  }>(),
+  {
+    canPlan: false,
+    ownerName: '',
+    budget: null,
+  },
+)
 
 const acknowledged = defineModel<boolean>('acknowledged', { required: true })
 const confirmation = defineModel<string>('confirmation', { required: true })
@@ -27,20 +40,58 @@ defineEmits<{
   cancelReview: []
   preview: [row: CourseTemplate]
 }>()
+
+const budgetText = computed(() => {
+  if (!props.budget) return ''
+  const unit = budgetUnits.find((item) => item.value === (props.budget?.rate_unit ?? 'fixed_total'))?.label
+  const formatted = formatCurrencyDe(props.budget.amount, props.budget.currency)
+  return unit ? `${formatted} · ${unit}` : formatted
+})
 </script>
 
 <template>
-  <div v-if="showActions" class="flex flex-wrap gap-2">
-    <Button variant="outline" shape="pill" :disabled="saving" @click="$emit('edit')"
+  <div v-if="showActions || !selected.archived_at" class="flex flex-wrap gap-2">
+    <Button v-if="showActions" variant="outline" shape="pill" :disabled="saving" @click="$emit('edit')"
       >Vorlage bearbeiten</Button
     >
-    <template v-if="!selected.archived_at">
+    <template v-if="canPlan && showActions && !selected.archived_at">
       <Button shape="pill" :disabled="saving" @click="$emit('plan', 'single')">Durchführung planen</Button>
       <Button variant="tinted" shape="pill" :disabled="saving" @click="$emit('plan', 'series')">
         Kursserie planen
       </Button>
     </template>
+    <Button v-if="!selected.archived_at" variant="outline" shape="pill" as-child>
+      <NuxtLink to="/courses">
+        <CalendarPlus class="size-4" aria-hidden="true" />
+        Durchführung / Termine planen
+      </NuxtLink>
+    </Button>
   </div>
+  <dl
+    v-if="selected.owner_organisation_id || budgetText"
+    class="grid gap-3 rounded-xl border border-hairline/80 bg-surface-muted/40 p-4 text-sm sm:grid-cols-2"
+  >
+    <div class="flex items-start gap-2">
+      <Building2 class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div>
+        <dt class="font-display text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+          Eigentümer
+        </dt>
+        <dd class="font-medium wrap-anywhere">
+          {{ selected.owner_organisation_id ? ownerName || 'Unternehmen' : 'Plattform' }}
+        </dd>
+      </div>
+    </div>
+    <div v-if="budgetText" class="flex items-start gap-2">
+      <ReceiptText class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div>
+        <dt class="font-display text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+          Planungsbudget
+        </dt>
+        <dd class="font-medium tabular-nums">{{ budgetText }}</dd>
+      </div>
+    </div>
+  </dl>
   <TemplateReview
     v-if="reviewing"
     v-model:acknowledged="acknowledged"

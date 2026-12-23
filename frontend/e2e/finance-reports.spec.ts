@@ -80,7 +80,6 @@ test('mixed roles keep company exports and learning separate from staff intake d
   await expect(page.getByText('Erfasst', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Exporte', exact: true }).click()
   await page.getByRole('button', { name: 'Auswählen' }).click()
-  await page.getByRole('button', { name: 'Bestätigte Ausgaben anzeigen' }).click()
   await expect(page.getByText('2026-03 · 3 Zusagen')).toBeVisible()
   expect(exports).toEqual([])
   const download = page.waitForEvent('download')
@@ -90,7 +89,7 @@ test('mixed roles keep company exports and learning separate from staff intake d
     { p_source: 'company', p_invoice_ids: [invoice], p_request_id: expect.any(String) },
   ])
   await page.getByRole('link', { name: 'Auswertung', exact: true }).click()
-  await expect(page.getByText('Auftragswert bisher')).toBeVisible()
+  await expect(page.getByRole('term').filter({ hasText: 'Auftragswert bisher' })).toBeVisible()
   const reportDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Bericht als JSON' }).click()
   expect((await reportDownload).suggestedFilename()).toContain('luminovia-finance-analytics-company-')
@@ -156,6 +155,10 @@ test('customer settlements hide staff journals, staff records payments and expor
         return reply(staffReport)
       case 'staff_lecturer_finance_assignments':
         return reply(staffPage)
+      case 'analytics_access':
+        return reply(companyAccess)
+      case 'company_monthly_spending_window':
+        return reply([])
     }
     errors.push('Unexpected request ' + name)
     return reply(null)

@@ -94,8 +94,35 @@ impl Request {
         Ok(json!(key))
     }
 }
+async fn actor_is_client(db: &mut PgConnection) -> Result<bool> {
+    let (sql, args) = crate::invoice_repository::builder::statement(
+        sea_query::Query::select()
+            .column("client")
+            .from(("private", "start_actor")),
+    );
+    sqlx::query_scalar_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)
+}
+async fn company_manager_for_run(db: &mut PgConnection, run: &str) -> Result<bool> {
+    use sea_query::ExprTrait;
+    let (sql, args) = crate::invoice_repository::builder::statement(
+        sea_query::Query::select()
+            .column("company_manager")
+            .from(("private", "start_run_index_v2"))
+            .and_where(
+                sea_query::Expr::col("id").eq(crate::invoice_repository::builder::uuid(run)),
+            ),
+    );
+    Ok(sqlx::query_scalar_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .unwrap_or(false))
+}
 pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value> {
-    if !account(db).await?.manager {
+    let who = account(db).await?;
+    if !who.manager && !actor_is_client(db).await? {
         return Err(DENIED);
     }
     let run = id(&p.p_course_run_id)?;
@@ -112,6 +139,9 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
         json!({"action":"settings","run":run,"values":p.p_payload,"version":p.p_expected_version}),
     )
     .await?;
+    if !who.manager && !company_manager_for_run(db, &run).await? {
+        return Err(DENIED);
+    }
     if let Some(result) = req.prior(db).await? {
         return Ok(result);
     }
@@ -160,7 +190,8 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
     .await
 }
 pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
-    if !account(db).await?.manager {
+    let who = account(db).await?;
+    if !who.manager && !actor_is_client(db).await? {
         return Err(DENIED);
     }
     let run = id(&p.p_course_run_id)?;
@@ -174,6 +205,9 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
         return Err(BAD);
     }
     let req=Request::begin(db,&run,&p.p_request_id,json!({"action":"task_saved","run":run,"task":task,"values":p.p_payload,"version":p.p_expected_version})).await?;
+    if !who.manager && !company_manager_for_run(db, &run).await? {
+        return Err(DENIED);
+    }
     if let Some(result) = req.prior(db).await? {
         return Ok(result);
     }

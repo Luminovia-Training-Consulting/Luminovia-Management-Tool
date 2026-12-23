@@ -4,7 +4,7 @@
 use super::{InvoiceRepository, InvoiceSession, ReadError, arguments, parse_uuid_bytes};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{PgConnection, Row};
+use sqlx::{Connection, PgConnection, Row};
 mod actor_dao;
 mod records;
 mod records_dao;
@@ -102,7 +102,33 @@ async fn page(db: &mut PgConnection, q: Query) -> Result<Value> {
         let after = cursor.as_ref().filter(|c| c.kind == kind);
         let remaining = limit + 1 - hits.len();
         if kind == "chats" {
-            hits.extend(chats(db, &query.to_lowercase(), after, operational, remaining).await?);
+            if q.p_kind.is_empty() {
+                let mut savepoint = db.begin().await?;
+                match chats(
+                    &mut savepoint,
+                    &query.to_lowercase(),
+                    after,
+                    operational,
+                    remaining,
+                )
+                .await
+                {
+                    Ok(found) => {
+                        savepoint.commit().await?;
+                        hits.extend(found);
+                    }
+                    // In "Alle Bereiche" chat search limits or failures must not hide other categories.
+                    Err(ReadError::TooLarge | ReadError::Unavailable | ReadError::Invalid) => {
+                        savepoint.rollback().await?;
+                    }
+                    Err(error) => {
+                        let _ = savepoint.rollback().await;
+                        return Err(error);
+                    }
+                }
+            } else {
+                hits.extend(chats(db, &query.to_lowercase(), after, operational, remaining).await?);
+            }
         } else {
             // Reuse the same literal across every non-chat category.
             let needle = match &folded {
@@ -150,12 +176,14 @@ async fn chats(
         .into_iter()
         .map(|((sort_key, id), (title, url))| {
             let mut item = json!({"id":id,"kind":"chats","title":title,"detail":""});
-            if let Some(url) = url.filter(|url| {
-                operational
-                    || (url.starts_with("/courses/") && url.ends_with("/workspace#course-chat"))
-            }) {
-                item["url"] = json!(url);
-            }
+            // Every chat hit carries a valid target. Hidden or unknown rooms fall back to the chat list.
+            item["url"] = json!(
+                url.filter(|url| {
+                    operational
+                        || (url.starts_with("/courses/") && url.ends_with("/workspace#course-chat"))
+                })
+                .unwrap_or_else(|| "/chat".into())
+            );
             Hit { sort_key, item }
         })
         .collect())

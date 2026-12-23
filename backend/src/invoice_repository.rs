@@ -200,7 +200,7 @@ mod coursework;
 pub use coursework::{submission_intake_hooks, withdraw_submission_signature};
 mod deletion_index;
 pub(crate) mod deletion_review;
-mod discussions;
+pub(crate) mod discussions;
 mod enrolment_pins;
 mod enrolments;
 pub use enrolments::registration_statements;

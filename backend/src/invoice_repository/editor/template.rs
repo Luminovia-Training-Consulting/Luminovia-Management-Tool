@@ -80,6 +80,19 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         return Err(BAD);
     }
     let mut owner = optional(&input.owner_organisation_id)?;
+    let (prior, stored) = if let Some(current) = key.as_deref() {
+        let row = crate::invoice_repository::projection_dao::edit_template_for_id(current)
+            .row_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+        let stored = row.try_get::<Option<String>, _>("owner_organisation_id")?;
+        if !set_owner {
+            owner = stored.clone();
+        }
+        (Some(row), stored)
+    } else {
+        (None, None)
+    };
     let staff = manager(db, owner.as_deref()).await?;
     let topics = input
         .topic_ids
@@ -91,15 +104,7 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     }
     let archived = input.archived.then(|| utc(Timestamp::now()));
     let creating = key.is_none();
-    let template: String = if let Some(current) = key {
-        let prior = crate::invoice_repository::projection_dao::edit_template_for_id(&current)
-            .row_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-        let stored = prior.try_get::<Option<String>, _>("owner_organisation_id")?;
-        if !set_owner {
-            owner = stored.clone();
-        }
+    let template: String = if let (Some(current), Some(prior)) = (key, prior) {
         if (stored.is_some() || !staff) && stored != owner {
             return Err(DENIED);
         }

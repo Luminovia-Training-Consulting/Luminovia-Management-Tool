@@ -31,6 +31,14 @@ const review = ref<'scopes' | 'issue' | 'revoke'>(),
   target = ref(''),
   credential = ref('')
 const names = { 'planning.read': 'Planung lesen', 'planning.write': 'Planung bearbeiten' }
+function resetForm() {
+  label.value = ''
+  days.value = '30'
+  grants.value = []
+}
+function resetScopes() {
+  draft.value = [...(current.value?.scopes ?? [])]
+}
 function clear() {
   credential.value = ''
 }
@@ -143,6 +151,14 @@ onUnmounted(() => {
           @click="review = 'scopes'"
           >Freigabe ändern</Button
         >
+        <Button
+          variant="outline"
+          shape="pill"
+          class="justify-self-start"
+          :disabled="busy"
+          @click="resetScopes"
+          >Abbrechen</Button
+        >
       </fieldset>
       <form
         v-if="current.eligible && current.scopes.length"
@@ -168,6 +184,9 @@ onUnmounted(() => {
           class="justify-self-start"
           :disabled="busy || !grants.length || !label.trim()"
           >Schlüssel erstellen</Button
+        >
+        <Button variant="outline" shape="pill" class="justify-self-start" :disabled="busy" @click="resetForm"
+          >Abbrechen</Button
         >
       </form>
       <ul class="divide-y divide-hairline/80">

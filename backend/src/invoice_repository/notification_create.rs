@@ -214,23 +214,31 @@ async fn enqueue(
             return Err(INVALID);
         }
         let yes = |name: &str| r.try_get::<Option<bool>, _>(name).map(|v| v == Some(true));
+        let has_preferences = yes("has_preferences")?;
+        let transactional_claim_mail = kind == "claim_confirmed";
         // Only the current notice category is visible.
-        if !yes("has_preferences")?
-            || !match category {
-                "always" => true,
-                "invoices" | "events" | "chat" | "forum" | "job_updates" | "reminders" => {
-                    yes(category)?
-                }
-                _ => return Err(INVALID),
+        if !has_preferences {
+            if transactional_claim_mail {
+                mail.push(id);
             }
-        {
             continue;
         }
-        if super::mail_worker::email_enabled(
-            yes("email_enabled")?,
-            r.try_get::<Option<i32>, _>("version")?,
-            yes("operational")?,
-        ) {
+        if !match category {
+            "always" => true,
+            "invoices" | "events" | "chat" | "forum" | "job_updates" | "reminders" => {
+                yes(category)?
+            }
+            _ => return Err(INVALID),
+        } {
+            continue;
+        }
+        if transactional_claim_mail
+            || super::mail_worker::email_enabled(
+                yes("email_enabled")?,
+                r.try_get::<Option<i32>, _>("version")?,
+                yes("operational")?,
+            )
+        {
             mail.push(id.clone());
         }
         push.push(id);
@@ -238,7 +246,7 @@ async fn enqueue(
     if !expected.is_empty() {
         return Err(INVALID);
     }
-    if push.is_empty() {
+    if mail.is_empty() && push.is_empty() {
         return Ok(());
     }
     let allowed = super::consent_effects::Source::Native

@@ -36,7 +36,7 @@ watch(
 )
 </script>
 <template>
-  <li class="flex flex-wrap items-start justify-between gap-3 p-4 text-sm">
+  <li class="list-row-virtual flex flex-wrap items-start justify-between gap-3 p-4 text-sm">
     <div class="min-w-0 space-y-1.5">
       <div class="flex flex-wrap items-center gap-2">
         <strong class="wrap-anywhere">{{ invoice.number }}</strong>

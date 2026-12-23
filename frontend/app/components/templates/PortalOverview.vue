@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, onScopeDispose, defineAsyncComponent, watch } from 'vue'
+import { useRouter, useState } from '#app'
 import { SlidersHorizontal, Wallet } from 'lucide-vue-next'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
@@ -20,18 +21,21 @@ import {
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AssignmentPreview from '~/components/organisms/AssignmentPreview.vue'
 import DashboardQuickActions from '~/components/molecules/DashboardQuickActions.vue'
+import OverviewSearch from '~/components/molecules/OverviewSearch.vue'
 import OverviewMetrics from '~/components/molecules/OverviewMetrics.vue'
 import DashboardFollowups from '~/components/molecules/DashboardFollowups.vue'
-import ParticipantOverviewPanel from '~/components/templates/ParticipantOverviewPanel.vue'
 import Button from '~/components/ui/Button.vue'
 import Skeleton from '~/components/ui/Skeleton.vue'
 import Agenda from '~/components/templates/Agenda.vue'
-import TeachingDayPanel from '~/components/templates/TeachingDayPanel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import Card from '~/components/ui/Card.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
+const ParticipantOverviewPanel = defineAsyncComponent(
+  () => import('~/components/templates/ParticipantOverviewPanel.vue'),
+)
+const TeachingDayPanel = defineAsyncComponent(() => import('~/components/templates/TeachingDayPanel.vue'))
 const PersonalMonthPanel = defineAsyncComponent(() => import('./PersonalMonthPanel.vue'))
-const showMonth = ref(false)
+const showMonth = ref(true)
 const { capabilities } = useInstallation()
 const { session, permissions } = usePortalAuth()
 const { roles, loaded: rolesLoaded } = useSessionRoles(() => !hasAdminAccess(permissions.value))
@@ -74,7 +78,7 @@ const {
 watch(
   [request, () => scope.value?.teaching],
   () => {
-    showMonth.value = false
+    showMonth.value = true
   },
   { flush: 'sync' },
 )
@@ -113,8 +117,17 @@ const {
   60_000,
 )
 const dates = computed(() => (summary.value ? assignmentPreview(summary.value, feeMap.value) : []))
-const hasSide = computed(() => dates.value.length || summary.value?.suggestions.length)
+const hasSide = computed(() =>
+  Boolean(summary.value && scope.value && (dates.value.length || summary.value.suggestions.length)),
+)
 const showParticipantOverview = computed(() => Boolean(roles.value.includes('participant')))
+const router = useRouter()
+const pendingSearch = useState<string>('portal-header-search', () => '')
+const portalSearch = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
+function search(term: string) {
+  pendingSearch.value = term
+  void router.push('/search')
+}
 const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new Date())
 </script>
 <template>
@@ -134,6 +147,7 @@ const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new D
         >
       </template>
     </PageHeader>
+    <OverviewSearch v-if="portalSearch" @submit="search" />
     <div v-if="!online" role="status" class="rounded-2xl border bg-card p-4 text-sm">
       Keine Verbindung. Die Übersicht wird nach dem Verbinden aktualisiert.
     </div>
@@ -178,19 +192,21 @@ const day = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full' }).format(new D
         <PersonalMonthPanel v-if="showMonth" :request="request" />
       </Disclosure>
     </Card>
-    <template v-for="panel in panels" :key="panel">
-      <TeachingDayPanel v-if="request && panel === 'teaching_day'" :request="request" />
-      <DashboardFollowups
-        v-if="panel === 'followups' && scope && summary?.management"
-        :counts="summary.management"
-        :company="scope.company"
-      />
-    </template>
     <div
-      class="grid min-w-0 items-start gap-5"
-      :class="{ 'xl:grid-cols-[minmax(0,1.8fr)_minmax(18rem,1fr)]': hasSide }"
+      class="grid min-w-0 gap-5"
+      :class="hasSide ? 'items-start xl:grid-cols-[minmax(0,1.4fr)_minmax(18rem,1fr)]' : ''"
     >
-      <div class="min-w-0"><Agenda compact /></div>
+      <div class="grid min-w-0 content-start gap-5">
+        <template v-for="panel in panels" :key="panel">
+          <TeachingDayPanel v-if="request && panel === 'teaching_day'" :request="request" />
+          <DashboardFollowups
+            v-if="panel === 'followups' && scope && summary?.management"
+            :counts="summary.management"
+            :company="scope.company"
+          />
+        </template>
+        <Card accent="blue" surface="tile" class="min-w-0 p-4"><Agenda compact /></Card>
+      </div>
       <AssignmentPreview
         v-if="summary && scope && hasSide"
         :dates="dates"

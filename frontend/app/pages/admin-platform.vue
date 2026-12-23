@@ -4,5 +4,7 @@ import AdminDirectory from '~/components/templates/AdminDirectory.vue'
 definePageMeta({ path: '/admin/platform' })
 </script>
 <template>
-  <AdminAccess v-slot="{ ctx }"><AdminDirectory :ctx="ctx" /></AdminAccess>
+  <AdminAccess v-slot="{ ctx }">
+    <AdminDirectory :ctx="ctx" system-path="/admin/platform/system" />
+  </AdminAccess>
 </template>

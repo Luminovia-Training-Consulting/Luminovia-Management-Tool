@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
 const props = defineProps<{
@@ -28,20 +29,20 @@ const matches = computed(() => {
       :disabled="busy"
     />
     <p v-if="query.trim() && !matches.length" class="text-muted-foreground">Kein passendes Thema gefunden.</p>
-    <ul v-else-if="matches.length" class="max-h-60 divide-y overflow-auto">
-      <li
-        v-for="row in matches.slice(0, limit)"
-        :key="row.id"
-        class="flex items-center justify-between gap-2 py-2"
-      >
-        <span class="wrap-anywhere">{{ row.title }}</span>
-        <Button size="sm" variant="outline" :disabled="busy" @click="$emit('select', row.id)"
-          >Hinzufügen</Button
+    <div v-else-if="matches.length" class="max-h-60 overflow-auto">
+      <ul class="divide-y">
+        <li
+          v-for="row in matches.slice(0, limit)"
+          :key="row.id"
+          class="flex items-center justify-between gap-2 py-2"
         >
-      </li>
-    </ul>
-    <Button v-if="matches.length > limit" size="sm" variant="outline" @click="limit += 20">
-      Weitere Themen anzeigen ({{ limit }} von {{ matches.length }})
-    </Button>
+          <span class="wrap-anywhere">{{ row.title }}</span>
+          <Button size="sm" variant="outline" :disabled="busy" @click="$emit('select', row.id)"
+            >Hinzufügen</Button
+          >
+        </li>
+      </ul>
+      <InfiniteSentinel v-if="matches.length > limit" :key="limit" margin="120px" @visible="limit += 20" />
+    </div>
   </div>
 </template>

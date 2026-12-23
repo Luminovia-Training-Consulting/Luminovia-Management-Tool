@@ -9,7 +9,7 @@ defineEmits<{ options: [id: string]; context: [id: string]; reply: [id: string];
 </script>
 
 <template>
-  <li class="flex" :class="{ 'justify-end': mine }">
+  <li class="list-row-virtual flex" :class="{ 'justify-end': mine }">
     <article
       :aria-current="anchor === message.id ? 'true' : undefined"
       class="aria-current:ring-2 aria-current:ring-ring max-w-[90%] space-y-1.5 rounded-xl border p-3 text-sm wrap-anywhere md:max-w-[80%]"

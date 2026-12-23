@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Disclosure from '~/components/ui/Disclosure.vue'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { changedTime, localTime } from '~/lib/course-clock'
 import { meetingHref } from '~/lib/agenda-command'
 import type { CourseReadiness, ReadinessChange } from '~/lib/course-readiness'
@@ -11,7 +11,7 @@ import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 const props = defineProps<{ course: CourseReadiness }>()
 const emit = defineEmits<{ change: [action: ReadinessChange] }>()
-const source = props.course.settings
+let source = props.course.settings
 const labels = {
   materials_required: 'Materialien',
   customer_required: 'Firma',
@@ -34,6 +34,24 @@ const user = ref('')
 const required = ref(false)
 const due = ref('')
 const invalid = ref('')
+// Re-sync the form whenever the course (or its saved settings) is replaced, e.g. after saving.
+watch(
+  () => props.course.settings,
+  () => {
+    source = props.course.settings
+    flags.value = {
+      materials_required: source.materials_required,
+      customer_required: source.customer_required,
+      contact_required: source.contact_required,
+      agreement_required: source.agreement_required,
+      instructions_required: source.instructions_required,
+    }
+    instructions.value = source.instructions
+    link.value = source.meeting_url
+    deadline.value = localTime(source.preparation_deadline)
+    invalid.value = ''
+  },
+)
 function settings() {
   invalid.value = ''
   if (link.value.trim() && !meetingHref(link.value.trim())) {

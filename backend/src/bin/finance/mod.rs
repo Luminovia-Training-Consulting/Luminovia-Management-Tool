@@ -464,7 +464,7 @@ fn operation_failure(
                 "Request exceeds the allowed size",
             );
         }
-        (E::TooLarge, "course_assignment_action" | "course_peer_feedback_action") => {
+        (E::TooLarge, "course_assignment_action" | "course_peer_feedback_action" | "unified_search") => {
             return rpc_failure(
                 StatusCode::BAD_REQUEST,
                 "54000",

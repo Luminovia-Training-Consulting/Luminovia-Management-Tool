@@ -82,7 +82,7 @@ const emit = defineEmits<{
             class="whitespace-normal"
             :aria-checked="exception"
             @click="exception = !exception"
-            >{{ exception ? '✓ ' : '' }}Vertragsausnahme für diesen Auftrag bestätigen</Button
+            >{{ exception ? '✓ ' : '' }}Zwangsweise zuweisen (Vertragsausnahme bestätigen)</Button
           >
         </template>
       </template>

@@ -12,6 +12,8 @@ export type CourseLibraryRunsPage = {
   metadata: boolean
   own: boolean
   internal: boolean
+  lecturer?: string
+  search?: string
 }
 
 export type CourseLibraryInput =
@@ -45,6 +47,11 @@ export type CourseLibraryInput =
       before_at: string | null
       before_id: string | null
     }
+  | {
+      p_lookup: 'facets'
+      internal?: boolean
+      own?: boolean
+    }
 
 export type CourseCreatorDraftActionInput = {
   p_action: string
@@ -52,6 +59,8 @@ export type CourseCreatorDraftActionInput = {
   p_expected_revision: number
   p_payload: JsonValue
 }
+
+export type CourseTemplatePlanningBudgetInput = { p_template_id: string }
 
 export type CourseCatalogueJsonApplyInput = {
   p_kind: string

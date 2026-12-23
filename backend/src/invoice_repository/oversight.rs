@@ -11,6 +11,7 @@ mod actions;
 pub use audit::auth_clear_signature;
 pub(crate) mod audit;
 mod mail;
+mod system;
 mod transport_dao;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
@@ -23,6 +24,7 @@ super::api_routes::api_routes! {
  Clear(audit::Clear),"clear_administration_activity",true,audit::clear;
  Mail(Empty),"get_mail_configuration",false,mail::configuration;
  Failures(Empty),"mail_delivery_failures",false,mail::failures;
+ System(Empty),"platform_system_overview",false,system::overview;
 }
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]

@@ -478,7 +478,7 @@ async fn resolve_orders(db: &mut PgConnection, rows: &[Notice], out: &mut Target
         if id.is_none()
             && (!matches!(
                 r.try_get::<Option<&str>, _>("job_status")?,
-                Some("published" | "filled")
+                Some("draft" | "published" | "filled")
             ) || r.try_get::<Option<&str>, _>("assignment_status")? != Some("confirmed"))
         {
             continue;

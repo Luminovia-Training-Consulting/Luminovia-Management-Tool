@@ -57,6 +57,7 @@ export function useCourseAssignments(opts: CourseAssignmentsOptions) {
   const notice = ref('')
   const editorConflict = ref(false)
   const projection = shallowRef<Projection>()
+  let autoSelected = false
 
   const busy = computed(() => parentBusy.value || detailBusy.value)
   const resetKey = computed(() => `${selected.value}:${resetEpoch.value}`)
@@ -131,6 +132,12 @@ export function useCourseAssignments(opts: CourseAssignmentsOptions) {
           if (!controller.signal.aborted) {
             projection.value = data
             editorConflict.value = false
+            // Open the first task once so the room never starts on an empty selector.
+            const first = data.assignments[0]
+            if (!autoSelected && first && !selected.value && !creating.value) {
+              autoSelected = true
+              selected.value = first.id.toLowerCase()
+            }
           }
         })
         .catch((err) => {

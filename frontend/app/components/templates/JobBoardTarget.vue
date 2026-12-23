@@ -1,22 +1,45 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from '#app'
 import { RouterLink } from 'vue-router'
-import { ref, watch, computed } from 'vue'
+import { computed, defineAsyncComponent, onScopeDispose, ref, watch } from 'vue'
+import { useInstallation } from '~/composables/useInstallation'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useScopedAction } from '~/composables/useScopedAction'
 import { boardTarget, decideWithdrawal, type WithdrawalCase } from '~/lib/job-board'
-import { jobId } from '~/lib/jobs'
+import { jobCustomer, jobId } from '~/lib/jobs'
 import JobStaffing from '~/components/templates/JobStaffing.vue'
 import JobPublication from '~/components/templates/JobPublication.vue'
 import JobRequirements from '~/components/templates/JobRequirements.vue'
 import JobBriefing from '~/components/templates/JobBriefing.vue'
+import PermanentDeletionDialog from '~/components/templates/PermanentDeletionDialog.vue'
 import JobOverview from '~/components/organisms/JobOverview.vue'
 import JobWithdrawals from '~/components/organisms/JobWithdrawals.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+const JobCommission = defineAsyncComponent(() => import('~/components/templates/JobCommission.vue'))
+const JobLinks = defineAsyncComponent(() => import('~/components/templates/JobLinks.vue'))
 const route = useRoute(),
   router = useRouter()
+const portal = usePortal()
+const { session: authSession, permissions } = usePortalAuth()
+const { capabilities } = useInstallation()
+const canManageCommission = computed(
+  () =>
+    permissions.value.includes('jobs.manage') ||
+    permissions.value.includes('finance.gross.read') ||
+    permissions.value.includes('courses.manage'),
+)
+const deletionOpen = ref(false)
+const deletionAbort = new AbortController()
+onScopeDispose(() => deletionAbort.abort())
+const deletionCtx = computed(() =>
+  portal && authSession.value
+    ? { client: portal, session: authSession.value, signal: deletionAbort.signal }
+    : undefined,
+)
 const id = computed(() => jobId(route.query.job))
 const valid = computed(
   () => id.value && (route.query.withdrawal === undefined || jobId(route.query.withdrawal)),
@@ -37,6 +60,10 @@ function close() {
 function changed(job: string) {
   if (job !== id.value) void router.push({ path: '/job-board', query: { job } })
   else retry.value++
+}
+function onDeleted() {
+  deletionOpen.value = false
+  void router.push('/job-board')
 }
 function decide(item: WithdrawalCase, approve: boolean, reason: string) {
   if (!data.value?.requests.items.includes(item)) return
@@ -84,9 +111,41 @@ function decide(item: WithdrawalCase, approve: boolean, reason: string) {
       <p v-else class="text-sm text-muted-foreground">Keine offenen Rückgaben zur Prüfung.</p>
       <JobOverview :job="data.detail" verified />
       <JobStaffing :job="data.detail" @changed="changed" />
+      <template
+        v-if="permissions.includes('jobs.manage') && capabilities?.edition === 'internal' && deletionCtx"
+      >
+        <Button variant="outline" class="justify-self-start text-danger" @click="deletionOpen = true">
+          Auftrag endgültig löschen
+        </Button>
+        <PermanentDeletionDialog
+          v-if="deletionOpen"
+          :open="deletionOpen"
+          :ctx="deletionCtx"
+          kind="job"
+          :target-id="data.detail.id"
+          :target-label="jobCustomer(data.detail) || 'Auftrag'"
+          @update:open="deletionOpen = $event"
+          @deleted="onDeleted"
+        />
+      </template>
+      <JobCommission
+        v-if="
+          !data.detail.dispatch_only && !data.detail.company_internal && canManageCommission && capabilities
+        "
+        :key="'commission-' + data.detail.id"
+        :job="data.detail"
+        :internal="capabilities.edition === 'internal'"
+        @saved="retry++"
+      />
+      <JobLinks
+        v-if="!data.detail.dispatch_only"
+        :key="'links-' + data.detail.id"
+        :job="data.detail.id"
+        :lms="capabilities?.lms === true"
+      />
       <JobPublication :job="data.detail.id" @changed="retry++" />
       <JobRequirements :job="data.detail.id" />
-      <JobBriefing :job="data.detail" />
+      <JobBriefing v-if="!data.detail.dispatch_only" :job="data.detail" />
       <JobWithdrawals
         v-if="open"
         :preferred="selected?.id"

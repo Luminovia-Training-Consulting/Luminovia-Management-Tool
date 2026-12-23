@@ -1,21 +1,41 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue'
-import { Coins, ReceiptText } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { ReceiptText } from 'lucide-vue-next'
+import { z } from 'zod'
+import FinanceKpi from '~/components/atoms/FinanceKpi.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceWorkspaceHeader from '~/components/molecules/FinanceWorkspaceHeader.vue'
 import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 const FinanceEarnings = defineAsyncComponent(() => import('~/components/organisms/FinanceEarnings.vue'))
+const FinanceSettlementJournalCard = defineAsyncComponent(
+  () => import('~/components/organisms/FinanceSettlementJournalCard.vue'),
+)
 import FinanceInvoiceList from '~/components/organisms/FinanceInvoiceList.vue'
 import FinanceNavigation from '~/components/organisms/FinanceNavigation.vue'
-import FinanceReconciliation from '~/components/organisms/FinanceReconciliation.vue'
+const FinanceReconciliation = defineAsyncComponent(
+  () => import('~/components/organisms/FinanceReconciliation.vue'),
+)
 import FinanceTotals from '~/components/organisms/FinanceTotals.vue'
-import FinanceActionPanel from '~/components/templates/FinanceActionPanel.vue'
-import FinanceExpenses from '~/components/templates/FinanceExpenses.vue'
-import FinanceReviews from '~/components/templates/FinanceReviews.vue'
-import FinanceSeries from '~/components/templates/FinanceSeries.vue'
+const FinanceActionPanel = defineAsyncComponent(() => import('~/components/templates/FinanceActionPanel.vue'))
+const FinanceExpenses = defineAsyncComponent(() => import('~/components/templates/FinanceExpenses.vue'))
+const FinanceReviews = defineAsyncComponent(() => import('~/components/templates/FinanceReviews.vue'))
+const FinanceSeries = defineAsyncComponent(() => import('~/components/templates/FinanceSeries.vue'))
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
 import { useFinanceWorkspace } from '~/composables/useFinanceWorkspace'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { saveBlob } from '~/lib/document-download'
+import { financeCurrencies, financeError, money, type FinanceError } from '~/lib/finance'
+import { sessionRequest } from '~/lib/order-request'
+import { settlementJournalCsv } from '../../../shared/finance/settlement-journal'
+import {
+  settlementJournalPeriodSchema,
+  settlementJournalSchema,
+  type SettlementJournal,
+} from '../../../shared/finance/settlement-journal-schema'
+import type { DashboardFinancialSummaryRow } from '../../../shared/generated/rust'
 
 const {
   rolesForNavigation,
@@ -67,6 +87,167 @@ const {
   switchMode,
   clearClaim,
 } = useFinanceWorkspace()
+
+const portal = usePortal()
+const { session } = usePortalAuth()
+const summaryOpen = ref(false)
+const summaryLoaded = ref(false)
+const summaryLoading = ref(false)
+const summaryError = ref<FinanceError>()
+const summarySchema = z.array(
+  z.object({
+    kind: z.enum(['platform', 'client', 'lecturer']),
+    currency: z.enum(financeCurrencies),
+    amount: z.number(),
+    accepted_gross: z.number().nullable(),
+    organisation_id: z.string().nullable(),
+    organisation_name: z.string().nullable(),
+  }),
+)
+type SummaryRow = z.infer<typeof summarySchema>[number] & DashboardFinancialSummaryRow
+const summaryRows = shallowRef<SummaryRow[]>([])
+const visibleSummaryRows = computed(() =>
+  summaryRows.value.filter((row) =>
+    mode.value === 'personal' ? row.kind === 'lecturer' : row.kind !== 'lecturer',
+  ),
+)
+let summaryController: AbortController | undefined
+
+const todayIso = new Date().toISOString().slice(0, 10)
+const activeTab = ref<'overview' | 'journal'>('overview')
+const journalFrom = ref(todayIso.slice(0, 8) + '01')
+const journalTo = ref(todayIso)
+const journalSearch = ref('')
+const journalReport = shallowRef<SettlementJournal>()
+const journalLoading = ref(false)
+const journalError = ref<FinanceError>()
+let journalController: AbortController | undefined
+
+const canViewSettlementJournal = computed(
+  () =>
+    mode.value === 'staff' &&
+    (permissions.value.includes('finance.manage') || permissions.value.includes('finance.gross.read')),
+)
+const journalPeriodValid = computed(
+  () => settlementJournalPeriodSchema.safeParse({ p_from: journalFrom.value, p_to: journalTo.value }).success,
+)
+
+async function loadJournal() {
+  if (!portal || !session.value || !canViewSettlementJournal.value) {
+    journalError.value = 'denied'
+    return
+  }
+  const parsed = settlementJournalPeriodSchema.safeParse({
+    p_from: journalFrom.value,
+    p_to: journalTo.value,
+  })
+  if (!parsed.success) return
+  journalController?.abort()
+  const controller = new AbortController()
+  journalController = controller
+  journalLoading.value = true
+  journalError.value = undefined
+  try {
+    const raw = await sessionRequest(
+      portal,
+      session.value,
+      'accounting_settlement_journal',
+      parsed.data,
+      controller.signal,
+    )
+    if (controller.signal.aborted) return
+    journalReport.value = settlementJournalSchema.parse(raw)
+  } catch (error) {
+    if (!controller.signal.aborted) journalError.value = financeError(error)
+  } finally {
+    if (!controller.signal.aborted) journalLoading.value = false
+  }
+}
+
+function selectTab(next: 'overview' | 'journal') {
+  activeTab.value = next
+  if (next === 'journal' && !journalReport.value && !journalLoading.value) {
+    void loadJournal()
+  }
+}
+
+function exportJournalCsv(items: SettlementJournal['items']) {
+  if (!journalReport.value) return
+  const csv = settlementJournalCsv({ ...journalReport.value, items })
+  saveBlob(
+    new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+    `luminovia-settlement-journal-${journalReport.value.from}-${journalReport.value.to}.csv`,
+  )
+}
+
+async function loadSummary() {
+  if (!portal || !session.value) {
+    summaryError.value = 'denied'
+    return
+  }
+  summaryController?.abort()
+  const controller = new AbortController()
+  summaryController = controller
+  summaryLoading.value = true
+  summaryError.value = undefined
+  try {
+    const data = await sessionRequest(
+      portal,
+      session.value,
+      'dashboard_financial_summary',
+      {},
+      controller.signal,
+    )
+    if (controller.signal.aborted) return
+    summaryRows.value = summarySchema.parse(data)
+    summaryLoaded.value = true
+  } catch (error) {
+    if (!controller.signal.aborted) summaryError.value = financeError(error)
+  } finally {
+    if (!controller.signal.aborted) summaryLoading.value = false
+  }
+}
+
+function onSummaryToggle(open: boolean) {
+  summaryOpen.value = open
+  if (open && !summaryLoaded.value && !summaryLoading.value) void loadSummary()
+}
+
+let autoEarningsKey = ''
+watch(
+  [overview, mode, linkedClaim],
+  ([current, activeMode, claim]) => {
+    if (!current) return
+    const key = `${activeMode}:${claim ?? ''}`
+    if (earningsOpen.value) {
+      autoEarningsKey = key
+      return
+    }
+    if (autoEarningsKey === key || earningsLoading.value) return
+    autoEarningsKey = key
+    void loadEarnings()
+  },
+  { immediate: true },
+)
+
+watch([mode, session, canViewSettlementJournal], ([nextMode], [prevMode]) => {
+  if (nextMode !== prevMode) {
+    summaryController?.abort()
+    summaryLoaded.value = false
+    summaryRows.value = []
+    summaryError.value = undefined
+    if (summaryOpen.value) void loadSummary()
+  }
+  journalController?.abort()
+  journalReport.value = undefined
+  journalError.value = undefined
+  journalSearch.value = ''
+  activeTab.value = 'overview'
+})
+onScopeDispose(() => {
+  summaryController?.abort()
+  journalController?.abort()
+})
 </script>
 
 <template>
@@ -118,58 +299,150 @@ const {
         @retry="reconciling && openReconciliation(reconciling)"
       />
     </PanelDrawer>
-    <FinanceTotals :overview="overview" />
-    <div class="flex flex-wrap items-start gap-2 [&>section:has(h2)]:basis-full">
-      <Button v-if="mode === 'personal'" variant="tinted" shape="pill" @click="series = 'personal'"
-        ><ReceiptText aria-hidden="true" />Teil- und Schlussrechnungen</Button
+    <div
+      v-if="canViewSettlementJournal"
+      class="inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-hairline bg-surface-muted/80 p-1.5"
+      role="tablist"
+      aria-label="Finanzansicht"
+    >
+      <Button
+        id="finance-tab-overview"
+        type="button"
+        role="tab"
+        size="sm"
+        shape="pill"
+        :variant="activeTab === 'overview' ? 'default' : 'ghost'"
+        :aria-selected="activeTab === 'overview'"
+        aria-controls="finance-panel-overview"
+        @click="selectTab('overview')"
+        @keydown.right.prevent="selectTab('journal')"
       >
-      <FinanceExpenses v-if="mode === 'staff' || canSubmit" :key="mode" :mode="mode" />
-      <FinanceReviews
-        v-if="mode === 'staff' || canSubmit"
-        :mode="mode"
-        :linked="reviewRequest"
-        @clear="switchMode(mode)"
-      />
-      <Button v-if="!earningsOpen" variant="tinted" shape="pill" @click="loadEarnings()"
-        ><Coins aria-hidden="true" />Honorare anzeigen</Button
+        Übersicht & Rechnungen
+      </Button>
+      <Button
+        id="finance-tab-journal"
+        type="button"
+        role="tab"
+        size="sm"
+        shape="pill"
+        :variant="activeTab === 'journal' ? 'default' : 'ghost'"
+        :aria-selected="activeTab === 'journal'"
+        aria-controls="finance-panel-journal"
+        @click="selectTab('journal')"
+        @keydown.left.prevent="selectTab('overview')"
       >
+        Abrechnungsjournal
+      </Button>
     </div>
-    <Alert v-if="confirmationBusy" tone="info">Auftragsbestätigung wird geladen …</Alert>
-    <Alert v-if="confirmationError" tone="destructive">{{ confirmationError }}</Alert>
-    <FinanceEarnings
-      v-if="earningsOpen"
-      :rows="earnings"
-      :loading="earningsLoading"
-      :failure="earningsError"
-      :staff="mode === 'staff'"
-      :linked="hasClaim"
-      @retry="loadEarnings()"
-      @reconcile="openReconciliation"
-      @series="series = $event"
-      @clear="clearClaim"
-    />
-    <FinanceInvoiceList
-      v-model:search="fields.search"
-      v-model:status="fields.status"
-      v-model:currency="fields.currency"
-      :linked="linked !== undefined"
-      :loading="loading"
-      :invoices="invoices"
-      :cursor="cursor"
-      :selected-invoice="selectedInvoice"
-      :payments="payments"
-      :payment-error="paymentError"
-      :payment-loading="paymentLoading"
-      :reversing="reversing"
-      :reverse-error="reverseError"
-      :staff="mode === 'staff'"
-      @filter="loadHistory()"
-      @show-all="switchMode(mode)"
-      @reverse="reverse"
-      @inspect="panel = $event"
-      @payments="showPayments($event)"
-      @retry-payments="showPayments($event, true)"
-      @load-more="loadHistory(true)"
-    />
+    <div
+      v-if="!canViewSettlementJournal || activeTab === 'overview'"
+      id="finance-panel-overview"
+      :role="canViewSettlementJournal ? 'tabpanel' : undefined"
+      :aria-labelledby="canViewSettlementJournal ? 'finance-tab-overview' : undefined"
+      class="space-y-5"
+    >
+      <FinanceTotals :overview="overview" />
+      <Disclosure
+        label="Finanzkennzahlen auf einen Blick"
+        trigger-class="text-sm font-semibold"
+        content-class="grid gap-3 pt-3"
+        @toggle="onSummaryToggle"
+      >
+        <AsyncState v-if="summaryLoading" state="loading" />
+        <AsyncState v-else-if="summaryError" :state="summaryError" @retry="loadSummary" />
+        <AsyncState
+          v-else-if="summaryLoaded && !visibleSummaryRows.length"
+          state="empty"
+          message="Keine Finanzkennzahlen verfügbar."
+        />
+        <div v-else-if="visibleSummaryRows.length" class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <FinanceKpi
+            v-for="(row, index) in visibleSummaryRows"
+            :key="row.kind + '-' + (row.organisation_id ?? 'all') + '-' + row.currency + '-' + index"
+            :tone="row.kind === 'platform' ? 'lilac' : row.kind === 'client' ? 'blue' : 'mint'"
+            :label="
+              row.kind === 'platform'
+                ? `Plattformmarge · ${row.currency}`
+                : row.kind === 'client'
+                  ? `${row.organisation_name || 'Unternehmen'} · ${row.currency}`
+                  : `Honorarsumme · ${row.currency}`
+            "
+            :value="money(row.amount, row.currency)"
+            :hint="
+              row.accepted_gross !== null
+                ? `Bestätigter Umsatz: ${money(row.accepted_gross, row.currency)}`
+                : undefined
+            "
+          />
+        </div>
+      </Disclosure>
+      <div class="flex flex-wrap items-start gap-2 [&>section:has(h2)]:basis-full">
+        <Button v-if="mode === 'personal'" variant="tinted" shape="pill" @click="series = 'personal'"
+          ><ReceiptText aria-hidden="true" />Teil- und Schlussrechnungen</Button
+        >
+        <FinanceExpenses v-if="mode === 'staff' || canSubmit" :key="mode" :mode="mode" />
+        <FinanceReviews
+          v-if="mode === 'staff' || canSubmit"
+          :mode="mode"
+          :linked="reviewRequest"
+          @clear="switchMode(mode)"
+        />
+      </div>
+      <Alert v-if="confirmationBusy" tone="info">Auftragsbestätigung wird geladen …</Alert>
+      <Alert v-if="confirmationError" tone="destructive">{{ confirmationError }}</Alert>
+      <FinanceEarnings
+        v-if="earningsOpen || earningsLoading"
+        :rows="earnings"
+        :loading="earningsLoading"
+        :failure="earningsError"
+        :staff="mode === 'staff'"
+        :linked="hasClaim"
+        @retry="loadEarnings()"
+        @reconcile="openReconciliation"
+        @series="series = $event"
+        @clear="clearClaim"
+      />
+      <FinanceInvoiceList
+        v-model:search="fields.search"
+        v-model:status="fields.status"
+        v-model:currency="fields.currency"
+        :linked="linked !== undefined"
+        :loading="loading"
+        :invoices="invoices"
+        :cursor="cursor"
+        :selected-invoice="selectedInvoice"
+        :payments="payments"
+        :payment-error="paymentError"
+        :payment-loading="paymentLoading"
+        :reversing="reversing"
+        :reverse-error="reverseError"
+        :staff="mode === 'staff'"
+        @filter="loadHistory()"
+        @show-all="switchMode(mode)"
+        @reverse="reverse"
+        @inspect="panel = $event"
+        @payments="showPayments($event)"
+        @retry-payments="showPayments($event, true)"
+        @load-more="loadHistory(true)"
+      />
+    </div>
+    <div
+      v-else-if="canViewSettlementJournal && activeTab === 'journal'"
+      id="finance-panel-journal"
+      role="tabpanel"
+      aria-labelledby="finance-tab-journal"
+    >
+      <FinanceSettlementJournalCard
+        v-model:from="journalFrom"
+        v-model:to="journalTo"
+        v-model:search="journalSearch"
+        :report="journalReport"
+        :loading="journalLoading"
+        :error="journalError"
+        :period-valid="journalPeriodValid"
+        @load="loadJournal"
+        @export-csv="exportJournalCsv"
+      />
+    </div>
   </div>
 </template>

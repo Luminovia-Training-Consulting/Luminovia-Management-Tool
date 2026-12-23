@@ -128,6 +128,15 @@ export type JobDiscoveryInput = {
   p_projection?: 'card'
 }
 
+export type JobBoardPageInput = {
+  p_limit?: number
+  p_before_at?: string
+  p_before_id?: string
+  p_status?: string
+  p_search?: string
+  p_lecturer_id?: string
+}
+
 export type JobSourceMetadataInput = {
   p_job_id: string
   p_source_id: string

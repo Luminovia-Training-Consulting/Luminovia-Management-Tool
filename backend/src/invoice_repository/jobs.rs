@@ -100,6 +100,7 @@ ChangeCases(changes::Page),"assignment_change_cases_page",false,changes::page;
  Navigation(Job),"job_related_navigation",false,picker::navigation;
  Dashboard(Empty),"job_dashboard",false,discovery::dashboard;
  Board(Empty),"job_board",false,discovery::board;
+ BoardPage(discovery::BoardPage),"job_board_page",false,discovery::board_page;
  Detail(Job),"job_detail",false,discovery::detail;
  Search(discovery::Search),"job_discovery",false,discovery::search;
  Options(dispatch::Options),"job_dispatch_options",false,dispatch::options;

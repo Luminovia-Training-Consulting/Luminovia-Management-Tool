@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { Mail, ShieldCheck } from 'lucide-vue-next'
+import { ref } from 'vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
-import AsyncState from '~/components/molecules/AsyncState.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import {
   canCheckCompanySetup,
   type Company,
@@ -19,8 +22,21 @@ defineProps<{
   busy: string
   states: Record<string, CompanySetup>
   failure?: 'unavailable' | 'denied'
+  canDelete?: boolean
+  canUnlink?: boolean
 }>()
-defineEmits<{ load: []; setup: [member: CompanyEmployee] }>()
+const emit = defineEmits<{
+  load: []
+  setup: [member: CompanyEmployee]
+  remove: [member: CompanyEmployee]
+  unlink: [member: CompanyEmployee]
+}>()
+const pendingUnlink = ref<CompanyEmployee>()
+function confirmUnlink() {
+  const member = pendingUnlink.value
+  pendingUnlink.value = undefined
+  if (member) emit('unlink', member)
+}
 const labels: Record<CompanySetup, string> = {
   eligible: 'Ersteinrichtung offen',
   restricted: 'Für dieses Konto ist kein Einrichtungslink verfügbar.',
@@ -65,6 +81,34 @@ const labels: Record<CompanySetup, string> = {
           }}
           <span class="sr-only"> für {{ member.display_name || 'Firmenkonto' }}</span>
         </Button>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" shape="pill" as-child>
+            <NuxtLink :to="'/admin/accounts?user=' + member.id">Konto und Zuordnung verwalten</NuxtLink>
+          </Button>
+          <Button
+            v-if="canUnlink && member.can_manage && member.id !== actor"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="!!busy || loading"
+            @click="pendingUnlink = member"
+          >
+            Zuordnung aufheben
+            <span class="sr-only"> für {{ member.display_name || 'Firmenkonto' }}</span>
+          </Button>
+          <Button
+            v-if="canDelete && member.can_manage"
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            class="text-danger"
+            :disabled="!!busy || loading"
+            @click="$emit('remove', member)"
+          >
+            Konto löschen
+            <span class="sr-only"> für {{ member.display_name || 'Firmenkonto' }}</span>
+          </Button>
+        </div>
       </li>
     </ul>
     <AsyncState v-if="loading" state="loading" />
@@ -72,8 +116,19 @@ const labels: Record<CompanySetup, string> = {
     <p v-else-if="!rows.length" class="text-sm text-muted-foreground">
       Keine Mitarbeitendenkonten verknüpft.
     </p>
-    <Button v-else-if="more" variant="outline" class="w-full" :disabled="!!busy" @click="$emit('load')"
-      >Weitere Konten laden</Button
+    <InfiniteSentinel v-else-if="more && !busy" @visible="$emit('load')" />
+    <Dialog
+      :open="!!pendingUnlink"
+      title="Zuordnung aufheben?"
+      :description="`${pendingUnlink?.display_name || 'Firmenkonto'} wird von ${company.name} getrennt. Das Benutzerkonto selbst bleibt bestehen.`"
+      @update:open="!$event && (pendingUnlink = undefined)"
     >
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <Button variant="outline" @click="pendingUnlink = undefined">Abbrechen</Button>
+          <Button variant="destructive" @click="confirmUnlink">Zuordnung aufheben</Button>
+        </div>
+      </template>
+    </Dialog>
   </section>
 </template>

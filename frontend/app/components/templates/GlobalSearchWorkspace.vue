@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useState } from '#app'
 import { RouterLink } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -29,7 +29,7 @@ const participantOnly = computed(() => {
   if (hasAdminAccess(permissions.value)) return false
   if (!rolesLoaded.value || !roles.value.length) return false
   return !roles.value.some((r) =>
-    ['admin', 'management', 'client', 'lecturer', 'senior_lecturer'].includes(r),
+    ['owner', 'admin', 'management', 'client', 'lecturer', 'senior_lecturer'].includes(r),
   )
 })
 const allowedCategories = computed(() => (participantOnly.value ? participantCategories : undefined))
@@ -42,10 +42,20 @@ const error = ref<'unavailable' | 'denied'>()
 const busy = ref(false)
 const { request, online, refresh } = useScopedRpc()
 
+let controller: AbortController | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
+function cancel() {
+  clearTimeout(timer)
+  controller?.abort()
+  controller = undefined
+  busy.value = false
+}
+onScopeDispose(cancel)
+
 watch(
   request,
   () => {
-    busy.value = false
+    cancel()
     result.value = applied.value = error.value = undefined
     term.value = ''
     category.value = participantOnly.value ? 'courses' : ''
@@ -62,31 +72,53 @@ watch(
   { immediate: true },
 )
 
-async function run(next = false) {
-  const rpc = request.value
+function current(): Criteria {
   const effectiveCategory =
     participantOnly.value && category.value !== 'courses' && category.value !== 'chats'
       ? 'courses'
       : category.value
-  const criteria = next ? applied.value : { term: term.value.trim(), category: effectiveCategory }
+  return { term: term.value.trim(), category: effectiveCategory }
+}
+async function run(next = false) {
+  const rpc = request.value
+  const criteria = next ? applied.value : current()
   const old = next ? result.value : undefined
-  if (!rpc || busy.value || !criteria || !validSearch(criteria) || (next && !old?.cursor)) return
+  if (!rpc || !criteria || !validSearch(criteria) || (next && (!old?.cursor || busy.value))) return
+  clearTimeout(timer)
+  controller?.abort()
+  const mine = (controller = new AbortController())
   busy.value = true
-  result.value = old
   applied.value = criteria
   error.value = undefined
   try {
     const page = await searchPortal(rpc, criteria, old?.cursor)
-    if (request.value === rpc)
+    if (request.value === rpc && !mine.signal.aborted)
       result.value = old && !page.limited ? { ...page, items: mergeResults(old.items, page.items) } : page
   } catch (reason) {
-    if (request.value !== rpc) return
+    if (request.value !== rpc || mine.signal.aborted) return
     result.value = undefined
     error.value = accessDenied(reason) ? 'denied' : 'unavailable'
   } finally {
-    if (request.value === rpc) busy.value = false
+    if (request.value === rpc && !mine.signal.aborted) busy.value = false
   }
 }
+// Typing and category changes search dynamically after a short pause. Older answers are discarded.
+watch([term, category], () => {
+  clearTimeout(timer)
+  if (!validSearch(current())) {
+    controller?.abort()
+    controller = undefined
+    busy.value = false
+    result.value = applied.value = error.value = undefined
+    return
+  }
+  timer = setTimeout(() => {
+    const wanted = current()
+    if (applied.value?.term === wanted.term && applied.value.category === wanted.category && !error.value)
+      return
+    void run()
+  }, 350)
+})
 // The global header search hands its term over in memory so private queries never enter URLs.
 const pendingSearch = useState<string>('portal-header-search', () => '')
 watch(

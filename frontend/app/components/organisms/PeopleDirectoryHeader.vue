@@ -3,6 +3,7 @@ import { Ban, Building2, MailCheck, RefreshCw, UserPlus, UserRoundCog, UsersRoun
 import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
+import Select from '~/components/ui/Select.vue'
 import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 
 const props = defineProps<{
@@ -23,9 +24,11 @@ const props = defineProps<{
   showCompanyLink: boolean
   inspect: boolean
   hasReadiness: boolean
+  topicOptions?: { id: string; label: string }[]
 }>()
 
 const search = defineModel<string>('search', { required: true })
+const topicFilter = defineModel<string>('topicFilter', { default: '' })
 const statusFilter = defineModel<'all' | 'active' | 'blocked'>('statusFilter', { default: 'all' })
 
 defineEmits<{
@@ -126,8 +129,18 @@ function onStatusChange(value: unknown) {
         :disabled="blocked"
         @update:model-value="onStatusChange"
       />
+      <Select
+        v-else-if="topicOptions?.length"
+        v-model="topicFilter"
+        class="w-48"
+        aria-label="Nach Thema filtern"
+        :disabled="blocked"
+      >
+        <option value="">Alle Themen</option>
+        <option v-for="topic in topicOptions" :key="topic.id" :value="topic.id">{{ topic.label }}</option>
+      </Select>
       <Button
-        v-else-if="canManage && !feedback"
+        v-if="!accounts && canManage && !feedback"
         variant="accent"
         shape="pill"
         size="sm"

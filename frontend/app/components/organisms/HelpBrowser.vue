@@ -29,7 +29,7 @@ const props = withDefaults(
     basePath: '/help',
     embedded: false,
     brandName: '',
-    brandLogo: '',
+    brandLogo: '/brand/luminovia-logo-mark-160.webp',
     isInternal: true,
     resolveTarget: undefined,
   },
@@ -185,7 +185,7 @@ watch(normalizedTopic, async () => {
         <h1
           class="flex min-w-0 items-center gap-3 font-display text-2xl font-semibold tracking-tight wrap-anywhere"
         >
-          <img v-if="brandLogo" :src="brandLogo" class="size-10 object-contain" alt="" />{{ brandName }} ·
+          <img :src="brandLogo" class="size-10 object-contain" alt="" />{{ brandName }} ·
           {{ word('Hilfe', 'Help') }}
         </h1>
         <div class="flex flex-wrap gap-2">

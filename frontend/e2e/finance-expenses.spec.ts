@@ -53,6 +53,8 @@ test('Own expense with verified receipt and partial approval of a different lect
         return reply({ items: [], has_more: false })
       case 'commercial_access':
         return reply({ can_manage_finance: true, can_submit_invoice: true })
+      case 'finance_earnings_snapshot':
+        return reply([])
       case 'invoice_history':
         return reply({ items: [], next_cursor: null })
       case 'invoice_history_overview':

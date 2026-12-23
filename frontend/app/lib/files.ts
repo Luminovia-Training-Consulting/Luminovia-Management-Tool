@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { scopedRpc as rpc, type RequestContext } from './scoped-rpc'
 import { ensureProgress, type DocumentCursor } from './profile'
 import type { UploadTarget } from './document-upload'
+import { getNumberFormatter } from './format-cache'
 
 const uuid = z.uuid()
 const instant = z.iso.datetime({ offset: true })
@@ -68,7 +69,7 @@ export const statuses: Record<string, string> = {
   scan_error: 'Prüfung fehlgeschlagen',
 }
 export const fileSize = (bytes: number) =>
-  new Intl.NumberFormat('de', { maximumFractionDigits: 1 }).format(bytes / 1024) + ' KiB'
+  getNumberFormatter('de', { maximumFractionDigits: 1 }).format(bytes / 1024) + ' KiB'
 export function fileLink(base: string, id: string) {
   const url = new URL(base)
   url.search = ''
@@ -222,17 +223,74 @@ export async function saveLabels(ctx: RequestContext, item: LibraryFile, folder:
     }),
   )
 }
-export async function renameFile(ctx: RequestContext, item: LibraryFile, name: string, archive: boolean) {
-  if (item.owner_id !== ctx.session.user.id) throw new Error('denied')
-  const title = z
+export function validateDocumentName(name: string) {
+  return z
     .string()
     .trim()
     .min(1)
     .max(200)
     .regex(/^[^/\\\p{Cc}]+$/u)
-    .parse(archive ? item.original_name : name)
+    .parse(name)
+}
+export function canManageLecturerFile(
+  ctx: RequestContext,
+  item: Pick<LibraryFile, 'owner_id' | 'scope' | 'kind'>,
+) {
+  return (
+    item.owner_id !== ctx.session.user.id &&
+    item.scope === 'personal' &&
+    (item.kind === 'cv' || item.kind === 'certificate') &&
+    ctx.permissions.includes('users.manage') &&
+    ctx.permissions.includes('qualifications.verify') &&
+    ctx.permissions.includes('users.roles.manage')
+  )
+}
+export function canArchiveFile(ctx: RequestContext, item: LibraryFile) {
+  return (
+    item.owner_id === ctx.session.user.id ||
+    (ctx.permissions.includes('jobs.manage') && (item.scope === 'job_before' || item.scope === 'job_after'))
+  )
+}
+export async function renameFile(
+  ctx: RequestContext,
+  item: LibraryFile,
+  name: string,
+  archive: boolean,
+  options?: { managed?: boolean },
+) {
+  const allowedManaged = options?.managed === true && canManageLecturerFile(ctx, item)
+  if (
+    archive
+      ? !canArchiveFile(ctx, item) && !allowedManaged
+      : item.owner_id !== ctx.session.user.id && !allowedManaged
+  )
+    throw new Error('denied')
+  const title = validateDocumentName(archive ? item.original_name : name)
   await currentFile(ctx, item)
   await rpc(ctx, 'rename_document', { p_id: item.id, p_name: title, p_delete: archive })
+}
+export async function renameManagedProfileFile(
+  ctx: RequestContext,
+  item: Pick<
+    LibraryFile,
+    'id' | 'owner_id' | 'scope' | 'kind' | 'status' | 'original_name' | 'current_version_id'
+  >,
+  name: string,
+  archive: boolean,
+) {
+  if (!canManageLecturerFile(ctx, item)) throw new Error('denied')
+  const title = validateDocumentName(archive ? item.original_name : name)
+  const fresh = await exactFile(ctx, item.id)
+  if (
+    fresh.owner_id !== item.owner_id ||
+    fresh.scope !== item.scope ||
+    fresh.kind !== item.kind ||
+    fresh.status !== item.status ||
+    fresh.original_name !== item.original_name ||
+    fresh.current_version_id !== item.current_version_id
+  )
+    throw new Error('changed')
+  await rpc(ctx, 'rename_document', { p_id: fresh.id, p_name: title, p_delete: archive })
 }
 export function replacement(
   ctx: RequestContext,

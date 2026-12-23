@@ -21,8 +21,9 @@ test('a change needs explicit approval, pins version and rechecks the case on co
     return route.fulfill({ status: 409, json: { code: '40001', message: 'do not expose' } })
   })
   await signIn(page, ['jobs.manage'])
-  if (page.viewportSize()!.width < 1024) await page.getByRole('button', { name: 'Navigation öffnen' }).click()
-  await page.getByRole('link', { name: 'Auftragsänderungen', exact: true }).click()
+  // Auftragsänderungen has no sidebar entry; it is reached from the order pages and by direct link.
+  await page.goto('/changes')
+  await expect(page.getByRole('heading', { level: 1, name: 'Auftragsänderungen' })).toBeVisible()
   await page.getByRole('link', { name: /Temporärer Testkurs/ }).click()
   await expect(page.getByText('Erweitertes Angebot')).toBeVisible()
   await page.getByRole('button', { name: 'Zustimmen' }).click()
@@ -57,8 +58,9 @@ test('creates an amendment draft without silently submitting it', async ({ page 
     route.fulfill({ json: [{ ...change, status: 'draft', can_submit: true, can_respond: false }] }),
   )
   await signIn(page, ['jobs.manage'])
-  if (page.viewportSize()!.width < 1024) await page.getByRole('button', { name: 'Navigation öffnen' }).click()
-  await page.getByRole('link', { name: 'Auftragsänderungen', exact: true }).click()
+  // Auftragsänderungen has no sidebar entry; it is reached from the order pages and by direct link.
+  await page.goto('/changes')
+  await expect(page.getByRole('heading', { level: 1, name: 'Auftragsänderungen' })).toBeVisible()
   await page.getByRole('button', { name: 'Änderung vorbereiten' }).click()
   await page.getByRole('button', { name: 'Auswählen' }).click()
   await page.getByRole('dialog').getByLabel('Begründung').fill('Terminabstimmung')

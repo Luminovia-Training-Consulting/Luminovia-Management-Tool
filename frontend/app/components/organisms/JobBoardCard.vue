@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { BriefcaseBusiness } from 'lucide-vue-next'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import JobRow from '~/components/molecules/JobRow.vue'
 import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
 import type { JobCard, JobCursor, JobError } from '~/lib/jobs'
 
 defineProps<{
@@ -46,8 +46,6 @@ const emit = defineEmits<{
     <AsyncState v-if="loading" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="emit('retry')" />
     <AsyncState v-else-if="!items.length" state="empty" message="Keine passenden Aufträge gefunden." />
-    <Button v-else-if="cursor" variant="outline" shape="pill" class="w-full" @click="emit('loadMore')"
-      >Weitere Aufträge laden</Button
-    >
+    <InfiniteSentinel v-else-if="cursor" @visible="emit('loadMore')" />
   </section>
 </template>

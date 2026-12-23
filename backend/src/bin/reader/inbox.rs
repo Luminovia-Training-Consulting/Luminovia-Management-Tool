@@ -88,7 +88,11 @@ mod general {
                     JoinType::InnerJoin,
                     ("private", "notice_items"),
                     "n",
-                    Expr::col(("n", "id")).equals(("r", "notification_id")),
+                    Expr::col(("n", "id"))
+                        .equals(("r", "notification_id"))
+                        .or(Expr::col(("n", "kind"))
+                            .eq("customer_order_lecturer_confirmed")
+                            .and(Expr::col(("n", "resource_id")).equals(("r", "claim_id")))),
                 )
                 .join_as(
                     JoinType::InnerJoin,
@@ -158,6 +162,8 @@ mod general {
             assert!(orders.contains("client_course_requests") && orders.contains("job_claims"));
             assert!(orders.contains("organisation_id") && orders.contains("request_title"));
             assert!(orders.contains(r#""j"."title" AS "job_title""#));
+            assert!(orders.contains("customer_order_lecturer_confirmed"));
+            assert!(orders.contains(r#""n"."resource_id" = "r"."claim_id""#));
         }
     }
     mod content {

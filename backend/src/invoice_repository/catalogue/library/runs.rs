@@ -19,6 +19,12 @@ pub(crate) struct Page {
     metadata: bool,
     own: bool,
     internal: bool,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
+    lecturer: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
+    search: Option<String>,
 }
 
 fn time(row: &PgRow, key: &str) -> Result<Option<String>> {
@@ -30,6 +36,19 @@ fn append(target: &mut Value, key: &str, value: Value) -> Result<()> {
     target[key].as_array_mut().ok_or(INVALID)?.push(value);
     Ok(())
 }
+pub(super) async fn facets(db: &mut PgConnection, internal: bool, own: bool) -> Result<Value> {
+    let lecturers = wire_read_dao::facet_lecturers(db, internal, own)
+        .await?
+        .into_iter()
+        .map(|(id, display_name)| json!({ "id": id, "display_name": display_name }))
+        .collect::<Vec<_>>();
+    let companies = wire_read_dao::facet_companies(db, internal, own)
+        .await?
+        .into_iter()
+        .map(|(id, name)| json!({ "id": id, "name": name }))
+        .collect::<Vec<_>>();
+    Ok(json!({ "lecturers": lecturers, "companies": companies }))
+}
 pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
     if q.before_at.is_some() != q.before_id.is_some() || (q.run.is_some() && q.before_at.is_some())
     {
@@ -40,14 +59,31 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
             .map_err(|_| BAD)?;
     }
     let actor = id(&q.actor)?;
+    let run = q.run.as_deref().map(id).transpose()?;
+    let company = q.company.as_deref().map(id).transpose()?;
+    let before_id = q.before_id.as_deref().map(id).transpose()?;
+    let lecturer = q.lecturer.as_deref().map(id).transpose()?;
+    let search = q
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if search.is_some_and(|value| value.contains('\0') || value.chars().count() > 200) {
+        return Err(BAD);
+    }
     let rows = wire_read_dao::page(
         db,
-        &actor,
-        q.run.as_deref().map(id).transpose()?.as_deref(),
-        q.company.as_deref().map(id).transpose()?.as_deref(),
-        q.before_at.as_deref(),
-        q.before_id.as_deref().map(id).transpose()?.as_deref(),
-        q.internal,
+        &wire_read_dao::PageQuery {
+            actor: &actor,
+            run: run.as_deref(),
+            company: company.as_deref(),
+            before_at: q.before_at.as_deref(),
+            before_id: before_id.as_deref(),
+            internal: q.internal,
+            own: q.own,
+            lecturer: lecturer.as_deref(),
+            search,
+        },
     )
     .await?;
     if rows.is_empty() {
@@ -59,7 +95,7 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
         let key = text(&r, "id")?;
         index.insert(key.to_owned(), items.len());
         let mut row = json!({"id":key,"published":flag(&r,"published")?,"own_lecturers_only":flag(&r,"own_lecturers_only")?,
- "archived_at":time(&r,"archived_at")?,"created_at":instant(text(&r,"created_at")?)?,"course_sessions":[],"jobs":[]});
+ "archived_at":time(&r,"archived_at")?,"created_at":instant(text(&r,"created_at")?)?,"course_sessions":[],"jobs":[],"topics":[]});
         for field in [
             "template_id",
             "organisation_id",
@@ -86,7 +122,7 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
             json!({"id":text(&slot,"id")?,"starts_at":instant(text(&slot,"starts_at")?)?,"ends_at":instant(text(&slot,"ends_at")?)?}),
         )?;
     }
-    let offers = wire_read_dao::offers(db, &ids, q.internal).await?;
+    let offers = wire_read_dao::offers(db, &ids, q.internal, q.own).await?;
     if offers.len() > 2000 {
         return Err(ReadError::TooLarge);
     }
@@ -211,6 +247,36 @@ async fn metadata(db: &mut PgConnection, items: &mut [Value], full: bool) -> Res
             templates.insert(key.to_owned(), item);
         }
     }
+    let mut topics_by_template = HashMap::<String, Vec<Value>>::new();
+    if !keys.is_empty() {
+        let rows = wire_read_dao::topics(db, &keys).await?;
+        if rows.len() > 2500 {
+            return Err(ReadError::TooLarge);
+        }
+        for row in rows {
+            let template_id = text(&row, "template_id")?;
+            let kind = text(&row, "kind")?;
+            let label_de = row
+                .try_get::<Option<&str>, _>("label_de")?
+                .unwrap_or_default()
+                .trim();
+            let label_en = row
+                .try_get::<Option<&str>, _>("label_en")?
+                .unwrap_or_default()
+                .trim();
+            let name = if !label_de.is_empty() {
+                label_de
+            } else {
+                label_en
+            };
+            if !name.is_empty() {
+                topics_by_template
+                    .entry(template_id.to_owned())
+                    .or_default()
+                    .push(json!({"id": format!("{kind}:{name}"), "name": name}));
+            }
+        }
+    }
     let field = if full {
         "course_templates"
     } else {
@@ -227,6 +293,12 @@ async fn metadata(db: &mut PgConnection, items: &mut [Value], full: bool) -> Res
             .and_then(|k| templates.get(k))
             .cloned()
             .unwrap_or(Value::Null);
+        item["topics"] = item["template_id"]
+            .as_str()
+            .and_then(|k| topics_by_template.get(k))
+            .cloned()
+            .map(Value::Array)
+            .unwrap_or_else(|| Value::Array(Vec::new()));
     }
     Ok(())
 }

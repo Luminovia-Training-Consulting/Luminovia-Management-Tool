@@ -354,6 +354,14 @@ mod visibility {
             "reader_grants",
             Expr::col("permission").eq("courses.manage"),
         );
+        let company_member = exists(
+            "dashboard_memberships",
+            Expr::col("organisation_id").equals(("r", "organisation_id")),
+        )
+        .and(exists(
+            "installation_identity",
+            Expr::col("edition").eq("internal"),
+        ));
         course()
             .columns([
                 ("r", "id"),
@@ -368,7 +376,11 @@ mod visibility {
                 "organisation_name",
             )
             .and_where(Expr::SubQuery(None, Box::new(operational.into())))
-            .and_where(manage.or(lecturer().and(Expr::exists(assigned))))
+            .and_where(
+                manage
+                    .or(lecturer().and(Expr::exists(assigned)))
+                    .or(company_member),
+            )
             .take()
     }
 

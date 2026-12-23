@@ -41,7 +41,8 @@ export type OrderFile = z.infer<typeof document>
 export function canReadOrders(roles: readonly string[], permissions: readonly string[]) {
   return (
     roles.some((role) => role === 'lecturer' || role === 'senior_lecturer') ||
-    (roles.includes('admin') && permissions.includes('jobs.manage'))
+    (roles.some((role) => role === 'admin' || role === 'owner' || role === 'management') &&
+      permissions.includes('jobs.manage'))
   )
 }
 

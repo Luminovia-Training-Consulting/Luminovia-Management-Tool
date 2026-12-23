@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import { RefreshCw } from 'lucide-vue-next'
-import { offerFilters, type CourseEntry, type CourseFailure } from '~/lib/course-library'
+import {
+  offerFilters,
+  phaseFilters,
+  type CourseEntry,
+  type CourseFailure,
+  type CourseSortKey,
+} from '~/lib/course-library'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseRow from '~/components/molecules/CourseRow.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
@@ -17,11 +24,25 @@ defineProps<{
   more: boolean
   failure?: CourseFailure
   canPlan: boolean
+  lecturers: string[]
+  companies: string[]
+  canFilterMine: boolean
 }>()
 
 const search = defineModel<string>('search', { required: true })
 const status = defineModel<string>('status', { required: true })
 const offer = defineModel<string>('offer', { required: true })
+const lecturer = defineModel<string>('lecturer', { required: true })
+const company = defineModel<string>('company', { required: true })
+const phase = defineModel<string>('phase', { required: true })
+const sort = defineModel<CourseSortKey>('sort', { default: 'date' })
+const mine = defineModel<boolean>('mine', { required: true })
+
+function updateSort(value: string | undefined) {
+  if (value === 'date' || value === 'title' || value === 'company' || value === 'status') {
+    sort.value = value
+  }
+}
 
 defineEmits<{
   refresh: []
@@ -65,23 +86,51 @@ defineEmits<{
         <slot v-if="canPlan" name="actions" />
         <slot name="export" />
       </div>
-      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_auto_auto]">
+      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <SearchField
           v-model="search"
-          class="sm:col-span-2 xl:col-span-1"
+          class="sm:col-span-2 xl:col-span-4"
           label="Geladene Kurse durchsuchen"
-          placeholder="Kurs, Firma, Ort oder Auftrag suchen"
+          placeholder="Kurs, Firma, Dozent, Ort oder Auftrag suchen"
         />
+        <Select v-model="lecturer" aria-label="Dozent">
+          <option value="all">Alle Dozenten</option>
+          <option v-for="name in lecturers" :key="name" :value="name">{{ name }}</option>
+        </Select>
+        <Select v-model="company" aria-label="Unternehmen">
+          <option value="all">Alle Unternehmen</option>
+          <option v-for="name in companies" :key="name" :value="name">{{ name }}</option>
+        </Select>
+        <Select v-model="phase" aria-label="Phase">
+          <option value="all">Alle Phasen</option>
+          <option v-for="(label, key) in phaseFilters" :key="key" :value="key">{{ label }}</option>
+        </Select>
+        <Select v-model="offer" aria-label="Angebotsstatus">
+          <option value="all">Alle Angebotsstatus</option>
+          <option v-for="(label, key) in offerFilters" :key="key" :value="key">{{ label }}</option>
+        </Select>
         <Select v-model="status" aria-label="Kursstatus">
           <option value="all">Alle Status</option>
           <option value="published">Veröffentlicht</option>
           <option value="draft">Entwurf</option>
           <option value="archived">Archiviert</option>
         </Select>
-        <Select v-model="offer" aria-label="Auftragsstatus">
-          <option value="all">Alle Aufträge</option>
-          <option v-for="(label, key) in offerFilters" :key="key" :value="key">{{ label }}</option>
+        <Select :model-value="sort" aria-label="Kurse sortieren" @update:model-value="updateSort">
+          <option value="date">Sortierung: Standard</option>
+          <option value="title">Titel (A–Z)</option>
+          <option value="company">Unternehmen (A–Z)</option>
+          <option value="status">Status</option>
         </Select>
+        <Button
+          v-if="canFilterMine"
+          :variant="mine ? 'brand' : 'outline'"
+          shape="pill"
+          class="justify-self-start"
+          :aria-pressed="mine"
+          @click="mine = !mine"
+        >
+          Meine Kurse
+        </Button>
       </div>
     </Card>
     <ul v-if="filtered.length" class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
@@ -95,13 +144,17 @@ defineEmits<{
       v-else-if="!filtered.length"
       state="empty"
       :message="
-        search || status !== 'all' || offer !== 'all'
+        search ||
+        status !== 'all' ||
+        offer !== 'all' ||
+        lecturer !== 'all' ||
+        company !== 'all' ||
+        phase !== 'all' ||
+        mine
           ? 'Kein Treffer in den geladenen Kursen.'
           : 'Keine Kurse verfügbar.'
       "
     />
-    <footer v-if="more && !loading && !failure" class="flex justify-center">
-      <Button variant="outline" shape="pill" @click="$emit('loadMore')">Weitere Kurse laden</Button>
-    </footer>
+    <InfiniteSentinel v-if="more && !loading && !failure" @visible="$emit('loadMore')" />
   </section>
 </template>

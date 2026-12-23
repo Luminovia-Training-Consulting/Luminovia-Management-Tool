@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import type { Appointment } from '~/lib/agenda'
 import type { Palette } from '~/lib/agenda-display'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AgendaList from '~/components/organisms/AgendaList.vue'
 import AgendaMonth from '~/components/organisms/AgendaMonth.vue'
-import AgendaWeek from '~/components/organisms/AgendaWeek.vue'
+const AgendaWeek = defineAsyncComponent(() => import('~/components/organisms/AgendaWeek.vue'))
 
 defineProps<{
   status?: 'loading' | 'unavailable' | 'denied' | 'empty'
@@ -26,7 +27,7 @@ const emit = defineEmits<{
   retry: []
   navigate: [day: string]
   select: [item: Appointment]
-  open: [item: Appointment]
+  open: [item: Appointment, day?: string]
 }>()
 </script>
 <template>
@@ -41,6 +42,7 @@ const emit = defineEmits<{
     :palette="palette"
     :rows="monthRows"
     @select="emit('navigate', $event)"
+    @open="(item, cellDay) => emit('open', item, cellDay)"
   />
   <AgendaWeek
     v-else-if="!compact && weekDays?.length && weekRows"

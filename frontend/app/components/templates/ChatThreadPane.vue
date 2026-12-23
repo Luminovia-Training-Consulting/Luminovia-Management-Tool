@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { toRef } from 'vue'
+import { defineAsyncComponent, toRef } from 'vue'
 import ChatConversation from '~/components/organisms/ChatConversation.vue'
-import ChatTools from '~/components/templates/ChatTools.vue'
+const ChatTools = defineAsyncComponent(() => import('~/components/templates/ChatTools.vue'))
 import { useChatThread } from '~/composables/chat/useChatThread'
 import type { ChatRoom } from '~/lib/chat-history'
 

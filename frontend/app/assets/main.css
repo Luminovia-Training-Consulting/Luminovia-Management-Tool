@@ -201,6 +201,10 @@
 @utility text-balance-pretty {
   text-wrap: pretty;
 }
+@utility list-row-virtual {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
 
 @layer base {
   html {

@@ -70,7 +70,7 @@ const columns = computed(() =>
           v-for="entry in column.items"
           :key="(entry.item.job ? 'job-' : '') + entry.item.id"
           variant="ghost"
-          class="hidden h-auto min-w-0 justify-start rounded-lg border-l-[3px] px-1.5 py-1 text-left text-[0.7rem] leading-tight whitespace-normal text-foreground md:grid"
+          class="hidden h-auto min-h-0 min-w-0 justify-start rounded-lg border-l-[3px] px-1.5 py-1 text-left text-[0.7rem] leading-tight whitespace-normal text-foreground md:grid"
           :class="entry.tone.chip"
           :aria-label="'Details: ' + entry.item.title"
           @click="$emit('select', entry.item)"

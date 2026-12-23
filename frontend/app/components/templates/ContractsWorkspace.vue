@@ -3,6 +3,7 @@ import { FilePlus2 } from 'lucide-vue-next'
 import { useRoute, useRuntimeConfig } from '#app'
 import { ref, computed, shallowRef, watch } from 'vue'
 import { z } from 'zod'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ContractCard from '~/components/molecules/ContractCard.vue'
@@ -334,14 +335,7 @@ function onContractDeleted() {
         @cancel-confirm="confirm = ''"
         @remove="openContractDeletion"
       />
-      <Button
-        v-if="filtered.length > limit"
-        variant="outline"
-        shape="pill"
-        class="justify-self-start"
-        @click="limit += 25"
-        >Weitere Verträge laden</Button
-      >
+      <InfiniteSentinel v-if="filtered.length > limit" @visible="limit += 25" />
     </template>
     <PermanentDeletionDialog
       v-if="ctx && deletingContract"

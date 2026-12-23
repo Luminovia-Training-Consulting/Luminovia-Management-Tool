@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, Plus } from 'lucide-vue-next'
+import { ArrowLeft, Plus, Inbox, LifeBuoy } from 'lucide-vue-next'
 import { useRoute, useRouter } from '#app'
 import { useHead } from '#imports'
 import { ref, computed, shallowRef, watch } from 'vue'
@@ -18,6 +18,7 @@ const route = useRoute()
 const router = useRouter()
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
+const canManage = computed(() => permissions.value.includes('support.manage'))
 const base = computed(() => (props.staff ? '/admin/platform/support' : '/support'))
 const title = computed(() => (props.staff ? 'Support-Posteingang' : 'Meine Supporttickets'))
 useHead(() => ({ title: title.value }))
@@ -53,6 +54,14 @@ watch(
   <section class="grid min-w-0 gap-4">
     <PageHeader :level="2" accent="pink" :title="title">
       <template #actions>
+        <Button v-if="!id && !creating && canManage && !staff" variant="outline" shape="pill" as-child
+          ><NuxtLink to="/admin/platform/support"
+            ><Inbox aria-hidden="true" />Support-Posteingang</NuxtLink
+          ></Button
+        >
+        <Button v-else-if="!id && !creating && staff" variant="outline" shape="pill" as-child
+          ><NuxtLink to="/support"><LifeBuoy aria-hidden="true" />Meine Tickets</NuxtLink></Button
+        >
         <Button v-if="id || creating" variant="outline" shape="pill" as-child
           ><NuxtLink :to="back"><ArrowLeft aria-hidden="true" />Zur Übersicht</NuxtLink></Button
         >
@@ -67,6 +76,6 @@ watch(
     <AsyncState v-else-if="!ctx" state="loading" />
     <SupportTicket v-else-if="id" :key="id" :ctx="ctx" :id="id" />
     <SupportCreate v-else-if="creating" :ctx="ctx" @created="router.replace('/support/' + $event)" />
-    <SupportInbox v-else :key="route.fullPath" :ctx="ctx" :base="base" />
+    <SupportInbox v-else :key="base" :ctx="ctx" :base="base" />
   </section>
 </template>

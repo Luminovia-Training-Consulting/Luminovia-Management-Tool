@@ -12,13 +12,13 @@ export function financeWorkspaceAccess(
 ) {
   const teaching = roles?.some((role) => role === 'lecturer' || role === 'senior_lecturer') ?? false
   const company = roles?.includes('client') ?? false
-  const management = roles?.some((role) => role === 'admin' || role === 'management') ?? false
+  const management =
+    roles?.some((role) => role === 'admin' || role === 'owner' || role === 'management') ?? false
   const can = (permission: string) => permissions?.includes(permission) ?? false
   const overview = management && (can('finance.manage') || can('finance.gross.read'))
   const analytics = management && (can('finance.manage') || can('jobs.manage'))
   const incoming =
-    can('finance.gross.read') ||
-    (roles?.includes('management') === true && can('jobs.manage') && can('organisations.manage'))
+    can('finance.gross.read') || (management && can('jobs.manage') && can('organisations.manage'))
 
   return {
     personal: {

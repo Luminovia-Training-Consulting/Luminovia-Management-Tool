@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
@@ -78,9 +79,7 @@ function selectable(item: AccountingClaim) {
       >{{ includes(item) ? '✓ ' : '' }}{{ item.organisation_name }} · {{ item.title }} ·
       {{ money(item.accepted_charge, item.currency) }}</Button
     >
-    <Button v-if="more" variant="outline" :disabled="busy" @click="emit('loadMore')"
-      >Weitere Aufträge anzeigen</Button
-    >
+    <InfiniteSentinel v-if="more && !busy" margin="120px" @visible="emit('loadMore')" />
   </div>
   <p>{{ chosen.length }} von maximal 50 Aufträgen · Eine Firma und Währung</p>
   <div v-if="chosen[0]" class="space-y-1">

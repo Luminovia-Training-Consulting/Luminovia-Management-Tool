@@ -24,7 +24,7 @@ export async function directoryTransferAccess(ctx: CompanyContext) {
   ctx.signal.throwIfAborted()
   await assertCurrent(ctx.client, ctx.session)
   if (!hasCourseJsonTransferRole(roles)) throw new Error('denied')
-  return { admin: roles.includes('admin') }
+  return { admin: roles.some((role) => role === 'admin' || role === 'owner') }
 }
 export function directoryPreview(file: File, company?: Company) {
   const scope = company?.id ?? null

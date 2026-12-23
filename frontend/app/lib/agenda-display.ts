@@ -4,6 +4,7 @@ import { calendarColorsSchema, calendarSwatches } from '../../shared/calendar/sc
 import type { Appointment } from './agenda'
 import { courseRpc } from './course-request'
 import type { TemplateContext } from './template-library'
+import { getDateTimeFormatter } from './format-cache'
 
 export type Palette = z.infer<typeof calendarColorsSchema>
 export const accents = {
@@ -113,7 +114,7 @@ export function monthDays(month: string) {
 }
 export function monthlyAppointments(days: string[], zone: string, rows: Appointment[]) {
   const result = new Map(days.map((day) => [day, [] as Appointment[]]))
-  const date = new Intl.DateTimeFormat('sv-SE', {
+  const date = getDateTimeFormatter('sv-SE', {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',

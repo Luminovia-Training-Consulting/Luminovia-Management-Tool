@@ -11,7 +11,7 @@ import { mayPlan } from '~/lib/course-planning'
 import type { Options } from '~/lib/academy-courses'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseDraftList from '~/components/organisms/CourseDraftList.vue'
 import CourseCreatorEditor from './CourseCreatorEditor.vue'
@@ -166,8 +166,9 @@ function reload() {
 </script>
 <template>
   <Button variant="outline" shape="pill" @click="library = true">Kursentwürfe</Button>
-  <PanelDrawer
+  <Dialog
     :open="open"
+    class="max-h-[90dvh] w-[min(64rem,calc(100%-2rem))]"
     :title="key ? 'Kurs erstellen' : 'Meine Kursentwürfe'"
     description="Persönliche Entwürfe und angelegte Kurse"
     @update:open="!$event && navigate()"
@@ -205,5 +206,5 @@ function reload() {
       <span>{{ error }}</span>
       <Button variant="outline" size="sm" shape="pill" @click="reload">Stand laden</Button>
     </Alert>
-  </PanelDrawer>
+  </Dialog>
 </template>

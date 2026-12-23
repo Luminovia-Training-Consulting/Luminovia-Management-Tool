@@ -276,8 +276,9 @@ it('reads deletion receipts and authorized resources only by GET, without accept
   await expect(deletionResources(ctx, 'account', '')).rejects.toThrow('denied')
   const item = { id, kind: 'course_template', label: 'Kurs', owner_label: '', can_delete: true }
   invoke.mockResolvedValueOnce(yes).mockResolvedValueOnce({ data: { items: [item], next_cursor: id } })
-  expect((await deletionResources(ctx, 'course_template', 'Test & mehr')).items[0]).not.toHaveProperty(
+  expect((await deletionResources(ctx, 'course_template', 'Test & mehr')).items[0]).toHaveProperty(
     'can_delete',
+    true,
   )
   invoke
     .mockResolvedValueOnce(yes)

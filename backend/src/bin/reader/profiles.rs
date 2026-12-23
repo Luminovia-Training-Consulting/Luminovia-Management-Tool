@@ -258,6 +258,194 @@ mod account {
         ] {
             assert!(details.contains(guard), "missing {guard} in {details}");
         }
+        let certs = profiles_certificates().to_string(sea_query::PostgresQueryBuilder);
+        for guard in [
+            "certificate",
+            "users.manage",
+            "dashboard_memberships",
+            "company_lecturer_blocks",
+            "learning_file_fences",
+            "support_attachments",
+        ] {
+            assert!(certs.contains(guard), "missing {guard} in {certs}");
+        }
+        let managed = profiles_managed_target().to_string(sea_query::PostgresQueryBuilder);
+        for guard in [
+            "/rpc/managed_profile_details",
+            "/rpc/save_managed_profile_details",
+            "users.manage",
+            "profile_details",
+            "owner",
+            "management",
+        ] {
+            assert!(managed.contains(guard), "missing {guard} in {managed}");
+        }
+    }
+
+    fn target_has_role(roles: &[&'static str]) -> Expr {
+        Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("public", "user_roles"), "ur")
+                .and_where(c("ur", "user_id").equals(("p", "id")))
+                .and_where(c("ur", "role").is_in(roles.iter().copied()))
+                .take(),
+        )
+    }
+
+    fn actor_has_role(role: &'static str) -> Expr {
+        Expr::exists(
+            Query::select()
+                .expr(1)
+                .from(("private", "reader_roles"))
+                .and_where(Expr::col("role").eq(role))
+                .take(),
+        )
+    }
+
+    pub(super) fn profiles_certificates() -> SelectStatement {
+        let blocked = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("private", "company_lecturer_blocks"), "b")
+                .and_where(c("b", "organisation_id").equals(("m", "organisation_id")))
+                .and_where(c("b", "lecturer_id").equals(("jc", "lecturer_id")))
+                .and_where(c("b", "blocked"))
+                .take(),
+        );
+        let archived_run = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("public", "course_runs"), "r")
+                .and_where(c("r", "id").equals(("j", "course_run_id")))
+                .and_where(c("r", "archived_at").is_not_null())
+                .take(),
+        );
+        let active_booking = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("public", "job_claims"), "jc")
+                .join_as(
+                    InnerJoin,
+                    ("public", "jobs"),
+                    "j",
+                    c("j", "id")
+                        .equals(("jc", "job_id"))
+                        .and(c("j", "status").ne("archived")),
+                )
+                .join_as(
+                    InnerJoin,
+                    ("private", "reader_job_owners"),
+                    "o",
+                    c("o", "job_id").equals(("j", "id")),
+                )
+                .join_as(
+                    InnerJoin,
+                    ("private", "dashboard_memberships"),
+                    "m",
+                    c("m", "organisation_id").equals(("o", "organisation_id")),
+                )
+                .and_where(c("jc", "lecturer_id").equals(("t", "id")))
+                .and_where(c("jc", "status").eq("confirmed"))
+                .and_where(archived_run.not())
+                .and_where(blocked.not())
+                .take(),
+        );
+        let clean_current_version = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("public", "document_versions"), "v")
+                .and_where(c("v", "id").equals(("doc", "current_version_id")))
+                .and_where(c("v", "document_id").equals(("doc", "id")))
+                .and_where(c("v", "status").eq("clean"))
+                .take(),
+        );
+        let fenced = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("private", "learning_file_fences"), "f")
+                .and_where(c("f", "id").equals(("doc", "id")))
+                .take(),
+        );
+        let support = Expr::exists(
+            Query::select()
+                .expr(1)
+                .from_as(("private", "support_attachments"), "sa")
+                .and_where(c("sa", "document_id").equals(("doc", "id")))
+                .take(),
+        );
+        Query::select()
+            .columns([
+                ("doc", "id"),
+                ("doc", "current_version_id"),
+                ("doc", "original_name"),
+                ("doc", "status"),
+                ("doc", "created_at"),
+            ])
+            .from_as(("private", "profiles_target"), "t")
+            .join_as(
+                InnerJoin,
+                ("public", "documents"),
+                "doc",
+                c("doc", "owner_id").equals(("t", "id")),
+            )
+            .and_where(c("t", "path").eq("/rpc/person_profile"))
+            .and_where(c("t", "lecturer"))
+            .and_where(grant("users.manage").or(c("t", "client").and(active_booking)))
+            .and_where(c("doc", "scope").eq("personal"))
+            .and_where(c("doc", "kind").eq("certificate"))
+            .and_where(c("doc", "status").eq("clean"))
+            .and_where(c("doc", "deleted_at").is_null())
+            .and_where(c("doc", "current_version_id").is_not_null())
+            .and_where(clean_current_version)
+            .and_where(fenced.not())
+            .and_where(support.not())
+            .order_by(("doc", "created_at"), sea_query::Order::Desc)
+            .order_by(("doc", "id"), sea_query::Order::Desc)
+            .take()
+    }
+
+    pub(super) fn profiles_managed_target() -> SelectStatement {
+        let hierarchy = actor_has_role("owner")
+            .or(actor_has_role("admin").and(target_has_role(&["owner"]).not()))
+            .or(actor_has_role("management")
+                .and(target_has_role(&["owner", "admin", "management"]).not()));
+        Query::select()
+            .columns([
+                ("p", "id"),
+                ("p", "display_name"),
+                ("p", "bio_de"),
+                ("p", "bio_en"),
+                ("p", "phone"),
+                ("p", "time_zone"),
+                ("p", "locale"),
+                ("d", "country"),
+                ("d", "teaching_experience"),
+                ("d", "languages"),
+                ("d", "labels"),
+            ])
+            .from_as(("private", "profiles_actor"), "a")
+            .join_as(
+                InnerJoin,
+                ("public", "profiles"),
+                "p",
+                c("p", "id")
+                    .equals(("a", "target"))
+                    .and(c("p", "id").ne(c("a", "id"))),
+            )
+            .join_as(
+                LeftJoin,
+                ("public", "profile_details"),
+                "d",
+                c("d", "user_id").equals(("p", "id")),
+            )
+            .and_where(c("a", "path").is_in([
+                "/rpc/managed_profile_details",
+                "/rpc/save_managed_profile_details",
+            ]))
+            .and_where(grant("users.manage"))
+            .and_where(hierarchy)
+            .take()
     }
 }
 mod delivery {
@@ -785,6 +973,45 @@ mod write {
                 Expr::col("id").eq(uid()).and(Expr::col("active")),
                 "select,update(display_name,bio_de,bio_en,phone,time_zone,locale)",
             )],
+        )?;
+        let managed_target = Query::select()
+            .column("id")
+            .from(("private", "profiles_managed_target"))
+            .take();
+        c.install_built(
+            "profiles_managed_",
+            actor_path("/rpc/save_managed_profile_details").and(Expr::exists(
+                Query::select()
+                    .expr(Expr::val(1))
+                    .from(("private", "profiles_managed_target"))
+                    .take(),
+            )),
+            &[
+                (
+                    "account",
+                    "id,display_name,bio_de,bio_en,phone,time_zone,locale",
+                    "public.profiles",
+                    Expr::col("id").in_subquery(managed_target.clone()),
+                    "select,update(display_name,bio_de,bio_en,phone,time_zone,locale)",
+                ),
+                (
+                    "details",
+                    "user_id,country,languages,teaching_experience,labels,updated_at",
+                    "public.profile_details",
+                    Expr::col("user_id").in_subquery(managed_target.clone()),
+                    "select,insert(user_id,country,languages,teaching_experience,labels),update(country,languages,teaching_experience,labels,updated_at)",
+                ),
+                (
+                    "audit",
+                    "actor_id,action,resource_id,details",
+                    "public.audit_events",
+                    Expr::col("actor_id")
+                        .eq(uid())
+                        .and(Expr::col("resource_id").in_subquery(managed_target))
+                        .and(Expr::col("action").eq("account.profile_details_updated")),
+                    "insert",
+                ),
+            ],
         )
     }
 
@@ -802,10 +1029,13 @@ mod write {
                 "/rpc/save_profile_details",
                 "/rpc/save_welcome_progress",
                 "/rpc/save_account_profile",
+                "/rpc/save_managed_profile_details",
             ] {
                 assert!(sql.contains(path));
             }
             assert!(sql.contains("profile.details.saved"));
+            assert!(sql.contains("account.profile_details_updated"));
+            assert!(sql.contains("profiles_managed_target"));
             assert!(
                 sql.contains("update(country,languages,teaching_experience,labels,updated_at)")
             );
@@ -834,6 +1064,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     built_view!("profiles_welcome", account::profiles_welcome()),
     built_view!("profiles_target", account::profiles_target()),
     built_view!("profiles_details", account::profiles_details()),
+    built_view!("profiles_certificates", account::profiles_certificates()),
+    built_view!(
+        "profiles_managed_target",
+        account::profiles_managed_target()
+    ),
     built_view!("profiles_topics", learning::profiles_topics()),
     built_view!("profiles_delivery", delivery::profiles_delivery()),
     built_view!("profiles_courses", learning::profiles_courses()),

@@ -3,7 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { useCourseQuery } from '~/composables/useCourseQuery'
 import { archivePage, applyArchive } from '~/lib/course-archive'
 import { courseTime, type CourseSummary } from '~/lib/course-library'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -56,8 +56,9 @@ async function confirm() {
 </script>
 <template>
   <Button variant="outline" shape="pill" @click="open = true">Kursarchiv</Button>
-  <PanelDrawer
+  <Dialog
     v-model:open="open"
+    class="max-h-[90dvh] w-[min(56rem,calc(100%-2rem))]"
     title="Kursarchiv"
     description="Wähle mindestens zwei Durchführungen auf derselben Seite. Der Veröffentlichungsstatus bleibt erhalten."
   >
@@ -122,5 +123,5 @@ async function confirm() {
         </template>
       </template>
     </div>
-  </PanelDrawer>
+  </Dialog>
 </template>

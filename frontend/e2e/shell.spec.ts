@@ -120,7 +120,7 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
   }
   await page.getByRole('link', { name: 'Kalender', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.getByRole('button', { name: /Wochenplanung/ }).click()
+  await page.getByRole('button', { name: /Privat Wochenplanung/ }).click()
   await expect(page.getByText('Testtermin')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: info.outputPath('calendar.png') })
@@ -136,6 +136,6 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
   await expect(page.getByText('Weitere Termine werden geladen …')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Wochenplanung/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Meine Termine' }).click()
-  await expect(page.getByRole('button', { name: /Wochenplanung/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Privat Wochenplanung/ })).toBeVisible()
   expect(errors).toEqual([])
 })

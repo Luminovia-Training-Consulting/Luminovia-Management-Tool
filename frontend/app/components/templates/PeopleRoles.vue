@@ -19,7 +19,7 @@ import {
 } from '~/lib/people-management'
 
 const props = defineProps<{ ctx: PeopleContext; person?: Person; company?: string }>()
-const emit = defineEmits<{ saved: []; busy: [value: boolean] }>()
+const emit = defineEmits<{ saved: []; busy: [value: boolean]; close: [] }>()
 const own = computed(() => props.ctx.session.user.id === props.person?.id)
 const selected = shallowRef<string[]>([...(props.person?.account?.roles ?? [])])
 const fields = ref({
@@ -184,6 +184,19 @@ function cancel() {
   review.value = false
   link.value = undefined
 }
+function dismiss() {
+  cancel()
+  error.value = ''
+  selected.value = [...(props.person?.account?.roles ?? [])]
+  fields.value = {
+    name: '',
+    email: '',
+    role: props.company ? 'client' : '',
+    organisation: props.company ?? '',
+  }
+  newName.value = ''
+  emit('close')
+}
 </script>
 
 <template>
@@ -212,7 +225,7 @@ function cancel() {
           <p v-else-if="needsCompany">
             {{ companies?.find((item) => item.id === fields.organisation)?.name }}
           </p>
-          <Alert v-if="own && !selected.includes('admin')" tone="warning">
+          <Alert v-if="own && !selected.includes('admin') && !selected.includes('owner')" tone="warning">
             Du gibst deine Administrationsrechte ab und verlierst den Zugriff auf geschützte Bereiche.
           </Alert>
         </template>
@@ -220,7 +233,9 @@ function cancel() {
           <Button type="submit" shape="pill" :disabled="pending">{{
             person ? 'Änderung bestätigen' : 'Einladung senden'
           }}</Button>
-          <Button variant="outline" shape="pill" :disabled="pending" @click="cancel">Abbrechen</Button>
+          <Button type="button" variant="outline" shape="pill" :disabled="pending" @click="cancel"
+            >Abbrechen</Button
+          >
         </div>
       </template>
       <PeopleRolesFields
@@ -238,9 +253,11 @@ function cancel() {
         :companies="companies"
         :linked="linked"
         :disabled="disabled"
+        :cancel-disabled="pending"
         @toggle="toggle"
         @retry="retry++"
         @confirm-link="confirmLink"
+        @cancel="dismiss"
       />
       <Alert v-if="error" tone="destructive">{{ error }}</Alert>
     </template>

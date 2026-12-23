@@ -56,6 +56,12 @@ test('course directory, scoped roster correction, log signature and readiness li
     const path = new URL(req.url()).pathname.split('/').pop()
     const reply = (json: unknown) => route.fulfill({ json })
     switch (path) {
+      case 'session_directory':
+        return reply(
+          req.postDataJSON()?.p_lookup === 'roles'
+            ? ['admin', 'lecturer']
+            : { id: actor, display_name: 'Test' },
+        )
       case 'personal_calendar_window':
         return reply({ items: [], has_more: false })
       case 'calendar_course_runs':

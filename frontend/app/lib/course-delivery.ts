@@ -3,6 +3,7 @@ import type { CourseDetail } from './course-library'
 import { assertCurrent } from './portal-setup'
 import { meetingHref } from './agenda-command'
 import { mayPlan, type PlannerContext } from './course-planning'
+import { cachedRead, invalidateQueryCache } from './query-cache'
 
 const uuid = z.uuid()
 const instant = z.iso.datetime({ offset: true })
@@ -145,7 +146,8 @@ async function rpc<K extends DeliveryRpcName>(
   name: K,
   args: import('./scoped-rpc').NativeRpcArgs<K>,
 ) {
-  if (name !== 'training_delivery_view' && !mayPlan(ctx.permissions)) throw new Error('denied')
+  if (name !== 'training_delivery_view' && name !== 'save_training_delivery' && !mayPlan(ctx.permissions))
+    throw new Error('denied')
   const { client, session, signal } = ctx
   await assertCurrent(client, session)
   signal.throwIfAborted()
@@ -172,13 +174,17 @@ export async function saveDelivery(ctx: PlannerContext, run: Run, view: Delivery
 }
 export async function readVenues(ctx: PlannerContext, view: DeliveryView) {
   if (!view.can_edit || !view.organisation_id) throw new Error('denied')
-  const rows = z
-    .array(venueSchema)
-    .parse(
-      await rpc(ctx, 'training_venue_directory', { p_organisation_id: uuid.parse(view.organisation_id) }),
-    )
-  if (new Set(rows.map((row) => row.id)).size !== rows.length) throw new Error('changed')
-  return rows.filter((row) => !row.archived_at)
+  const orgId = uuid.parse(view.organisation_id)
+  return cachedRead(
+    { userId: ctx.session.user.id, key: 'venues:' + orgId, ttlMs: 30_000, signal: ctx.signal },
+    async (signal) => {
+      const rows = z
+        .array(venueSchema)
+        .parse(await rpc({ ...ctx, signal }, 'training_venue_directory', { p_organisation_id: orgId }))
+      if (new Set(rows.map((row) => row.id)).size !== rows.length) throw new Error('changed')
+      return rows.filter((row) => !row.archived_at)
+    },
+  )
 }
 export function venueDraft(zone: string | null) {
   return {
@@ -216,6 +222,7 @@ export async function createVenue(ctx: PlannerContext, view: DeliveryView, draft
   })
   const id = uuid.safeParse(result).data
   if (!id) throw new Error('unconfirmed')
+  invalidateQueryCache('venues:')
   return id
 }
 export function deliveryError(error: unknown) {

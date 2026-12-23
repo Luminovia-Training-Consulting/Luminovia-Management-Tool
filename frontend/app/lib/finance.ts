@@ -21,7 +21,7 @@ export function financeModes(roles: unknown, access: unknown, permissions: reado
   if (
     can_manage_finance &&
     permissions.includes('finance.manage') &&
-    account.some((role) => role === 'admin' || role === 'management')
+    account.some((role) => role === 'admin' || role === 'owner' || role === 'management')
   )
     modes.push('staff')
   return modes

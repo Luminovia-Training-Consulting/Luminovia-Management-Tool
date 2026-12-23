@@ -25,6 +25,8 @@ const {
   selected,
   accounts,
   statusFilter,
+  topicFilter,
+  topicOptions,
   editing,
   roleBusy,
   deletingAccount,
@@ -60,6 +62,8 @@ const {
     <PeopleDirectoryHeader
       v-model:search="search"
       v-model:status-filter="statusFilter"
+      v-model:topic-filter="topicFilter"
+      :topic-options="topicOptions"
       :accounts="accounts"
       :feedback="access.feedback"
       :loading="loading"
@@ -90,6 +94,7 @@ const {
           :ctx="ctx"
           :company="companyId"
           @busy="roleBusy = $event"
+          @close="editing = ''"
         />
       </template>
     </PeopleDirectoryHeader>

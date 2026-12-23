@@ -33,6 +33,8 @@ for (const role of ['management', 'client']) {
       switch (path) {
         case 'personal_calendar_window':
           return reply({ items: [], has_more: false, next_cursor: null })
+        case 'access':
+          return reply({ can_admin: false, kinds: role === 'management' ? ['account'] : [] })
         case 'session_directory':
           if (request.postDataJSON().p_lookup === 'roles') return reply([role])
           if (request.postDataJSON().p_lookup === 'expertise')

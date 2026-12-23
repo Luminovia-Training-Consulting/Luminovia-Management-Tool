@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Button from '~/components/ui/Button.vue'
 
-defineProps<{
+const props = defineProps<{
   count: number
   target?: string
   manager: boolean
   mine: boolean
   busy: boolean
+  timeZone?: string
 }>()
 const query = defineModel<string>('query', { required: true })
 const emit = defineEmits<{
@@ -15,6 +17,9 @@ const emit = defineEmits<{
   toggleMine: []
   retry: []
 }>()
+const resolvedTimeZone = computed(
+  () => props.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin',
+)
 </script>
 <template>
   <SearchField
@@ -24,7 +29,9 @@ const emit = defineEmits<{
     @update:model-value="emit('resetLimit')"
   />
   <div class="flex flex-wrap items-center gap-2 text-sm">
-    <span class="text-muted-foreground tabular-nums">{{ count }} Verträge · Zeiten in Europe/Berlin</span>
+    <span class="text-muted-foreground tabular-nums">
+      {{ count }} Verträge · Zeiten in {{ resolvedTimeZone }}
+    </span>
     <Button v-if="target" variant="outline" size="sm" shape="pill" as-child
       ><NuxtLink to="/admin/contracts">Alle Personen</NuxtLink></Button
     >

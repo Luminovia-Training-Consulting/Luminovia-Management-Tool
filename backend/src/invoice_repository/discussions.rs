@@ -8,7 +8,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 mod dao;
 mod messages;
 mod send;
-mod settings;
+pub(crate) mod settings;
 pub(super) use send::lock_course_poster;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;

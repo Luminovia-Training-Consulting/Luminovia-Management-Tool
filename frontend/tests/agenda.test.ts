@@ -145,3 +145,19 @@ it('loads assignment metadata once per job and keeps assignments when metadata i
     { job: actor, title: 'Bestätigter Auftrag' },
   ])
 })
+
+it('retries a busy course window read and surfaces other failures immediately', async () => {
+  const busy = { abortSignal: async () => ({ data: null, error: { code: 'finance_busy' }, status: 503 }) }
+  const rpc = vi
+    .fn()
+    .mockReturnValueOnce(busy)
+    .mockReturnValue(page({ items: [course], next_after: null }))
+  expect(await courseRows(client(rpc), start, end, signal)).toHaveLength(1)
+  expect(rpc).toHaveBeenCalledTimes(2)
+  const broken = {
+    abortSignal: async () => ({ data: null, error: { code: '57014' }, status: 500 }),
+  }
+  const failing = vi.fn().mockReturnValue(broken)
+  await expect(courseRows(client(failing), start, end, signal)).rejects.toMatchObject({ code: '57014' })
+  expect(failing).toHaveBeenCalledTimes(1)
+})

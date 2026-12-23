@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
@@ -80,16 +81,7 @@ watch(
         <p v-else-if="!busy && !error" class="text-muted-foreground">
           Lade zuerst einen Qualifikationsnachweis hoch.
         </p>
-        <Button
-          v-if="more"
-          class="justify-self-start"
-          variant="outline"
-          size="sm"
-          shape="pill"
-          :disabled="busy"
-          @click="$emit('load')"
-          >Weitere Zertifikate</Button
-        >
+        <InfiniteSentinel v-if="more && !busy && !error" @visible="$emit('load')" />
         <template v-if="selected">
           <p class="wrap-anywhere tabular-nums">{{ selected.name }} · Version {{ selected.version }}</p>
           <code class="wrap-anywhere text-xs">SHA-256 {{ selected.sha256 }}</code>

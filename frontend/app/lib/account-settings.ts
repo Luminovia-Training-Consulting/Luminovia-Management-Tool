@@ -73,7 +73,12 @@ export function reorderLayout(value: DashboardPreferences) {
 }
 export async function authenticatorAvailable(ctx: SettingsContext) {
   if (!ctx.writable) return false
-  if (!ctx.academy && !(await readProfileRoles(ctx.client, ctx.session, ctx.signal)).includes('admin'))
+  if (
+    !ctx.academy &&
+    !(await readProfileRoles(ctx.client, ctx.session, ctx.signal)).some(
+      (role) => role === 'admin' || role === 'owner',
+    )
+  )
     return false
   return (await rpc(ctx, 'authenticator_settings_available')) === true
 }
@@ -110,7 +115,7 @@ export type Policy = z.infer<typeof policy>
 export async function retention(ctx: SettingsContext, change?: { policy: Policy; hours: number }) {
   if (ctx.academy || !ctx.permissions.includes('users.manage')) return null
   const roles = await readProfileRoles(ctx.client, ctx.session, ctx.signal)
-  if (!roles.includes('admin')) return null
+  if (!roles.some((role) => role === 'admin' || role === 'owner')) return null
   if (!change) return policy.parse(await rpc(ctx, 'chat_retention_policy', { p_room_id: null }))
   write(ctx)
   if (!change.policy.can_edit) throw new Error('denied')

@@ -5,10 +5,13 @@ export function hasTeachingRole(roles: readonly string[] | undefined) {
 
 /** Teaching offers can be viewed by teaching staff and by operational staff. */
 export function hasJobStaffRole(roles: readonly string[] | undefined) {
-  return hasTeachingRole(roles) || Boolean(roles?.some((role) => role === 'admin' || role === 'management'))
+  return (
+    hasTeachingRole(roles) ||
+    Boolean(roles?.some((role) => role === 'admin' || role === 'owner' || role === 'management'))
+  )
 }
 
 /** Course packages may include unpublished planning and commercial details. */
 export function hasCourseJsonTransferRole(roles: readonly string[] | undefined) {
-  return Boolean(roles?.some((role) => role === 'admin' || role === 'management'))
+  return Boolean(roles?.some((role) => role === 'admin' || role === 'owner' || role === 'management'))
 }

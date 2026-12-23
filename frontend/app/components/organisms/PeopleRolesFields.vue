@@ -23,12 +23,14 @@ defineProps<{
   companies?: AccountCompany[]
   linked: string[]
   disabled: boolean
+  cancelDisabled?: boolean
 }>()
 
 const emit = defineEmits<{
   toggle: [role: string]
   retry: []
   confirmLink: [id: string, remove: boolean]
+  cancel: []
 }>()
 </script>
 
@@ -98,7 +100,10 @@ const emit = defineEmits<{
       >
     </template>
   </template>
-  <Button type="submit" class="justify-self-start" :disabled="disabled">{{
-    person ? 'Rollen prüfen' : 'Einladung prüfen'
-  }}</Button>
+  <div class="flex flex-wrap gap-2">
+    <Button type="submit" :disabled="disabled">{{ person ? 'Rollen prüfen' : 'Einladung prüfen' }}</Button>
+    <Button type="button" variant="outline" :disabled="cancelDisabled" @click="emit('cancel')"
+      >Abbrechen</Button
+    >
+  </div>
 </template>

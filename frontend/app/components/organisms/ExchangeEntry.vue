@@ -1,23 +1,62 @@
 <script setup lang="ts">
-import { CalendarDays, Paperclip, ArrowUpRight } from 'lucide-vue-next'
-import type { ReviewRow, RowState } from '~/lib/exchange-review'
+import { computed } from 'vue'
+import { CalendarDays, Eye, Paperclip, ArrowUpRight } from 'lucide-vue-next'
+import type { ExchangeLecturerCandidate } from '~/lib/course-exchange'
+import {
+  NO_COMPANY_VALUE,
+  type Destination,
+  type ExchangeAssignee,
+  type ReviewRow,
+  type RowState,
+} from '~/lib/exchange-review'
 import { courseJsonExistingMatchHref } from '../../../shared/courses/course-json-import-review'
+import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import Card from '~/components/ui/Card.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Select from '~/components/ui/Select.vue'
 import TransferDiagnostic from '~/components/molecules/TransferDiagnostic.vue'
-defineProps<{
+
+const props = defineProps<{
   row: ReviewRow
   state?: RowState
   staff: boolean
   locked: boolean
   enabled: boolean
   reviewed: boolean
+  companyOptions: Destination[]
+  companyOverride: string
+  globalCompanyName: string | null
+  lecturers: ExchangeLecturerCandidate[]
+  lecturersBusy: boolean
+  lecturersLoaded: boolean
 }>()
+
 const action = defineModel<string>('action', { required: true })
 const copy = defineModel<boolean>('copy', { required: true })
+
+const emit = defineEmits<{
+  'update:companyOverride': [value: string]
+  'update:assignee': [value: ExchangeAssignee | null]
+  loadLecturers: []
+  preview: [key: string]
+}>()
+
+const lecturerOptions = computed(() => {
+  const chosen = props.row.selectedAssignee
+  if (!chosen || props.lecturers.some((person) => person.id === chosen.id)) return props.lecturers
+  return [{ id: chosen.id, display_name: chosen.display_name }, ...props.lecturers]
+})
+
+function onAssigneeChange(value: string) {
+  if (!value) {
+    emit('update:assignee', null)
+    return
+  }
+  const found = lecturerOptions.value.find((person) => person.id === value)
+  if (found) emit('update:assignee', { id: found.id, display_name: found.display_name })
+}
 </script>
 <template>
   <Card accent="blue" class="min-w-0 space-y-3 rounded-2xl">
@@ -29,12 +68,23 @@ const copy = defineModel<boolean>('copy', { required: true })
         <h3 class="font-display mt-1 break-words font-semibold">{{ row.title }}</h3>
         <p class="text-sm text-muted-foreground">{{ row.description }}</p>
       </div>
-      <Badge v-if="state?.receipt" variant="success">Importiert</Badge>
-      <Badge v-else-if="state?.status === 'saving'">Wird gespeichert</Badge>
-      <Badge v-else-if="state?.status === 'pending'" variant="secondary">In Warteschlange</Badge>
-      <Badge v-else-if="row.issue || state?.issue" variant="destructive">Prüfung nötig</Badge>
-      <Badge v-else-if="reviewed && enabled" variant="success">Geprüft</Badge>
-      <Badge v-else variant="secondary">Ausstehend</Badge>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          v-if="row.hasPackage"
+          variant="outline"
+          size="sm"
+          shape="pill"
+          @click="$emit('preview', row.key)"
+        >
+          <Eye class="size-3.5" aria-hidden="true" />Vollständig prüfen
+        </Button>
+        <Badge v-if="state?.receipt" variant="success">Importiert</Badge>
+        <Badge v-else-if="state?.status === 'saving'">Wird gespeichert</Badge>
+        <Badge v-else-if="state?.status === 'pending'" variant="secondary">In Warteschlange</Badge>
+        <Badge v-else-if="row.issue || state?.issue" variant="destructive">Prüfung nötig</Badge>
+        <Badge v-else-if="reviewed && enabled" variant="success">Geprüft</Badge>
+        <Badge v-else variant="secondary">Ausstehend</Badge>
+      </div>
     </header>
     <div v-if="row.period || row.amount" class="flex flex-wrap justify-between gap-2 text-sm">
       <span v-if="row.period" class="flex items-center gap-2"
@@ -98,6 +148,32 @@ const copy = defineModel<boolean>('copy', { required: true })
       </div>
     </template>
     <template v-else>
+      <FieldLabel v-if="!locked" label="Zielunternehmen">
+        <Select
+          :model-value="companyOverride"
+          :disabled="locked"
+          @update:model-value="$emit('update:companyOverride', $event ?? '')"
+        >
+          <option value="">
+            {{
+              globalCompanyName
+                ? 'Standard: ' + globalCompanyName
+                : staff
+                  ? 'Ohne Unternehmen (nur freie Kurse)'
+                  : 'Unternehmen wählen'
+            }}
+          </option>
+          <option v-if="staff && globalCompanyName && !row.requiresCompany" :value="NO_COMPANY_VALUE">
+            Ohne Unternehmen (nur freie Kurse)
+          </option>
+          <option v-for="c in companyOptions" :key="c.id" :value="c.id">
+            {{ c.name }}
+          </option>
+        </Select>
+      </FieldLabel>
+      <p v-if="row.companyMismatch" class="rounded-md bg-warning/10 p-2.5 text-xs text-warning">
+        Quellunternehmen „{{ row.sourceCompany }}“ weicht vom Zielunternehmen „{{ row.companyName }}“ ab.
+      </p>
       <p v-if="row.requiresCompany && !enabled" class="text-sm text-muted-foreground">
         Wähle ein Zielunternehmen für diesen Eintrag.
       </p>
@@ -120,21 +196,59 @@ const copy = defineModel<boolean>('copy', { required: true })
         >
         <Checkbox v-model="copy" :disabled="locked">Als zusätzliche Kopie anlegen</Checkbox>
       </div>
-      <label v-if="reviewed && enabled" class="grid gap-1 text-sm"
-        >Aktion
-        <Select v-model="action" :disabled="locked">
-          <option value="skip">Überspringen</option>
-          <option v-if="!row.requiredAssignment" value="draft">
-            {{ staff ? 'Als Entwurf übernehmen' : row.offer ? 'Anfrage einreichen' : 'Kurs übernehmen' }}
-          </option>
-          <option v-if="staff && row.offer && !row.publishHint && !row.requiredAssignment" value="publish">
-            Auftrag veröffentlichen
-          </option>
-          <option v-if="staff && row.offer && row.person && !row.publishHint" value="assign">
-            Verbindlich zuweisen an {{ row.person }}
-          </option>
-        </Select>
-      </label>
+      <div v-if="reviewed && enabled" class="grid min-w-0 gap-3 sm:grid-cols-2">
+        <label class="grid min-w-0 gap-1 text-sm"
+          >Aktion
+          <Select v-model="action" :disabled="locked">
+            <option value="skip">Überspringen</option>
+            <option v-if="!row.requiredAssignment" value="draft">
+              {{ staff ? 'Als Entwurf übernehmen' : row.offer ? 'Anfrage einreichen' : 'Kurs übernehmen' }}
+            </option>
+            <option v-if="staff && row.canPublish" value="publish">Auftrag veröffentlichen</option>
+            <option v-if="staff && row.canAssign && row.effectiveAssigneeName" value="assign">
+              Verbindlich zuweisen an {{ row.effectiveAssigneeName }}
+            </option>
+          </Select>
+        </label>
+        <div v-if="staff && row.canAssign" class="grid min-w-0 gap-1.5">
+          <FieldLabel label="Dozent für Zuweisung">
+            <Select
+              :model-value="row.selectedAssignee?.id ?? ''"
+              :disabled="locked"
+              @update:model-value="onAssigneeChange($event ?? '')"
+            >
+              <option value="">
+                {{ row.person ? 'Aus Datei: ' + row.person : 'Dozierenden wählen …' }}
+              </option>
+              <option v-for="person in lecturerOptions" :key="person.id" :value="person.id">
+                {{ person.display_name }}
+              </option>
+            </Select>
+          </FieldLabel>
+          <Button
+            v-if="!lecturersLoaded && !lecturersBusy && !locked"
+            variant="ghost"
+            size="sm"
+            shape="pill"
+            class="justify-self-start"
+            @click="$emit('loadLecturers')"
+          >
+            Dozierende laden
+          </Button>
+        </div>
+      </div>
+      <p
+        v-if="
+          staff &&
+          row.hasRun &&
+          !row.offer &&
+          row.canSynthesizeOffer &&
+          (action === 'publish' || action === 'assign')
+        "
+        class="text-xs text-muted-foreground"
+      >
+        Beim Import wird automatisch ein verknüpfter Unternehmensauftrag angelegt.
+      </p>
       <TransferDiagnostic v-if="state?.issue" :issue="state.issue" :request="state.requestId" />
     </template>
   </Card>

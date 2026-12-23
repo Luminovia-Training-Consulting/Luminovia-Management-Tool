@@ -48,6 +48,14 @@ test('legacy organisation and contract pages honour the selected scope', async (
         return reply([record])
       case 'commercial_access':
         return reply({ can_manage_contracts: true })
+      case 'access':
+        return reply({ can_admin: false, kinds: [] })
+      case 'company_lecturer_roster':
+        return reply({ items: [], has_more: false })
+      case 'company_class_directory':
+        return reply([])
+      case 'company_lecturer_blocks':
+        return reply([])
     }
     unexpected.push(path)
     return reply(null)

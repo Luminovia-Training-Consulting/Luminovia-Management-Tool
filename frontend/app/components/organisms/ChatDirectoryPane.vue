@@ -1,14 +1,25 @@
 <script setup lang="ts">
-import { Archive, Mail, MessageSquarePlus, RefreshCw, UsersRound } from 'lucide-vue-next'
+import {
+  Archive,
+  CheckSquare,
+  GraduationCap,
+  Mail,
+  MessageSquarePlus,
+  RefreshCw,
+  UsersRound,
+} from 'lucide-vue-next'
+import { ref, watch } from 'vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ChatRoomRow from '~/components/molecules/ChatRoomRow.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Select from '~/components/ui/Select.vue'
 import type { ChatError, ChatRoom } from '~/lib/chat-history'
 
-defineProps<{
+const props = defineProps<{
   contactsOpen: boolean
   rooms: ChatRoom[]
   filteredCount: number
@@ -24,6 +35,8 @@ defineProps<{
   facetsLoaded: boolean
   facetStatus: string
   showFilters: boolean
+  loungeAvailable: boolean
+  loungeActive: boolean
 }>()
 
 const search = defineModel<string>('search', { required: true })
@@ -32,8 +45,10 @@ const archive = defineModel<boolean>('archive', { required: true })
 const category = defineModel<string>('category', { required: true })
 const filterKey = defineModel<string>('filterKey', { required: true })
 
-defineEmits<{
+const emit = defineEmits<{
   'open-directory': []
+  'open-lounge': []
+  remove: [ids: string[]]
   'open-contacts': []
   refresh: []
   'toggle-filters': []
@@ -41,12 +56,39 @@ defineEmits<{
   select: [roomId: string]
   'load-more': []
 }>()
+
+const selecting = ref(false)
+const picked = ref<string[]>([])
+const pending = ref<string[]>([])
+function toggle(roomId: string) {
+  picked.value = picked.value.includes(roomId)
+    ? picked.value.filter((key) => key !== roomId)
+    : [...picked.value, roomId]
+}
+function stopSelecting() {
+  selecting.value = false
+  picked.value = []
+}
+watch([search, archive], () => {
+  if (selecting.value && picked.value.length) picked.value = []
+})
+function confirm() {
+  const ids = pending.value
+  pending.value = []
+  stopSelecting()
+  if (ids.length) emit('remove', ids)
+}
+function pendingTitle() {
+  return pending.value.length === 1
+    ? (props.rooms.find((item) => item.id === pending.value[0])?.title ?? 'Chat')
+    : pending.value.length + ' Chats'
+}
 </script>
 
 <template>
   <section
     aria-label="Gespräche"
-    class="min-h-0 min-w-0 flex-1 flex-col border-e border-hairline/80 lg:flex lg:max-w-sm"
+    class="min-h-0 min-w-0 flex-1 flex-col border-e border-hairline/80 lg:flex lg:w-80 lg:max-w-sm lg:flex-none xl:w-96"
     :class="hasSelected && !contactsOpen ? 'hidden' : 'flex'"
   >
     <slot v-if="contactsOpen" name="contacts" />
@@ -59,12 +101,14 @@ defineEmits<{
           </div>
           <div class="flex shrink-0 items-center gap-1.5">
             <Button
-              variant="tinted"
+              variant="outline"
               size="icon-sm"
               shape="pill"
-              aria-label="Gruppen und Einladungen"
-              @click="$emit('open-directory')"
-              ><UsersRound aria-hidden="true"
+              :aria-pressed="selecting"
+              aria-label="Chats auswählen"
+              title="Chats auswählen"
+              @click="selecting ? stopSelecting() : (selecting = true)"
+              ><CheckSquare aria-hidden="true"
             /></Button>
             <Button
               variant="tinted"
@@ -81,11 +125,44 @@ defineEmits<{
               size="icon-sm"
               shape="pill"
               aria-label="Gespräche aktualisieren"
+              title="Gespräche aktualisieren"
               :disabled="directoryLoading || actionBusy"
               @click="$emit('refresh')"
               ><RefreshCw aria-hidden="true"
             /></Button>
           </div>
+        </div>
+        <Button
+          variant="tinted"
+          shape="pill"
+          class="w-full justify-start"
+          aria-label="Gruppen und Einladungen"
+          title="Gruppen & Einladungen"
+          @click="$emit('open-directory')"
+        >
+          <UsersRound aria-hidden="true" /> Gruppen &amp; Einladungen
+        </Button>
+        <Button
+          v-if="loungeAvailable"
+          :variant="loungeActive ? 'default' : 'tinted'"
+          shape="pill"
+          class="w-full justify-start"
+          :disabled="actionBusy"
+          :aria-pressed="loungeActive"
+          @click="$emit('open-lounge')"
+        >
+          <GraduationCap aria-hidden="true" /> Dozierenden-Lounge
+        </Button>
+        <div v-if="selecting" class="flex flex-wrap items-center justify-between gap-2" role="status">
+          <span class="text-sm">{{ picked.length }} ausgewählt</span>
+          <Button
+            size="sm"
+            variant="destructive"
+            shape="pill"
+            :disabled="!picked.length || actionBusy"
+            @click="pending = picked"
+            >Für mich löschen</Button
+          >
         </div>
         <SearchField v-model="search" label="Chats durchsuchen" placeholder="Name oder Chat suchen" />
         <div class="flex flex-wrap gap-1.5">
@@ -147,14 +224,22 @@ defineEmits<{
         <AsyncState v-else-if="!visible.length" state="empty" message="Keine passenden Gespräche." />
         <ul v-else class="divide-y divide-hairline/80">
           <li v-for="room in visible" :key="room.id">
-            <ChatRoomRow :room="room" :selected="selectedId === room.id" @select="$emit('select', $event)" />
+            <ChatRoomRow
+              :room="room"
+              :selected="selectedId === room.id"
+              :select-mode="selecting"
+              :checked="picked.includes(room.id)"
+              :busy="actionBusy"
+              @select="$emit('select', $event)"
+              @toggle="toggle"
+              @remove="pending = [$event]"
+            />
           </li>
         </ul>
-        <div v-if="visible.length < filteredCount" class="flex justify-center p-3">
-          <Button size="sm" variant="outline" shape="pill" @click="$emit('load-more')"
-            >Weitere Gespräche</Button
-          >
-        </div>
+        <InfiniteSentinel
+          v-if="visible.length < filteredCount && !directoryLoading && !directoryError"
+          @visible="emit('load-more')"
+        />
         <AsyncState
           v-if="selectedId && !hasSelected && !directoryError && !directoryLoading"
           state="denied"
@@ -162,5 +247,18 @@ defineEmits<{
         />
       </div>
     </template>
+    <Dialog
+      :open="pending.length > 0"
+      title="Chat für mich löschen?"
+      :description="pendingTitle() + ' wird nur für dich entfernt. Andere Teilnehmende behalten den Chat.'"
+      @update:open="!$event && (pending = [])"
+    >
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <Button variant="outline" @click="pending = []">Abbrechen</Button>
+          <Button variant="destructive" @click="confirm">Chat für mich löschen</Button>
+        </div>
+      </template>
+    </Dialog>
   </section>
 </template>

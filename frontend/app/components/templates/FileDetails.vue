@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
-import { ref, shallowRef, onScopeDispose, computed } from 'vue'
+import { defineAsyncComponent, ref, shallowRef, onScopeDispose, computed } from 'vue'
 import { Download, Link } from 'lucide-vue-next'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import FileTransfer from '~/components/templates/FileTransfer.vue'
 import { downloadDocument, downloadVersion, readDocument } from '~/lib/document-download'
+import { deletionAccess } from '~/lib/entity-removal'
 import { assertCurrent } from '~/lib/portal-setup'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import {
+  canArchiveFile,
   currentFile,
   fileLink,
   fileSize,
@@ -25,6 +28,9 @@ import {
   type FileVersion,
 } from '~/lib/files'
 
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
 const props = defineProps<{ ctx: RequestContext; item: LibraryFile; teaching: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
 const config = useRuntimeConfig().public
@@ -32,6 +38,9 @@ const controller = new AbortController()
 const ctx = { ...props.ctx, signal: AbortSignal.any([props.ctx.signal, controller.signal]) }
 const { item } = props
 const own = item.owner_id === ctx.session.user.id
+const archivable = canArchiveFile(ctx, item)
+const canDelete = ref(false)
+const deleting = ref(false)
 const mode = ref<'labels' | 'rename' | 'replace' | 'archive'>()
 const name = ref(item.original_name)
 const folder = ref(item.personal_folder ?? '')
@@ -49,6 +58,15 @@ const previewable =
   (['image/jpeg', 'image/webp', 'image/png', 'application/pdf'].includes(item.mime_type) ||
     (item.mime_type === 'text/plain' && item.size_bytes <= 256 * 1024))
 const transferable = computed(() => item.status === 'clean' && !!item.current_version_id)
+void deletionAccess(ctx)
+  .then((access) => {
+    if (!ctx.signal.aborted) canDelete.value = access.can_admin && access.kinds.includes('document')
+  })
+  .catch(() => {})
+function deleted() {
+  deleting.value = false
+  emit('saved')
+}
 onScopeDispose(() => {
   controller.abort()
   if (image.value) URL.revokeObjectURL(image.value)
@@ -153,6 +171,16 @@ function save() {
       <span v-if="item.personal_folder">{{ item.personal_folder }}</span>
       <span v-if="item.personal_tags?.length">{{ item.personal_tags.join(' · ') }}</span>
     </div>
+    <PermanentDeletionDialog
+      v-if="canDelete && deleting"
+      :open="deleting"
+      :ctx="ctx"
+      kind="document"
+      :target-id="item.id"
+      :target-label="item.original_name"
+      @update:open="(value: boolean) => (deleting = value)"
+      @deleted="deleted"
+    />
     <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
     <p v-if="message" role="status">{{ message }}</p>
     <template v-if="!mode">
@@ -185,7 +213,12 @@ function save() {
           @click="mode = 'replace'"
           >Neue Version</Button
         >
-        <Button v-if="own" variant="outline" :disabled="busy" @click="mode = 'archive'">Archivieren</Button>
+        <Button v-if="archivable" variant="outline" :disabled="busy" @click="mode = 'archive'"
+          >Archivieren</Button
+        >
+        <Button v-if="canDelete" variant="destructive" :disabled="busy" @click="deleting = true"
+          >Endgültig löschen</Button
+        >
       </div>
       <img v-if="image" :src="image" :alt="item.original_name" class="max-h-72 max-w-full object-contain" />
       <!-- Omit sandbox because browsers disable their native PDF viewer inside sandboxed iframes; only verified %PDF- blobs reach this frame. -->
@@ -222,8 +255,9 @@ function save() {
             >Version {{ entry.version }} laden</Button
           >
         </article>
-        <Button v-if="more" variant="outline" :disabled="busy" @click="loadVersions"
-          >Weitere Versionen</Button
+        <InfiniteSentinel v-if="more && !busy && !error" @visible="loadVersions" />
+        <Button v-else-if="more && error" variant="outline" :disabled="busy" @click="loadVersions"
+          >Weitere Versionen erneut laden</Button
         >
       </section>
     </template>

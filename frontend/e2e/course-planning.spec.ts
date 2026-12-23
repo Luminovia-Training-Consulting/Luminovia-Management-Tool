@@ -65,9 +65,12 @@ test('template → conflicting preview → reviewed series → interrupted delet
         exists = true
         return reply(actor)
       }
+      case 'course_template_planning_budget':
+        return reply(null)
       case 'course_library': {
-        const args = req.postDataJSON()
-        if (args.p_lookup === 'templates') return reply(exists ? [template] : [])
+        const args = req.postData() ? req.postDataJSON() : null
+        if (args?.p_lookup === 'facets') return reply({ lecturers: [], companies: [] })
+        if (args?.p_lookup === 'templates') return reply(exists ? [template] : [])
         if (!created || removed) return reply([])
         const slot = { id: actor, starts_at: '2030-07-08T10:00:00Z', ends_at: '2030-07-08T12:00:00Z' }
         const run = {
@@ -86,11 +89,13 @@ test('template → conflicting preview → reviewed series → interrupted delet
           organisations: { name: 'Beispiel GmbH' },
         }
         return reply(
-          args.run
+          args?.run
             ? [{ ...run, course_templates: template }]
             : [{ ...run, course_template_summary: template }],
         )
       }
+      case 'course_card_readiness':
+        return reply([])
       case 'training_venue_directory':
         expect(req.postDataJSON()).toEqual({ p_organisation_id: company })
         return reply([])

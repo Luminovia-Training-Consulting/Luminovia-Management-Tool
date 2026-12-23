@@ -856,6 +856,153 @@ pub(super) async fn board(db: &mut PgConnection, _: Empty) -> Result<Value> {
     Ok(Value::Array(out))
 }
 
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(rename = "JobBoardPageInput"))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BoardPage {
+    #[serde(default = "default_board_limit")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<usize>", optional))]
+    p_limit: usize,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
+    p_before_at: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
+    p_before_id: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
+    p_status: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
+    p_search: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<String>", optional))]
+    p_lecturer_id: Option<String>,
+}
+
+fn default_board_limit() -> usize {
+    50
+}
+
+pub(super) async fn board_page(db: &mut PgConnection, p: BoardPage) -> Result<Value> {
+    authorize(db, Scope::Manager, false).await?;
+    if !(1..=100).contains(&p.p_limit) || p.p_before_at.is_some() != p.p_before_id.is_some() {
+        return Err(BAD);
+    }
+    if let Some(at) = &p.p_before_at {
+        time::OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339)
+            .map_err(|_| BAD)?;
+    }
+    let before_id = p.p_before_id.as_deref().map(id).transpose()?;
+    let status = p
+        .p_status
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if status.is_some_and(|value| !matches!(value, "draft" | "published" | "filled" | "archived")) {
+        return Err(BAD);
+    }
+    let search = p
+        .p_search
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if search.is_some_and(|value| value.contains('\0') || value.chars().count() > 200) {
+        return Err(BAD);
+    }
+    let lecturer_id = p.p_lecturer_id.as_deref().map(id).transpose()?;
+
+    let mut jobs = dao::board_page(
+        db,
+        &dao::BoardPageQuery {
+            limit: p.p_limit,
+            before_at: p.p_before_at.as_deref(),
+            before_id: before_id.as_deref(),
+            status,
+            search,
+            lecturer_id: lecturer_id.as_deref(),
+        },
+    )
+    .await?;
+    let has_more = jobs.len() > p.p_limit;
+    jobs.truncate(p.p_limit);
+
+    let ids: Vec<_> = jobs.iter().map(|j| j.id.as_str()).collect();
+    let mut counts = HashMap::<String, usize>::with_capacity(ids.len());
+    let mut assigned = HashMap::<String, Vec<(String, String)>>::new();
+    let mut seen_lecturers = std::collections::HashSet::<(String, String)>::new();
+    dao::board_bookings(db, &ids, |booking| {
+        let confirmed = booking.status == "confirmed";
+        if let Some(count) = counts.get_mut(&booking.job_id) {
+            *count += usize::from(confirmed);
+        } else {
+            counts.insert(booking.job_id.clone(), usize::from(confirmed));
+        }
+        if confirmed && seen_lecturers.insert((booking.job_id.clone(), booking.lecturer_id.clone()))
+        {
+            assigned
+                .entry(booking.job_id)
+                .or_default()
+                .push((booking.display_name, booking.lecturer_id));
+        }
+    })
+    .await?;
+
+    let lecturers = if p.p_before_at.is_none() {
+        dao::board_lecturers(db)
+            .await?
+            .into_iter()
+            .map(|(id, display_name)| json!({ "id": id, "display_name": display_name }))
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+
+    let mut items = Vec::with_capacity(jobs.len());
+    let mut next_before_at = None;
+    let mut next_before_id = None;
+    for (index, j) in jobs.into_iter().enumerate() {
+        let created_at = instant(&j.created_at)?;
+        if has_more && index + 1 == p.p_limit {
+            next_before_at = Some(created_at.clone());
+            next_before_id = Some(j.id.clone());
+        }
+        let count = counts.get(&j.id);
+        let mut job_lecturers = assigned.remove(&j.id).unwrap_or_default();
+        job_lecturers.sort_unstable_by(|a, b| {
+            a.0.to_lowercase()
+                .cmp(&b.0.to_lowercase())
+                .then_with(|| a.0.cmp(&b.0))
+                .then_with(|| a.1.cmp(&b.1))
+        });
+        let assigned_lecturers = job_lecturers
+            .into_iter()
+            .map(|(display_name, id)| json!({ "id": id, "display_name": display_name }))
+            .collect::<Vec<_>>();
+        items.push(json!({
+            "id": j.id,
+            "title": j.title,
+            "status": j.status,
+            "version": j.version,
+            "capacity": j.capacity,
+            "confirmed_count": count.copied().unwrap_or_default(),
+            "can_transition": count.is_none(),
+            "created_at": created_at,
+            "course_run_id": j.course_run_id,
+            "assigned_lecturers": assigned_lecturers,
+        }));
+    }
+
+    Ok(json!({
+        "items": items,
+        "has_more": has_more,
+        "next_before_at": next_before_at,
+        "next_before_id": next_before_id,
+        "lecturers": lecturers,
+    }))
+}
+
 struct Viewer {
     row: PgRow,
     now: Timestamp,

@@ -2,10 +2,10 @@
 import { computed, defineComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import AdminAccess from '~/components/templates/AdminAccess.vue'
 import CompanyRoster from '~/components/templates/CompanyRoster.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Select from '~/components/ui/Select.vue'
 import {
@@ -148,19 +148,19 @@ const CtxBridge = defineComponent({
                 </option>
               </Select>
             </label>
-            <Button
-              v-if="hasMore"
-              variant="outline"
-              shape="pill"
-              :disabled="loading"
-              @click="loadCompanies()"
-            >
-              Weitere Unternehmen laden
-            </Button>
           </div>
-          <p class="text-xs text-muted-foreground tabular-nums" aria-live="polite">
-            {{ filtered.length }} von {{ companies.length }} geladen
+          <p
+            class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums"
+            aria-live="polite"
+          >
+            <span>{{ filtered.length }} von {{ companies.length }} geladen</span>
+            <span v-if="loading && companies.length">· Weitere Unternehmen werden geladen…</span>
           </p>
+          <InfiniteSentinel
+            v-if="hasMore && !loading && !failure"
+            :key="companies.length"
+            @visible="loadCompanies()"
+          />
           <p v-if="!filtered.length" class="text-sm text-muted-foreground">
             Keine passenden Unternehmen in der geladenen Auswahl.
           </p>

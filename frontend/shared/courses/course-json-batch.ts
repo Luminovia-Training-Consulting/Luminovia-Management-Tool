@@ -8,6 +8,7 @@ import { consumePackageEntry } from './course-package-archive'
 import {
   companyCourseJsonRejection,
   copyVerifiedCourseJsonMaterialCache,
+  courseJsonNeedsMeeting,
   courseJsonSha256,
   courseJsonRequiresCompany,
   isCourseJsonPdfMaterial,
@@ -16,6 +17,35 @@ import {
   readCourseJsonPackage,
   type CourseJsonPackage,
 } from './course-json-package'
+
+export const defaultSynthesizedOfferTerms = 'Accepted lecturer assignment terms.'
+
+export type CourseJsonLecturerSelection = {
+  id: string
+  display_name: string
+}
+
+/** Synthesize a linked company offer when staff publishes or directly assigns a scheduled course without an offer. */
+export function buildSynthesizedCompanyOffer(
+  courseTitle: string,
+  assignee?: CourseJsonLecturerSelection | null,
+): NonNullable<CourseJsonPackage['offer']> {
+  return {
+    linked_course: true,
+    title: courseTitle.trim().slice(0, 200),
+    audience: 'company',
+    publication: 'published',
+    terms: defaultSynthesizedOfferTerms,
+    ...(assignee
+      ? {
+          assignee: {
+            display_name: assignee.display_name.trim(),
+            account_id: assignee.id.toLowerCase(),
+          },
+        }
+      : {}),
+  }
+}
 
 const normalizedHashCache = new WeakMap<CourseJsonPackage, string>()
 
@@ -101,6 +131,8 @@ type BatchDestination = {
   publish: boolean
   assign: boolean
   existingJobId?: string
+  assigneeId?: string
+  synthesizeOffer?: boolean
 }
 
 type BatchScope = 'staff' | 'company'
@@ -109,6 +141,7 @@ export type CourseJsonBatchSelection = BatchDestination & {
   entry: CourseJsonBatchReadyEntry
   createCopy?: boolean
   parallelBaseKey?: string
+  assignee?: CourseJsonLecturerSelection | null
 }
 
 export type CourseJsonBatchAttempt = Readonly<
@@ -150,7 +183,7 @@ async function batchRequestId(
   packageHash: string,
   createCopy: boolean,
 ) {
-  const { organisationId, publish, assign } = destination
+  const { organisationId, publish, assign, assigneeId, synthesizeOffer } = destination
   const encoded = new TextEncoder().encode(
     JSON.stringify([
       'luminovia-course-json-batch-v1',
@@ -160,6 +193,8 @@ async function batchRequestId(
       publish,
       assign,
       packageHash,
+      ...(assign && assigneeId ? ['assignee', assigneeId.toLowerCase()] : []),
+      ...(publish && synthesizeOffer ? ['synthesized-company-offer'] : []),
       ...(destination.existingJobId ? ['target', destination.existingJobId] : []),
       ...(createCopy ? [crypto.randomUUID()] : []),
     ]),
@@ -241,15 +276,24 @@ export async function readCourseJsonBatch(
 }
 
 const organisation = z.uuid().nullable()
+const lecturerSelection = z.strictObject({
+  id: z.uuid(),
+  display_name: z.string().trim().min(1).max(200),
+})
 
 function checkSelection(
-  { entry, organisationId, publish, assign }: CourseJsonBatchSelection,
+  { entry, organisationId, publish, assign, synthesizeOffer, assignee }: CourseJsonBatchSelection,
   scope: BatchScope,
 ) {
-  const { offer } = entry.packageData
+  const { offer, run } = entry.packageData
   if (
     scope === 'company' &&
-    (!organisationId || publish || assign || companyCourseJsonRejection(entry.packageData))
+    (!organisationId ||
+      publish ||
+      assign ||
+      synthesizeOffer ||
+      assignee ||
+      companyCourseJsonRejection(entry.packageData))
   )
     throw new Error('company_course_json_package')
   if (
@@ -257,8 +301,15 @@ function checkSelection(
     (!organisationId && courseJsonRequiresCompany(entry.packageData))
   )
     throw new Error('course_json_batch_destination')
-  if (publish && !offer) throw new Error('course_json_offer_required')
-  if (assign && (!publish || !offer?.assignee)) throw new Error('course_json_assignment_requires_publication')
+  if (assignee && !lecturerSelection.safeParse(assignee).success)
+    throw new Error('course_json_assignee_invalid')
+  const canSynthesize = Boolean(
+    synthesizeOffer && publish && organisationId && run && !courseJsonNeedsMeeting(run),
+  )
+  const hasOffer = Boolean(offer) || canSynthesize
+  if (publish && !hasOffer) throw new Error('course_json_offer_required')
+  if (assign && (!publish || !(assignee || offer?.assignee)))
+    throw new Error('course_json_assignment_requires_publication')
 }
 
 /** Connect rows that share any native matching identity, retaining preview order. */
@@ -322,14 +373,30 @@ export async function createCourseJsonBatchPlan(
     if (parallelBaseKey !== undefined && (!createCopy || !selectedKeys.has(parallelBaseKey)))
       throw new Error('course_json_parallel_plan_invalid')
     if (selectedKeys.has(entry.key)) throw new Error('course_json_batch_duplicate_selection')
-    const packageData = structuredClone(normalizedCourseJson(entry.packageData))
+    const basePackage = normalizedCourseJson(entry.packageData)
+    const packageData = structuredClone(basePackage)
     copyVerifiedCourseJsonMaterialCache(
       entry.packageData.materials?.filter((material) => !isCourseJsonPdfMaterial(material)),
       packageData.materials,
     )
+    const shouldSynthesize = Boolean(
+      publish && selection.synthesizeOffer && !packageData.offer && packageData.run,
+    )
+    const chosenAssignee = assign && selection.assignee ? selection.assignee : null
+    if (shouldSynthesize) {
+      packageData.offer = buildSynthesizedCompanyOffer(packageData.course.title, chosenAssignee)
+    } else if (assign && chosenAssignee && packageData.offer) {
+      packageData.offer = {
+        ...packageData.offer,
+        assignee: {
+          display_name: chosenAssignee.display_name.trim(),
+          account_id: chosenAssignee.id.toLowerCase(),
+        },
+      }
+    }
     const hash =
       normalizedHashCache.get(entry.packageData) ??
-      (await courseJsonSha256(encoder.encode(JSON.stringify(packageData))))
+      (await courseJsonSha256(encoder.encode(JSON.stringify(basePackage))))
     const target = selection.existingJobId
     if (
       target !== undefined &&
@@ -340,11 +407,13 @@ export async function createCourseJsonBatchPlan(
         !z.uuid().safeParse(target).success)
     )
       throw new Error('course_json_existing_match')
-    const destination = {
+    const destination: BatchDestination = {
       ...(target ? { existingJobId: target.toLowerCase() } : {}),
       organisationId: organisationId?.toLowerCase() ?? null,
       publish,
       assign,
+      ...(chosenAssignee ? { assigneeId: chosenAssignee.id.toLowerCase() } : {}),
+      ...(shouldSynthesize ? { synthesizeOffer: true } : {}),
     }
     // Applying an account may make two files identical. Duplicates are requests
     // for the same destination and action. Explicit copies get their own identity.

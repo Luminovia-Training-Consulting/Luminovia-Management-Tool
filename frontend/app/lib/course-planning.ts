@@ -22,13 +22,25 @@ type PlanningRpcArgs<K extends PlanningRpcName> = K extends 'organisation_direct
     | Exclude<NativeRpcArgs<K>, { p_lookup: 'companies' }>
   : NativeRpcArgs<K>
 
-export type PlannerContext = TemplateContext & { permissions: readonly string[] }
+export type PlannerContext = TemplateContext & {
+  permissions: readonly string[]
+  roles?: readonly string[]
+}
 const uuid = z.uuid()
 export function mayPlan(permissions: readonly string[]) {
   return permissions.includes('courses.manage')
 }
-async function rpc<K extends PlanningRpcName>(ctx: PlannerContext, name: K, args: PlanningRpcArgs<K>) {
-  if (!mayPlan(ctx.permissions)) throw new Error('denied')
+export function canManageTemplates(permissions: readonly string[], roles: readonly string[] = []) {
+  return mayPlan(permissions) || roles.includes('client')
+}
+async function rpc<K extends PlanningRpcName>(
+  ctx: PlannerContext,
+  name: K,
+  args: PlanningRpcArgs<K>,
+  allowCompany = false,
+) {
+  if (!(allowCompany ? canManageTemplates(ctx.permissions, ctx.roles) : mayPlan(ctx.permissions)))
+    throw new Error('denied')
   const { client, session, signal } = ctx
   await assertCurrent(client, session)
   signal.throwIfAborted()
@@ -41,6 +53,31 @@ async function rpc<K extends PlanningRpcName>(ctx: PlannerContext, name: K, args
   await assertCurrent(client, session)
   signal.throwIfAborted()
   return data
+}
+
+export async function templatePlanningBudget(ctx: PlannerContext, templateId: string) {
+  if (!canManageTemplates(ctx.permissions, ctx.roles)) throw new Error('denied')
+  const { client, session, signal } = ctx
+  await assertCurrent(client, session)
+  signal.throwIfAborted()
+  const { data, error } = await client
+    .rpc('course_template_planning_budget', { p_template_id: uuid.parse(templateId) })
+    .setHeader('Authorization', 'Bearer ' + session.access_token)
+    .abortSignal(signal)
+  signal.throwIfAborted()
+  if (error) throw error
+  await assertCurrent(client, session)
+  signal.throwIfAborted()
+  if (data == null) return null
+  return (
+    z
+      .object({
+        amount: z.number().positive().max(9999999999),
+        currency: z.enum(budgetCurrencies),
+        rate_unit: z.enum(budgetUnits.map((unit) => unit.value) as [string, ...string[]]).optional(),
+      })
+      .safeParse(data).data ?? null
+  )
 }
 
 export async function planCompanies(ctx: PlannerContext, after?: string) {
@@ -63,11 +100,31 @@ export function templateDraft(item?: CourseTemplate) {
     exam_required: item?.exam_required ?? false,
     topic_ids: item?.course_template_topics.map((t) => t.topic_id) ?? [],
     archived: !!item?.archived_at,
+    // Owner and fees are only sent when filled in; omission retains the stored values.
+    owner: '',
+    budget_amount: '',
+    budget_currency: 'EUR',
+    budget_unit: 'fixed_total',
   }
 }
-export type TemplateDraft = ReturnType<typeof templateDraft>
+type FullTemplateDraft = ReturnType<typeof templateDraft>
+export type TemplateDraft = Omit<
+  FullTemplateDraft,
+  'owner' | 'budget_amount' | 'budget_currency' | 'budget_unit'
+> &
+  Partial<Pick<FullTemplateDraft, 'owner' | 'budget_amount' | 'budget_currency' | 'budget_unit'>> & {
+    clear_budget?: boolean
+  }
+export const budgetCurrencies = ['EUR', 'USD', 'CHF', 'AUD'] as const
+export const budgetUnits = [
+  { value: 'fixed_total', label: 'Pauschal' },
+  { value: 'per_day', label: 'Pro Tag' },
+  { value: 'per_hour', label: 'Pro Stunde' },
+  { value: 'per_teaching_unit', label: 'Pro Unterrichtseinheit' },
+] as const
 
 export function templatePayload(draft: TemplateDraft, item?: CourseTemplate) {
+  const { owner, budget_amount, budget_currency, budget_unit, clear_budget, ...content } = draft
   const values = z
     .strictObject({
       title: z.string().trim().min(1).max(200),
@@ -81,13 +138,39 @@ export function templatePayload(draft: TemplateDraft, item?: CourseTemplate) {
         .refine((ids) => new Set(ids).size === ids.length),
       archived: z.boolean(),
     })
-    .parse(draft)
-  // Owner and budget are independently protected. Omission retains both.
-  return { p_id: item ? uuid.parse(item.id) : null, p_payload: values }
+    .parse(content)
+  const extras: {
+    owner_organisation_id?: string
+    planning_budget?: { amount: number; currency: string; rate_unit: string } | null
+  } = {}
+  // Owner and budget are independently protected. Omission retains both unless clear_budget is requested.
+  if (owner && !item?.owner_organisation_id) extras.owner_organisation_id = uuid.parse(owner)
+  const trimmedBudget = (budget_amount ?? '').trim()
+  if (trimmedBudget) {
+    const amount = Number(trimmedBudget.replace(',', '.'))
+    extras.planning_budget = z
+      .strictObject({
+        amount: z.number().positive().max(9999999999),
+        currency: z.enum(budgetCurrencies),
+        rate_unit: z.enum(budgetUnits.map((unit) => unit.value) as [string, ...string[]]),
+      })
+      .parse({ amount, currency: budget_currency ?? 'EUR', rate_unit: budget_unit ?? 'fixed_total' })
+  } else if (clear_budget) {
+    extras.planning_budget = null
+  }
+  return { p_id: item ? uuid.parse(item.id) : null, p_payload: { ...values, ...extras } }
 }
 export async function saveTemplate(ctx: PlannerContext, draft: TemplateDraft, item?: CourseTemplate) {
   const payload = templatePayload(draft, item)
-  const id = uuid.safeParse(await rpc(ctx, 'save_course_template', payload)).data
+  if (
+    item?.owner_organisation_id &&
+    !payload.p_payload.owner_organisation_id &&
+    !mayPlan(ctx.permissions) &&
+    canManageTemplates(ctx.permissions, ctx.roles)
+  ) {
+    payload.p_payload.owner_organisation_id = uuid.parse(item.owner_organisation_id)
+  }
+  const id = uuid.safeParse(await rpc(ctx, 'save_course_template', payload, true)).data
   if (!id || (payload.p_id && payload.p_id !== id)) throw new Error('unconfirmed')
   return id
 }

@@ -25,12 +25,16 @@ const emit = defineEmits<{
   >
     <template #metadata
       ><Badge>{{
-        selected?.job ? 'Auftrag' : selected?.published ? 'Veranstaltung' : 'Privat'
+        selected?.job ? 'Auftrag' : selected?.run ? 'Kurs' : selected?.published ? 'Veranstaltung' : 'Privat'
       }}</Badge></template
     >
     <div v-if="selected" class="grid gap-3 text-sm">
       <p>{{ rangeLabel }}</p>
-      <p class="whitespace-pre-line wrap-anywhere">{{ selected.description }}</p>
+      <p v-if="selected.description" class="whitespace-pre-line wrap-anywhere">{{ selected.description }}</p>
+      <p v-if="selected.context" class="text-muted-foreground wrap-anywhere">{{ selected.context }}</p>
+      <p v-if="selected.topics?.length" class="text-muted-foreground wrap-anywhere">
+        {{ selected.topics.join(' · ') }}
+      </p>
       <Button v-if="selected.event?.link_url" as-child variant="outline"
         ><a :href="selected.event.link_url" target="_blank" rel="noopener noreferrer"
           >Veranstaltungslink öffnen</a
@@ -47,6 +51,11 @@ const emit = defineEmits<{
       >
       <Button v-if="selected.job" as-child
         ><NuxtLink :to="{ path: '/jobs', query: { job: selected.job } }">Auftrag öffnen</NuxtLink></Button
+      >
+      <Button v-if="selected.run" as-child :variant="selected.job ? 'outline' : 'default'"
+        ><NuxtLink :to="{ path: '/courses', query: { run: selected.run, view: 'course' } }"
+          >Zum Kurs</NuxtLink
+        ></Button
       >
     </div>
   </DetailInspector>

@@ -195,13 +195,50 @@ pub(super) async fn for_plan(
 ) -> Result<(Value, bool, bool), ReadError> {
     render(db, id, true).await
 }
+async fn is_company_manager(
+    db: &mut PgConnection,
+    organisation_id: Option<&str>,
+) -> Result<bool, ReadError> {
+    let Some(org_id) = organisation_id else {
+        return Ok(false);
+    };
+    use sea_query::{Expr, ExprTrait, Query};
+    let (sql, args) = crate::invoice_repository::builder::statement(
+        Query::select().expr(Expr::exists(
+            Query::select()
+                .expr(Expr::val(1))
+                .from_as(("private", "dashboard_memberships"), "m")
+                .and_where(
+                    Expr::col(("m", "organisation_id"))
+                        .eq(crate::invoice_repository::builder::uuid(org_id)),
+                )
+                .and_where(Expr::exists(
+                    Query::select()
+                        .expr(Expr::val(1))
+                        .from(("private", "reader_roles"))
+                        .and_where(Expr::col("role").eq("client"))
+                        .take(),
+                ))
+                .and_where(Expr::exists(
+                    Query::select()
+                        .expr(Expr::val(1))
+                        .from(("private", "installation_identity"))
+                        .and_where(Expr::col("edition").eq("internal"))
+                        .take(),
+                ))
+                .take(),
+        )),
+    );
+    Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
+}
 async fn render(
     db: &mut PgConnection,
     id: &str,
     require_manager: bool,
 ) -> Result<(Value, bool, bool), ReadError> {
     let r = dao::run(db, id).await?.ok_or(ReadError::Denied)?;
-    let manager: bool = r.try_get("manager")?;
+    let org_id = r.try_get::<Option<&str>, _>("organisation_id")?;
+    let manager = r.try_get::<bool, _>("manager")? || is_company_manager(db, org_id).await?;
     if require_manager && !manager {
         return Err(ReadError::Denied);
     }
@@ -262,7 +299,7 @@ async fn render(
         .or_else(|| base["mode"].as_str())
         .unwrap_or(delivery_type);
     Ok((
-        json!({"organisation_id":if manager{r.try_get::<Option<&str>,_>("organisation_id")?}else{None},
+        json!({"organisation_id":if manager{org_id}else{None},
  "revision":r.try_get::<Option<i32>,_>("revision")?.unwrap_or_default(),"mode":mode,"can_edit":manager&&!locked,
  "overrides_enabled":enabled,"defaults":manager.then_some(&base),"sessions":sessions}),
         published,

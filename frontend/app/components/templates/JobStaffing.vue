@@ -51,9 +51,11 @@ const chosen = ref('')
 const exception = ref(false)
 const blockCompany = ref(false)
 const blockNotice = ref('')
+const blockTone = ref<'success' | 'info' | 'destructive'>('info')
 const people = shallowRef<Candidate[]>()
 const selected = computed(() => people.value?.find((c) => c.id === chosen.value))
 const replacement = shallowRef<Booking>()
+const pendingBlock = shallowRef<Booking>()
 const operation = shallowRef<StaffAction>()
 const pending = shallowRef<ReturnType<typeof assignmentCommand>>()
 const refusal = ref('')
@@ -70,7 +72,7 @@ const canSubmit = computed(() =>
 )
 
 function reset() {
-  operation.value = pending.value = replacement.value = people.value = undefined
+  operation.value = pending.value = replacement.value = pendingBlock.value = people.value = undefined
   refusal.value = reason.value = search.value = term.value = chosen.value = error.value = ''
   exception.value = false
   blockCompany.value = false
@@ -82,7 +84,10 @@ watch(chosen, () => {
 })
 function toggle(value: boolean) {
   open.value = value
-  if (!value) blockNotice.value = ''
+  if (!value) {
+    blockNotice.value = ''
+    blockTone.value = 'info'
+  }
 }
 function lookup() {
   const value = search.value.trim()
@@ -135,6 +140,7 @@ function confirm() {
   const targetClaim =
     action.action === 'cancel' ? result.value?.claims.find((c) => c.id === action.claim) : undefined
   blockNotice.value = ''
+  blockTone.value = 'info'
   void run(
     async (rpc, current, key) => {
       const id = await changeStaffing(
@@ -164,8 +170,39 @@ function confirm() {
       return { id, warning }
     },
     ({ id, warning }) => {
+      blockTone.value = 'info'
       blockNotice.value = warning
       emit('changed', id)
+    },
+  )
+}
+function requestBlock(claim: Booking) {
+  operation.value = undefined
+  blockNotice.value = ''
+  error.value = ''
+  pendingBlock.value = claim
+}
+function confirmBlock() {
+  const targetClaim = pendingBlock.value
+  const orgId = result.value?.organisation_id ?? ''
+  if (!targetClaim || !orgId || !canOfferBlock.value) return
+  blockNotice.value = ''
+  blockTone.value = 'info'
+  void run(
+    (rpc) => blockLecturerForCompany(rpc, orgId, targetClaim.lecturer_id, targetClaim.lecturer_name),
+    (outcome) => {
+      pendingBlock.value = undefined
+      if (outcome === 'blocked') {
+        blockTone.value = 'success'
+        blockNotice.value = `${targetClaim.lecturer_name} wurde für weitere Kurse dieses Unternehmens gesperrt.`
+      } else if (outcome === 'already_blocked') {
+        blockTone.value = 'info'
+        blockNotice.value = `${targetClaim.lecturer_name} war bereits für weitere Kurse dieses Unternehmens gesperrt.`
+      } else {
+        blockTone.value = 'destructive'
+        blockNotice.value =
+          'Die Sperre für weitere Kurse konnte hier nicht gesetzt werden – bitte unter Unternehmen → Dozenten & Sperren prüfen.'
+      }
     },
   )
 }
@@ -187,7 +224,7 @@ const operations = {
   >
     <AsyncState v-if="!data || !result || !rights" :state="state" @retry="retry++" />
     <template v-else>
-      <Alert v-if="blockNotice" tone="info">{{ blockNotice }}</Alert>
+      <Alert v-if="blockNotice" :tone="blockTone">{{ blockNotice }}</Alert>
       <Alert v-if="refusal" tone="destructive">{{ refusal }}</Alert>
       <JobStaffingCandidateForm
         v-if="people"
@@ -207,6 +244,15 @@ const operations = {
         @reset="reset"
         @retry="retry++"
       />
+      <form v-else-if="pendingBlock" class="grid gap-3" @submit.prevent="confirmBlock">
+        <p>Lehrkraft für dieses Unternehmen sperren · {{ pendingBlock.lecturer_name }}</p>
+        <p class="text-xs text-muted-foreground">
+          Die bestehende Zuweisung bleibt erhalten, sofern du sie nicht separat stornierst. Es wird kein
+          separater Sperrgrund gespeichert.
+        </p>
+        <Button type="submit" variant="destructive" :disabled="busy">Für Unternehmen sperren</Button>
+        <Button variant="outline" :disabled="busy" @click="pendingBlock = undefined">Abbrechen</Button>
+      </form>
       <form v-else-if="operation" class="grid gap-3" @submit.prevent="confirm">
         <p>{{ operations[operation.action] }} · {{ job.title }}</p>
         <template v-if="operation.action === 'cancel'">
@@ -246,8 +292,11 @@ const operations = {
         :rights="rights"
         :meeting="meeting"
         :contact="contact"
+        :can-block="canOfferBlock"
+        :blocking="busy"
         @start="start"
         @operate="operation = $event"
+        @block="requestBlock"
         @retry="retry++"
       />
       <Alert v-if="error" tone="destructive">{{ error }}</Alert>

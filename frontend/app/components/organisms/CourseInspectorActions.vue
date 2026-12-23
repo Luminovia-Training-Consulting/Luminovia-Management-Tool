@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Trash2 } from 'lucide-vue-next'
-import type { CourseDetail } from '~/lib/course-library'
+import { courseTitle, type CourseDetail } from '~/lib/course-library'
 import type { RunPlan } from '~/lib/template-removal'
 import TemplateReview from '~/components/organisms/TemplateReview.vue'
 import Button from '~/components/ui/Button.vue'
@@ -32,54 +32,58 @@ defineEmits<{
 </script>
 
 <template>
-  <p v-if="failure" role="alert" class="text-sm text-danger xl:hidden">{{ failure }}</p>
-  <p v-if="saving" role="status" class="text-sm xl:hidden">Löschvorgang wird geprüft …</p>
-  <TemplateReview
-    v-if="reviewing"
-    v-model:acknowledged="acknowledged"
-    v-model:confirmation="confirmation"
-    run
-    :linked="[]"
-    :busy="checking"
-    :plan="plan"
-    :failure="previewError"
-    @cancel="$emit('cancel')"
-    @confirm="$emit('confirm')"
-    @retry="$emit('review')"
-  />
-  <Button
-    v-else-if="canPlan && course?.template_id && !course.jobs.length"
-    :disabled="saving || hasAttempt || hasPendingSelected"
-    variant="outline"
-    @click="$emit('edit', course)"
-    >Durchführung bearbeiten</Button
-  >
-  <Button
-    v-else-if="
-      manageOrders &&
-      course &&
-      !course.archived_at &&
-      course.jobs.length === 1 &&
-      course.jobs[0]?.status !== 'archived'
-    "
-    variant="outline"
-    :disabled="saving || hasAttempt || hasPendingSelected"
-    @click="$emit('edit', course)"
-    >Kurstermine ändern</Button
-  >
-  <p v-else-if="canPlan && course?.jobs.length" class="text-sm text-muted-foreground">
-    Änderungen an verknüpften Durchführungen erfordern eine Prüfung der Aufträge.
-  </p>
-  <Button v-if="!reviewing && canPlan && course?.template_id" variant="link" class="px-0" as-child>
-    <NuxtLink to="/templates">Kursvorlagen verwalten</NuxtLink>
-  </Button>
-  <Button
-    v-if="allowed && !reviewing"
-    variant="outline"
-    class="border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
-    @click="$emit('review')"
-  >
-    <Trash2 class="size-4" aria-hidden="true" />
-    Durchführung löschen
-  </Button>
+  <div class="flex flex-wrap items-center gap-3">
+    <p v-if="failure" role="alert" class="text-sm text-danger xl:hidden">{{ failure }}</p>
+    <p v-if="saving" role="status" class="text-sm xl:hidden">Löschvorgang wird geprüft …</p>
+    <TemplateReview
+      v-if="reviewing"
+      v-model:acknowledged="acknowledged"
+      v-model:confirmation="confirmation"
+      run
+      :linked="[]"
+      :busy="checking"
+      :plan="plan"
+      :failure="previewError"
+      @cancel="$emit('cancel')"
+      @confirm="$emit('confirm')"
+      @retry="$emit('review')"
+    />
+    <Button
+      v-else-if="canPlan && course?.template_id && !course.jobs.length"
+      :disabled="saving || hasAttempt || hasPendingSelected"
+      variant="outline"
+      @click="$emit('edit', course)"
+      >Durchführung bearbeiten</Button
+    >
+    <Button
+      v-else-if="
+        manageOrders &&
+        course &&
+        !course.archived_at &&
+        course.jobs.length === 1 &&
+        course.jobs[0]?.status !== 'archived'
+      "
+      variant="outline"
+      :disabled="saving || hasAttempt || hasPendingSelected"
+      @click="$emit('edit', course)"
+      >Kurstermine ändern</Button
+    >
+    <p v-else-if="canPlan && course?.jobs.length" class="text-sm text-muted-foreground">
+      Änderungen an verknüpften Durchführungen erfordern eine Prüfung der Aufträge.
+    </p>
+    <Button v-if="!reviewing && canPlan && course?.template_id" variant="outline" as-child>
+      <NuxtLink :to="{ path: '/templates', query: { search: courseTitle(course) } }">
+        Kursvorlagen verwalten
+      </NuxtLink>
+    </Button>
+    <Button
+      v-if="allowed && !reviewing"
+      variant="outline"
+      class="border-danger/35 text-danger hover:border-danger/60 hover:bg-danger/10 hover:text-danger"
+      @click="$emit('review')"
+    >
+      <Trash2 class="size-4" aria-hidden="true" />
+      Durchführung löschen
+    </Button>
+  </div>
 </template>

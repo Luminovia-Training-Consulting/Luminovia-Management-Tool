@@ -16,6 +16,7 @@ import {
   type ManagedParticipant,
   type ParticipantClassOption,
 } from '~/lib/company-participants'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CompanyParticipantInviteForm from '~/components/molecules/CompanyParticipantInviteForm.vue'
@@ -292,14 +293,7 @@ onMounted(() => {
             @remove="removePerson(person)"
           />
         </ul>
-        <Button
-          v-if="limit < visible.length"
-          variant="outline"
-          class="justify-self-start"
-          @click="limit += 25"
-        >
-          Weitere Personen anzeigen
-        </Button>
+        <InfiniteSentinel v-if="limit < visible.length" @visible="limit += 25" />
       </template>
     </template>
   </section>

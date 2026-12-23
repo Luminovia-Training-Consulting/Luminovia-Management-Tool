@@ -1,16 +1,14 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, shallowRef, watch } from 'vue'
-import { useRoute, useRouter } from '#app'
-import CourseDelivery from '~/components/templates/CourseDelivery.vue'
-import JobPublishDraft from '~/components/templates/JobPublishDraft.vue'
+import { FolderOpen } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter, useRuntimeConfig } from '#app'
+import { z } from 'zod'
 import CourseOrderRow from '~/components/molecules/CourseOrderRow.vue'
 import CourseSchedule from '~/components/molecules/CourseSchedule.vue'
-import CompanyLecturerDecisionsList from '~/components/organisms/CompanyLecturerDecisionsList.vue'
 import CourseOverview from '~/components/organisms/CourseOverview.vue'
-import CourseRoom from '~/components/templates/CourseRoom.vue'
-import CourseLtiTools from '~/components/templates/CourseLtiTools.vue'
-import CourseSeriesRevision from './CourseSeriesRevision.vue'
+import FileList from '~/components/organisms/FileList.vue'
 import { usePortal } from '~/composables/usePortal'
+import { useInstallation } from '~/composables/useInstallation'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { hasJobStaffRole } from '../../../shared/auth/internal-capabilities'
@@ -23,12 +21,53 @@ import {
   type CompanyRejectedLecturer,
 } from '~/lib/company-lecturer-decisions'
 import { blockLecturerForCompany } from '~/lib/company-roster'
-import { scopedRpc } from '~/lib/scoped-rpc'
+import { downloadDocument } from '~/lib/document-download'
+import type { LibraryFile } from '~/lib/files'
+import { jobError, readJob, type JobDetail } from '~/lib/jobs'
+import { scopedRpc, type RequestContext } from '~/lib/scoped-rpc'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Card from '~/components/ui/Card.vue'
+import Disclosure from '~/components/ui/Disclosure.vue'
+import Select from '~/components/ui/Select.vue'
 import Tabs, { type TabItem } from '~/components/ui/Tabs.vue'
 import type { CourseDetail, PriceView } from '~/lib/course-library'
+
+const CourseDelivery = defineAsyncComponent(() => import('~/components/templates/CourseDelivery.vue'))
+const JobPublishDraft = defineAsyncComponent(() => import('~/components/templates/JobPublishDraft.vue'))
+const CompanyLecturerDecisionsList = defineAsyncComponent(
+  () => import('~/components/organisms/CompanyLecturerDecisionsList.vue'),
+)
+const CourseRoom = defineAsyncComponent(() => import('~/components/templates/CourseRoom.vue'))
+const CourseLtiTools = defineAsyncComponent(() => import('~/components/templates/CourseLtiTools.vue'))
+const CourseSeriesRevision = defineAsyncComponent(
+  () => import('~/components/templates/CourseSeriesRevision.vue'),
+)
+const JobStaffing = defineAsyncComponent(() => import('~/components/templates/JobStaffing.vue'))
+const JobCommission = defineAsyncComponent(() => import('~/components/templates/JobCommission.vue'))
+const FileTransfer = defineAsyncComponent(() => import('~/components/templates/FileTransfer.vue'))
+
+const jobDocumentSchema = z.object({
+  id: z.uuid(),
+  owner_id: z.uuid(),
+  uploaded_by: z.uuid(),
+  scope: z.enum(['personal', 'room', 'job_before', 'job_after']),
+  kind: z.string(),
+  room_id: z.uuid().nullable(),
+  job_id: z.uuid().nullable(),
+  original_name: z.string(),
+  mime_type: z.string(),
+  size_bytes: z.int().nonnegative(),
+  status: z.string(),
+  current_version_id: z.uuid().nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+  deleted_at: z.null(),
+  personal_tags: z.array(z.string()),
+  personal_folder: z.string(),
+  personal_version: z.int().nonnegative(),
+})
+const jobDocumentsPageSchema = z.object({ items: z.array(jobDocumentSchema).max(40) })
 
 const props = defineProps<{
   course: CourseDetail
@@ -38,10 +77,12 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ priceRequest: [id: string]; reload: [] }>()
 const route = useRoute()
+const config = useRuntimeConfig().public
 const portal = usePortal()
 const { permissions, session } = usePortalAuth()
 const { roles, loaded: rolesLoaded } = useSessionRoles(() => false)
 const router = useRouter()
+const { capabilities } = useInstallation()
 const allowedSections = [
   'dates',
   'jobs',
@@ -75,14 +116,195 @@ type JobDecisionState = {
 const decisionStates = shallowRef<Record<string, JobDecisionState>>({})
 let decisionController: AbortController | undefined
 
+type JobStaffingState = {
+  open: boolean
+  loading: boolean
+  failure?: 'denied' | 'unavailable'
+  error: string
+  detail?: JobDetail
+}
+
+const staffingStates = shallowRef<Record<string, JobStaffingState>>({})
+let staffingController: AbortController | undefined
+
+const isTeachingRole = computed(() =>
+  roles.value.some((role) => role === 'lecturer' || role === 'senior_lecturer'),
+)
+const emptySelection: ReadonlySet<string> = new Set()
+const fileJobId = ref(props.course.jobs[0]?.id ?? '')
+const jobFiles = shallowRef<LibraryFile[]>([])
+const filesLoading = ref(false)
+const filesError = ref('')
+const filesNotice = ref('')
+const uploadOpen = ref(false)
+const fileCtx = shallowRef<RequestContext>()
+let filesController: AbortController | undefined
+
+const canManageCommission = computed(
+  () =>
+    permissions.value.includes('jobs.manage') ||
+    permissions.value.includes('finance.gross.read') ||
+    permissions.value.includes('courses.manage'),
+)
+
 function resetDecisions() {
   decisionController?.abort()
   decisionController = undefined
   decisionStates.value = {}
 }
 
-watch([() => props.course.id, () => session.value?.access_token], resetDecisions)
-onScopeDispose(resetDecisions)
+function resetStaffing() {
+  staffingController?.abort()
+  staffingController = undefined
+  staffingStates.value = {}
+}
+
+function resetFiles() {
+  filesController?.abort()
+  filesController = undefined
+  fileCtx.value = undefined
+  jobFiles.value = []
+  filesLoading.value = false
+  filesError.value = ''
+  filesNotice.value = ''
+  uploadOpen.value = false
+  fileJobId.value = props.course.jobs[0]?.id ?? ''
+}
+
+function resetAll() {
+  resetDecisions()
+  resetStaffing()
+  resetFiles()
+}
+
+function ensureFileContext() {
+  const current = session.value
+  if (!portal || !current) return undefined
+  if (!filesController || filesController.signal.aborted) {
+    filesController = new AbortController()
+    fileCtx.value = {
+      client: portal,
+      session: current,
+      permissions: permissions.value,
+      signal: filesController.signal,
+    }
+  }
+  return fileCtx.value
+}
+
+async function loadJobFiles() {
+  const jobId = fileJobId.value
+  filesError.value = ''
+  filesNotice.value = ''
+  jobFiles.value = []
+  if (!jobId) return
+  const ctx = ensureFileContext()
+  if (!ctx) return
+  filesLoading.value = true
+  try {
+    const raw = await scopedRpc(ctx, 'document_discovery', {
+      p_search: '',
+      p_tag: '',
+      p_folder: null,
+      p_owner: null,
+      p_kind: '',
+      p_job: jobId,
+      p_before_at: null,
+      p_before_id: null,
+      p_limit: 40,
+    })
+    if (ctx.signal.aborted) return
+    jobFiles.value = jobDocumentsPageSchema.parse(raw).items
+  } catch {
+    if (!ctx.signal.aborted) filesError.value = 'Kurs-Dokumente konnten nicht geladen werden.'
+  } finally {
+    if (!ctx.signal.aborted) filesLoading.value = false
+  }
+}
+
+async function downloadJobFile(item: LibraryFile) {
+  filesError.value = ''
+  if (item.status !== 'clean' || !item.current_version_id) {
+    filesError.value = 'Diese Datei wird noch geprüft und steht noch nicht zum Download bereit.'
+    return
+  }
+  const ctx = ensureFileContext()
+  if (!ctx) return
+  try {
+    await downloadDocument({
+      client: ctx.client,
+      session: ctx.session,
+      config,
+      signal: ctx.signal,
+      documentId: item.id,
+      expectedVersionId: item.current_version_id,
+    })
+  } catch {
+    if (!ctx.signal.aborted) filesError.value = 'Datei konnte nicht heruntergeladen werden.'
+  }
+}
+
+function onMaterialSaved() {
+  uploadOpen.value = false
+  filesNotice.value = 'Datei hochgeladen.'
+  void loadJobFiles()
+}
+
+watch([() => props.course.id, () => session.value?.access_token], resetAll)
+onScopeDispose(resetAll)
+
+function staffingStateFor(jobId: string): JobStaffingState {
+  return staffingStates.value[jobId] ?? { open: false, loading: false, error: '' }
+}
+
+function patchStaffingState(jobId: string, patch: Partial<JobStaffingState>) {
+  staffingStates.value = {
+    ...staffingStates.value,
+    [jobId]: { ...staffingStateFor(jobId), ...patch },
+  }
+}
+
+async function loadJobDetail(jobId: string) {
+  const current = session.value
+  if (!portal || !current) {
+    patchStaffingState(jobId, {
+      loading: false,
+      failure: 'denied',
+      error: 'Auftragsdetails können ohne Anmeldung nicht geladen werden.',
+    })
+    return
+  }
+  staffingController ??= new AbortController()
+  const signal = staffingController.signal
+  patchStaffingState(jobId, { loading: true, failure: undefined, error: '' })
+  try {
+    const detail = await readJob(portal, current, jobId, signal)
+    if (signal.aborted) return
+    patchStaffingState(jobId, { detail, loading: false, failure: undefined, error: '' })
+  } catch (error) {
+    if (signal.aborted) return
+    const failure = jobError(error)
+    patchStaffingState(jobId, {
+      loading: false,
+      failure,
+      error:
+        failure === 'denied'
+          ? 'Keine Berechtigung für die Auftragsdetails.'
+          : 'Auftragsdetails konnten nicht geladen werden.',
+    })
+  }
+}
+
+function toggleStaffing(jobId: string, open: boolean) {
+  patchStaffingState(jobId, { open })
+  const state = staffingStateFor(jobId)
+  if (open && !state.detail && !state.loading) void loadJobDetail(jobId)
+}
+
+function onStaffingChanged(jobId: string) {
+  void loadJobDetail(jobId)
+  emit('reload')
+}
 
 function stateFor(jobId: string): JobDecisionState {
   return decisionStates.value[jobId] ?? { loading: false, busy: false, error: '', notice: '' }
@@ -200,116 +422,266 @@ async function undoRejection(jobId: string, claimId: string) {
   }
 }
 
+/** The learning-management tabs only make sense while the installation offers an LMS. */
+const lmsTabs = ['teaching', 'assignments', 'submissions', 'lti']
+const lmsAvailable = computed(
+  () => !capabilities.value || capabilities.value.academy || capabilities.value.lms,
+)
+const requestedSection = computed(() => {
+  if (
+    typeof route.query.section === 'string' &&
+    (allowedSections as readonly string[]).includes(route.query.section)
+  )
+    return route.query.section
+  if (typeof route.query.assignment === 'string' && route.query.assignment) return 'assignments'
+  return 'overview'
+})
 const section = computed({
-  get: () => {
-    if (
-      typeof route.query.section === 'string' &&
-      (allowedSections as readonly string[]).includes(route.query.section)
-    )
-      return route.query.section
-    if (typeof route.query.assignment === 'string' && route.query.assignment) return 'assignments'
-    return 'overview'
-  },
+  get: () =>
+    !lmsAvailable.value && lmsTabs.includes(requestedSection.value) ? 'overview' : requestedSection.value,
   set(value: string) {
     void router.replace({ query: { ...route.query, section: value === 'overview' ? undefined : value } })
   },
 })
 
-const tabs = computed<TabItem[]>(() => [
-  { value: 'overview', label: 'Übersicht' },
-  { value: 'dates', label: 'Termine (' + props.course.course_sessions.length + ')' },
-  { value: 'jobs', label: 'Aufträge (' + props.course.jobs.length + ')' },
-  { value: 'materials', label: 'Materialien' },
-  { value: 'delivery', label: 'Ort & Zugang' },
-  { value: 'teaching', label: 'Unterricht' },
-  { value: 'assignments', label: 'Aufgaben' },
-  { value: 'submissions', label: 'Abgaben' },
-  { value: 'lti', label: 'Externe Tools' },
-])
+const roomSection = computed(() => roomSections.find((area) => area === section.value))
+const orderRows = computed(() =>
+  props.course.jobs.map((job) => ({
+    job,
+    staffing: staffingStateFor(job.id),
+    decisions: stateFor(job.id),
+  })),
+)
+const tabs = computed<TabItem[]>(() =>
+  [
+    { value: 'overview', label: 'Übersicht' },
+    { value: 'dates', label: 'Termine (' + props.course.course_sessions.length + ')' },
+    { value: 'jobs', label: 'Aufträge (' + props.course.jobs.length + ')' },
+    { value: 'materials', label: 'Materialien' },
+    { value: 'delivery', label: 'Ort & Zugang' },
+    { value: 'teaching', label: 'Unterricht' },
+    { value: 'assignments', label: 'Aufgaben' },
+    { value: 'submissions', label: 'Abgaben' },
+    { value: 'lti', label: 'Externe Tools' },
+  ].filter((tab) => lmsAvailable.value || !lmsTabs.includes(tab.value)),
+)
+watch(
+  [section, lmsAvailable, fileJobId, () => props.course.id, () => session.value?.access_token],
+  ([currentSection, hasLms, jobId]) => {
+    if (currentSection === 'materials' && !hasLms && !props.course.archived_at && jobId) {
+      void loadJobFiles()
+    }
+  },
+  { immediate: true },
+)
 </script>
 <template>
-  <Tabs
-    v-model="section"
-    :items="tabs"
-    label="Kursbereich"
-    activation-mode="manual"
-    class="min-w-0 gap-4 text-sm"
-    list-class="grid w-full grid-cols-2 gap-1.5 rounded-2xl p-1.5 sm:grid-cols-3 lg:grid-cols-5"
-    trigger-class="min-h-10 px-2.5 text-xs"
-  >
-    <template #overview>
-      <CourseOverview :course="course" />
-      <Button v-if="!course.archived_at" variant="accent" shape="pill" class="mt-3" as-child
-        ><NuxtLink :to="'/readiness/' + course.id">Kursvorbereitung öffnen</NuxtLink></Button
+  <div class="grid min-w-0 gap-4">
+    <Tabs
+      v-model="section"
+      :items="tabs"
+      label="Kursbereich"
+      activation-mode="manual"
+      class="min-w-0 gap-4 text-sm"
+      list-class="grid w-full grid-cols-2 gap-1.5 rounded-2xl p-1.5 sm:grid-cols-3 lg:grid-cols-5"
+      trigger-class="min-h-10 px-2.5 text-xs"
+    >
+      <template #overview>
+        <CourseOverview :course="course" :can-open-job="!isCompanyViewer" @open-jobs="section = 'jobs'" />
+      </template>
+      <template #delivery>
+        <CourseDelivery v-if="section === 'delivery'" :course="course" @reload="$emit('reload')" />
+      </template>
+      <template #dates>
+        <CourseSchedule
+          :run="course.id"
+          :sessions="course.course_sessions"
+          :zone="course.time_zone"
+          :visible="course.published && !course.archived_at"
+        />
+        <CourseSeriesRevision
+          v-if="!course.archived_at && permissions.includes('courses.manage')"
+          :run="course.id"
+          @changed="$emit('reload')"
+        />
+      </template>
+      <template #jobs>
+        <ul v-if="orderRows.length" class="space-y-2">
+          <CourseOrderRow
+            v-for="entry in orderRows"
+            :key="entry.job.id"
+            :order="entry.job"
+            :actor="session?.user.id"
+            :show-prices="showPrices"
+            :price="price?.job === entry.job.id ? price : undefined"
+            :can-open-job="!isCompanyViewer"
+            @price-request="$emit('priceRequest', $event)"
+          >
+            <JobPublishDraft
+              v-if="
+                manageOrders &&
+                !course.archived_at &&
+                (entry.job.status === 'draft' || entry.job.status === 'published')
+              "
+              :job-id="entry.job.id"
+              :published="entry.job.status === 'published'"
+              @changed="$emit('reload')"
+            />
+            <Disclosure
+              v-if="manageOrders"
+              :open="entry.staffing.open"
+              label="Besetzung, Zuweisung & Preise verwalten"
+              content-class="space-y-3"
+              @toggle="(open) => toggleStaffing(entry.job.id, open)"
+            >
+              <template v-if="entry.staffing.open">
+                <AsyncState v-if="entry.staffing.loading" state="loading" />
+                <AsyncState
+                  v-else-if="entry.staffing.error"
+                  :state="entry.staffing.failure ?? 'unavailable'"
+                  :message="entry.staffing.error"
+                  @retry="loadJobDetail(entry.job.id)"
+                />
+                <template v-else-if="entry.staffing.detail">
+                  <JobStaffing
+                    :key="entry.job.id"
+                    :job="entry.staffing.detail"
+                    @changed="onStaffingChanged(entry.job.id)"
+                  />
+                  <JobCommission
+                    v-if="
+                      !entry.job.company_internal &&
+                      !entry.staffing.detail.dispatch_only &&
+                      canManageCommission &&
+                      capabilities
+                    "
+                    :key="'commission-' + entry.job.id"
+                    :job="entry.staffing.detail"
+                    :internal="capabilities.edition === 'internal'"
+                    @saved="onStaffingChanged(entry.job.id)"
+                  />
+                </template>
+                <div class="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" shape="pill" as-child>
+                    <NuxtLink :to="{ path: '/jobs', query: { job: entry.job.id } }">
+                      Im Auftragsbereich öffnen
+                    </NuxtLink>
+                  </Button>
+                  <Button size="sm" variant="outline" shape="pill" as-child>
+                    <NuxtLink :to="{ path: '/job-board', query: { job: entry.job.id } }">
+                      Auf dem Job-Board öffnen
+                    </NuxtLink>
+                  </Button>
+                </div>
+              </template>
+            </Disclosure>
+            <CompanyLecturerDecisionsList
+              v-if="isCompanyViewer"
+              :decisions="entry.decisions.decisions"
+              :rejected="entry.decisions.rejected"
+              :loading="entry.decisions.loading"
+              :busy="entry.decisions.busy"
+              :error="entry.decisions.error"
+              :notice="entry.decisions.notice"
+              :can-block="Boolean(course.organisation_id)"
+              @load="loadDecisions(entry.job.id)"
+              @decide="
+                (claimId, decision, options) => submitDecision(entry.job.id, claimId, decision, options)
+              "
+              @release="(claimId) => undoRejection(entry.job.id, claimId)"
+            />
+          </CourseOrderRow>
+        </ul>
+        <AsyncState v-else state="empty" message="Keine sichtbaren Aufträge für diese Durchführung." />
+      </template>
+      <template #lti>
+        <CourseLtiTools v-if="section === 'lti'" :run="course.id" :read-only="Boolean(course.archived_at)" />
+      </template>
+    </Tabs>
+    <Alert v-if="roomSection && course.archived_at" tone="info">
+      Für archivierte Kurse ist dieser Bereich geschlossen.
+    </Alert>
+    <Card
+      v-else-if="section === 'materials' && !lmsAvailable"
+      accent="blue"
+      class="grid min-w-0 gap-4 rounded-2xl p-4"
+    >
+      <div class="grid gap-1">
+        <h3 class="font-display text-base font-bold tracking-tight">Kurs-Dokumente &amp; Upload</h3>
+        <Alert tone="info">
+          Das LMS ist für diese Installation deaktiviert. Kurs- und Auftragsdokumente sowie der Upload bleiben
+          hier verfügbar.
+        </Alert>
+      </div>
+      <label v-if="course.jobs.length > 1" class="grid gap-1 text-xs font-medium text-muted-foreground">
+        Auftrag auswählen
+        <Select v-model="fileJobId">
+          <option v-for="job in course.jobs" :key="job.id" :value="job.id">{{ job.title }}</option>
+        </Select>
+      </label>
+      <Alert v-if="filesNotice" tone="success">{{ filesNotice }}</Alert>
+      <Alert v-if="filesError" tone="destructive">{{ filesError }}</Alert>
+      <AsyncState v-if="filesLoading" state="loading" />
+      <FileList
+        v-else-if="jobFiles.length"
+        :rows="jobFiles"
+        :selecting="false"
+        :selection="emptySelection"
+        :batch-active="false"
+        @inspect="downloadJobFile"
+      />
+      <AsyncState
+        v-else
+        state="empty"
+        :message="
+          course.jobs.length
+            ? 'Keine Kurs- oder Auftragsdokumente hinterlegt.'
+            : 'Noch kein Auftrag mit Dokumenten verknüpft.'
+        "
+      />
+      <Disclosure
+        :open="uploadOpen"
+        label="Datei hochladen"
+        content-class="grid gap-3 pt-2"
+        @toggle="
+          (open) => {
+            uploadOpen = open
+            if (open) ensureFileContext()
+          }
+        "
       >
-    </template>
-    <template #delivery>
-      <CourseDelivery v-if="section === 'delivery'" :course="course" @reload="$emit('reload')" />
-    </template>
-    <template #dates>
-      <CourseSchedule
-        :run="course.id"
-        :sessions="course.course_sessions"
-        :zone="course.time_zone"
-        :visible="course.published && !course.archived_at"
-      />
-      <CourseSeriesRevision
-        v-if="!course.archived_at && permissions.includes('courses.manage')"
-        :run="course.id"
-        @changed="$emit('reload')"
-      />
-    </template>
-    <template #jobs>
-      <ul v-if="course.jobs.length" class="space-y-2">
-        <CourseOrderRow
-          v-for="job in course.jobs"
-          :key="job.id"
-          :order="job"
-          :actor="session?.user.id"
-          :show-prices="showPrices"
-          :price="price?.job === job.id ? price : undefined"
-          @price-request="$emit('priceRequest', $event)"
-        >
-          <JobPublishDraft
-            v-if="
-              manageOrders && !course.archived_at && (job.status === 'draft' || job.status === 'published')
-            "
-            :job-id="job.id"
-            :published="job.status === 'published'"
-            @changed="$emit('reload')"
-          />
-          <CompanyLecturerDecisionsList
-            v-if="isCompanyViewer"
-            :decisions="stateFor(job.id).decisions"
-            :rejected="stateFor(job.id).rejected"
-            :loading="stateFor(job.id).loading"
-            :busy="stateFor(job.id).busy"
-            :error="stateFor(job.id).error"
-            :notice="stateFor(job.id).notice"
-            :can-block="Boolean(course.organisation_id)"
-            @load="loadDecisions(job.id)"
-            @decide="(claimId, decision, options) => submitDecision(job.id, claimId, decision, options)"
-            @release="(claimId) => undoRejection(job.id, claimId)"
-          />
-        </CourseOrderRow>
-      </ul>
-      <AsyncState v-else state="empty" message="Keine sichtbaren Aufträge für diese Durchführung." />
-    </template>
-    <template v-for="area in roomSections" :key="area" #[area]>
-      <Alert v-if="course.archived_at" tone="info">
-        Für archivierte Kurse ist dieser Bereich geschlossen.
-      </Alert>
+        <FileTransfer
+          v-if="uploadOpen && fileCtx"
+          :ctx="fileCtx"
+          :teaching="isTeachingRole"
+          @saved="onMaterialSaved"
+        />
+      </Disclosure>
+      <div class="flex flex-wrap gap-2">
+        <Button variant="outline" shape="pill" as-child>
+          <NuxtLink to="/files">
+            <FolderOpen class="size-4" aria-hidden="true" />
+            Dateien &amp; Kursunterlagen öffnen
+          </NuxtLink>
+        </Button>
+      </div>
+    </Card>
+    <template v-else-if="roomSection">
       <CourseRoom
-        v-else-if="section === area"
-        :teaching="area === 'teaching'"
-        :section="area"
+        :teaching="roomSection === 'teaching'"
+        :section="roomSection"
         :zone="course.time_zone"
         :run="course.id"
         :company="Boolean(course.organisation_id) || (!manageOrders && !isCompanyViewer)"
       />
+      <div v-if="section === 'materials'" class="flex flex-wrap gap-2">
+        <Button variant="outline" shape="pill" as-child>
+          <NuxtLink to="/files">
+            <FolderOpen class="size-4" aria-hidden="true" />
+            Dateien &amp; Kursunterlagen öffnen
+          </NuxtLink>
+        </Button>
+      </div>
     </template>
-    <template #lti>
-      <CourseLtiTools v-if="section === 'lti'" :run="course.id" :read-only="Boolean(course.archived_at)" />
-    </template>
-  </Tabs>
+  </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from '#app'
 import {
   ArrowRight,
@@ -7,25 +7,35 @@ import {
   FolderOpen,
   LayoutGrid,
   ServerCog,
+  Trash2,
   UsersRound,
   Wallet,
 } from 'lucide-vue-next'
 import type { Component } from 'vue'
+import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import SectionNav, { type SectionNavItem } from '~/components/molecules/SectionNav.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import { adminLinks, areas, type AdminContext } from '~/lib/admin'
+import type { SettingsContext } from '~/lib/account-settings'
 import type { Tone } from '~/lib/tones'
 import { useInstallation } from '~/composables/useInstallation'
-const { capabilities } = useInstallation()
-const props = defineProps<{ ctx: AdminContext }>()
-const route = useRoute()
-const routes = new Set(
-  useRouter()
-    .getRoutes()
-    .map((row) => row.path),
+
+const AdminPlatformCompensationCard = defineAsyncComponent(
+  () => import('~/components/templates/AdminPlatformCompensationCard.vue'),
 )
+const AdminPlatformChatProtectionCard = defineAsyncComponent(
+  () => import('~/components/templates/AdminPlatformChatProtectionCard.vue'),
+)
+const AccountRetention = defineAsyncComponent(() => import('~/components/templates/AccountRetention.vue'))
+
+const { capabilities } = useInstallation()
+const props = defineProps<{ ctx: AdminContext; systemPath?: string }>()
+const route = useRoute()
+const router = useRouter()
+// Resolve instead of comparing literal paths: finance pages are served by parameterised routes.
+const exists = (path: string) => router.resolve(path).matched.length > 0
 type AreaId = keyof typeof areas
 const look: Record<AreaId, { icon: Component; tone: Tone; description: string }> = {
   operations: {
@@ -54,11 +64,49 @@ const look: Record<AreaId, { icon: Component; tone: Tone; description: string }>
     description: 'Leitstelle, Support, Ankündigungen und Systemeinstellungen',
   },
 }
-const areaPath = (id: string) => (routes.has('/admin/' + id) ? '/admin/' + id : undefined)
+const dangerPaths = new Set(['/admin/platform/branding', '/admin/white-label', '/admin/deletions'])
+const areaPath = (id: string) => (exists('/admin/' + id) ? '/admin/' + id : undefined)
 const overview = computed(() => route.path === '/admin')
+const isPlatform = computed(() => route.path === '/admin/platform')
+const isAdmin = computed(() => props.ctx.roles.includes('admin') || props.ctx.roles.includes('owner'))
+const systemTarget = computed(() => props.systemPath ?? '/admin/platform/system')
+const canViewSystem = computed(() => !props.ctx.academy && isAdmin.value && exists(systemTarget.value))
+const canManageCompensation = computed(
+  () => !props.ctx.academy && (isAdmin.value || props.ctx.permissions.includes('finance.gross.read')),
+)
+const canManageChatProtection = computed(() => !props.ctx.academy && isAdmin.value)
+const settingsCtx = computed<SettingsContext | undefined>(() => {
+  const caps = capabilities.value
+  if (!caps || props.ctx.academy || caps.academy) return undefined
+  return {
+    client: props.ctx.client,
+    session: props.ctx.session,
+    signal: props.ctx.signal,
+    permissions: props.ctx.permissions,
+    academy: caps.academy,
+    writable: caps.writable,
+  }
+})
+const canManageRetention = computed(
+  () =>
+    !props.ctx.academy &&
+    isAdmin.value &&
+    props.ctx.permissions.includes('users.manage') &&
+    settingsCtx.value !== undefined,
+)
+const showGovernance = computed(
+  () =>
+    isPlatform.value &&
+    (canManageCompensation.value ||
+      canManageChatProtection.value ||
+      canManageRetention.value ||
+      canViewSystem.value),
+)
+const platformWritable = computed(() => capabilities.value?.writable ?? !props.ctx.academy)
+
 const links = computed(() =>
   adminLinks(props.ctx.roles, props.ctx.permissions).filter(
-    (link) => routes.has(link.to) && (link.to !== '/workbench' || capabilities.value?.lms),
+    (link) => exists(link.to) && (link.to !== '/workbench' || capabilities.value?.lms),
   ),
 )
 const allSections = computed(() =>
@@ -68,12 +116,52 @@ const allSections = computed(() =>
       title,
       ...look[id],
       to: areaPath(id),
-      links: links.value.filter((link) => link.area === id),
+      links: links.value.filter((link) => link.area === id && !dangerPaths.has(link.to)),
+      danger: links.value.filter((link) => link.area === id && dangerPaths.has(link.to)),
     }))
-    .filter((item) => item.links.length),
+    .filter((item) => item.links.length || item.danger.length),
 )
+type QuickLink = { to: string; label: string; danger?: boolean }
+const quick = computed<QuickLink[]>(() => {
+  const hasPath = (path: string) => links.value.some((link) => link.to === path)
+  const hasPlatformSection = allSections.value.some((section) => section.id === 'platform')
+  const items: QuickLink[] = []
+  if (
+    exists('/admin/platform') &&
+    (hasPlatformSection || canManageCompensation.value || canManageChatProtection.value)
+  ) {
+    items.push({ to: '/admin/platform', label: 'Plattformeinstellungen' })
+  }
+  if (hasPath('/admin/mail')) {
+    items.push({ to: '/admin/mail', label: 'E-Mail & Zustellung' })
+  }
+  if (hasPath('/admin/platform/lms')) {
+    items.push({ to: '/admin/platform/lms', label: 'LMS & Academy' })
+  }
+  if (canViewSystem.value) {
+    items.push({ to: systemTarget.value, label: 'System, Speicher & Releases' })
+  }
+  if (hasPath('/admin/deletions')) {
+    items.push({ to: '/admin/deletions', label: 'Danger Zone / Löschungen', danger: true })
+  }
+  return items
+})
 const sections = computed(() =>
   allSections.value.filter((item) => overview.value || route.path === '/admin/' + item.id),
+)
+const pageTitle = computed(() =>
+  overview.value
+    ? 'Verwaltung'
+    : isPlatform.value
+      ? 'Plattformeinstellungen'
+      : (sections.value[0]?.title ?? 'Verwaltung'),
+)
+const pageDescription = computed(() =>
+  overview.value
+    ? 'Alle Verwaltungsbereiche auf einen Blick.'
+    : isPlatform.value && showGovernance.value
+      ? 'Vergütungsstandards, globaler Kurschat-Schutz, Löschfristen und Plattformbereiche.'
+      : sections.value[0]?.description,
 )
 const nav = computed<SectionNavItem[]>(() => [
   { key: 'all', label: 'Übersicht', to: '/admin', icon: LayoutGrid, tone: 'blue', current: overview.value },
@@ -87,7 +175,7 @@ const nav = computed<SectionNavItem[]>(() => [
             icon: item.icon,
             tone: item.tone,
             current: route.path === item.to,
-            count: item.links.length,
+            count: item.links.length + item.danger.length,
           },
         ]
       : [],
@@ -95,16 +183,76 @@ const nav = computed<SectionNavItem[]>(() => [
 ])
 </script>
 <template>
-  <AsyncState v-if="!sections.length" state="denied" />
+  <AsyncState v-if="!sections.length && !showGovernance" state="denied" />
   <div v-else class="grid min-w-0 gap-5">
     <PageHeader
       :level="2"
-      :title="overview ? 'Verwaltung' : (sections[0]?.title ?? 'Verwaltung')"
-      :description="overview ? 'Alle Verwaltungsbereiche auf einen Blick.' : sections[0]?.description"
-      :accent="overview ? 'blue' : sections[0]?.tone"
+      :title="pageTitle"
+      :description="pageDescription"
+      :accent="overview ? 'blue' : isPlatform ? 'lilac' : sections[0]?.tone"
     />
     <SectionNav v-if="nav.length > 2" label="Verwaltungsbereiche" :items="nav" />
-    <div class="grid min-w-0 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <nav
+      v-if="overview && quick.length"
+      aria-label="Schnellzugriff"
+      class="flex flex-wrap items-center gap-2"
+    >
+      <span class="text-sm font-medium text-muted-foreground">Schnellzugriff</span>
+      <Button
+        v-for="link in quick"
+        :key="link.to"
+        :variant="link.danger ? 'outline' : 'tinted'"
+        shape="pill"
+        size="sm"
+        :class="link.danger ? 'border-danger/35 text-danger hover:bg-danger/10' : undefined"
+        as-child
+      >
+        <NuxtLink :to="link.to">
+          <Trash2 v-if="link.danger" class="size-3.5" aria-hidden="true" />
+          {{ link.label }}
+        </NuxtLink>
+      </Button>
+    </nav>
+    <section
+      v-if="showGovernance"
+      aria-label="Plattformsteuerung"
+      class="grid min-w-0 items-start gap-4 lg:grid-cols-2"
+    >
+      <AdminPlatformCompensationCard v-if="canManageCompensation" :ctx="ctx" :writable="platformWritable" />
+      <AdminPlatformChatProtectionCard
+        v-if="canManageChatProtection"
+        :ctx="ctx"
+        :writable="platformWritable"
+      />
+      <div v-if="canManageRetention && settingsCtx" class="min-w-0 lg:col-span-2">
+        <AccountRetention :ctx="settingsCtx" />
+      </div>
+      <Card v-if="canViewSystem" accent="lilac" class="grid min-w-0 gap-3 rounded-2xl p-5 lg:col-span-2">
+        <header class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex min-w-0 items-start gap-3">
+            <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
+              <ServerCog class="size-5" aria-hidden="true" />
+            </span>
+            <div class="grid min-w-0 gap-0.5">
+              <h3 class="font-display text-lg leading-tight font-semibold tracking-tight">
+                System, Speicher & Releases
+              </h3>
+              <p class="text-sm text-muted-foreground">
+                Schreibgeschützte Übersicht zu Release-Stand, Speicherbelegung, Mail-Warteschlange und
+                Audit-Zahlen.
+              </p>
+            </div>
+          </div>
+          <Button as-child variant="outline" shape="pill" size="sm">
+            <NuxtLink :to="systemTarget">
+              Übersicht öffnen
+              <ArrowRight class="size-4" aria-hidden="true" />
+            </NuxtLink>
+          </Button>
+        </header>
+      </Card>
+    </section>
+    <div v-if="sections.length" class="grid min-w-0 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
       <Card
         v-for="group in sections"
         :key="group.id"
@@ -141,6 +289,23 @@ const nav = computed<SectionNavItem[]>(() => [
             /></NuxtLink>
           </li>
         </ul>
+        <section
+          v-if="group.danger.length"
+          class="grid gap-1.5 rounded-xl border border-danger/30 bg-danger/5 p-3"
+          aria-label="Gefahrenbereich"
+        >
+          <h4 class="text-xs font-semibold tracking-wide text-danger uppercase">Gefahrenbereich</h4>
+          <ul class="grid gap-1.5" :class="!overview && 'sm:grid-cols-2 xl:grid-cols-3'">
+            <li v-for="link in group.danger" :key="link.to">
+              <NuxtLink
+                :to="link.to"
+                class="group flex min-h-11 items-center justify-between gap-3 rounded-xl border border-danger/30 bg-surface px-3.5 py-2.5 text-sm font-medium transition-colors hover:bg-danger/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                ><span class="wrap-anywhere">{{ link.title }}</span
+                ><ArrowRight aria-hidden="true" class="size-4 shrink-0 text-danger"
+              /></NuxtLink>
+            </li>
+          </ul>
+        </section>
       </Card>
     </div>
   </div>

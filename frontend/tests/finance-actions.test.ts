@@ -63,6 +63,7 @@ const card: Offer = {
   status: 'draft',
   can_transition: true,
   confirmed_count: 0,
+  assigned_lecturers: [],
   capacity: 1,
   version: 4,
 }

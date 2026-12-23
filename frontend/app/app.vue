@@ -7,7 +7,7 @@ import { useAcademyAuthority } from '~/composables/useAcademyAuthority'
 import { useInstallation } from '~/composables/useInstallation'
 import { usePortalBrand } from '~/composables/usePortalBrand'
 import { useSessionRoles } from '~/composables/useSessionRoles'
-import { navigation, editionAllows, hasAdminAccess } from '~/lib/navigation'
+import { navigation, editionAllows, routeTitle } from '~/lib/navigation'
 import AnnouncementBanners from '~/components/templates/AnnouncementBanners.vue'
 import AppShell from '~/components/organisms/AppShell.vue'
 import Button from '~/components/ui/Button.vue'
@@ -20,18 +20,15 @@ const { authenticated, session, ready, signOut, busy, permissions } = usePortalA
 const route = useRoute()
 const mobile = ref(false)
 const collapsed = ref(false)
-const build = useRuntimeConfig().public.buildId
+const build = useRuntimeConfig().public.releaseLabel
 const router = useRouter()
-const { name: brandName, logo: brandLogo } = usePortalBrand()
+const { name: brandName, logo: brandLogo, mark: brandMark } = usePortalBrand()
 const { capabilities, state, refresh } = useInstallation()
 const { directory } = useAcademyAuthority()
 const publicPaths = ['/login', '/auth/callback', '/auth/password', '/help', '/support/access']
-const path = computed(() => route.path.replace(/\/$/, '') || '/')
+const path = computed(() => router.currentRoute.value.path.replace(/\/$/, '') || '/')
 const { roles, loaded: rolesLoaded } = useSessionRoles(
-  () =>
-    !publicPaths.includes(path.value) &&
-    Boolean(capabilities.value && !capabilities.value.academy) &&
-    !hasAdminAccess(permissions.value),
+  () => !publicPaths.includes(path.value) && Boolean(capabilities.value && !capabilities.value.academy),
 )
 const routes = new Set(router.getRoutes().map((r) => r.path.replace(/\/:id\?$/, '')))
 const current = computed(() => {
@@ -52,7 +49,10 @@ const groups = computed(() =>
     : [],
 )
 const title = computed(
-  () => groups.value.flatMap((g) => g.items).find((link) => link.active)?.label ?? brandName.value,
+  () =>
+    routeTitle(path.value) ??
+    groups.value.flatMap((g) => g.items).find((link) => link.active)?.label ??
+    brandName.value,
 )
 const documentTitle = computed(() => {
   const currentTitle = title.value?.trim()
@@ -73,46 +73,44 @@ function search(term: string) {
 }
 </script>
 <template>
-  <NuxtPage v-slot="{ Component, route: page }">
-    <component :is="Component" v-if="publicPaths.includes(page.path)" />
-    <AppShell
-      v-else-if="ready && authenticated"
-      v-model:theme="theme"
-      v-model:collapsed="collapsed"
-      v-model:mobile-open="mobile"
-      :groups="groups"
-      :title="title"
-      :build="build"
-      :brand="brandName"
-      :brand-logo="brandLogo"
-      :search="portalSearch"
-      :signing-out="busy"
-      show-sign-out
-      @search="search"
-      @sign-out="signOut()"
-    >
-      <template #user>
-        <Button as-child variant="tinted" size="icon" class="rounded-xl [&_svg]:size-5">
-          <RouterLink to="/notifications" aria-label="Benachrichtigungen" title="Benachrichtigungen"
-            ><Bell aria-hidden="true"
-          /></RouterLink>
-        </Button>
-        <UserAccountMenu
-          :logo="brandLogo"
-          :theme="theme"
-          :portal="portalSearch"
-          :busy="busy"
-          @update:theme="theme = $event"
-          @sign-out="signOut()"
-        />
-      </template>
-      <AsyncState v-if="state !== 'ready'" :state="state" @retry="refresh" />
-      <AsyncState v-else-if="!accessible" state="denied" />
-      <template v-else :key="session?.user.id">
-        <AnnouncementBanners v-if="!capabilities?.academy" />
-        <component :is="Component" />
-      </template>
-    </AppShell>
-    <AsyncState v-else state="loading" />
-  </NuxtPage>
+  <NuxtPage v-if="publicPaths.includes(path)" />
+  <AppShell
+    v-else-if="ready && authenticated"
+    v-model:theme="theme"
+    v-model:collapsed="collapsed"
+    v-model:mobile-open="mobile"
+    :groups="groups"
+    :title="title"
+    :build="build"
+    :brand="brandName"
+    :brand-logo="brandMark"
+    :search="portalSearch"
+    :signing-out="busy"
+    show-sign-out
+    @search="search"
+    @sign-out="signOut()"
+  >
+    <template #user>
+      <Button as-child variant="tinted" size="icon" class="rounded-xl [&_svg]:size-5">
+        <RouterLink to="/notifications" aria-label="Benachrichtigungen" title="Benachrichtigungen"
+          ><Bell aria-hidden="true"
+        /></RouterLink>
+      </Button>
+      <UserAccountMenu
+        :logo="brandLogo"
+        :theme="theme"
+        :portal="portalSearch"
+        :busy="busy"
+        @update:theme="theme = $event"
+        @sign-out="signOut()"
+      />
+    </template>
+    <AsyncState v-if="state !== 'ready'" :state="state" @retry="refresh" />
+    <AsyncState v-else-if="!accessible" state="denied" />
+    <template v-else :key="session?.user.id">
+      <AnnouncementBanners v-if="!capabilities?.academy" />
+      <NuxtPage />
+    </template>
+  </AppShell>
+  <AsyncState v-else state="loading" />
 </template>

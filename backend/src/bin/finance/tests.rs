@@ -262,7 +262,11 @@ async fn maps_coursework_and_finance_size_and_conflict_contracts() {
         assert_eq!(body["code"], "PT413", "{name}");
     }
 
-    for name in ["course_assignment_action", "course_peer_feedback_action"] {
+    for name in [
+        "course_assignment_action",
+        "course_peer_feedback_action",
+        "unified_search",
+    ] {
         let (status, body) = decode(operation_failure(
             &format!("/rest/v1/rpc/{name}"),
             E::TooLarge,

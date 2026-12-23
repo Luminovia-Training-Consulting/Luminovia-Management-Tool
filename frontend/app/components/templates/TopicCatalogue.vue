@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
+import TopicLecturerAssign from '~/components/templates/TopicLecturerAssign.vue'
+import { deletionAccess } from '~/lib/entity-removal'
 import { adminFailure, type AdminContext } from '~/lib/admin'
 import { readTopics } from '~/lib/profile'
 import {
@@ -11,6 +13,7 @@ import {
   topicDraft,
   type TaxonomyTopic,
 } from '~/lib/topics'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -24,7 +27,25 @@ import Select from '~/components/ui/Select.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Card from '~/components/ui/Card.vue'
 import TopicTransfer from './TopicTransfer.vue'
+const PermanentDeletionDialog = defineAsyncComponent(
+  () => import('~/components/templates/PermanentDeletionDialog.vue'),
+)
 const props = defineProps<{ ctx: AdminContext }>()
+const assigning = shallowRef<TaxonomyTopic>()
+const canAssign = computed(
+  () =>
+    props.ctx.permissions.includes('users.manage') &&
+    props.ctx.permissions.includes('qualifications.verify') &&
+    props.ctx.permissions.includes('users.roles.manage') &&
+    props.ctx.roles.some((role) => role === 'admin' || role === 'owner' || role === 'management'),
+)
+const canDelete = ref(false)
+const deleting = shallowRef<TaxonomyTopic>()
+void deletionAccess(props.ctx)
+  .then((access) => {
+    if (!props.ctx.signal.aborted) canDelete.value = access.can_admin && access.kinds.includes('topic')
+  })
+  .catch(() => {})
 const manage = computed(() => props.ctx.permissions.includes('taxonomy.manage'))
 const search = ref(''),
   kind = ref(''),
@@ -167,13 +188,52 @@ async function submit() {
             <Button variant="ghost" size="sm" shape="pill" :disabled="busy" @click="show(item, true)">{{
               item.archived_at ? 'Wiederherstellen' : 'Archivieren'
             }}</Button>
+            <Button
+              v-if="canAssign && !item.archived_at"
+              variant="outline"
+              size="sm"
+              shape="pill"
+              :disabled="busy"
+              @click="assigning = item"
+              >Dozent:in zuordnen</Button
+            >
+            <Button
+              v-if="canDelete"
+              variant="destructive"
+              size="sm"
+              shape="pill"
+              :disabled="busy"
+              @click="deleting = item"
+              >Endgültig löschen</Button
+            >
           </div>
         </Card>
-        <Button v-if="items.length > limit" variant="outline" shape="pill" @click="limit += 30"
-          >Weitere anzeigen</Button
-        >
+        <InfiniteSentinel v-if="items.length > limit" :key="limit" @visible="limit += 30" />
       </template>
     </div>
+    <TopicLecturerAssign
+      v-if="assigning"
+      :open="!!assigning"
+      :ctx="ctx"
+      :topic="assigning"
+      @update:open="(value: boolean) => !value && (assigning = undefined)"
+    />
+    <PermanentDeletionDialog
+      v-if="deleting"
+      :open="!!deleting"
+      :ctx="ctx"
+      kind="topic"
+      :target-id="deleting.id"
+      :target-label="deleting.label_de"
+      @update:open="(value: boolean) => !value && (deleting = undefined)"
+      @deleted="
+        () => {
+          deleting = undefined
+          notice = 'Thema endgültig gelöscht.'
+          retry++
+        }
+      "
+    />
     <DetailInspector
       v-if="manage"
       v-model:open="open"
@@ -223,9 +283,14 @@ async function submit() {
           /></label>
         </template>
         <Alert v-if="warning" tone="destructive">{{ warning }}</Alert>
-        <Button type="submit" shape="pill" :disabled="busy">{{
-          archive ? 'Änderung bestätigen' : 'Speichern'
-        }}</Button>
+        <div class="flex flex-wrap gap-2">
+          <Button type="submit" shape="pill" :disabled="busy">{{
+            archive ? 'Änderung bestätigen' : 'Speichern'
+          }}</Button>
+          <Button type="button" variant="outline" shape="pill" :disabled="busy" @click="open = false"
+            >Abbrechen</Button
+          >
+        </div>
       </form>
     </DetailInspector>
   </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Building2, ChevronRight } from 'lucide-vue-next'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -62,13 +63,6 @@ defineEmits<{
     <AsyncState v-if="loading" state="loading" />
     <AsyncState v-else-if="failure" :state="failure" @retry="$emit('retry')" />
     <AsyncState v-else-if="!filtered.length" state="empty" message="Keine passenden Unternehmen geladen." />
-    <Button
-      v-if="more && !loading && !failure"
-      variant="outline"
-      shape="pill"
-      class="w-full"
-      @click="$emit('load-more')"
-      >Weitere Unternehmen laden</Button
-    >
+    <InfiniteSentinel v-if="more && !loading && !failure" @visible="$emit('load-more')" />
   </Card>
 </template>

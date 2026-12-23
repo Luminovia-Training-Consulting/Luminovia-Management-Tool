@@ -1,0 +1,231 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  cachedRead,
+  clearQueryCache,
+  invalidateQueryCache,
+  invalidateQueryCacheForUser,
+  queryCacheStats,
+} from '../app/lib/query-cache'
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+afterEach(() => {
+  clearQueryCache()
+  vi.useRealTimers()
+})
+
+describe('query-cache', () => {
+  it('deduplicates concurrent in-flight reads and serves subsequent reads from cache', async () => {
+    const pending = deferred<string>()
+    const loader = vi.fn(() => pending.promise)
+
+    const p1 = cachedRead({ userId: 'u1', key: 'venues:1', ttlMs: 10_000 }, loader)
+    const p2 = cachedRead({ userId: 'u1', key: 'venues:1', ttlMs: 10_000 }, loader)
+
+    expect(loader).toHaveBeenCalledTimes(1)
+    expect(queryCacheStats()).toEqual({ entries: 0, inflight: 1 })
+
+    pending.resolve('ok')
+    expect(await Promise.all([p1, p2])).toEqual(['ok', 'ok'])
+    expect(queryCacheStats()).toEqual({ entries: 1, inflight: 0 })
+
+    const p3 = await cachedRead({ userId: 'u1', key: 'venues:1', ttlMs: 10_000 }, loader)
+    expect(p3).toBe('ok')
+    expect(loader).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects an already-aborted signal without starting the loader or joining in-flight', async () => {
+    const loader = vi.fn().mockResolvedValue('never')
+    const controller = new AbortController()
+    controller.abort(new Error('already cancelled'))
+
+    await expect(
+      cachedRead({ userId: 'u1', key: 'k', ttlMs: 10_000, signal: controller.signal }, loader),
+    ).rejects.toThrow('already cancelled')
+    expect(loader).not.toHaveBeenCalled()
+    expect(queryCacheStats()).toEqual({ entries: 0, inflight: 0 })
+  })
+
+  it('handles caller-local abort without canceling sibling waiters', async () => {
+    const pending = deferred<string>()
+    let loaderSignal: AbortSignal | undefined
+    const loader = vi.fn((signal: AbortSignal) => {
+      loaderSignal = signal
+      return pending.promise
+    })
+
+    const c1 = new AbortController()
+    const c2 = new AbortController()
+
+    const p1 = cachedRead({ userId: 'u1', key: 'shared', ttlMs: 10_000, signal: c1.signal }, loader)
+    const p2 = cachedRead({ userId: 'u1', key: 'shared', ttlMs: 10_000, signal: c2.signal }, loader)
+
+    c1.abort(new Error('first cancelled'))
+    await expect(p1).rejects.toThrow('first cancelled')
+    expect(loaderSignal?.aborted).toBe(false)
+
+    pending.resolve('still-alive')
+    expect(await p2).toBe('still-alive')
+    expect(queryCacheStats()).toEqual({ entries: 1, inflight: 0 })
+  })
+
+  it('aborts the underlying loader signal only when all waiters abort', async () => {
+    const pending = deferred<string>()
+    let loaderSignal: AbortSignal | undefined
+    const loader = vi.fn((signal: AbortSignal) => {
+      loaderSignal = signal
+      signal.addEventListener('abort', () => pending.reject(signal.reason), { once: true })
+      return pending.promise
+    })
+
+    const c1 = new AbortController()
+    const c2 = new AbortController()
+
+    const p1 = cachedRead({ userId: 'u1', key: 'shared', ttlMs: 10_000, signal: c1.signal }, loader)
+    const p2 = cachedRead({ userId: 'u1', key: 'shared', ttlMs: 10_000, signal: c2.signal }, loader)
+
+    c1.abort(new Error('w1'))
+    await expect(p1).rejects.toThrow('w1')
+    expect(loaderSignal?.aborted).toBe(false)
+
+    c2.abort(new Error('w2'))
+    await expect(p2).rejects.toThrow('w2')
+    expect(loaderSignal?.aborted).toBe(true)
+    expect(queryCacheStats()).toEqual({ entries: 0, inflight: 0 })
+  })
+
+  it('does not cache rejected loaders and retries on the next call', async () => {
+    const loader = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce('recovered')
+
+    await expect(cachedRead({ userId: 'u1', key: 'flaky', ttlMs: 10_000 }, loader)).rejects.toThrow('boom')
+    expect(queryCacheStats()).toEqual({ entries: 0, inflight: 0 })
+
+    expect(await cachedRead({ userId: 'u1', key: 'flaky', ttlMs: 10_000 }, loader)).toBe('recovered')
+    expect(loader).toHaveBeenCalledTimes(2)
+    expect(queryCacheStats()).toEqual({ entries: 1, inflight: 0 })
+  })
+
+  it('isolates cache entries by actor and prevents cleared in-flight responses from repopulating cache', async () => {
+    const loaderA = vi.fn().mockResolvedValue('secret-a')
+    const loaderB = vi.fn().mockResolvedValue('secret-b')
+
+    expect(await cachedRead({ userId: 'a', key: 'item', ttlMs: 10_000 }, loaderA)).toBe('secret-a')
+    expect(await cachedRead({ userId: 'b', key: 'item', ttlMs: 10_000 }, loaderB)).toBe('secret-b')
+    expect(loaderA).toHaveBeenCalledTimes(1)
+    expect(loaderB).toHaveBeenCalledTimes(1)
+    expect(queryCacheStats()).toEqual({ entries: 2, inflight: 0 })
+
+    // In-flight loader that ignores AbortSignal must NOT repopulate after clearQueryCache().
+    const stubborn = deferred<string>()
+    let stubbornSignal: AbortSignal | undefined
+    const inflightPromise = cachedRead({ userId: 'a', key: 'late', ttlMs: 10_000 }, (signal) => {
+      stubbornSignal = signal
+      return stubborn.promise
+    })
+    clearQueryCache()
+    expect(stubbornSignal?.aborted).toBe(true)
+    expect(queryCacheStats()).toEqual({ entries: 0, inflight: 0 })
+
+    stubborn.resolve('stale-data')
+    await inflightPromise
+    expect(queryCacheStats()).toEqual({ entries: 0, inflight: 0 })
+
+    const freshLoader = vi.fn().mockResolvedValue('fresh-data')
+    expect(await cachedRead({ userId: 'a', key: 'late', ttlMs: 10_000 }, freshLoader)).toBe('fresh-data')
+    expect(freshLoader).toHaveBeenCalledTimes(1)
+  })
+
+  it('supports prefix invalidation globally and per user', async () => {
+    await cachedRead({ userId: 'u1', key: 'venues:1', ttlMs: 10_000 }, async () => 'v1')
+    await cachedRead({ userId: 'u1', key: 'taxonomy:1', ttlMs: 10_000 }, async () => 't1')
+    await cachedRead({ userId: 'u2', key: 'venues:1', ttlMs: 10_000 }, async () => 'v2')
+    await cachedRead({ userId: 'u2', key: 'taxonomy:1', ttlMs: 10_000 }, async () => 't2')
+    expect(queryCacheStats()).toEqual({ entries: 4, inflight: 0 })
+
+    invalidateQueryCacheForUser('u1', 'venues:')
+    expect(queryCacheStats()).toEqual({ entries: 3, inflight: 0 })
+
+    const u1Venues = vi.fn().mockResolvedValue('v1-new')
+    const u2Venues = vi.fn().mockResolvedValue('v2-cached')
+    expect(await cachedRead({ userId: 'u1', key: 'venues:1', ttlMs: 10_000 }, u1Venues)).toBe('v1-new')
+    expect(await cachedRead({ userId: 'u2', key: 'venues:1', ttlMs: 10_000 }, u2Venues)).toBe('v2')
+    expect(u1Venues).toHaveBeenCalledTimes(1)
+    expect(u2Venues).toHaveBeenCalledTimes(0)
+
+    invalidateQueryCache('taxonomy:')
+    expect(queryCacheStats()).toEqual({ entries: 2, inflight: 0 })
+
+    const u1Tax = vi.fn().mockResolvedValue('t1-new')
+    expect(await cachedRead({ userId: 'u1', key: 'taxonomy:1', ttlMs: 10_000 }, u1Tax)).toBe('t1-new')
+    expect(u1Tax).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not let an earlier in-flight call overwrite a forced refresh', async () => {
+    const first = deferred<string>()
+    const second = deferred<string>()
+
+    const p1 = cachedRead({ userId: 'u1', key: 'k', ttlMs: 10_000 }, () => first.promise)
+    const p2 = cachedRead({ userId: 'u1', key: 'k', ttlMs: 10_000, force: true }, () => second.promise)
+
+    second.resolve('fresh')
+    expect(await p2).toBe('fresh')
+
+    first.resolve('stale')
+    expect(await p1).toBe('stale')
+
+    const thirdLoader = vi.fn().mockResolvedValue('should-not-run')
+    expect(await cachedRead({ userId: 'u1', key: 'k', ttlMs: 10_000 }, thirdLoader)).toBe('fresh')
+    expect(thirdLoader).not.toHaveBeenCalled()
+  })
+
+  it('expires entries after ttlMs', async () => {
+    vi.useFakeTimers()
+    const loader = vi
+      .fn<() => Promise<string>>()
+      .mockResolvedValueOnce('first')
+      .mockResolvedValueOnce('second')
+
+    expect(await cachedRead({ userId: 'u1', key: 'ttl', ttlMs: 5_000 }, loader)).toBe('first')
+    vi.advanceTimersByTime(4_999)
+    expect(await cachedRead({ userId: 'u1', key: 'ttl', ttlMs: 5_000 }, loader)).toBe('first')
+    expect(loader).toHaveBeenCalledTimes(1)
+
+    vi.advanceTimersByTime(2)
+    expect(queryCacheStats()).toEqual({ entries: 0, inflight: 0 })
+    expect(await cachedRead({ userId: 'u1', key: 'ttl', ttlMs: 5_000 }, loader)).toBe('second')
+    expect(loader).toHaveBeenCalledTimes(2)
+  })
+
+  it('evicts the least recently used entry when exceeding 120 entries', async () => {
+    for (let i = 0; i < 120; i++) {
+      await cachedRead({ userId: 'u1', key: `k:${i}`, ttlMs: 60_000 }, async () => i)
+    }
+    expect(queryCacheStats()).toEqual({ entries: 120, inflight: 0 })
+
+    // Touch k:0 so k:1 becomes the oldest entry.
+    const hit0 = vi.fn().mockResolvedValue(999)
+    expect(await cachedRead({ userId: 'u1', key: 'k:0', ttlMs: 60_000 }, hit0)).toBe(0)
+    expect(hit0).not.toHaveBeenCalled()
+
+    await cachedRead({ userId: 'u1', key: 'k:120', ttlMs: 60_000 }, async () => 120)
+    expect(queryCacheStats()).toEqual({ entries: 120, inflight: 0 })
+
+    const reload0 = vi.fn().mockResolvedValue(1000)
+    const reload1 = vi.fn().mockResolvedValue(1001)
+    expect(await cachedRead({ userId: 'u1', key: 'k:0', ttlMs: 60_000 }, reload0)).toBe(0)
+    expect(reload0).not.toHaveBeenCalled()
+    expect(await cachedRead({ userId: 'u1', key: 'k:1', ttlMs: 60_000 }, reload1)).toBe(1001)
+    expect(reload1).toHaveBeenCalledTimes(1)
+  })
+})

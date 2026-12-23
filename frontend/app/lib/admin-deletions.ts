@@ -12,7 +12,15 @@ const receipt = z.object({
 const operations = z.object({ items: z.array(receipt).max(50000) })
 const resources = z.object({
   items: z
-    .array(z.object({ id: z.guid(), kind, label: z.string(), owner_label: z.string().nullable() }))
+    .array(
+      z.object({
+        id: z.guid(),
+        kind,
+        label: z.string(),
+        owner_label: z.string().nullable(),
+        can_delete: z.boolean().optional(),
+      }),
+    )
     .max(25),
   next_cursor: z.guid().nullable(),
 })

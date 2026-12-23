@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, shallowRef, onScopeDispose } from 'vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import { archivePage, restoreFile, type ArchivedFile } from '~/lib/files'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import Button from '~/components/ui/Button.vue'
@@ -73,8 +74,10 @@ void perform()
         >Wiederherstellen</Button
       >
     </article>
-    <Button v-if="more" variant="outline" shape="pill" :disabled="busy" @click="perform()">{{
-      busy ? 'Wird geladen …' : 'Archiv laden'
-    }}</Button>
+    <p v-if="busy" role="status" class="text-muted-foreground">Wird geladen …</p>
+    <InfiniteSentinel v-else-if="more && !error" @visible="perform()" />
+    <Button v-else-if="more && error" variant="outline" shape="pill" @click="perform()">
+      Erneut versuchen
+    </Button>
   </Card>
 </template>

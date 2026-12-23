@@ -92,15 +92,42 @@ async fn courses(
     }
     Ok((ranked.into_iter().map(|(_, _, row)| row).collect(), times))
 }
+async fn company_managed_runs(db: &mut PgConnection, runs: &[PgRow]) -> Result<BTreeSet<String>> {
+    let mut ids = Vec::with_capacity(runs.len());
+    for row in runs {
+        ids.push(row.try_get::<String, _>("id")?);
+    }
+    if ids.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let (sql, args) = crate::invoice_repository::builder::statement(
+        sea_query::Query::select()
+            .expr_as(crate::invoice_repository::builder::text("id"), "id")
+            .from(("private", "start_run_index_v2"))
+            .and_where(crate::invoice_repository::builder::uuid_set("id", &ids))
+            .and_where(sea_query::Expr::col("company_manager")),
+    );
+    let matched: Vec<String> = sqlx::query_scalar_with(sql, args).fetch_all(db).await?;
+    Ok(matched.into_iter().collect())
+}
 pub(super) async fn read(db: &mut PgConnection, p: Course) -> Result<Value> {
     let a = actor(db).await?;
     let key = p.p_course_run_id.as_deref().map(id).transpose()?;
     let mut result = Vec::new();
     let (selected, times) = courses(db, key.as_deref(), false, a.now).await?;
+    let company_managed = if a.manager {
+        BTreeSet::new()
+    } else {
+        company_managed_runs(db, &selected).await?
+    };
     for page in selected.chunks(batch::PAGE) {
         let mut batch = Batch::page(db, page)?;
         for raw in page {
-            let course = facts::run(&times, raw)?;
+            let mut course = facts::run(&times, raw)?;
+            let is_company_manager = course["id"]
+                .as_str()
+                .is_some_and(|id| company_managed.contains(id));
+            course["company_manager"] = json!(is_company_manager);
             result.push(checklist::snapshot(&mut batch, &a, &course, false).await?);
         }
     }

@@ -19,7 +19,16 @@ const props = withDefaults(
   defineProps<{ ctx: CompanyContext; company: Company; autoLoad?: boolean; embedded?: boolean }>(),
   { autoLoad: false, embedded: false },
 )
-const emit = defineEmits<{ changed: [] }>()
+const emit = defineEmits<{
+  changed: []
+  'default-contact': [
+    payload: {
+      contactId: string | null
+      source: 'company_default' | 'company_single' | 'none' | null
+      ready: boolean
+    },
+  ]
+}>()
 const { capabilities } = useInstallation()
 const lms = computed(() => !!capabilities.value?.lms && !capabilities.value.academy)
 const ctrl = new AbortController()
@@ -39,7 +48,7 @@ const automatic = computed(() =>
     : undefined,
 )
 async function load(action?: DispatchAction) {
-  if (busy.value) return
+  if (busy.value || ctx.signal.aborted) return
   busy.value = true
   notice.value = ''
   try {
@@ -53,23 +62,49 @@ async function load(action?: DispatchAction) {
     editing.value = undefined
     adding.value = false
     newContact.value = { name: '', phone: '', email: '' }
+    emit('default-contact', {
+      contactId: value.contact_id,
+      source: value.contact_source ?? null,
+      ready: true,
+    })
     if (action) {
       notice.value = 'Einstellung gespeichert.'
       noticeTone.value = 'success'
     }
     if (action?.kind === 'create') emit('changed')
   } catch (error) {
+    if (ctx.signal.aborted) return
     noticeTone.value = 'destructive'
     if (error instanceof Error && error.message === 'meeting')
       notice.value = 'Bitte einen gültigen HTTPS-Link zur Teilnahme eingeben.'
     else {
       current.value = undefined
+      emit('default-contact', { contactId: null, source: null, ready: false })
       notice.value = 'Keine Bestätigung. Bitte den aktuellen Stand erneut abrufen.'
     }
   } finally {
-    busy.value = false
+    if (!ctx.signal.aborted) busy.value = false
   }
 }
+async function setDefaultContact(id: string) {
+  if (busy.value || ctx.signal.aborted) return
+  let review = current.value
+  if (!review || !review.contacts.some((row) => row.id === id)) {
+    await load()
+    review = current.value
+    if (!review || ctx.signal.aborted) return
+  }
+  if (!review.contacts.some((row) => row.id === id)) {
+    noticeTone.value = 'destructive'
+    notice.value = 'Kontakt ist für den Standardkontakt nicht verfügbar.'
+    return
+  }
+  await load({ kind: 'select', id })
+}
+function refresh() {
+  return load()
+}
+defineExpose({ setDefaultContact, refresh })
 onMounted(() => {
   if (props.autoLoad) void load()
 })

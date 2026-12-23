@@ -19,7 +19,7 @@ export const areas = {
 type Area = keyof typeof areas
 export function adminLinks(roles: readonly string[], permissions: readonly string[]) {
   const has = (p: string) => permissions.includes(p)
-  const admin = roles.includes('admin')
+  const admin = roles.includes('admin') || roles.includes('owner')
   const management = admin || roles.includes('management')
   const finance = financeWorkspaceAccess(roles, permissions).staff
   const jobs = has('jobs.manage')
@@ -64,6 +64,7 @@ export function adminLinks(roles: readonly string[], permissions: readonly strin
         has('announcements.manage')),
   )
   add('platform', '/admin/platform/lms', 'Lernplattform', admin)
+  add('platform', '/admin/platform/system', 'System, Speicher & Releases', admin)
   add('platform', '/admin/platform/branding', 'Erscheinungsbild', admin)
   add('platform', '/admin/white-label', 'White-Label-Einrichtung', admin)
   add('platform', '/admin/platform/support', 'Support', has('support.manage'))

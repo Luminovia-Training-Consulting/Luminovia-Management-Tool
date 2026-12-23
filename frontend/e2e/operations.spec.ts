@@ -78,6 +78,8 @@ test('read scoped queues, inspect taxonomy and follow up on a task without a wri
         })
       case 'course_start_planning':
         return reply({ can_manage: false, staff: [], items: [] })
+      case 'access':
+        return reply({ can_admin: false, kinds: [] })
       default:
         unexpected.push(path)
         return reply(null)

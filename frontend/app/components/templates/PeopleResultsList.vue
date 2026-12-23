@@ -89,6 +89,7 @@ function openContracts(personId: string) {
         :selected="selected === person.id"
         @busy="$emit('busy', $event)"
         @saved="$emit('saved')"
+        @close="$emit('toggle-edit', '')"
       />
     </li>
   </ul>

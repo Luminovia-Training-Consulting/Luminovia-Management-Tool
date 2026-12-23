@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import {
   isBlockConflict,
   readRoster,
@@ -25,7 +25,7 @@ const props = withDefaults(
     autoLoadRoster?: boolean
     embedded?: boolean
   }>(),
-  { autoLoadBlocks: false, autoLoadRoster: false, embedded: false },
+  { autoLoadBlocks: true, autoLoadRoster: true, embedded: false },
 )
 const ctrl = new AbortController()
 onScopeDispose(() => ctrl.abort())
@@ -70,9 +70,7 @@ async function request(action: () => Promise<void>, mutation = false, onConflict
       }
     }
     if (!ctx.signal.aborted) {
-      roster.value = undefined
-      list.value = undefined
-      notice.value = 'Keine Bestätigung. Bitte den aktuellen Stand erneut abrufen.'
+      notice.value = 'Keine Bestätigung. Der zuletzt geladene Stand bleibt sichtbar; bitte aktualisieren.'
       noticeTone.value = 'destructive'
     }
   } finally {
@@ -85,17 +83,22 @@ async function request(action: () => Promise<void>, mutation = false, onConflict
 async function loadRoster() {
   roster.value = await readRoster(ctx, props.company)
 }
-async function loadList() {
-  applied.value = search.value
+async function loadList(preserveApplied = false) {
+  if (!preserveApplied) applied.value = search.value
   list.value = await restrictions(ctx, props.company, applied.value)
+}
+async function reloadBoth() {
+  const [rosterResult, blocksResult] = await Promise.allSettled([loadRoster(), loadList(true)])
+  if (rosterResult.status === 'rejected' && blocksResult.status === 'rejected') {
+    throw rosterResult.reason
+  }
 }
 function assign(id: string, remove: boolean) {
   const previous = roster.value
   if (!previous) return
   void request(async () => {
     await changeRoster(ctx, props.company, previous, id, remove)
-    await loadRoster()
-    list.value = undefined
+    await reloadBoth()
   }, true)
 }
 function toggle(entry: CompanyLecturerBlock) {
@@ -104,24 +107,25 @@ function toggle(entry: CompanyLecturerBlock) {
   void request(
     async () => {
       await setRestriction(ctx, props.company, previous, entry)
-      list.value = await restrictions(ctx, props.company, applied.value)
-      roster.value = undefined
+      await reloadBoth()
     },
     true,
-    async () => {
-      list.value = await restrictions(ctx, props.company, applied.value)
-      roster.value = undefined
-    },
+    reloadBoth,
   )
 }
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+onScopeDispose(() => clearTimeout(searchTimer))
+watch(search, (value) => {
+  clearTimeout(searchTimer)
+  if (!list.value || value === applied.value) return
+  searchTimer = setTimeout(() => {
+    if (busy.value) return
+    void request(loadList)
+  }, 350)
+})
 onMounted(() => {
   if (props.autoLoadBlocks && props.autoLoadRoster) {
-    void request(async () => {
-      const [rosterResult, blocksResult] = await Promise.allSettled([loadRoster(), loadList()])
-      if (rosterResult.status === 'rejected' && blocksResult.status === 'rejected') {
-        throw rosterResult.reason
-      }
-    })
+    void request(reloadBoth)
   } else if (props.autoLoadBlocks) {
     void request(loadList)
   } else if (props.autoLoadRoster) {
@@ -193,7 +197,7 @@ onMounted(() => {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-display font-semibold">Dozentensperren</h3>
         <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="request(loadList)">{{
-          list ? 'Sperren aktualisieren' : 'Zugriffssperren prüfen'
+          list ? 'Sperren aktualisieren' : 'Sperren laden'
         }}</Button>
       </div>
       <p class="text-muted-foreground">

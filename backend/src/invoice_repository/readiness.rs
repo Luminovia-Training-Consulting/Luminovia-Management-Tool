@@ -288,7 +288,9 @@ mod checklist {
         let delivery = schedule::delivery_with(batch, key, scope).await?;
         let delivered = delivery["ready"] == true;
         let contact = schedule::contact_ready(&schedule::contact_with(batch, key, scope).await?);
-        let mut view = json!({"id":key,"title":course["title"],"organisation_name":course["organisation_name"],"time_zone":course["time_zone"],"delivery_type":course["delivery_type"],"venue":"","meeting_url":"","starts_at":course["starts_at"],"ends_at":course["ends_at"],"as_of":utc(a.now),"effective_deadline":deadline.map(utc),"can_manage":a.manager,"can_acknowledge":false,"tasks":[],"lecturers":[],"responsible_people":[],"documents":[],"jobs":[]});
+        let company_manager = course["company_manager"] == true;
+        let can_manage = a.manager || company_manager;
+        let mut view = json!({"id":key,"title":course["title"],"organisation_name":course["organisation_name"],"time_zone":course["time_zone"],"delivery_type":course["delivery_type"],"venue":"","meeting_url":"","starts_at":course["starts_at"],"ends_at":course["ends_at"],"as_of":utc(a.now),"effective_deadline":deadline.map(utc),"can_manage":can_manage,"can_acknowledge":false,"tasks":[],"lecturers":[],"responsible_people":[],"documents":[],"jobs":[]});
         if course["company_only"] == true {
             view["company_preparation"] = json!(true);
             view["settings"] = defaults(false);
@@ -318,6 +320,9 @@ mod checklist {
             );
             return Ok(view);
         }
+        if company_manager {
+            view["company_preparation"] = json!(true);
+        }
         let (mut settings, decision) = if let Some(inputs) = alert {
             inputs
         } else {
@@ -332,6 +337,21 @@ mod checklist {
         };
         let (staffed, confirmed) = schedule::staffing(batch, key, &settings, scope).await?;
         let team = team(batch, key, a, &delivery, open, scope).await?;
+        let task_rows = if matches!(scope, Facts::Account) {
+            batch.rows(Source::Tasks, key).await?
+        } else {
+            Vec::new()
+        };
+        let mut has_required_task = false;
+        let mut required_tasks_complete = true;
+        for row in &task_rows {
+            if row.try_get::<bool, _>("required")? {
+                has_required_task = true;
+                if row.try_get::<Option<&str>, _>("completed_at")?.is_none() {
+                    required_tasks_complete = false;
+                }
+            }
+        }
         let company = !course["organisation_id"].is_null();
         progress(
             &mut view,
@@ -362,8 +382,13 @@ mod checklist {
                     delivered,
                     true,
                     if company { "company" } else { "management" },
-                    a.manager
-                        .then(|| format!("/courses?editRun={key}&focus=delivery")),
+                    if a.manager {
+                        Some(format!("/courses?editRun={key}&focus=delivery"))
+                    } else if company_manager {
+                        Some(format!("/courses?run={key}&view=course&section=delivery"))
+                    } else {
+                        None
+                    },
                 ),
                 check(
                     "instructions",
@@ -383,12 +408,11 @@ mod checklist {
                 ),
                 check(
                     "contact",
-                    company,
+                    company && settings["contact_required"] != false,
                     contact,
                     false,
                     "company",
-                    a.manager
-                        .then(|| format!("/courses/{key}/workspace#course-overview")),
+                    can_manage.then(|| format!("/courses/{key}/workspace#course-overview")),
                 ),
                 check(
                     "access",
@@ -396,6 +420,14 @@ mod checklist {
                     delivered && team.access,
                     false,
                     "lecturer",
+                    None,
+                ),
+                check(
+                    "tasks",
+                    has_required_task,
+                    required_tasks_complete,
+                    false,
+                    "assignee",
                     None,
                 ),
             ],
@@ -432,13 +464,15 @@ mod checklist {
         view["exam_decision"] = decision.view(open && (a.manager || team.own));
         view["access_checks"] = Value::Array(team.access_checks);
         view["teaching_outlines"] = Value::Array(team.outlines);
-        if a.manager {
+        if can_manage {
             let mut people = team.members.clone();
-            people.push(json!({"id":a.key,"display_name":a.name}));
+            if !people.iter().any(|person| person["id"] == a.key) {
+                people.push(json!({"id":a.key,"display_name":a.name}));
+            }
             view["responsible_people"] = Value::Array(people);
         }
         view["lecturers"] = Value::Array(team.members);
-        facts::details(batch, key, a, &mut view).await?;
+        facts::details(batch, key, a, can_manage, task_rows, &mut view).await?;
         Ok(view)
     }
 }
@@ -586,13 +620,15 @@ mod facts {
         batch: &mut Batch<'_>,
         key: &str,
         a: &Actor,
+        can_manage: bool,
+        task_rows: Vec<PgRow>,
         view: &mut Value,
     ) -> Result<()> {
         let mut tasks = Vec::new();
-        for row in batch.rows(Source::Tasks, key).await? {
+        for row in task_rows {
             let mut item = task(&row)?;
             item["responsible_name"] = json!(row.try_get::<&str, _>("responsible_name")?);
-            item["can_complete"] = json!(a.manager || item["responsible_user_id"] == a.key);
+            item["can_complete"] = json!(can_manage || item["responsible_user_id"] == a.key);
             tasks.push(item);
         }
         view["tasks"] = Value::Array(tasks);

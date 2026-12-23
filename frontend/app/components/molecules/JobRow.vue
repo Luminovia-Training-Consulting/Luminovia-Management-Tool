@@ -17,7 +17,7 @@ const place = computed(() =>
 </script>
 
 <template>
-  <li class="min-w-0">
+  <li class="list-row-virtual min-w-0">
     <Button
       variant="ghost"
       :aria-expanded="selected"

@@ -6,6 +6,9 @@ import {
   canManage,
   changeGroup,
   chatGroups,
+  clearRooms,
+  loungeAccess,
+  openLounge,
   messageCommand,
   roomCommand,
   roomDetails,
@@ -120,5 +123,23 @@ describe('Chat controls', () => {
     ).rejects.toThrow()
     await expect(changeGroup(rpc, data, { action: 'respond', id: other, accept: true })).resolves.toBe(id)
     expect(rpc).toHaveBeenCalledTimes(3)
+  })
+  it('opens the lounge from the list or creates it, and only for lecturers', async () => {
+    const general = { ...room, kind: 'general' as const, id: other }
+    const rpc = vi.fn().mockResolvedValue(id)
+    await expect(openLounge(rpc, [room, general])).resolves.toBe(other)
+    expect(rpc).not.toHaveBeenCalled()
+    await expect(openLounge(rpc, [room])).resolves.toBe(id)
+    expect(rpc).toHaveBeenCalledWith('ensure_general_chat')
+    await expect(loungeAccess(vi.fn().mockResolvedValue(['lecturer']), actor)).resolves.toBe(true)
+    await expect(loungeAccess(vi.fn().mockResolvedValue(['participant']), actor)).resolves.toBe(false)
+  })
+  it('removes chats only for me, reports failures and refuses unknown rooms', async () => {
+    const rpc = vi.fn().mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('x'))
+    const second = { ...room, id: other }
+    await expect(clearRooms(rpc, [room, second], [id, other, id])).resolves.toEqual([other])
+    expect(rpc).toHaveBeenCalledWith('clear_personal_chat', { p_room_id: id })
+    await expect(clearRooms(rpc, [room], [crypto.randomUUID()])).rejects.toThrow('CHAT_DENIED')
+    await expect(clearRooms(rpc, [room], [])).rejects.toThrow('CHAT_DENIED')
   })
 })

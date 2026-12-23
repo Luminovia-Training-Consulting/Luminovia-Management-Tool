@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
@@ -47,14 +48,7 @@ function changeCompany(value?: string) {
           </option>
         </Select>
       </label>
-      <Button
-        v-if="moreCompanies"
-        :disabled="loading"
-        size="sm"
-        variant="outline"
-        @click="$emit('moreCompanies')"
-        >Weitere Firmen laden</Button
-      >
+      <InfiniteSentinel v-if="moreCompanies && !loading" @visible="$emit('moreCompanies')" />
       <label class="grid gap-1.5"
         >Kursvorlage
         <Select v-model="draft.template" required>
@@ -62,14 +56,7 @@ function changeCompany(value?: string) {
           <option v-for="row in eligible" :key="row.id" :value="row.id">{{ templateName(row) }}</option>
         </Select>
       </label>
-      <Button
-        v-if="moreTemplates"
-        :disabled="loading"
-        size="sm"
-        variant="outline"
-        @click="$emit('moreTemplates')"
-        >Weitere Vorlagen laden</Button
-      >
+      <InfiniteSentinel v-if="moreTemplates && !loading" @visible="$emit('moreTemplates')" />
       <p v-if="loading" role="status">Auswahl wird geladen …</p>
       <p v-if="!loading && !eligible.length" class="text-muted-foreground">
         Keine passende Vorlage. Bitte die Firma auswählen oder unter Vorlagen eine Kursvorlage anlegen.

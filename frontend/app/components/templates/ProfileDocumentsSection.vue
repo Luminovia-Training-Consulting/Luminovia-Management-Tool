@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
-import { onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import ProfileDocumentsCard from '~/components/organisms/ProfileDocumentsCard.vue'
 import ProfileQualificationsCard from '~/components/organisms/ProfileQualificationsCard.vue'
 import { usePortal } from '~/composables/usePortal'
@@ -18,6 +18,9 @@ import {
 import { uploadFailure, uploadProfileFile } from '~/lib/profile-upload'
 
 const props = defineProps<{ roles: string[] }>()
+const hasTeachingRole = computed(() =>
+  props.roles.some((role) => ['lecturer', 'senior_lecturer', 'admin', 'owner', 'management'].includes(role)),
+)
 
 const client = usePortal()
 const { session } = usePortalAuth()
@@ -184,7 +187,9 @@ function init() {
   downloadError.value = ''
   controller = new AbortController()
   if (client && session.value && hasProfileDocuments(props.roles)) {
-    void Promise.all([loadQualifications(), loadFiles('cv'), loadFiles('certificate')])
+    const tasks = [loadFiles('cv'), loadFiles('certificate')]
+    if (hasTeachingRole.value) tasks.push(loadQualifications())
+    void Promise.all(tasks)
   }
 }
 
@@ -195,6 +200,7 @@ onScopeDispose(() => controller?.abort())
 <template>
   <div class="grid min-w-0 gap-5">
     <ProfileQualificationsCard
+      v-if="hasTeachingRole"
       :qualifications="qualifications"
       :failed="qualificationFailure"
       :topics="topics"

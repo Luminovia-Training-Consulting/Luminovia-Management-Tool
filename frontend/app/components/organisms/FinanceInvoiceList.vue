@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceInvoiceRow from '~/components/molecules/FinanceInvoiceRow.vue'
 import FinanceLedgerFilters from '~/components/molecules/FinanceLedgerFilters.vue'
-import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import type { FinanceCursor, FinanceError, FinanceInvoice } from '~/lib/finance'
 import type { Payment } from '~/lib/finance-details'
@@ -64,8 +64,6 @@ const emit = defineEmits<{
     </ul>
     <AsyncState v-if="loading" state="loading" />
     <AsyncState v-else-if="!invoices.length" state="empty" message="Keine passenden Rechnungen." />
-    <footer v-else-if="cursor" class="flex justify-center border-t p-3">
-      <Button variant="outline" @click="emit('loadMore')">Weitere Rechnungen laden</Button>
-    </footer>
+    <InfiniteSentinel v-else-if="cursor" @visible="emit('loadMore')" />
   </Card>
 </template>

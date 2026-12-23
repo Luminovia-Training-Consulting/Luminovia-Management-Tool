@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { BookPlus, Check, GraduationCap, Hash, Trash2, UserRoundCog } from 'lucide-vue-next'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -8,6 +9,7 @@ import Checkbox from '~/components/ui/Checkbox.vue'
 import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import type { AssignableCourse, ManagedParticipant, ParticipantClassOption } from '~/lib/company-participants'
+import { formatDateDe, getDateTimeFormatter } from '~/lib/format-cache'
 
 const props = defineProps<{
   participant: ManagedParticipant
@@ -43,9 +45,7 @@ watch(
   },
 )
 
-const joinedLabel = computed(() =>
-  new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date(props.participant.joined_at)),
-)
+const joinedLabel = computed(() => formatDateDe(props.participant.joined_at))
 
 const classChanged = computed(() => (classChoice.value || null) !== props.participant.class_id)
 const referenceChanged = computed(
@@ -69,19 +69,19 @@ function submitCourses() {
 function formatStart(value: string | null, timeZone: string) {
   if (!value) return ''
   try {
-    return new Intl.DateTimeFormat('de-DE', {
+    return getDateTimeFormatter('de-DE', {
       dateStyle: 'medium',
       timeStyle: 'short',
       timeZone,
     }).format(new Date(value))
   } catch {
-    return new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date(value))
+    return formatDateDe(value)
   }
 }
 </script>
 
 <template>
-  <li class="grid min-w-0 gap-3 py-3 text-sm">
+  <li class="list-row-virtual grid min-w-0 gap-3 py-3 text-sm">
     <div class="flex flex-wrap items-start justify-between gap-2">
       <div class="grid min-w-0 gap-1.5 wrap-anywhere">
         <strong class="font-semibold">{{ participant.display_name }}</strong>
@@ -206,23 +206,13 @@ function formatStart(value: string | null, timeZone: string) {
               </Checkbox>
             </li>
           </ul>
-          <div class="flex flex-wrap gap-2">
-            <Button
-              v-if="courses.length"
-              size="sm"
-              :disabled="busy || !selectedRuns.length"
-              @click="submitCourses"
-            >
+          <InfiniteSentinel
+            v-if="coursesHasMore && !busy && !coursesLoading"
+            @visible="emit('loadCourses', courseSearch, true)"
+          />
+          <div v-if="courses.length" class="flex flex-wrap gap-2">
+            <Button size="sm" :disabled="busy || !selectedRuns.length" @click="submitCourses">
               Ausgewählte Kurse zuweisen ({{ selectedRuns.length }})
-            </Button>
-            <Button
-              v-if="coursesHasMore"
-              size="sm"
-              variant="outline"
-              :disabled="busy || coursesLoading"
-              @click="emit('loadCourses', courseSearch, true)"
-            >
-              Weitere Kurse laden
             </Button>
           </div>
         </template>

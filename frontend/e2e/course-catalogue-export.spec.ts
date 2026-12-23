@@ -98,8 +98,9 @@ test('admin exports filtered courses and sees direct lecturer message/CV links',
           },
         ])
       case 'course_library':
-        if (body.p_lookup === 'templates') return reply([])
-        if (body.run) return reply([runRowA])
+        if (body?.p_lookup === 'facets') return reply({ lecturers: [], companies: [] })
+        if (body?.p_lookup === 'templates') return reply([])
+        if (body?.run) return reply([runRowA])
         return reply([runRowA, runRowB])
       case 'course_json_export':
         return reply({ ...portableA, materials: [] })
@@ -120,6 +121,7 @@ test('admin exports filtered courses and sees direct lecturer message/CV links',
   )
 
   await page.goto('/courses')
+  await page.getByRole('button', { name: 'Weitere Aktionen' }).click()
   await page.getByRole('button', { name: 'Kurse als JSON exportieren' }).click()
   const dialog = page.getByRole('dialog', { name: 'Kurse als JSON exportieren' })
   await expect(dialog.getByText(/Verwaltungsumfang/)).toBeVisible()
@@ -151,8 +153,9 @@ test('company role exports only own company courses without internal pricing tog
       case 'client_organisations':
         return reply([{ id: orgA, name: 'Alpha GmbH' }])
       case 'course_library':
-        if (body.p_lookup === 'export') return reply(portableA)
-        if (body.p_lookup === 'templates') return reply([])
+        if (body?.p_lookup === 'facets') return reply({ lecturers: [], companies: [] })
+        if (body?.p_lookup === 'export') return reply(portableA)
+        if (body?.p_lookup === 'templates') return reply([])
         return reply([runRowA])
       default:
         return reply([])
@@ -161,6 +164,7 @@ test('company role exports only own company courses without internal pricing tog
 
   await signIn(page, [])
   await page.goto('/courses')
+  await page.getByRole('button', { name: 'Weitere Aktionen' }).click()
   await page.getByRole('button', { name: 'Kurse als JSON exportieren' }).click()
   const dialog = page.getByRole('dialog', { name: 'Kurse als JSON exportieren' })
   await expect(dialog.getByText('Nur Kurse deines Unternehmens ohne interne Preisdaten.')).toBeVisible()
@@ -188,7 +192,8 @@ test('lecturer role exports only own confirmed courses without templates or fees
       case 'session_directory':
         return reply(['lecturer'])
       case 'course_library':
-        return reply(body.run ? [ownRun] : [ownRun, runRowB])
+        if (body?.p_lookup === 'facets') return reply({ lecturers: [], companies: [] })
+        return reply(body?.run ? [ownRun] : [ownRun, runRowB])
       case 'course_workspace':
         return reply({
           id: runA,
@@ -207,6 +212,7 @@ test('lecturer role exports only own confirmed courses without templates or fees
 
   await signIn(page, [])
   await page.goto('/courses')
+  await page.getByRole('button', { name: 'Weitere Aktionen' }).click()
   await page.getByRole('button', { name: 'Kurse als JSON exportieren' }).click()
   const dialog = page.getByRole('dialog', { name: 'Kurse als JSON exportieren' })
   await expect(

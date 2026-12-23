@@ -144,8 +144,8 @@ export async function templateAccess(ctx: TemplateContext) {
 export async function templateOperations(ctx: TemplateContext) {
   return pendingTemplates(await request(ctx, 'operations'))
 }
-export async function reviewTemplate(ctx: TemplateContext, row: CourseTemplate) {
-  if (!mayReview(await templateAccess(ctx), row)) throw new Error('denied')
+export async function reviewTemplate(ctx: TemplateContext, row: CourseTemplate, canManageCourses = false) {
+  if (!mayReview(await templateAccess(ctx), row, canManageCourses)) throw new Error('denied')
   const linked = await linkedRuns(ctx, row.id)
   if (linked.length) return { linked }
   const data = await request(ctx, 'preview', { kind, id: id.parse(row.id) })

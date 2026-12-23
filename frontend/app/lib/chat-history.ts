@@ -18,11 +18,11 @@ export function chatError(error: unknown): ChatError {
 const id = z.uuid()
 const instant = z.iso.datetime({ offset: true })
 export const chatKinds = {
-  general: 'Allgemein',
+  general: 'Dozierenden-Lounge',
   dm: 'Direktnachricht',
   topic: 'Themenraum',
-  lecturer_course: 'Kurs · Lehrkräfte',
-  participant_course: 'Kurs · Teilnehmende',
+  lecturer_course: 'Dozierenden-Kursraum',
+  participant_course: 'Teilnehmenden-Kursraum',
 } as const
 
 const room = z.object({
@@ -54,7 +54,8 @@ export function chatRooms(data: unknown, archives: unknown, pins: unknown = []) 
     .filter((item) => {
       if (seen.has(item.id)) throw new Error('CHAT_ROOM_DUPLICATE')
       seen.add(item.id)
-      return !item.personal_deleted
+      // Personally removed rooms stay addressable so they can be reopened; the list hides them.
+      return true
     })
     .map((item) => {
       const title = item.kind === 'general' ? chatKinds.general : item.title.trim() || chatKinds[item.kind]
@@ -102,7 +103,7 @@ export function filterRooms(
 ) {
   const needle = term.trim().toLowerCase()
   return rooms.filter((item) => {
-    if (item.archived !== archived || (unread && !item.unread)) return false
+    if (item.personal_deleted || item.archived !== archived || (unread && !item.unread)) return false
     const fields = facets?.get(item.id)
     if (category && !fields?.some((f) => f.category === category && (!key || f.facet_key === key)))
       return false

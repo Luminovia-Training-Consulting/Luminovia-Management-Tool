@@ -6,6 +6,7 @@ import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import type { CompanyLecturerDecision, CompanyRejectedLecturer } from '~/lib/company-lecturer-decisions'
+import { formatDateTimeDe } from '~/lib/format-cache'
 
 defineProps<{
   decisions?: readonly CompanyLecturerDecision[]
@@ -48,7 +49,7 @@ function statusVariant(status: CompanyLecturerDecision['status']) {
 function formatDeadline(value: string) {
   const time = Date.parse(value)
   if (!Number.isFinite(time)) return value
-  return new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(time))
+  return formatDateTimeDe(time)
 }
 
 function startRejection(claimId: string) {

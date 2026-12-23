@@ -42,21 +42,60 @@ type Review = {
   assign: boolean
   existingJobId?: string
   createCopy?: boolean
+  assignee?: { id: string; display_name: string } | null
+  synthesizeOffer?: boolean
   signal?: AbortSignal
 }
+
+const lecturerOverrideSchema = z.strictObject({
+  id: z.uuid(),
+  display_name: z.string().trim().min(1).max(200),
+})
 
 /** Validate every file before the first write. Both UIs bind the same request
  * and attachment identifiers to the same reviewed command. */
 export async function prepareCourseJsonImport(
-  { packageData, organisationId, requestId, publish, assign, existingJobId, createCopy, signal }: Review,
+  {
+    packageData,
+    organisationId,
+    requestId,
+    publish,
+    assign,
+    existingJobId,
+    createCopy,
+    assignee,
+    synthesizeOffer,
+    signal,
+  }: Review,
   prepareCourseJsonMaterial: (item: CourseJsonMaterial, clientId: string) => Promise<string>,
 ) {
   const requestKey = z.uuid().parse(requestId)
   const target = z.uuid().nullable().parse(organisationId)
+  const chosenAssignee = assignee ? lecturerOverrideSchema.parse(assignee) : null
   const sourceMaterials = packageData.materials
   const { materials: embedded = [], ...json } = courseJsonPackageSchema.parse(packageData)
   copyVerifiedCourseJsonMaterialCache(sourceMaterials, embedded)
   const uploadable = embedded.filter((material) => !isCourseJsonPdfMaterial(material))
+  if (!json.offer && synthesizeOffer) {
+    if (!publish || !json.run) throw new Error('course_json_offer_required')
+    if (!target) throw new Error('course_json_batch_destination')
+    json.offer = {
+      linked_course: true,
+      title: json.course.title.trim().slice(0, 200),
+      audience: 'company',
+      publication: 'published',
+      terms: 'Accepted lecturer assignment terms.',
+    }
+  }
+  if (assign && chosenAssignee && json.offer) {
+    json.offer = {
+      ...json.offer,
+      assignee: {
+        display_name: chosenAssignee.display_name,
+        account_id: chosenAssignee.id.toLowerCase(),
+      },
+    }
+  }
   if (
     existingJobId !== undefined &&
     (createCopy ||

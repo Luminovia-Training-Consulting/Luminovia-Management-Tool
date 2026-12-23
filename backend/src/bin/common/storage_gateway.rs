@@ -875,7 +875,7 @@ pub(super) fn function_routes(
 fn response_header_timeout(group: &str) -> &'static str {
     match group {
         "rustInternalImport" | "rustStorageCourses" | "rustPlans" | "rustPricing"
-        | "rustFinance" => "response_header_timeout 45s",
+        | "rustFinance" | "rustChatRead" => "response_header_timeout 45s",
         _ => "response_header_timeout 12s",
     }
 }

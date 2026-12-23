@@ -311,22 +311,26 @@ export function assertCleanCompanyPackage(pkg: CourseJsonPackage): CourseJsonPac
   return pkg
 }
 
+const RPC_TIMEOUT_MS = 30_000
+
 async function rpcCall<K extends NativeRpcName>(
   ctx: ExchangeContext,
   name: K,
   args: NativeRpcArgs<K>,
 ): Promise<unknown> {
   const { client, session, signal } = ctx
-  await assertCurrent(client, session)
   signal.throwIfAborted()
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)])
+  await assertCurrent(client, session)
+  requestSignal.throwIfAborted()
   const { data, error } = await client
     .rpc(name, args)
     .setHeader('Authorization', 'Bearer ' + session.access_token)
-    .abortSignal(signal)
-  signal.throwIfAborted()
+    .abortSignal(requestSignal)
+  requestSignal.throwIfAborted()
   if (error) throw error
   await assertCurrent(client, session)
-  signal.throwIfAborted()
+  requestSignal.throwIfAborted()
   return data
 }
 
@@ -378,7 +382,8 @@ export async function resolveCatalogueExportRole(ctx: ExchangeContext) {
     }),
   )
   const isManagement =
-    roles.some((r) => r === 'admin' || r === 'management') && ctx.permissions.includes('courses.manage')
+    roles.some((r) => r === 'admin' || r === 'owner' || r === 'management') &&
+    ctx.permissions.includes('courses.manage')
   if (isManagement) {
     const companies: { id: string; name: string }[] = []
     let after: string | undefined
@@ -456,22 +461,37 @@ export async function loadCatalogueExportScope(ctx: ExchangeContext): Promise<Ca
   const runMap = new Map<string, CatalogueCourseRow>()
   const templateMap = new Map<string, CourseTemplate>()
   if (role === 'management') {
-    for (const row of await loadRunsSlice(ctx, { assignments: true, own: false })) runMap.set(row.id, row)
-    for (const tpl of await loadTemplatesSlice(ctx)) templateMap.set(tpl.id, tpl)
+    const [runsList, templatesList] = await Promise.all([
+      loadRunsSlice(ctx, { assignments: true, own: false }),
+      loadTemplatesSlice(ctx),
+    ])
+    for (const row of runsList) runMap.set(row.id, row)
+    for (const tpl of templatesList) templateMap.set(tpl.id, tpl)
   } else {
-    if (role === 'company' || role === 'mixed') {
-      for (const org of allowedCompanies) {
-        for (const row of await loadRunsSlice(ctx, { company: org.id, assignments: false, own: false }))
-          if (!row.archived_at && row.organisation_id === org.id) runMap.set(row.id, row)
-        for (const tpl of await loadTemplatesSlice(ctx, org.id))
-          if (!tpl.archived_at && tpl.owner_organisation_id === org.id) templateMap.set(tpl.id, tpl)
-      }
+    const companyTasks =
+      role === 'company' || role === 'mixed'
+        ? allowedCompanies.map(async (org) => {
+            const [orgRuns, orgTemplates] = await Promise.all([
+              loadRunsSlice(ctx, { company: org.id, assignments: false, own: false }),
+              loadTemplatesSlice(ctx, org.id),
+            ])
+            return { org, orgRuns, orgTemplates }
+          })
+        : []
+    const lecturerTask =
+      role === 'lecturer' || role === 'mixed'
+        ? loadRunsSlice(ctx, { assignments: false, own: true })
+        : Promise.resolve([])
+    const [companyResults, lecturerRuns] = await Promise.all([Promise.all(companyTasks), lecturerTask])
+    for (const { org, orgRuns, orgTemplates } of companyResults) {
+      for (const row of orgRuns)
+        if (!row.archived_at && row.organisation_id === org.id) runMap.set(row.id, row)
+      for (const tpl of orgTemplates)
+        if (!tpl.archived_at && tpl.owner_organisation_id === org.id) templateMap.set(tpl.id, tpl)
     }
-    if (role === 'lecturer' || role === 'mixed') {
-      for (const row of await loadRunsSlice(ctx, { assignments: false, own: true }))
-        if (!row.archived_at && hasOwnConfirmedClaim(row, ctx.session.user.id) && !runMap.has(row.id))
-          runMap.set(row.id, row)
-    }
+    for (const row of lecturerRuns)
+      if (!row.archived_at && hasOwnConfirmedClaim(row, ctx.session.user.id) && !runMap.has(row.id))
+        runMap.set(row.id, row)
   }
   return {
     role,
@@ -802,43 +822,87 @@ export async function executeCourseCatalogueExport(
           },
         })
       } else {
-        const offers: z.infer<typeof exportedOfferSchema>[] = []
-        let embeddedMaterials = false
-        if (effective.includeOffers) {
-          for (const job of activeJobs) {
-            try {
-              const offerPkg = await fetchManagementPkg({
-                jobId: job.id,
-                includeMaterials: effective.includeMaterials && !embeddedMaterials,
-                includeAssignee: effective.includeAssignee,
-              })
-              if (effective.includeMaterials) embeddedMaterials = true
-              offers.push({
-                job_id: job.id,
-                title: job.title,
-                status: job.status,
-                company_internal: job.company_internal,
-                package: offerPkg,
-              })
-            } catch (error) {
-              const rejection = getCourseJsonRejection(error)
-              if (rejection === 'splitScheduleExport' || rejection === 'companyPricingExport') {
+        let offers: z.infer<typeof exportedOfferSchema>[] = []
+        let runPkg: CourseJsonPackage
+        if (effective.includeMaterials) {
+          let embeddedMaterials = false
+          if (effective.includeOffers) {
+            for (const job of activeJobs) {
+              try {
+                const offerPkg = await fetchManagementPkg({
+                  jobId: job.id,
+                  includeMaterials: !embeddedMaterials,
+                  includeAssignee: effective.includeAssignee,
+                })
+                embeddedMaterials = true
                 offers.push({
                   job_id: job.id,
                   title: job.title,
                   status: job.status,
                   company_internal: job.company_internal,
-                  export_note: rejection,
+                  package: offerPkg,
                 })
-              } else throw error
+              } catch (error) {
+                const rejection = getCourseJsonRejection(error)
+                if (rejection === 'splitScheduleExport' || rejection === 'companyPricingExport') {
+                  offers.push({
+                    job_id: job.id,
+                    title: job.title,
+                    status: job.status,
+                    company_internal: job.company_internal,
+                    export_note: rejection,
+                  })
+                } else throw error
+              }
             }
           }
+          runPkg = await fetchManagementPkg({
+            runId: run.id,
+            includeMaterials: !embeddedMaterials,
+            includeAssignee: false,
+          })
+        } else {
+          const offerTasks = effective.includeOffers
+            ? activeJobs.map(async (job): Promise<z.infer<typeof exportedOfferSchema>> => {
+                try {
+                  const offerPkg = await fetchManagementPkg({
+                    jobId: job.id,
+                    includeMaterials: false,
+                    includeAssignee: effective.includeAssignee,
+                  })
+                  return {
+                    job_id: job.id,
+                    title: job.title,
+                    status: job.status,
+                    company_internal: job.company_internal,
+                    package: offerPkg,
+                  }
+                } catch (error) {
+                  const rejection = getCourseJsonRejection(error)
+                  if (rejection === 'splitScheduleExport' || rejection === 'companyPricingExport') {
+                    return {
+                      job_id: job.id,
+                      title: job.title,
+                      status: job.status,
+                      company_internal: job.company_internal,
+                      export_note: rejection,
+                    }
+                  }
+                  throw error
+                }
+              })
+            : []
+          const [resolvedOffers, resolvedRunPkg] = await Promise.all([
+            Promise.all(offerTasks),
+            fetchManagementPkg({
+              runId: run.id,
+              includeMaterials: false,
+              includeAssignee: false,
+            }),
+          ])
+          offers = resolvedOffers
+          runPkg = resolvedRunPkg
         }
-        const runPkg = await fetchManagementPkg({
-          runId: run.id,
-          includeMaterials: effective.includeMaterials && !embeddedMaterials,
-          includeAssignee: false,
-        })
         courses.push({
           kind: 'course_run',
           id: run.id,
@@ -878,43 +942,51 @@ export async function executeCourseCatalogueExport(
     tick()
   }
 
-  for (const tpl of templates) {
+  for (let offset = 0; offset < templates.length; offset += 4) {
     ctx.signal.throwIfAborted()
-    if (scope.role === 'management') {
-      const pkg = await fetchManagementPkg({
-        templateId: tpl.id,
-        includeMaterials: false,
-        includeAssignee: false,
-      })
-      exportedTemplates.push({
-        kind: 'course_template',
-        id: tpl.id,
-        archived: !!tpl.archived_at,
-        package: pkg,
-      })
-    } else if (scope.role === 'company' || scope.role === 'mixed') {
-      const org = tpl.owner_organisation_id ? freshCompanies.get(tpl.owner_organisation_id) : undefined
-      if (!org || tpl.archived_at) {
-        skippedCount++
-      } else {
-        try {
-          const raw = await rpcCall(ctx, 'course_library', {
-            p_lookup: 'export',
-            company: org.id,
-            run: null,
-            template: tpl.id,
+    const chunk = templates.slice(offset, offset + 4)
+    const results = await Promise.all(
+      chunk.map(async (tpl) => {
+        if (scope.role === 'management') {
+          const pkg = await fetchManagementPkg({
+            templateId: tpl.id,
+            includeMaterials: false,
+            includeAssignee: false,
           })
-          const pkg = assertCleanCompanyPackage(courseJsonPackageSchema.parse(raw))
-          if (pkg.run) skippedCount++
-          else exportedTemplates.push({ kind: 'course_template', id: tpl.id, package: pkg })
-        } catch (error) {
-          const code = (error as { code?: string })?.code
-          if (code === '42501' || code === 'PGRST116') skippedCount++
-          else throw error
+          return {
+            kind: 'course_template' as const,
+            id: tpl.id,
+            archived: !!tpl.archived_at,
+            package: pkg,
+          }
         }
-      }
+        if (scope.role === 'company' || scope.role === 'mixed') {
+          const org = tpl.owner_organisation_id ? freshCompanies.get(tpl.owner_organisation_id) : undefined
+          if (!org || tpl.archived_at) return null
+          try {
+            const raw = await rpcCall(ctx, 'course_library', {
+              p_lookup: 'export',
+              company: org.id,
+              run: null,
+              template: tpl.id,
+            })
+            const pkg = assertCleanCompanyPackage(courseJsonPackageSchema.parse(raw))
+            if (pkg.run) return null
+            return { kind: 'course_template' as const, id: tpl.id, package: pkg }
+          } catch (error) {
+            const code = (error as { code?: string })?.code
+            if (code === '42501' || code === 'PGRST116') return null
+            throw error
+          }
+        }
+        return undefined
+      }),
+    )
+    for (const item of results) {
+      if (item === null) skippedCount++
+      else if (item !== undefined) exportedTemplates.push(item)
+      tick()
     }
-    tick()
   }
 
   if (!courses.length && !exportedTemplates.length) throw new Error('course_json_export_empty')

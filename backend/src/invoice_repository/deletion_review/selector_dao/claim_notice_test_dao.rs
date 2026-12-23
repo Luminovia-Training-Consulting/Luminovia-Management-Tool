@@ -97,8 +97,9 @@ async fn claim_notification_fingerprint_includes_only_its_sessions() {
     )
     .await;
     let fingerprint = claim_notice::fingerprint(&claim);
-    let direct =
-        format!("x.resource_id='{claim}'::uuid and x.kind in('claim_confirmed','claim_cancelled')");
+    let direct = format!(
+        "x.resource_id='{claim}'::uuid and x.kind in('claim_confirmed','claim_cancelled','customer_order_lecturer_confirmed')"
+    );
     let reminder = format!(
         "x.kind='session_reminder' and x.resource_id in(select id from public.assignment_sessions where claim_id='{claim}'::uuid)"
     );

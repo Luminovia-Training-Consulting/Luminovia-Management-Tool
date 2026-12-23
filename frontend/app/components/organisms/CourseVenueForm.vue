@@ -2,7 +2,7 @@
 import Input from '~/components/ui/Input.vue'
 import Button from '~/components/ui/Button.vue'
 import type { VenueDraft } from '~/lib/course-delivery'
-defineProps<{ busy: boolean }>()
+defineProps<{ busy: boolean; editing?: boolean }>()
 defineEmits<{ save: []; cancel: [] }>()
 const draft = defineModel<VenueDraft>({ required: true })
 const fields = {
@@ -18,7 +18,7 @@ const fields = {
 </script>
 <template>
   <form class="grid gap-3" @submit.prevent="$emit('save')">
-    <h3 class="font-medium">Neuer Veranstaltungsort</h3>
+    <h3 class="font-medium">{{ editing ? 'Veranstaltungsort bearbeiten' : 'Neuer Veranstaltungsort' }}</h3>
     <p class="text-xs text-muted-foreground">
       Der Ort wird im Firmenverzeichnis gespeichert. Du kannst ihn danach als Kursstandard oder für einzelne
       Termine auswählen.

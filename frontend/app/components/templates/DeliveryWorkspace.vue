@@ -9,9 +9,18 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 import LessonDirectory from '~/components/templates/LessonDirectory.vue'
 import LessonRecord from '~/components/templates/LessonRecord.vue'
 import LessonEvidence from '~/components/templates/LessonEvidence.vue'
+import { useInstallation } from '~/composables/useInstallation'
 
 const route = useRoute()
-const evidence = computed(() => route.query.session !== undefined || route.query.view === 'evidence')
+const { capabilities } = useInstallation()
+const evidence = computed(
+  () =>
+    route.query.session !== undefined ||
+    route.query.view === 'evidence' ||
+    (route.query.log === undefined &&
+      route.query.view !== 'log' &&
+      Boolean(capabilities.value && !capabilities.value.lms)),
+)
 const target = computed(() => (evidence.value ? route.query.session : route.query.log))
 const id = computed(() => z.uuid().safeParse(target.value).data?.toLowerCase())
 const run = computed(() => z.uuid().safeParse(route.query.run).data)
@@ -29,14 +38,18 @@ const run = computed(() => z.uuid().safeParse(route.query.run).data)
       "
     >
       <template #actions>
-        <nav class="flex flex-wrap gap-2" aria-label="Durchführung">
+        <nav
+          v-if="id || !evidence || capabilities?.lms"
+          class="flex flex-wrap gap-2"
+          aria-label="Durchführung"
+        >
           <Button v-if="id" variant="outline" shape="pill" as-child
-            ><NuxtLink :to="evidence ? '/delivery?view=evidence' : '/delivery'"
+            ><NuxtLink :to="evidence ? '/delivery?view=evidence' : '/delivery?view=log'"
               ><ArrowLeft aria-hidden="true" />Zur Übersicht</NuxtLink
             ></Button
           >
-          <Button variant="tinted" shape="pill" as-child
-            ><NuxtLink :to="evidence ? '/delivery' : '/delivery?view=evidence'"
+          <Button v-if="!evidence || capabilities?.lms" variant="tinted" shape="pill" as-child
+            ><NuxtLink :to="evidence ? '/delivery?view=log' : '/delivery?view=evidence'"
               ><BookOpen v-if="evidence" aria-hidden="true" /><ClipboardCheck v-else aria-hidden="true" />{{
                 evidence ? 'Klassenbuch' : 'Leistungsnachweise'
               }}</NuxtLink

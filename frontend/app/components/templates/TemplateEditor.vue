@@ -1,29 +1,104 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, shallowRef } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import ProfileTopicPicker from '~/components/molecules/ProfileTopicPicker.vue'
 import { readTopics, type ProfileTopic } from '~/lib/profile'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
+import Select from '~/components/ui/Select.vue'
+import { membershipCompanies, type ContractCompany } from '~/lib/company-contracts'
 import Button from '~/components/ui/Button.vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import type { CourseTemplate } from '~/lib/template-library'
-import { templateDraft, saveTemplate, planningFailure, unconfirmed } from '~/lib/course-planning'
+import {
+  budgetCurrencies,
+  budgetUnits,
+  canManageTemplates,
+  mayPlan,
+  planCompanies,
+  templateDraft,
+  templatePlanningBudget,
+  saveTemplate,
+  planningFailure,
+  unconfirmed,
+} from '~/lib/course-planning'
 
 const props = defineProps<{ item?: CourseTemplate }>()
 const emit = defineEmits<{ close: []; saved: [id: string] }>()
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
+const { roles } = useSessionRoles(() => !mayPlan(permissions.value))
 const initial = session.value
 const controller = new AbortController()
 onScopeDispose(() => controller.abort())
 const draft = ref(templateDraft(props.item))
+const budgetEdited = ref(false)
+const hadBudget = ref(false)
 const failure = ref('')
 const busy = ref(false)
 const topics = shallowRef<ProfileTopic[]>()
 const loading = ref(false)
 const failed = ref(false)
+const companies = shallowRef<ContractCompany[]>([])
+const companiesFailed = ref(false)
+const isStaff = computed(() => mayPlan(permissions.value))
+const canPickOwner = computed(
+  () => canManageTemplates(permissions.value, roles.value) && !props.item?.owner_organisation_id,
+)
+async function loadCompanies() {
+  if (!initial || !client || !canPickOwner.value) return
+  companiesFailed.value = false
+  try {
+    const ctx = {
+      session: initial,
+      client,
+      permissions: permissions.value,
+      roles: roles.value,
+      signal: controller.signal,
+    }
+    const rows = isStaff.value ? await planCompanies(ctx, undefined) : await membershipCompanies(ctx)
+    if (controller.signal.aborted) return
+    companies.value = rows
+    if (!isStaff.value && !draft.value.owner && rows.length === 1 && rows[0]) {
+      draft.value.owner = rows[0].id
+    }
+  } catch {
+    if (!controller.signal.aborted) companiesFailed.value = true
+  }
+}
+async function loadPlanningBudget() {
+  const templateId = props.item?.id
+  if (!initial || !client || !templateId || !canManageTemplates(permissions.value, roles.value)) return
+  try {
+    const parsed = await templatePlanningBudget(
+      {
+        session: initial,
+        client,
+        permissions: permissions.value,
+        roles: roles.value,
+        signal: controller.signal,
+      },
+      templateId,
+    )
+    if (controller.signal.aborted || !parsed || budgetEdited.value) return
+    hadBudget.value = true
+    draft.value.budget_amount = String(parsed.amount)
+    draft.value.budget_currency = parsed.currency
+    draft.value.budget_unit = parsed.rate_unit ?? 'fixed_total'
+  } catch {
+    // Planning budget pre-fill is best-effort and must not block template editing.
+  }
+}
+watch(
+  () => roles.value.join(','),
+  () => {
+    void loadCompanies()
+    if (!hadBudget.value) void loadPlanningBudget()
+  },
+  { immediate: true },
+)
 const choices = computed(() =>
   (topics.value ?? [])
     .filter((row) => !row.archived_at && !draft.value.topic_ids.includes(row.id))
@@ -52,8 +127,19 @@ async function submit() {
   failure.value = ''
   try {
     const id = await saveTemplate(
-      { session: initial, client, permissions: permissions.value, signal: controller.signal },
-      draft.value,
+      {
+        session: initial,
+        client,
+        permissions: permissions.value,
+        roles: roles.value,
+        signal: controller.signal,
+      },
+      {
+        ...draft.value,
+        ...(hadBudget.value && budgetEdited.value && !draft.value.budget_amount.trim()
+          ? { clear_budget: true }
+          : {}),
+      },
       props.item,
     )
     if (!controller.signal.aborted) emit('saved', id)
@@ -65,8 +151,9 @@ async function submit() {
 }
 </script>
 <template>
-  <PanelDrawer
+  <Dialog
     open
+    class="w-[min(56rem,calc(100%-2rem))] max-h-[min(92dvh,56rem)]"
     :title="item ? 'Vorlage bearbeiten' : 'Vorlage anlegen'"
     description="Die Vorlage enthält die Inhalte für künftige Durchführungen."
     @update:open="!$event && !busy && emit('close')"
@@ -115,6 +202,43 @@ async function submit() {
             />
           </template>
         </div>
+        <div v-if="canPickOwner" class="grid gap-1.5">
+          <label for="template-owner">Unternehmen (Eigentümer)</label>
+          <Select id="template-owner" v-model="draft.owner" :required="!isStaff">
+            <option v-if="isStaff" value="">Plattform (kein Unternehmen)</option>
+            <option v-else value="" disabled>Unternehmen auswählen</option>
+            <option v-for="company in companies" :key="company.id" :value="company.id">
+              {{ company.name }}
+            </option>
+          </Select>
+          <p v-if="companiesFailed" role="alert" class="text-danger">
+            Unternehmen konnten nicht geladen werden.
+          </p>
+        </div>
+        <fieldset class="grid gap-3 sm:grid-cols-3">
+          <legend class="font-medium">Planungsbudget (Honorar)</legend>
+          <label class="grid gap-1.5"
+            >Betrag<Input
+              v-model="draft.budget_amount"
+              inputmode="decimal"
+              :placeholder="hadBudget ? 'Leer lassen zum Entfernen' : 'Unverändert'"
+              @update:model-value="budgetEdited = true"
+          /></label>
+          <label class="grid gap-1.5"
+            >Währung<Select v-model="draft.budget_currency" @update:model-value="budgetEdited = true"
+              ><option v-for="currency in budgetCurrencies" :key="currency" :value="currency">
+                {{ currency }}
+              </option></Select
+            ></label
+          >
+          <label class="grid gap-1.5"
+            >Abrechnung<Select v-model="draft.budget_unit" @update:model-value="budgetEdited = true"
+              ><option v-for="unit in budgetUnits" :key="unit.value" :value="unit.value">
+                {{ unit.label }}
+              </option></Select
+            ></label
+          >
+        </fieldset>
         <Button
           variant="outline"
           :aria-pressed="draft.exam_required"
@@ -137,5 +261,5 @@ async function submit() {
         <Button variant="ghost" :disabled="busy" @click="emit('close')">Abbrechen</Button>
       </div>
     </form>
-  </PanelDrawer>
+  </Dialog>
 </template>

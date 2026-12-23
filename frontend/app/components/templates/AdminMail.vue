@@ -35,6 +35,7 @@ const busy = ref(false)
 const message = ref('')
 const retry = shallowRef<Delivery>()
 const protocol = ref<Protocol>()
+const sendToSelf = ref(false)
 const keys = new Map<string, string>()
 const labels = { pending: 'Wartet', running: 'Läuft', succeeded: 'Erfolgreich', failed: 'Fehlgeschlagen' }
 async function load() {
@@ -43,6 +44,7 @@ async function load() {
   error.value = undefined
   retry.value = undefined
   protocol.value = undefined
+  sendToSelf.value = false
   config.value = runtime.value = failed.value = undefined
   try {
     const result = await mailConfig(props.ctx)
@@ -64,9 +66,11 @@ async function confirm() {
   message.value = ''
   try {
     if (protocol.value) {
-      const result = await testMail(props.ctx, protocol.value)
+      const result = await testMail(props.ctx, protocol.value, sendToSelf.value)
       message.value =
-        'Verbindungstest · ' + labels[result.status] + (result.error_code ? ' · ' + result.error_code : '')
+        (sendToSelf.value ? 'Test-E-Mail · ' : 'Verbindungstest · ') +
+        labels[result.status] +
+        (result.error_code ? ' · ' + result.error_code : '')
     } else if (retry.value) {
       const row = retry.value
       const signature = [row.kind, row.id, row.failed_at, row.recipient].join('|')
@@ -82,6 +86,7 @@ async function confirm() {
   if (!props.ctx.signal.aborted) await load()
 }
 function cancel() {
+  sendToSelf.value = false
   retry.value = undefined
   protocol.value = undefined
 }
@@ -146,6 +151,15 @@ function cancel() {
             @click="protocol = name"
             >Verbindung prüfen</Button
           >
+          <Button
+            v-if="!readOnly && name === 'smtp'"
+            variant="outline"
+            shape="pill"
+            class="justify-self-start"
+            :disabled="!config[name].enabled || busy || !!protocol || !!retry"
+            @click="((protocol = name), (sendToSelf = true))"
+            >Test-E-Mail an mich senden</Button
+          >
         </Card>
       </div>
       <Card
@@ -157,7 +171,9 @@ function cancel() {
         <p>
           {{
             protocol
-              ? protocol.toUpperCase() + '-Verbindung prüfen?'
+              ? sendToSelf
+                ? 'Test-E-Mail an dein Konto senden?'
+                : protocol.toUpperCase() + '-Verbindung prüfen?'
               : 'Zustellung erneut anfordern für ' + (retry?.recipient || 'Kursbenachrichtigung') + '?'
           }}
         </p>

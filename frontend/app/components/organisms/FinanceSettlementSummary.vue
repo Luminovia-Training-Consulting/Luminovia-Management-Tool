@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ExportButton from '~/components/atoms/ExportButton.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
@@ -95,10 +96,8 @@ function statusVariant(status: CustomerSettlement['status']) {
           >Gutschrift als PDF</ExportButton
         >
       </div>
+      <InfiniteSentinel v-if="more && !busy" @visible="emit('loadMore')" />
       <div class="flex flex-wrap gap-2">
-        <Button v-if="more" :disabled="busy" variant="tinted" shape="pill" @click="emit('loadMore')"
-          >Weitere Gutschriften</Button
-        >
         <Button variant="tinted" shape="pill" :disabled="busy" @click="emit('openRegister')"
           >Gutschrift erfassen</Button
         >

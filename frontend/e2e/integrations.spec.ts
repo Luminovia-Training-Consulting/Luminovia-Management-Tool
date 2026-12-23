@@ -241,7 +241,6 @@ test('finance reconciliation, exports, incoming all filter and help/assistance h
   await expect(page.getByRole('heading', { name: 'Finanzauswertung exportieren' })).toBeVisible()
 
   await page.goto('/admin/finance')
-  await page.getByRole('button', { name: 'Honorare anzeigen' }).click()
   await page.getByRole('button', { name: 'Auftragsabrechnung' }).click()
   await expect(page.getByText('Vereinbartes Honorar')).toBeVisible()
   await expect(page.getByText('Vertragsmarge')).toBeVisible()

@@ -57,7 +57,12 @@ test('enquiry-linked course draft pins the company across save, close and resume
         return reply({ items: [], next_after: null })
       case 'access':
         return reply({ can_admin: false, kinds: [] })
-      case 'course_library':
+      case 'course_library': {
+        const args = req.postData() ? req.postDataJSON() : null
+        if (args?.p_lookup === 'facets') return reply({ lecturers: [], companies: [] })
+        return reply([])
+      }
+      case 'course_card_readiness':
         return reply([])
       case 'organisation_directory':
         return reply([company])

@@ -1,9 +1,27 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type ComputedRef } from 'vue'
-import { importReviewed, reviewDestination, type ExchangeContext } from '~/lib/course-exchange'
+import {
+  importReviewed,
+  listLecturerCandidates,
+  listMarketplaceLecturerCandidates,
+  reviewDestination,
+  type ExchangeContext,
+  type ExchangeLecturerCandidate,
+} from '~/lib/course-exchange'
 import { exchangeError, type ExchangeDiagnostic } from '~/lib/exchange-errors'
 import type { ReviewEntry } from '~/lib/exchange-inspect'
 import { inspectInBrowser } from '~/lib/exchange-reader'
-import { localReview, matchReview, reviewedAction, type Access, type RowState } from '~/lib/exchange-review'
+import {
+  buildExchangePreview,
+  localReview,
+  matchReview,
+  matchUnambiguousCompanyId,
+  resolveRowCompany,
+  reviewedAction,
+  type Access,
+  type ExchangeAction,
+  type ExchangeAssignee,
+  type RowState,
+} from '~/lib/exchange-review'
 import {
   applyCourseJsonBatch,
   createCourseJsonBatchPlan,
@@ -11,27 +29,49 @@ import {
 } from '../../../shared/courses/course-json-batch'
 import type { CourseJsonExistingMatch } from '../../../shared/courses/course-json-batch-existing'
 
+const CHECK_DEBOUNCE_MS = 250
+const LECTURER_SEARCH_DEBOUNCE_MS = 250
+
 export interface CourseExchangeImportOptions {
   access: ComputedRef<Access>
   initialCompany: ComputedRef<string>
   makeContext: (signal?: AbortSignal) => ExchangeContext
 }
 
-/** Manages browser inspection, matching, planning, and batch import execution for course JSON packages. */
+/** Manages browser inspection, matching, planning, lecturer lookup, and batch import execution for course JSON packages. */
 export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
   const busy = ref<'read' | 'check' | 'import' | ''>('')
   const issue = shallowRef<ExchangeDiagnostic>()
   const entries = shallowRef<ReviewEntry[]>([])
   const matches = shallowRef<Record<string, CourseJsonExistingMatch[]> | null>(null)
   const company = ref(opts.initialCompany.value)
-  const actions = ref<Record<string, string>>({})
-  const copies = ref<Record<string, boolean>>({})
+  const companies = shallowRef<Record<string, string>>({})
+  const actions = shallowRef<Record<string, string>>({})
+  const copies = shallowRef<Record<string, boolean>>({})
+  const assignees = shallowRef<Record<string, ExchangeAssignee | null>>({})
+  const bulkAction = ref<ExchangeAction>('draft')
+  const bulkAssignee = shallowRef<ExchangeAssignee | null>(null)
+  const bulkFeedback = ref('')
+  const lecturerSearch = ref('')
+  const lecturerRosterOnly = ref(false)
+  const lecturers = shallowRef<ExchangeLecturerCandidate[]>([])
+  const lecturersBusy = ref(false)
+  const lecturersLoaded = ref(false)
+  const lecturersIssue = shallowRef<ExchangeDiagnostic>()
+  const previewKey = ref<string | null>(null)
   const plan = shallowRef<CourseJsonBatchAttempt[]>([])
   const outcomes = shallowRef<Record<string, RowState>>({})
   const approved = ref(false)
-  let active: AbortController | undefined
 
-  const review = computed(() => localReview(entries.value, opts.access.value, company.value || null))
+  let active: AbortController | undefined
+  let lecturerActive: AbortController | undefined
+  let checkTimer: ReturnType<typeof setTimeout> | undefined
+  let lecturerTimer: ReturnType<typeof setTimeout> | undefined
+  let lastCheckedCompanyKey = ''
+
+  const review = computed(() =>
+    localReview(entries.value, opts.access.value, company.value || null, companies.value, assignees.value),
+  )
   const enabledKeys = computed(() => new Set(review.value.inputs.keys()))
   const rows = computed(() => matchReview(review.value, matches.value ?? {}))
   const locked = computed(() => !!busy.value || plan.value.length > 0)
@@ -54,21 +94,80 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
       selected.value.some((row) => actions.value[row.key] !== 'draft') ||
       (opts.access.value.scope === 'company' && selected.value.some((row) => row.offer)),
   )
+  const previewData = computed(() => {
+    if (previewKey.value === null) return null
+    const entry = entries.value.find((item) => item.key === previewKey.value)
+    const row = rows.value.find((item) => item.key === previewKey.value)
+    if (!entry || entry.status === 'invalid' || !row) return null
+    const rowCompanyId = resolveRowCompany(row.key, companies.value, company.value)
+    const targetName = rowCompanyId
+      ? (opts.access.value.companies.find((c) => c.id === rowCompanyId)?.name ?? null)
+      : null
+    return buildExchangePreview(
+      entry.packageData,
+      row,
+      actions.value[row.key] ?? 'skip',
+      targetName,
+      assignees.value[row.key] ?? null,
+    )
+  })
+
+  function companySignature() {
+    const overrides = Object.entries(companies.value)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, value]) => `${key}=${value}`)
+      .join('|')
+    return `${company.value}::${overrides}`
+  }
+
+  function clearCheckTimer() {
+    if (checkTimer !== undefined) {
+      clearTimeout(checkTimer)
+      checkTimer = undefined
+    }
+  }
+
+  function clearLecturerTimer() {
+    if (lecturerTimer !== undefined) {
+      clearTimeout(lecturerTimer)
+      lecturerTimer = undefined
+    }
+  }
+
+  function scheduleCheck() {
+    clearCheckTimer()
+    checkTimer = setTimeout(() => {
+      checkTimer = undefined
+      if (entries.value.length && !locked.value) void check()
+    }, CHECK_DEBOUNCE_MS)
+  }
 
   function reset() {
+    clearCheckTimer()
+    clearLecturerTimer()
     active?.abort()
+    lecturerActive?.abort()
     entries.value = []
     matches.value = null
+    companies.value = {}
     actions.value = {}
     copies.value = {}
+    assignees.value = {}
+    bulkAssignee.value = null
+    bulkFeedback.value = ''
+    lecturersIssue.value = undefined
+    lecturersBusy.value = false
+    previewKey.value = null
     outcomes.value = {}
     plan.value = []
     approved.value = false
     issue.value = undefined
     busy.value = ''
+    lastCheckedCompanyKey = ''
   }
 
   function start(name: 'check' | 'read' | 'import') {
+    clearCheckTimer()
     active?.abort()
     active = new AbortController()
     issue.value = undefined
@@ -79,20 +178,197 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
   watch(opts.access, () => {
     reset()
     company.value = opts.initialCompany.value
+    lecturers.value = []
+    lecturersLoaded.value = false
   })
-  watch(
-    [actions, copies],
-    () => {
-      approved.value = false
-    },
-    { deep: true },
-  )
-  watch(company, () => {
-    if (entries.value.length && !locked.value) void check()
+  watch([actions, copies, assignees], () => {
+    approved.value = false
+  })
+  watch([company, companies], () => {
+    if (!entries.value.length || locked.value) return
+    if (companySignature() === lastCheckedCompanyKey) return
+    scheduleCheck()
+  })
+  watch([lecturerSearch, lecturerRosterOnly], () => {
+    if (opts.access.value.scope !== 'staff' || !opts.access.value.offers) return
+    if (!lecturersLoaded.value && !lecturerSearch.value.trim()) return
+    clearLecturerTimer()
+    lecturerTimer = setTimeout(() => {
+      lecturerTimer = undefined
+      void searchLecturers()
+    }, LECTURER_SEARCH_DEBOUNCE_MS)
   })
   onScopeDispose(() => {
+    clearCheckTimer()
+    clearLecturerTimer()
     active?.abort()
+    lecturerActive?.abort()
   })
+
+  function setAction(key: string, value: string) {
+    actions.value = { ...actions.value, [key]: value }
+    bulkFeedback.value = ''
+  }
+
+  function setCopy(key: string, value: boolean) {
+    copies.value = { ...copies.value, [key]: value }
+  }
+
+  function setRowCompany(key: string, value: string) {
+    const next = { ...companies.value }
+    if (!value) delete next[key]
+    else next[key] = value
+    companies.value = next
+    bulkFeedback.value = ''
+  }
+
+  function setRowAssignee(key: string, value: ExchangeAssignee | null) {
+    assignees.value = { ...assignees.value, [key]: value }
+    bulkFeedback.value = ''
+    if (!value && actions.value[key] === 'assign') {
+      const row = rows.value.find((item) => item.key === key)
+      if (!row?.person) {
+        actions.value = { ...actions.value, [key]: row?.requiredAssignment ? 'skip' : 'draft' }
+      }
+    }
+  }
+
+  async function applyCompanyToAll() {
+    if (locked.value || !entries.value.length) return
+    if (opts.access.value.scope === 'company' && !company.value) return
+    if (company.value) {
+      const next: Record<string, string> = {}
+      for (const entry of entries.value) {
+        if (entry.status === 'ready') next[entry.key] = company.value
+      }
+      companies.value = next
+    } else {
+      companies.value = {}
+    }
+    bulkFeedback.value = ''
+    await check()
+  }
+
+  function applyBulkAssignee() {
+    if (locked.value || !bulkAssignee.value) return
+    const next = { ...assignees.value }
+    let applied = 0
+    for (const row of rows.value) {
+      if (!enabledKeys.value.has(row.key) || !row.canAssign) continue
+      next[row.key] = bulkAssignee.value
+      applied++
+    }
+    assignees.value = next
+    bulkFeedback.value =
+      applied === 0
+        ? 'Keine passenden Kurse für die Dozentenzuweisung.'
+        : applied === 1
+          ? `1 Kurs auf ${bulkAssignee.value.display_name} gesetzt.`
+          : `${applied} Kurse auf ${bulkAssignee.value.display_name} gesetzt.`
+  }
+
+  function applyBulkAction(targetAction: ExchangeAction = bulkAction.value) {
+    if (locked.value) return { applied: 0, skipped: 0 }
+    const nextActions = { ...actions.value }
+    const nextAssignees = { ...assignees.value }
+    let applied = 0
+    let skipped = 0
+    for (const row of rows.value) {
+      if (!enabledKeys.value.has(row.key)) {
+        skipped++
+        continue
+      }
+      if (targetAction === 'skip') {
+        nextActions[row.key] = 'skip'
+        applied++
+      } else if (targetAction === 'draft') {
+        if (row.requiredAssignment) {
+          skipped++
+        } else {
+          nextActions[row.key] = 'draft'
+          applied++
+        }
+      } else if (targetAction === 'publish') {
+        if (row.canPublish) {
+          nextActions[row.key] = 'publish'
+          applied++
+        } else {
+          skipped++
+        }
+      } else if (targetAction === 'assign') {
+        if (!row.canAssign) {
+          skipped++
+          continue
+        }
+        const currentOverride = nextAssignees[row.key] ?? null
+        const effectiveName = currentOverride?.display_name ?? row.person ?? bulkAssignee.value?.display_name
+        if (!effectiveName) {
+          skipped++
+          continue
+        }
+        if (!currentOverride && !row.person && bulkAssignee.value) {
+          nextAssignees[row.key] = bulkAssignee.value
+        }
+        nextActions[row.key] = 'assign'
+        applied++
+      }
+    }
+    assignees.value = nextAssignees
+    actions.value = nextActions
+    approved.value = false
+    bulkFeedback.value = `${applied} ${applied === 1 ? 'Kurs' : 'Kurse'} aktualisiert${skipped ? ` · ${skipped} nicht passend` : ''}.`
+    return { applied, skipped }
+  }
+
+  async function searchLecturers(query?: string) {
+    if (opts.access.value.scope !== 'staff' || !opts.access.value.offers) return
+    if (query !== undefined) lecturerSearch.value = query
+    lecturerActive?.abort()
+    lecturerActive = new AbortController()
+    const signal = lecturerActive.signal
+    lecturersBusy.value = true
+    lecturersIssue.value = undefined
+    const targetIds = Array.from(
+      new Set([
+        ...(company.value ? [company.value] : []),
+        ...entries.value
+          .filter((entry) => entry.status === 'ready')
+          .map((entry) => resolveRowCompany(entry.key, companies.value, company.value))
+          .filter((id): id is string => Boolean(id)),
+      ]),
+    )
+    try {
+      const ctx = opts.makeContext(signal)
+      const list =
+        lecturerRosterOnly.value && targetIds.length
+          ? await listLecturerCandidates(ctx, {
+              rosterOrganisationIds: targetIds,
+              marketplaceOrganisationIds: targetIds,
+              search: lecturerSearch.value,
+              limit: 30,
+            })
+          : await listMarketplaceLecturerCandidates(ctx, {
+              organisationIds: targetIds,
+              search: lecturerSearch.value,
+              limit: 30,
+            })
+      if (signal.aborted) return
+      lecturers.value = list
+      lecturersLoaded.value = true
+    } catch (e) {
+      if (!signal.aborted) lecturersIssue.value = exchangeError(e, 'check')
+    } finally {
+      if (!signal.aborted) lecturersBusy.value = false
+    }
+  }
+
+  function openPreview(key: string) {
+    previewKey.value = key
+  }
+
+  function closePreview() {
+    previewKey.value = null
+  }
 
   async function inspect(files: File[]) {
     if (locked.value) return
@@ -107,14 +383,19 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
         return
       }
       entries.value = result.entries
-      // Only preselect an unambiguous exact match. Always show it before saving.
-      const named = new Set(
-        result.entries.flatMap((r) =>
-          r.status === 'ready' && r.packageData.organisation_name
-            ? [r.packageData.organisation_name.trim().toLocaleLowerCase('de')]
-            : [],
-        ),
-      )
+      const nextCompanies: Record<string, string> = {}
+      const named = new Set<string>()
+      for (const entry of result.entries) {
+        if (entry.status !== 'ready' || !entry.packageData.organisation_name) continue
+        named.add(entry.packageData.organisation_name.trim().toLocaleLowerCase('de'))
+        const matchId = matchUnambiguousCompanyId(
+          entry.packageData.organisation_name,
+          opts.access.value.companies,
+        )
+        if (matchId) nextCompanies[entry.key] = matchId
+      }
+      companies.value = nextCompanies
+      // Only preselect an unambiguous global exact match. Always show it before saving.
       const candidates = opts.access.value.companies.filter((c) =>
         named.has(c.name.trim().toLocaleLowerCase('de')),
       )
@@ -129,6 +410,7 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
 
   async function check() {
     if (locked.value) return
+    lastCheckedCompanyKey = companySignature()
     const signal = start('check')
     const ctx = opts.makeContext(signal)
     actions.value = {}
@@ -143,24 +425,21 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
       )
       ctx.signal.throwIfAborted()
       matches.value = result
+      const nextActions: Record<string, string> = {}
+      const nextCopies: Record<string, boolean> = {}
       for (const row of matchReview(snapshot, result)) {
-        const foreign = opts.access.value.companies.find((c) => c.id === company.value)
-        const source = snapshot.inputs.get(row.key)?.packageData.organisation_name
-        const uncertain = !!(
-          source &&
-          foreign &&
-          source.trim().toLowerCase() !== foreign.name.trim().toLowerCase()
-        )
-        actions.value[row.key] =
+        nextActions[row.key] =
           !snapshot.inputs.has(row.key) ||
           row.requiredAssignment ||
           row.parallel ||
           row.matches.length ||
-          uncertain
+          row.companyMismatch
             ? 'skip'
             : 'draft'
-        copies.value[row.key] = false
+        nextCopies[row.key] = false
       }
+      actions.value = nextActions
+      copies.value = nextCopies
     } catch (e) {
       if (!ctx.signal.aborted) issue.value = exchangeError(e, 'check')
     } finally {
@@ -185,7 +464,17 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
           const action = actions.value[row.key]
           if (!source || (action !== 'draft' && action !== 'publish' && action !== 'assign'))
             throw new Error('course_json_batch_destination')
-          return reviewedAction(row, source, company.value || null, account, action, !!copies.value[row.key])
+          const rowCompanyId = resolveRowCompany(row.key, companies.value, company.value)
+          const rowAssignee = assignees.value[row.key] ?? null
+          return reviewedAction(
+            row,
+            source,
+            rowCompanyId,
+            account,
+            action,
+            !!copies.value[row.key],
+            rowAssignee,
+          )
         })
         const prepared = await createCourseJsonBatchPlan(selections, ctx.session.user.id, account)
         ctx.signal.throwIfAborted()
@@ -231,8 +520,21 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     entries,
     matches,
     company,
+    companies,
     actions,
     copies,
+    assignees,
+    bulkAction,
+    bulkAssignee,
+    bulkFeedback,
+    lecturerSearch,
+    lecturerRosterOnly,
+    lecturers,
+    lecturersBusy,
+    lecturersLoaded,
+    lecturersIssue,
+    previewKey,
+    previewData,
     plan,
     outcomes,
     approved,
@@ -242,6 +544,16 @@ export function useCourseExchangeImport(opts: CourseExchangeImportOptions) {
     complete,
     commitCount,
     committing,
+    setAction,
+    setCopy,
+    setRowCompany,
+    setRowAssignee,
+    applyCompanyToAll,
+    applyBulkAssignee,
+    applyBulkAction,
+    searchLecturers,
+    openPreview,
+    closePreview,
     reset,
     inspect,
     check,

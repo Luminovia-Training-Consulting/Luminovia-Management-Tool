@@ -97,8 +97,6 @@ export const publicationLabels = {
 }
 export async function publication(request: ScopedRpc, job: string) {
   const args = { p_job_id: job }
-  const lifecycle = z.object({ can_manage: z.literal(true) }).safeParse(await request('job_lifecycle', args))
-  if (!lifecycle.success) return denied()
   return planSchema.parse(await request('job_publication_plan', args))
 }
 export async function publicationPeople(request: ScopedRpc, job: string, search: string) {

@@ -2,6 +2,7 @@
 import { defineAsyncComponent } from 'vue'
 import { FilePlus2, Plus } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import FinanceLedgerRow from '~/components/molecules/FinanceLedgerRow.vue'
 import FinanceLedgerToolbar from '~/components/molecules/FinanceLedgerToolbar.vue'
@@ -109,9 +110,7 @@ const {
         />
         <AsyncState v-if="busy && !rows.length" state="loading" />
         <AsyncState v-else-if="!rows.length" state="empty" />
-        <Button v-if="more" variant="tinted" shape="pill" :disabled="busy" @click="load(true)"
-          >Weitere Rechnungen laden</Button
-        >
+        <InfiniteSentinel v-if="more && !busy" @visible="load(true)" />
       </template>
     </template>
   </section>

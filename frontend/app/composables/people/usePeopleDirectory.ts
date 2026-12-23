@@ -19,7 +19,7 @@ import {
   type SendResult,
 } from '~/lib/people-directory'
 import { canEditRoles } from '~/lib/people-management'
-import { readProfileRoles } from '~/lib/profile'
+import { readProfileRoles, readTopics } from '~/lib/profile'
 
 /** Manages directory/account search, filtering, pagination, activation, deletion, and invite resend actions. */
 export function usePeopleDirectory() {
@@ -33,6 +33,8 @@ export function usePeopleDirectory() {
   const ctx = shallowRef<PeopleContext>()
   const selected = ref('')
   const accounts = ref(false)
+  const topicFilter = ref('')
+  const topicOptions = shallowRef<{ id: string; label: string }[]>([])
   const statusFilter = ref<'all' | 'active' | 'blocked'>('all')
   const editing = ref('')
   const roleBusy = ref(false)
@@ -88,7 +90,9 @@ export function usePeopleDirectory() {
   }
 
   function probeAccountDeletion(currentCtx: PeopleContext) {
-    const hasDeletionRole = currentCtx.roles.some((role) => role === 'admin' || role === 'owner')
+    const hasDeletionRole = currentCtx.roles.some(
+      (role) => role === 'admin' || role === 'owner' || role === 'management',
+    )
     if (!hasDeletionRole) {
       resetDeletionProbe()
       return
@@ -159,7 +163,13 @@ export function usePeopleDirectory() {
         )
           selected.value = search.value
       } else {
-        const directory = await readPeople(client, search.value, signal, session.value)
+        const directory = await readPeople(
+          client,
+          search.value,
+          signal,
+          session.value,
+          topicFilter.value || null,
+        )
         if (!signal.aborted) rows.value = directory
       }
     } catch (error) {
@@ -177,6 +187,7 @@ export function usePeopleDirectory() {
       resetDeletionProbe()
       notice.value = ''
       statusFilter.value = 'all'
+      topicFilter.value = ''
       accounts.value =
         route.path === '/admin/accounts' || (route.path === '/admin/people' && !!route.query.user)
       search.value = accounts.value
@@ -188,6 +199,30 @@ export function usePeopleDirectory() {
       void load()
     },
     { immediate: true, flush: 'sync' },
+  )
+  watch(topicFilter, () => {
+    if (accounts.value) return
+    cancel()
+    rows.value = []
+    loading.value = true
+    void load()
+  })
+  watch(
+    [session, accounts],
+    () => {
+      topicOptions.value = []
+      if (!client || !session.value || accounts.value) return
+      const ctrl = new AbortController()
+      void readTopics(client, session.value, ctrl.signal)
+        .then((items) => {
+          if (!ctrl.signal.aborted)
+            topicOptions.value = items
+              .filter((t) => !t.archived_at)
+              .map((t) => ({ id: t.id, label: t.label_de }))
+        })
+        .catch(() => {})
+    },
+    { immediate: true },
   )
   watch(search, () => {
     offset.value = 0
@@ -281,6 +316,8 @@ export function usePeopleDirectory() {
     selected,
     accounts,
     statusFilter,
+    topicFilter,
+    topicOptions,
     editing,
     roleBusy,
     deletingAccount,

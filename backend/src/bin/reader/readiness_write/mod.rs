@@ -17,7 +17,8 @@ mod edit {
                 member("course_run_id", "start_allowed", "id").and(
                     Expr::col("responsible_user_id")
                         .eq(uid())
-                        .or(actor("manager")),
+                        .or(actor("manager"))
+                        .or(company_member_of_task()),
                 ),
                 "select,update(completed_at,completed_by,version)",
             )],
@@ -26,7 +27,7 @@ mod edit {
         "start_edit_",
         path()
             .eq("/rpc/save_readiness_task")
-            .and(internal_manager()),
+            .and(internal_manager_or_company_member()),
         &[
             (
                 "tasks",
@@ -48,6 +49,32 @@ mod edit {
                                 .from(("private", "start_allocations"))
                                 .and_where(Expr::col("run_id").eq(target()))
                                 .take(),
+                        ))
+                        .or(Expr::col("id").in_subquery(
+                            Query::select()
+                                .column(("m", "user_id"))
+                                .from_as(("public", "client_organisation_memberships"), "m")
+                                .join_as(
+                                    JoinType::InnerJoin,
+                                    ("private", "start_allowed"),
+                                    "r",
+                                    Expr::col(("r", "organisation_id"))
+                                        .equals(("m", "organisation_id")),
+                                )
+                                .and_where(Expr::col(("r", "id")).eq(target()))
+                                .and_where(Expr::col(("r", "archived_at")).is_null())
+                                .and_where(Expr::col(("m", "removed_at")).is_null())
+                                .and_where(Expr::exists(
+                                    Query::select()
+                                        .expr(Expr::val(1))
+                                        .from_as(("public", "user_roles"), "u")
+                                        .and_where(
+                                            Expr::col(("u", "user_id")).equals(("m", "user_id")),
+                                        )
+                                        .and_where(Expr::col(("u", "role")).eq("client"))
+                                        .take(),
+                                ))
+                                .take(),
                         )),
                 ),
                 "select,update(id)",
@@ -58,7 +85,7 @@ mod edit {
         "start_settings_",
         path()
             .eq("/rpc/save_readiness_settings")
-            .and(internal_manager()),
+            .and(internal_manager_or_company_member()),
         &[(
             "row",
             "*",
@@ -515,6 +542,56 @@ fn internal_manager() -> Expr {
                 .take()
                 .into(),
         ),
+    )
+}
+
+fn internal_manager_or_company_member() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "start_actor"), "a")
+            .and_where(Expr::col(("a", "internal")))
+            .and_where(
+                Expr::col(("a", "manager")).or(Expr::col(("a", "client")).and(Expr::exists(
+                    Query::select()
+                        .expr(Expr::val(1))
+                        .from_as(("private", "start_allowed"), "r")
+                        .join_as(
+                            JoinType::InnerJoin,
+                            ("private", "dashboard_memberships"),
+                            "m",
+                            Expr::col(("m", "organisation_id")).equals(("r", "organisation_id")),
+                        )
+                        .and_where(Expr::col(("r", "id")).equals(("a", "target")))
+                        .and_where(Expr::col(("r", "archived_at")).is_null())
+                        .take(),
+                ))),
+            )
+            .take(),
+    )
+}
+
+fn company_member_of_task() -> Expr {
+    Expr::exists(
+        Query::select()
+            .expr(Expr::val(1))
+            .from_as(("private", "start_actor"), "a")
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "start_allowed"),
+                "r",
+                Expr::col(("r", "id")).equals(("course_readiness_tasks", "course_run_id")),
+            )
+            .join_as(
+                JoinType::InnerJoin,
+                ("private", "dashboard_memberships"),
+                "m",
+                Expr::col(("m", "organisation_id")).equals(("r", "organisation_id")),
+            )
+            .and_where(Expr::col(("a", "internal")))
+            .and_where(Expr::col(("a", "client")))
+            .and_where(Expr::col(("r", "archived_at")).is_null())
+            .take(),
     )
 }
 

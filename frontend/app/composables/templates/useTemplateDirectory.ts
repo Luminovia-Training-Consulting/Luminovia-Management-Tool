@@ -1,7 +1,10 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { mayPlan } from '~/lib/course-planning'
+import { useSessionRoles } from '~/composables/useSessionRoles'
+import { membershipCompanies } from '~/lib/company-contracts'
+import { companyLimit } from '~/lib/company-directory'
+import { canManageTemplates, mayPlan, planCompanies } from '~/lib/course-planning'
 import {
   readTemplates,
   templateLimit,
@@ -32,9 +35,10 @@ const explanations = {
 }
 
 /** Manages course template listing, filtering, selection, and guarded deletion workflows. */
-export function useTemplateDirectory() {
+export function useTemplateDirectory(initialSearch?: () => string) {
   const client = usePortal()
   const { session, permissions } = usePortalAuth()
+  const { roles } = useSessionRoles(() => !mayPlan(permissions.value))
   const editor = ref<'new' | 'edit' | 'single' | 'series'>()
   const search = ref('')
   const rows = shallowRef<CourseTemplate[]>([])
@@ -57,8 +61,13 @@ export function useTemplateDirectory() {
   const success = ref('')
   const accessError = ref('')
   const retry = ref(0)
+  const owners = shallowRef<ReadonlyMap<string, string>>(new Map())
+  let usedInitialSearch = false
   let context: TemplateContext | undefined
   let previewRequest: AbortController | undefined
+
+  const canPlan = computed(() => mayPlan(permissions.value))
+  const canManage = computed(() => canManageTemplates(permissions.value, roles.value))
 
   const visible = computed(() => {
     const term = search.value.trim().toLocaleLowerCase('de')
@@ -67,13 +76,15 @@ export function useTemplateDirectory() {
       .sort((a, b) => templateName(a).localeCompare(templateName(b), 'de'))
   })
   const listItems = computed(() => visible.value.map((row) => ({ row, removable: removable(row) })))
-  const canShowActions = computed(
-    () =>
-      !reviewing.value &&
-      mayPlan(permissions.value) &&
-      !uncertain.value &&
-      !pending.value.some((op) => op.id === selected.value?.id),
-  )
+  const canShowActions = computed(() => {
+    if (reviewing.value || uncertain.value || pending.value.some((op) => op.id === selected.value?.id)) {
+      return false
+    }
+    if (canPlan.value) return true
+    if (!canManage.value) return false
+    const ownerId = selected.value?.owner_organisation_id
+    return Boolean(ownerId && (owners.value.size === 0 || owners.value.has(ownerId)))
+  })
 
   function saved() {
     retry.value++
@@ -112,6 +123,28 @@ export function useTemplateDirectory() {
       if (!ctx.signal.aborted) loading.value = false
     }
   }
+  async function loadOwners(ctx: TemplateContext) {
+    try {
+      const names = new Map<string, string>()
+      if (mayPlan(permissions.value)) {
+        let after: string | undefined
+        for (let page = 0; page < 8; page++) {
+          const batch = await planCompanies({ ...ctx, permissions: permissions.value }, after)
+          for (const company of batch) names.set(company.id, company.name)
+          if (batch.length < companyLimit) break
+          after = batch.at(-1)?.id
+        }
+      } else if (roles.value.includes('client')) {
+        const companies = await membershipCompanies({ ...ctx, permissions: permissions.value })
+        for (const company of companies) names.set(company.id, company.name)
+      } else {
+        return
+      }
+      if (!ctx.signal.aborted) owners.value = names
+    } catch {
+      // Owner names are decorative; rows fall back to the generic company badge.
+    }
+  }
   async function loadAuthority(ctx: TemplateContext) {
     try {
       const access = await templateAccess(ctx)
@@ -135,9 +168,12 @@ export function useTemplateDirectory() {
       })
       select()
       editor.value = undefined
-      search.value = success.value = accessError.value = operationError.value = ''
+      search.value = !usedInitialSearch && initialSearch ? initialSearch() : ''
+      usedInitialSearch = true
+      success.value = accessError.value = operationError.value = ''
       saving.value = loading.value = more.value = false
       rows.value = []
+      owners.value = new Map()
       pending.value = []
       uncertain.value = undefined
       authority.value = undefined
@@ -149,8 +185,17 @@ export function useTemplateDirectory() {
       context = { client, session: session.value, signal: controller.signal }
       void load()
       void loadAuthority(context)
+      void loadOwners(context)
     },
     { immediate: true, flush: 'sync' },
+  )
+  watch(
+    () => roles.value.join(','),
+    () => {
+      if (context && !mayPlan(permissions.value) && roles.value.includes('client') && !owners.value.size) {
+        void loadOwners(context)
+      }
+    },
   )
   function removable(row: CourseTemplate) {
     return (
@@ -167,7 +212,7 @@ export function useTemplateDirectory() {
     previewRequest = new AbortController()
     const { signal } = previewRequest
     try {
-      const result = await reviewTemplate({ ...context, signal }, row)
+      const result = await reviewTemplate({ ...context, signal }, row, mayPlan(permissions.value))
       if (signal.aborted) return
       linked.value = result.linked
       plan.value = result.plan
@@ -218,6 +263,9 @@ export function useTemplateDirectory() {
 
   return {
     permissions,
+    roles,
+    canPlan,
+    canManage,
     editor,
     search,
     rows,
@@ -239,6 +287,7 @@ export function useTemplateDirectory() {
     success,
     accessError,
     retry,
+    owners,
     listItems,
     canShowActions,
     saved,

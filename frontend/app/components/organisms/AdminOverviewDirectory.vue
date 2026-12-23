@@ -4,6 +4,7 @@ import type { AcademyAdministration, AcademyManagedAccount } from '~/lib/academy
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Card from '~/components/ui/Card.vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import { Building2, Plus, UsersRound } from 'lucide-vue-next'
 
@@ -134,8 +135,11 @@ function actionLabel(row: AcademyManagedAccount, kind: 'active' | 'management') 
         }}</span>
       </li>
     </ul>
-    <Button v-if="visibleCount() > limit" variant="outline" shape="pill" @click="emit('loadMore')"
-      >Weitere anzeigen</Button
-    >
+    <template v-if="visibleCount() > limit">
+      <p class="text-xs text-muted-foreground tabular-nums">
+        {{ Math.min(limit, visibleCount()) }} von {{ visibleCount() }} angezeigt
+      </p>
+      <InfiniteSentinel :key="tab + ':' + limit" @visible="emit('loadMore')" />
+    </template>
   </Card>
 </template>

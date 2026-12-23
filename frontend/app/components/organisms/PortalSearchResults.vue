@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ArrowUpRight } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import Badge from '~/components/ui/Badge.vue'
-import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import { categories, type SearchItem } from '~/lib/portal-search'
 defineProps<{ items: readonly SearchItem[]; more: boolean; busy: boolean }>()
@@ -28,14 +28,9 @@ defineEmits<{ more: [] }>()
         <ArrowUpRight aria-hidden="true" class="size-4 shrink-0 text-muted-foreground" />
       </RouterLink>
     </Card>
-    <Button
-      v-if="more"
-      class="justify-self-center"
-      variant="outline"
-      shape="pill"
-      :disabled="busy"
-      @click="$emit('more')"
-      >Weitere Treffer</Button
-    >
+    <InfiniteSentinel v-if="more && !busy" @visible="$emit('more')" />
+    <p v-else-if="more && busy" role="status" class="text-center text-sm text-muted-foreground">
+      Weitere Treffer werden geladen …
+    </p>
   </section>
 </template>

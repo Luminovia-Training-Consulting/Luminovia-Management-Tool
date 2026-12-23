@@ -35,7 +35,7 @@ const staffPermissions = new Set([
   'finance.gross.read',
   'finance.manage',
 ])
-const staffRoles = new Set(['admin', 'management', 'academy_admin', 'coordinator', 'support'])
+const staffRoles = new Set(['owner', 'admin', 'management', 'academy_admin', 'coordinator', 'support'])
 const staffInternalTopicIds = new Set([
   'admin',
   'accounts',

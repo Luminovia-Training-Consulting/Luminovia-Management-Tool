@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import type { RequestContext } from '~/lib/scoped-rpc'
 import { contactPrivacy, topicPrivacy, type TopicPrivacy, type ContactPrivacy } from '~/lib/profile-privacy'
 import Button from '~/components/ui/Button.vue'
@@ -33,12 +33,13 @@ async function request(kind: 'load' | 'contact' | 'topic') {
     busy.value = false
   }
 }
+onMounted(() => void request('load'))
 </script>
 <template>
   <Card accent="mint" class="grid min-w-0 gap-3 rounded-2xl p-5">
     <h2 class="font-display text-lg font-semibold tracking-tight">Sichtbarkeit im Verzeichnis</h2>
     <Button variant="outline" class="justify-self-start" :disabled="busy" @click="request('load')">{{
-      contact || topic ? 'Neu laden' : 'Sichtbarkeit prüfen'
+      'Neu laden'
     }}</Button>
     <template v-if="contact">
       <p class="text-sm break-all">

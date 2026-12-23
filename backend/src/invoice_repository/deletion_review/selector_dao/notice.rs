@@ -6,8 +6,12 @@ use sea_query::{Expr, ExprTrait, extension::postgres::PgFunc};
 const ARRAY_ARMS: &[(&str, &[&str])] = &[
     ("x.kind='chat_message' and x.resource_id", &["chat_message"]),
     (
-        "x.kind in ('claim_confirmed', 'claim_cancelled') and x.resource_id",
-        &["claim_confirmed", "claim_cancelled"],
+        "x.kind in ('claim_confirmed', 'claim_cancelled', 'customer_order_lecturer_confirmed') and x.resource_id",
+        &[
+            "claim_confirmed",
+            "claim_cancelled",
+            "customer_order_lecturer_confirmed",
+        ],
     ),
     (
         "x.kind='session_reminder' and x.resource_id",

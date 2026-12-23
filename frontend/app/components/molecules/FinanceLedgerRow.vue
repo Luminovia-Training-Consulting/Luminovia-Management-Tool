@@ -28,7 +28,7 @@ function statusVariant(status: LedgerRow['status']) {
 }
 </script>
 <template>
-  <Card accent="yellow" class="space-y-2 rounded-2xl wrap-anywhere">
+  <Card accent="yellow" class="list-row-virtual space-y-2 rounded-2xl wrap-anywhere">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="min-w-0 space-y-1">
         <div class="flex flex-wrap items-center gap-2">

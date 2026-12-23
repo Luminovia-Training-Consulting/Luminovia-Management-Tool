@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatError, chatPage, chatRequest, chatRooms, filterRooms } from '../app/lib/chat-history'
+import { chatError, chatKinds, chatPage, chatRequest, chatRooms, filterRooms } from '../app/lib/chat-history'
 
 const room = '8e3e2681-95a8-459b-8173-3ad83903e868'
 const other = 'ad38f68b-1598-43b6-9e31-42b988086cf6'
@@ -31,8 +31,12 @@ const visible = {
 describe('Persönliche Chatliste', () => {
   it('only decorates currently visible rooms and excludes cleared conversations', () => {
     const rooms = chatRooms([visible, { ...visible, id: hidden, personal_deleted: true }], [other, hidden])
-    expect(rooms.map((item) => item.id)).toEqual([room])
+    expect(rooms.map((item) => item.id)).toEqual([room, hidden])
+    expect(filterRooms(rooms, '', false, false).map((item) => item.id)).toEqual([room])
     expect(rooms[0]?.archived).toBe(false)
+    expect(chatKinds.general).toBe('Dozierenden-Lounge')
+    expect(chatKinds.lecturer_course).toBe('Dozierenden-Kursraum')
+    expect(chatKinds.participant_course).toBe('Teilnehmenden-Kursraum')
     expect(() => chatRooms([visible, visible], [])).toThrow()
   })
 

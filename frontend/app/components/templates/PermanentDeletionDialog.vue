@@ -36,8 +36,13 @@ const emit = defineEmits<{
 const titles: Record<DeletableKind, string> = {
   account: 'Account endgültig löschen',
   contract: 'Vertrag endgültig löschen',
+  course_run: 'Durchführung endgültig löschen',
+  course_template: 'Kursvorlage endgültig löschen',
   document: 'Dokument endgültig löschen',
+  job: 'Auftrag endgültig löschen',
   organisation: 'Unternehmen endgültig löschen',
+  topic: 'Thema endgültig löschen',
+  organisation_contact: 'Ansprechperson endgültig löschen',
 }
 const failureMessages = {
   session: 'Deine Sitzung hat sich geändert. Bitte melde dich erneut an.',

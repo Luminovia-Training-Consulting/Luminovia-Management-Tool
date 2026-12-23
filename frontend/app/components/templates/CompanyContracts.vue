@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useRuntimeConfig } from '#app'
-import { ref, shallowRef, onScopeDispose } from 'vue'
+import { onMounted, onScopeDispose, ref, shallowRef } from 'vue'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ContractUpload from '~/components/molecules/ContractUpload.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -17,7 +18,13 @@ import {
 import type { CompanyContext } from '~/lib/company-directory'
 import { downloadContract } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
-const props = defineProps<{ ctx: CompanyContext; company: ContractCompany; management?: boolean }>()
+import { formatDateDe } from '~/lib/format-cache'
+const props = defineProps<{
+  ctx: CompanyContext
+  company: ContractCompany
+  management?: boolean
+  autoOpen?: boolean
+}>()
 const config = useRuntimeConfig().public
 const controller = new AbortController()
 const ctx = { ...props.ctx, signal: AbortSignal.any([controller.signal, props.ctx.signal]) }
@@ -37,7 +44,7 @@ function formatDate(value: string) {
   const iso = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value + 'T00:00:00Z' : value
   const time = Date.parse(iso)
   if (!Number.isFinite(time)) return value
-  return new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(time))
+  return formatDateDe(time, 'UTC')
 }
 async function load(reset = false) {
   if (reset) {
@@ -121,10 +128,17 @@ function download(row: CompanyContract) {
     }),
   )
 }
+onMounted(() => {
+  if (props.autoOpen && !open.value) {
+    open.value = true
+    void run(() => load(true))
+  }
+})
 </script>
 <template>
   <section class="grid min-w-0 gap-3 text-sm">
     <Button
+      v-if="!autoOpen"
       class="justify-self-start whitespace-normal wrap-anywhere"
       variant="outline"
       :disabled="busy"
@@ -132,6 +146,12 @@ function download(row: CompanyContract) {
       @click="toggle"
       >{{ management ? 'Rahmenverträge' : company.name }}</Button
     >
+    <div v-else class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-semibold">{{ management ? 'Rahmenverträge' : company.name }}</h3>
+      <Button variant="outline" size="sm" :disabled="busy" @click="run(() => load(true))">
+        Liste aktualisieren
+      </Button>
+    </div>
     <template v-if="open">
       <Alert v-if="error" tone="destructive">{{ error }}</Alert>
       <Alert v-if="notice" tone="success">{{ notice }}</Alert>
@@ -188,14 +208,7 @@ function download(row: CompanyContract) {
             </div>
           </template>
         </article>
-        <Button
-          v-if="more"
-          variant="outline"
-          class="justify-self-start"
-          :disabled="busy"
-          @click="run(() => load())"
-          >Weitere Verträge laden</Button
-        >
+        <InfiniteSentinel v-if="more && !busy && !error" @visible="run(() => load())" />
       </template>
     </template>
   </section>

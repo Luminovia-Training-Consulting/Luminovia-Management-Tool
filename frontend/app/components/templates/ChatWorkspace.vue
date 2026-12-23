@@ -1,18 +1,31 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from '#app'
 import { MessageSquare } from 'lucide-vue-next'
-import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import SearchField from '~/components/atoms/SearchField.vue'
+import AsyncState from '~/components/molecules/AsyncState.vue'
 import ChatDirectoryPane from '~/components/organisms/ChatDirectoryPane.vue'
-import ChatContactsPanel from '~/components/templates/ChatContactsPanel.vue'
 import ChatThreadPane from '~/components/templates/ChatThreadPane.vue'
-import ChatTools from '~/components/templates/ChatTools.vue'
+const ChatContactsPanel = defineAsyncComponent(() => import('~/components/templates/ChatContactsPanel.vue'))
+const ChatTools = defineAsyncComponent(() => import('~/components/templates/ChatTools.vue'))
+import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import { useChatFilters } from '~/composables/chat/useChatFilters'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
-import { chatError, type ChatError, type ChatRoom } from '~/lib/chat-history'
-import { chatDirectory } from '~/lib/chat-portal'
+import { readRequest } from '~/lib/chat-actions'
+import {
+  chatError,
+  chatPage,
+  chatTime,
+  type ChatError,
+  type ChatMessage,
+  type ChatRoom,
+} from '~/lib/chat-history'
+import { clearRooms, loungeAccess, openLounge, type ChatRpc } from '~/lib/chat-management'
+import { sessionRequest } from '~/lib/order-request'
+import { chatDirectory, executeChat, readConversation } from '~/lib/chat-portal'
 
 const client = usePortal()
 const { authenticated, session, permissions } = usePortalAuth()
@@ -52,6 +65,9 @@ const directoryError = ref<ChatError>()
 const pinsAvailable = ref(false)
 const refreshVersion = ref(0)
 const threadBusy = ref(false)
+const lounge = ref(false)
+const removing = ref(false)
+const notice = ref('')
 const directoryToolOpen = ref(false)
 const contactsOpen = ref(false)
 const contactTarget = computed(() =>
@@ -61,13 +77,27 @@ const contactTarget = computed(() =>
       ? route.query.contact.toLowerCase()
       : '',
 )
+const threadSearch = ref('')
+const searchResults = shallowRef<ChatMessage[]>([])
+const searchLoading = ref(false)
+const searchError = ref<ChatError>()
+const searchedTerm = ref('')
+const searchRetry = ref(0)
 let directory: AbortController | undefined
+let searchController: AbortController | undefined
+let autoReadController: AbortController | undefined
+let lastAutoRead = ''
 let checkedAt = 0
 
 async function changed(room?: string, leave = false) {
   directoryToolOpen.value = false
   const origin = selectedId.value
-  if (leave) select()
+  if (leave && origin) {
+    rooms.value = rooms.value.map((item) => (item.id === origin ? { ...item, personal_deleted: true } : item))
+    select()
+  } else if (leave) {
+    select()
+  }
   await refresh()
   if (room && origin === selectedId.value && rooms.value.some((item) => item.id === room)) select(room)
 }
@@ -94,6 +124,46 @@ function revokeRoom(roomId: string) {
   void refresh()
 }
 
+function rpcFor(signal: AbortSignal): ChatRpc | undefined {
+  const owner = session.value
+  if (!client || !owner) return undefined
+  return (name, args = {}) => sessionRequest(client, owner, name, args, signal)
+}
+async function enterLounge() {
+  const run = rpcFor(new AbortController().signal)
+  if (!run || removing.value) return
+  removing.value = true
+  notice.value = ''
+  try {
+    const target = await openLounge(run, rooms.value)
+    if (!rooms.value.some((item) => item.id === target)) await refresh()
+    select(target)
+  } catch {
+    notice.value = 'Die Dozierenden-Lounge konnte nicht geöffnet werden.'
+  } finally {
+    removing.value = false
+  }
+}
+async function removeMany(ids: string[]) {
+  const run = rpcFor(new AbortController().signal)
+  if (!run || removing.value) return
+  removing.value = true
+  notice.value = ''
+  try {
+    const failed = await clearRooms(run, rooms.value, ids)
+    if (ids.includes(selectedId.value) && !failed.includes(selectedId.value)) select()
+    rooms.value = rooms.value.map((item) =>
+      ids.includes(item.id) && !failed.includes(item.id) ? { ...item, personal_deleted: true } : item,
+    )
+    if (failed.length) notice.value = failed.length + ' Chat(s) konnten nicht entfernt werden.'
+    void refresh()
+  } catch {
+    notice.value = 'Chats konnten nicht entfernt werden.'
+  } finally {
+    removing.value = false
+  }
+}
+
 async function refresh() {
   directory?.abort()
   directory = new AbortController()
@@ -110,6 +180,10 @@ async function refresh() {
     const previous = selected.value
     if (facets.value) retryFilters.value++
     rooms.value = result.rooms
+    const run = rpcFor(signal)
+    lounge.value =
+      result.rooms.some((item) => item.kind === 'general') ||
+      (!!run && (await loungeAccess(run, actor.value).catch(() => false)))
     if (previous && previous.id === selected.value?.id) {
       if (previous.archived !== selected.value.archived) archive.value = selected.value.archived
       refreshVersion.value++
@@ -145,9 +219,99 @@ watch(
 watch(
   () => selected.value?.id,
   (room) => {
+    threadSearch.value = ''
+    searchResults.value = []
+    searchError.value = undefined
+    searchedTerm.value = ''
     if (room) archive.value = selected.value?.archived ?? false
   },
   { flush: 'sync' },
+)
+watch(
+  [() => selected.value?.id, () => selected.value?.unread_count, anchor, actor],
+  ([roomId, unreadCount, messageAnchor, userId]) => {
+    autoReadController?.abort()
+    const room = selected.value
+    if (
+      !roomId ||
+      !room ||
+      !userId ||
+      !client ||
+      !session.value ||
+      messageAnchor !== undefined ||
+      room.personal_deleted ||
+      !unreadCount ||
+      unreadCount <= 0
+    )
+      return
+    const signature = `${room.id}:${unreadCount}:${room.last_message_at ?? ''}`
+    if (signature === lastAutoRead) return
+    lastAutoRead = signature
+    const controller = new AbortController()
+    autoReadController = controller
+    const owner = session.value
+    void (async () => {
+      try {
+        const page = await readConversation({ client, session: owner, signal: controller.signal }, room.id)
+        const latest = page[0]
+        if (controller.signal.aborted || !latest) return
+        await executeChat({ client, session: owner, signal: controller.signal }, readRequest(room, latest))
+        if (controller.signal.aborted) return
+        rooms.value = rooms.value.map((item) =>
+          item.id === room.id ? { ...item, unread_count: 0, manual_unread: false, unread: false } : item,
+        )
+      } catch {
+        // Best-effort UX; manual read/unread controls remain available.
+      }
+    })()
+  },
+  { immediate: true },
+)
+watch(
+  [() => selected.value?.id, threadSearch, actor, searchRetry],
+  ([roomId, rawTerm, userId], _, onCleanup) => {
+    searchController?.abort()
+    searchError.value = undefined
+    const term = rawTerm.trim()
+    if (!roomId || !userId || !client || !session.value || !term) {
+      searchLoading.value = false
+      searchResults.value = []
+      searchedTerm.value = ''
+      return
+    }
+    searchLoading.value = true
+    const owner = session.value
+    const timer = setTimeout(() => {
+      const controller = new AbortController()
+      searchController = controller
+      void (async () => {
+        try {
+          const data = await sessionRequest(
+            client,
+            owner,
+            'chat_history_page',
+            { p_room_id: roomId, p_before_at: null, p_before_id: null, p_search: term },
+            controller.signal,
+          )
+          if (controller.signal.aborted) return
+          searchResults.value = chatPage(data, roomId).filter((item) => !item.deleted_at)
+          searchedTerm.value = term
+        } catch (error) {
+          if (!controller.signal.aborted) {
+            searchResults.value = []
+            searchedTerm.value = term
+            searchError.value = chatError(error)
+          }
+        } finally {
+          if (!controller.signal.aborted) searchLoading.value = false
+        }
+      })()
+    }, 300)
+    onCleanup(() => {
+      clearTimeout(timer)
+      searchController?.abort()
+    })
+  },
 )
 watch([anchor], () => (directoryToolOpen.value = false))
 
@@ -159,6 +323,8 @@ onMounted(() => window.addEventListener('focus', focus))
 onScopeDispose(() => {
   window.removeEventListener('focus', focus)
   directory?.abort()
+  searchController?.abort()
+  autoReadController?.abort()
 })
 </script>
 
@@ -178,15 +344,19 @@ onScopeDispose(() => {
       :has-selected="!!selected"
       :directory-loading="directoryLoading"
       :directory-error="directoryError"
-      :action-busy="threadBusy"
+      :action-busy="threadBusy || removing"
       :pins-available="pinsAvailable"
       :categories="categories"
       :choices="choices"
       :facets-loaded="!!facets"
       :facet-status="facetStatus"
       :show-filters="showFilters"
+      :lounge-available="lounge"
+      :lounge-active="selected?.kind === 'general'"
       @open-directory="directoryToolOpen = true"
       @open-contacts="contactsOpen = true"
+      @open-lounge="enterLounge"
+      @remove="removeMany"
       @refresh="refresh"
       @toggle-filters="toggleFilters"
       @retry-filters="retryFilters++"
@@ -204,24 +374,68 @@ onScopeDispose(() => {
         />
       </template>
     </ChatDirectoryPane>
-    <ChatThreadPane
+    <div
       v-if="selected && actor"
-      :actor="actor"
-      :scope="scope"
-      :room="selected"
-      :anchor="anchor"
-      :pins-available="pinsAvailable"
-      :order="rooms.filter((r) => r.pinned).map((r) => r.id)"
-      :refresh-version="refreshVersion"
-      :hidden-on-mobile="contactsOpen"
-      @context="select(selected.id, $event)"
-      @close="select()"
-      @refresh="refresh"
-      @busy="threadBusy = $event"
-      @denied="removeRoom"
-      @revoke="revokeRoom"
-      @changed="changed"
-    />
+      class="flex min-h-0 min-w-0 flex-1 flex-col"
+      :class="contactsOpen ? 'hidden lg:flex' : ''"
+    >
+      <div class="flex flex-wrap items-center gap-2 border-b border-hairline/80 bg-card px-3 py-2">
+        <SearchField
+          v-model="threadSearch"
+          class="min-w-44 flex-1"
+          label="Nachrichten im Gespräch durchsuchen"
+          placeholder="Im Verlauf suchen"
+        />
+        <Button v-if="threadSearch.trim()" size="sm" variant="ghost" @click="threadSearch = ''"
+          >Suche leeren</Button
+        >
+      </div>
+      <div
+        v-if="threadSearch.trim()"
+        class="max-h-48 overflow-y-auto border-b border-hairline/80 bg-surface-muted/40 p-2 text-sm"
+        aria-label="Suchtreffer im Gespräch"
+      >
+        <AsyncState v-if="searchLoading" state="loading" />
+        <AsyncState v-else-if="searchError" :state="searchError" @retry="searchRetry++" />
+        <p v-else-if="!searchResults.length" class="px-2 py-1 text-xs text-muted-foreground" role="status">
+          Keine Treffer für „{{ searchedTerm }}“.
+        </p>
+        <ul v-else class="divide-y divide-hairline/80">
+          <li v-for="hit in searchResults" :key="hit.id" class="py-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-auto w-full justify-start gap-2 px-2 py-1.5 text-left whitespace-normal"
+              @click="select(selected.id, hit.id)"
+            >
+              <span class="grid min-w-0 flex-1 gap-0.5">
+                <span class="text-xs font-semibold text-muted-foreground"
+                  >{{ hit.sender_name }} · {{ chatTime(hit.created_at) }}</span
+                >
+                <span class="line-clamp-2 font-normal wrap-anywhere">{{ hit.body || 'Anhang' }}</span>
+              </span>
+            </Button>
+          </li>
+        </ul>
+      </div>
+      <ChatThreadPane
+        :actor="actor"
+        :scope="scope"
+        :room="selected"
+        :anchor="anchor"
+        :pins-available="pinsAvailable"
+        :order="rooms.filter((r) => r.pinned).map((r) => r.id)"
+        :refresh-version="refreshVersion"
+        :hidden-on-mobile="contactsOpen"
+        @context="select(selected.id, $event)"
+        @close="select()"
+        @refresh="refresh"
+        @busy="threadBusy = $event"
+        @denied="removeRoom"
+        @revoke="revokeRoom"
+        @changed="changed"
+      />
+    </div>
     <div v-else class="hidden flex-1 items-center justify-center p-6 lg:flex">
       <EmptyState
         :icon="MessageSquare"
@@ -231,6 +445,7 @@ onScopeDispose(() => {
       />
     </div>
   </Card>
+  <p v-if="notice" role="alert" class="mt-2 text-sm text-destructive">{{ notice }}</p>
   <ChatTools
     v-if="directoryToolOpen && actor"
     :actor="actor"

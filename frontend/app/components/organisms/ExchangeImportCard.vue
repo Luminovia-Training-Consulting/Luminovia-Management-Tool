@@ -26,6 +26,7 @@ defineEmits<{
   files: [files: File[]]
   check: []
   reset: []
+  applyCompanyAll: []
 }>()
 </script>
 
@@ -34,16 +35,23 @@ defineEmits<{
     <h3 class="flex items-center gap-2 font-display text-lg font-semibold tracking-tight">
       <FileUp class="size-5 text-tone" aria-hidden="true" />JSON importieren
     </h3>
-    <FieldLabel label="Zielunternehmen">
-      <Select v-model="company" :disabled="locked">
-        <option value="">
-          {{ access.scope === 'staff' ? 'Ohne Unternehmen (nur freie Kurse)' : 'Unternehmen wählen' }}
-        </option>
-        <option v-for="c in access.companies" :key="c.id" :value="c.id">
-          {{ c.name }}
-        </option>
-      </Select>
-    </FieldLabel>
+    <div class="grid min-w-0 gap-2">
+      <FieldLabel label="Zielunternehmen">
+        <Select v-model="company" :disabled="locked">
+          <option value="">
+            {{ access.scope === 'staff' ? 'Ohne Unternehmen (nur freie Kurse)' : 'Unternehmen wählen' }}
+          </option>
+          <option v-for="c in access.companies" :key="c.id" :value="c.id">
+            {{ c.name }}
+          </option>
+        </Select>
+      </FieldLabel>
+      <div v-if="entryCount && !locked && (access.scope === 'staff' || company)" class="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" shape="pill" @click="$emit('applyCompanyAll')">
+          Unternehmen für alle übernehmen
+        </Button>
+      </div>
+    </div>
     <FilePicker
       label="Kursdateien auswählen"
       accept=".json,.zip"

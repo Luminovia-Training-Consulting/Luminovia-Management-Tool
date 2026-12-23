@@ -126,6 +126,60 @@ async fn deletable(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 
+fn valid_name(raw: &Value) -> Result<&str> {
+    let name = raw.as_str().ok_or(BAD)?.trim_matches(' ');
+    if !(1..=200).contains(&name.chars().count())
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+    {
+        return Err(BAD);
+    }
+    Ok(name)
+}
+
+async fn lock_managed(db: &mut PgConnection, key: &str) -> Result<bool> {
+    use crate::invoice_repository::builder::{statement, uuid};
+    use sea_query::{Expr, ExprTrait, LockType, Query};
+    let (sql, args) = statement(
+        Query::select()
+            .column("id")
+            .from(("private", "filing_managed"))
+            .and_where(Expr::col("id").eq(uuid(key)))
+            .lock(LockType::Update),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .fetch_optional(db)
+        .await?
+        .is_some())
+}
+
+async fn update_managed(
+    db: &mut PgConnection,
+    key: &str,
+    name: Option<&str>,
+) -> Result<sqlx::postgres::PgQueryResult> {
+    use crate::invoice_repository::builder::{statement, uuid};
+    use sea_query::{Expr, ExprTrait, Query};
+    let mut query = Query::update();
+    query
+        .table(("private", "filing_managed"))
+        .and_where(Expr::col("id").eq(uuid(key)))
+        .and_where(Expr::col("deleted_at").is_null());
+    if let Some(name) = name {
+        query.value("original_name", Expr::val(name));
+    } else {
+        query.value(
+            "deleted_at",
+            Expr::val(jiff::Timestamp::now().to_string())
+                .cast_as("text")
+                .cast_as("timestamptz"),
+        );
+    }
+    let (sql, args) = statement(&query);
+    Ok(sqlx::query_with(sql, args).execute(db).await?)
+}
+
 pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
     let key = id(&p.p_id)?;
     let delete = p.p_delete.unwrap_or_default();
@@ -136,14 +190,7 @@ pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
         .await?
         .is_some();
     let change = if own {
-        let name = p.p_name.as_str().ok_or(BAD)?.trim_matches(' ');
-        if !(1..=200).contains(&name.chars().count())
-            || name
-                .chars()
-                .any(|c| c.is_control() || matches!(c, '/' | '\\'))
-        {
-            return Err(BAD);
-        }
+        let name = valid_name(&p.p_name)?;
         if delete {
             deletable(db).await?;
             crate::invoice_repository::scoped_activity_dao::Scoped::Delete
@@ -153,6 +200,14 @@ pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
             crate::invoice_repository::scoped_activity_dao::Scoped::Rename(name)
                 .execute(db)
                 .await?
+        }
+    } else if lock_managed(&mut *db, &key).await? {
+        if delete {
+            deletable(db).await?;
+            update_managed(db, &key, None).await?
+        } else {
+            let name = valid_name(&p.p_name)?;
+            update_managed(db, &key, Some(name)).await?
         }
     } else {
         if !delete {

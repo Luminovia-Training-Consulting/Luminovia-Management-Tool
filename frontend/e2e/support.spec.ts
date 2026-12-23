@@ -37,6 +37,10 @@ test('public help and scoped support remain isolated', async ({ page }) => {
     const path = new URL(request.url()).pathname.split('/').pop()!
     const reply = (json: unknown) => route.fulfill({ json })
     switch (path) {
+      case 'session_directory':
+        return reply(
+          request.postDataJSON()?.p_lookup === 'roles' ? ['admin'] : { id: actor, display_name: 'Ada' },
+        )
       case 'installation_capabilities':
         return reply({ edition: 'internal', lms_available: true })
       case 'academy_public_branding':
@@ -78,11 +82,21 @@ test('public help and scoped support remain isolated', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
   await signIn(page, ['support.manage'])
   await page.goto('/support')
+  await expect(page.locator('#main-content').getByRole('link', { name: 'Support-Posteingang' })).toBeVisible()
   await page.getByRole('link', { name: /Frage zum Konto/ }).click()
   await expect(page.getByRole('button', { name: 'Antworten' })).toBeVisible()
   await expect(page.getByText('Interner Text')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Interne Notiz' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Ticket löschen' })).toHaveCount(0)
+  await page.goto('/admin/platform/support')
+  for (const name of ['Aktiv', 'Rückmeldung ausstehend', 'Abgeschlossen', 'Alle Tickets'])
+    await expect(page.getByRole('tab', { name })).toBeVisible()
+  await page.getByRole('tab', { name: 'Alle Tickets' }).click()
+  await expect(page).toHaveURL(/status=$|status$/)
+  await expect(page.getByRole('link', { name: /Frage zum Konto/ })).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Tickets suchen' }).fill('Konto')
+  await expect(page.getByRole('link', { name: /Frage zum Konto/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Meine Tickets' })).toBeVisible()
   await page.goto('/support?new=1')
   await expect(page.getByRole('button', { name: 'Ticket erstellen' })).toBeDisabled()
   await page.goto('/admin/platform/support/' + id)

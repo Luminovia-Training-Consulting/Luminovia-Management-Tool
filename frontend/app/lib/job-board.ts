@@ -10,6 +10,11 @@ export type BoardContext = {
   signal: AbortSignal
 }
 export const columns = ['draft', 'published', 'filled', 'archived'] as const
+export const boardPageLimit = 50
+const boardLecturer = z.object({
+  id: z.uuid(),
+  display_name: z.string(),
+})
 const offer = z.object({
   id: z.uuid(),
   title: z.string(),
@@ -17,9 +22,49 @@ const offer = z.object({
   version: z.int().nonnegative(),
   capacity: z.int().positive(),
   confirmed_count: z.int().nonnegative(),
+  created_at: z.iso.datetime({ offset: true }).optional(),
+  course_run_id: z.uuid().nullish(),
+  assigned_lecturers: z.array(z.object({ id: z.uuid(), name: z.string() })).default([]),
   can_transition: z.boolean(),
 })
+const boardPageOffer = z
+  .object({
+    id: z.uuid(),
+    title: z.string(),
+    status: z.enum(columns),
+    version: z.int().nonnegative(),
+    capacity: z.int().positive(),
+    confirmed_count: z.int().nonnegative(),
+    created_at: z.iso.datetime({ offset: true }),
+    course_run_id: z.uuid().nullable(),
+    assigned_lecturers: z.array(boardLecturer).default([]),
+    can_transition: z.boolean(),
+  })
+  .transform((row) => ({
+    ...row,
+    assigned_lecturers: row.assigned_lecturers.map((person) => ({
+      id: person.id,
+      name: person.display_name,
+    })),
+  }))
+const boardPageSchema = z.object({
+  items: z.array(boardPageOffer).max(100),
+  has_more: z.boolean(),
+  next_before_at: z.iso.datetime({ offset: true }).nullable(),
+  next_before_id: z.uuid().nullable(),
+  lecturers: z.array(boardLecturer).max(500).default([]),
+})
 export type Offer = z.infer<typeof offer>
+export type BoardLecturer = z.infer<typeof boardLecturer>
+export type BoardPageParams = {
+  limit?: number
+  before_at?: string | null
+  before_id?: string | null
+  status?: Offer['status'] | null
+  search?: string | null
+  lecturer_id?: string | null
+}
+export type BoardPageResult = z.infer<typeof boardPageSchema>
 export type Move = { offer: Offer; target: Exclude<Offer['status'], 'filled'>; key: string }
 export function moveRequest(card: Offer, target: string, previous?: Move): Move {
   if (
@@ -52,7 +97,7 @@ async function requireManager(ctx: BoardContext) {
     )
   if (
     !permissions.includes('jobs.manage') ||
-    !roles.some((role) => role === 'admin' || role === 'management')
+    !roles.some((role) => role === 'admin' || role === 'owner' || role === 'management')
   )
     throw Object.assign(new Error('board_denied'), { code: '42501' })
 }
@@ -63,9 +108,48 @@ export async function readBoard(ctx: BoardContext) {
   if (new Set(rows.map((item) => item.id)).size !== rows.length) throw new Error('board_duplicate')
   return rows
 }
+export async function readBoardPage(
+  ctx: BoardContext,
+  params: BoardPageParams = {},
+): Promise<BoardPageResult> {
+  await requireManager(ctx)
+  const { client, session, signal } = ctx
+  const data = boardPageSchema.parse(
+    await sessionRequest(
+      client,
+      session,
+      'job_board_page',
+      {
+        p_limit: params.limit ?? boardPageLimit,
+        ...(params.before_at ? { p_before_at: params.before_at } : {}),
+        ...(params.before_id ? { p_before_id: params.before_id } : {}),
+        ...(params.status ? { p_status: params.status } : {}),
+        ...(params.search?.trim() ? { p_search: params.search.trim() } : {}),
+        ...(params.lecturer_id ? { p_lecturer_id: params.lecturer_id } : {}),
+      },
+      signal,
+    ),
+  )
+  if (new Set(data.items.map((item) => item.id)).size !== data.items.length)
+    throw new Error('board_duplicate')
+  if (data.has_more && (!data.next_before_at || !data.next_before_id)) throw new Error('board_cursor_invalid')
+  return data
+}
 export async function transition(ctx: BoardContext, move: Move) {
   const board = await readBoard(ctx)
-  const current = board.find((row) => row.id === move.offer.id)
+  let current = board.find((row) => row.id === move.offer.id)
+  if (!current && board.length === 500) {
+    try {
+      const page = await readBoardPage(ctx, {
+        limit: 100,
+        status: move.offer.status,
+        search: move.offer.title,
+      })
+      current = page.items.find((row) => row.id === move.offer.id)
+    } catch {
+      current = undefined
+    }
+  }
   if (
     !current ||
     current.version !== move.offer.version ||

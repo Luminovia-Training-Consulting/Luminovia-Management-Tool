@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref, shallowRef, computed, watch } from 'vue'
+import { ref, shallowRef, computed, defineAsyncComponent, watch } from 'vue'
 import { useRoute, useRouter } from '#app'
 import { z } from 'zod'
 import { DateTime } from 'luxon'
-import AppointmentEditor from '~/components/templates/AppointmentEditor.vue'
-import AgendaTools from './AgendaTools.vue'
+import { getDateTimeFormatter } from '~/lib/format-cache'
+import { cachedRead, invalidateQueryCache } from '~/lib/query-cache'
 import { agendaRange } from '~/lib/agenda-tools'
 import { globalEventCalendarFile } from '../../../shared/calendar/ical'
 import { saveBlob } from '~/lib/document-download'
@@ -31,6 +31,9 @@ import AgendaResults from '~/components/organisms/AgendaResults.vue'
 import AgendaDetailPanel from '~/components/organisms/AgendaDetailPanel.vue'
 import { monthDays, monthlyAppointments, readColors } from '~/lib/agenda-display'
 import { useCourseQuery } from '~/composables/useCourseQuery'
+
+const AppointmentEditor = defineAsyncComponent(() => import('~/components/templates/AppointmentEditor.vue'))
+const AgendaTools = defineAsyncComponent(() => import('./AgendaTools.vue'))
 
 const props = defineProps<{ compact?: boolean }>()
 const client = usePortal()
@@ -84,14 +87,19 @@ function edit(item?: Appointment) {
   saved.value = false
 }
 function completed(date: string) {
+  invalidateQueryCache('agenda')
   editor.value = undefined
   saved.value = true
   search.value = ''
   if (date && date !== day.value) navigate(date, false, '')
   else refresh.value++
 }
+function toolsChanged() {
+  invalidateQueryCache('agenda')
+  refresh.value++
+}
 const message = ref<string>()
-const selected = ref<Appointment>()
+const selected = shallowRef<Appointment>()
 const meeting = computed(() => meetingHref(selected.value?.personal?.meeting ?? ''))
 const items = shallowRef<Appointment[]>([])
 const visible = computed(() => filterAgenda(items.value, search.value, run.value))
@@ -99,10 +107,28 @@ const monthRows = computed(() => monthlyAppointments(days.value, zone.value, vis
 const weekRows = computed(() =>
   monthly.value ? undefined : monthlyAppointments(weekDays.value, zone.value, visible.value),
 )
-function open(item: Appointment) {
-  if (item.run && !item.job) void router.push({ path: '/courses', query: { run: item.run, view: 'course' } })
-  else selected.value = item
+function open(item: Appointment, clickedDay?: string) {
+  selected.value = item
+  const key = clickedDay && calendarDate(clickedDay) ? clickedDay : dayKey(new Date(item.start))
+  if (monthly.value && key !== day.value && calendarDate(key)) navigate(key)
 }
+function selectDay(key: string) {
+  selected.value = undefined
+  navigate(key)
+  const only = monthRows.value.get(key)
+  if (only?.length === 1) selected.value = only[0]
+}
+watch([day, visible], () => {
+  const current = selected.value
+  if (!current) return
+  const present = visible.value.some((row) => row.id === current.id && !!row.job === !!current.job)
+  const sameDay =
+    !monthly.value ||
+    Boolean(
+      monthRows.value.get(day.value)?.some((row) => row.id === current.id && !!row.job === !!current.job),
+    )
+  if (!present || !sameDay) selected.value = undefined
+})
 const hasMonthRows = computed(() => {
   for (const list of monthRows.value.values()) if (list.length) return true
   return false
@@ -115,9 +141,10 @@ const display = computed(() => {
 })
 const status = ref<'loading' | 'unavailable' | 'denied' | 'empty'>()
 const refresh = ref(0)
-const date = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })
-const full = computed(
-  () => new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone: zone.value }),
+let lastRefresh = 0
+const date = getDateTimeFormatter('de-DE', { day: 'numeric', month: 'short', year: 'numeric' })
+const full = computed(() =>
+  getDateTimeFormatter('de-DE', { dateStyle: 'medium', timeStyle: 'short', timeZone: zone.value }),
 )
 const selectedRange = computed(() =>
   selected.value
@@ -151,7 +178,9 @@ watch([range, shared, () => session.value?.user.id], () => {
 })
 watch(
   [range, () => (authenticated.value ? session.value?.user.id : undefined), shared, refresh],
-  async ([{ start: from, end: to }, actor, courses], _, cleanup) => {
+  async ([{ start: from, end: to }, actor, courses, currentRefresh], _, cleanup) => {
+    const force = currentRefresh > 0 && currentRefresh !== lastRefresh
+    lastRefresh = currentRefresh
     selected.value = undefined
     message.value = undefined
     items.value = []
@@ -163,16 +192,24 @@ watch(
     cleanup(() => controller.abort())
     status.value = 'loading'
     const { signal } = controller
-    const sources = courses
-      ? [courseRows(client, from, to, signal), eventRows(client, from, to, signal)]
-      : [
-          windowRows(client, actor, 'personal', from, to, signal),
-          assignmentRows(client, actor, from, to, signal),
-        ]
+    const scope = courses ? 'courses' : 'personal'
+    const fromIso = from.toISOString()
+    const toIso = to.toISOString()
+    const sources: Array<{ name: string; load: (sharedSignal: AbortSignal) => Promise<Appointment[]> }> =
+      courses
+        ? [
+            { name: 'courses', load: (s) => courseRows(client, from, to, s) },
+            { name: 'events', load: (s) => eventRows(client, from, to, s) },
+          ]
+        : [
+            { name: 'personal', load: (s) => windowRows(client, actor, 'personal', from, to, s) },
+            { name: 'assignments', load: (s) => assignmentRows(client, actor, from, to, s) },
+          ]
     // Show one source while the other is still loading. Never append an obsolete week.
     const results = await Promise.allSettled(
       sources.map(async (source) => {
-        const batch = await source
+        const key = `agenda-src:${scope}:${source.name}:${fromIso}:${toIso}`
+        const batch = await cachedRead({ userId: actor, key, ttlMs: 30_000, force, signal }, source.load)
         if (!signal.aborted && batch.length) {
           items.value = items.value.concat(batch).sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
         }
@@ -238,7 +275,7 @@ watch(
             :from="range.start"
             :to="range.end"
             @colors="palette = $event"
-            @changed="refresh++"
+            @changed="toolsChanged"
           />
         </AgendaSearchBar>
         <p class="text-xs text-muted-foreground">Zeitzone · {{ zone }}</p>
@@ -259,7 +296,7 @@ watch(
         :items="items"
         :display="display"
         @retry="refresh++"
-        @navigate="navigate($event)"
+        @navigate="selectDay"
         @select="selected = $event"
         @open="open"
       />

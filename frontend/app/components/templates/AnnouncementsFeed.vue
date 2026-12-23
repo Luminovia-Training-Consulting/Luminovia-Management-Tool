@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
+import { Bell } from 'lucide-vue-next'
 import { ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import PageHeader from '~/components/atoms/PageHeader.vue'
@@ -107,8 +108,11 @@ async function confirm(item: Announcement) {
       title="Ankündigungen"
       description="Aktuelle Hinweise und wichtige Mitteilungen."
     >
-      <template v-if="allowed" #actions>
-        <Button as-child variant="tinted" shape="pill">
+      <template #actions>
+        <Button as-child variant="outline" shape="pill">
+          <RouterLink to="/notifications"><Bell aria-hidden="true" />Benachrichtigungen</RouterLink>
+        </Button>
+        <Button v-if="allowed" as-child variant="tinted" shape="pill">
           <RouterLink to="/admin/announcements">Verwalten</RouterLink>
         </Button>
       </template>
