@@ -78,9 +78,9 @@ pub(super) fn start_tasks() -> SelectStatement {
             .columns([
                 ("t", "due_at"),
                 ("t", "completed_at"),
-                ("t", "archived_at"),
                 ("t", "version"),
                 ("t", "created_at"),
+                ("t", "archived_at"),
             ])
             .from_as(("private", "course_readiness_tasks"), "t"),
         "t",

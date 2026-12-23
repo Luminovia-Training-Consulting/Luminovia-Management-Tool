@@ -165,9 +165,9 @@ mod scope {
             ])
             .expr_as(grant("courses.manage"), "manager")
             .expr_as(client.clone().or(company_member.clone()), "client")
-            .expr_as(company_member, "company_manager")
             .expr_as(teacher(), "teacher")
             .expr_as(learner(), "learner")
+            .expr_as(company_member, "company_manager")
             .from_as(("public", "course_runs"), "r")
             .join_as(
                 InnerJoin,
