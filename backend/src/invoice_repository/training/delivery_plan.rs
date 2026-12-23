@@ -18,6 +18,9 @@ pub(crate) struct Edit {
     p_course_run_id: String,
     p_expected_revision: i32,
     p_payload: Plan,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+    p_admin_override: bool,
 }
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -97,12 +100,13 @@ pub(in crate::invoice_repository) fn resolve(
     Ok(input)
 }
 pub(super) async fn save(db: &mut PgConnection, req: Edit) -> Result<Value> {
-    apply(
+    apply_with_override(
         db,
         &req.p_course_run_id,
         req.p_expected_revision,
         req.p_payload,
         false,
+        req.p_admin_override,
     )
     .await?;
     delivery(db, &req.p_course_run_id).await
@@ -114,13 +118,27 @@ pub(in crate::invoice_repository) async fn apply(
     plan: Plan,
     will_publish: bool,
 ) -> Result<()> {
+    apply_with_override(db, id, expected, plan, will_publish, false).await
+}
+async fn apply_with_override(
+    db: &mut PgConnection,
+    id: &str,
+    expected: i32,
+    plan: Plan,
+    will_publish: bool,
+    admin_override: bool,
+) -> Result<()> {
     parse_uuid_bytes(id).map_err(|_| BAD)?;
     if expected < 0 || plan.overrides.len() > 60 {
         return Err(BAD);
     }
     let (before, published, company) = super::delivery_view::for_plan(db, id).await?;
     let check = will_publish || published;
-    if before["can_edit"] != true || before["revision"] != expected {
+    if admin_override && before["can_admin_override"] != true {
+        return Err(ReadError::Denied);
+    }
+    let can_edit = before["can_edit"] == true || admin_override;
+    if !can_edit || before["revision"] != expected {
         return Err(ReadError::Conflict);
     }
     let needs_locations = plan
@@ -191,4 +209,28 @@ pub(in crate::invoice_repository) async fn apply(
             plan.overrides_enabled,
         )
         .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edit_admin_override_defaults_false_and_accepts_true() {
+        let default_edit: Edit = serde_json::from_value(json!({
+            "p_course_run_id": "00000000-0000-0000-0000-000000000001",
+            "p_expected_revision": 0,
+            "p_payload": { "defaults": {}, "overrides_enabled": false, "overrides": {} }
+        }))
+        .unwrap();
+        assert!(!default_edit.p_admin_override);
+        let override_edit: Edit = serde_json::from_value(json!({
+            "p_course_run_id": "00000000-0000-0000-0000-000000000001",
+            "p_expected_revision": 0,
+            "p_payload": { "defaults": {}, "overrides_enabled": false, "overrides": {} },
+            "p_admin_override": true
+        }))
+        .unwrap();
+        assert!(override_edit.p_admin_override);
+    }
 }

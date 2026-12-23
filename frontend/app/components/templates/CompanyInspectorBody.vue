@@ -40,6 +40,7 @@ import { deliveryError, locationLabel, venueDraft, type VenueDraft } from '~/lib
 import { presetVenues } from '~/lib/course-presets'
 import { courseRpc } from '~/lib/course-request'
 import { deletionAccess, type DeletableKind } from '~/lib/entity-removal'
+import type { AccountStatusMeta } from '~/lib/people-directory'
 import { invalidateQueryCache } from '~/lib/query-cache'
 import type { Venue } from '../../../shared/courses/delivery-schema'
 
@@ -63,6 +64,8 @@ const props = defineProps<{
     more: boolean
     failure?: 'unavailable' | 'denied'
   }
+  memberMeta?: Record<string, AccountStatusMeta>
+  memberMetaLoading?: boolean
   states: Record<string, CompanySetup>
   busy: string
   blocking?: boolean
@@ -71,13 +74,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   cancel: []
-  saved: []
+  saved: [id?: string, note?: string]
   'start-edit': []
   'toggle-block': []
   'refresh-contacts': []
   'load-contacts': []
   'edit-contact': [contact: CompanyContact | null]
   'load-members': [reset?: boolean]
+  'refresh-member-meta': []
   setup: [member: CompanyEmployee]
 }>()
 
@@ -402,7 +406,7 @@ function confirmBlock() {
     :company="selected"
     :person="contact"
     @cancel="$emit('cancel')"
-    @saved="$emit('saved')"
+    @saved="(id, note) => $emit('saved', id, note)"
   />
   <template v-else>
     <div class="grid gap-2">
@@ -553,6 +557,8 @@ function confirmBlock() {
           :actor="actor"
           :company="selected"
           :states="states"
+          :member-meta="memberMeta"
+          :member-meta-loading="memberMetaLoading"
           :busy="busy || unlinkBusy"
           :can-delete="deletable.includes('account')"
           :can-unlink="canUnlinkMembers"
@@ -560,6 +566,7 @@ function confirmBlock() {
           @unlink="unlinkMember"
           @remove="removal = { kind: 'account', id: $event.id, label: $event.display_name || 'Firmenkonto' }"
           @load="$emit('load-members')"
+          @refresh-meta="$emit('refresh-member-meta')"
         />
       </template>
 

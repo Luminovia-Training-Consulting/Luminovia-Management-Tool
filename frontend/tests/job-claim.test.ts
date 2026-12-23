@@ -155,9 +155,11 @@ describe('Auftragsannahme', () => {
     expect(await acceptOffer(ctx, offer, consent, key)).toBe('conflict')
     expect(rpc.mock.calls.map(([name]) => name)).not.toContain('claim_job')
   })
-  it('stops work on stale sessions, cancellation or missing receipts', async () => {
+  it('stops work on different users, cancellation or missing receipts', async () => {
     const { ctx, rpc, controller, getSession } = fixture()
-    getSession.mockResolvedValueOnce({ data: { session: { ...ctx.session, access_token: 'new' } } })
+    getSession.mockResolvedValue({
+      data: { session: { ...ctx.session, user: { id: claim }, access_token: 'new' } as Session },
+    })
     await expect(acceptOffer(ctx, offer, consent, key)).rejects.toThrow('session_changed')
     controller.abort()
     await expect(acceptOffer(ctx, offer, consent, key)).rejects.toThrow()
@@ -165,6 +167,33 @@ describe('Auftragsannahme', () => {
     await expect(
       acceptOffer(fixture({ claim_job: { status: 'confirmed' } }).ctx, offer, consent, key),
     ).rejects.toThrow('claim_receipt')
+  })
+  it('treats assigned_lecturers or confirmed lifecycle claims as accepted even when ownAllocation is null', async () => {
+    const courseRunId = '9d9f6f85-8f2a-4bb7-98b8-6f44a2a0be01'
+    const assignedJob = {
+      ...offer,
+      course_run_id: courseRunId,
+      assigned_lecturers: [{ id: actor, name: 'Test Lecturer' }],
+    }
+    const { ctx: listedCtx } = fixture()
+    await expect(inspectOffer(listedCtx, assignedJob)).resolves.toMatchObject({
+      state: 'accepted',
+      jobId: id,
+      courseRunId,
+    })
+
+    const { ctx: lifecycleCtx } = fixture({
+      session_directory: ['admin'],
+      job_lifecycle: { claims: [{ lecturer_id: actor, status: 'confirmed', created_at: starts_at }] },
+      job_related_navigation: { course_id: courseRunId },
+    })
+    const staffCtx = { ...lifecycleCtx, permissions: ['jobs.manage'] }
+    await expect(inspectOffer(staffCtx, { ...offer, confirmed_count: 1 })).resolves.toMatchObject({
+      state: 'accepted',
+      jobId: id,
+      courseRunId,
+      confirmedAt: starts_at,
+    })
   })
   it('requests personal changes in pages of 25, using the lookahead solely for pagination', async () => {
     const events = Array.from({ length: 26 }, () => ({

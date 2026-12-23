@@ -16,7 +16,10 @@ import SearchField from '~/components/atoms/SearchField.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Select from '~/components/ui/Select.vue'
+import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 const props = withDefaults(
   defineProps<{
     ctx: CompanyContext
@@ -36,22 +39,56 @@ const selected = shallowRef<CompanyLecturerBlock>(),
   candidate = ref(''),
   search = ref(''),
   applied = ref(''),
-  blockedOnly = ref(false)
+  statusFilter = ref<'all' | 'allowed' | 'blocked' | 'pool'>('all'),
+  selectedIds = shallowRef<string[]>([]),
+  confirmBulk = ref<'block' | 'unblock' | null>(null)
 const pending = ref(''),
   busy = ref(false),
   notice = ref(''),
   noticeTone = ref<'info' | 'success' | 'destructive'>('info')
+const memberIds = computed(() => new Set((roster.value?.members ?? []).map((row) => row.id)))
 const blockedCount = computed(() => list.value?.rows.filter((row) => row.blocked).length ?? 0)
+const allowedCount = computed(() => list.value?.rows.filter((row) => !row.blocked).length ?? 0)
+const poolCount = computed(
+  () => list.value?.rows.filter((row) => memberIds.value.has(row.lecturer_id)).length ?? 0,
+)
+const filterItems = computed<ToggleGroupChoice[]>(() => [
+  { value: 'all', label: list.value ? `Alle (${list.value.rows.length})` : 'Alle' },
+  { value: 'allowed', label: `Freigegeben (${allowedCount.value})` },
+  { value: 'blocked', label: `Gesperrt (${blockedCount.value})` },
+  { value: 'pool', label: `Im Pool (${poolCount.value})` },
+])
+function onFilterChange(value: unknown) {
+  if (value === 'all' || value === 'allowed' || value === 'blocked' || value === 'pool') {
+    statusFilter.value = value
+    selectedIds.value = []
+  }
+}
 const clientFilterActive = computed(() => Boolean(list.value && !list.value.more && !applied.value.trim()))
 const visibleRows = computed(() => {
   const rows = list.value?.rows ?? []
   const term = clientFilterActive.value ? search.value.trim().toLocaleLowerCase('de') : ''
   return rows.filter((row) => {
-    if (blockedOnly.value && !row.blocked) return false
+    if (statusFilter.value === 'allowed' && row.blocked) return false
+    if (statusFilter.value === 'blocked' && !row.blocked) return false
+    if (statusFilter.value === 'pool' && !memberIds.value.has(row.lecturer_id)) return false
     if (term && !row.display_name.toLocaleLowerCase('de').includes(term)) return false
     return true
   })
 })
+function toggleSelect(lecturerId: string, checked: boolean) {
+  if (checked) {
+    if (!selectedIds.value.includes(lecturerId)) selectedIds.value = [...selectedIds.value, lecturerId]
+  } else {
+    selectedIds.value = selectedIds.value.filter((item) => item !== lecturerId)
+  }
+}
+function selectAllVisible() {
+  selectedIds.value = visibleRows.value.map((row) => row.lecturer_id)
+}
+function clearSelection() {
+  selectedIds.value = []
+}
 async function request(action: () => Promise<void>, mutation = false, onConflict?: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
@@ -92,6 +129,7 @@ async function loadRoster() {
 async function loadList(preserveApplied = false) {
   if (!preserveApplied) applied.value = search.value
   list.value = await restrictions(ctx, props.company, applied.value)
+  selectedIds.value = []
 }
 async function reloadBoth() {
   const [rosterResult, blocksResult] = await Promise.allSettled([loadRoster(), loadList(true)])
@@ -118,6 +156,57 @@ function toggle(entry: CompanyLecturerBlock) {
     true,
     reloadBoth,
   )
+}
+async function runBulkRestriction() {
+  const action = confirmBulk.value
+  confirmBulk.value = null
+  const previous = list.value
+  if (!action || !previous || !previous.can_write || busy.value || !selectedIds.value.length) return
+  const targetBlocked = action === 'block'
+  const idSet = new Set(selectedIds.value)
+  const targets = previous.rows.filter((row) => idSet.has(row.lecturer_id) && row.blocked !== targetBlocked)
+  if (!targets.length) {
+    notice.value = targetBlocked
+      ? 'Keine freigegebenen Lehrkräfte ausgewählt.'
+      : 'Keine gesperrten Lehrkräfte ausgewählt.'
+    noticeTone.value = 'info'
+    return
+  }
+  busy.value = true
+  notice.value = ''
+  let succeeded = 0
+  let failed = 0
+  try {
+    for (const entry of targets) {
+      if (ctx.signal.aborted) return
+      try {
+        await setRestriction(ctx, props.company, previous, entry)
+        succeeded++
+      } catch {
+        failed++
+      }
+    }
+    if (ctx.signal.aborted) return
+    await reloadBoth()
+    if (succeeded && !failed) {
+      notice.value = targetBlocked
+        ? `${succeeded} Lehrkraft/Lehrkräfte gesperrt.`
+        : `${succeeded} Lehrkraft/Lehrkräfte freigegeben.`
+      noticeTone.value = 'success'
+    } else if (succeeded && failed) {
+      notice.value = `${succeeded} geändert, ${failed} konnten nicht bestätigt werden. Liste wurde aktualisiert.`
+      noticeTone.value = 'info'
+    } else {
+      notice.value = `${failed} Änderung(en) konnten nicht bestätigt werden. Bitte prüfe den aktuellen Stand.`
+      noticeTone.value = 'destructive'
+    }
+  } finally {
+    if (!ctx.signal.aborted) {
+      busy.value = false
+      selectedIds.value = []
+      selected.value = undefined
+    }
+  }
 }
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 onScopeDispose(() => clearTimeout(searchTimer))
@@ -156,7 +245,10 @@ onMounted(() => {
             :key="row.id"
             class="list-row-virtual flex flex-wrap items-center justify-between gap-2 py-2.5 wrap-anywhere"
           >
-            <span class="font-medium">{{ row.display_name }}</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-medium">{{ row.display_name }}</span>
+              <Badge variant="info">Im Pool</Badge>
+            </div>
             <div v-if="pending === row.id" class="flex flex-wrap items-center gap-2">
               <span class="text-xs text-muted-foreground">Zuordnung zu {{ company.name }} aufheben?</span>
               <Button
@@ -223,26 +315,67 @@ onMounted(() => {
           <Button type="submit" variant="outline" shape="pill" :disabled="busy">Suchen</Button>
         </form>
         <div class="flex flex-wrap items-center gap-2">
-          <Badge :variant="blockedCount > 0 ? 'destructive' : 'secondary'" class="tabular-nums">
-            Gesperrt: {{ blockedCount }}
-          </Badge>
+          <ToggleGroup
+            :model-value="statusFilter"
+            :items="filterItems"
+            label="Lehrkräfte nach Status filtern"
+            :disabled="busy"
+            @update:model-value="onFilterChange"
+          />
+        </div>
+        <div
+          v-if="list.can_write && visibleRows.length"
+          class="flex flex-wrap items-center gap-2 rounded-xl border border-hairline/80 bg-surface-muted/35 px-3 py-2 text-xs"
+          role="region"
+          aria-label="Sammelaktionen für Dozentensperren"
+        >
+          <span class="font-medium tabular-nums">{{ selectedIds.length }} ausgewählt</span>
           <Button
             size="sm"
+            variant="outline"
             shape="pill"
-            :variant="blockedOnly ? 'tinted' : 'outline'"
-            :aria-pressed="blockedOnly"
-            :disabled="busy"
-            @click="blockedOnly = !blockedOnly"
+            :disabled="busy || selectedIds.length === visibleRows.length"
+            @click="selectAllVisible"
           >
-            Nur gesperrte
+            Alle auswählen
           </Button>
+          <Button
+            v-if="selectedIds.length"
+            size="sm"
+            variant="ghost"
+            shape="pill"
+            :disabled="busy"
+            @click="clearSelection"
+          >
+            Auswahl aufheben
+          </Button>
+          <template v-if="selectedIds.length">
+            <Button
+              size="sm"
+              variant="outline"
+              shape="pill"
+              :disabled="busy"
+              @click="confirmBulk = 'unblock'"
+            >
+              Ausgewählte freigeben
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              shape="pill"
+              :disabled="busy"
+              @click="confirmBulk = 'block'"
+            >
+              Ausgewählte sperren
+            </Button>
+          </template>
         </div>
         <Alert v-if="!list.can_write" tone="info">Sperren können derzeit nur eingesehen werden.</Alert>
         <AsyncState v-if="!list.rows.length" state="empty" message="Keine passenden Lehrkräfte." />
         <AsyncState
           v-else-if="!visibleRows.length"
           state="empty"
-          message="Keine gesperrten Lehrkräfte in dieser Auswahl."
+          message="Keine Lehrkräfte in dieser Filterauswahl."
         />
         <ul v-else class="divide-y divide-hairline/80">
           <li
@@ -252,10 +385,18 @@ onMounted(() => {
           >
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-2">
+                <Checkbox
+                  v-if="list.can_write"
+                  :model-value="selectedIds.includes(row.lecturer_id)"
+                  :disabled="busy"
+                  :aria-label="row.display_name + ' auswählen'"
+                  @update:model-value="toggleSelect(row.lecturer_id, Boolean($event))"
+                />
                 <strong>{{ row.display_name }}</strong>
                 <Badge :variant="row.blocked ? 'destructive' : 'success'">
                   {{ row.blocked ? 'Gesperrt' : 'Freigegeben' }}
                 </Badge>
+                <Badge v-if="memberIds.has(row.lecturer_id)" variant="info">Im Pool</Badge>
               </div>
               <Button
                 v-if="list.can_write && selected !== row"
@@ -293,5 +434,35 @@ onMounted(() => {
       </template>
     </div>
     <Alert v-if="notice" :tone="noticeTone">{{ notice }}</Alert>
+    <Dialog
+      v-if="confirmBulk"
+      :open="!!confirmBulk"
+      :title="confirmBulk === 'block' ? 'Ausgewählte Lehrkräfte sperren' : 'Ausgewählte Lehrkräfte freigeben'"
+      :description="`${selectedIds.length} ausgewählte Lehrkräfte für ${company.name}.`"
+      @update:open="!$event && !busy && (confirmBulk = null)"
+    >
+      <p class="text-sm text-muted-foreground">
+        {{
+          confirmBulk === 'block'
+            ? 'Gesperrte Lehrkräfte verlieren den Zugriff auf Kurse dieses Unternehmens und können nicht neu zugewiesen werden.'
+            : 'Die ausgewählten gesperrten Lehrkräfte werden für dieses Unternehmen wieder freigegeben.'
+        }}
+      </p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" shape="pill" :disabled="busy" @click="confirmBulk = null">
+            Abbrechen
+          </Button>
+          <Button
+            :variant="confirmBulk === 'block' ? 'destructive' : 'default'"
+            shape="pill"
+            :disabled="busy"
+            @click="runBulkRestriction"
+          >
+            {{ confirmBulk === 'block' ? 'Sperren bestätigen' : 'Freigeben bestätigen' }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
   </section>
 </template>

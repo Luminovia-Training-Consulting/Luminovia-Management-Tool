@@ -186,6 +186,16 @@ export default defineNuxtConfig({
                 test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:People(?!Evidence\.vue(?:$|\?))|Person|Profile|Compan(?!yRoster\.vue(?:$|\?))|Topic|Review|Account)/,
                 includeDependenciesRecursively: false,
               },
+              {
+                name: 'lazy-courses',
+                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Course(?!(?:AdminEditDialog|CatalogueExportDialog|Assignments|Submissions)\.vue(?:$|\?))|Template|Readiness|Delivery|Exchange)/,
+                includeDependenciesRecursively: false,
+              },
+              {
+                name: 'lazy-jobs',
+                test: /frontend[\\/]app[\\/]components[\\/](?:organisms|templates)[\\/](?:Job(?!(?:Links|SickDay)\.vue(?:$|\?))|Order|Enquiry|Assignment(?!Preview\.vue(?:$|\?)))/,
+                includeDependenciesRecursively: false,
+              },
             ],
           },
         },

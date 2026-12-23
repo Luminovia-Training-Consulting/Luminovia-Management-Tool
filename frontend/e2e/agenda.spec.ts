@@ -142,6 +142,8 @@ test('private appointment, course detail and calendar round trip', async ({ page
       }
       case 'course_card_readiness':
         return reply([])
+      case 'job_detail':
+        return reply({ total_amount: null, currency: 'EUR' })
       case 'dashboard_preferences':
         return reply({
           widget_order: ['teaching_day', 'activity', 'contracts', 'files', 'followups'],
@@ -161,11 +163,11 @@ test('private appointment, course detail and calendar round trip', async ({ page
   await click('Privater Termin')
   await page.getByLabel('Titel', { exact: true }).fill('Vorbereitung')
   await click('Speichern')
-  await page.getByRole('button', { name: /Privat Vorbereitung/ }).click()
+  await page.getByRole('button', { name: /Privat.*Vorbereitung/ }).click()
   await click('Termin bearbeiten')
   await page.getByLabel('Titel', { exact: true }).fill('Geändert')
   await click('Speichern')
-  await page.getByRole('button', { name: /Privat Geändert/ }).click()
+  await page.getByRole('button', { name: /Privat.*Geändert/ }).click()
   await click('Termin bearbeiten')
   await click('Löschen')
   expect(writes).toEqual(['create', 'update'])

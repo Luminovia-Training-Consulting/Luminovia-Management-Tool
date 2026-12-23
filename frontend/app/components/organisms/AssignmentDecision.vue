@@ -10,7 +10,7 @@ import {
 } from '~/lib/assignment-changes'
 import type { commandFailure } from '~/lib/review-command'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import ReviewStatus from '~/components/molecules/ReviewStatus.vue'
 import Button from '~/components/ui/Button.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -31,10 +31,11 @@ const locked = computed(
 const valid = computed(() => decisionReady(props.item, props.action, note.value, consent.value))
 </script>
 <template>
-  <PanelDrawer
+  <Dialog
     open
     :title="decisionLabels[action]"
     :description="item.original.title"
+    class="max-h-[92dvh] w-[min(40rem,calc(100%-2rem))]"
     @update:open="
       (open) => {
         if (!open && !busy) $emit('close')
@@ -62,16 +63,17 @@ const valid = computed(() => decisionReady(props.item, props.action, note.value,
       <ReviewStatus :failure="failure" :busy="busy" @reload="$emit('refresh')" />
     </div>
     <template #footer
-      ><div class="flex flex-wrap gap-2">
-        <Button v-if="stale" :disabled="busy" @click="$emit('refresh')">Aktualisieren</Button>
+      ><div class="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" shape="pill" :disabled="busy" @click="$emit('close')">Abbrechen</Button>
+        <Button v-if="stale" shape="pill" :disabled="busy" @click="$emit('refresh')">Aktualisieren</Button>
         <Button
           v-else
+          shape="pill"
           :disabled="!valid || busy || (locked && failure?.key !== 'uncertain')"
           @click="$emit('save')"
           >{{ failure?.key === 'uncertain' ? 'Erneut versuchen' : decisionLabels[action] }}</Button
         >
-        <Button variant="outline" :disabled="busy" @click="$emit('close')">Abbrechen</Button>
       </div></template
     >
-  </PanelDrawer>
+  </Dialog>
 </template>

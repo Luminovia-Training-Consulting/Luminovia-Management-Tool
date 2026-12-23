@@ -161,3 +161,17 @@ it('retries a busy course window read and surfaces other failures immediately', 
   await expect(courseRows(client(failing), start, end, signal)).rejects.toMatchObject({ code: '57014' })
   expect(failing).toHaveBeenCalledTimes(1)
 })
+
+it('uses inline job_claims title and course_run_id without extra metadata call and deduplicates identical job slots', async () => {
+  const { deduplicateAgendaRows } = await import('../app/lib/agenda')
+  const inlineAssignment = {
+    ...row,
+    job_claims: { job_id: actor, title: 'Direktkurs', course_run_id: run },
+  }
+  const rpc = vi.fn().mockReturnValueOnce(response([inlineAssignment, { ...inlineAssignment, id: run }]))
+  const rows = await assignmentRows(client(rpc), actor, start, end, signal)
+  expect(rpc).toHaveBeenCalledTimes(1)
+  expect(rows[0]).toMatchObject({ title: 'Direktkurs', job: actor, run })
+  expect(deduplicateAgendaRows(rows)).toHaveLength(1)
+  expect(deduplicateAgendaRows(rows)[0]).toMatchObject({ title: 'Direktkurs', job: actor, run })
+})

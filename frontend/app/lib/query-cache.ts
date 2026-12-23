@@ -11,6 +11,7 @@ interface CacheEntry {
   key: string
   value: unknown
   expiresAt: number
+  staleUntil: number
 }
 
 interface InflightEntry {
@@ -25,6 +26,7 @@ interface InflightEntry {
 }
 
 const MAX_ENTRIES = 120
+export const SWR_STALE_WINDOW_MS = 5 * 60_000
 
 const entries = new Map<string, CacheEntry>()
 const inflight = new Map<string, InflightEntry>()
@@ -32,6 +34,30 @@ let globalEpoch = 0
 
 function makeCacheKey(userId: string, key: string): string {
   return `${userId.length}:${userId}::${key}`
+}
+
+/** Build a collision-free cache key bound to a specific user ID for swrRead/peekCached. */
+export function scopedCacheKey(userId: string, key: string): string {
+  return makeCacheKey(userId, key)
+}
+
+function parseScopedKey(cacheKey: string): { userId: string; logicalKey: string } {
+  const colon = cacheKey.indexOf(':')
+  if (colon > 0) {
+    const lengthText = cacheKey.slice(0, colon)
+    if (/^\d+$/.test(lengthText)) {
+      const length = Number(lengthText)
+      const userStart = colon + 1
+      const separatorStart = userStart + length
+      if (cacheKey.slice(separatorStart, separatorStart + 2) === '::') {
+        return {
+          userId: cacheKey.slice(userStart, separatorStart),
+          logicalKey: cacheKey.slice(separatorStart + 2),
+        }
+      }
+    }
+  }
+  return { userId: '', logicalKey: cacheKey }
 }
 
 function abortReason(signal: AbortSignal): unknown {
@@ -97,6 +123,66 @@ function attachWaiter<T>(cacheKey: string, record: InflightEntry, callerSignal?:
   })
 }
 
+function getOrStartInflight<T>(
+  cacheKey: string,
+  userId: string,
+  logicalKey: string,
+  ttlMs: number,
+  staleWindowMs: number,
+  loader: (signal: AbortSignal) => Promise<T>,
+): InflightEntry {
+  const existing = inflight.get(cacheKey)
+  if (existing) return existing
+
+  const controller = new AbortController()
+  const created: InflightEntry = {
+    userId,
+    key: logicalKey,
+    epoch: globalEpoch,
+    invalidated: false,
+    controller,
+    waiters: 0,
+    settled: false,
+    promise: Promise.resolve(),
+  }
+  inflight.set(cacheKey, created)
+
+  let raw: Promise<T>
+  try {
+    raw = Promise.resolve(loader(controller.signal))
+  } catch (error) {
+    raw = Promise.reject(error)
+  }
+
+  created.promise = raw
+    .then((value) => {
+      if (
+        !created.invalidated &&
+        created.epoch === globalEpoch &&
+        inflight.get(cacheKey) === created &&
+        ttlMs > 0
+      ) {
+        const expiresAt = Date.now() + ttlMs
+        setCacheEntry(cacheKey, {
+          userId,
+          key: logicalKey,
+          value,
+          expiresAt,
+          staleUntil: expiresAt + Math.max(0, staleWindowMs),
+        })
+      }
+      return value
+    })
+    .finally(() => {
+      created.settled = true
+      if (inflight.get(cacheKey) === created) {
+        inflight.delete(cacheKey)
+      }
+    })
+
+  return created
+}
+
 export function cachedRead<T>(
   options: CachedReadOptions,
   loader: (signal: AbortSignal) => Promise<T>,
@@ -126,66 +212,81 @@ export function cachedRead<T>(
     }
   }
 
-  let record = inflight.get(cacheKey)
-  if (!record) {
-    const controller = new AbortController()
-    const created: InflightEntry = {
-      userId: options.userId,
-      key: options.key,
-      epoch: globalEpoch,
-      invalidated: false,
-      controller,
-      waiters: 0,
-      settled: false,
-      promise: Promise.resolve(),
+  const record = getOrStartInflight(cacheKey, options.userId, options.key, options.ttlMs, 0, loader)
+  return attachWaiter<T>(cacheKey, record, options.signal)
+}
+
+/** Return a cached value if it is still within its fresh TTL or SWR stale window. */
+export function peekCached<T>(key: string): T | undefined {
+  const cached = entries.get(key)
+  if (!cached) return undefined
+  if (cached.staleUntil <= Date.now()) {
+    entries.delete(key)
+    return undefined
+  }
+  entries.delete(key)
+  entries.set(key, cached)
+  return cached.value as T
+}
+
+/**
+ * Stale-while-revalidate read:
+ * - Fresh hit: returns cached value immediately without calling loader.
+ * - Stale hit (within 5 minutes after TTL): returns stale value immediately and
+ *   deduplicates a background revalidation, calling `onBackgroundUpdate` on success.
+ * - Miss/expired: waits for loader and caches only fulfilled values.
+ */
+export function swrRead<T>(
+  key: string,
+  ttlMs: number,
+  loader: (signal: AbortSignal) => Promise<T>,
+  onBackgroundUpdate?: (value: T) => void,
+): Promise<T> {
+  const { userId, logicalKey } = parseScopedKey(key)
+  const now = Date.now()
+  const cached = entries.get(key)
+
+  if (cached) {
+    if (cached.expiresAt > now) {
+      entries.delete(key)
+      entries.set(key, cached)
+      return Promise.resolve(cached.value as T)
     }
-    inflight.set(cacheKey, created)
-
-    let raw: Promise<T>
-    try {
-      raw = Promise.resolve(loader(controller.signal))
-    } catch (error) {
-      raw = Promise.reject(error)
+    if (cached.staleUntil > now) {
+      entries.delete(key)
+      entries.set(key, cached)
+      const record = getOrStartInflight(key, userId, logicalKey, ttlMs, SWR_STALE_WINDOW_MS, loader)
+      void (record.promise as Promise<T>).then(
+        (fresh) => {
+          if (record.invalidated || record.epoch !== globalEpoch) return
+          if (!onBackgroundUpdate) return
+          try {
+            onBackgroundUpdate(fresh)
+          } catch {
+            // Observer failures must not surface as unhandled background rejections.
+          }
+        },
+        () => {
+          // Background revalidation errors are never cached and keep the stale entry until expiry.
+        },
+      )
+      return Promise.resolve(cached.value as T)
     }
-
-    created.promise = raw
-      .then((value) => {
-        if (
-          !created.invalidated &&
-          created.epoch === globalEpoch &&
-          inflight.get(cacheKey) === created &&
-          options.ttlMs > 0
-        ) {
-          setCacheEntry(cacheKey, {
-            userId: options.userId,
-            key: options.key,
-            value,
-            expiresAt: Date.now() + options.ttlMs,
-          })
-        }
-        return value
-      })
-      .finally(() => {
-        created.settled = true
-        if (inflight.get(cacheKey) === created) {
-          inflight.delete(cacheKey)
-        }
-      })
-
-    record = created
+    entries.delete(key)
   }
 
-  return attachWaiter<T>(cacheKey, record, options.signal)
+  const record = getOrStartInflight(key, userId, logicalKey, ttlMs, SWR_STALE_WINDOW_MS, loader)
+  return attachWaiter<T>(key, record)
 }
 
 export function invalidateQueryCache(prefix?: string): void {
   for (const [cacheKey, entry] of entries) {
-    if (!prefix || entry.key.startsWith(prefix)) {
+    if (!prefix || entry.key.startsWith(prefix) || cacheKey.startsWith(prefix)) {
       entries.delete(cacheKey)
     }
   }
   for (const [cacheKey, record] of inflight) {
-    if (!prefix || record.key.startsWith(prefix)) {
+    if (!prefix || record.key.startsWith(prefix) || cacheKey.startsWith(prefix)) {
       record.invalidated = true
       inflight.delete(cacheKey)
     }
@@ -220,7 +321,7 @@ export function clearQueryCache(): void {
 export function queryCacheStats(): { entries: number; inflight: number } {
   const now = Date.now()
   for (const [cacheKey, entry] of entries) {
-    if (entry.expiresAt <= now) {
+    if (entry.staleUntil <= now) {
       entries.delete(cacheKey)
     }
   }

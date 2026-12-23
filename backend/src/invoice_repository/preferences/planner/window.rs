@@ -72,7 +72,13 @@ pub(in super::super) async fn page(db: &mut PgConnection, p: Page) -> Result<Val
                 }
                 item["edit_version"] = json!(r.try_get::<i32, _>("edit_version")?);
             }
-            Kind::Assignments => item["job_claims"] = json!({"job_id":text(r,"job_id")?}),
+            Kind::Assignments => {
+                item["job_claims"] = json!({
+                    "job_id": text(r, "job_id")?,
+                    "title": r.try_get::<Option<&str>, _>("job_title")?,
+                    "course_run_id": r.try_get::<Option<&str>, _>("course_run_id")?,
+                });
+            }
         }
         items.push(item);
     }

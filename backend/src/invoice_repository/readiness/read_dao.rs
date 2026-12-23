@@ -143,6 +143,7 @@ impl Source {
                 .column("responsible_name")
                 .expr_as(text("due_at"), "due_at")
                 .expr_as(text("completed_at"), "completed_at")
+                .expr_as(text("archived_at"), "archived_at")
                 .column("version")
                 .expr_as(course_id(), "batch_id")
                 .order_by(("start_tasks", "due_at"), Order::Asc)

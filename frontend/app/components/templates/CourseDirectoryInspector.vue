@@ -13,10 +13,14 @@ import {
   type CourseFailure,
   type PriceView,
 } from '~/lib/course-library'
+import { cachedRead, invalidateQueryCache } from '~/lib/query-cache'
 import type { RunPlan } from '~/lib/template-removal'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import CourseInspectorActions from '~/components/organisms/CourseInspectorActions.vue'
 const CourseWorkspace = defineAsyncComponent(() => import('~/components/templates/CourseWorkspace.vue'))
+const CourseAdminEditDialog = defineAsyncComponent(
+  () => import('~/components/templates/CourseAdminEditDialog.vue'),
+)
 import Dialog from '~/components/ui/Dialog.vue'
 
 const props = defineProps<{
@@ -45,6 +49,7 @@ const emit = defineEmits<{
   loaded: [course: CourseDetail | undefined]
   edit: [run: CourseDetail]
   duplicate: [run: CourseDetail]
+  refresh: []
   cancel: []
   confirm: []
   review: []
@@ -55,10 +60,12 @@ const course = shallowRef<CourseDetail>()
 const detailState = ref<CourseFailure | 'loading' | 'empty'>('loading')
 const showPrices = ref(false)
 const price = shallowRef<PriceView>()
+const adminEditOpen = ref(false)
 let detailRequest: AbortController | undefined
 let priceRequest: AbortController | undefined
+let lastRefreshTick = props.refreshTick
 
-async function inspect() {
+async function inspect(force = false) {
   detailRequest?.abort()
   priceRequest?.abort()
   course.value = undefined
@@ -67,7 +74,8 @@ async function inspect() {
   showPrices.value = false
   detailState.value = 'loading'
   const requested = props.selected
-  if (!portal || !props.actor || !requested) {
+  const actor = props.actor
+  if (!portal || !actor || !requested) {
     detailState.value = 'denied'
     return
   }
@@ -78,12 +86,18 @@ async function inspect() {
   detailRequest = new AbortController()
   const { signal } = detailRequest
   try {
-    const args = courseRequest(props.actor, requested, true)
-    const coursePromise = portal.rpc('course_library', args).abortSignal(signal)
+    const args = courseRequest(actor, requested, true)
+    const coursePromise = cachedRead(
+      { userId: actor, key: `course-detail:${requested}`, ttlMs: 25_000, force, signal },
+      async (sharedSignal) => {
+        const { data, error } = await portal.rpc('course_library', args).abortSignal(sharedSignal)
+        if (error) throw error
+        return data
+      },
+    )
     const accessPromise = props.manageOrders ? portal.rpc('commission_access').abortSignal(signal) : undefined
-    const [{ data, error }, access] = await Promise.all([coursePromise, accessPromise])
+    const [data, access] = await Promise.all([coursePromise, accessPromise])
     if (signal.aborted) return
-    if (error) throw error
     const result = courseDetail(data, requested)
     if (!result) {
       detailState.value = 'empty'
@@ -97,6 +111,22 @@ async function inspect() {
   } catch (error) {
     if (!signal.aborted) detailState.value = courseFailure(error)
   }
+}
+
+function reloadFresh() {
+  invalidateQueryCache(`course-detail:${props.selected}`)
+  void inspect(true)
+}
+
+function onAdminSaved() {
+  invalidateQueryCache('course-')
+  emit('refresh')
+  void inspect(true)
+}
+
+function openLinkedScheduleFromAdmin(run: CourseDetail) {
+  adminEditOpen.value = false
+  emit('edit', run)
 }
 
 async function togglePrice(job: string) {
@@ -128,9 +158,16 @@ async function togglePrice(job: string) {
   }
 }
 
-watch([() => props.actor, () => props.selected, () => props.manageOrders, () => props.refreshTick], inspect, {
-  immediate: true,
-})
+watch(
+  [() => props.actor, () => props.selected, () => props.manageOrders, () => props.refreshTick],
+  ([, , , tick]) => {
+    const force = tick !== lastRefreshTick
+    lastRefreshTick = tick
+    adminEditOpen.value = false
+    void inspect(force)
+  },
+  { immediate: true },
+)
 onScopeDispose(() => {
   detailRequest?.abort()
   priceRequest?.abort()
@@ -144,43 +181,53 @@ onScopeDispose(() => {
     :title="course ? courseTitle(course) : 'Kursdetails'"
     :description="course?.organisations?.name"
   >
-    <CourseInspectorActions
-      v-model:acknowledged="acknowledged"
-      v-model:confirmation="confirmation"
-      :course="course"
-      :can-plan="canPlan"
-      :manage-orders="manageOrders"
-      :reviewing="reviewing"
-      :allowed="allowed"
-      :saving="saving"
-      :duplicating="duplicating"
-      :checking="checking"
-      :has-attempt="hasAttempt"
-      :has-pending-selected="hasPendingSelected"
-      :plan="plan"
-      :failure="failure"
-      :preview-error="previewError"
-      @edit="$emit('edit', $event)"
-      @duplicate="$emit('duplicate', $event)"
-      @cancel="$emit('cancel')"
-      @confirm="$emit('confirm')"
-      @review="$emit('review')"
-    />
-    <CourseWorkspace
-      v-if="course"
-      :key="course.id"
-      :course="course"
-      :manage-orders="manageOrders"
-      :show-prices="showPrices"
-      :price="price"
-      @price-request="togglePrice"
-      @reload="inspect"
-    />
-    <AsyncState
-      v-else
-      :state="detailState"
-      :message="detailState === 'empty' ? 'Dieser Kurs ist nicht verfügbar.' : undefined"
-      @retry="inspect"
-    />
+    <div class="flex flex-col gap-5">
+      <CourseInspectorActions
+        v-model:acknowledged="acknowledged"
+        v-model:confirmation="confirmation"
+        :course="course"
+        :can-plan="canPlan"
+        :manage-orders="manageOrders"
+        :reviewing="reviewing"
+        :allowed="allowed"
+        :saving="saving"
+        :duplicating="duplicating"
+        :checking="checking"
+        :has-attempt="hasAttempt"
+        :has-pending-selected="hasPendingSelected"
+        :plan="plan"
+        :failure="failure"
+        :preview-error="previewError"
+        @edit="$emit('edit', $event)"
+        @admin-edit="adminEditOpen = true"
+        @duplicate="$emit('duplicate', $event)"
+        @cancel="$emit('cancel')"
+        @confirm="$emit('confirm')"
+        @review="$emit('review')"
+      />
+      <CourseWorkspace
+        v-if="course"
+        :key="course.id"
+        :course="course"
+        :manage-orders="manageOrders"
+        :show-prices="showPrices"
+        :price="price"
+        @price-request="togglePrice"
+        @reload="reloadFresh"
+      />
+      <AsyncState
+        v-else
+        :state="detailState"
+        :message="detailState === 'empty' ? 'Dieser Kurs ist nicht verfügbar.' : undefined"
+        @retry="reloadFresh"
+      />
+    </div>
   </Dialog>
+  <CourseAdminEditDialog
+    v-if="adminEditOpen && course"
+    v-model:open="adminEditOpen"
+    :course="course"
+    @saved="onAdminSaved"
+    @edit-linked-schedule="openLinkedScheduleFromAdmin"
+  />
 </template>

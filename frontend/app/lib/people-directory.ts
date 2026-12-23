@@ -31,9 +31,21 @@ const account = z.object({
   can_assign_roles: z.boolean(),
   can_change_active: z.boolean().optional(),
   can_resend_setup: z.boolean().optional(),
+  email: z.string().nullish(),
+  email_confirmed_at: z.string().nullish(),
+  last_sign_in_at: z.string().nullish(),
+  invite_status: z.string().nullish(),
+  invite_sent_at: z.string().nullish(),
 })
+export type AccountStatusMeta = {
+  email?: string | null
+  email_confirmed_at?: string | null
+  last_sign_in_at?: string | null
+  invite_status?: string | null
+  invite_sent_at?: string | null
+}
 const accountPage = z.object({
-  items: z.array(account.extend({ email: z.string().nullish() })).max(accountLimit),
+  items: z.array(account).max(accountLimit),
   total: z.number().int().nonnegative(),
   offset: z.number().int().nonnegative(),
   limit: z.literal(accountLimit),
@@ -146,7 +158,7 @@ export async function readPeople(
   return rows
 }
 
-/** Parse only visible directory fields. Do not retain account emails on the page. */
+/** Parse visible directory fields including email and confirmation metadata for account management. */
 export async function readAccounts(
   client: SupabaseClient,
   expected: Session,
@@ -175,9 +187,11 @@ export async function readAccounts(
   if (page.offset !== offset) throw new Error('invalid_account_page')
   if (new Set(page.items.map((row) => row.id)).size !== page.items.length) throw new Error('duplicate_person')
   const rows: Person[] = await Promise.all(
-    page.items.map(async ({ email, ...account }) => {
+    page.items.map(async (item) => {
+      const account = { ...item }
       if (account.can_resend_setup) {
-        if (email && z.email().safeParse(email).success) recipient.set(account, await addressKey(email))
+        if (account.email && z.email().safeParse(account.email).success)
+          recipient.set(account, await addressKey(account.email))
         else account.can_resend_setup = false
       }
       return {

@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  SWR_STALE_WINDOW_MS,
   cachedRead,
   clearQueryCache,
   invalidateQueryCache,
   invalidateQueryCacheForUser,
+  peekCached,
   queryCacheStats,
+  scopedCacheKey,
+  swrRead,
 } from '../app/lib/query-cache'
 
 function deferred<T>() {
@@ -227,5 +231,92 @@ describe('query-cache', () => {
     expect(reload0).not.toHaveBeenCalled()
     expect(await cachedRead({ userId: 'u1', key: 'k:1', ttlMs: 60_000 }, reload1)).toBe(1001)
     expect(reload1).toHaveBeenCalledTimes(1)
+  })
+
+  it('serves stale SWR values immediately within the 5-minute window and revalidates in background', async () => {
+    vi.useFakeTimers()
+    const key = scopedCacheKey('u1', 'dashboard:summary')
+    expect(peekCached(key)).toBeUndefined()
+
+    const bg = deferred<string>()
+    const loader = vi
+      .fn<() => Promise<string>>()
+      .mockResolvedValueOnce('v1')
+      .mockImplementationOnce(() => bg.promise)
+      .mockResolvedValueOnce('v3')
+
+    expect(await swrRead(key, 1_000, loader)).toBe('v1')
+    expect(peekCached(key)).toBe('v1')
+    expect(loader).toHaveBeenCalledTimes(1)
+
+    // Still fresh before TTL expires.
+    vi.advanceTimersByTime(500)
+    expect(await swrRead(key, 1_000, loader)).toBe('v1')
+    expect(loader).toHaveBeenCalledTimes(1)
+
+    // Enter stale window: return stale immediately and deduplicate background revalidation.
+    vi.advanceTimersByTime(600)
+    const onUpdate1 = vi.fn()
+    const onUpdate2 = vi.fn()
+    expect(await swrRead(key, 1_000, loader, onUpdate1)).toBe('v1')
+    expect(await swrRead(key, 1_000, loader, onUpdate2)).toBe('v1')
+    expect(loader).toHaveBeenCalledTimes(2)
+
+    bg.resolve('v2')
+    for (let i = 0; i < 6; i++) await Promise.resolve()
+    expect(onUpdate1).toHaveBeenCalledWith('v2')
+    expect(onUpdate2).toHaveBeenCalledWith('v2')
+    expect(peekCached(key)).toBe('v2')
+
+    // Past TTL + 5-minute stale window, entry expires completely.
+    vi.advanceTimersByTime(1_000 + SWR_STALE_WINDOW_MS + 1)
+    expect(peekCached(key)).toBeUndefined()
+    expect(await swrRead(key, 1_000, loader)).toBe('v3')
+    expect(loader).toHaveBeenCalledTimes(3)
+  })
+
+  it('never caches SWR rejections and keeps prior stale entry on background failure', async () => {
+    vi.useFakeTimers()
+    const missKey = scopedCacheKey('u1', 'flaky-swr')
+    const failLoader = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error('transient'))
+      .mockResolvedValueOnce('ok')
+
+    await expect(swrRead(missKey, 5_000, failLoader)).rejects.toThrow('transient')
+    expect(peekCached(missKey)).toBeUndefined()
+    expect(await swrRead(missKey, 5_000, failLoader)).toBe('ok')
+    expect(failLoader).toHaveBeenCalledTimes(2)
+
+    // Background failure keeps prior valid stale value without throwing or calling callback.
+    vi.advanceTimersByTime(5_500)
+    const onUpdate = vi.fn()
+    const bgFail = vi.fn().mockRejectedValueOnce(new Error('offline'))
+    expect(await swrRead(missKey, 5_000, bgFail, onUpdate)).toBe('ok')
+    for (let i = 0; i < 6; i++) await Promise.resolve()
+    expect(onUpdate).not.toHaveBeenCalled()
+    expect(peekCached(missKey)).toBe('ok')
+  })
+
+  it('prevents background SWR callbacks after clearQueryCache and supports user invalidation', async () => {
+    vi.useFakeTimers()
+    const u1Key = scopedCacheKey('u1', 'dash:a')
+    const u2Key = scopedCacheKey('u2', 'dash:a')
+    await swrRead(u1Key, 1_000, async () => 'a1')
+    await swrRead(u2Key, 1_000, async () => 'a2')
+
+    invalidateQueryCacheForUser('u1', 'dash:')
+    expect(peekCached(u1Key)).toBeUndefined()
+    expect(peekCached(u2Key)).toBe('a2')
+
+    vi.advanceTimersByTime(1_500)
+    const staleBg = deferred<string>()
+    const onUpdate = vi.fn()
+    expect(await swrRead(u2Key, 1_000, () => staleBg.promise, onUpdate)).toBe('a2')
+    clearQueryCache()
+    staleBg.resolve('leaked')
+    for (let i = 0; i < 6; i++) await Promise.resolve()
+    expect(onUpdate).not.toHaveBeenCalled()
+    expect(peekCached(u2Key)).toBeUndefined()
   })
 })

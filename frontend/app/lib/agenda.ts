@@ -14,7 +14,13 @@ const shapes = {
     edit_version: z.number().int().positive().optional(),
     recurrence_series_id: z.uuid().nullish(),
   }),
-  assignments: slot.extend({ job_claims: z.object({ job_id: z.uuid() }) }),
+  assignments: slot.extend({
+    job_claims: z.object({
+      job_id: z.uuid(),
+      title: z.string().nullable().optional(),
+      course_run_id: z.uuid().nullable().optional(),
+    }),
+  }),
 }
 export interface Appointment {
   id: string
@@ -205,6 +211,8 @@ export async function eventRows(client: SupabaseClient, from: Date, to: Date, si
   }
 }
 
+const FALLBACK_ASSIGNMENT_TITLE = 'Bestätigter Auftrag'
+
 export async function assignmentRows(
   client: SupabaseClient,
   actor: string,
@@ -213,7 +221,13 @@ export async function assignmentRows(
   signal: AbortSignal,
 ) {
   const rows = await windowRows(client, actor, 'assignments', from, to, signal)
-  const ids = [...new Set(rows.flatMap((row) => (row.job ? [row.job] : [])))]
+  const ids = [
+    ...new Set(
+      rows.flatMap((row) =>
+        row.job && (!row.title || row.title === FALLBACK_ASSIGNMENT_TITLE) ? [row.job] : [],
+      ),
+    ),
+  ]
   const jobs = new Map<string, z.infer<typeof metadata>[number]>()
   for (let offset = 0; offset < ids.length; offset += 1000) {
     try {
@@ -238,11 +252,40 @@ export async function assignmentRows(
       ? {
           ...row,
           title: job.title || row.title,
-          run: job.course_run_id ?? undefined,
+          run: job.course_run_id ?? row.run,
           ...(job.organisation_id || job.organisation_name ? { customer: true } : {}),
         }
       : row
   })
+}
+
+/** Deduplicate multi-claim assignment slots sharing the same job, start, and end timestamps. */
+export function deduplicateAgendaRows(rows: Appointment[]): Appointment[] {
+  const result: Appointment[] = []
+  const slotIndex = new Map<string, number>()
+  for (const row of rows) {
+    if (!row.job) {
+      result.push(row)
+      continue
+    }
+    const key = `${row.job}:${Date.parse(row.start)}:${Date.parse(row.end)}`
+    const existingIdx = slotIndex.get(key)
+    if (existingIdx === undefined) {
+      slotIndex.set(key, result.length)
+      result.push(row)
+      continue
+    }
+    const existing = result[existingIdx]!
+    result[existingIdx] = {
+      ...existing,
+      ...row,
+      title: row.title && row.title !== FALLBACK_ASSIGNMENT_TITLE ? row.title : existing.title || row.title,
+      run: row.run ?? existing.run,
+      context: row.context || existing.context,
+      customer: row.customer || existing.customer,
+    }
+  }
+  return result
 }
 export function localDay(date: Date, offset = 0) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset)
@@ -321,7 +364,12 @@ export async function windowRows(
                 series: item.recurrence_series_id ?? undefined,
               },
             }
-          : { title: 'Bestätigter Auftrag', job: item.job_claims.job_id, description: '' }),
+          : {
+              title: item.job_claims.title?.trim() || FALLBACK_ASSIGNMENT_TITLE,
+              job: item.job_claims.job_id,
+              ...(item.job_claims.course_run_id ? { run: item.job_claims.course_run_id } : {}),
+              description: '',
+            }),
       })
     }
     if (!has_more) return result

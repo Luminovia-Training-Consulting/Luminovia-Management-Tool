@@ -42,6 +42,71 @@ const invite = z.object({
 const invitation = z.object({
   status: z.enum(['sent', 'already_sent', 'in_progress', 'throttled', 'idempotency_conflict', 'failed']),
 })
+const passwordSpecials = '!@#$%^&*()_+-=[]{}|;:,.<>?/'
+function hasNoControlChars(value: string) {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code < 0x20 || code === 0x7f) return false
+  }
+  return true
+}
+const directUser = z.object({
+  email: z.email().max(254),
+  display_name: z.string().trim().min(1).max(120),
+  role,
+  organisation_id: z.uuid().nullable(),
+  idempotency_key: z.uuid(),
+  password: z
+    .string()
+    .min(8)
+    .max(128)
+    .refine(
+      (s) =>
+        /[A-Z]/.test(s) &&
+        /[a-z]/.test(s) &&
+        /[0-9]/.test(s) &&
+        /[!@#$%^&*()_+\-=[\]{}|;:,.<>?/]/.test(s) &&
+        hasNoControlChars(s),
+    ),
+})
+const directUserResult = z.object({
+  status: z.enum(['created', 'in_progress', 'failed', 'throttled']),
+  user_id: z.uuid().nullish(),
+  creation_id: z.uuid().nullish(),
+  access_email: z.enum(['requested', 'failed']).optional(),
+})
+export type DirectCreateResult = z.infer<typeof directUserResult>
+
+export function isValidDirectPassword(value: string) {
+  return directUser.shape.password.safeParse(value).success
+}
+
+export function generateTemporaryPassword(length = 16) {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+  const lower = 'abcdefghijkmnopqrstuvwxyz'
+  const digits = '23456789'
+  const all = upper + lower + digits + passwordSpecials
+  const pick = (pool: string, byte: number) => pool[byte % pool.length]!
+  const size = Math.max(12, Math.min(32, length))
+  const bytes = new Uint8Array(size)
+  crypto.getRandomValues(bytes)
+  const chars = [
+    pick(upper, bytes[0]!),
+    pick(lower, bytes[1]!),
+    pick(digits, bytes[2]!),
+    pick(passwordSpecials, bytes[3]!),
+  ]
+  for (let i = 4; i < size; i++) chars.push(pick(all, bytes[i]!))
+  const shuffle = new Uint8Array(size)
+  crypto.getRandomValues(shuffle)
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = shuffle[i]! % (i + 1)
+    const tmp = chars[i]!
+    chars[i] = chars[j]!
+    chars[j] = tmp
+  }
+  return chars.join('')
+}
 
 export function canEditRoles(ctx: PeopleContext, person?: Person) {
   if (!peopleAccess(ctx.roles, ctx.permissions, undefined).resend) return false
@@ -77,6 +142,18 @@ async function account(
         ['failed', 'throttled', 'idempotency_conflict', 'in_progress'].includes(receipt.data.status)
       )
         return receipt.data
+    }
+    if (path === 'users' && error.context instanceof Response) {
+      const statusCode = error.context.status
+      const bodyJson = await error.context
+        .clone()
+        .json()
+        .catch(() => null)
+      const receipt = directUserResult.safeParse(bodyJson)
+      if (receipt.success && ['in_progress', 'failed', 'throttled'].includes(receipt.data.status))
+        return receipt.data
+      if (statusCode === 429) return { status: 'throttled' as const }
+      if (statusCode === 502) return { status: 'failed' as const }
     }
     throw error
   }
@@ -183,6 +260,23 @@ export async function invitePerson(
   if (!(await accountRoles(ctx)).includes(input.role)) throw new Error('denied')
   if (input.organisation_id) await membershipGrant(ctx)
   return invitation.parse(await account(ctx, 'invitations', 'POST', input)).status
+}
+export async function createAccountDirect(
+  ctx: PeopleContext,
+  fields: { email: string; name: string; role: string; organisation: string; password: string },
+  request: string,
+): Promise<DirectCreateResult> {
+  const input = directUser.parse({
+    email: fields.email.trim().toLowerCase(),
+    display_name: fields.name.trim(),
+    role: fields.role,
+    organisation_id: fields.role === 'client' ? fields.organisation : null,
+    idempotency_key: request,
+    password: fields.password,
+  })
+  if (!(await accountRoles(ctx)).includes(input.role)) throw new Error('denied')
+  if (input.organisation_id) await membershipGrant(ctx)
+  return directUserResult.parse(await account(ctx, 'users', 'POST', input))
 }
 export async function accountLinks(ctx: PeopleContext, row: Person) {
   if (!canEditRoles(ctx, row) || !row.account?.active || !row.account.roles.includes('client'))

@@ -3,7 +3,6 @@ import { ShieldCheck, Star, Trash2 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import LecturerDirectLinks from '~/components/molecules/LecturerDirectLinks.vue'
-import DetailInspector from '~/components/organisms/DetailInspector.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -224,92 +223,96 @@ watch([selected, () => reviews.value.at(-1), refresh], async (_, __, cleanup) =>
         >
       </div>
     </div>
-    <DetailInspector
+    <Dialog
+      v-if="selected"
       :open="!!selected"
       :title="list.lecturers.find((row) => row.id === selected)?.display_name || 'Lehrkraft'"
+      class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
       @update:open="!$event && (selected = '')"
     >
-      <template v-if="selected" #metadata>
-        <Badge v-if="ratings[selected]" variant="secondary" class="tabular-nums">
-          <Star class="size-3.5" aria-hidden="true" />
-          {{ ratings[selected]!.avg }} / 5 ({{ ratings[selected]!.count }})
-        </Badge>
-        <LecturerDirectLinks :lecturer-id="selected" />
-      </template>
-      <Alert v-if="moderationNotice" tone="success">{{ moderationNotice }}</Alert>
-      <AsyncState v-if="unavailable" :state="unavailable" @retry="refresh++" />
-      <AsyncState v-else-if="!details" state="loading" />
-      <template v-else>
-        <p class="text-sm tabular-nums">
-          Unterrichtszeit {{ details.lecturer.teaching_minutes.toLocaleString('de') }} Min.
-        </p>
-        <div v-if="details.qualifications.length" class="flex flex-wrap gap-2">
-          <Badge
-            v-for="topic in details.qualifications"
-            :key="topic.id"
-            variant="outline"
-            class="whitespace-normal wrap-anywhere"
-            >{{ topic.label_de || topic.label_en }}</Badge
-          >
+      <div class="grid gap-4">
+        <div class="flex flex-wrap gap-2 border-b border-hairline/80 pb-3">
+          <Badge v-if="ratings[selected]" variant="secondary" class="tabular-nums">
+            <Star class="size-3.5" aria-hidden="true" />
+            {{ ratings[selected]!.avg }} / 5 ({{ ratings[selected]!.count }})
+          </Badge>
+          <LecturerDirectLinks :lecturer-id="selected" />
         </div>
-        <h3 class="font-display font-semibold">Bewertungen</h3>
-        <p v-if="!details.reviews.length" class="text-sm text-muted-foreground">
-          Keine Bewertungen vorhanden.
-        </p>
-        <ul v-else class="divide-y divide-hairline/80">
-          <li v-for="item in details.reviews" :key="item.id" class="grid gap-2 py-2 text-sm">
-            <div class="flex items-center justify-between gap-2">
-              <span>{{ item.rater_role === 'company' ? 'Unternehmen' : 'Teilnehmende' }}</span>
-              <Badge variant="outline" class="tabular-nums">{{ item.score }} / 5</Badge>
-            </div>
-            <div v-if="isModerator || isAdmin" class="flex flex-wrap gap-2">
-              <Button
-                v-if="isModerator"
-                size="sm"
-                variant="outline"
-                shape="pill"
-                @click="openModeration(item)"
-              >
-                <ShieldCheck class="size-4" aria-hidden="true" />
-                Wiederherstellen / Freigeben
-              </Button>
-              <Button
-                v-if="isAdmin"
-                size="sm"
-                variant="ghost"
-                shape="pill"
-                class="text-danger hover:bg-danger/10 hover:text-danger"
-                @click="
-                  deletingReview = {
-                    id: item.id,
-                    label: `Bewertung (${item.score} / 5)`,
-                  }
-                "
-              >
-                <Trash2 class="size-4" aria-hidden="true" />
-                Endgültig löschen
-              </Button>
-            </div>
-          </li>
-        </ul>
-        <div v-if="reviews.length || details.next" class="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            shape="pill"
-            :disabled="!reviews.length"
-            @click="reviews = reviews.slice(0, -1)"
-            >Zurück</Button
-          >
-          <Button
-            variant="outline"
-            shape="pill"
-            :disabled="!details.next || reviews.includes(details.next)"
-            @click="details.next && (reviews = [...reviews, details.next])"
-            >Weiter</Button
-          >
-        </div>
-      </template>
-    </DetailInspector>
+        <Alert v-if="moderationNotice" tone="success">{{ moderationNotice }}</Alert>
+        <AsyncState v-if="unavailable" :state="unavailable" @retry="refresh++" />
+        <AsyncState v-else-if="!details" state="loading" />
+        <template v-else>
+          <p class="text-sm tabular-nums">
+            Unterrichtszeit {{ details.lecturer.teaching_minutes.toLocaleString('de') }} Min.
+          </p>
+          <div v-if="details.qualifications.length" class="flex flex-wrap gap-2">
+            <Badge
+              v-for="topic in details.qualifications"
+              :key="topic.id"
+              variant="outline"
+              class="whitespace-normal wrap-anywhere"
+              >{{ topic.label_de || topic.label_en }}</Badge
+            >
+          </div>
+          <h3 class="font-display font-semibold">Bewertungen</h3>
+          <p v-if="!details.reviews.length" class="text-sm text-muted-foreground">
+            Keine Bewertungen vorhanden.
+          </p>
+          <ul v-else class="divide-y divide-hairline/80">
+            <li v-for="item in details.reviews" :key="item.id" class="grid gap-2 py-2 text-sm">
+              <div class="flex items-center justify-between gap-2">
+                <span>{{ item.rater_role === 'company' ? 'Unternehmen' : 'Teilnehmende' }}</span>
+                <Badge variant="outline" class="tabular-nums">{{ item.score }} / 5</Badge>
+              </div>
+              <div v-if="isModerator || isAdmin" class="flex flex-wrap gap-2">
+                <Button
+                  v-if="isModerator"
+                  size="sm"
+                  variant="outline"
+                  shape="pill"
+                  @click="openModeration(item)"
+                >
+                  <ShieldCheck class="size-4" aria-hidden="true" />
+                  Wiederherstellen / Freigeben
+                </Button>
+                <Button
+                  v-if="isAdmin"
+                  size="sm"
+                  variant="ghost"
+                  shape="pill"
+                  class="text-danger hover:bg-danger/10 hover:text-danger"
+                  @click="
+                    deletingReview = {
+                      id: item.id,
+                      label: `Bewertung (${item.score} / 5)`,
+                    }
+                  "
+                >
+                  <Trash2 class="size-4" aria-hidden="true" />
+                  Endgültig löschen
+                </Button>
+              </div>
+            </li>
+          </ul>
+          <div v-if="reviews.length || details.next" class="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              shape="pill"
+              :disabled="!reviews.length"
+              @click="reviews = reviews.slice(0, -1)"
+              >Zurück</Button
+            >
+            <Button
+              variant="outline"
+              shape="pill"
+              :disabled="!details.next || reviews.includes(details.next)"
+              @click="details.next && (reviews = [...reviews, details.next])"
+              >Weiter</Button
+            >
+          </div>
+        </template>
+      </div>
+    </Dialog>
     <Dialog
       v-if="moderatingReview"
       :open="!!moderatingReview"

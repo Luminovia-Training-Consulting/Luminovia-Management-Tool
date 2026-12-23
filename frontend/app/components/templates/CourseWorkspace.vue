@@ -23,7 +23,9 @@ import {
 import { blockLecturerForCompany } from '~/lib/company-roster'
 import { downloadDocument } from '~/lib/document-download'
 import type { LibraryFile } from '~/lib/files'
+import { formatCurrencyDe } from '~/lib/format-cache'
 import { jobError, readJob, type JobDetail } from '~/lib/jobs'
+import { cachedRead } from '~/lib/query-cache'
 import { scopedRpc, type RequestContext } from '~/lib/scoped-rpc'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
@@ -47,6 +49,19 @@ const CourseSeriesRevision = defineAsyncComponent(
 const JobStaffing = defineAsyncComponent(() => import('~/components/templates/JobStaffing.vue'))
 const JobCommission = defineAsyncComponent(() => import('~/components/templates/JobCommission.vue'))
 const FileTransfer = defineAsyncComponent(() => import('~/components/templates/FileTransfer.vue'))
+
+const feeRowsSchema = z.array(
+  z.object({
+    job_id: z.uuid(),
+    total_amount: z.number().nonnegative().nullable(),
+    currency: z.string().regex(/^[A-Z]{3}$/),
+  }),
+)
+const jobFeeSchema = z.object({
+  total_amount: z.number().nonnegative().nullable(),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  company_internal: z.boolean().optional(),
+})
 
 const jobDocumentSchema = z.object({
   id: z.uuid(),
@@ -145,6 +160,85 @@ const canManageCommission = computed(
     permissions.value.includes('jobs.manage') ||
     permissions.value.includes('finance.gross.read') ||
     permissions.value.includes('courses.manage'),
+)
+const isManagerViewer = computed(
+  () => permissions.value.includes('jobs.manage') || permissions.value.includes('courses.manage'),
+)
+const feeSummary = shallowRef<string | null>(null)
+watch(
+  [() => props.course.id, () => props.course.jobs, () => session.value?.user.id, isManagerViewer],
+  async ([runId, jobs, actor, manager], _, cleanup) => {
+    feeSummary.value = null
+    if (!portal || !actor || !jobs.length) return
+    const controller = new AbortController()
+    cleanup(() => controller.abort())
+    const { signal } = controller
+    const externalJobs = jobs.filter((job) => !job.company_internal)
+    if (!externalJobs.length) return
+    try {
+      const assignedToActor = externalJobs.filter((job) =>
+        (job.job_claims ?? []).some((claim) => claim.lecturer_id === actor),
+      )
+      if (!manager && assignedToActor.length) {
+        const ids = assignedToActor.slice(0, 5).map((job) => job.id)
+        const data = await cachedRead(
+          {
+            userId: actor,
+            key: `course-own-fees:${runId}:${[...ids].sort().join(',')}`,
+            ttlMs: 30_000,
+            signal,
+          },
+          async (sharedSignal) => {
+            const { data, error } = await portal
+              .rpc('my_assignment_fees', { p_actor: actor, p_job_ids: ids })
+              .abortSignal(sharedSignal)
+            if (error) throw error
+            return data
+          },
+        )
+        if (signal.aborted) return
+        const parsed = feeRowsSchema.safeParse(data)
+        if (!parsed.success) return
+        const amounts = parsed.data.filter((item) => item.total_amount !== null)
+        if (amounts.length) {
+          feeSummary.value = amounts
+            .map((item) => formatCurrencyDe(item.total_amount!, item.currency))
+            .join(' · ')
+        }
+        return
+      }
+      if (manager) {
+        const jobIds = externalJobs.slice(0, 5).map((job) => job.id)
+        const results = await Promise.allSettled(
+          jobIds.map((jobId) =>
+            cachedRead(
+              { userId: actor, key: `course-job-fee:${jobId}`, ttlMs: 30_000, signal },
+              async (sharedSignal) => {
+                const { data, error } = await portal
+                  .rpc('job_detail', { p_job_id: jobId })
+                  .abortSignal(sharedSignal)
+                if (error) throw error
+                return data
+              },
+            ),
+          ),
+        )
+        if (signal.aborted) return
+        const formatted: string[] = []
+        for (const res of results) {
+          if (res.status !== 'fulfilled') continue
+          const parsed = jobFeeSchema.safeParse(res.value)
+          if (parsed.success && !parsed.data.company_internal && parsed.data.total_amount !== null) {
+            formatted.push(formatCurrencyDe(parsed.data.total_amount, parsed.data.currency))
+          }
+        }
+        if (formatted.length) feeSummary.value = formatted.join(' · ')
+      }
+    } catch {
+      // Fee display is supplementary; missing or restricted fees stay omitted.
+    }
+  },
+  { immediate: true },
 )
 
 function resetDecisions() {
@@ -487,7 +581,12 @@ watch(
       trigger-class="min-h-10 px-2.5 text-xs"
     >
       <template #overview>
-        <CourseOverview :course="course" :can-open-job="!isCompanyViewer" @open-jobs="section = 'jobs'" />
+        <CourseOverview
+          :course="course"
+          :can-open-job="!isCompanyViewer"
+          :fee-summary="feeSummary"
+          @open-jobs="section = 'jobs'"
+        />
       </template>
       <template #delivery>
         <CourseDelivery v-if="section === 'delivery'" :course="course" @reload="$emit('reload')" />
@@ -672,6 +771,7 @@ watch(
         :section="roomSection"
         :zone="course.time_zone"
         :run="course.id"
+        :installation="capabilities?.academy ? capabilities : undefined"
         :company="Boolean(course.organisation_id) || (!manageOrders && !isCompanyViewer)"
       />
       <div v-if="section === 'materials'" class="flex flex-wrap gap-2">

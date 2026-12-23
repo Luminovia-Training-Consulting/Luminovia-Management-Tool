@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { companyAccess, type ActiveCompany, type CompanyContext } from './company-directory'
+import { cachedRead, invalidateQueryCache } from './query-cache'
 import { scopedRpc } from './scoped-rpc'
 
 const id = z.uuid()
@@ -65,13 +66,28 @@ function assertParticipantAccess(ctx: CompanyContext, company: ActiveCompany) {
   return id.parse(company.id)
 }
 
+function invalidateCompanyParticipants(orgId: string) {
+  invalidateQueryCache(`company-participant-list:${orgId}`)
+  invalidateQueryCache(`company-participant-access:${orgId}`)
+  invalidateQueryCache(`company-class-dir:${orgId}`)
+}
+
 export async function readParticipantAccess(
   ctx: CompanyContext,
   company: ActiveCompany,
 ): Promise<ParticipantAccess> {
   const orgId = assertParticipantAccess(ctx, company)
-  const access = participantAccessSchema.parse(
-    await scopedRpc(ctx, 'company_participant_access', { p_organisation_id: orgId }),
+  const access = await cachedRead(
+    {
+      userId: ctx.session.user.id,
+      key: `company-participant-access:${orgId}`,
+      ttlMs: 30_000,
+      signal: ctx.signal,
+    },
+    async (signal) =>
+      participantAccessSchema.parse(
+        await scopedRpc({ ...ctx, signal }, 'company_participant_access', { p_organisation_id: orgId }),
+      ),
   )
   if (access.organisation_id !== orgId) throw new Error('denied')
   return access
@@ -82,11 +98,26 @@ export async function readManagedParticipants(
   company: ActiveCompany,
 ): Promise<ManagedParticipant[]> {
   const orgId = assertParticipantAccess(ctx, company)
-  const access = await readParticipantAccess(ctx, company)
-  if (!access.standard_enabled) throw new Error('denied')
-  const rows = z
-    .array(managedParticipantSchema)
-    .parse(await scopedRpc(ctx, 'company_participants', { p_organisation_id: orgId }))
+  // Run access and participants in parallel to eliminate the sequential waterfall while preserving denied semantics.
+  const [accessResult, rowsResult] = await Promise.allSettled([
+    readParticipantAccess(ctx, company),
+    cachedRead(
+      {
+        userId: ctx.session.user.id,
+        key: `company-participant-list:${orgId}`,
+        ttlMs: 15_000,
+        signal: ctx.signal,
+      },
+      async (signal) =>
+        z
+          .array(managedParticipantSchema)
+          .parse(await scopedRpc({ ...ctx, signal }, 'company_participants', { p_organisation_id: orgId })),
+    ),
+  ])
+  if (accessResult.status === 'rejected') throw accessResult.reason
+  if (!accessResult.value.standard_enabled) throw new Error('denied')
+  if (rowsResult.status === 'rejected') throw rowsResult.reason
+  const rows = rowsResult.value
   if (new Set(rows.map((row) => row.user_id)).size !== rows.length) {
     throw new Error('company_duplicate_member')
   }
@@ -99,8 +130,20 @@ export async function readParticipantClasses(
 ): Promise<ParticipantClassOption[]> {
   if (company.archived_at || (!companyAccess(ctx.permissions) && !ctx.companySelfService)) return []
   const orgId = id.parse(company.id)
-  const raw = await scopedRpc(ctx, 'company_class_directory', { p_organisation_id: orgId })
-  return z.object({ classes: z.array(participantClassOptionSchema) }).parse(raw).classes
+  return cachedRead(
+    {
+      userId: ctx.session.user.id,
+      key: `company-class-dir:${orgId}`,
+      ttlMs: 30_000,
+      signal: ctx.signal,
+    },
+    async (signal) => {
+      const raw = await scopedRpc({ ...ctx, signal }, 'company_class_directory', {
+        p_organisation_id: orgId,
+      })
+      return z.object({ classes: z.array(participantClassOptionSchema) }).parse(raw).classes
+    },
+  )
 }
 
 export async function requestParticipantLink(
@@ -126,6 +169,7 @@ export async function requestParticipantLink(
     p_luminovia_user_id: code,
     p_request_id: id.parse(requestId),
   })
+  invalidateCompanyParticipants(orgId)
   return z.object({ status: z.string() }).parse(raw)
 }
 
@@ -142,6 +186,7 @@ export async function setParticipantClass(
     p_expected_version: z.number().int().positive().parse(participant.version),
     p_class_id: classId ? id.parse(classId) : null,
   })
+  invalidateCompanyParticipants(orgId)
 }
 
 export async function setParticipantReference(
@@ -159,6 +204,7 @@ export async function setParticipantReference(
     p_expected_version: z.number().int().positive().parse(participant.version),
     p_reference: normalized,
   })
+  invalidateCompanyParticipants(orgId)
   return z
     .object({ company_reference: z.string().nullable(), version: z.number().int().positive() })
     .parse(raw)
@@ -200,6 +246,7 @@ export async function assignParticipantCourses(
     p_user_id: id.parse(userId),
     p_run_ids: uniqueIds,
   })
+  invalidateCompanyParticipants(orgId)
   return z.object({ enrolled: z.array(id), unchanged: z.array(id) }).parse(raw)
 }
 
@@ -216,6 +263,7 @@ export async function removeParticipant(
     p_request_id: id.parse(requestId),
     p_expected_version: z.number().int().positive().parse(participant.version),
   })
+  invalidateCompanyParticipants(orgId)
   return z
     .object({
       status: z.string(),

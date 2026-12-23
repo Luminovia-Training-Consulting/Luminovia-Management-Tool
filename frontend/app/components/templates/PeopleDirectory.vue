@@ -29,6 +29,7 @@ const {
   selectedIds,
   accounts,
   statusFilter,
+  confirmationFilter,
   topicFilter,
   topicOptions,
   editing,
@@ -47,6 +48,9 @@ const {
   rows,
   filteredRows,
   blockedCount,
+  confirmedCount,
+  pendingCount,
+  failedCount,
   loading,
   failure,
   sending,
@@ -78,14 +82,29 @@ function exportDirectoryCsv() {
   if (accounts.value) {
     downloadCsv(
       'luminovia-accounts.csv',
-      ['Name', 'Benutzer-ID', 'Interne ID', 'Land', 'Rollen', 'Status'],
+      [
+        'Name',
+        'E-Mail',
+        'Benutzer-ID',
+        'Interne ID',
+        'Land',
+        'Rollen',
+        'Status',
+        'E-Mail bestätigt',
+        'Einladungsstatus',
+        'Zuletzt aktiv',
+      ],
       filteredRows.value.map((person) => [
         person.display_name || '',
+        person.account?.email ?? '',
         person.id,
         person.luminovia_user_id ?? '',
         person.country ?? '',
         (person.account?.roles ?? []).map((role) => roleNames[role] ?? role).join(', '),
         person.account ? (person.account.active ? 'Aktiv' : 'Gesperrt') : '',
+        person.account?.email_confirmed_at ?? '',
+        person.account?.invite_status ?? '',
+        person.account?.last_sign_in_at ?? '',
       ]),
     )
   } else {
@@ -116,6 +135,7 @@ async function executeBulkActivation() {
     <PeopleDirectoryHeader
       v-model:search="search"
       v-model:status-filter="statusFilter"
+      v-model:confirmation-filter="confirmationFilter"
       v-model:topic-filter="topicFilter"
       :topic-options="topicOptions"
       :accounts="accounts"
@@ -128,6 +148,9 @@ async function executeBulkActivation() {
       :people-limit="peopleLimit"
       :blocked="blocked"
       :blocked-count="blockedCount"
+      :confirmed-count="confirmedCount"
+      :pending-count="pendingCount"
+      :failed-count="failedCount"
       :can-manage="canManage"
       :can-invite="accounts && !!ctx && canEditRoles(ctx)"
       :invite-open="editing === 'invite'"
@@ -141,20 +164,10 @@ async function executeBulkActivation() {
       :export-disabled="!filteredRows.length"
       @refresh="refresh"
       @change-view="changeView"
-      @toggle-invite="editing = editing === 'invite' ? '' : 'invite'"
+      @toggle-invite="editing = 'invite'"
       @open-blocked="openBlockedAccounts"
       @export-csv="exportDirectoryCsv"
-    >
-      <template #invite>
-        <PeopleRoles
-          v-if="accounts && ctx && editing === 'invite'"
-          :ctx="ctx"
-          :company="companyId"
-          @busy="roleBusy = $event"
-          @close="editing = ''"
-        />
-      </template>
-    </PeopleDirectoryHeader>
+    />
     <Alert v-if="notice" tone="success" class="mx-5 mt-4">{{ notice }}</Alert>
     <Alert v-if="bulkNotice" tone="success" class="mx-5 mt-4">{{ bulkNotice }}</Alert>
     <Alert v-if="bulkError" tone="destructive" class="mx-5 mt-4">{{ bulkError }}</Alert>
@@ -211,7 +224,7 @@ async function executeBulkActivation() {
           :disabled="blocked"
           @click="bulkResendSetup"
         >
-          Einrichtung erneut senden
+          Bestätigungsmail erneut senden
         </Button>
       </template>
     </div>
@@ -259,6 +272,23 @@ async function executeBulkActivation() {
       :disabled="blocked"
       @page="page"
     />
+    <Dialog
+      v-if="accounts && ctx && editing === 'invite'"
+      :open="true"
+      title="Konto einladen oder anlegen"
+      description="Einladungslink per E-Mail senden oder Konto direkt erstellen und Zugangsmail verschicken."
+      class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+      @update:open="!$event && !roleBusy && (editing = '')"
+    >
+      <PeopleRoles
+        :ctx="ctx"
+        :company="companyId"
+        in-dialog
+        @busy="roleBusy = $event"
+        @saved="load"
+        @close="editing = ''"
+      />
+    </Dialog>
     <Dialog
       v-if="confirmBulkAction"
       :open="!!confirmBulkAction"

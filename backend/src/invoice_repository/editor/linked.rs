@@ -16,6 +16,7 @@ pub(super) async fn save_if_linked(
     p: &Run,
     slots: &[(i64, i64)],
     set_language: bool,
+    admin_override: bool,
 ) -> Result<bool> {
     let req = p.job_request_id.as_deref().map(id).transpose()?;
     if let Some(req) = &req {
@@ -35,7 +36,7 @@ pub(super) async fn save_if_linked(
     let next = optional(&p.organisation_id)?;
     if jobs.is_empty() {
         if current != next.as_deref() {
-            if dao::started(db, utc(Timestamp::now())).await? {
+            if !admin_override && dao::started(db, utc(Timestamp::now())).await? {
                 return Err(EditError::Locked);
             }
             if CourseWrite::Move

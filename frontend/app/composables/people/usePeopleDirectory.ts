@@ -37,6 +37,7 @@ export function usePeopleDirectory() {
   const topicFilter = ref('')
   const topicOptions = shallowRef<{ id: string; label: string }[]>([])
   const statusFilter = ref<'all' | 'active' | 'blocked'>('all')
+  const confirmationFilter = ref<'all' | 'confirmed' | 'pending' | 'failed'>('all')
   const editing = ref('')
   const roleBusy = ref(false)
   const deletingAccount = shallowRef<Person>()
@@ -52,10 +53,34 @@ export function usePeopleDirectory() {
   const total = ref(0)
   const search = ref('')
   const rows = shallowRef<Person[]>([])
-  const filteredRows = computed(() => {
+  const statusScopedRows = computed(() => {
     if (!accounts.value || statusFilter.value === 'all') return rows.value
     const wantActive = statusFilter.value === 'active'
     return rows.value.filter((row) => row.account?.active === wantActive)
+  })
+  const confirmedCount = computed(
+    () => statusScopedRows.value.filter((row) => Boolean(row.account?.email_confirmed_at)).length,
+  )
+  const failedCount = computed(
+    () =>
+      statusScopedRows.value.filter(
+        (row) => !row.account?.email_confirmed_at && row.account?.invite_status === 'failed',
+      ).length,
+  )
+  const pendingCount = computed(
+    () =>
+      statusScopedRows.value.filter(
+        (row) => !row.account?.email_confirmed_at && row.account?.invite_status !== 'failed',
+      ).length,
+  )
+  const filteredRows = computed(() => {
+    if (!accounts.value || confirmationFilter.value === 'all') return statusScopedRows.value
+    return statusScopedRows.value.filter((row) => {
+      const confirmed = Boolean(row.account?.email_confirmed_at)
+      if (confirmationFilter.value === 'confirmed') return confirmed
+      if (confirmationFilter.value === 'failed') return !confirmed && row.account?.invite_status === 'failed'
+      return !confirmed && row.account?.invite_status !== 'failed'
+    })
   })
   const blockedCount = computed(() => rows.value.filter((row) => row.account && !row.account.active).length)
   const selectedIds = shallowRef<string[]>([])
@@ -216,6 +241,7 @@ export function usePeopleDirectory() {
       bulkError.value = ''
       selectedIds.value = []
       statusFilter.value = 'all'
+      confirmationFilter.value = 'all'
       topicFilter.value = ''
       accounts.value =
         route.path === '/admin/accounts' || (route.path === '/admin/people' && !!route.query.user)
@@ -236,7 +262,7 @@ export function usePeopleDirectory() {
     loading.value = true
     void load()
   })
-  watch(statusFilter, () => {
+  watch([statusFilter, confirmationFilter], () => {
     selectedIds.value = []
   })
   watch(
@@ -285,6 +311,7 @@ export function usePeopleDirectory() {
   function changeView() {
     accounts.value = !accounts.value
     statusFilter.value = 'all'
+    confirmationFilter.value = 'all'
     notice.value = ''
     bulkNotice.value = ''
     bulkError.value = ''
@@ -294,6 +321,7 @@ export function usePeopleDirectory() {
   function openBlockedAccounts() {
     accounts.value = true
     statusFilter.value = 'blocked'
+    confirmationFilter.value = 'all'
     notice.value = ''
     bulkNotice.value = ''
     bulkError.value = ''
@@ -414,7 +442,7 @@ export function usePeopleDirectory() {
         if (result === 'requested') requested++
         else failed++
       }
-      if (requested) bulkNotice.value = `${requested} Einrichtungslink(s) erneut angefordert.`
+      if (requested) bulkNotice.value = `${requested} Bestätigungsmail(s) erneut angefordert.`
       if (failed) bulkError.value = `${failed} Versandversuch(e) konnten nicht bestätigt werden.`
       selectedIds.value = []
     } finally {
@@ -452,6 +480,7 @@ export function usePeopleDirectory() {
     selectedIds,
     accounts,
     statusFilter,
+    confirmationFilter,
     topicFilter,
     topicOptions,
     editing,
@@ -470,6 +499,9 @@ export function usePeopleDirectory() {
     rows,
     filteredRows,
     blockedCount,
+    confirmedCount,
+    pendingCount,
+    failedCount,
     loading,
     failure,
     sending,

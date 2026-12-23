@@ -259,6 +259,7 @@ export type SaveTrainingDeliveryInput = {
   p_course_run_id: string
   p_expected_revision: number
   p_payload: TrainingDeliveryPlan
+  p_admin_override?: boolean
 }
 
 export type CourseCardReadinessInput = { p_course_run_ids: Array<string> }
@@ -400,6 +401,7 @@ export type AcademyTimetableInput = {
 export type ArchiveCourseRunsInput = {
   p_items: Array<JsonValue>
   p_archive: boolean
+  p_admin_override?: boolean
 }
 
 export type CourseCreatorDraftsInput = { p_draft_id: string | null }
@@ -421,6 +423,7 @@ export type AcknowledgeCourseInstructionsInput = {
   p_course_run_id: string
   p_instruction_version: number
   p_request_id: string
+  p_confirmed?: boolean
 }
 
 export type CompleteReadinessTaskInput = {
@@ -428,6 +431,7 @@ export type CompleteReadinessTaskInput = {
   p_completed: boolean
   p_expected_version: number
   p_request_id: string
+  p_status?: string
 }
 
 export type SaveReadinessSettingsInput = {
@@ -449,12 +453,15 @@ export type MarkCourseDayPreparedInput = {
   p_run_id: string
   p_day: string
   p_schedule_key: string
+  p_prepared?: boolean
+  p_lecturer_id?: string
 }
 
 export type SetCourseAccessPreparedInput = {
   p_run_id: string
   p_access_key: string
   p_prepared: boolean
+  p_lecturer_id?: string
 }
 
 export type CourseSeriesForRunInput = { p_course_id: string }

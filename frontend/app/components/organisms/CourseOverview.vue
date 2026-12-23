@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  Banknote,
   Building2,
   CalendarRange,
   ClipboardCheck,
@@ -30,7 +31,7 @@ const CourseLecturerFeedbackCard = defineAsyncComponent(
   () => import('~/components/organisms/CourseLecturerFeedbackCard.vue'),
 )
 
-const props = defineProps<{ course: CourseDetail; canOpenJob: boolean }>()
+const props = defineProps<{ course: CourseDetail; canOpenJob: boolean; feeSummary?: string | null }>()
 defineEmits<{ openJobs: [] }>()
 const { capabilities } = useInstallation()
 const lmsAvailable = computed(
@@ -150,6 +151,13 @@ const deliveryLabel = computed(() =>
           </dd>
         </div>
       </div>
+      <div v-if="feeSummary" class="flex items-start gap-2">
+        <Banknote class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <div>
+          <dt class="text-xs text-muted-foreground">Honorar / Vergütung</dt>
+          <dd class="font-semibold tabular-nums">{{ feeSummary }}</dd>
+        </div>
+      </div>
     </dl>
     <div class="flex flex-wrap gap-3">
       <Button v-if="!course.archived_at" variant="accent" shape="pill" as-child>
@@ -169,7 +177,7 @@ const deliveryLabel = computed(() =>
           Auftrag öffnen
         </NuxtLink>
       </Button>
-      <Button v-else-if="course.jobs.length" variant="brand" shape="pill" @click="$emit('openJobs')">
+      <Button v-else-if="course.jobs.length > 1" variant="brand" shape="pill" @click="$emit('openJobs')">
         <ListChecks class="size-4" aria-hidden="true" />
         Aufträge ansehen ({{ course.jobs.length }})
       </Button>
@@ -195,7 +203,13 @@ const deliveryLabel = computed(() =>
               <Badge v-if="job.company_internal" variant="outline">Firmenintern</Badge>
             </div>
           </div>
-          <Button v-if="canOpenJob" size="sm" variant="outline" shape="pill" as-child>
+          <Button
+            v-if="canOpenJob && course.jobs.length > 1"
+            size="sm"
+            variant="outline"
+            shape="pill"
+            as-child
+          >
             <NuxtLink :to="{ path: '/jobs', query: { job: job.id } }">
               <ExternalLink class="size-4" aria-hidden="true" />
               Öffnen

@@ -1,7 +1,15 @@
 <script setup lang="ts">
-import { ArrowLeftRight, ChevronRight, ClipboardCheck, Download, UserPlus } from 'lucide-vue-next'
+import {
+  ArrowLeftRight,
+  ChevronDown,
+  ChevronRight,
+  ClipboardCheck,
+  Download,
+  RefreshCw,
+  UserPlus,
+} from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { z } from 'zod'
 const InternalCoursePricesCard = defineAsyncComponent(
   () => import('~/components/templates/InternalCoursePricesCard.vue'),
@@ -9,29 +17,32 @@ const InternalCoursePricesCard = defineAsyncComponent(
 const JobSubstitutionsCard = defineAsyncComponent(
   () => import('~/components/organisms/JobSubstitutionsCard.vue'),
 )
+import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import OrderHistorySection from '~/components/molecules/OrderHistorySection.vue'
 import OrderListHeader from '~/components/molecules/OrderListHeader.vue'
-import DetailInspector from '~/components/organisms/DetailInspector.vue'
 import OrderActivity from '~/components/organisms/OrderActivity.vue'
 import OrderDetails from '~/components/organisms/OrderDetails.vue'
 import AssignmentCompensation from '~/components/templates/AssignmentCompensation.vue'
 import JobLinks from '~/components/templates/JobLinks.vue'
 import JobSickDay from '~/components/templates/JobSickDay.vue'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Disclosure from '~/components/ui/Disclosure.vue'
+import DropdownMenu, { type MenuActionItem } from '~/components/ui/DropdownMenu.vue'
 import Input from '~/components/ui/Input.vue'
 import Textarea from '~/components/ui/Textarea.vue'
+import ToggleGroup, { type ToggleGroupChoice } from '~/components/ui/ToggleGroup.vue'
 import { useInstallation } from '~/composables/useInstallation'
 import { useOrdersWorkspace } from '~/composables/useOrdersWorkspace'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { downloadCsv } from '~/lib/csv-export'
-import { jobError, type JobError } from '~/lib/jobs'
+import { jobCustomer, jobError, jobMode, jobTime, jobTotal, type JobError } from '~/lib/jobs'
 import {
   formatSubstitutionAmount,
   formatSubstitutionTime,
@@ -141,13 +152,22 @@ watch(substitutionsOpen, (open) => {
   }
 })
 
+const router = useRouter()
+
 const {
+  orderView,
+  setOrderView,
+  allHasMore,
+  loadingMore,
+  loadMoreOrders,
   month,
   monthLabel,
   query,
   rows,
   filtered,
   selected,
+  selectedJobDetail,
+  selectedCourseRunId,
   historyOpen,
   historyPage,
   historyRows,
@@ -175,6 +195,33 @@ const {
   download,
 } = useOrdersWorkspace()
 
+const orderViewItems: readonly ToggleGroupChoice[] = [
+  { value: 'mine', label: 'Meine Aufträge' },
+  { value: 'all', label: 'Alle bestätigten Aufträge' },
+]
+
+function handleOrderViewChange(next: unknown) {
+  if (next === 'mine' || next === 'all') setOrderView(next)
+}
+
+const moreActionItems = computed<MenuActionItem[]>(() => [
+  ...(canManageJobs.value ? [{ key: 'changes', label: 'Auftragsänderungen', icon: ArrowLeftRight }] : []),
+  { key: 'evidence', label: 'Leistungsnachweise', icon: ClipboardCheck },
+  {
+    key: 'export',
+    label: 'CSV-Export',
+    icon: Download,
+    disabled: !filtered.value.length,
+    separatorBefore: true,
+  },
+])
+
+function handleMoreAction(key: string) {
+  if (key === 'changes') void router.push('/changes')
+  else if (key === 'evidence') void router.push('/delivery?view=evidence')
+  else if (key === 'export') exportOrdersCsv()
+}
+
 const canProposeSubstitution = computed(() =>
   Boolean(allocation.value && (allocation.value.lecturer_id === currentUserId.value || canManageJobs.value)),
 )
@@ -190,6 +237,18 @@ function released() {
 }
 
 function exportOrdersCsv() {
+  if (orderView.value === 'all') {
+    downloadCsv(
+      'luminovia-bestaetigte-auftraege.csv',
+      ['Titel', 'Auftrags-ID', 'Zugewiesene Lehrkräfte'],
+      filtered.value.map((order) => [
+        order.title,
+        order.id,
+        order.assigned_lecturers?.map((person) => person.name).join(', ') ?? '',
+      ]),
+    )
+    return
+  }
   downloadCsv(
     'luminovia-meine-auftraege.csv',
     ['Titel', 'Auftrags-ID'],
@@ -369,27 +428,28 @@ async function submitProposal() {
     <div class="grid min-w-0 flex-1 gap-4">
       <div class="flex flex-wrap items-center gap-2">
         <Button v-if="canManageJobs" variant="accent" shape="pill" as-child>
-          <RouterLink to="/job-board">Alle besetzten Aufträge (Auftragsverwaltung)</RouterLink>
+          <RouterLink to="/job-board">Auftragsverwaltung</RouterLink>
         </Button>
-        <Button variant="outline" shape="pill" as-child>
+        <Button v-else variant="accent" shape="pill" as-child>
           <RouterLink to="/changes"><ArrowLeftRight aria-hidden="true" />Auftragsänderungen</RouterLink>
         </Button>
-        <Button variant="outline" shape="pill" as-child>
-          <RouterLink to="/delivery?view=evidence"
-            ><ClipboardCheck aria-hidden="true" />Leistungsnachweise</RouterLink
-          >
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          shape="pill"
-          :disabled="!filtered.length"
-          @click="exportOrdersCsv"
-        >
-          <Download aria-hidden="true" />
-          CSV-Export
-        </Button>
+        <DropdownMenu :items="moreActionItems" label="Aktionen" @select="handleMoreAction">
+          <template #trigger>
+            <Button variant="outline" shape="pill">
+              Weitere Aktionen
+              <ChevronDown aria-hidden="true" />
+            </Button>
+          </template>
+        </DropdownMenu>
       </div>
+      <ToggleGroup
+        v-if="canManageJobs"
+        :model-value="orderView"
+        :items="orderViewItems"
+        label="Auftragsansicht"
+        class="w-full max-w-md"
+        @update:model-value="handleOrderViewChange"
+      />
       <Alert v-if="pricesNotice" tone="success">{{ pricesNotice }}</Alert>
       <InternalCoursePricesCard
         v-if="currentUserId && permissions.includes('finance.manage')"
@@ -416,6 +476,7 @@ async function submitProposal() {
       </Disclosure>
       <Card accent="peach" class="min-w-0 overflow-hidden rounded-2xl p-0">
         <OrderListHeader
+          v-if="orderView === 'mine'"
           v-model:query="query"
           :receipt="receipt"
           :month="month"
@@ -425,6 +486,25 @@ async function submitProposal() {
           @upcoming="upcoming"
           @move="move"
         />
+        <header v-else class="space-y-4 border-b border-hairline/80 surface-hero tone-peach p-5">
+          <Alert v-if="receipt" tone="info">{{ receipt }}</Alert>
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="font-display text-xl font-semibold tracking-tight">Alle bestätigten Aufträge</h2>
+            <Button
+              variant="tinted"
+              size="icon"
+              shape="pill"
+              aria-label="Bestätigte Aufträge aktualisieren"
+              @click="refresh++"
+              ><RefreshCw aria-hidden="true"
+            /></Button>
+          </div>
+          <SearchField
+            v-model="query"
+            label="Bestätigte Aufträge durchsuchen"
+            placeholder="Titel oder Lehrkraft suchen"
+          />
+        </header>
         <AsyncState v-if="status" :state="status" @retry="refresh++" />
         <AsyncState
           v-else-if="!filtered.length"
@@ -436,22 +516,36 @@ async function submitProposal() {
             <Button
               variant="ghost"
               :class="[
-                'w-full justify-between rounded-none px-5 py-4 text-left whitespace-normal',
+                'h-auto w-full justify-between rounded-none px-5 py-4 text-left whitespace-normal',
                 selected?.id === order.id &&
                   'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary',
               ]"
               :aria-pressed="selected?.id === order.id"
               @click="choose(order.id)"
             >
-              <span class="min-w-0 wrap-anywhere">{{ order.title }}</span><ChevronRight
-                aria-hidden="true"
-                class="shrink-0"
-              />
+              <span class="grid min-w-0 gap-0.5">
+                <span class="min-w-0 font-medium wrap-anywhere">{{ order.title }}</span>
+                <span
+                  v-if="orderView === 'all' && order.assigned_lecturers?.length"
+                  class="text-xs font-normal text-muted-foreground wrap-anywhere"
+                >
+                  {{ order.assigned_lecturers.map((person) => person.name).join(', ') }}
+                </span>
+              </span>
+              <ChevronRight aria-hidden="true" class="shrink-0" />
             </Button>
           </li>
         </ul>
+        <div
+          v-if="orderView === 'all' && allHasMore && !status"
+          class="flex justify-center border-t border-hairline/80 p-4"
+        >
+          <Button variant="outline" shape="pill" size="sm" :disabled="loadingMore" @click="loadMoreOrders">
+            {{ loadingMore ? 'Wird geladen …' : 'Weitere bestätigte Aufträge laden' }}
+          </Button>
+        </div>
         <OrderHistorySection
-          v-if="!status"
+          v-if="orderView === 'mine' && !status"
           :open="historyOpen"
           :can-manage-jobs="canManageJobs"
           :status="historyStatus"
@@ -464,65 +558,116 @@ async function submitProposal() {
         />
       </Card>
     </div>
-    <DetailInspector
+
+    <Dialog
       :open="!!selected"
       :title="selected?.title ?? 'Auftrag'"
+      class="max-h-[92dvh] w-[min(60rem,calc(100%-2rem))]"
       @update:open="
         (open) => {
           if (!open) choose()
         }
       "
     >
-      <AsyncState v-if="detailError" :state="detailError" @retry="retry++" />
-      <template v-else-if="allocation">
-        <OrderDetails
-          :allocation="allocation"
-          :files="files"
-          :file-error="fileError"
-          :pending="pending"
-          :failed="failed"
-          @retry="retry++"
-          @download="download"
-        />
-        <Alert v-if="sickDayNotice" tone="success">{{ sickDayNotice }}</Alert>
-        <JobLinks :job="allocation.job_id" :lms="capabilities?.lms === true" />
-        <Button
-          v-if="canProposeSubstitution"
-          variant="outline"
-          shape="pill"
-          size="sm"
-          class="justify-self-start"
-          @click="openProposeDialog"
-        >
-          <UserPlus aria-hidden="true" />
-          Vertretung vorschlagen
-        </Button>
-        <template v-if="allocation.lecturer_id === currentUserId">
-          <Button variant="accent" shape="pill" size="sm" class="justify-self-start" as-child>
-            <RouterLink :to="{ path: '/changes', query: { claim: allocation.id } }">
-              <ArrowLeftRight aria-hidden="true" />Änderungen anfragen
-            </RouterLink>
+      <div class="grid gap-4">
+        <AsyncState v-if="detailError" :state="detailError" @retry="retry++" />
+        <template v-else-if="allocation">
+          <OrderDetails
+            :allocation="allocation"
+            :files="files"
+            :file-error="fileError"
+            :pending="pending"
+            :failed="failed"
+            @retry="retry++"
+            @download="download"
+          />
+          <Alert v-if="sickDayNotice" tone="success">{{ sickDayNotice }}</Alert>
+          <JobLinks :job="allocation.job_id" :lms="capabilities?.lms === true" />
+          <Button
+            v-if="canProposeSubstitution"
+            variant="outline"
+            shape="pill"
+            size="sm"
+            class="justify-self-start"
+            @click="openProposeDialog"
+          >
+            <UserPlus aria-hidden="true" />
+            Vertretung vorschlagen
           </Button>
-          <JobSickDay :assignment="allocation" :zone="localZone" @released="released" />
+          <template v-if="allocation.lecturer_id === currentUserId">
+            <Button variant="accent" shape="pill" size="sm" class="justify-self-start" as-child>
+              <RouterLink :to="{ path: '/changes', query: { claim: allocation.id } }">
+                <ArrowLeftRight aria-hidden="true" />Änderungen anfragen
+              </RouterLink>
+            </Button>
+            <JobSickDay :assignment="allocation" :zone="localZone" @released="released" />
+          </template>
+          <AssignmentCompensation
+            v-if="allocation.lecturer_id === currentUserId"
+            :key="allocation.id"
+            :claim="allocation.id"
+          />
+          <OrderActivity
+            v-if="activity"
+            :context="activity.context"
+            :withdrawal="activity.withdrawal"
+            :busy="!!pending"
+            :failure="withdrawalError"
+            @withdraw="withdraw"
+            @retry="retry++"
+          />
+          <AsyncState v-else state="loading" />
         </template>
-        <AssignmentCompensation
-          v-if="allocation.lecturer_id === currentUserId"
-          :key="allocation.id"
-          :claim="allocation.id"
-        />
-        <OrderActivity
-          v-if="activity"
-          :context="activity.context"
-          :withdrawal="activity.withdrawal"
-          :busy="!!pending"
-          :failure="withdrawalError"
-          @withdraw="withdraw"
-          @retry="retry++"
-        />
+        <template v-else-if="selectedJobDetail">
+          <div class="grid gap-2">
+            <Badge variant="success" class="justify-self-start">Besetzt · Bestätigter Auftrag</Badge>
+            <p v-if="selected?.assigned_lecturers?.length" class="text-sm text-muted-foreground">
+              Zugewiesen an:
+              <span class="font-medium text-foreground">
+                {{ selected.assigned_lecturers.map((person) => person.name).join(', ') }}
+              </span>
+            </p>
+            <p v-if="jobCustomer(selectedJobDetail)" class="text-sm text-muted-foreground">
+              Unternehmen: {{ jobCustomer(selectedJobDetail) }}
+            </p>
+            <p class="text-sm text-muted-foreground">
+              Durchführung: {{ jobMode(selectedJobDetail) }}
+              <template v-if="selectedJobDetail.location"> · {{ selectedJobDetail.location }}</template>
+            </p>
+            <p v-if="jobTotal(selectedJobDetail)" class="text-lg font-semibold tabular-nums">
+              {{ jobTotal(selectedJobDetail) }}
+            </p>
+          </div>
+          <section v-if="selectedJobDetail.job_sessions.length" class="space-y-2">
+            <h3 class="font-semibold">Auftragstermine</h3>
+            <p class="text-xs text-muted-foreground">Zeitzone · {{ selectedJobDetail.time_zone }}</p>
+            <ol class="border-s ps-4">
+              <li
+                v-for="slot in selectedJobDetail.job_sessions"
+                :key="slot.id"
+                class="list-disc py-1.5 text-sm marker:text-primary"
+              >
+                {{ jobTime(selectedJobDetail.time_zone, slot.starts_at, slot.ends_at) }}
+              </li>
+            </ol>
+          </section>
+          <JobLinks :job="selectedJobDetail.id" :lms="capabilities?.lms === true" />
+          <div class="flex flex-wrap gap-2">
+            <Button variant="accent" shape="pill" size="sm" as-child>
+              <RouterLink :to="{ path: '/job-board', query: { job: selectedJobDetail.id } }">
+                Im Auftragsboard verwalten
+              </RouterLink>
+            </Button>
+            <Button v-if="selectedCourseRunId" variant="outline" shape="pill" size="sm" as-child>
+              <RouterLink :to="{ path: '/courses', query: { run: selectedCourseRunId, view: 'course' } }">
+                Zum Kurs
+              </RouterLink>
+            </Button>
+          </div>
+        </template>
         <AsyncState v-else state="loading" />
-      </template>
-      <AsyncState v-else state="loading" />
-    </DetailInspector>
+      </div>
+    </Dialog>
 
     <Dialog
       :open="!!acceptTarget"

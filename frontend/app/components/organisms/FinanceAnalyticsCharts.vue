@@ -200,7 +200,133 @@ const totals = computed(() => ({
   fee: sumKnown(props.months.map((m) => amount(m, 'past_net'))),
   planned: sumKnown(props.months.map((m) => amount(m, 'future_net'))),
   margin: sumKnown(props.months.map((m) => amount(m, 'known_platform_margin'))),
+  pastGross: sumKnown(props.months.map((m) => amount(m, 'past_gross'))),
+  futureGross: sumKnown(props.months.map((m) => amount(m, 'future_gross'))),
+  lecturerCash: sumKnown(props.months.map((m) => amount(m, 'lecturer_cash'))),
+  customerCash: sumKnown(props.months.map((m) => amount(m, 'customer_cash'))),
+  openPositions: sumKnown(props.months.map((m) => m.open_positions)),
 }))
+
+const sumPair = (a: number | null, b: number | null) =>
+  a === null && b === null ? null : Math.round(((a ?? 0) + (b ?? 0)) * 100) / 100
+
+const comparisonSeries = computed<ChartSeries[]>(() => {
+  if (canSeeGrossAndMargin.value) {
+    return [
+      {
+        key: 'gross',
+        label: 'Brutto (Auftragswert)',
+        values: props.months.map((m) => sumPair(amount(m, 'past_gross'), amount(m, 'future_gross'))),
+      },
+      {
+        key: 'net',
+        label: 'Netto (Honorar)',
+        values: props.months.map((m) => sumPair(amount(m, 'past_net'), amount(m, 'future_net'))),
+      },
+      {
+        key: 'margin',
+        label: 'Plattformmarge',
+        values: props.months.map((m) => amount(m, 'known_platform_margin')),
+      },
+    ]
+  }
+  if (props.scope === 'company') {
+    return [
+      {
+        key: 'past_gross',
+        label: 'Auftragswert bisher',
+        values: props.months.map((m) => amount(m, 'past_gross')),
+      },
+      {
+        key: 'future_gross',
+        label: 'Auftragswert geplant',
+        values: props.months.map((m) => amount(m, 'future_gross')),
+      },
+      {
+        key: 'customer_cash',
+        label: 'Kundenzahlungen',
+        values: props.months.map((m) => amount(m, 'customer_cash')),
+      },
+    ]
+  }
+  return [
+    {
+      key: 'past_net',
+      label: 'Honorar bisher',
+      values: props.months.map((m) => amount(m, 'past_net')),
+    },
+    {
+      key: 'future_net',
+      label: 'Honorar geplant',
+      values: props.months.map((m) => amount(m, 'future_net')),
+    },
+    {
+      key: 'lecturer_cash',
+      label: 'Honorarzahlungen',
+      values: props.months.map((m) => amount(m, 'lecturer_cash')),
+    },
+  ]
+})
+
+const hasComparison = computed(() =>
+  comparisonSeries.value.some((entry) => entry.values.some((value) => value !== null && value > 0)),
+)
+
+const statusPipelineDonut = computed(() => {
+  const entries: { label: string; value: number }[] = []
+  if (canSeeGrossAndMargin.value) {
+    const paid = totals.value.customerCash
+    const totalGross = totals.value.pastGross + totals.value.futureGross
+    const openValue = Math.max(0, Math.round((totalGross - paid) * 100) / 100)
+    if (paid > 0) entries.push({ label: 'Eingegangen', value: paid })
+    if (openValue > 0) entries.push({ label: 'Offen / Pipeline', value: openValue })
+    if (!entries.length) {
+      entries.push(
+        { label: 'Bisher', value: sumKnown(props.months.map((m) => m.past_assignments)) },
+        { label: 'Geplant', value: sumKnown(props.months.map((m) => m.future_assignments)) },
+        { label: 'Offen', value: totals.value.openPositions },
+      )
+    }
+    return {
+      isMoney: paid > 0 || openValue > 0,
+      entries: entries.filter((item) => item.value > 0),
+    }
+  }
+  if (props.scope === 'company') {
+    const paid = totals.value.customerCash
+    const openValue = Math.max(
+      0,
+      Math.round((totals.value.pastGross + totals.value.futureGross - paid) * 100) / 100,
+    )
+    return {
+      isMoney: true,
+      entries: [
+        { label: 'Bezahlt', value: paid },
+        { label: 'Offen / Geplant', value: openValue },
+      ].filter((item) => item.value > 0),
+    }
+  }
+  const received = totals.value.lecturerCash
+  const plannedOrOpen = Math.max(
+    0,
+    Math.round((totals.value.fee + totals.value.planned - received) * 100) / 100,
+  )
+  return {
+    isMoney: true,
+    entries: [
+      { label: 'Ausgezahlt', value: received },
+      { label: 'Offen / Geplant', value: plannedOrOpen },
+    ].filter((item) => item.value > 0),
+  }
+})
+
+const pipelineEntries = computed(() =>
+  [
+    { label: 'Bisherige Aufträge', value: sumKnown(props.months.map((m) => m.past_assignments)) },
+    { label: 'Geplante Aufträge', value: sumKnown(props.months.map((m) => m.future_assignments)) },
+    ...(hasOpenPositions.value ? [{ label: 'Offene Stellen', value: totals.value.openPositions }] : []),
+  ].filter((item) => item.value > 0),
+)
 
 const primaryKpiLabel = computed(() => {
   if (activityMode.value === 'hours') {
@@ -311,6 +437,59 @@ function cellValue(value: number | null | undefined, formatter: (v: number) => s
         <p class="text-xs text-muted-foreground">
           {{ activityMode === 'hours' ? 'Stunden im Berichtszeitraum' : 'Minuten im Berichtszeitraum' }}
         </p>
+      </Card>
+    </div>
+    <div class="grid gap-4 lg:grid-cols-3">
+      <Card v-if="hasComparison" accent="yellow" class="space-y-3 rounded-2xl lg:col-span-2">
+        <h3 class="font-display text-base font-semibold tracking-tight">
+          {{
+            canSeeGrossAndMargin
+              ? `Brutto / Netto / Plattformmarge im Vergleich · ${currency}`
+              : scope === 'company'
+                ? `Auftragswert & Zahlungen · ${currency}`
+                : `Honorar & Auszahlungen · ${currency}`
+          }}
+        </h3>
+        <FinanceBarChart
+          :label="
+            canSeeGrossAndMargin
+              ? 'Brutto / Netto / Plattformmarge im Vergleich'
+              : 'Vergleich im Berichtszeitraum'
+          "
+          :labels="labels"
+          :series="comparisonSeries"
+          :format="fmt"
+        />
+      </Card>
+      <Card accent="peach" class="space-y-3 rounded-2xl" :class="!hasComparison ? 'lg:col-span-3' : ''">
+        <h3 class="font-display text-base font-semibold tracking-tight">
+          Zahlungsstatus &amp; Pipeline-Verteilung
+        </h3>
+        <FinanceDonut
+          v-if="statusPipelineDonut.entries.length"
+          label="Zahlungsstatus und Pipeline-Verteilung"
+          :entries="statusPipelineDonut.entries"
+          :format="statusPipelineDonut.isMoney ? fmt : fmtCount"
+        />
+        <FinanceDonut
+          v-else-if="pipelineEntries.length"
+          label="Pipeline-Verteilung"
+          :entries="pipelineEntries"
+          :format="fmtCount"
+        />
+        <p v-else class="text-sm text-muted-foreground">Keine Zahlungs- oder Pipeline-Werte im Zeitraum.</p>
+        <div
+          v-if="pipelineEntries.length && statusPipelineDonut.entries.length"
+          class="border-t border-hairline/70 pt-2"
+        >
+          <p class="mb-1 text-xs font-medium text-muted-foreground">Auftrags-Pipeline</p>
+          <ul class="flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums">
+            <li v-for="entry in pipelineEntries" :key="entry.label">
+              <span class="text-muted-foreground">{{ entry.label }}:</span>
+              <strong class="ms-1 font-semibold">{{ fmtCount(entry.value) }}</strong>
+            </li>
+          </ul>
+        </div>
       </Card>
     </div>
     <Card accent="lilac" class="space-y-3 rounded-2xl">

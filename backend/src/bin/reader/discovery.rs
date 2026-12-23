@@ -77,6 +77,7 @@ mod files {
     }
 
     pub(super) fn discovery_titles() -> SelectStatement {
+        let manager_role = crate::reader_scope::any_role(&["admin", "owner", "management"]);
         Query::select()
             .expr_as(Expr::col(("a", "job_id")), "id")
             .column(("j", "title"))
@@ -100,8 +101,7 @@ mod files {
                 Expr::val(true),
             )
             .and_where(
-                Expr::col(("i", "teacher"))
-                    .or(Expr::col(("i", "manager")).and(Expr::col(("i", "admin")))),
+                Expr::col(("i", "teacher")).or(Expr::col(("i", "manager")).and(manager_role)),
             )
             .take()
     }
@@ -945,5 +945,21 @@ mod tests {
             assert!(sql.contains(r#"AS "internal_total""#));
             assert!(!sql.contains("COALESCE") && !sql.contains("CASE WHEN"));
         }
+    }
+
+    #[test]
+    fn discovery_titles_accepts_owner_and_management_managers() {
+        let titles = files::discovery_titles().to_string(PostgresQueryBuilder);
+        for role_name in ["'admin'", "'owner'", "'management'"] {
+            assert!(
+                titles.contains(role_name),
+                "{role_name} missing from {titles}"
+            );
+        }
+        assert!(titles.contains(r#""i"."manager""#), "{titles}");
+        assert!(titles.contains(r#""i"."teacher""#), "{titles}");
+        let identity = identity::discovery_identity().to_string(PostgresQueryBuilder);
+        assert!(identity.contains(r#""role" = 'admin'"#), "{identity}");
+        assert!(!identity.contains("'management'"), "{identity}");
     }
 }

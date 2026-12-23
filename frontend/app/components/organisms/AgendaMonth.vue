@@ -9,6 +9,7 @@ const props = defineProps<{
   days: string[]
   rows: Map<string, Appointment[]>
   palette?: Palette
+  selected?: Appointment
 }>()
 defineEmits<{ select: [day: string]; open: [item: Appointment, day: string] }>()
 const weekdays = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
@@ -27,6 +28,11 @@ const cells = computed(() =>
     }
   }),
 )
+function isSelectedChip(item: Appointment) {
+  return Boolean(
+    props.selected && props.selected.id === item.id && Boolean(props.selected.job) === Boolean(item.job),
+  )
+}
 function description(key: string) {
   const count = props.rows.get(key)?.length ?? 0
   return key + ' · ' + count + (count === 1 ? ' Termin' : ' Termine')
@@ -85,7 +91,7 @@ function description(key: string) {
         >
           <span
             v-for="chip in cell.chips"
-            :key="chip.item.id"
+            :key="(chip.item.job ? 'job-' : '') + chip.item.id"
             class="size-1.5 rounded-full"
             :class="chip.tone.dot"
           />
@@ -95,8 +101,9 @@ function description(key: string) {
           :key="(chip.item.job ? 'job-' : '') + chip.item.id"
           variant="ghost"
           class="relative z-10 hidden h-auto min-h-0 min-w-0 justify-start truncate rounded-md border-l-[3px] px-1.5 py-0.5 text-left text-[0.7rem] leading-tight font-medium text-foreground md:block"
-          :class="chip.tone.chip"
+          :class="[chip.tone.chip, isSelectedChip(chip.item) ? 'ring-2 ring-primary/60' : '']"
           :aria-label="'Details: ' + chip.item.title"
+          :aria-pressed="isSelectedChip(chip.item)"
           @click="$emit('open', chip.item, cell.key)"
           >{{ chip.item.title }}</Button
         >

@@ -11,17 +11,22 @@ import {
   accountLinks,
   accountRoles,
   changeLink,
+  createAccountDirect,
+  generateTemporaryPassword,
   invitePerson,
+  isValidDirectPassword,
   provisionCompany,
   roleChange,
   roleNames,
   type AccountCompany,
 } from '~/lib/people-management'
 
-const props = defineProps<{ ctx: PeopleContext; person?: Person; company?: string }>()
+const props = defineProps<{ ctx: PeopleContext; person?: Person; company?: string; inDialog?: boolean }>()
 const emit = defineEmits<{ saved: []; busy: [value: boolean]; close: [] }>()
 const own = computed(() => props.ctx.session.user.id === props.person?.id)
 const selected = shallowRef<string[]>([...(props.person?.account?.roles ?? [])])
+const mode = ref<'invite' | 'create'>('invite')
+const password = ref('')
 const fields = ref({
   name: '',
   email: '',
@@ -54,8 +59,14 @@ const companyFailed = ref(false)
 const review = ref(false)
 const pending = ref(false)
 const message = ref('')
+const messageTone = ref<'success' | 'warning'>('success')
 const error = ref('')
 const keys = new Map<string, string>()
+
+watch(mode, (next) => {
+  if (next === 'create' && !password.value) password.value = generateTemporaryPassword()
+})
+
 const modified = computed(
   () =>
     JSON.stringify([...selected.value].sort()) !==
@@ -68,7 +79,9 @@ const disabled = computed(
     !!message.value ||
     (props.person
       ? !modified.value || !selected.value.length
-      : !fields.value.email || !available.value.includes(fields.value.role)) ||
+      : !fields.value.email ||
+        !available.value.includes(fields.value.role) ||
+        (mode.value === 'create' && (!fields.value.name.trim() || !isValidDirectPassword(password.value)))) ||
     (needsCompany.value &&
       (creating.value
         ? !newName.value.trim() || !companies.value
@@ -77,7 +90,7 @@ const disabled = computed(
 const status = {
   sent: 'Einladung versendet.',
   already_sent: 'Einladung bereits versendet.',
-  in_progress: 'Die Einladung wird verarbeitet.',
+  in_progress: 'Die Anfrage wird verarbeitet.',
   throttled: 'Zu viele Anfragen. Bitte versuche es später erneut.',
   idempotency_conflict: 'Anfragedaten geändert. Bitte öffne das Formular neu.',
   failed: 'Der Versand ist fehlgeschlagen.',
@@ -129,6 +142,9 @@ function confirmLink(id: string, remove: boolean) {
   link.value = { id, remove }
   review.value = true
 }
+function regeneratePassword() {
+  password.value = generateTemporaryPassword()
+}
 async function save() {
   if (pending.value || (!link.value && disabled.value)) return
   if (!review.value) {
@@ -160,6 +176,7 @@ async function save() {
         created.value = name
       }
       const key = JSON.stringify([
+        mode.value,
         data.email.trim().toLowerCase(),
         data.name.trim(),
         data.role,
@@ -167,9 +184,31 @@ async function save() {
       ])
       const id = keys.get(key) ?? crypto.randomUUID()
       keys.set(key, id)
-      const result = await invitePerson(props.ctx, data, id)
-      if (['sent', 'already_sent'].includes(result)) message.value = status[result]
-      else error.value = status[result]
+      if (mode.value === 'create') {
+        const result = await createAccountDirect(props.ctx, { ...data, password: password.value }, id)
+        if (result.status === 'created') {
+          if (result.access_email === 'failed') {
+            messageTone.value = 'warning'
+            message.value =
+              'Konto erstellt, aber die Zugangs-E-Mail konnte nicht angefordert werden. Bitte über „Bestätigungsmail erneut senden“ nachholen.'
+          } else {
+            messageTone.value = 'success'
+            message.value = 'Konto direkt erstellt und Zugangs-E-Mail angefordert.'
+          }
+          emit('saved')
+        } else {
+          error.value = status[result.status]
+        }
+      } else {
+        const result = await invitePerson(props.ctx, data, id)
+        if (['sent', 'already_sent'].includes(result)) {
+          messageTone.value = 'success'
+          message.value = status[result]
+          emit('saved')
+        } else {
+          error.value = status[result]
+        }
+      }
     }
   } catch {
     error.value = 'Änderung nicht bestätigt. Bitte prüfe die Eingaben und den aktuellen Kontostand.'
@@ -187,6 +226,10 @@ function cancel() {
 function dismiss() {
   cancel()
   error.value = ''
+  message.value = ''
+  messageTone.value = 'success'
+  mode.value = 'invite'
+  password.value = ''
   selected.value = [...(props.person?.account?.roles ?? [])]
   fields.value = {
     name: '',
@@ -200,13 +243,24 @@ function dismiss() {
 </script>
 
 <template>
-  <form class="grid min-w-0 gap-3 bg-surface-muted/35 p-4 text-sm" @submit.prevent="save">
-    <strong class="font-display">{{ person ? 'Rollen bearbeiten' : 'Konto einladen' }}</strong>
+  <form
+    class="grid min-w-0 gap-3 text-sm"
+    :class="inDialog ? '' : 'bg-surface-muted/35 p-4'"
+    @submit.prevent="save"
+  >
+    <strong v-if="!inDialog" class="font-display">{{
+      person ? 'Rollen bearbeiten' : 'Konto einladen'
+    }}</strong>
     <Alert v-if="created" tone="success">Unternehmen angelegt · {{ created }}</Alert>
     <AsyncState v-if="failed" state="unavailable" @retry="retry++" />
     <AsyncState v-else-if="!available" state="loading" />
     <AsyncState v-else-if="!available.length" state="denied" />
-    <Alert v-else-if="message" tone="success">{{ message }}</Alert>
+    <template v-else-if="message">
+      <Alert :tone="messageTone">{{ message }}</Alert>
+      <div class="flex justify-end">
+        <Button type="button" variant="outline" shape="pill" @click="dismiss">Schließen</Button>
+      </div>
+    </template>
     <template v-else>
       <template v-if="review">
         <p v-if="link" class="wrap-anywhere">
@@ -218,8 +272,13 @@ function dismiss() {
             {{ person?.display_name || fields.email }} ·
             {{ person ? selected.map((key) => roleNames[key]).join(', ') : roleNames[fields.role] }}
           </p>
+          <p v-if="!person && mode === 'create'" class="text-xs text-muted-foreground">
+            Das Konto wird direkt mit temporärem Startpasswort angelegt und eine Zugangs-E-Mail zum Setzen des
+            eigenen Passworts automatisch versendet.
+          </p>
           <p v-if="creating">
-            Unternehmen „{{ newName.trim() }}“ anlegen und anschließend einladen? Das Unternehmen bleibt auch
+            Unternehmen „{{ newName.trim() }}“ anlegen und anschließend
+            {{ mode === 'create' ? 'das Firmenkonto erstellen' : 'einladen' }}? Das Unternehmen bleibt auch
             bei fehlgeschlagener Zustellung bestehen.
           </p>
           <p v-else-if="needsCompany">
@@ -229,19 +288,25 @@ function dismiss() {
             Du gibst deine Administrationsrechte ab und verlierst den Zugriff auf geschützte Bereiche.
           </Alert>
         </template>
-        <div class="flex flex-wrap gap-2">
-          <Button type="submit" shape="pill" :disabled="pending">{{
-            person ? 'Änderung bestätigen' : 'Einladung senden'
-          }}</Button>
+        <div class="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" shape="pill" :disabled="pending" @click="cancel"
             >Abbrechen</Button
           >
+          <Button type="submit" shape="pill" :disabled="pending">{{
+            person
+              ? 'Änderung bestätigen'
+              : mode === 'create'
+                ? 'Konto erstellen & Mail senden'
+                : 'Einladung senden'
+          }}</Button>
         </div>
       </template>
       <PeopleRolesFields
         v-else
         v-model:fields="fields"
         v-model:new-name="newName"
+        v-model:mode="mode"
+        v-model:password="password"
         :person="person"
         :available="available"
         :selected="selected"
@@ -257,6 +322,7 @@ function dismiss() {
         @toggle="toggle"
         @retry="retry++"
         @confirm-link="confirmLink"
+        @regenerate-password="regeneratePassword"
         @cancel="dismiss"
       />
       <Alert v-if="error" tone="destructive">{{ error }}</Alert>

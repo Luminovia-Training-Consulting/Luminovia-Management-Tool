@@ -12,6 +12,7 @@ defineProps<{
   message?: string
   monthly: boolean
   compact?: boolean
+  hideList?: boolean
   day: string
   days: string[]
   weekDays?: string[]
@@ -21,6 +22,7 @@ defineProps<{
   weekRows?: Map<string, Appointment[]>
   items: Appointment[]
   display: Appointment[]
+  selected?: Appointment
 }>()
 
 const emit = defineEmits<{
@@ -41,6 +43,7 @@ const emit = defineEmits<{
     :days="days"
     :palette="palette"
     :rows="monthRows"
+    :selected="selected"
     @select="emit('navigate', $event)"
     @open="(item, cellDay) => emit('open', item, cellDay)"
   />
@@ -53,14 +56,14 @@ const emit = defineEmits<{
     @select="emit('open', $event)"
   />
   <AgendaList
-    v-if="display.length"
+    v-if="!hideList && display.length"
     :zone="zone"
     :items="display"
     :palette="palette"
     @select="emit('select', $event)"
   />
   <AsyncState
-    v-else-if="!status && items.length"
+    v-else-if="!hideList && !status && items.length"
     state="empty"
     :message="monthly ? 'Keine passenden Termine an diesem Tag.' : 'Keine passenden Termine in dieser Woche.'"
   />

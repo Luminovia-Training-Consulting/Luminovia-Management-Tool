@@ -3,7 +3,7 @@ import { useRuntimeConfig } from '#app'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import FileFiltersBar from '~/components/organisms/FileFiltersBar.vue'
+import FileFiltersBar, { type FileBatchKind } from '~/components/organisms/FileFiltersBar.vue'
 import FileList from '~/components/organisms/FileList.vue'
 import Button from '~/components/ui/Button.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
@@ -61,11 +61,15 @@ const error = ref<'denied' | 'unavailable'>()
 const selection = shallowRef<ReadonlySet<string>>(new Set())
 const selecting = ref(false)
 const count = ref(0)
+const batchKind = ref<FileBatchKind>()
+const batchTotal = ref(0)
 const batch = shallowRef<AbortController>()
 const canDeleteDocs = ref(false)
 let deleteAccessCheckedFor: RequestContext | undefined
+let lastToggledId: string | undefined
 const localRevision = ref(0)
 const archiveDialogOpen = ref(false)
+const softDeleteTargets = shallowRef<LibraryFile[]>([])
 const labelDialogOpen = ref(false)
 const applyFolder = ref(true)
 const applyTags = ref(true)
@@ -81,13 +85,25 @@ const selectedRows = computed(() => rows.value.filter((item) => selection.value.
 const zipEligibleRows = computed(() =>
   selectedRows.value.filter((item) => item.status === 'clean' && !!item.current_version_id),
 )
+const softDeletableIds = computed(() => {
+  const ids = new Set<string>()
+  for (const item of rows.value) {
+    if (canArchiveFile(props.ctx, item) || canManageLecturerFile(props.ctx, item)) ids.add(item.id)
+  }
+  return ids
+})
 const archivableRows = computed(() =>
-  selectedRows.value.filter(
-    (item) => canArchiveFile(props.ctx, item) || canManageLecturerFile(props.ctx, item),
-  ),
+  selectedRows.value.filter((item) => softDeletableIds.value.has(item.id)),
 )
 const labelableRows = computed(() => selectedRows.value.filter((item) => item.personal_version !== undefined))
 const activeDeleteTarget = computed(() => deleteQueue.value[0])
+const softDeleteSkippedCount = computed(() => {
+  if (!softDeleteTargets.value.length) return 0
+  if (selecting.value && softDeleteTargets.value.length <= selectedRows.value.length) {
+    return selectedRows.value.length - softDeleteTargets.value.length
+  }
+  return 0
+})
 
 function ensureDeleteAccess() {
   const active = props.ctx
@@ -96,7 +112,7 @@ function ensureDeleteAccess() {
   void deletionAccess(active)
     .then((access) => {
       if (!active.signal.aborted && props.ctx === active)
-        canDeleteDocs.value = access.can_admin && access.kinds.includes('document')
+        canDeleteDocs.value = access.kinds.includes('document')
     })
     .catch(() => {})
 }
@@ -104,29 +120,63 @@ function startSelect() {
   selecting.value = true
   ensureDeleteAccess()
 }
-function toggle(item: LibraryFile) {
+function toggle(item: LibraryFile, shiftKey = false) {
   if (batch.value) return
+  if (!selecting.value) startSelect()
   const next = new Set(selection.value)
-  if (next.has(item.id)) next.delete(item.id)
-  else next.add(item.id)
+  const shouldSelect = !next.has(item.id)
+  if (shiftKey && lastToggledId) {
+    const startIdx = rows.value.findIndex((row) => row.id === lastToggledId)
+    const endIdx = rows.value.findIndex((row) => row.id === item.id)
+    if (startIdx >= 0 && endIdx >= 0) {
+      const [from, to] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx]
+      for (let idx = from; idx <= to; idx++) {
+        const entry = rows.value[idx]
+        if (!entry) continue
+        if (shouldSelect) next.add(entry.id)
+        else next.delete(entry.id)
+      }
+      selection.value = next
+      lastToggledId = item.id
+      return
+    }
+  }
+  if (shouldSelect) next.add(item.id)
+  else next.delete(item.id)
   selection.value = next
+  lastToggledId = item.id
+}
+function toggleAll(checked: boolean) {
+  if (batch.value) return
+  if (checked) {
+    startSelect()
+    selectAll()
+  } else {
+    resetSelection()
+  }
 }
 function selectAll() {
   selection.value = new Set(rows.value.map((row) => row.id))
+  lastToggledId = rows.value.at(-1)?.id
 }
 function resetSelection() {
   selection.value = new Set()
+  lastToggledId = undefined
 }
 function clearSelection() {
   batch.value?.abort()
   batch.value = undefined
+  batchKind.value = undefined
+  batchTotal.value = 0
   selecting.value = false
   archiveDialogOpen.value = false
+  softDeleteTargets.value = []
   labelDialogOpen.value = false
   deleteQueue.value = []
   deleteTotal.value = 0
   deleteDone.value = 0
   advancingDelete = false
+  lastToggledId = undefined
   selection.value = new Set()
 }
 function exportCsv() {
@@ -164,6 +214,8 @@ async function zip() {
   if (batch.value || !zipEligibleRows.value.length) return
   const controller = new AbortController()
   batch.value = controller
+  batchKind.value = 'zip'
+  batchTotal.value = zipEligibleRows.value.length
   issue.value = message.value = ''
   count.value = 0
   const signal = AbortSignal.any([props.ctx.signal, controller.signal])
@@ -176,22 +228,29 @@ async function zip() {
     if (!signal.aborted)
       issue.value = 'Archiv nicht erstellt. Bitte prüfe die Dateiauswahl und die Zugriffsrechte.'
   } finally {
-    if (batch.value === controller) batch.value = undefined
+    if (batch.value === controller) {
+      batch.value = undefined
+      batchKind.value = undefined
+      batchTotal.value = 0
+    }
   }
 }
-async function confirmBulkArchive() {
-  const targets = archivableRows.value
+async function runSoftRemoval(targets: LibraryFile[], mode: 'archive' | 'soft-delete') {
   if (batch.value || !targets.length) return
-  const skipped = selectedRows.value.length - targets.length
+  const skipped =
+    mode === 'archive' ? selectedRows.value.length - targets.length : softDeleteSkippedCount.value
   const controller = new AbortController()
   batch.value = controller
+  batchKind.value = mode
+  batchTotal.value = targets.length
   archiveDialogOpen.value = false
+  softDeleteTargets.value = []
   issue.value = message.value = ''
   count.value = 0
   const signal = AbortSignal.any([props.ctx.signal, controller.signal])
   let done = 0
   let failed = 0
-  const archivedIds = new Set<string>()
+  const removedIds = new Set<string>()
   try {
     for (const item of targets) {
       if (signal.aborted) break
@@ -199,7 +258,7 @@ async function confirmBulkArchive() {
         await renameFile({ ...props.ctx, signal }, item, item.original_name, true, {
           managed: canManageLecturerFile(props.ctx, item),
         })
-        archivedIds.add(item.id)
+        removedIds.add(item.id)
         done++
       } catch {
         failed++
@@ -207,20 +266,46 @@ async function confirmBulkArchive() {
       if (!signal.aborted) count.value = done + failed
     }
     if (!signal.aborted) {
-      rows.value = rows.value.filter((item) => !archivedIds.has(item.id))
+      rows.value = rows.value.filter((item) => !removedIds.has(item.id))
       const remaining = new Set(selection.value)
-      for (const id of archivedIds) remaining.delete(id)
+      for (const id of removedIds) remaining.delete(id)
       selection.value = remaining
       if (done) {
         const suffix = skipped ? ` (${skipped} übersprungen)` : ''
-        message.value = `${done} Datei(en) archiviert${suffix}.`
-        if (!failed) clearSelection()
+        message.value =
+          mode === 'archive'
+            ? `${done} Datei(en) archiviert${suffix}.`
+            : `${done} Datei(en) gelöscht${suffix}.`
+        if (!failed && !remaining.size) clearSelection()
       }
-      if (failed) issue.value = `${failed} Datei(en) konnten nicht archiviert werden.`
+      if (failed) {
+        issue.value =
+          mode === 'archive'
+            ? `${failed} Datei(en) konnten nicht archiviert werden.`
+            : `${failed} Datei(en) konnten nicht gelöscht werden.`
+      }
     }
   } finally {
-    if (batch.value === controller) batch.value = undefined
+    if (batch.value === controller) {
+      batch.value = undefined
+      batchKind.value = undefined
+      batchTotal.value = 0
+    }
   }
+}
+function confirmBulkArchive() {
+  return runSoftRemoval(archivableRows.value, 'archive')
+}
+function openSoftDeleteSelected() {
+  if (!archivableRows.value.length || batch.value) return
+  softDeleteTargets.value = [...archivableRows.value]
+}
+function openSingleSoftDelete(item: LibraryFile) {
+  if (!softDeletableIds.value.has(item.id) || batch.value) return
+  softDeleteTargets.value = [item]
+}
+function confirmSoftDelete() {
+  return runSoftRemoval([...softDeleteTargets.value], 'soft-delete')
 }
 function openLabelDialog() {
   if (!labelableRows.value.length || batch.value) return
@@ -239,6 +324,8 @@ async function confirmBulkLabels() {
     .filter(Boolean)
   const controller = new AbortController()
   batch.value = controller
+  batchKind.value = 'labels'
+  batchTotal.value = targets.length
   labelDialogOpen.value = false
   issue.value = message.value = ''
   count.value = 0
@@ -278,7 +365,11 @@ async function confirmBulkLabels() {
       if (failed) issue.value = `Ordner/Tags für ${failed} Datei(en) konnten nicht gespeichert werden.`
     }
   } finally {
-    if (batch.value === controller) batch.value = undefined
+    if (batch.value === controller) {
+      batch.value = undefined
+      batchKind.value = undefined
+      batchTotal.value = 0
+    }
   }
 }
 function startBulkDelete() {
@@ -288,6 +379,14 @@ function startBulkDelete() {
   deleteDone.value = 0
   advancingDelete = false
   deleteQueue.value = [...selectedRows.value]
+}
+function startSinglePermanentDelete(item: LibraryFile) {
+  if (!canDeleteDocs.value || batch.value) return
+  issue.value = message.value = ''
+  deleteTotal.value = 1
+  deleteDone.value = 0
+  advancingDelete = false
+  deleteQueue.value = [item]
 }
 function onItemDeleted() {
   const current = deleteQueue.value[0]
@@ -357,6 +456,7 @@ watch(
     if (context !== prev?.[0]) {
       canDeleteDocs.value = false
       deleteAccessCheckedFor = undefined
+      ensureDeleteAccess()
     }
     clearSelection()
     rows.value = []
@@ -391,13 +491,16 @@ watch(
     :can-label-selected="!!labelableRows.length"
     :can-delete-docs="canDeleteDocs"
     :batch-active="!!batch"
+    :batch-kind="batchKind"
     :batch-count="count"
+    :batch-total="batchTotal"
     @start-select="startSelect"
     @select-all="selectAll"
     @clear-selection="resetSelection"
     @zip="zip"
     @label-selected="openLabelDialog"
     @archive-selected="archiveDialogOpen = true"
+    @soft-delete-selected="openSoftDeleteSelected"
     @delete-selected="startBulkDelete"
     @export-csv="exportCsv"
     @cancel-select="clearSelection"
@@ -411,8 +514,14 @@ watch(
     :selection="selection"
     :selected-id="selectedId"
     :batch-active="!!batch"
+    selectable
+    :can-delete-docs="canDeleteDocs"
+    :soft-deletable-ids="softDeletableIds"
     @toggle="toggle"
+    @toggle-all="toggleAll"
     @inspect="$emit('inspect', $event)"
+    @soft-delete="openSingleSoftDelete"
+    @permanent-delete="startSinglePermanentDelete"
   />
   <AsyncState v-if="loading" state="loading" />
   <AsyncState v-else-if="error" :state="error" @retry="load" />
@@ -439,6 +548,30 @@ watch(
           @click="confirmBulkArchive"
         >
           Archivierung bestätigen
+        </Button>
+      </div>
+    </template>
+  </Dialog>
+  <Dialog
+    :open="softDeleteTargets.length > 0"
+    title="Dateien löschen?"
+    :description="
+      (softDeleteTargets.length === 1
+        ? `„${softDeleteTargets[0]!.original_name}“ wird aus der aktiven Dateibibliothek entfernt.`
+        : softDeleteTargets.length + ' Datei(en) werden aus der aktiven Dateibibliothek entfernt.') +
+      (softDeleteSkippedCount ? ' ' + softDeleteSkippedCount + ' ohne Löschrecht werden übersprungen.' : '')
+    "
+    @update:open="(value: boolean) => !value && (softDeleteTargets = [])"
+  >
+    <template #footer>
+      <div class="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" :disabled="!!batch" @click="softDeleteTargets = []">Abbrechen</Button>
+        <Button
+          variant="destructive"
+          :disabled="!!batch || !softDeleteTargets.length"
+          @click="confirmSoftDelete"
+        >
+          Löschen bestätigen
         </Button>
       </div>
     </template>

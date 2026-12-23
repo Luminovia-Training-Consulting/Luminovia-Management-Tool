@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ArrowUpRight, CalendarDays, GraduationCap, MapPin, Monitor, UserRound } from 'lucide-vue-next'
-import { computed, inject, type ShallowRef } from 'vue'
+import { computed, inject, ref, type ShallowRef } from 'vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import {
   courseOfferBadge,
   courseStatus,
@@ -22,8 +23,18 @@ type CourseRowReadiness = {
 }
 
 const readinessKey = Symbol.for('luminovia.courseReadinessMap')
-const props = defineProps<{ entry: CourseEntry; active: boolean }>()
-defineEmits<{ select: [id: string] }>()
+const props = defineProps<{
+  entry: CourseEntry
+  active: boolean
+  selectable?: boolean
+  selected?: boolean
+  busy?: boolean
+}>()
+const emit = defineEmits<{
+  select: [id: string]
+  toggleSelect: [id: string, shiftKey: boolean]
+}>()
+const shiftPressed = ref(false)
 const readinessMap = inject<ShallowRef<ReadonlyMap<string, CourseRowReadiness>> | undefined>(
   readinessKey,
   undefined,
@@ -41,91 +52,112 @@ const readinessBadge = computed(() => {
   }
   return { label: 'Offen', variant: 'warning' as const, detail }
 })
+function onToggle() {
+  const withShift = shiftPressed.value
+  shiftPressed.value = false
+  emit('toggleSelect', props.entry.row.id, withShift)
+}
 </script>
 
 <template>
-  <Button
-    variant="ghost"
-    :class="
-      cn(
-        'list-row-virtual group flex h-full w-full flex-col items-stretch justify-start gap-3 rounded-2xl border border-hairline/90 p-5 text-left font-normal whitespace-normal shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:bg-transparent hover:shadow-md',
-        accentCardClass(accent),
-        active && 'ring-2 ring-primary/45',
-      )
-    "
-    :aria-current="active ? 'true' : undefined"
-    @click="$emit('select', entry.row.id)"
-  >
-    <span class="flex items-start justify-between gap-2">
-      <span :class="cn('grid size-10 shrink-0 place-items-center rounded-xl', accent.chip)">
-        <GraduationCap class="size-5" aria-hidden="true" />
+  <div class="relative flex h-full min-w-0 flex-col">
+    <div
+      v-if="selectable"
+      class="absolute top-3.5 left-3.5 z-10"
+      @pointerdown.capture="shiftPressed = $event.shiftKey"
+      @click.capture.stop="shiftPressed = $event.shiftKey"
+    >
+      <Checkbox
+        :model-value="Boolean(selected)"
+        :disabled="busy"
+        :aria-label="entry.title + ' auswählen'"
+        class="min-h-8 min-w-8 justify-center gap-0 rounded-lg bg-card/85 p-1 backdrop-blur-xs"
+        @update:model-value="onToggle"
+      />
+    </div>
+    <Button
+      variant="ghost"
+      :class="
+        cn(
+          'list-row-virtual group flex h-full w-full flex-col items-stretch justify-start gap-3 rounded-2xl border border-hairline/90 p-5 text-left font-normal whitespace-normal shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:bg-transparent hover:shadow-md',
+          accentCardClass(accent),
+          (active || selected) && 'ring-2 ring-primary/45',
+        )
+      "
+      :aria-current="active ? 'true' : undefined"
+      @click="emit('select', entry.row.id)"
+    >
+      <span :class="cn('flex items-start justify-between gap-2', selectable && 'pl-9')">
+        <span :class="cn('grid size-10 shrink-0 place-items-center rounded-xl', accent.chip)">
+          <GraduationCap class="size-5" aria-hidden="true" />
+        </span>
+        <span class="flex flex-wrap justify-end gap-1.5">
+          <Badge :variant="offer.variant" class="rounded-full px-2.5 font-semibold">{{ offer.label }}</Badge>
+          <Badge
+            v-if="showStatus"
+            :variant="entry.row.archived_at ? 'outline' : entry.row.published ? 'success' : 'secondary'"
+            class="rounded-full px-2.5 font-semibold"
+          >
+            {{ courseStatus(entry.row) }}
+          </Badge>
+          <Badge
+            v-if="readinessBadge"
+            :variant="readinessBadge.variant"
+            :title="readinessBadge.detail"
+            class="rounded-full px-2.5 font-semibold"
+          >
+            {{ readinessBadge.label }}
+          </Badge>
+        </span>
       </span>
-      <span class="flex flex-wrap justify-end gap-1.5">
-        <Badge :variant="offer.variant" class="rounded-full px-2.5 font-semibold">{{ offer.label }}</Badge>
-        <Badge
-          v-if="showStatus"
-          :variant="entry.row.archived_at ? 'outline' : entry.row.published ? 'success' : 'secondary'"
-          class="rounded-full px-2.5 font-semibold"
+      <span class="grid min-w-0 gap-1">
+        <span
+          class="font-display text-base leading-snug font-bold tracking-tight wrap-anywhere text-foreground"
+          >{{ entry.title }}</span
         >
-          {{ courseStatus(entry.row) }}
-        </Badge>
-        <Badge
-          v-if="readinessBadge"
-          :variant="readinessBadge.variant"
-          :title="readinessBadge.detail"
-          class="rounded-full px-2.5 font-semibold"
+        <span v-if="entry.row.organisations" class="text-sm text-muted-foreground wrap-anywhere">
+          {{ entry.row.organisations.name }}
+        </span>
+        <span
+          v-if="entry.row.course_template_summary?.description"
+          class="line-clamp-2 text-xs text-muted-foreground"
         >
-          {{ readinessBadge.label }}
-        </Badge>
-      </span>
-    </span>
-    <span class="grid min-w-0 gap-1">
-      <span
-        class="font-display text-base leading-snug font-bold tracking-tight wrap-anywhere text-foreground"
-        >{{ entry.title }}</span
-      >
-      <span v-if="entry.row.organisations" class="text-sm text-muted-foreground wrap-anywhere">
-        {{ entry.row.organisations.name }}
-      </span>
-      <span
-        v-if="entry.row.course_template_summary?.description"
-        class="line-clamp-2 text-xs text-muted-foreground"
-      >
-        {{ entry.row.course_template_summary.description }}
-      </span>
-    </span>
-    <span class="mt-auto flex items-end justify-between gap-3 border-t border-hairline pt-3">
-      <span class="grid min-w-0 gap-1 text-xs text-muted-foreground">
-        <span class="inline-flex items-center gap-1.5">
-          <CalendarDays :class="cn('size-4 shrink-0', accent.ink)" aria-hidden="true" />
-          {{
-            entry.row.course_sessions[0]
-              ? courseTime(entry.row.course_sessions[0].starts_at, entry.row.time_zone)
-              : 'Termin offen'
-          }}
-        </span>
-        <span v-if="entry.lecturers.length" class="inline-flex min-w-0 items-center gap-1.5">
-          <UserRound :class="cn('size-4 shrink-0', accent.ink)" aria-hidden="true" />
-          <span class="truncate">{{ entry.lecturers.join(', ') }}</span>
-        </span>
-        <span v-if="entry.row.delivery_type" class="inline-flex min-w-0 items-center gap-1.5">
-          <Monitor
-            v-if="entry.row.delivery_type === 'online'"
-            :class="cn('size-4 shrink-0', accent.ink)"
-            aria-hidden="true"
-          />
-          <MapPin v-else :class="cn('size-4 shrink-0', accent.ink)" aria-hidden="true" />
-          <span class="truncate">{{
-            entry.row.delivery_type === 'online' ? 'Online' : entry.row.venue || 'Vor Ort'
-          }}</span>
+          {{ entry.row.course_template_summary.description }}
         </span>
       </span>
-      <span
-        aria-hidden="true"
-        class="grid size-9 shrink-0 place-items-center rounded-full bg-primary/15 text-primary transition-colors duration-200 group-hover:bg-primary group-hover:text-primary-foreground"
-      >
-        <ArrowUpRight class="size-4" />
+      <span class="mt-auto flex items-end justify-between gap-3 border-t border-hairline pt-3">
+        <span class="grid min-w-0 gap-1 text-xs text-muted-foreground">
+          <span class="inline-flex items-center gap-1.5">
+            <CalendarDays :class="cn('size-4 shrink-0', accent.ink)" aria-hidden="true" />
+            {{
+              entry.row.course_sessions[0]
+                ? courseTime(entry.row.course_sessions[0].starts_at, entry.row.time_zone)
+                : 'Termin offen'
+            }}
+          </span>
+          <span v-if="entry.lecturers.length" class="inline-flex min-w-0 items-center gap-1.5">
+            <UserRound :class="cn('size-4 shrink-0', accent.ink)" aria-hidden="true" />
+            <span class="truncate">{{ entry.lecturers.join(', ') }}</span>
+          </span>
+          <span v-if="entry.row.delivery_type" class="inline-flex min-w-0 items-center gap-1.5">
+            <Monitor
+              v-if="entry.row.delivery_type === 'online'"
+              :class="cn('size-4 shrink-0', accent.ink)"
+              aria-hidden="true"
+            />
+            <MapPin v-else :class="cn('size-4 shrink-0', accent.ink)" aria-hidden="true" />
+            <span class="truncate">{{
+              entry.row.delivery_type === 'online' ? 'Online' : entry.row.venue || 'Vor Ort'
+            }}</span>
+          </span>
+        </span>
+        <span
+          aria-hidden="true"
+          class="grid size-9 shrink-0 place-items-center rounded-full bg-primary/15 text-primary transition-colors duration-200 group-hover:bg-primary group-hover:text-primary-foreground"
+        >
+          <ArrowUpRight class="size-4" />
+        </span>
       </span>
-    </span>
-  </Button>
+    </Button>
+  </div>
 </template>

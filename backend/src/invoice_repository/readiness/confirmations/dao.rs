@@ -40,6 +40,7 @@ pub(super) async fn activity(
 pub(super) async fn save_day(
     db: &mut PgConnection,
     key: &str,
+    lecturer: &str,
     day: &str,
     schedule: &str,
     now: &str,
@@ -57,7 +58,7 @@ pub(super) async fn save_day(
             ])
             .values_panic([
                 uuid(key),
-                Func::cust("auth.uid").into(),
+                uuid(lecturer),
                 Expr::val(day.to_owned()).cast_as("text").cast_as("date"),
                 Expr::val(schedule.to_owned()),
                 timestamp(now),
@@ -77,6 +78,30 @@ pub(super) async fn save_day(
         .rows_affected()
         != 0)
 }
+pub(super) async fn reopen_day(
+    db: &mut PgConnection,
+    key: &str,
+    lecturer: &str,
+    day: &str,
+    schedule: &str,
+) -> Result<bool> {
+    let (sql, args) = statement(
+        Query::delete()
+            .from_table(("private", "start_confirm_days"))
+            .and_where(Expr::col("course_run_id").eq(uuid(key)))
+            .and_where(Expr::col("lecturer_id").eq(uuid(lecturer)))
+            .and_where(
+                Expr::col("teaching_day")
+                    .eq(Expr::val(day.to_owned()).cast_as("text").cast_as("date")),
+            )
+            .and_where(Expr::col("schedule_key").eq(schedule.to_owned())),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected()
+        != 0)
+}
 fn timestamp(now: &str) -> Expr {
     Expr::val(now.to_owned())
         .cast_as("text")
@@ -85,6 +110,7 @@ fn timestamp(now: &str) -> Expr {
 pub(super) async fn confirm_access(
     db: &mut PgConnection,
     key: &str,
+    lecturer: &str,
     access: &str,
     now: &str,
 ) -> Result<bool> {
@@ -101,7 +127,7 @@ pub(super) async fn confirm_access(
             .columns(["course_run_id", "lecturer_id", "access_key", "confirmed_at"])
             .values_panic([
                 uuid(key),
-                Func::cust("auth.uid").into(),
+                uuid(lecturer),
                 Expr::val(access.to_owned()),
                 timestamp(now),
             ])
@@ -118,12 +144,17 @@ pub(super) async fn confirm_access(
         .rows_affected()
         != 0)
 }
-pub(super) async fn reopen_access(db: &mut PgConnection, key: &str, access: &str) -> Result<bool> {
+pub(super) async fn reopen_access(
+    db: &mut PgConnection,
+    key: &str,
+    lecturer: &str,
+    access: &str,
+) -> Result<bool> {
     let (sql, args) = statement(
         Query::delete()
             .from_table(("private", "start_confirm_access"))
             .and_where(Expr::col("course_run_id").eq(uuid(key)))
-            .and_where(Expr::col("lecturer_id").eq(Func::cust("auth.uid")))
+            .and_where(Expr::col("lecturer_id").eq(uuid(lecturer)))
             .and_where(Expr::col("access_key").eq(access.to_owned())),
     );
     Ok(sqlx::query_with(sql, args)
@@ -144,22 +175,40 @@ async fn confirmation_retries_preserve_newer_access() {
     let mut conn = PgConnection::connect_with(&options).await.unwrap();
     let mut tx = conn.begin().await.unwrap();
     let key = "00000000-0000-0000-0000-000000000001";
+    let lecturer = "00000000-0000-0000-0000-000000000002";
     let now = "2027-01-01T00:00:00Z";
     lock_actor(&mut tx).await.unwrap();
     for (revision, changed) in [("a", true), ("a", false), ("b", true)] {
         assert_eq!(
-            save_day(&mut tx, key, "2027-01-01", revision, now)
+            save_day(&mut tx, key, lecturer, "2027-01-01", revision, now)
                 .await
                 .unwrap(),
             changed
         );
         assert_eq!(
-            confirm_access(&mut tx, key, revision, now).await.unwrap(),
+            confirm_access(&mut tx, key, lecturer, revision, now)
+                .await
+                .unwrap(),
             changed
         );
     }
-    assert!(!reopen_access(&mut tx, key, "a").await.unwrap());
-    assert!(reopen_access(&mut tx, key, "b").await.unwrap());
-    assert!(!reopen_access(&mut tx, key, "b").await.unwrap());
+    assert!(
+        !reopen_day(&mut tx, key, lecturer, "2027-01-01", "a")
+            .await
+            .unwrap()
+    );
+    assert!(
+        reopen_day(&mut tx, key, lecturer, "2027-01-01", "b")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !reopen_day(&mut tx, key, lecturer, "2027-01-01", "b")
+            .await
+            .unwrap()
+    );
+    assert!(!reopen_access(&mut tx, key, lecturer, "a").await.unwrap());
+    assert!(reopen_access(&mut tx, key, lecturer, "b").await.unwrap());
+    assert!(!reopen_access(&mut tx, key, lecturer, "b").await.unwrap());
     tx.rollback().await.unwrap();
 }

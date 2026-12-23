@@ -5,7 +5,7 @@ use super::{Projection, commands::Commands};
 mod read {
     //! Account directory facts with route-local role and membership access.
     use crate::commands::{path, scalar_field};
-    use sea_query::{Expr, ExprTrait, JoinType::InnerJoin, Query, SelectStatement};
+    use sea_query::{Expr, ExprTrait, Func, JoinType::InnerJoin, Order, Query, SelectStatement};
 
     fn actor_field(field: &'static str) -> Expr {
         scalar_field("staff_accounts_actor", field)
@@ -79,7 +79,8 @@ mod read {
 
     pub(super) fn staff_accounts_people() -> SelectStatement {
         // Staff may resend setup for an imported account with a pending password
-        // or an unconfirmed invitation. Never disclose a token or invitation time.
+        // or an unconfirmed invitation (admin/owner for any unconfirmed active
+        // account). Only status and timestamps are exposed, never a token.
         let pending = Expr::exists(
             Query::select()
                 .expr(1)
@@ -95,6 +96,38 @@ mod read {
                 .and_where(Expr::col(("i", "status")).eq("sent"))
                 .take(),
         );
+        let invite_match = || {
+            Expr::col(("i", "auth_user_id"))
+                .equals(("p", "id"))
+                .or(
+                    Expr::from(Func::cust("pg_catalog.lower").arg(Expr::col(("i", "email")))).eq(
+                        Expr::from(Func::cust("pg_catalog.lower").arg(Expr::col(("u", "email")))),
+                    ),
+                )
+        };
+        let invite_status = Query::select()
+            .column(("i", "status"))
+            .from_as(("public", "invitation_requests"), "i")
+            .and_where(invite_match())
+            .order_by(("i", "created_at"), Order::Desc)
+            .order_by(("i", "id"), Order::Desc)
+            .limit(1)
+            .take();
+        let invite_sent_at_subquery = Query::select()
+            .expr(Func::coalesce([
+                Expr::col(("i", "completed_at")),
+                Expr::col(("i", "created_at")),
+            ]))
+            .from_as(("public", "invitation_requests"), "i")
+            .and_where(invite_match())
+            .order_by(("i", "created_at"), Order::Desc)
+            .order_by(("i", "id"), Order::Desc)
+            .limit(1)
+            .take();
+        let invite_sent_at = Func::coalesce([
+            Expr::SubQuery(None, Box::new(invite_sent_at_subquery.into())),
+            Expr::col(("u", "invited_at")),
+        ]);
         let internal = Expr::exists(
             Query::select()
                 .expr(1)
@@ -116,16 +149,26 @@ mod read {
             .expr_as(
                 internal
                     .and(actor_field("roles"))
-                    .and(actor_field("admin").or(actor_field("management")))
+                    .and(
+                        actor_field("admin")
+                            .or(actor_field("owner"))
+                            .or(actor_field("management")),
+                    )
                     .and(Expr::col(("p", "id")).ne(actor_field("id")))
                     .and(Expr::col(("p", "active")))
                     .and(
                         pending.or(Expr::col(("u", "email_confirmed_at"))
                             .is_null()
-                            .and(invited)),
+                            .and(invited.or(actor_field("admin")).or(actor_field("owner")))),
                     ),
                 "setup_pending",
             )
+            .columns([("u", "email_confirmed_at"), ("u", "last_sign_in_at")])
+            .expr_as(
+                Expr::SubQuery(None, Box::new(invite_status.into())),
+                "invite_status",
+            )
+            .expr_as(invite_sent_at, "invite_sent_at")
             .from_as(("public", "profiles"), "p")
             .join_as(
                 InnerJoin,
@@ -176,6 +219,10 @@ mod read {
             "setup_pending",
             "account_password_setup",
             "email_confirmed_at",
+            "last_sign_in_at",
+            "invite_status",
+            "invite_sent_at",
+            "invited_at",
             "invitation_requests",
             "sent",
             "reader_installation",
@@ -183,6 +230,7 @@ mod read {
             "roles",
             "management",
             "admin",
+            "owner",
             "active",
         ] {
             assert!(people.contains(field), "{people}");

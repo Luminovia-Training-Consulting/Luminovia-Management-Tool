@@ -2,6 +2,7 @@
 import { featureAccent } from '~/lib/feature-accents'
 import { computed, ref, shallowRef, watch } from 'vue'
 import Alert from '~/components/ui/Alert.vue'
+import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import CourseDeliveryFacts from '~/components/molecules/CourseDeliveryFacts.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -14,8 +15,10 @@ import { courseFailure, type CourseDetail, type CourseFailure } from '~/lib/cour
 import { mayPlan, type PlannerContext } from '~/lib/course-planning'
 import { assertCurrent } from '~/lib/portal-setup'
 import {
+  canEditDelivery,
   createVenue,
   deliveryRequest,
+  isDeliveryAdminOverride,
   parseDelivery,
   readDelivery,
   readVenues,
@@ -35,7 +38,8 @@ const client = usePortal()
 const { session, permissions } = usePortalAuth()
 const state = ref<CourseFailure | 'loading'>('loading')
 const view = shallowRef<DeliveryView | null>()
-const editable = computed(() => !props.course.archived_at && !!view.value?.can_edit)
+const editable = computed(() => !props.course.archived_at && !!view.value && canEditDelivery(view.value))
+const isOverride = computed(() => !!view.value && isDeliveryAdminOverride(view.value))
 const venues = shallowRef<CourseVenue[]>([])
 const venue = ref<VenueDraft>()
 const draft = ref<DeliveryDraft>()
@@ -186,6 +190,12 @@ async function save() {
     </p>
     <CourseVenueForm v-else-if="venue" v-model="venue" :busy="busy" @cancel="cancel" @save="save" />
     <template v-else-if="draft">
+      <div v-if="isOverride" class="flex flex-wrap items-center gap-2">
+        <Badge variant="warning">Admin-Override aktiv</Badge>
+        <span class="text-xs text-muted-foreground">
+          Änderung erfolgt außerhalb der regulären Sperre und wird protokolliert.
+        </span>
+      </div>
       <Alert v-if="venueUnavailable" tone="warning">
         Das Ortsverzeichnis konnte nicht geladen werden. Bereits gewählte Orte bleiben gespeichert.
       </Alert>
@@ -202,9 +212,12 @@ async function save() {
       />
     </template>
     <template v-else>
-      <Button v-if="editable" :disabled="busy" class="justify-self-start whitespace-normal" @click="edit">{{
-        busy ? 'Wird geladen …' : 'Ort und Meeting-Link einrichten'
-      }}</Button>
+      <div v-if="editable" class="flex flex-wrap items-center gap-2.5">
+        <Button :disabled="busy" class="whitespace-normal" @click="edit">{{
+          busy ? 'Wird geladen …' : 'Ort und Meeting-Link einrichten'
+        }}</Button>
+        <Badge v-if="isOverride" variant="warning">Admin-Override aktiv</Badge>
+      </div>
       <p
         v-else-if="mayPlan(permissions) || (view.organisation_id && !course.archived_at)"
         class="text-muted-foreground"

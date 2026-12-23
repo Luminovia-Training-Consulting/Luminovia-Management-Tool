@@ -1,14 +1,26 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { Archive, CheckSquare, Download, RefreshCw, Trash2, X } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
 import {
+  Archive,
+  CheckSquare,
+  ChevronDown,
+  Download,
+  RefreshCw,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-vue-next'
+import {
+  classifyCourseLifecycleSection,
   courseOfferBadge,
   courseStatus,
   courseTime,
+  lifecycleSections,
   offerFilters,
   phaseFilters,
   type CourseEntry,
   type CourseFailure,
+  type CourseLifecycleSection,
   type CourseSortKey,
 } from '~/lib/course-library'
 import { downloadCsv } from '~/lib/csv-export'
@@ -21,7 +33,7 @@ import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
-import Checkbox from '~/components/ui/Checkbox.vue'
+import Popover from '~/components/ui/Popover.vue'
 import Select from '~/components/ui/Select.vue'
 
 const props = defineProps<{
@@ -56,6 +68,14 @@ const phase = defineModel<string>('phase', { required: true })
 const sort = defineModel<CourseSortKey>('sort', { default: 'date' })
 const mine = defineModel<boolean>('mine', { required: true })
 
+const filterOpen = ref(false)
+const collapsed = ref<Record<CourseLifecycleSection, boolean>>({
+  draft: false,
+  open: false,
+  filled: false,
+  past: false,
+})
+
 const statusLabels: Record<string, string> = {
   published: 'Veröffentlicht',
   draft: 'Entwurf',
@@ -69,6 +89,53 @@ const sortLabels: Record<Exclude<CourseSortKey, 'date'>, string> = {
 }
 
 const selectedCount = computed(() => props.selectedIds?.size ?? 0)
+const showBulkBar = computed(
+  () => !props.failure && props.canPlan && (props.selectionMode || selectedCount.value > 0),
+)
+const popoverFilterCount = computed(() => {
+  let count = 0
+  if (lecturer.value !== 'all') count++
+  if (company.value !== 'all') count++
+  if (phase.value !== 'all') count++
+  if (offer.value !== 'all') count++
+  if (status.value !== 'all') count++
+  if (sort.value !== 'date') count++
+  return count
+})
+
+const hasExplicitFilter = computed(
+  () =>
+    Boolean(search.value.trim()) ||
+    Boolean(props.templateFilter) ||
+    status.value !== 'all' ||
+    offer.value !== 'all' ||
+    lecturer.value !== 'all' ||
+    company.value !== 'all' ||
+    phase.value !== 'all' ||
+    mine.value,
+)
+
+const groupedSections = computed(() => {
+  const now = Date.now()
+  const buckets: Record<CourseLifecycleSection, CourseEntry[]> = {
+    draft: [],
+    open: [],
+    filled: [],
+    past: [],
+  }
+  for (const entry of props.filtered) {
+    buckets[classifyCourseLifecycleSection(entry.row, now)].push(entry)
+  }
+  const sections = lifecycleSections.map((meta) => ({
+    ...meta,
+    entries: buckets[meta.key],
+  }))
+  return hasExplicitFilter.value ? sections.filter((section) => section.entries.length > 0) : sections
+})
+
+function toggleSection(key: CourseLifecycleSection) {
+  collapsed.value = { ...collapsed.value, [key]: !collapsed.value[key] }
+}
 
 const kpis = computed(() => {
   const now = Date.now()
@@ -214,7 +281,7 @@ const emit = defineEmits<{
   loadMore: []
   clearTemplate: []
   toggleSelectionMode: []
-  toggleSelect: [id: string]
+  toggleSelect: [id: string, shiftKey?: boolean]
   selectAllVisible: []
   clearSelection: []
   requestBulkArchive: [mode: 'archive' | 'restore']
@@ -277,10 +344,10 @@ const emit = defineEmits<{
     <slot name="removal" />
     <Alert v-if="bulkNotice" :tone="bulkNotice.tone" role="status">{{ bulkNotice.message }}</Alert>
     <div
-      v-if="selectionMode && !failure"
+      v-if="showBulkBar"
       role="region"
       aria-label="Mehrfachauswahl-Aktionen"
-      class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-card px-4 py-3 shadow-xs"
+      class="sticky top-18 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-card/95 px-4 py-3 shadow-md backdrop-blur-sm"
     >
       <span class="text-sm font-semibold tabular-nums">
         {{ selectedCount }} {{ selectedCount === 1 ? 'Kurs' : 'Kurse' }} ausgewählt
@@ -293,7 +360,7 @@ const emit = defineEmits<{
           :disabled="bulkBusy || !filtered.length"
           @click="emit('selectAllVisible')"
         >
-          Alle sichtbaren auswählen
+          Alle auswählen
         </Button>
         <Button
           variant="outline"
@@ -324,7 +391,7 @@ const emit = defineEmits<{
           @click="emit('requestBulkDeletePreview')"
         >
           <Trash2 aria-hidden="true" />
-          Löschvorschau ({{ selectedCount }})
+          Endgültig löschen ({{ selectedCount }})
         </Button>
         <Button
           variant="ghost"
@@ -333,60 +400,118 @@ const emit = defineEmits<{
           :disabled="bulkBusy || selectedCount === 0"
           @click="emit('clearSelection')"
         >
-          Auswahl leeren
+          Auswahl aufheben
         </Button>
       </div>
     </div>
     <Card accent="blue" class="grid gap-3 rounded-2xl p-4">
-      <div v-if="canPlan || $slots.export" class="flex flex-wrap items-center gap-2">
-        <slot v-if="canPlan" name="actions" />
-        <slot name="export" />
+      <div v-if="canPlan" class="flex flex-wrap items-center gap-2">
+        <slot name="actions" />
       </div>
-      <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="flex flex-wrap items-center gap-2.5">
         <SearchField
           v-model="search"
-          class="sm:col-span-2 xl:col-span-4"
+          class="min-w-0 flex-1 basis-64"
           label="Geladene Kurse durchsuchen"
           placeholder="Kurs, Firma, Dozent, Ort oder Auftrag suchen"
         />
-        <Select v-model="lecturer" aria-label="Dozent">
-          <option value="all">Alle Dozenten</option>
-          <option v-for="name in lecturers" :key="name" :value="name">{{ name }}</option>
-        </Select>
-        <Select v-model="company" aria-label="Unternehmen">
-          <option value="all">Alle Unternehmen</option>
-          <option v-for="name in companies" :key="name" :value="name">{{ name }}</option>
-        </Select>
-        <Select v-model="phase" aria-label="Phase">
-          <option value="all">Alle Phasen</option>
-          <option v-for="(label, key) in phaseFilters" :key="key" :value="key">{{ label }}</option>
-        </Select>
-        <Select v-model="offer" aria-label="Angebotsstatus">
-          <option value="all">Alle Angebotsstatus</option>
-          <option v-for="(label, key) in offerFilters" :key="key" :value="key">{{ label }}</option>
-        </Select>
-        <Select v-model="status" aria-label="Kursstatus">
-          <option value="all">Alle Status</option>
-          <option value="published">Veröffentlicht</option>
-          <option value="draft">Entwurf</option>
-          <option value="archived">Archiviert</option>
-        </Select>
-        <Select :model-value="sort" aria-label="Kurse sortieren" @update:model-value="updateSort">
-          <option value="date">Sortierung: Standard</option>
-          <option value="title">Titel (A–Z)</option>
-          <option value="company">Unternehmen (A–Z)</option>
-          <option value="status">Status</option>
-        </Select>
         <Button
           v-if="canFilterMine"
           :variant="mine ? 'brand' : 'outline'"
+          size="sm"
           shape="pill"
-          class="justify-self-start"
+          class="shrink-0"
           :aria-pressed="mine"
           @click="mine = !mine"
         >
           Meine Kurse
         </Button>
+        <Popover v-model:open="filterOpen" align="end" class="w-80 sm:w-96">
+          <template #trigger>
+            <Button
+              type="button"
+              :variant="popoverFilterCount > 0 ? 'tinted' : 'outline'"
+              size="sm"
+              shape="pill"
+              class="shrink-0 gap-1.5"
+              :aria-expanded="filterOpen"
+            >
+              <SlidersHorizontal class="size-4" aria-hidden="true" />
+              Filter &amp; Sortierung
+              <Badge
+                v-if="popoverFilterCount > 0"
+                variant="info"
+                class="ml-0.5 px-1.5 py-0 text-[0.65rem] tabular-nums"
+              >
+                {{ popoverFilterCount }}
+              </Badge>
+            </Button>
+          </template>
+          <div class="grid gap-3">
+            <div class="flex items-center justify-between">
+              <p class="text-sm font-semibold">Filter &amp; Sortierung</p>
+              <Button
+                v-if="popoverFilterCount > 0"
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-auto px-2 py-1 text-xs"
+                @click="resetFilters"
+              >
+                Zurücksetzen
+              </Button>
+            </div>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Dozent
+              <Select v-model="lecturer" aria-label="Dozent">
+                <option value="all">Alle Dozenten</option>
+                <option v-for="name in lecturers" :key="name" :value="name">{{ name }}</option>
+              </Select>
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Unternehmen
+              <Select v-model="company" aria-label="Unternehmen">
+                <option value="all">Alle Unternehmen</option>
+                <option v-for="name in companies" :key="name" :value="name">{{ name }}</option>
+              </Select>
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Phase
+              <Select v-model="phase" aria-label="Phase">
+                <option value="all">Alle Phasen</option>
+                <option v-for="(label, key) in phaseFilters" :key="key" :value="key">{{ label }}</option>
+              </Select>
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Angebotsstatus
+              <Select v-model="offer" aria-label="Angebotsstatus">
+                <option value="all">Alle Angebotsstatus</option>
+                <option v-for="(label, key) in offerFilters" :key="key" :value="key">{{ label }}</option>
+              </Select>
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Kursstatus
+              <Select v-model="status" aria-label="Kursstatus">
+                <option value="all">Alle Status</option>
+                <option value="published">Veröffentlicht</option>
+                <option value="draft">Entwurf</option>
+                <option value="archived">Archiviert</option>
+              </Select>
+            </label>
+            <label class="grid gap-1 text-xs font-medium text-muted-foreground">
+              Sortierung
+              <Select :model-value="sort" aria-label="Kurse sortieren" @update:model-value="updateSort">
+                <option value="date">Startdatum (nächste zuerst)</option>
+                <option value="title">Titel (A–Z)</option>
+                <option value="company">Unternehmen (A–Z)</option>
+                <option value="status">Status</option>
+              </Select>
+            </label>
+          </div>
+        </Popover>
+      </div>
+      <div v-if="$slots.export" class="min-w-0">
+        <slot name="export" />
       </div>
       <div
         v-if="!failure"
@@ -427,25 +552,56 @@ const emit = defineEmits<{
         </Button>
       </div>
     </Card>
-    <ul v-if="filtered.length" class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
-      <li v-for="entry in filtered" :key="entry.row.id" class="flex min-w-0 flex-col gap-2">
-        <div v-if="selectionMode" class="flex items-center px-1">
-          <Checkbox
-            :model-value="!!selectedIds?.has(entry.row.id)"
-            :disabled="bulkBusy"
-            :aria-label="entry.title + ' auswählen'"
-            @update:model-value="emit('toggleSelect', entry.row.id)"
-          >
-            Auswählen
-          </Checkbox>
-        </div>
-        <CourseRow
-          :entry="entry"
-          :active="entry.row.id === selected"
-          @select="selectionMode ? emit('toggleSelect', $event) : emit('select', $event)"
-        />
-      </li>
-    </ul>
+    <div v-if="filtered.length" class="grid gap-5">
+      <section
+        v-for="group in groupedSections"
+        :key="group.key"
+        class="grid min-w-0 gap-3"
+        :aria-label="group.label"
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          class="flex h-auto items-center justify-between gap-2 rounded-xl border border-hairline/70 bg-card/60 px-4 py-2.5 text-left hover:bg-surface-muted/40"
+          :aria-expanded="!collapsed[group.key]"
+          @click="toggleSection(group.key)"
+        >
+          <span class="flex items-center gap-2.5">
+            <span class="font-display text-sm font-bold tracking-tight text-foreground">{{
+              group.label
+            }}</span>
+            <Badge variant="secondary" class="tabular-nums">{{ group.entries.length }}</Badge>
+          </span>
+          <ChevronDown
+            class="size-4 shrink-0 text-muted-foreground transition-transform duration-150"
+            :class="collapsed[group.key] ? '-rotate-90' : ''"
+            aria-hidden="true"
+          />
+        </Button>
+        <ul
+          v-if="!collapsed[group.key] && group.entries.length"
+          class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4"
+        >
+          <li v-for="entry in group.entries" :key="entry.row.id" class="flex min-w-0 flex-col">
+            <CourseRow
+              :entry="entry"
+              :active="entry.row.id === selected"
+              :selectable="canPlan && !failure"
+              :selected="!!selectedIds?.has(entry.row.id)"
+              :busy="bulkBusy"
+              @toggle-select="(id, shift) => emit('toggleSelect', id, shift)"
+              @select="selectionMode ? emit('toggleSelect', $event, false) : emit('select', $event)"
+            />
+          </li>
+        </ul>
+        <p
+          v-else-if="!collapsed[group.key]"
+          class="rounded-xl border border-dashed border-hairline px-4 py-3 text-xs text-muted-foreground"
+        >
+          Keine Kurse in diesem Bereich.
+        </p>
+      </section>
+    </div>
     <AsyncState v-if="failure" :state="failure" @retry="emit('retry')" />
     <AsyncState v-else-if="loading" state="loading" />
     <AsyncState

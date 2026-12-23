@@ -51,6 +51,8 @@ test('authorized linked schedule, LMS access and teaching checklist', async ({ p
       }
       case 'course_card_readiness':
         return reply([])
+      case 'job_detail':
+        return reply({ total_amount: null, currency: 'EUR' })
       case 'job_lifecycle':
         expect(req.postDataJSON()).toEqual({ p_job_id: job })
         return reply({

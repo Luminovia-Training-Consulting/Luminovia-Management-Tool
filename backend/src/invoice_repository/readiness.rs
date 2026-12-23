@@ -345,6 +345,9 @@ mod checklist {
         let mut has_required_task = false;
         let mut required_tasks_complete = true;
         for row in &task_rows {
+            if row.try_get::<Option<&str>, _>("archived_at")?.is_some() {
+                continue;
+            }
             if row.try_get::<bool, _>("required")? {
                 has_required_task = true;
                 if row.try_get::<Option<&str>, _>("completed_at")?.is_none() {
@@ -597,13 +600,24 @@ mod facts {
     }
 
     fn task(row: &PgRow) -> Result<Value> {
+        let completed_at = timestamp(row, "completed_at")?;
+        let archived_at = timestamp(row, "archived_at")?;
+        let status = if archived_at.is_some() {
+            "cancelled"
+        } else if completed_at.is_some() {
+            "prepared"
+        } else {
+            "open"
+        };
         Ok(json!({
             "id":row.try_get::<&str,_>("id")?,
             "title":row.try_get::<&str,_>("title")?,
             "required":row.try_get::<bool,_>("required")?,
             "responsible_user_id":row.try_get::<&str,_>("responsible_user_id")?,
             "due_at":timestamp(row,"due_at")?,
-            "completed_at":timestamp(row,"completed_at")?,
+            "completed_at":completed_at,
+            "archived_at":archived_at,
+            "status":status,
             "version":row.try_get::<i32,_>("version")?,
         }))
     }
@@ -612,7 +626,6 @@ mod facts {
         value["course_run_id"] = json!(row.try_get::<&str, _>("course_run_id")?);
         value["completed_by"] = json!(row.try_get::<Option<&str>, _>("completed_by")?);
         value["created_at"] = json!(timestamp(row, "created_at")?);
-        value["archived_at"] = json!(timestamp(row, "archived_at")?);
         Ok(value)
     }
 

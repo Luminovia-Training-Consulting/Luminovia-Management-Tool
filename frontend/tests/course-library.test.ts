@@ -193,4 +193,52 @@ describe('Kursbibliothek', () => {
     expect(filterCourses(entries, '', 'all', 'all', now, { phase: 'upcoming' })).toHaveLength(2)
     expect(filterCourses(entries, '', 'all', 'all', now, { phase: 'past' })).toEqual([])
   })
+
+  it('sorts courses ascending by earliest session start date with unscheduled last and groups 4 lifecycle sections', async () => {
+    const { classifyCourseLifecycleSection, sortCourses } = await import('../app/lib/course-library')
+    const now = Date.parse('2026-03-01T00:00Z')
+    const laterRun = {
+      ...row,
+      id: '145360e7-cb22-42d2-8d55-11fc4d8745f3',
+      published: true,
+      course_sessions: [{ id, starts_at: '2026-05-10T09:00:00Z', ends_at: '2026-05-10T12:00:00Z' }],
+      jobs: [{ ...row.jobs[0]!, status: 'published' }],
+    }
+    const soonerRun = {
+      ...row,
+      id: '245360e7-cb22-42d2-8d55-11fc4d8745f3',
+      published: true,
+      course_sessions: [{ id, starts_at: '2026-04-01T09:00:00Z', ends_at: '2026-04-01T12:00:00Z' }],
+      jobs: [
+        {
+          ...row.jobs[0]!,
+          status: 'filled',
+          capacity: 1,
+          job_claims: [
+            { status: 'confirmed' as const, lecturer_id: actor, profiles: { display_name: 'Ada' } },
+          ],
+        },
+      ],
+    }
+    const unscheduledDraft = {
+      ...row,
+      id: '345360e7-cb22-42d2-8d55-11fc4d8745f3',
+      published: false,
+      course_sessions: [],
+      jobs: [],
+    }
+    const pastRun = {
+      ...row,
+      id: '445360e7-cb22-42d2-8d55-11fc4d8745f3',
+      published: true,
+      course_sessions: [{ id, starts_at: '2026-01-10T09:00:00Z', ends_at: '2026-01-10T12:00:00Z' }],
+      jobs: [],
+    }
+    const sorted = sortCourses([laterRun, unscheduledDraft, soonerRun].map(indexCourse), 'date')
+    expect(sorted.map((entry) => entry.row.id)).toEqual([soonerRun.id, laterRun.id, unscheduledDraft.id])
+    expect(classifyCourseLifecycleSection(unscheduledDraft, now)).toBe('draft')
+    expect(classifyCourseLifecycleSection(laterRun, now)).toBe('open')
+    expect(classifyCourseLifecycleSection(soonerRun, now)).toBe('filled')
+    expect(classifyCourseLifecycleSection(pastRun, now)).toBe('past')
+  })
 })

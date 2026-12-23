@@ -37,7 +37,7 @@ import type { FinanceRequest, FinanceScope } from '~/lib/finance-routes'
 import type { AnalyticsCurrency } from '~/lib/finance-report-schema'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Alert from '~/components/ui/Alert.vue'
-import Disclosure from '~/components/ui/Disclosure.vue'
+import Card from '~/components/ui/Card.vue'
 
 const props = defineProps<{
   request: FinanceRequest
@@ -194,7 +194,6 @@ const canViewCommission = computed(
     !props.learning &&
     (props.permissions.includes('finance.gross.read') || props.permissions.includes('finance.manage')),
 )
-const commissionOpen = ref(false)
 
 onMounted(() => load())
 </script>
@@ -208,6 +207,8 @@ onMounted(() => load())
       :busy="busy"
       :valid="valid"
       :show-form="failure !== 'denied'"
+      :show-export="allowExport"
+      :modified="modified"
       :can-export="
         allowExport && !modified && !busy && Boolean(report?.analytics || report?.learning?.courses.length)
       "
@@ -259,14 +260,9 @@ onMounted(() => load())
         :currency="currency"
       />
     </template>
-    <Disclosure
-      v-if="canViewCommission"
-      label="Provisionen & Umsatzübersicht"
-      trigger-class="text-sm font-semibold"
-      content-class="pt-3"
-      @toggle="commissionOpen = $event"
-    >
-      <FinanceRevenueReport v-if="commissionOpen" :request="request" :organisation-id="filter.organisation" />
-    </Disclosure>
+    <Card v-if="canViewCommission" accent="mint" class="space-y-4 rounded-2xl">
+      <h3 class="font-display text-base font-semibold tracking-tight">Provisionen &amp; Umsatzübersicht</h3>
+      <FinanceRevenueReport :request="request" :organisation-id="filter.organisation" />
+    </Card>
   </section>
 </template>

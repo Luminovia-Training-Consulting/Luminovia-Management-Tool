@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DateTime } from 'luxon'
 import { analyticsPresets, staffAnalyticsPresets, type AnalyticsPreset } from '../../../shared/finance/period'
 import { financeCurrencies } from '~/lib/finance'
 import type { FinanceScope } from '~/lib/finance-routes'
@@ -18,17 +19,27 @@ type AnalyticsFilter = {
   search: string
 }
 
-defineProps<{
-  scope: FinanceScope
-  learning: boolean
-  busy: boolean
-  valid: boolean
-  showForm: boolean
-  canExport: boolean
-  orgs: { id: string; name: string }[]
-  filter: AnalyticsFilter
-  currency: AnalyticsCurrency
-}>()
+type QuickPeriod = '3m' | '6m' | '12m' | 'currentYear' | '24m'
+
+withDefaults(
+  defineProps<{
+    scope: FinanceScope
+    learning: boolean
+    busy: boolean
+    valid: boolean
+    showForm: boolean
+    canExport: boolean
+    showExport?: boolean
+    modified?: boolean
+    orgs: { id: string; name: string }[]
+    filter: AnalyticsFilter
+    currency: AnalyticsCurrency
+  }>(),
+  {
+    showExport: true,
+    modified: false,
+  },
+)
 
 const emit = defineEmits<{
   preset: [preset: AnalyticsPreset]
@@ -37,6 +48,33 @@ const emit = defineEmits<{
   submit: []
   export: [format: 'csv' | 'json' | 'xlsx' | 'print']
 }>()
+
+const quickPeriods: readonly { id: QuickPeriod; label: string }[] = [
+  { id: '3m', label: '3M' },
+  { id: '6m', label: '6M' },
+  { id: '12m', label: '12M' },
+  { id: 'currentYear', label: 'Aktuelles Jahr' },
+  { id: '24m', label: '24M' },
+]
+
+function applyQuickPeriod(period: QuickPeriod) {
+  const now = DateTime.now()
+  if (period === 'currentYear') {
+    emit('updateFilter', {
+      from: now.startOf('year').toISODate() ?? '',
+      through: now.endOf('year').toISODate() ?? '',
+    })
+    return
+  }
+  const monthCount = period === '3m' ? 3 : period === '6m' ? 6 : period === '12m' ? 12 : 24
+  let from = now.startOf('month').minus({ months: monthCount - 1 })
+  // Keep inclusive window strictly below the API's 731-day cap.
+  if (now.diff(from, 'days').days >= 730) from = now.minus({ days: 730 })
+  emit('updateFilter', {
+    from: from.toISODate() ?? '',
+    through: now.toISODate() ?? '',
+  })
+}
 
 const presets = {
   around: 'Rund um heute',
@@ -58,7 +96,18 @@ const statusLabels = {
 </script>
 <template>
   <Card v-if="showForm" accent="lilac" class="space-y-3 rounded-2xl p-4">
-    <div class="flex flex-wrap gap-1.5">
+    <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Schnellauswahl Zeitraum">
+      <Button
+        v-for="entry in quickPeriods"
+        :key="entry.id"
+        size="sm"
+        variant="outline"
+        shape="pill"
+        :disabled="busy"
+        @click="applyQuickPeriod(entry.id)"
+        >{{ entry.label }}</Button
+      >
+      <span class="mx-1 hidden h-4 w-px bg-hairline sm:inline-block" aria-hidden="true" />
       <Button
         v-for="preset in scope === 'staff'
           ? [...analyticsPresets, ...staffAnalyticsPresets]
@@ -128,19 +177,46 @@ const statusLabels = {
       >
       <Button type="submit" shape="pill" :disabled="busy || !valid">Bericht laden</Button>
     </form>
+    <div
+      v-if="showExport"
+      class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-3"
+    >
+      <div class="flex flex-wrap gap-2">
+        <ExportButton
+          format="csv"
+          class="rounded-full"
+          :disabled="!canExport"
+          @click="emit('export', 'csv')"
+          >{{ learning ? 'Aktuelle Seite als CSV' : 'Bericht als CSV' }}</ExportButton
+        >
+        <ExportButton
+          v-if="learning"
+          format="xlsx"
+          class="rounded-full"
+          :disabled="!canExport"
+          @click="emit('export', 'xlsx')"
+          >Aktuelle Seite als XLSX</ExportButton
+        >
+        <ExportButton
+          v-if="learning"
+          format="print"
+          class="rounded-full"
+          :disabled="!canExport"
+          @click="emit('export', 'print')"
+          >Aktuelle Seite drucken</ExportButton
+        >
+        <ExportButton
+          v-if="!learning"
+          format="json"
+          class="rounded-full"
+          :disabled="!canExport"
+          @click="emit('export', 'json')"
+          >Bericht als JSON</ExportButton
+        >
+      </div>
+      <span v-if="modified" class="text-xs text-muted-foreground">
+        Filter geändert — Bericht neu laden für aktuellen Export.
+      </span>
+    </div>
   </Card>
-  <div v-if="canExport" class="flex flex-wrap gap-2">
-    <ExportButton format="csv" class="rounded-full" @click="emit('export', 'csv')">{{
-      learning ? 'Aktuelle Seite als CSV' : 'Bericht als CSV'
-    }}</ExportButton>
-    <ExportButton v-if="learning" format="xlsx" class="rounded-full" @click="emit('export', 'xlsx')"
-      >Aktuelle Seite als XLSX</ExportButton
-    >
-    <ExportButton v-if="learning" format="print" class="rounded-full" @click="emit('export', 'print')"
-      >Aktuelle Seite drucken</ExportButton
-    >
-    <ExportButton v-if="!learning" format="json" class="rounded-full" @click="emit('export', 'json')"
-      >Bericht als JSON</ExportButton
-    >
-  </div>
 </template>

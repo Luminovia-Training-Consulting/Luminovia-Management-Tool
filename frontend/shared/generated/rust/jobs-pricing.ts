@@ -362,6 +362,7 @@ export type SaveJobMatchingRequirementsInput = {
   p_job_id: string
   p_expected_version: number
   p_payload: JobMatchingRequirementsPayload
+  p_admin_override?: boolean
 }
 
 export type MyJobAllocationInput = {

@@ -59,6 +59,8 @@ pub(super) async fn page(
         }
         Kind::Assignments => {
             q.expr_as(text("job_id"), "job_id")
+                .column("job_title")
+                .expr_as(text("course_run_id"), "course_run_id")
                 .from_as(("private", "planner_slots"), "s")
                 .and_where(actor_access(actor));
         }

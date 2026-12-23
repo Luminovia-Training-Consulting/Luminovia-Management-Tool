@@ -6,6 +6,8 @@ import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import { kinds } from '~/lib/files'
 
+export type FileBatchKind = 'zip' | 'archive' | 'labels' | 'soft-delete'
+
 defineProps<{
   hasRows: boolean
   selecting: boolean
@@ -15,7 +17,9 @@ defineProps<{
   canLabelSelected: boolean
   canDeleteDocs: boolean
   batchActive: boolean
+  batchKind?: FileBatchKind
   batchCount: number
+  batchTotal: number
 }>()
 
 const search = defineModel<string>('search', { required: true })
@@ -31,6 +35,7 @@ defineEmits<{
   zip: []
   'label-selected': []
   'archive-selected': []
+  'soft-delete-selected': []
   'delete-selected': []
   'export-csv': []
   'cancel-select': []
@@ -80,21 +85,40 @@ defineEmits<{
           >Auswahl leeren</Button
         >
         <Button shape="pill" :disabled="!zipEligibleCount || batchActive" @click="$emit('zip')">{{
-          batchActive ? batchCount + ' / ' + selectedCount : 'ZIP laden (' + zipEligibleCount + ')'
+          batchActive && batchKind === 'zip'
+            ? `ZIP ${batchCount} / ${batchTotal}`
+            : 'ZIP laden (' + zipEligibleCount + ')'
         }}</Button>
         <Button
           variant="outline"
           shape="pill"
           :disabled="!canLabelSelected || batchActive"
           @click="$emit('label-selected')"
-          >Ordner / Tags</Button
+          >{{
+            batchActive && batchKind === 'labels'
+              ? `Speichern ${batchCount} / ${batchTotal}`
+              : 'Ordner / Tags'
+          }}</Button
         >
         <Button
           variant="outline"
           shape="pill"
           :disabled="!canArchiveSelected || batchActive"
           @click="$emit('archive-selected')"
-          >Archivieren</Button
+          >{{
+            batchActive && batchKind === 'archive'
+              ? `Archivieren ${batchCount} / ${batchTotal}`
+              : 'Archivieren'
+          }}</Button
+        >
+        <Button
+          variant="outline"
+          shape="pill"
+          :disabled="!canArchiveSelected || batchActive"
+          @click="$emit('soft-delete-selected')"
+          >{{
+            batchActive && batchKind === 'soft-delete' ? `Löschen ${batchCount} / ${batchTotal}` : 'Löschen'
+          }}</Button
         >
         <Button
           variant="outline"

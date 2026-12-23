@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { shallowRef, ref, onScopeDispose, watch } from 'vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import AppointmentForm from '~/components/organisms/AppointmentForm.vue'
 import AppointmentRecurrence from '~/components/molecules/AppointmentRecurrence.vue'
 import Button from '~/components/ui/Button.vue'
@@ -94,8 +94,9 @@ function close() {
 </script>
 
 <template>
-  <PanelDrawer
+  <Dialog
     open
+    class="max-h-[92dvh] w-[min(48rem,calc(100%-2rem))]"
     :title="item ? 'Termin bearbeiten' : 'Privater Termin'"
     :description="
       item?.personal?.series ? 'Nur dieser Termin der Serie wird geändert.' : 'Nur für dich sichtbar.'
@@ -141,5 +142,5 @@ function close() {
         ></template
       >
     </AppointmentForm>
-  </PanelDrawer>
+  </Dialog>
 </template>

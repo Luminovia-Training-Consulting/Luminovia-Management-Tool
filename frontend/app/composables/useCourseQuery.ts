@@ -3,6 +3,19 @@ import { usePortal } from './usePortal'
 import { usePortalAuth } from './usePortalAuth'
 import type { TemplateContext } from '~/lib/template-library'
 import { courseFailure, type CourseFailure } from '~/lib/course-library'
+import { invalidateQueryCacheForUser, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
+
+const COURSE_QUERY_TTL_MS = 30_000
+
+function hashReader(fn: (...args: never[]) => unknown): string {
+  const source = `${fn.name}:${Function.prototype.toString.call(fn)}`
+  let hash = 0x811c9dc5
+  for (let i = 0; i < source.length; i++) {
+    hash ^= source.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16)
+}
 
 /** Invalidate pending reads and writes whenever the actor or selected resource changes. */
 export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext) => Promise<T>) {
@@ -15,43 +28,111 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
   const warning = ref('')
   const transferError = ref('')
   const notice = ref('')
+  const readerId = hashReader(read)
   let current: TemplateContext | undefined
+  let previousRetry = 0
+  let previousUserId = ''
+  let previousLogicalKey = ''
+
   watch(
-    [key, () => session.value?.access_token, () => permissions.value.join(','), retry],
-    ([target, token, roles], [last, previous, auth], cleanup) => {
+    [key, () => session.value?.user.id ?? '', () => permissions.value.join(','), retry],
+    ([target, userId, permKey, currentRetry], [last, previousUser, auth], cleanup) => {
+      const explicitReload = currentRetry !== previousRetry
+      previousRetry = currentRetry
       const controller = new AbortController()
       cleanup(() => controller.abort())
       current = undefined
-      value.value = undefined
       busy.value = false
       warning.value = ''
       transferError.value = ''
-      if (last !== target || token !== previous || roles !== auth) notice.value = ''
+      if (last !== target || userId !== previousUser || permKey !== auth) notice.value = ''
       status.value = 'loading'
-      if (!client || !session.value) {
+      const actor = session.value
+      if (!client || !actor || !userId) {
+        value.value = undefined
+        previousUserId = ''
+        previousLogicalKey = ''
         status.value = 'denied'
         return
       }
-      if (!target) return
+      if (!target) {
+        value.value = undefined
+        previousUserId = userId
+        previousLogicalKey = ''
+        return
+      }
+      const logicalKey = `cq:${readerId}:${permKey}:${target}`
+      const entryKey = scopedCacheKey(userId, logicalKey)
+      const sameEntry = previousUserId === userId && previousLogicalKey === logicalKey
+      if (previousUserId && previousUserId !== userId) {
+        value.value = undefined
+      }
+      previousUserId = userId
+      previousLogicalKey = logicalKey
+
+      if (explicitReload) {
+        invalidateQueryCacheForUser(userId, logicalKey)
+      }
+      const cached = explicitReload ? undefined : peekCached<T>(entryKey)
+      if (cached !== undefined) {
+        value.value = cached
+      } else if (!sameEntry || !explicitReload) {
+        value.value = undefined
+      }
+
       const signal = controller.signal
-      current = { client, session: session.value, signal }
-      void read(current)
+      current = { client, session: actor, signal }
+      void swrRead(
+        entryKey,
+        COURSE_QUERY_TTL_MS,
+        (sharedSignal) => {
+          const latest = session.value
+          if (!latest || latest.user.id !== userId) {
+            return Promise.reject(new Error('denied'))
+          }
+          return read({ client, session: latest, signal: sharedSignal })
+        },
+        (fresh) => {
+          if (!signal.aborted) {
+            value.value = fresh
+            status.value = 'loading'
+          }
+        },
+      )
         .then((result) => {
-          if (!signal.aborted) value.value = result
+          if (!signal.aborted) {
+            value.value = result
+            status.value = 'loading'
+          }
         })
         .catch((error) => {
-          if (!signal.aborted)
-            status.value =
-              error instanceof Error && error.message === 'denied' ? 'denied' : courseFailure(error)
+          if (signal.aborted) return
+          const failure =
+            error instanceof Error && error.message === 'denied' ? 'denied' : courseFailure(error)
+          if (failure === 'denied') {
+            invalidateQueryCacheForUser(userId, logicalKey)
+            value.value = undefined
+            status.value = 'denied'
+          } else if (value.value === undefined) {
+            status.value = failure
+          }
         })
     },
     { immediate: true, flush: 'sync' },
   )
+
+  function freshContext(): TemplateContext | undefined {
+    const ctx = current
+    const latest = session.value
+    if (!ctx || !latest || latest.user.id !== ctx.session.user.id) return undefined
+    return { client: ctx.client, session: latest, signal: ctx.signal }
+  }
+
   async function save(
     write: (ctx: TemplateContext, record: T) => Promise<unknown>,
     message = 'Änderung gespeichert.',
   ) {
-    const ctx = current
+    const ctx = freshContext()
     if (!ctx || busy.value || warning.value || value.value === undefined) return
     busy.value = true
     notice.value = ''
@@ -74,7 +155,7 @@ export function useCourseQuery<T>(key: () => string, read: (ctx: TemplateContext
     operation: (ctx: TemplateContext, record: T) => Promise<unknown>,
     failure = 'Dateiübertragung fehlgeschlagen. Bitte prüfen und erneut versuchen.',
   ) {
-    const ctx = current
+    const ctx = freshContext()
     if (!ctx || busy.value || warning.value || value.value === undefined) return
     busy.value = true
     transferError.value = notice.value = ''

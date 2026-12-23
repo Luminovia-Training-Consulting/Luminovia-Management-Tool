@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import DetailInspector from '~/components/organisms/DetailInspector.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Button from '~/components/ui/Button.vue'
 import type { Move } from '~/lib/job-board'
 import { jobStatus } from '~/lib/jobs'
@@ -16,26 +16,31 @@ const emit = defineEmits<{
 }>()
 </script>
 <template>
-  <DetailInspector
+  <Dialog
     :open="!!draft"
     title="Statusänderung prüfen"
+    class="max-h-[92dvh] w-[min(36rem,calc(100%-2rem))]"
     @update:open="!$event && !busy && emit('close')"
   >
-    <template v-if="draft">
+    <div v-if="draft" class="grid gap-3">
       <h3 class="font-medium wrap-anywhere">{{ draft.offer.title }}</h3>
       <p class="text-sm">
         Version {{ draft.offer.version }} · {{ jobStatus[draft.offer.status] }} →
         {{ jobStatus[draft.target] }}
       </p>
-      <p v-if="draft.target === 'published'" class="text-sm">
+      <p v-if="draft.target === 'published'" class="text-sm text-muted-foreground">
         Nach der Veröffentlichung können berechtigte Lehrkräfte diesen Auftrag sehen und annehmen.
       </p>
-      <p v-if="failed" role="alert">{{ failed }}</p>
-      <Button v-if="failed" variant="outline" @click="emit('reload')">Board neu laden</Button>
-      <Button :disabled="busy" @click="emit('confirm')">{{
-        draft.target === 'published' ? 'Auftrag veröffentlichen' : 'Status ändern'
-      }}</Button>
-      <Button variant="ghost" :disabled="busy" @click="emit('close')">Abbrechen</Button>
+      <p v-if="failed" role="alert" class="text-sm text-danger">{{ failed }}</p>
+    </div>
+    <template v-if="draft" #footer>
+      <div class="flex flex-wrap justify-end gap-2">
+        <Button v-if="failed" variant="outline" shape="pill" @click="emit('reload')">Board neu laden</Button>
+        <Button variant="ghost" shape="pill" :disabled="busy" @click="emit('close')">Abbrechen</Button>
+        <Button shape="pill" :disabled="busy" @click="emit('confirm')">{{
+          draft.target === 'published' ? 'Auftrag veröffentlichen' : 'Status ändern'
+        }}</Button>
+      </div>
     </template>
-  </DetailInspector>
+  </Dialog>
 </template>

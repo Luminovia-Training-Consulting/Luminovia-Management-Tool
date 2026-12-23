@@ -20,7 +20,7 @@ mod edit {
                         .or(actor("manager"))
                         .or(company_member_of_task()),
                 ),
-                "select,update(completed_at,completed_by,version)",
+                "select,update(completed_at,completed_by,archived_at,version)",
             )],
         )?;
         c.install_built(
@@ -144,6 +144,7 @@ mod meeting {
                                         "course.preparation.task_saved",
                                         "course.preparation.task_completed",
                                         "course.preparation.instructions_acknowledged",
+                                        "course.preparation.instructions_reopened",
                                     ])
                                     .and(member("resource_id", "start_allowed", "id"))),
                         ),
@@ -220,10 +221,20 @@ mod prepare {
     use super::*;
 
     pub(super) fn install(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+        let assigned_to_target = Expr::col("lecturer_id").in_subquery(
+            Query::select()
+                .column("lecturer_id")
+                .from(("private", "start_allocations"))
+                .and_where(Expr::col("run_id").eq(target()))
+                .take(),
+        );
+        let lecturer_or_manager = Expr::col("lecturer_id")
+            .eq(uid())
+            .or(internal_manager().and(assigned_to_target));
         c.install_built(
         "start_confirm_",
         path().is_in(["/rpc/mark_course_day_prepared", "/rpc/set_course_access_prepared"])
-            .and(Expr::exists(
+            .and(internal_manager().or(Expr::exists(
                 Query::select()
                     .expr(Expr::val(1))
                     .from_as(("private", "start_actor"), "a")
@@ -235,11 +246,11 @@ mod prepare {
                             .and(Expr::col(("x", "lecturer_id")).equals(("a", "id"))),
                     )
                     .take(),
-            )),
+            ))),
         &[
-            ("days", "course_run_id,lecturer_id,teaching_day,schedule_key,prepared_at", "private.course_prepared_days", Expr::col("lecturer_id").eq(uid()).and(Expr::col("course_run_id").eq(target())).and(path().eq("/rpc/mark_course_day_prepared")), "select,insert(course_run_id,lecturer_id,teaching_day,schedule_key,prepared_at),update(schedule_key,prepared_at)"),
-            ("access", "course_run_id,lecturer_id,access_key,confirmed_at", "private.course_access_preparation", Expr::col("lecturer_id").eq(uid()).and(Expr::col("course_run_id").eq(target())).and(path().eq("/rpc/set_course_access_prepared")), "select,insert(course_run_id,lecturer_id,access_key,confirmed_at),update(access_key,confirmed_at),delete"),
-            ("activity", "id,actor_id,action,resource_id,created_at", "private.administration_activity", Expr::col("actor_id").eq(uid()).and(Expr::col("resource_id").eq(target())).and(Expr::col("action").is_in(["course.preparation.day_confirmed", "course.preparation.access_confirmed", "course.preparation.access_reopened"])), "insert"),
+            ("days", "course_run_id,lecturer_id,teaching_day,schedule_key,prepared_at", "private.course_prepared_days", lecturer_or_manager.clone().and(Expr::col("course_run_id").eq(target())).and(path().eq("/rpc/mark_course_day_prepared")), "select,insert(course_run_id,lecturer_id,teaching_day,schedule_key,prepared_at),update(schedule_key,prepared_at),delete"),
+            ("access", "course_run_id,lecturer_id,access_key,confirmed_at", "private.course_access_preparation", lecturer_or_manager.and(Expr::col("course_run_id").eq(target())).and(path().eq("/rpc/set_course_access_prepared")), "select,insert(course_run_id,lecturer_id,access_key,confirmed_at),update(access_key,confirmed_at),delete"),
+            ("activity", "id,actor_id,action,resource_id,created_at", "private.administration_activity", Expr::col("actor_id").eq(uid()).and(Expr::col("resource_id").eq(target())).and(Expr::col("action").is_in(["course.preparation.day_confirmed", "course.preparation.day_reopened", "course.preparation.access_confirmed", "course.preparation.access_reopened"])), "insert"),
         ],
     )?;
         c.install_built(
@@ -303,6 +314,7 @@ mod task {
                             "settings_saved",
                             "task_completed",
                             "instructions_acknowledged",
+                            "instructions_reopened",
                         ])),
                     "insert",
                 ),
@@ -340,7 +352,7 @@ mod task {
                     Expr::col("course_run_id")
                         .eq(target())
                         .and(Expr::col("user_id").eq(uid())),
-                    "select,insert(course_run_id,instruction_version,user_id)",
+                    "select,insert(course_run_id,instruction_version,user_id),delete",
                 ),
             ],
         )?;

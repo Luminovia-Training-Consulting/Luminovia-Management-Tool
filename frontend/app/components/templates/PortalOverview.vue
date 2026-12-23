@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, onScopeDispose, defineAsyncComponent, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRouter, useState } from '#app'
 import { SlidersHorizontal, Wallet } from 'lucide-vue-next'
 import { useScopedRead } from '~/composables/useScopedRead'
 import { useScopedRpc } from '~/composables/useScopedRpc'
 import { useInstallation } from '~/composables/useInstallation'
+import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { useSessionRoles } from '~/composables/useSessionRoles'
 import { getDateTimeFormatter } from '~/lib/format-cache'
 import { hasAdminAccess } from '~/lib/navigation'
+import { readProfile } from '~/lib/profile'
+import { peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
 import {
   assignmentPreview,
   displayedPanels,
@@ -37,28 +40,64 @@ const ParticipantOverviewPanel = defineAsyncComponent(
 const TeachingDayPanel = defineAsyncComponent(() => import('~/components/templates/TeachingDayPanel.vue'))
 const PersonalMonthPanel = defineAsyncComponent(() => import('./PersonalMonthPanel.vue'))
 const showMonth = ref(true)
+const client = usePortal()
 const { capabilities } = useInstallation()
 const { session, permissions } = usePortalAuth()
-const { roles, loaded: rolesLoaded } = useSessionRoles(() => !hasAdminAccess(permissions.value))
+const {
+  roles,
+  loaded: rolesLoaded,
+  error: rolesError,
+  retry: retryRoles,
+} = useSessionRoles(() => !hasAdminAccess(permissions.value))
 const actor = computed(() => session.value?.user.id ?? '')
-const greeting = computed(() => {
+const metaDisplayName = computed(() => {
   const meta = session.value?.user.user_metadata
-  const raw =
-    typeof meta?.display_name === 'string'
-      ? meta.display_name
-      : typeof meta?.full_name === 'string'
-        ? meta.full_name
-        : ''
+  if (typeof meta?.display_name === 'string' && meta.display_name.trim()) return meta.display_name.trim()
+  if (typeof meta?.full_name === 'string' && meta.full_name.trim()) return meta.full_name.trim()
+  return ''
+})
+const profileName = ref('')
+watch(
+  [actor, metaDisplayName],
+  ([userId, metaName], _, cleanup) => {
+    profileName.value = ''
+    if (!userId || metaName || !client || !session.value) return
+    const key = scopedCacheKey(userId, 'dashboard:profile')
+    const cached = peekCached<string>(key)
+    if (cached) profileName.value = cached
+    let active = true
+    cleanup(() => {
+      active = false
+    })
+    const currentSession = session.value
+    void swrRead(
+      key,
+      120_000,
+      async (signal) => {
+        const profile = await readProfile(client, currentSession, signal)
+        const name = profile.display_name.trim()
+        if (!name) throw new Error('empty_profile_name')
+        return name
+      },
+      (fresh) => {
+        if (active) profileName.value = fresh
+      },
+    )
+      .then((name) => {
+        if (active) profileName.value = name
+      })
+      .catch(() => {
+        // Keep generic greeting without caching transient profile errors.
+      })
+  },
+  { immediate: true, flush: 'sync' },
+)
+const greeting = computed(() => {
+  const raw = metaDisplayName.value || profileName.value
   const first = raw.trim().split(/\s+/)[0]
   return first ? `Schön, dass du da bist, ${first}.` : 'Schön, dass du da bist.'
 })
-// Navigation away immediately after login must not start a fleet of private reads.
-const settled = ref(false)
-const delay = setTimeout(() => {
-  settled.value = true
-}, 180)
-onScopeDispose(() => clearTimeout(delay))
-const { request, online, refresh } = useScopedRpc(() => settled.value)
+const { request, online, refresh } = useScopedRpc()
 const { value: scope, state: scopeState } = useScopedRead(
   request,
   () => (actor.value && (hasAdminAccess(permissions.value) || rolesLoaded.value) ? actor.value : ''),
@@ -70,12 +109,13 @@ const { value: scope, state: scopeState } = useScopedRead(
       rolesLoaded.value ? roles.value : undefined,
     ),
   60_000,
+  { cacheKey: 'dashboard:scope' },
 )
 const {
   value: layout,
   state: layoutState,
   reload: retryLayout,
-} = useScopedRead(request, () => actor.value, readLayout, 120_000)
+} = useScopedRead(request, () => actor.value, readLayout, 120_000, { cacheKey: 'dashboard:layout', ttlMs: 0 })
 watch(
   [request, () => scope.value?.teaching],
   () => {
@@ -94,8 +134,9 @@ const {
     const s = scope.value
     return s?.summary ? [actor.value, s.teaching, s.company, s.manage].join('/') : ''
   },
-  (rpc) => readDashboard(rpc, scope.value!),
+  (rpc) => readDashboard(rpc, scope.value!, actor.value),
   60_000,
+  { cacheKey: 'dashboard:summary' },
 )
 const {
   value: feeMap,
@@ -106,6 +147,7 @@ const {
   () => (scope.value?.teaching ? missingFees(summary.value).join(',') : ''),
   (rpc, ids) => readFees(rpc, actor.value, ids.split(',')),
   60_000,
+  { cacheKey: 'dashboard:fees' },
 )
 const {
   value: next,
@@ -114,8 +156,9 @@ const {
 } = useScopedRead(
   request,
   () => (scope.value?.teaching ? summary.value?.next_assignments[0]?.job.id || '' : ''),
-  readNextStep,
+  (rpc, jobId) => readNextStep(rpc, jobId, actor.value),
   60_000,
+  { cacheKey: 'dashboard:next' },
 )
 const dates = computed(() => (summary.value ? assignmentPreview(summary.value, feeMap.value) : []))
 const hasSide = computed(() =>
@@ -154,8 +197,7 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
     </div>
     <div
       v-else-if="
-        !settled ||
-        (!scope && scopeState === 'loading') ||
+        (!scope && !rolesError && scopeState === 'loading') ||
         (scope?.summary && !summary && summaryState === 'loading')
       "
       role="status"
@@ -169,6 +211,7 @@ const day = getDateTimeFormatter('de-DE', { dateStyle: 'full' }).format(new Date
         :class="i === 3 && 'col-span-2 sm:col-span-1'"
       />
     </div>
+    <AsyncState v-else-if="!scope && rolesError" :state="rolesError" @retry="retryRoles" />
     <AsyncState v-else-if="!scope" :state="scopeState" @retry="refresh" />
     <OverviewMetrics v-else-if="summary" :company="scope.company" :summary="summary" />
     <AsyncState v-else-if="scope.summary" :state="summaryState" @retry="retrySummary" />

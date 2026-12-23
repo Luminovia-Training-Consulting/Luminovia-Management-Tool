@@ -5,7 +5,6 @@ import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
-import DetailInspector from '~/components/organisms/DetailInspector.vue'
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -466,12 +465,13 @@ async function submit() {
         }
       "
     />
-    <DetailInspector
-      v-if="manage"
+    <Dialog
+      v-if="manage && open"
       v-model:open="open"
       :title="archive ? 'Archivstatus ändern' : selected ? 'Eintrag bearbeiten' : 'Neuer Eintrag'"
+      class="max-h-[92dvh] w-[min(44rem,calc(100%-2rem))]"
     >
-      <form class="grid gap-3 text-sm" @submit.prevent="submit">
+      <form id="topic-catalogue-form" class="grid gap-3 text-sm" @submit.prevent="submit">
         <p v-if="archive">
           {{ selected?.label_de }} {{ selected?.archived_at ? 'wiederherstellen' : 'archivieren' }}?
           Bestehende Verknüpfungen bleiben erhalten.
@@ -515,15 +515,17 @@ async function submit() {
           /></label>
         </template>
         <Alert v-if="warning" tone="destructive">{{ warning }}</Alert>
-        <div class="flex flex-wrap gap-2">
-          <Button type="submit" shape="pill" :disabled="busy">{{
-            archive ? 'Änderung bestätigen' : 'Speichern'
-          }}</Button>
+      </form>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" shape="pill" :disabled="busy" @click="open = false"
             >Abbrechen</Button
           >
+          <Button type="submit" form="topic-catalogue-form" shape="pill" :disabled="busy">{{
+            archive ? 'Änderung bestätigen' : 'Speichern'
+          }}</Button>
         </div>
-      </form>
-    </DetailInspector>
+      </template>
+    </Dialog>
   </div>
 </template>

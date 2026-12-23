@@ -264,10 +264,41 @@ export function courseFacetOptions(entries: CourseEntry[]) {
   }
 }
 
+export type CourseLifecycleSection = 'draft' | 'open' | 'filled' | 'past'
+export const lifecycleSections: { key: CourseLifecycleSection; label: string }[] = [
+  { key: 'draft', label: 'Entwürfe' },
+  { key: 'open', label: 'Offen & unbesetzt' },
+  { key: 'filled', label: 'Besetzt & bevorstehend' },
+  { key: 'past', label: 'Abgelaufen / Vergangen' },
+]
+export function courseEarliestStartMs(row: Pick<CourseSummary, 'course_sessions'>): number | null {
+  if (!Array.isArray(row.course_sessions)) return null
+  let min: number | null = null
+  for (const slot of row.course_sessions) {
+    const ms = Date.parse(slot.starts_at)
+    if (Number.isFinite(ms) && (min === null || ms < min)) min = ms
+  }
+  return min
+}
+export function classifyCourseLifecycleSection(row: CourseSummary, now = Date.now()): CourseLifecycleSection {
+  if (row.archived_at || coursePhase(row, now) === 'past') return 'past'
+  const offer = classifyCourseOffer(row, now)
+  if (!row.published && offer !== 'openOffer' && offer !== 'filledOffer') return 'draft'
+  if (offer === 'filledOffer') return 'filled'
+  return 'open'
+}
+
 export type CourseSortKey = 'date' | 'title' | 'company' | 'status'
 export function sortCourses(entries: readonly CourseEntry[], sortBy: CourseSortKey): CourseEntry[] {
-  if (sortBy === 'date') return [...entries]
   return [...entries].sort((a, b) => {
+    if (sortBy === 'date') {
+      const aStart = courseEarliestStartMs(a.row)
+      const bStart = courseEarliestStartMs(b.row)
+      if (aStart !== null && bStart !== null && aStart !== bStart) return aStart - bStart
+      if (aStart !== null && bStart === null) return -1
+      if (aStart === null && bStart !== null) return 1
+      return deCollator.compare(a.title ?? '', b.title ?? '') || a.row.id.localeCompare(b.row.id)
+    }
     if (sortBy === 'title') return deCollator.compare(a.title ?? '', b.title ?? '')
     if (sortBy === 'company')
       return deCollator.compare(a.row.organisations?.name ?? '', b.row.organisations?.name ?? '')

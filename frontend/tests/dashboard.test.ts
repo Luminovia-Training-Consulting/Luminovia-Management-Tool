@@ -1,5 +1,6 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { defaultDashboardPreferences, teachingDaySchema } from '../shared/settings/personal-schema'
+import { clearQueryCache } from '../app/lib/query-cache'
 import {
   assignmentPreview,
   changePreparation,
@@ -7,10 +8,14 @@ import {
   displayedPanels,
   missingFees,
   readFees,
+  readFinancialSummary,
   readDashboard,
   readScope,
   readNextStep,
 } from '../app/lib/dashboard'
+afterEach(() => {
+  clearQueryCache()
+})
 const actor = '86027c97-4536-4518-878d-37aaf37a3c30'
 const job = '1dfa270d-07b9-4bdb-92d8-68d940d7272b'
 const other = '90990f89-1b9a-4410-9822-3071f801e396'
@@ -124,5 +129,27 @@ describe('dashboard projections', () => {
     await expect(
       changePreparation(async () => prep, day, day.sessions[0]!, 'contact_ready', true),
     ).rejects.toThrow('stale_preparation')
+  })
+  it('caches actor-scoped dashboard reads via SWR without leaking across actors', async () => {
+    const readDash = vi.fn().mockResolvedValue(data)
+    expect(await readDashboard(readDash, teaching, actor)).toMatchObject({ open_count: 301 })
+    expect(await readDashboard(readDash, teaching, actor)).toMatchObject({ open_count: 301 })
+    expect(readDash).toHaveBeenCalledTimes(1)
+    expect(await readDashboard(readDash, teaching, other)).toMatchObject({ open_count: 301 })
+    expect(readDash).toHaveBeenCalledTimes(2)
+
+    const readSummary = vi.fn().mockResolvedValue([
+      {
+        kind: 'lecturer',
+        currency: 'EUR',
+        amount: 420,
+        accepted_gross: null,
+        organisation_id: null,
+        organisation_name: null,
+      },
+    ])
+    expect(await readFinancialSummary(readSummary, actor)).toHaveLength(1)
+    expect(await readFinancialSummary(readSummary, actor)).toHaveLength(1)
+    expect(readSummary).toHaveBeenCalledTimes(1)
   })
 })

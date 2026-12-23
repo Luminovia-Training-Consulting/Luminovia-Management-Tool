@@ -728,7 +728,7 @@ watch(inspectorOpen, (open, wasOpen) => {
                 :job="detail.id"
                 @changed="reload"
               />
-              <template v-if="review?.state === 'accepted'">
+              <template v-if="review?.state === 'accepted' && review.allocation">
                 <Button variant="outline" class="justify-self-start rounded-full" as-child
                   ><RouterLink :to="{ path: '/changes', query: { claim: review.allocation.id } }"
                     >Änderungen anfragen</RouterLink

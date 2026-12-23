@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import type { WithdrawalCase } from '~/lib/job-board'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import Button from '~/components/ui/Button.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import Select from '~/components/ui/Select.vue'
@@ -22,7 +22,12 @@ function toggle(id: string) {
 }
 </script>
 <template>
-  <PanelDrawer open title="Rückgaben prüfen" @update:open="!$event && !busy && $emit('close')">
+  <Dialog
+    open
+    title="Rückgaben prüfen"
+    class="max-h-[92dvh] w-[min(48rem,calc(100%-2rem))]"
+    @update:open="!$event && !busy && $emit('close')"
+  >
     <p v-if="limited" class="text-sm text-muted-foreground">
       Die Ansicht berücksichtigt bis zu 200 Anträge. Offene Anträge werden zuerst geladen.
     </p>
@@ -59,5 +64,5 @@ function toggle(id: string) {
         </form>
       </li>
     </ul>
-  </PanelDrawer>
+  </Dialog>
 </template>

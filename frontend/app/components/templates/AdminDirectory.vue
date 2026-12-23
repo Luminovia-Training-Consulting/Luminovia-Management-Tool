@@ -4,9 +4,15 @@ import { useRoute, useRouter } from '#app'
 import {
   ArrowRight,
   BriefcaseBusiness,
+  Building2,
   FolderOpen,
   LayoutGrid,
+  Mail,
+  Megaphone,
+  Palette,
+  ScrollText,
   ServerCog,
+  SlidersHorizontal,
   Trash2,
   UsersRound,
   Wallet,
@@ -41,7 +47,7 @@ const look: Record<AreaId, { icon: Component; tone: Tone; description: string }>
   operations: {
     icon: BriefcaseBusiness,
     tone: 'peach',
-    description: 'Aufträge, Kurse, Vorlagen, Themen und Änderungsanträge',
+    description: 'Leitstelle, Aufträge, Kurse, Vorlagen, Themen, Kundendaten und Änderungsanträge',
   },
   directory: {
     icon: UsersRound,
@@ -61,7 +67,7 @@ const look: Record<AreaId, { icon: Component; tone: Tone; description: string }>
   platform: {
     icon: ServerCog,
     tone: 'lilac',
-    description: 'Leitstelle, Support, Ankündigungen und Systemeinstellungen',
+    description: 'E-Mail, System, Erscheinungsbild, White-Label, Ankündigungen und Support',
   },
 }
 const dangerPaths = new Set(['/admin/platform/branding', '/admin/white-label', '/admin/deletions'])
@@ -181,6 +187,83 @@ const nav = computed<SectionNavItem[]>(() => [
       : [],
   ),
 ])
+const platformNav = computed<SectionNavItem[]>(() => {
+  const hasPath = (path: string) => links.value.some((link) => link.to === path)
+  const items: SectionNavItem[] = [
+    {
+      key: 'settings',
+      label: 'Plattformeinstellungen',
+      to: '/admin/platform',
+      icon: SlidersHorizontal,
+      tone: 'lilac',
+      current: true,
+    },
+  ]
+  if (hasPath('/admin/mail')) {
+    items.push({
+      key: 'mail',
+      label: 'E-Mail & Zustellung',
+      to: '/admin/mail',
+      icon: Mail,
+      tone: 'lilac',
+    })
+  }
+  if (canViewSystem.value) {
+    items.push({
+      key: 'system',
+      label: 'System, Speicher & Releases',
+      to: systemTarget.value,
+      icon: ServerCog,
+      tone: 'lilac',
+    })
+  }
+  if (hasPath('/admin/platform/branding')) {
+    items.push({
+      key: 'branding',
+      label: 'Erscheinungsbild',
+      to: '/admin/platform/branding',
+      icon: Palette,
+      tone: 'lilac',
+    })
+  }
+  if (hasPath('/admin/white-label')) {
+    items.push({
+      key: 'white-label',
+      label: 'White-Label',
+      to: '/admin/white-label',
+      icon: Building2,
+      tone: 'lilac',
+    })
+  }
+  if (hasPath('/admin/announcements')) {
+    items.push({
+      key: 'announcements',
+      label: 'Ankündigungen',
+      to: '/admin/announcements',
+      icon: Megaphone,
+      tone: 'lilac',
+    })
+  }
+  if (hasPath('/admin/audit')) {
+    items.push({
+      key: 'audit',
+      label: 'Aktivitätsprotokoll',
+      to: '/admin/audit',
+      icon: ScrollText,
+      tone: 'lilac',
+    })
+  }
+  if (hasPath('/admin/deletions')) {
+    items.push({
+      key: 'deletions',
+      label: 'Löschvorgänge',
+      to: '/admin/deletions',
+      icon: Trash2,
+      tone: 'pink',
+    })
+  }
+  return items
+})
 </script>
 <template>
   <AsyncState v-if="!sections.length && !showGovernance" state="denied" />
@@ -191,7 +274,8 @@ const nav = computed<SectionNavItem[]>(() => [
       :description="pageDescription"
       :accent="overview ? 'blue' : isPlatform ? 'lilac' : sections[0]?.tone"
     />
-    <SectionNav v-if="nav.length > 2" label="Verwaltungsbereiche" :items="nav" />
+    <SectionNav v-if="isPlatform && platformNav.length > 1" label="Plattform & System" :items="platformNav" />
+    <SectionNav v-else-if="!isPlatform && nav.length > 2" label="Verwaltungsbereiche" :items="nav" />
     <nav
       v-if="overview && quick.length"
       aria-label="Schnellzugriff"

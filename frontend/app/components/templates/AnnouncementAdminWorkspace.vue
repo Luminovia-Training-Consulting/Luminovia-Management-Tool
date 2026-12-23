@@ -20,7 +20,6 @@ import { downloadCsv } from '~/lib/csv-export'
 import { deletionAccess, type DeletionContext } from '~/lib/entity-removal'
 import { requestKey, type Attempt } from '~/lib/request-key'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AnnouncementAdminFilterBar from '~/components/molecules/AnnouncementAdminFilterBar.vue'
 import AnnouncementAdminCard from '~/components/molecules/AnnouncementAdminCard.vue'
@@ -455,7 +454,7 @@ async function submit(change: NoticeChange) {
           >Zurück</Button
         ><Button :disabled="busy || !page.next_cursor" shape="pill" @click="go(1)">Weiter</Button>
       </nav>
-      <PanelDrawer
+      <Dialog
         v-if="action"
         open
         :title="
@@ -467,6 +466,7 @@ async function submit(change: NoticeChange) {
                 : 'Neuer Entwurf'
             : actions[action]
         "
+        class="max-h-[92dvh] w-[min(52rem,calc(100%-2rem))]"
         @update:open="!busy && reset()"
       >
         <AnnouncementEditor
@@ -476,7 +476,7 @@ async function submit(change: NoticeChange) {
           @submit="submit"
         />
         <Alert v-if="error" tone="destructive" class="mt-4">{{ error }}</Alert>
-      </PanelDrawer>
+      </Dialog>
       <Dialog
         :open="!!bulkAction"
         :title="bulkAction ? actions[bulkAction] + '?' : ''"

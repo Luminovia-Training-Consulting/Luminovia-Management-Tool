@@ -3,7 +3,9 @@ import { computed, onScopeDispose, provide, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useSessionRoles } from '~/composables/useSessionRoles'
 import { applyArchive, archiveRows } from '~/lib/course-archive'
+import { courseRpc } from '~/lib/course-request'
 import {
   courseFailure,
   coursePage,
@@ -82,6 +84,8 @@ const emit = defineEmits<{
 
 const portal = usePortal()
 const { session } = usePortalAuth()
+const { roles } = useSessionRoles(() => false)
+const isAdmin = computed(() => roles.value.includes('admin') || roles.value.includes('owner'))
 const search = ref('')
 const debouncedSearch = ref('')
 const entries = shallowRef<CourseEntry[]>([])
@@ -242,7 +246,7 @@ async function loadReadiness(pageRows: CourseSummary[]) {
   readinessByRun.value = next
 }
 
-async function load(append = false) {
+async function load(append = false, force = false) {
   listRequest?.abort()
   listRequest = new AbortController()
   const { signal } = listRequest
@@ -256,21 +260,29 @@ async function load(append = false) {
     failure.value = 'denied'
     return
   }
+  const actor = props.actor
   loading.value = true
   const cursor = append ? entries.value.at(-1)?.row : undefined
   const hasServerFilter = Boolean(
     selectedCompanyId.value || selectedLecturerId.value || debouncedSearch.value,
   )
   const args: Record<string, unknown> = {
-    ...courseRequest(props.actor, cursor, true),
+    ...courseRequest(actor, cursor, true),
     company: selectedCompanyId.value,
     ...(selectedLecturerId.value ? { lecturer: selectedLecturerId.value } : {}),
     ...(debouncedSearch.value ? { search: debouncedSearch.value } : {}),
   }
+  const cacheKey = `course-list:${cursor?.created_at ?? ''}:${cursor?.id ?? ''}:${selectedCompanyId.value ?? ''}:${selectedLecturerId.value ?? ''}:${debouncedSearch.value}`
   try {
-    const { data, error } = await portal.rpc('course_library', args).abortSignal(signal)
+    const data = await cachedRead(
+      { userId: actor, key: cacheKey, ttlMs: 25_000, force, signal },
+      async (sharedSignal) => {
+        const { data, error } = await portal.rpc('course_library', args).abortSignal(sharedSignal)
+        if (error) throw error
+        return data
+      },
+    )
     if (signal.aborted) return
-    if (error) throw error
     const page = coursePage(data, cursor)
     const previous = new Set(append ? entries.value.map((entry) => entry.row.id) : [])
     if (page.some((row) => previous.has(row.id))) throw new Error('COURSE_DUPLICATE')
@@ -358,7 +370,7 @@ watch(
     serverFilterActive.value = false
     invalidateQueryCache('course-')
     void loadFacets(true)
-    void load()
+    void load(false, true)
   },
 )
 onScopeDispose(() => {
@@ -379,6 +391,7 @@ type BulkDeleteItem = {
 }
 const selectionMode = ref(false)
 const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
+const lastSelectedId = ref('')
 const bulkBusy = ref(false)
 const bulkNotice = shallowRef<{ tone: 'success' | 'warning' | 'destructive'; message: string }>()
 const bulkArchiveDialog = ref<'archive' | 'restore' | undefined>()
@@ -394,11 +407,12 @@ onScopeDispose(() => bulkAbort?.abort())
 const selectedRows = computed(() => rows.value.filter((row) => selectedIds.value.has(row.id)))
 const selectedActiveRows = computed(() => selectedRows.value.filter((row) => !row.archived_at))
 const selectedArchivedRows = computed(() => selectedRows.value.filter((row) => !!row.archived_at))
+const minArchiveCount = computed(() => (isAdmin.value ? 1 : 2))
 const canBulkArchive = computed(
-  () => selectedActiveRows.value.length >= 2 && selectedActiveRows.value.length <= 50,
+  () => selectedActiveRows.value.length >= minArchiveCount.value && selectedActiveRows.value.length <= 50,
 )
 const canBulkRestore = computed(
-  () => selectedArchivedRows.value.length >= 2 && selectedArchivedRows.value.length <= 50,
+  () => selectedArchivedRows.value.length >= minArchiveCount.value && selectedArchivedRows.value.length <= 50,
 )
 const confirmableDeleteItems = computed(() =>
   bulkDeleteItems.value.filter(
@@ -419,20 +433,41 @@ watch(selectionMode, (enabled) => {
 })
 watch([() => props.actor, () => props.refreshTick], () => {
   selectedIds.value = new Set()
+  lastSelectedId.value = ''
   bulkArchiveDialog.value = undefined
 })
 
-function toggleSelect(id: string) {
+function toggleSelect(id: string, shiftKey = false) {
   const next = new Set(selectedIds.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
+  const shouldSelect = !next.has(id)
+  if (shiftKey && lastSelectedId.value && lastSelectedId.value !== id) {
+    const ordered = filtered.value.map((entry) => entry.row.id)
+    const startIdx = ordered.indexOf(lastSelectedId.value)
+    const endIdx = ordered.indexOf(id)
+    if (startIdx >= 0 && endIdx >= 0) {
+      const [from, to] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx]
+      for (let i = from; i <= to; i++) {
+        const rangeId = ordered[i]
+        if (!rangeId) continue
+        if (shouldSelect) next.add(rangeId)
+        else next.delete(rangeId)
+      }
+      selectedIds.value = next
+      lastSelectedId.value = id
+      return
+    }
+  }
+  if (shouldSelect) next.add(id)
+  else next.delete(id)
   selectedIds.value = next
+  lastSelectedId.value = id
 }
 function selectAllVisible() {
   selectedIds.value = new Set(filtered.value.map((entry) => entry.row.id))
 }
 function clearSelection() {
   selectedIds.value = new Set()
+  lastSelectedId.value = ''
   bulkArchiveDialog.value = undefined
 }
 function openBulkArchive(mode: 'archive' | 'restore') {
@@ -448,7 +483,8 @@ async function executeBulkArchive() {
   const archive = mode === 'archive'
   const sourceRows = archive ? selectedActiveRows.value : selectedArchivedRows.value
   const items = archiveRows(sourceRows, !archive, 0)
-  if (items.length < 2) {
+  const useOverride = items.length === 1 && isAdmin.value
+  if (!useOverride && items.length < 2) {
     bulkArchiveDialog.value = undefined
     return
   }
@@ -458,13 +494,37 @@ async function executeBulkArchive() {
   bulkBusy.value = true
   bulkNotice.value = undefined
   try {
-    await applyArchive({ client: portal, session: session.value, signal: controller.signal }, items, archive)
+    const ctx = { client: portal, session: session.value, signal: controller.signal }
+    if (useOverride) {
+      const payload = {
+        p_archive: archive,
+        p_items: items.map(({ id, published, archived_at, organisation_id }) => ({
+          id,
+          published,
+          archived_at,
+          organisation_id,
+        })),
+        p_admin_override: true,
+      }
+      const receipt = z
+        .int()
+        .min(1)
+        .max(50)
+        .parse(await courseRpc(ctx, 'archive_course_runs', payload))
+      if (receipt !== items.length) throw new Error('archive_receipt')
+    } else {
+      await applyArchive(ctx, items, archive)
+    }
     if (controller.signal.aborted) return
+    invalidateQueryCache('course-')
     bulkArchiveDialog.value = undefined
     selectedIds.value = new Set()
+    lastSelectedId.value = ''
     bulkNotice.value = {
       tone: 'success',
-      message: archive ? `${items.length} Kurse archiviert.` : `${items.length} Kurse wiederhergestellt.`,
+      message: archive
+        ? `${items.length} ${items.length === 1 ? 'Kurs' : 'Kurse'} archiviert.`
+        : `${items.length} ${items.length === 1 ? 'Kurs' : 'Kurse'} wiederhergestellt.`,
     }
     emit('refresh')
   } catch {

@@ -81,7 +81,11 @@ export function useTemplateDirectory(initialSearch?: () => string) {
 
   const canPlan = computed(() => mayPlan(permissions.value))
   const canManage = computed(() => canManageTemplates(permissions.value, roles.value))
-  const isAdmin = computed(() => Boolean(authority.value?.can_admin))
+  const isAdmin = computed(
+    () =>
+      Boolean(authority.value?.can_admin) || roles.value.includes('admin') || roles.value.includes('owner'),
+  )
+  const canBulkManage = computed(() => isAdmin.value || canPlan.value || canManage.value)
 
   const visible = computed(() => {
     const term = search.value.trim().toLocaleLowerCase('de')
@@ -316,7 +320,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
 
   async function reviewBulkTemplates(targets: readonly CourseTemplate[]): Promise<BulkTemplateDeleteItem[]> {
     const ctx = context
-    if (!ctx || !isAdmin.value || !targets.length) return []
+    if (!ctx || !canBulkManage.value || !targets.length) return []
     const results: BulkTemplateDeleteItem[] = []
     for (const row of targets) {
       if (ctx.signal.aborted) break
@@ -342,6 +346,56 @@ export function useTemplateDirectory(initialSearch?: () => string) {
       }
     }
     return results
+  }
+
+  async function archiveTemplates(
+    targets: readonly CourseTemplate[],
+    archived: boolean,
+  ): Promise<{ updated: number; failed: number }> {
+    const ctx = context
+    if (!ctx || !canBulkManage.value || saving.value || !targets.length) return { updated: 0, failed: 0 }
+    saving.value = true
+    success.value = operationError.value = ''
+    let updated = 0
+    let failed = 0
+    try {
+      for (const row of targets) {
+        if (ctx.signal.aborted) break
+        const payload = {
+          title: templateName(row),
+          description: row.description ?? '',
+          syllabus: row.syllabus ?? '',
+          prerequisites: row.prerequisites ?? '',
+          exam_required: row.exam_required,
+          topic_ids: row.course_template_topics.map((t) => t.topic_id),
+          archived,
+          ...(row.owner_organisation_id ? { owner_organisation_id: row.owner_organisation_id } : {}),
+          ...(isAdmin.value ? { p_admin_override: true } : {}),
+        }
+        try {
+          const request = ctx.client
+            .rpc('save_course_template', { p_id: row.id, p_payload: payload })
+            .setHeader('Authorization', 'Bearer ' + ctx.session.access_token)
+            .setHeader('X-Luminovia-Editor', 'course-v1')
+          const { error } = await request.abortSignal(ctx.signal)
+          if (error) throw error
+          updated++
+        } catch {
+          failed++
+        }
+      }
+      if (!ctx.signal.aborted && updated > 0) {
+        success.value = archived
+          ? `${updated} ${updated === 1 ? 'Vorlage' : 'Vorlagen'} archiviert.`
+          : `${updated} ${updated === 1 ? 'Vorlage' : 'Vorlagen'} wiederhergestellt.`
+        retry.value++
+      } else if (!ctx.signal.aborted && failed > 0) {
+        operationError.value = 'Vorlagen konnten nicht aktualisiert werden.'
+      }
+      return { updated, failed }
+    } finally {
+      if (!ctx.signal.aborted) saving.value = false
+    }
   }
 
   async function confirmBulkTemplates(
@@ -394,6 +448,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     canPlan,
     canManage,
     isAdmin,
+    canBulkManage,
     editor,
     search,
     rows,
@@ -429,6 +484,7 @@ export function useTemplateDirectory(initialSearch?: () => string) {
     confirm,
     execute,
     duplicateTemplate,
+    archiveTemplates,
     reviewBulkTemplates,
     confirmBulkTemplates,
   }

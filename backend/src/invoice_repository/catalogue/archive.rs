@@ -10,6 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) struct Batch {
     p_items: Vec<Value>,
     p_archive: bool,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+    p_admin_override: bool,
 }
 struct Expected {
     published: bool,
@@ -37,9 +40,18 @@ pub(super) fn milestone(
         _ => None,
     }
 }
+async fn is_admin_or_owner(db: &mut PgConnection) -> Result<bool> {
+    let roles: Vec<String> = crate::invoice_repository::projection_dao::reader_roles()
+        .scalar_all(&mut *db)
+        .await?;
+    Ok(roles
+        .iter()
+        .any(|r| matches!(r.as_str(), "admin" | "owner")))
+}
 pub(super) async fn execute(db: &mut PgConnection, p: Batch) -> Result<Value> {
     let count = p.p_items.len();
-    if !(2..=50).contains(&count) {
+    let min = if p.p_admin_override { 1 } else { 2 };
+    if !(min..=50).contains(&count) {
         return Err(BAD);
     }
     let mut expected = BTreeMap::new();
@@ -71,7 +83,7 @@ pub(super) async fn execute(db: &mut PgConnection, p: Batch) -> Result<Value> {
         }
     }
     let keys = expected.keys().cloned().collect::<Vec<_>>();
-    apply(db, keys, &expected, None, p.p_archive).await?;
+    apply(db, keys, &expected, None, p.p_archive, p.p_admin_override).await?;
     Ok(json!(count))
 }
 pub(super) async fn single(
@@ -80,7 +92,15 @@ pub(super) async fn single(
     published: bool,
     archived: bool,
 ) -> Result<()> {
-    apply(db, vec![key], &BTreeMap::new(), Some(published), archived).await
+    apply(
+        db,
+        vec![key],
+        &BTreeMap::new(),
+        Some(published),
+        archived,
+        false,
+    )
+    .await
 }
 async fn apply(
     db: &mut PgConnection,
@@ -88,6 +108,7 @@ async fn apply(
     expected: &BTreeMap<String, Expected>,
     publish: Option<bool>,
     archive: bool,
+    admin_override: bool,
 ) -> Result<()> {
     let edition: String = crate::invoice_repository::projection_dao::exam_lock_installation()
         .scalar_optional(&mut *db)
@@ -101,6 +122,9 @@ async fn apply(
         .drain(&mut *db)
         .await?;
     if !operations_dao::courses_manage(db).await? {
+        return Err(DENIED);
+    }
+    if admin_override && !is_admin_or_owner(db).await? {
         return Err(DENIED);
     }
     local_context!(&mut *db, "archive_ids" => format!("{{{}}}", keys.join(","))).await?;
@@ -171,9 +195,12 @@ async fn apply(
         }
         visible.push(published);
         dates.push(archive.then(|| utc(prior.unwrap_or(now))));
-        events.push(
-            json!({"milestone":milestone(archive,prior.is_some(),published,was)}).to_string(),
-        );
+        let event = if admin_override {
+            json!({"milestone":milestone(archive,prior.is_some(),published,was),"admin_override":true})
+        } else {
+            json!({"milestone":milestone(archive,prior.is_some(),published,was)})
+        };
+        events.push(event.to_string());
     }
     webhooks::arm(db, webhooks::Write::Run).await?;
     crate::invoice_repository::taxonomy::arm(db, TaxonomyWrite::Batch.signature()).await?;
@@ -189,4 +216,26 @@ async fn apply(
     webhooks::finish(db, &deliveries).await?;
     crate::invoice_repository::journal_dao::archive_write_audit(db, &keys, &events).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn archive_batch_admin_override_defaults_false_and_accepts_true() {
+        let default_batch: Batch = serde_json::from_value(json!({
+            "p_items": [],
+            "p_archive": true
+        }))
+        .unwrap();
+        assert!(!default_batch.p_admin_override);
+        let override_batch: Batch = serde_json::from_value(json!({
+            "p_items": [],
+            "p_archive": true,
+            "p_admin_override": true
+        }))
+        .unwrap();
+        assert!(override_batch.p_admin_override);
+    }
 }

@@ -450,18 +450,34 @@ onScopeDispose(() => {
           />
         </div>
       </Disclosure>
-      <div class="flex flex-wrap items-start gap-2 [&>section:has(h2)]:basis-full">
-        <Button v-if="mode === 'personal'" variant="tinted" shape="pill" @click="series = 'personal'"
-          ><ReceiptText aria-hidden="true" />Teil- und Schlussrechnungen</Button
-        >
-        <FinanceExpenses v-if="mode === 'staff' || canSubmit" :key="mode" :mode="mode" />
-        <FinanceReviews
-          v-if="mode === 'staff' || canSubmit"
-          :mode="mode"
-          :linked="reviewRequest"
-          @clear="switchMode(mode)"
-        />
-      </div>
+      <section
+        v-if="mode === 'personal' || mode === 'staff' || canSubmit"
+        aria-label="Weitere Finanzaktionen"
+        class="grid gap-3 rounded-2xl border border-hairline bg-surface-muted/40 p-4"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+            Weitere Aktionen &amp; Nachweise
+          </h3>
+          <Button
+            v-if="mode === 'personal'"
+            variant="tinted"
+            shape="pill"
+            size="sm"
+            @click="series = 'personal'"
+            ><ReceiptText aria-hidden="true" />Teil- und Schlussrechnungen</Button
+          >
+        </div>
+        <div class="grid gap-3 md:grid-cols-2">
+          <FinanceExpenses v-if="mode === 'staff' || canSubmit" :key="mode" :mode="mode" />
+          <FinanceReviews
+            v-if="mode === 'staff' || canSubmit"
+            :mode="mode"
+            :linked="reviewRequest"
+            @clear="switchMode(mode)"
+          />
+        </div>
+      </section>
       <Alert v-if="confirmationBusy" tone="info">Auftragsbestätigung wird geladen …</Alert>
       <Alert v-if="confirmationError" tone="destructive">{{ confirmationError }}</Alert>
       <FinanceEarnings

@@ -46,10 +46,18 @@ const look: Record<FinanceSection, { icon: Component; tone: Tone }> = {
   analytics: { icon: ChartColumn, tone: 'lilac' },
   learning: { icon: BookOpenCheck, tone: 'pink' },
 }
+const sectionOrder: FinanceSection[] = [
+  'analytics',
+  'overview',
+  'accounting',
+  'incoming',
+  'exports',
+  'learning',
+]
 const access = computed(() => financeWorkspaceAccess(props.roles, props.permissions))
 const links = computed(() => {
   const allowed = access.value[props.scope]
-  return (Object.keys(financeSections) as FinanceSection[]).filter(
+  return sectionOrder.filter(
     (section) =>
       allowed[section] &&
       (section !== 'learning' || props.learning) &&
@@ -112,10 +120,9 @@ const switches = computed(() =>
   order
     .filter((scope) => scope !== props.scope)
     .flatMap((scope) => {
-      const sections = Object.keys(financeSections) as FinanceSection[]
       const target = reachable(scope, props.section)
         ? props.section
-        : sections.find((section) => reachable(scope, section))
+        : sectionOrder.find((section) => reachable(scope, section))
       if (!target) return []
       return [{ scope, to: financeRoots[scope] + financeSections[target], ...scopeLook[scope] }]
     }),

@@ -42,7 +42,7 @@ const own = item.owner_id === ctx.session.user.id
 const archivable = canArchiveFile(ctx, item)
 const canDelete = ref(false)
 const deleting = ref(false)
-const mode = ref<'labels' | 'rename' | 'replace' | 'archive'>()
+const mode = ref<'labels' | 'rename' | 'replace' | 'archive' | 'delete'>()
 const name = ref(item.original_name)
 const folder = ref(item.personal_folder ?? '')
 const tags = ref(item.personal_tags?.join('\n') ?? '')
@@ -61,7 +61,7 @@ const previewable =
 const transferable = computed(() => item.status === 'clean' && !!item.current_version_id)
 void deletionAccess(ctx)
   .then((access) => {
-    if (!ctx.signal.aborted) canDelete.value = access.can_admin && access.kinds.includes('document')
+    if (!ctx.signal.aborted) canDelete.value = access.kinds.includes('document')
   })
   .catch(() => {})
 function deleted() {
@@ -155,8 +155,8 @@ function save() {
           .map((t) => t.trim())
           .filter(Boolean),
       )
-    else if (mode.value === 'rename' || mode.value === 'archive')
-      await renameFile(ctx, item, name.value, mode.value === 'archive')
+    else if (mode.value === 'rename' || mode.value === 'archive' || mode.value === 'delete')
+      await renameFile(ctx, item, name.value, mode.value !== 'rename')
     else return
     if (!ctx.signal.aborted) emit('saved')
   })
@@ -217,6 +217,7 @@ function save() {
         <Button v-if="archivable" variant="outline" :disabled="busy" @click="mode = 'archive'"
           >Archivieren</Button
         >
+        <Button v-if="archivable" variant="outline" :disabled="busy" @click="mode = 'delete'">Löschen</Button>
         <Button v-if="canDelete" variant="destructive" :disabled="busy" @click="deleting = true"
           >Endgültig löschen</Button
         >
@@ -275,13 +276,22 @@ function save() {
         <label>Meine Tags (einer pro Zeile)<Textarea v-model="tags" rows="4" /></label>
       </template>
       <label v-else-if="mode === 'rename'">Dateiname<Input v-model="name" maxlength="200" /></label>
+      <p v-else-if="mode === 'delete'">
+        Diese Datei löschen? Sie wird aus der aktiven Dateibibliothek entfernt.
+      </p>
       <p v-else>Diese Datei für alle Zugriffsberechtigten archivieren?</p>
       <Button
         v-if="mode !== 'replace'"
-        :variant="mode === 'archive' ? 'destructive' : 'default'"
+        :variant="mode === 'archive' || mode === 'delete' ? 'destructive' : 'default'"
         :disabled="busy"
         @click="save"
-        >{{ mode === 'archive' ? 'Archivierung bestätigen' : 'Speichern' }}</Button
+        >{{
+          mode === 'archive'
+            ? 'Archivierung bestätigen'
+            : mode === 'delete'
+              ? 'Löschen bestätigen'
+              : 'Speichern'
+        }}</Button
       >
       <Button variant="outline" :disabled="busy" @click="mode = undefined">Abbrechen</Button>
     </template>

@@ -1,45 +1,146 @@
 import { onMounted, onUnmounted, watch } from 'vue'
-import { useState } from '#imports'
-type Choice = 'light' | 'dark' | 'system'
+import { useRuntimeConfig, useState } from '#imports'
+import { useInstallation } from '~/composables/useInstallation'
+import { usePortal } from '~/composables/usePortal'
+import { usePortalAuth } from '~/composables/usePortalAuth'
+import { persistUiPreferencePatch } from '~/lib/account-settings'
+
+export type ThemeChoice = 'light' | 'dark' | 'system'
+
+const THEME_STORAGE_KEY = 'luminovia.theme'
+
 export function useThemePreference() {
-  return useState<Choice>('theme', () => 'system')
+  return useState<ThemeChoice>('theme', () => 'system')
 }
-export function useTheme() {
-  const key = 'luminovia.theme'
-  const preference = useThemePreference()
-  let media: MediaQueryList | undefined
-  function apply() {
-    const root = document.documentElement
-    root.classList.toggle(
-      'dark',
-      preference.value === 'dark' || (preference.value === 'system' && !!media?.matches),
-    )
-    // Keep the PWA status bar on the chosen canvas even when it differs from the OS scheme.
-    // Branded overrides (meta without media) are left untouched.
-    const canvas = getComputedStyle(root).getPropertyValue('--canvas').trim()
-    if (canvas)
-      for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"][media]'))
-        meta.content = canvas
+
+function useThemeSyncState() {
+  return {
+    suppressDepth: useState<number>('theme-suppress-persist', () => 0),
+    userChanged: useState<boolean>('theme-user-changed', () => false),
   }
+}
+
+function applyThemeToDom(value: ThemeChoice, media?: MediaQueryList) {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  const prefersDark =
+    media?.matches ??
+    (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false)
+  root.classList.toggle('dark', value === 'dark' || (value === 'system' && prefersDark))
+  // Keep the PWA status bar on the chosen canvas even when it differs from the OS scheme.
+  // Branded overrides (meta without media) are left untouched.
+  const canvas = getComputedStyle(root).getPropertyValue('--canvas').trim()
+  if (canvas) {
+    for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"][media]'))
+      meta.content = canvas
+  }
+}
+
+function storeTheme(value: ThemeChoice) {
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, value)
+  } catch {
+    /* Storage can be disabled. Keep in-memory preference. */
+  }
+}
+
+function storedThemeChoice(): ThemeChoice | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY)
+    return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : null
+  } catch {
+    return null
+  }
+}
+
+export function hydrateTheme(value: ThemeChoice, options?: { force?: boolean }) {
+  const preference = useThemePreference()
+  const { suppressDepth, userChanged } = useThemeSyncState()
+  if (!options?.force && (userChanged.value || storedThemeChoice() !== null)) return
+  suppressDepth.value++
+  try {
+    preference.value = value
+    storeTheme(value)
+    applyThemeToDom(value)
+  } finally {
+    suppressDepth.value = Math.max(0, suppressDepth.value - 1)
+  }
+}
+
+export function resetThemeOverride() {
+  const { userChanged } = useThemeSyncState()
+  userChanged.value = false
+}
+
+export function useTheme() {
+  const preference = useThemePreference()
+  const { suppressDepth, userChanged } = useThemeSyncState()
+  const client = usePortal()
+  const { authenticated, session, permissions } = usePortalAuth()
+  const { capabilities } = useInstallation()
+  const runtimeEdition = useRuntimeConfig().public.installationEdition
+  let media: MediaQueryList | undefined
+
+  function apply() {
+    applyThemeToDom(preference.value, media)
+  }
+
+  async function persist(value: ThemeChoice): Promise<boolean> {
+    if (!client || !authenticated.value || !session.value) return true
+    const controller = new AbortController()
+    const academy = capabilities.value?.academy ?? runtimeEdition === 'academy'
+    try {
+      await persistUiPreferencePatch(
+        {
+          client,
+          session: session.value,
+          permissions: permissions.value,
+          signal: controller.signal,
+          academy,
+          writable: true,
+        },
+        { theme: value },
+      )
+      return true
+    } catch {
+      /* Best effort: the choice already applies locally and persists in this browser. */
+      return false
+    }
+  }
+
   onMounted(() => {
     media = matchMedia('(prefers-color-scheme: dark)')
+    suppressDepth.value++
     try {
-      const saved = localStorage.getItem(key)
-      if (saved === 'light' || saved === 'dark') preference.value = saved
+      const saved = localStorage.getItem(THEME_STORAGE_KEY)
+      if ((saved === 'light' || saved === 'dark' || saved === 'system') && !userChanged.value)
+        preference.value = saved
     } catch {
       /* Storage can be disabled. Keep in-memory preference. */
+    } finally {
+      suppressDepth.value = Math.max(0, suppressDepth.value - 1)
     }
     apply()
     media.addEventListener('change', apply)
   })
-  watch(preference, (value) => {
-    apply()
-    try {
-      localStorage.setItem(key, value)
-    } catch {
-      /* Storage can be disabled. Keep in-memory preference. */
-    }
-  })
+
+  watch(
+    preference,
+    (value) => {
+      apply()
+      storeTheme(value)
+      if (suppressDepth.value === 0) {
+        userChanged.value = true
+        void persist(value)
+      }
+    },
+    { flush: 'sync' },
+  )
+
   onUnmounted(() => media?.removeEventListener('change', apply))
   return preference
 }

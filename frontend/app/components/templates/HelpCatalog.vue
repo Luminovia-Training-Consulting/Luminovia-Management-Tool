@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useHead, useRoute, useRouter, useRuntimeConfig } from '#imports'
 import { z } from 'zod'
 import { useInstallation } from '~/composables/useInstallation'
+import { useLocale } from '~/composables/useLocale'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import { usePortalBrand } from '~/composables/usePortalBrand'
@@ -64,6 +65,7 @@ const academyLmsTopicIds = new Set([
 const { name, logo } = usePortalBrand()
 const client = usePortal()
 const { authenticated, session, permissions } = usePortalAuth()
+const { locale, setLocale } = useLocale()
 const installation = useInstallation()
 const route = useRoute()
 const router = useRouter()
@@ -78,27 +80,21 @@ const lmsTopicIds = isInternal
   : academyLmsTopicIds
 const staffTopicIds = isInternal ? staffInternalTopicIds : staffAcademyTopicIds
 
-const resolveLang = (): 'de' | 'en' => {
-  if (route.query.lang === 'en') return 'en'
-  if (route.query.lang === 'de') return 'de'
-  try {
-    if (typeof localStorage !== 'undefined' && localStorage.getItem('luminovia.language') === 'en')
-      return 'en'
-  } catch {
-    // Storage may be unavailable in restricted contexts.
-  }
-  return 'de'
-}
-
-const lang = ref<'de' | 'en'>(resolveLang())
-const langChosen = ref(false)
+const langOverride = ref<'de' | 'en' | undefined>(
+  route.query.lang === 'en' ? 'en' : route.query.lang === 'de' ? 'de' : undefined,
+)
+watch(
+  () => route.query.lang,
+  (value) => {
+    langOverride.value = value === 'en' ? 'en' : value === 'de' ? 'de' : undefined
+  },
+)
+const lang = computed<'de' | 'en'>(() => langOverride.value ?? locale.value)
 function toggleLang() {
-  langChosen.value = true
-  lang.value = lang.value === 'de' ? 'en' : 'de'
+  const next = lang.value === 'de' ? 'en' : 'de'
+  langOverride.value = next
+  void setLocale(next)
 }
-onMounted(() => {
-  if (!langChosen.value) lang.value = resolveLang()
-})
 
 const word = (de: string, en: string) => (lang.value === 'de' ? de : en)
 const roles = shallowRef<string[]>([])

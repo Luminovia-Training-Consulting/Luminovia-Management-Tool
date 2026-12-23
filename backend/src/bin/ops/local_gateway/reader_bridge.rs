@@ -761,7 +761,7 @@ async fn personal_calendar_window(
         }
         "assignments" => {
             let query = format!(
-                "select=id,starts_at,ends_at,job_id,job_claims!inner(status)&lecturer_id=eq.{actor}&released_at=is.null&job_claims.status=eq.confirmed&starts_at=lt.{to_enc}&ends_at=gt.{from_enc}{cursor}&order=starts_at.asc,id.asc&limit=251"
+                "select=id,starts_at,ends_at,job_claims!inner(job_id,status,jobs(title,course_run_id,course_runs(course_templates(title))))&lecturer_id=eq.{actor}&released_at=is.null&job_claims.status=eq.confirmed&starts_at=lt.{to_enc}&ends_at=gt.{from_enc}{cursor}&order=starts_at.asc,id.asc&limit=251"
             );
             let rows = state
                 .caller_rest_get(token, "assignment_sessions", &query)
@@ -771,12 +771,39 @@ async fn personal_calendar_window(
                 .iter()
                 .take(250)
                 .map(|r| {
+                    let claim = r.get("job_claims");
+                    let job = claim.and_then(|c| c.get("jobs"));
+                    let job_title = job
+                        .and_then(|j| j.get("title"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                    let template_title = job
+                        .and_then(|j| j.get("course_runs"))
+                        .and_then(|cr| cr.get("course_templates"))
+                        .and_then(|ct| ct.get("title"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned);
+                    let title = template_title
+                        .or(job_title)
+                        .map_or(Value::Null, Value::String);
+                    let job_id = claim
+                        .and_then(|c| c.get("job_id"))
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    let course_run_id = job
+                        .and_then(|j| j.get("course_run_id"))
+                        .cloned()
+                        .unwrap_or(Value::Null);
                     json!({
                         "id": r.get("id").cloned().unwrap_or(Value::Null),
                         "starts_at": r.get("starts_at").cloned().unwrap_or(Value::Null),
                         "ends_at": r.get("ends_at").cloned().unwrap_or(Value::Null),
                         "job_claims": {
-                            "job_id": r.get("job_id").cloned().unwrap_or(Value::Null)
+                            "job_id": job_id,
+                            "title": title,
+                            "course_run_id": course_run_id
                         }
                     })
                 })

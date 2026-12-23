@@ -100,7 +100,6 @@ const portal: Group[] = [
       { to: '/orders', label: 'Bestätigte Aufträge', icon: ClipboardCheck, also: ['/changes'] },
       { to: '/finance', label: 'Meine Finanzen', icon: Wallet, finance: 'personal' },
       { to: '/client/finance', label: 'Unternehmensfinanzen', icon: Building2, finance: 'company' },
-      { to: '/admin/finance', label: 'Finanzverwaltung', icon: ChartColumn, finance: 'staff' },
       { to: '/profile', label: 'Mein Profil', icon: UserRound, also: ['/profile/contracts'] },
       { to: '/settings', label: 'Einstellungen', icon: Settings2 },
       { to: '/assistance', label: 'Hilfe und Support', icon: LifeBuoy, also: ['/help', '/support'] },
@@ -135,6 +134,7 @@ const portal: Group[] = [
       { to: '/admin/accounts', label: 'Benutzerkonten', icon: UserCog, any: ['users.manage'] },
       { to: '/companies', label: 'Unternehmen', icon: Building2, any: ['organisations.manage'] },
       { to: '/job-board', label: 'Auftragsverwaltung', icon: Columns3, any: ['jobs.manage'] },
+      { to: '/admin/finance', label: 'Finanzverwaltung', icon: ChartColumn, finance: 'staff' },
       {
         to: '/admin/platform/support',
         label: 'Support-Posteingang',

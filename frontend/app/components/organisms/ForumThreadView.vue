@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { Smile } from 'lucide-vue-next'
+import { defineAsyncComponent, nextTick, ref, watch, type ComponentPublicInstance } from 'vue'
 import ForumPostItem from '~/components/organisms/ForumPostItem.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
@@ -9,6 +10,10 @@ import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import { editable, type ForumAction, type ForumContext } from '~/lib/forum'
+
+const ChatEmojiStickerPicker = defineAsyncComponent(
+  () => import('~/components/molecules/ChatEmojiStickerPicker.vue'),
+)
 
 const props = defineProps<{
   context: ForumContext
@@ -36,6 +41,48 @@ defineEmits<{
   reply: []
   'delete-thread': []
 }>()
+
+const composeTextarea = ref<ComponentPublicInstance | HTMLTextAreaElement>()
+const replyTextarea = ref<ComponentPublicInstance | HTMLTextAreaElement>()
+const composeEmojiLoaded = ref(false)
+const composeEmojiOpen = ref(false)
+const replyEmojiLoaded = ref(false)
+const replyEmojiOpen = ref(false)
+
+function openEmojiPicker(source: 'compose' | 'reply') {
+  if (source === 'compose') {
+    composeEmojiLoaded.value = true
+    composeEmojiOpen.value = true
+  } else {
+    replyEmojiLoaded.value = true
+    replyEmojiOpen.value = true
+  }
+}
+
+function resolveTextarea(
+  target: ComponentPublicInstance | HTMLTextAreaElement | undefined,
+): HTMLTextAreaElement | null {
+  if (!target) return null
+  if (target instanceof HTMLTextAreaElement) return target
+  return target.$el instanceof HTMLTextAreaElement ? target.$el : null
+}
+
+async function insertEmoji(emoji: string, source: 'compose' | 'reply') {
+  const el = resolveTextarea(source === 'compose' ? composeTextarea.value : replyTextarea.value)
+  const current = message.value
+  const start = el?.selectionStart ?? current.length
+  const end = el?.selectionEnd ?? current.length
+  const next = current.slice(0, start) + emoji + current.slice(end)
+  if (next.length > 40000) return
+  message.value = next
+  await nextTick()
+  const after = start + emoji.length
+  const target = resolveTextarea(source === 'compose' ? composeTextarea.value : replyTextarea.value)
+  if (target) {
+    target.focus()
+    target.setSelectionRange(after, after)
+  }
+}
 </script>
 
 <template>
@@ -117,15 +164,39 @@ defineEmits<{
       </label>
       <label v-if="compose" class="grid gap-1 text-sm font-medium">
         Beitrag<Textarea
+          ref="composeTextarea"
           v-model="message"
           required
           maxlength="40000"
           placeholder="## Überschrift oder > Zitat"
         />
       </label>
-      <Button type="submit" shape="pill" class="justify-self-start" :disabled="busy || !categories.length">{{
-        compose ? 'Thema erstellen' : 'Thema speichern'
-      }}</Button>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button type="submit" shape="pill" :disabled="busy || !categories.length">{{
+          compose ? 'Thema erstellen' : 'Thema speichern'
+        }}</Button>
+        <template v-if="compose">
+          <ChatEmojiStickerPicker
+            v-if="composeEmojiLoaded"
+            v-model:open="composeEmojiOpen"
+            :show-stickers="false"
+            label="Emoji einfügen"
+            :disabled="busy"
+            @select-emoji="insertEmoji($event, 'compose')"
+          />
+          <Button
+            v-else
+            variant="ghost"
+            size="icon"
+            aria-label="Emoji einfügen"
+            title="Emoji einfügen"
+            :disabled="busy"
+            @click="openEmojiPicker('compose')"
+          >
+            <Smile aria-hidden="true" />
+          </Button>
+        </template>
+      </div>
     </form>
   </Disclosure>
   <ForumPostItem
@@ -153,15 +224,35 @@ defineEmits<{
       <label class="grid gap-1 text-sm font-medium">
         Antwort<Textarea
           id="forum-response"
+          ref="replyTextarea"
           v-model="message"
           required
           maxlength="40000"
           placeholder="## Überschrift oder > Zitat"
         />
       </label>
-      <Button type="submit" shape="pill" class="justify-self-start" :disabled="busy || !message.trim()"
-        >Antwort senden</Button
-      >
+      <div class="flex flex-wrap items-center gap-2">
+        <Button type="submit" shape="pill" :disabled="busy || !message.trim()">Antwort senden</Button>
+        <ChatEmojiStickerPicker
+          v-if="replyEmojiLoaded"
+          v-model:open="replyEmojiOpen"
+          :show-stickers="false"
+          label="Emoji einfügen"
+          :disabled="busy"
+          @select-emoji="insertEmoji($event, 'reply')"
+        />
+        <Button
+          v-else
+          variant="ghost"
+          size="icon"
+          aria-label="Emoji einfügen"
+          title="Emoji einfügen"
+          :disabled="busy"
+          @click="openEmojiPicker('reply')"
+        >
+          <Smile aria-hidden="true" />
+        </Button>
+      </div>
     </form>
   </Card>
   <p v-else-if="context.selected" class="text-sm text-muted-foreground">Keine weiteren Antworten möglich.</p>

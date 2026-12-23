@@ -51,6 +51,9 @@ const readinessSettingsSchema = z.object({
   preparation_deadline: instant.nullable(),
   sessions_confirmed: z.boolean(),
 })
+const readinessTaskStatusSchema = z.enum(['prepared', 'open', 'cancelled'])
+export type ReadinessTaskStatus = z.infer<typeof readinessTaskStatusSchema>
+
 const readinessTaskSchema = z.object({
   id: uuid,
   title: z.string(),
@@ -59,6 +62,8 @@ const readinessTaskSchema = z.object({
   responsible_name: z.string(),
   due_at: instant.nullable(),
   completed_at: instant.nullable(),
+  archived_at: instant.nullable().optional(),
+  status: readinessTaskStatusSchema.optional(),
   version: z.number().int().positive(),
   can_complete: z.boolean(),
 })
@@ -278,11 +283,20 @@ export async function readReadiness(ctx: TemplateContext, id: string) {
   if (rows.length !== 1 || rows[0]?.id !== id) throw new Error('denied')
   return rows[0]
 }
+export function taskStatus(
+  task: Pick<ReadinessTask, 'status' | 'archived_at' | 'completed_at'>,
+): ReadinessTaskStatus {
+  if (task.status) return task.status
+  if (task.archived_at) return 'cancelled'
+  return task.completed_at ? 'prepared' : 'open'
+}
 export type ReadinessChange =
   | { kind: 'settings'; settings: SettingsInput }
-  | { kind: 'task'; id: string }
-  | { kind: 'access' | 'instructions' | 'sessions' | 'noExam' | 'prepareExam' }
-  | { kind: 'day'; day: string }
+  | { kind: 'task'; id: string; status?: ReadinessTaskStatus }
+  | { kind: 'access'; lecturerId?: string; prepared?: boolean }
+  | { kind: 'instructions'; confirmed?: boolean }
+  | { kind: 'sessions' | 'noExam' | 'prepareExam' }
+  | { kind: 'day'; day: string; lecturerId?: string; prepared?: boolean }
   | { kind: 'assign'; task: TaskInput }
 export async function changeReadiness(ctx: TemplateContext, row: CourseReadiness, action: ReadinessChange) {
   const actor = ctx.session.user.id
@@ -311,12 +325,14 @@ export async function changeReadiness(ctx: TemplateContext, row: CourseReadiness
   if (
     action.kind === 'instructions' &&
     row.can_acknowledge &&
-    row.settings.instructions.trim() &&
-    row.lecturers.some((person) => person.id === actor && !person.acknowledged)
+    row.lecturers.some((person) => person.id === actor)
   ) {
+    const confirmed = action.confirmed ?? true
+    if (confirmed && !row.settings.instructions.trim()) throw new Error('denied')
     return sendReadinessRpc('acknowledge_course_instructions', {
       ...common,
       p_instruction_version: row.settings.instruction_version,
+      p_confirmed: confirmed,
     })
   }
   if (
@@ -330,32 +346,39 @@ export async function changeReadiness(ctx: TemplateContext, row: CourseReadiness
   }
   if (action.kind === 'task') {
     const task = row.tasks.find((item) => item.id === action.id && item.can_complete)
-    if (task)
+    if (task) {
+      const current = taskStatus(task)
+      const nextStatus: ReadinessTaskStatus = action.status ?? (current === 'prepared' ? 'open' : 'prepared')
       return sendReadinessRpc('complete_readiness_task', {
         p_task_id: task.id,
-        p_completed: !task.completed_at,
+        p_completed: nextStatus === 'prepared',
+        p_status: nextStatus,
         p_expected_version: task.version,
         p_request_id: common.p_request_id,
       })
+    }
   }
   if (action.kind === 'access') {
-    const access = row.access_checks?.find((item) => item.id === actor)
-    if (access?.access_key)
+    const targetId = action.lecturerId ?? actor
+    const access = row.access_checks?.find((item) => item.id === targetId)
+    if (access?.access_key && (access.id === actor || row.can_manage))
       return sendReadinessRpc('set_course_access_prepared', {
         p_run_id: row.id,
         p_access_key: access.access_key,
-        p_prepared: !access.prepared,
+        p_prepared: action.prepared ?? !access.prepared,
+        ...(access.id !== actor ? { p_lecturer_id: access.id } : {}),
       })
   }
   if (action.kind === 'day') {
-    const day = row.prepared_days?.find(
-      (item) => item.lecturer_id === actor && item.day === action.day && !item.prepared,
-    )
-    if (day)
+    const targetId = action.lecturerId ?? actor
+    const day = row.prepared_days?.find((item) => item.lecturer_id === targetId && item.day === action.day)
+    if (day && (day.lecturer_id === actor || row.can_manage))
       return courseRpc(ctx, 'mark_course_day_prepared', {
         p_run_id: row.id,
         p_day: day.day,
         p_schedule_key: day.schedule_key,
+        p_prepared: action.prepared ?? !day.prepared,
+        ...(day.lecturer_id !== actor ? { p_lecturer_id: day.lecturer_id } : {}),
       })
   }
   if (action.kind === 'noExam' && row.exam_decision?.can_confirm_none)

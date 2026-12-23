@@ -125,14 +125,32 @@ fn person(row: PgRow, roles: Vec<String>, a: &Actor) -> Result<Value> {
 
     let manages = a.manages(id, &roles);
     let email = row.try_get::<Option<&str>, _>("email")?;
+    let active: bool = row.try_get("active")?;
+    let setup_pending: bool = row.try_get("setup_pending")?;
+    let email_confirmed_at = row
+        .try_get::<Option<&str>, _>("email_confirmed_at")?
+        .map(instant)
+        .transpose()?;
+    let last_sign_in_at = row
+        .try_get::<Option<&str>, _>("last_sign_in_at")?
+        .map(instant)
+        .transpose()?;
+    let invite_status = row.try_get::<Option<&str>, _>("invite_status")?;
+    let invite_sent_at = row
+        .try_get::<Option<&str>, _>("invite_sent_at")?
+        .map(instant)
+        .transpose()?;
     let can_resend_setup = email.is_some_and(|value| !value.trim().is_empty())
-        && row.try_get::<bool, _>("active")?
-        && a.can_resend_setup(id, &roles, row.try_get("setup_pending")?);
+        && active
+        && a.can_resend_setup(id, &roles, setup_pending);
     Ok(
         json!({"id":id,"luminovia_user_id":row.try_get::<Option<&str>,_>("luminovia_user_id")?,
- "display_name":row.try_get::<&str,_>("display_name")?,"active":row.try_get::<bool,_>("active")?,
+ "display_name":row.try_get::<&str,_>("display_name")?,"active":active,
  "locale":row.try_get::<&str,_>("locale")?,"time_zone":row.try_get::<&str,_>("time_zone")?,
- "created_at":instant(row.try_get("created_at")?)?,"email":email,"can_resend_setup":can_resend_setup,
+ "created_at":instant(row.try_get("created_at")?)?,"email":email,
+ "email_confirmed_at":email_confirmed_at,"last_sign_in_at":last_sign_in_at,
+ "invite_status":invite_status,"invite_sent_at":invite_sent_at,"setup_pending":setup_pending,
+ "can_resend_setup":can_resend_setup,
  "can_assign_roles":manages,"can_change_active":manages,"roles":roles}),
     )
 }

@@ -7,13 +7,86 @@ import { assertCurrent } from './portal-setup'
 import { readJob, type JobDetail } from './jobs'
 
 export type ClaimCheck =
-  { state: 'accepted'; allocation: Allocation } | { state: 'ready' | 'conflict' | 'restricted' | 'closed' }
+  | {
+      state: 'accepted'
+      allocation?: Allocation
+      jobId?: string
+      courseRunId?: string | null
+      confirmedAt?: string
+    }
+  | { state: 'ready' | 'conflict' | 'restricted' | 'closed' }
 export type ClaimContext = {
   client: SupabaseClient
   session: Session
   permissions: readonly string[]
   signal: AbortSignal
 }
+
+const lifecycleClaimsSchema = z.object({
+  claims: z.array(z.object({ lecturer_id: z.uuid(), status: z.string(), created_at: z.string().optional() })),
+})
+const upcomingCaseSchema = z.array(z.object({ job_id: z.uuid() }))
+const relatedCourseSchema = z.object({ course_id: z.uuid().nullable() })
+
+function isActorListedOnJob(job: JobDetail, actor: string): boolean {
+  const actorLower = actor.toLowerCase()
+  const lists = [job.assigned_lecturers, job.confirmed_lecturers]
+  return lists.some((list) => list?.some((entry) => entry.id.toLowerCase() === actorLower))
+}
+
+async function resolveCourseRunId(ctx: ClaimContext, job: JobDetail): Promise<string | null> {
+  if (job.course_run_id !== undefined) return job.course_run_id
+  try {
+    const raw = await sessionRequest(
+      ctx.client,
+      ctx.session,
+      'job_related_navigation',
+      { p_job_id: job.id },
+      ctx.signal,
+    )
+    const parsed = relatedCourseSchema.safeParse(raw)
+    return parsed.success ? parsed.data.course_id : null
+  } catch (error) {
+    if (ctx.signal.aborted) throw error
+    return null
+  }
+}
+
+async function isActorConfirmedFallback(
+  ctx: ClaimContext,
+  job: JobDetail,
+  actor: string,
+): Promise<{ accepted: boolean; confirmedAt?: string }> {
+  if (isActorListedOnJob(job, actor)) return { accepted: true }
+  if (job.confirmed_count <= 0) return { accepted: false }
+  const actorLower = actor.toLowerCase()
+  const { client, session, permissions, signal } = ctx
+  if (permissions.includes('jobs.manage')) {
+    try {
+      const raw = await sessionRequest(client, session, 'job_lifecycle', { p_job_id: job.id }, signal)
+      const parsed = lifecycleClaimsSchema.safeParse(raw)
+      if (parsed.success) {
+        const match = parsed.data.claims.find(
+          (entry) => entry.status === 'confirmed' && entry.lecturer_id.toLowerCase() === actorLower,
+        )
+        if (match) return { accepted: true, confirmedAt: match.created_at }
+      }
+    } catch (error) {
+      if (signal.aborted) throw error
+    }
+  }
+  try {
+    const raw = await sessionRequest(client, session, 'assignment_case_rows', { p_actor: actor }, signal)
+    const parsed = upcomingCaseSchema.safeParse(raw)
+    if (parsed.success && parsed.data.some((row) => row.job_id.toLowerCase() === job.id.toLowerCase())) {
+      return { accepted: true }
+    }
+  } catch (error) {
+    if (signal.aborted) throw error
+  }
+  return { accepted: false }
+}
+
 export function claimConsent(job: JobDetail, actor: string) {
   return JSON.stringify([
     actor,
@@ -59,7 +132,26 @@ export async function inspectOffer(ctx: ClaimContext, job: JobDetail): Promise<C
     )
   if (!canReadOrders(roles, permissions)) return { state: 'restricted' }
   const allocation = await ownAllocation(client, session, job.id, signal)
-  if (allocation) return { state: 'accepted', allocation }
+  if (allocation) {
+    const courseRunId = await resolveCourseRunId(ctx, job)
+    return {
+      state: 'accepted',
+      allocation,
+      jobId: job.id,
+      courseRunId,
+      confirmedAt: allocation.created_at,
+    }
+  }
+  const fallback = await isActorConfirmedFallback(ctx, job, actor)
+  if (fallback.accepted) {
+    const courseRunId = await resolveCourseRunId(ctx, job)
+    return {
+      state: 'accepted',
+      jobId: job.id,
+      courseRunId,
+      confirmedAt: fallback.confirmedAt,
+    }
+  }
   if (
     job.status !== 'published' ||
     !job.open_positions ||

@@ -2,7 +2,8 @@
 import { ref, onMounted, watch } from 'vue'
 import { useRuntimeConfig } from '#imports'
 import { savePortalEmail } from '~/lib/portal-setup'
-import { useThemePreference } from '~/composables/useTheme'
+import { useLocalePreference } from '~/composables/useLocale'
+import { hydrateTheme, useThemePreference } from '~/composables/useTheme'
 import {
   readAppearance,
   saveAppearance,
@@ -10,6 +11,7 @@ import {
   type SettingsContext,
   type Appearance,
 } from '~/lib/account-settings'
+import { applyDocumentLocale, writeStoredLocale } from '~/lib/i18n'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
 import Input from '~/components/ui/Input.vue'
@@ -18,7 +20,8 @@ import AsyncState from '~/components/molecules/AsyncState.vue'
 const { ctx } = defineProps<{ ctx: SettingsContext }>()
 const config = useRuntimeConfig().public
 const appearance = ref<Appearance>(),
-  theme = useThemePreference()
+  theme = useThemePreference(),
+  locale = useLocalePreference()
 const name = ref(''),
   email = ref(''),
   current = ref(ctx.session.user.email),
@@ -26,6 +29,11 @@ const name = ref(''),
   failed = ref(false)
 const message = ref(''),
   active = ref('')
+function syncLocale(next: Appearance['language']) {
+  locale.value = next
+  writeStoredLocale(next)
+  applyDocumentLocale(next)
+}
 async function load() {
   if (ctx.signal.aborted) return
   failed.value = false
@@ -33,7 +41,9 @@ async function load() {
     const result = await readAppearance(ctx)
     if (ctx.signal.aborted) return
     name.value = result.display_name
+    hydrateTheme(result.appearance.theme)
     appearance.value = { ...result.appearance, theme: theme.value }
+    syncLocale(result.appearance.language)
   } catch {
     if (ctx.signal.aborted) return
     failed.value = true
@@ -45,10 +55,15 @@ watch(theme, (value) => {
     appearance.value = { ...appearance.value, theme: value }
   }
 })
+watch(locale, (value) => {
+  if (appearance.value && appearance.value.language !== value) {
+    appearance.value = { ...appearance.value, language: value }
+  }
+})
 async function chooseTheme(value: Appearance['theme']) {
   if (!appearance.value) return
   appearance.value = { ...appearance.value, theme: value }
-  theme.value = value
+  hydrateTheme(value, { force: true })
   if (!ctx.writable || ctx.signal.aborted) return
   try {
     await saveAppearance(ctx, appearance.value)
@@ -86,7 +101,8 @@ async function save(key: 'name' | 'appearance' | 'email') {
       const savedAppearance = await saveAppearance(ctx, appearance.value)
       if (ctx.signal.aborted) return
       appearance.value = savedAppearance
-      theme.value = appearance.value.theme
+      hydrateTheme(savedAppearance.theme, { force: true })
+      syncLocale(savedAppearance.language)
     }
     if (ctx.signal.aborted) return
     message.value = 'Änderungen gespeichert.'

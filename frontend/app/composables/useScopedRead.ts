@@ -1,47 +1,127 @@
 import { ref, shallowRef, watch, type Ref } from 'vue'
+import { usePortalAuth } from './usePortalAuth'
+import { invalidateQueryCacheForUser, peekCached, scopedCacheKey, swrRead } from '~/lib/query-cache'
 import { accessDenied, type ScopedRpc } from '~/lib/scoped-rpc'
 
-// Keep only the selected record in memory. An older response cannot replace a
-// new selection. Refresh private details while visible, including on tab return.
+export interface ScopedReadOptions {
+  cacheKey?: string
+  ttlMs?: number
+}
+
+function hashReader(fn: (...args: never[]) => unknown): string {
+  const source = `${fn.name}:${Function.prototype.toString.call(fn)}`
+  let hash = 0x811c9dc5
+  for (let i = 0; i < source.length; i++) {
+    hash ^= source.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16)
+}
+
+// Keep data cached per (userId, key) across route transitions using SWR background refresh.
+// An older response cannot replace a new selection or leak across signed-in accounts.
 export function useScopedRead<T>(
   request: Readonly<Ref<ScopedRpc | undefined>>,
   key: () => string,
   read: (rpc: ScopedRpc, key: string) => Promise<T>,
   refreshMs = 0,
+  options?: ScopedReadOptions,
 ) {
+  const { session, permissions } = usePortalAuth()
   const value = shallowRef<T>()
   const state = ref<'loading' | 'unavailable' | 'denied'>('loading')
   const revision = ref(0)
   const reload = () => revision.value++
+  const readerId = options?.cacheKey ?? hashReader(read)
+  const ttlMs = options?.ttlMs ?? (refreshMs > 0 ? Math.min(refreshMs, 30_000) : 30_000)
+  let previousUserId = ''
+  let previousLogicalKey = ''
+  let previousRevision = 0
+  let previousRpc: ScopedRpc | undefined
+
   watch(
-    [request, key, revision],
-    ([rpc, target], _, cleanup) => {
-      value.value = undefined
-      state.value = rpc ? 'loading' : 'denied'
-      if (!rpc || !target) return
-      let active = true,
-        pending = false
+    [request, key, () => session.value?.user.id ?? '', () => permissions.value.join(','), revision],
+    ([rpc, target, userId, permKey, currentRevision], _, cleanup) => {
+      const rpcRefreshed = previousRpc !== undefined && rpc !== previousRpc
+      previousRpc = rpc
+      const explicitReload = currentRevision !== previousRevision || rpcRefreshed
+      previousRevision = currentRevision
+      const logicalKey = userId && target ? `sr:${readerId}:${permKey}:${target}` : ''
+      const entryKey = logicalKey ? scopedCacheKey(userId, logicalKey) : ''
+
+      if (!rpc || !userId || !target) {
+        value.value = undefined
+        state.value = rpc ? 'loading' : 'denied'
+        previousUserId = userId
+        previousLogicalKey = ''
+        return
+      }
+
+      if (previousUserId && previousUserId !== userId) {
+        value.value = undefined
+      }
+      const sameEntry = previousUserId === userId && previousLogicalKey === logicalKey
+      previousUserId = userId
+      previousLogicalKey = logicalKey
+
+      if (explicitReload) {
+        invalidateQueryCacheForUser(userId, logicalKey)
+      }
+
+      const cached = explicitReload ? undefined : peekCached<T>(entryKey)
+      if (cached !== undefined) {
+        value.value = cached
+        state.value = 'loading'
+      } else if (!sameEntry || !explicitReload) {
+        value.value = undefined
+        state.value = 'loading'
+      }
+
+      let active = true
+      let pending = false
       let timer: ReturnType<typeof setTimeout> | undefined
-      async function load() {
+
+      async function load(forceFresh = false) {
         if (!active || !rpc || pending) return
         if (timer) clearTimeout(timer)
         pending = true
         try {
-          const record = await read(rpc, target)
+          if (forceFresh) {
+            invalidateQueryCacheForUser(userId, logicalKey)
+          }
+          const record = await swrRead(
+            entryKey,
+            ttlMs,
+            () => read(rpc, target),
+            (fresh) => {
+              if (!active) return
+              value.value = fresh
+              state.value = 'loading'
+            },
+          )
           if (!active) return
           value.value = record
-          if (refreshMs && !document.hidden) timer = setTimeout(load, refreshMs)
+          state.value = 'loading'
+          if (refreshMs && !document.hidden) timer = setTimeout(() => void load(false), refreshMs)
         } catch (error) {
           if (!active) return
-          value.value = undefined
-          state.value = accessDenied(error) ? 'denied' : 'unavailable'
+          if (accessDenied(error)) {
+            invalidateQueryCacheForUser(userId, logicalKey)
+            value.value = undefined
+            state.value = 'denied'
+          } else if (value.value === undefined) {
+            state.value = 'unavailable'
+          } else if (refreshMs && !document.hidden) {
+            timer = setTimeout(() => void load(false), refreshMs)
+          }
         } finally {
           pending = false
         }
       }
+
       function visibility() {
         if (timer) clearTimeout(timer)
-        if (!document.hidden) void load()
+        if (!document.hidden) void load(false)
       }
       if (refreshMs) document.addEventListener('visibilitychange', visibility)
       cleanup(() => {
@@ -49,7 +129,7 @@ export function useScopedRead<T>(
         if (timer) clearTimeout(timer)
         if (refreshMs) document.removeEventListener('visibilitychange', visibility)
       })
-      void load()
+      void load(explicitReload)
     },
     { immediate: true, flush: 'sync' },
   )

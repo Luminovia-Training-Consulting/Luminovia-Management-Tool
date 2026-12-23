@@ -1,5 +1,5 @@
 import { useRuntimeConfig } from '#app'
-import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
+import { computed, onScopeDispose, provide, ref, shallowRef, watch, type InjectionKey, type Ref } from 'vue'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 import {
@@ -20,11 +20,20 @@ import {
   type ChatMessage,
   type ChatRoom,
 } from '~/lib/chat-history'
-import type { ChatTool } from '~/lib/chat-management'
+import { messageCommand, type ChatTool } from '~/lib/chat-management'
 import { executeChat, readConversation } from '~/lib/chat-portal'
 import { watchChat } from '~/lib/chat-realtime'
 import { downloadDocument } from '~/lib/document-download'
 import { uploadDocument, uploadFailure } from '~/lib/document-upload'
+import { sessionRequest } from '~/lib/order-request'
+
+export interface ChatInlineActions {
+  react: (messageId: string, emoji: string) => void
+  remove: (messageId: string, mode: 'remove' | 'hide') => void
+  sendSticker: (stickerId: string) => void
+}
+
+export const chatInlineActionsKey: InjectionKey<ChatInlineActions> = Symbol('luminovia-chat-inline-actions')
 
 export interface ChatThreadOptions {
   actor: Readonly<Ref<string>>
@@ -104,6 +113,140 @@ export function useChatThread(opts: ChatThreadOptions) {
     mentions.value = []
     notice.value = draft.value = ''
   }
+
+  async function react(messageId: string, emoji: string) {
+    const room = opts.room.value
+    const owner = session.value
+    if (!client || !owner || !authenticated.value || loading.value || failure.value) return
+    if (opts.anchor.value !== undefined) return
+    const target = messages.value.find((item) => item.id === messageId && !item.deleted_at)
+    if (!target) return
+    let cmd: ReturnType<typeof messageCommand>
+    try {
+      cmd = messageCommand(room, opts.actor.value, target, { action: 'react', emoji }, [])
+    } catch {
+      return
+    }
+    const previous = messages.value
+    const wasMine = target.reactions.some((r) => r.emoji === emoji && r.mine)
+    messages.value = messages.value.map((item) => {
+      if (item.id !== messageId) return item
+      const existing = item.reactions.find((r) => r.emoji === emoji)
+      if (wasMine) {
+        return {
+          ...item,
+          reactions: item.reactions
+            .map((r) => (r.emoji === emoji ? { ...r, count: r.count - 1, mine: false } : r))
+            .filter((r) => r.count > 0),
+        }
+      }
+      if (existing) {
+        return {
+          ...item,
+          reactions: item.reactions.map((r) =>
+            r.emoji === emoji ? { ...r, count: r.count + 1, mine: true } : r,
+          ),
+        }
+      }
+      return { ...item, reactions: [...item.reactions, { emoji, count: 1, mine: true }] }
+    })
+    const ctrl = new AbortController()
+    try {
+      await sessionRequest(client, owner, cmd.name, cmd.args, ctrl.signal)
+      opts.onRefresh()
+    } catch (error) {
+      messages.value = previous
+      notice.value =
+        chatError(error) === 'denied'
+          ? 'Keine Berechtigung für diese Reaktion.'
+          : 'Reaktion nicht gespeichert. Bitte erneut versuchen.'
+    }
+  }
+
+  async function remove(messageId: string, mode: 'remove' | 'hide') {
+    const room = opts.room.value
+    const owner = session.value
+    if (!client || !owner || !authenticated.value || action.value || loading.value || failure.value) return
+    if (opts.anchor.value !== undefined) return
+    const target = messages.value.find((item) => item.id === messageId && !item.deleted_at)
+    if (!target) return
+    let cmd: ReturnType<typeof messageCommand>
+    try {
+      cmd = messageCommand(room, opts.actor.value, target, { action: mode }, [])
+    } catch {
+      notice.value = 'Keine Berechtigung für diese Aktion.'
+      return
+    }
+    pending = new AbortController()
+    const { signal } = pending
+    action.value = 'read'
+    notice.value = ''
+    try {
+      await sessionRequest(client, owner, cmd.name, cmd.args, signal)
+      if (signal.aborted) return
+      messages.value =
+        mode === 'hide'
+          ? messages.value.filter((item) => item.id !== messageId)
+          : messages.value.map((item) =>
+              item.id === messageId
+                ? {
+                    ...item,
+                    deleted_at: new Date().toISOString(),
+                    body: '',
+                    reply: null,
+                    document_id: null,
+                    reactions: [],
+                    mentions: [],
+                    can_moderate: false,
+                  }
+                : item,
+            )
+      opts.onRefresh()
+    } catch (error) {
+      if (!signal.aborted) {
+        notice.value =
+          chatError(error) === 'denied'
+            ? 'Keine Berechtigung für diese Aktion.'
+            : 'Nachricht konnte nicht entfernt werden.'
+      }
+    } finally {
+      if (!signal.aborted) action.value = undefined
+    }
+  }
+
+  async function sendSticker(stickerId: string) {
+    const room = opts.room.value
+    const owner = session.value
+    if (!client || !owner || !authenticated.value || action.value || loading.value || failure.value) return
+    if (opts.anchor.value !== undefined) return
+    pending = new AbortController()
+    const { signal } = pending
+    action.value = 'send'
+    notice.value = ''
+    try {
+      const send = textRequest(room.id, `[[sticker:${stickerId}]]`, reply.value, undefined, undefined, [])
+      const data = await executeChat({ client, session: owner, signal }, send)
+      if (signal.aborted) return
+      messageReceipt(data)
+      replyId.value = undefined
+      opts.onRefresh()
+    } catch (error) {
+      if (!signal.aborted) {
+        notice.value =
+          chatError(error) === 'denied'
+            ? 'Keine Berechtigung für diese Aktion.'
+            : 'Sticker konnte nicht gesendet werden.'
+      }
+    } finally {
+      if (!signal.aborted) action.value = undefined
+    }
+  }
+
+  provide(chatInlineActionsKey, {
+    react: (messageId, emoji) => void react(messageId, emoji),
+    remove: (messageId, mode) => void remove(messageId, mode),
+    sendSticker: (stickerId) => void sendSticker(stickerId),
+  })
 
   async function act(type: ChatAction, messageId?: string, file?: File) {
     const room = opts.room.value
@@ -307,6 +450,9 @@ export function useChatThread(opts: ChatThreadOptions) {
     jump,
     changed,
     act,
+    react,
+    remove,
+    sendSticker,
     loadHistory,
   }
 }

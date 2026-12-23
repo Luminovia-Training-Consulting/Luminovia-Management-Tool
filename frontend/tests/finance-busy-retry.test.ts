@@ -40,17 +40,23 @@ afterEach(() => {
 })
 
 describe('finance_busy retry helpers', () => {
-  it('recognizes only HTTP 503 finance_busy and import_busy errors', () => {
+  it('recognizes transient codes and HTTP 429/502/503 errors', () => {
     expect(isBusyRpcError({ code: 'finance_busy' }, 503)).toBe(true)
     expect(isBusyRpcError({ code: 'import_busy' }, 503)).toBe(true)
+    expect(isBusyRpcError({ code: 'finance_unavailable' }, 503)).toBe(true)
+    expect(isBusyRpcError({ code: 'portal_unavailable' }, 503)).toBe(true)
     expect(isBusyRpcError({ message: 'Dienst (finance_busy)', status: 503 })).toBe(true)
-    expect(isBusyRpcError({ code: 'finance_unavailable' }, 503)).toBe(false)
+    expect(isBusyRpcError({ code: 'finance_unavailable' })).toBe(true)
+    expect(isBusyRpcError({ code: 'portal_unavailable' })).toBe(true)
+    expect(isBusyRpcError({ message: 'Too Many Requests' }, 429)).toBe(true)
+    expect(isBusyRpcError({ message: 'Bad Gateway' }, 502)).toBe(true)
+    expect(isBusyRpcError({ message: 'Service Unavailable' }, 503)).toBe(true)
     expect(isBusyRpcError({ code: 'finance_busy' }, 500)).toBe(false)
     expect(isBusyRpcError({ code: '42501' }, 403)).toBe(false)
     expect(isBusyRpcError(null, 503)).toBe(false)
   })
 
-  it('retries scopedRpc up to two times on 503 finance_busy and succeeds', async () => {
+  it('retries scopedRpc up to two times on 503 finance_busy and succeeds with 180ms/420ms backoff', async () => {
     vi.useFakeTimers()
     const session = makeSession()
     const { client, rpc } = makeClient(
@@ -65,7 +71,13 @@ describe('finance_busy retry helpers', () => {
       { client, session, signal: new AbortController().signal, permissions: [] },
       'finance_summary',
     )
-    await vi.runAllTimersAsync()
+    await vi.advanceTimersByTimeAsync(179)
+    expect(rpc).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(rpc).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(419)
+    expect(rpc).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
     await expect(pending).resolves.toEqual({ ok: true })
     expect(rpc).toHaveBeenCalledTimes(3)
   })
@@ -120,12 +132,13 @@ describe('finance_busy retry helpers', () => {
     expect(rpc).toHaveBeenCalledTimes(1)
   })
 
-  it('retries sessionRequest on 503 finance_busy and throws request_failed on non-busy 503', async () => {
+  it('retries sessionRequest on transient 503/429/502 errors and throws request_failed on non-transient errors', async () => {
     vi.useFakeTimers()
     const session = makeSession()
     const { client, rpc } = makeClient(
       [
-        { data: null, error: { code: 'finance_busy' }, status: 503 },
+        { data: null, error: { code: 'finance_unavailable' }, status: 503 },
+        { data: null, error: { message: 'rate limited' }, status: 429 },
         { data: [{ id: '1' }], error: null, status: 200 },
       ],
       session,
@@ -133,15 +146,97 @@ describe('finance_busy retry helpers', () => {
     const pending = sessionRequest(client, session, 'session_directory', {}, new AbortController().signal)
     await vi.runAllTimersAsync()
     await expect(pending).resolves.toEqual([{ id: '1' }])
-    expect(rpc).toHaveBeenCalledTimes(2)
+    expect(rpc).toHaveBeenCalledTimes(3)
 
     const { client: failClient, rpc: failRpc } = makeClient(
-      [{ data: null, error: { code: 'finance_unavailable' }, status: 503 }],
+      [{ data: null, error: { code: '42501' }, status: 403 }],
       session,
     )
     await expect(
       sessionRequest(failClient, session, 'session_directory', {}, new AbortController().signal),
-    ).rejects.toMatchObject({ message: 'request_failed', code: 'finance_unavailable', status: 503 })
+    ).rejects.toMatchObject({ message: 'request_failed', code: '42501', status: 403 })
     expect(failRpc).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes and retries once when access_token rotates for the same user, but rejects different users', async () => {
+    const original = makeSession()
+    const rotated: Session = { ...original, access_token: 'tok-fresh' }
+    const seenHeaders: string[] = []
+    let calls = 0
+    const rpc = vi.fn(() => {
+      const chain = {
+        eq: () => chain,
+        setHeader: (_k: string, value: string) => {
+          seenHeaders.push(value)
+          return chain
+        },
+        abortSignal: async () => {
+          calls++
+          if (calls === 1) return { data: null, error: { code: 'PGRST301' }, status: 401 }
+          return { data: { ok: true }, error: null, status: 200 }
+        },
+      }
+      return chain
+    })
+    const getSession = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { session: original }, error: null })
+      .mockResolvedValue({ data: { session: rotated }, error: null })
+    const client = { rpc, auth: { getSession } } as unknown as SupabaseClient
+
+    await expect(
+      sessionRequest(client, original, 'session_directory', {}, new AbortController().signal),
+    ).resolves.toEqual({ ok: true })
+    expect(seenHeaders).toEqual(['Bearer tok-test', 'Bearer tok-fresh'])
+    expect(rpc).toHaveBeenCalledTimes(2)
+
+    const otherUser: Session = {
+      ...original,
+      access_token: 'tok-other',
+      user: { id: '00000000-0000-4000-8000-000000000002' } as Session['user'],
+    }
+    const switchedClient = {
+      rpc: vi.fn(),
+      auth: { getSession: vi.fn(async () => ({ data: { session: otherUser }, error: null })) },
+    } as unknown as SupabaseClient
+    await expect(
+      scopedRpc(
+        { client: switchedClient, session: original, signal: new AbortController().signal, permissions: [] },
+        'finance_summary',
+      ),
+    ).rejects.toThrow('session_changed')
+  })
+
+  it('does not auto-retry replay-guarded mutations on generic 503 errors', async () => {
+    const session = makeSession()
+    const { client, rpc } = makeClient(
+      [{ data: null, error: { code: 'PT503', message: 'uncertain' }, status: 503 }],
+      session,
+    )
+    await expect(
+      scopedRpc(
+        { client, session, signal: new AbortController().signal, permissions: [] },
+        'manage_enquiry',
+        { p_request_id: '00000000-0000-4000-8000-000000000099' },
+      ),
+    ).rejects.toMatchObject({ code: 'PT503' })
+    expect(rpc).toHaveBeenCalledTimes(1)
+
+    const { client: busyClient, rpc: busyRpc } = makeClient(
+      [
+        { data: null, error: { code: 'finance_busy' }, status: 503 },
+        { data: { ok: true }, error: null, status: 200 },
+      ],
+      session,
+    )
+    vi.useFakeTimers()
+    const pending = scopedRpc(
+      { client: busyClient, session, signal: new AbortController().signal, permissions: [] },
+      'manage_enquiry',
+      { p_request_id: '00000000-0000-4000-8000-000000000099' },
+    )
+    await vi.advanceTimersByTimeAsync(180)
+    await expect(pending).resolves.toEqual({ ok: true })
+    expect(busyRpc).toHaveBeenCalledTimes(2)
   })
 })

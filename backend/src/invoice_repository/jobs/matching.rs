@@ -40,6 +40,9 @@ pub(crate) struct Edit {
     p_job_id: String,
     p_expected_version: i32,
     p_payload: Requirements,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+    p_admin_override: bool,
 }
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -135,12 +138,25 @@ pub(super) async fn change(db: &mut PgConnection, p: Change) -> Result<Value> {
     load(db).await
 }
 
+async fn is_admin_or_owner(db: &mut PgConnection) -> Result<bool> {
+    let roles: Vec<String> = crate::invoice_repository::projection_dao::reader_roles()
+        .scalar_all(&mut *db)
+        .await?;
+    Ok(roles
+        .iter()
+        .any(|r| matches!(r.as_str(), "admin" | "owner")))
+}
+
 async fn job(db: &mut PgConnection, key: &str) -> Result<Value> {
     let (status, version, topics, languages, evidence) =
         dao::requirements(db, key).await?.ok_or(DENIED)?;
-    Ok(json!({"version":version,"can_edit":status=="draft",
+    let can_admin_override = matches!(status.as_str(), "draft" | "published" | "filled")
+        && is_admin_or_owner(db).await?;
+    Ok(
+        json!({"version":version,"can_edit":status=="draft","can_admin_override":can_admin_override,
         "qualification_topics":topics.unwrap_or_default(),"teaching_languages":languages.unwrap_or_default(),
-        "document_evidence_required":evidence.unwrap_or_default()}))
+        "document_evidence_required":evidence.unwrap_or_default()}),
+    )
 }
 
 pub(super) async fn requirements(db: &mut PgConnection, p: Job) -> Result<Value> {
@@ -149,8 +165,23 @@ pub(super) async fn requirements(db: &mut PgConnection, p: Job) -> Result<Value>
 }
 pub(in crate::invoice_repository) async fn edit(db: &mut PgConnection, p: Edit) -> Result<Value> {
     authorize(db, Scope::Manager, true).await?;
+    let admin_override = if p.p_admin_override {
+        if is_admin_or_owner(db).await? {
+            true
+        } else {
+            return Err(DENIED);
+        }
+    } else {
+        false
+    };
     let key = id(&p.p_job_id)?;
     let version = dao::lock_job(db, &key).await?.ok_or(DENIED)?;
+    let (status, _, _, _, _) = dao::requirements(db, &key).await?.ok_or(DENIED)?;
+    let allowed_status =
+        status == "draft" || (admin_override && matches!(status.as_str(), "published" | "filled"));
+    if !allowed_status {
+        return Err(DENIED);
+    }
     if version != p.p_expected_version {
         return Err(STALE);
     }
@@ -181,7 +212,33 @@ pub(in crate::invoice_repository) async fn edit(db: &mut PgConnection, p: Edit) 
     if saved != next {
         return Err(STALE);
     }
-    let details = json!({"qualification_topics":topics,"teaching_languages":languages,"document_evidence_required":r.document_evidence_required});
+    let mut details = json!({"qualification_topics":topics,"teaching_languages":languages,"document_evidence_required":r.document_evidence_required});
+    if admin_override && status != "draft" {
+        details["admin_override"] = json!(true);
+    }
     dao::audit(db, &key, &details).await?;
     job(db, &key).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matching_edit_admin_override_defaults_false_and_accepts_true() {
+        let base = json!({
+            "p_job_id": "00000000-0000-0000-0000-000000000001",
+            "p_expected_version": 1,
+            "p_payload": {
+                "qualification_topics": [],
+                "teaching_languages": ["en"]
+            }
+        });
+        let default_input: Edit = serde_json::from_value(base.clone()).unwrap();
+        assert!(!default_input.p_admin_override);
+        let mut with_override = base;
+        with_override["p_admin_override"] = json!(true);
+        let override_input: Edit = serde_json::from_value(with_override).unwrap();
+        assert!(override_input.p_admin_override);
+    }
 }

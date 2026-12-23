@@ -996,3 +996,46 @@ fn readiness_and_training_only_install_built_projections() {
         assert!(!projection.rows().is_empty());
     }
 }
+
+#[test]
+fn readiness_reversible_grants_and_task_projection_match_contract() {
+    let mut output = Vec::new();
+    commands(&mut Commands::new(&mut output, Some("fixture_writer"))).unwrap();
+    let generated = String::from_utf8(output).unwrap();
+    let done_grant = generated
+        .lines()
+        .find(|line| {
+            line.trim_start().starts_with("grant ")
+                && line.ends_with(" on private.start_done_tasks to authenticated;")
+        })
+        .unwrap();
+    assert!(done_grant.contains("archived_at"), "{done_grant}");
+    let days_grant = generated
+        .lines()
+        .find(|line| {
+            line.trim_start().starts_with("grant ")
+                && line.ends_with(" on private.start_confirm_days to authenticated;")
+        })
+        .unwrap();
+    assert!(
+        days_grant.contains(",delete on private.start_confirm_days"),
+        "{days_grant}"
+    );
+    let ack_grant = generated
+        .lines()
+        .find(|line| {
+            line.trim_start().starts_with("grant ")
+                && line.ends_with(" on private.start_ack_receipts to authenticated;")
+        })
+        .unwrap();
+    assert!(
+        ack_grant.contains(",delete on private.start_ack_receipts"),
+        "{ack_grant}"
+    );
+    assert!(generated.contains("course.preparation.day_reopened"));
+    assert!(generated.contains("course.preparation.instructions_reopened"));
+    assert!(generated.contains("instructions_reopened"));
+    let tasks_sql = dao::start_tasks().to_string(sea_query::PostgresQueryBuilder);
+    assert!(tasks_sql.contains("archived_at"), "{tasks_sql}");
+    assert!(!tasks_sql.contains("archived_at\" IS NULL"), "{tasks_sql}");
+}

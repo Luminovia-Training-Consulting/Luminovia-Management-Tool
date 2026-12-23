@@ -8,7 +8,6 @@ import {
   UserPlus,
   UserRoundCog,
   UsersRound,
-  X,
 } from 'lucide-vue-next'
 import { computed } from 'vue'
 import SearchField from '~/components/atoms/SearchField.vue'
@@ -27,6 +26,9 @@ const props = defineProps<{
   peopleLimit: number
   blocked: boolean
   blockedCount: number
+  confirmedCount?: number
+  pendingCount?: number
+  failedCount?: number
   canManage: boolean
   canInvite: boolean
   inviteOpen: boolean
@@ -42,6 +44,9 @@ const props = defineProps<{
 const search = defineModel<string>('search', { required: true })
 const topicFilter = defineModel<string>('topicFilter', { default: '' })
 const statusFilter = defineModel<'all' | 'active' | 'blocked'>('statusFilter', { default: 'all' })
+const confirmationFilter = defineModel<'all' | 'confirmed' | 'pending' | 'failed'>('confirmationFilter', {
+  default: 'all',
+})
 
 defineEmits<{
   refresh: []
@@ -57,8 +62,32 @@ const statusItems = computed<ToggleGroupChoice[]>(() => [
   { value: 'blocked', label: props.blockedCount > 0 ? `Gesperrt (${props.blockedCount})` : 'Gesperrt' },
 ])
 
+const confirmationItems = computed<ToggleGroupChoice[]>(() => [
+  { value: 'all', label: 'Alle' },
+  {
+    value: 'confirmed',
+    label: props.confirmedCount ? `Bestätigt (${props.confirmedCount})` : 'Bestätigt',
+  },
+  {
+    value: 'pending',
+    label: props.pendingCount ? `Bestätigung offen (${props.pendingCount})` : 'Bestätigung offen',
+  },
+  {
+    value: 'failed',
+    label: props.failedCount
+      ? `Zustellung fehlgeschlagen (${props.failedCount})`
+      : 'Zustellung fehlgeschlagen',
+  },
+])
+
 function onStatusChange(value: unknown) {
   if (value === 'all' || value === 'active' || value === 'blocked') statusFilter.value = value
+}
+
+function onConfirmationChange(value: unknown) {
+  if (value === 'all' || value === 'confirmed' || value === 'pending' || value === 'failed') {
+    confirmationFilter.value = value
+  }
 }
 </script>
 
@@ -119,8 +148,8 @@ function onStatusChange(value: unknown) {
           {{ accounts ? 'Personenverzeichnis' : 'Kontoeinrichtung prüfen' }}
         </Button>
         <Button v-if="canInvite" size="sm" shape="pill" :disabled="blocked" @click="$emit('toggle-invite')">
-          <X v-if="inviteOpen" aria-hidden="true" /><UserPlus v-else aria-hidden="true" />
-          {{ inviteOpen ? 'Einladung schließen' : 'Konto einladen' }}
+          <UserPlus aria-hidden="true" />
+          Konto einladen
         </Button>
         <Button
           size="icon-sm"
@@ -176,6 +205,16 @@ function onStatusChange(value: unknown) {
         <Ban class="size-4" aria-hidden="true" />
         Gesperrte Konten
       </Button>
+    </div>
+    <div v-if="accounts" class="flex flex-wrap items-center gap-2">
+      <ToggleGroup
+        :model-value="confirmationFilter"
+        :items="confirmationItems"
+        label="E-Mail-Bestätigung filtern"
+        class="flex-wrap"
+        :disabled="blocked"
+        @update:model-value="onConfirmationChange"
+      />
     </div>
     <div v-if="showMailCheck || showCompanyLink" class="flex flex-wrap items-center gap-2">
       <Button v-if="showMailCheck" variant="outline" shape="pill" size="sm" as-child>

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { useRoute } from '#app'
 import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
-import { CheckSquare, Download, FileJson, Plus, Trash2 } from 'lucide-vue-next'
+import { Archive, CheckSquare, Download, FileJson, Plus, Trash2 } from 'lucide-vue-next'
+import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
 import SearchField from '~/components/atoms/SearchField.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import TemplateRemovalNotices from '~/components/molecules/TemplateRemovalNotices.vue'
+import TemplateRow from '~/components/molecules/TemplateRow.vue'
 import TemplateDirectoryList from '~/components/organisms/TemplateDirectoryList.vue'
 const TemplateDirectoryInspector = defineAsyncComponent(
   () => import('~/components/templates/TemplateDirectoryInspector.vue'),
@@ -13,7 +15,6 @@ const TemplateDirectoryInspector = defineAsyncComponent(
 import Alert from '~/components/ui/Alert.vue'
 import Badge from '~/components/ui/Badge.vue'
 import Button from '~/components/ui/Button.vue'
-import Card from '~/components/ui/Card.vue'
 import Checkbox from '~/components/ui/Checkbox.vue'
 import Dialog from '~/components/ui/Dialog.vue'
 import Input from '~/components/ui/Input.vue'
@@ -29,7 +30,7 @@ const route = useRoute()
 const {
   canPlan,
   canManage,
-  isAdmin,
+  canBulkManage,
   roles,
   editor,
   search,
@@ -66,6 +67,7 @@ const {
   confirm,
   execute,
   duplicateTemplate,
+  archiveTemplates,
   reviewBulkTemplates,
   confirmBulkTemplates,
 } = useTemplateDirectory(() => (typeof route.query.search === 'string' ? route.query.search : ''))
@@ -106,10 +108,11 @@ function exportTemplatesCsv() {
   downloadCsv('luminovia-kursvorlagen.csv', ['Titel', 'Eigentümer', 'Status', 'Prüfung', 'Vorlagen-ID'], data)
 }
 
-// --- Multi-select bulk delete (admin) ---
-const canBulkDelete = computed(() => isAdmin.value && listItems.value.some((item) => item.removable))
+// --- Multi-select bulk actions (admin & management) ---
+const canBulkSelect = computed(() => canBulkManage.value && listItems.value.length > 0)
 const bulkMode = ref(false)
 const selectedIds = shallowRef<ReadonlySet<string>>(new Set())
+const lastSelectedId = ref('')
 const bulkDialogOpen = ref(false)
 const bulkLoading = ref(false)
 const bulkItems = shallowRef<BulkTemplateDeleteItem[]>([])
@@ -117,7 +120,16 @@ const bulkAck = ref(false)
 const bulkConfirmText = ref('')
 const bulkNotice = ref('')
 
-const removableVisibleItems = computed(() => listItems.value.filter((item) => item.removable))
+const selectedTemplates = computed(() => listItems.value.filter((item) => selectedIds.value.has(item.row.id)))
+const selectedActiveTemplates = computed(() =>
+  selectedTemplates.value.filter((item) => !item.row.archived_at).map((item) => item.row),
+)
+const selectedArchivedTemplates = computed(() =>
+  selectedTemplates.value.filter((item) => !!item.row.archived_at).map((item) => item.row),
+)
+const selectedRemovableTargets = computed(() =>
+  selectedTemplates.value.filter((item) => item.removable).map((item) => item.row),
+)
 const confirmableBulkItems = computed(() =>
   bulkItems.value.filter((item) => item.status === 'pending' && item.plan),
 )
@@ -129,30 +141,73 @@ const canConfirmBulk = computed(
     bulkAck.value &&
     bulkConfirmText.value.trim() === 'DELETE',
 )
+const showBulkBar = computed(() => canBulkManage.value && (bulkMode.value || selectedIds.value.size > 0))
 
 watch(bulkMode, (enabled) => {
-  if (!enabled) selectedIds.value = new Set()
+  if (!enabled) clearSelection()
 })
 watch(retry, () => {
   selectedIds.value = new Set()
+  lastSelectedId.value = ''
 })
 
-function toggleSelect(id: string) {
-  const next = new Set(selectedIds.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
-  selectedIds.value = next
+function canEditTemplate(row: CourseTemplate) {
+  if (canPlan.value) return true
+  if (!canManage.value) return false
+  return Boolean(
+    row.owner_organisation_id && (owners.value.size === 0 || owners.value.has(row.owner_organisation_id)),
+  )
 }
-function selectAllRemovable() {
-  selectedIds.value = new Set(removableVisibleItems.value.map((item) => item.row.id))
+
+function openEdit(row: CourseTemplate) {
+  select(row)
+  editor.value = 'edit'
+}
+
+function toggleSelect(id: string, shiftKey = false) {
+  const next = new Set(selectedIds.value)
+  const shouldSelect = !next.has(id)
+  if (shiftKey && lastSelectedId.value && lastSelectedId.value !== id) {
+    const ordered = listItems.value.map((item) => item.row.id)
+    const startIdx = ordered.indexOf(lastSelectedId.value)
+    const endIdx = ordered.indexOf(id)
+    if (startIdx >= 0 && endIdx >= 0) {
+      const [from, to] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx]
+      for (let i = from; i <= to; i++) {
+        const rangeId = ordered[i]
+        if (!rangeId) continue
+        if (shouldSelect) next.add(rangeId)
+        else next.delete(rangeId)
+      }
+      selectedIds.value = next
+      lastSelectedId.value = id
+      return
+    }
+  }
+  if (shouldSelect) next.add(id)
+  else next.delete(id)
+  selectedIds.value = next
+  lastSelectedId.value = id
+}
+function selectAllVisible() {
+  selectedIds.value = new Set(listItems.value.map((item) => item.row.id))
 }
 function clearSelection() {
   selectedIds.value = new Set()
+  lastSelectedId.value = ''
+}
+async function executeBulkArchive(archived: boolean) {
+  const targets = archived ? selectedActiveTemplates.value : selectedArchivedTemplates.value
+  if (!targets.length || saving.value) return
+  const result = await archiveTemplates(targets, archived)
+  if (result.updated > 0) {
+    selectedIds.value = new Set()
+    lastSelectedId.value = ''
+    bulkMode.value = false
+  }
 }
 async function openBulkDelete() {
-  const targets = removableVisibleItems.value
-    .filter((item) => selectedIds.value.has(item.row.id))
-    .map((item) => item.row)
+  const targets = selectedRemovableTargets.value
   if (!targets.length || saving.value) return
   bulkDialogOpen.value = true
   bulkLoading.value = true
@@ -173,6 +228,7 @@ async function executeBulkDelete() {
   if (result.failed === 0) {
     bulkDialogOpen.value = false
     selectedIds.value = new Set()
+    lastSelectedId.value = ''
     bulkMode.value = false
   } else {
     bulkNotice.value = `${result.deleted} gelöscht, ${result.failed} fehlgeschlagen.`
@@ -203,7 +259,7 @@ async function executeBulkDelete() {
             </Button>
           </template>
           <Button
-            v-if="canBulkDelete"
+            v-if="canBulkSelect"
             :variant="bulkMode ? 'brand' : 'outline'"
             size="sm"
             shape="pill"
@@ -243,10 +299,10 @@ async function executeBulkDelete() {
         @resume="execute"
       />
       <div
-        v-if="bulkMode"
+        v-if="showBulkBar"
         role="region"
         aria-label="Mehrfachauswahl-Aktionen"
-        class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-card px-4 py-3 shadow-xs"
+        class="sticky top-18 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-card/95 px-4 py-3 shadow-md backdrop-blur-sm"
       >
         <span class="text-sm font-semibold tabular-nums">
           {{ selectedIds.size }} {{ selectedIds.size === 1 ? 'Vorlage' : 'Vorlagen' }} ausgewählt
@@ -256,8 +312,8 @@ async function executeBulkDelete() {
             variant="outline"
             size="sm"
             shape="pill"
-            :disabled="saving || !removableVisibleItems.length"
-            @click="selectAllRemovable"
+            :disabled="saving || !listItems.length"
+            @click="selectAllVisible"
           >
             Alle auswählen
           </Button>
@@ -265,12 +321,34 @@ async function executeBulkDelete() {
             variant="outline"
             size="sm"
             shape="pill"
+            :disabled="saving || !selectedActiveTemplates.length"
+            @click="executeBulkArchive(true)"
+          >
+            <Archive aria-hidden="true" />
+            Archivieren ({{ selectedActiveTemplates.length }})
+          </Button>
+          <Button
+            v-if="selectedArchivedTemplates.length"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="saving"
+            @click="executeBulkArchive(false)"
+          >
+            <Archive aria-hidden="true" />
+            Wiederherstellen ({{ selectedArchivedTemplates.length }})
+          </Button>
+          <Button
+            v-if="selectedRemovableTargets.length || selectedIds.size === 0"
+            variant="outline"
+            size="sm"
+            shape="pill"
             class="text-danger hover:border-danger/60 hover:bg-danger/10"
-            :disabled="saving || selectedIds.size === 0"
+            :disabled="saving || !selectedRemovableTargets.length"
             @click="openBulkDelete"
           >
             <Trash2 aria-hidden="true" />
-            Löschen ({{ selectedIds.size }})
+            Endgültig löschen ({{ selectedRemovableTargets.length }})
           </Button>
           <Button
             variant="ghost"
@@ -279,40 +357,45 @@ async function executeBulkDelete() {
             :disabled="saving || selectedIds.size === 0"
             @click="clearSelection"
           >
-            Auswahl leeren
+            Auswahl aufheben
           </Button>
         </div>
       </div>
-      <Card
-        v-if="bulkMode"
-        accent="lilac"
-        class="divide-y divide-hairline/80 overflow-hidden rounded-2xl p-0"
-      >
-        <div
-          v-for="item in listItems"
-          :key="item.row.id"
-          class="list-row-virtual flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+      <section v-if="canBulkManage" class="min-w-0 space-y-4" aria-label="Geladene Kursvorlagen">
+        <header class="flex flex-wrap items-center justify-between gap-2 px-1">
+          <h3 class="font-display text-lg font-semibold tracking-tight">Geladene Vorlagen</h3>
+          <span class="text-xs text-muted-foreground" aria-live="polite">
+            {{ listItems.length }} von {{ rows.length }} geladenen Vorlagen
+          </span>
+        </header>
+        <ul
+          v-if="listItems.length"
+          class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4"
         >
-          <Checkbox
-            :model-value="selectedIds.has(item.row.id)"
-            :disabled="saving || !item.removable"
-            @update:model-value="toggleSelect(item.row.id)"
-          >
-            <span class="font-medium wrap-anywhere">{{ templateName(item.row) }}</span>
-          </Checkbox>
-          <div class="flex flex-wrap gap-1.5">
-            <Badge :variant="item.row.owner_organisation_id ? 'info' : 'secondary'">
-              {{
-                item.row.owner_organisation_id
-                  ? owners.get(item.row.owner_organisation_id) || 'Unternehmen'
-                  : 'Plattform'
-              }}
-            </Badge>
-            <Badge v-if="item.row.archived_at" variant="outline">Archiviert</Badge>
-            <Badge v-if="!item.removable" variant="outline">Gesperrt</Badge>
-          </div>
-        </div>
-      </Card>
+          <TemplateRow
+            v-for="item in listItems"
+            :key="item.row.id"
+            :item="item.row"
+            :selected="selected?.id === item.row.id"
+            :removable="item.removable"
+            :editable="canEditTemplate(item.row)"
+            :selectable="true"
+            :checked="selectedIds.has(item.row.id)"
+            :busy="saving"
+            :owner-name="
+              item.row.owner_organisation_id ? owners.get(item.row.owner_organisation_id) : undefined
+            "
+            @toggle-select="toggleSelect"
+            @select="bulkMode ? toggleSelect(item.row.id, false) : select(item.row)"
+            @edit="openEdit(item.row)"
+            @review="preview(item.row)"
+          />
+        </ul>
+        <AsyncState v-if="loading" state="loading" />
+        <AsyncState v-else-if="listFailure" :state="listFailure" @retry="load" />
+        <AsyncState v-else-if="!listItems.length" state="empty" message="Keine passenden Vorlagen geladen." />
+        <InfiniteSentinel v-if="more && !loading && !listFailure" @visible="load" />
+      </section>
       <TemplateDirectoryList
         v-else
         :total="rows.length"

@@ -6,20 +6,18 @@ import PageHeader from '~/components/atoms/PageHeader.vue'
 import HelpCatalog from '~/components/templates/HelpCatalog.vue'
 import Button from '~/components/ui/Button.vue'
 import Card from '~/components/ui/Card.vue'
+import { useLocale } from '~/composables/useLocale'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 
 const route = useRoute()
 const { permissions } = usePortalAuth()
+const { locale } = useLocale()
 const isInternal = useRuntimeConfig().public.installationEdition === 'internal'
 const canManageSupport = computed(() => isInternal && permissions.value.includes('support.manage'))
 const isEnglish = computed(() => {
   if (route.query.lang === 'en') return true
   if (route.query.lang === 'de') return false
-  try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem('luminovia.language') === 'en'
-  } catch {
-    return false
-  }
+  return locale.value === 'en'
 })
 const word = (de: string, en: string) => (isEnglish.value ? en : de)
 useHead(() => ({ title: word('Hilfe & Support', 'Help & support') }))

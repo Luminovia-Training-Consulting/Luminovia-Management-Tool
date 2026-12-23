@@ -261,6 +261,7 @@ function saved(ids: string[]) {
       @loaded="course = $event"
       @edit="planning = { mode: 'single', run: $event }"
       @duplicate="duplicateCourse"
+      @refresh="refreshCourse"
       @cancel="removal.cancel"
       @confirm="removal.confirm"
       @review="removal.review"

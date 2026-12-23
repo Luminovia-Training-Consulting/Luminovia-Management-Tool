@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ArrowUpRight, Layers, Trash2 } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { ArrowUpRight, Layers, Pencil, Trash2 } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
 import Button from '~/components/ui/Button.vue'
 import Badge from '~/components/ui/Badge.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
 import { accentCardClass, featureAccent } from '~/lib/feature-accents'
 import { templateName, type CourseTemplate } from '~/lib/template-library'
 import { cn } from '~/lib/utils'
@@ -13,33 +14,61 @@ const props = defineProps<{
   removable: boolean
   busy: boolean
   ownerName?: string
+  selectable?: boolean
+  checked?: boolean
+  editable?: boolean
 }>()
-defineEmits<{ select: []; review: [] }>()
+const emit = defineEmits<{
+  select: []
+  review: []
+  edit: []
+  toggleSelect: [id: string, shiftKey: boolean]
+}>()
+const shiftPressed = ref(false)
 const accent = computed(() => featureAccent(props.item.id))
+function onToggle() {
+  const withShift = shiftPressed.value
+  shiftPressed.value = false
+  emit('toggleSelect', props.item.id, withShift)
+}
 </script>
 
 <template>
   <li
     :class="
       cn(
-        'list-row-virtual group flex h-full min-w-0 flex-col rounded-2xl border border-hairline/90 p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md motion-reduce:hover:translate-y-0',
+        'list-row-virtual group relative flex h-full min-w-0 flex-col rounded-2xl border border-hairline/90 p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md motion-reduce:hover:translate-y-0',
         accentCardClass(accent),
-        selected && 'ring-2 ring-primary/45',
+        (selected || checked) && 'ring-2 ring-primary/45',
       )
     "
   >
+    <div
+      v-if="selectable"
+      class="absolute top-3.5 left-3.5 z-10"
+      @pointerdown.capture="shiftPressed = $event.shiftKey"
+      @click.capture.stop="shiftPressed = $event.shiftKey"
+    >
+      <Checkbox
+        :model-value="Boolean(checked)"
+        :disabled="busy"
+        :aria-label="templateName(item) + ' auswählen'"
+        class="min-h-8 min-w-8 justify-center gap-0 rounded-lg bg-card/85 p-1 backdrop-blur-xs"
+        @update:model-value="onToggle"
+      />
+    </div>
     <Button
       variant="ghost"
       class="flex h-auto w-full flex-1 flex-col items-stretch justify-start gap-3 rounded-xl p-0 text-left font-normal whitespace-normal hover:bg-transparent"
       :aria-expanded="selected"
-      @click="$emit('select')"
+      @click="emit('select')"
     >
       <strong
         class="order-2 font-display text-base leading-snug font-bold tracking-tight wrap-anywhere text-foreground"
       >
         {{ templateName(item) }}
       </strong>
-      <span class="order-1 flex items-start justify-between gap-2">
+      <span :class="cn('order-1 flex items-start justify-between gap-2', selectable && 'pl-9')">
         <span :class="cn('grid size-10 shrink-0 place-items-center rounded-xl', accent.chip)">
           <Layers class="size-5" aria-hidden="true" />
         </span>
@@ -61,17 +90,30 @@ const accent = computed(() => featureAccent(props.item.id))
         </span>
       </span>
     </Button>
-    <Button
-      v-if="removable"
-      variant="ghost"
-      size="sm"
-      shape="pill"
-      class="mt-2 self-start text-danger hover:bg-danger/10 hover:text-danger"
-      :disabled="busy"
-      :aria-label="'Löschen: ' + templateName(item)"
-      @click="$emit('review')"
-    >
-      <Trash2 aria-hidden="true" />Löschen
-    </Button>
+    <div v-if="editable || removable" class="mt-2 flex flex-wrap items-center gap-1.5">
+      <Button
+        v-if="editable"
+        variant="ghost"
+        size="sm"
+        shape="pill"
+        :disabled="busy"
+        :aria-label="'Bearbeiten: ' + templateName(item)"
+        @click.stop="emit('edit')"
+      >
+        <Pencil aria-hidden="true" />Bearbeiten
+      </Button>
+      <Button
+        v-if="removable"
+        variant="ghost"
+        size="sm"
+        shape="pill"
+        class="text-danger hover:bg-danger/10 hover:text-danger"
+        :disabled="busy"
+        :aria-label="'Löschen: ' + templateName(item)"
+        @click.stop="emit('review')"
+      >
+        <Trash2 aria-hidden="true" />Löschen
+      </Button>
+    </div>
   </li>
 </template>

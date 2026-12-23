@@ -15,8 +15,10 @@ import {
   checkLabels,
   readinessReceiptSchema,
   readinessTaskInputSchema,
+  taskStatus,
   type ReadinessChange,
   type ReadinessTask,
+  type ReadinessTaskStatus,
 } from '~/lib/course-readiness'
 import { courseRpc } from '~/lib/course-request'
 import { changedTime, localTime } from '~/lib/course-clock'
@@ -171,7 +173,11 @@ const showCompanyDeliveryLink = computed(() =>
   Boolean(row.value && !capabilities.value?.lms && row.value.company_preparation),
 )
 const accessTaskExists = computed(() =>
-  Boolean(row.value?.tasks.some((task) => task.title.toLowerCase().includes('zugang') && !task.completed_at)),
+  Boolean(
+    row.value?.tasks.some(
+      (task) => task.title.toLowerCase().includes('zugang') && taskStatus(task) === 'open',
+    ),
+  ),
 )
 const canMarkExam = computed(() =>
   Boolean(
@@ -303,11 +309,27 @@ const selectableTasks = computed(() =>
 const selectedTasks = computed(() =>
   (row.value?.tasks ?? []).filter((task) => selectedTaskIds.value.has(task.id)),
 )
+const taskStatusOptions: { value: ReadinessTaskStatus; label: string }[] = [
+  { value: 'prepared', label: 'Vorbereitet' },
+  { value: 'open', label: 'Nicht vorbereitet' },
+  { value: 'cancelled', label: 'Abgebrochen' },
+]
+const taskStatusMeta: Record<
+  ReadinessTaskStatus,
+  { label: string; variant: 'success' | 'warning' | 'outline' }
+> = {
+  prepared: { label: 'Vorbereitet', variant: 'success' },
+  open: { label: 'Nicht vorbereitet', variant: 'warning' },
+  cancelled: { label: 'Abgebrochen', variant: 'outline' },
+}
 const bulkOpenTasks = computed(() =>
-  selectedTasks.value.filter((task) => task.can_complete && !task.completed_at),
+  selectedTasks.value.filter((task) => task.can_complete && taskStatus(task) !== 'prepared'),
 )
 const bulkDoneTasks = computed(() =>
-  selectedTasks.value.filter((task) => task.can_complete && !!task.completed_at),
+  selectedTasks.value.filter((task) => task.can_complete && taskStatus(task) !== 'open'),
+)
+const bulkCancellableTasks = computed(() =>
+  selectedTasks.value.filter((task) => task.can_complete && taskStatus(task) !== 'cancelled'),
 )
 const bulkArchivableTasks = computed(() => (row.value?.can_manage ? selectedTasks.value : []))
 watch(taskBulkMode, (enabled) => {
@@ -331,9 +353,14 @@ function clearTaskSelection() {
   selectedTaskIds.value = new Set()
   taskBulkConfirmArchive.value = false
 }
-async function bulkCompleteTasks(completed: boolean) {
+async function bulkSetTaskStatus(nextStatus: ReadinessTaskStatus) {
   const current = row.value
-  const targets = completed ? bulkOpenTasks.value : bulkDoneTasks.value
+  const targets =
+    nextStatus === 'prepared'
+      ? bulkOpenTasks.value
+      : nextStatus === 'open'
+        ? bulkDoneTasks.value
+        : bulkCancellableTasks.value
   if (!current || !client || !session.value || taskBulkBusy.value || !targets.length) return
   const controller = new AbortController()
   taskBulkBusy.value = true
@@ -350,7 +377,8 @@ async function bulkCompleteTasks(completed: boolean) {
             'complete_readiness_task',
             {
               p_task_id: task.id,
-              p_completed: completed,
+              p_completed: nextStatus === 'prepared',
+              p_status: nextStatus,
               p_expected_version: task.version,
               p_request_id: crypto.randomUUID(),
             },
@@ -363,7 +391,7 @@ async function bulkCompleteTasks(completed: boolean) {
     }
     selectedTaskIds.value = new Set()
     if (failed === 0) {
-      taskBulkNotice.value = completed ? `${ok} Aufgaben erledigt.` : `${ok} Aufgaben wieder geöffnet.`
+      taskBulkNotice.value = `${ok} Aufgaben auf „${taskStatusMeta[nextStatus].label}“ gesetzt.`
       taskBulkMode.value = false
     } else {
       taskBulkError.value = `${ok} aktualisiert, ${failed} fehlgeschlagen.`
@@ -700,13 +728,24 @@ function formatDay(value: string) {
         Hinweise · Version {{ row.settings.instruction_version }}
       </h3>
       <p class="whitespace-pre-wrap">{{ row.settings.instructions }}</p>
-      <Button
-        v-if="row.can_acknowledge && row.lecturers.some((item) => item.id === actor && !item.acknowledged)"
-        shape="pill"
-        class="justify-self-start"
-        @click="change({ kind: 'instructions' })"
-        ><CheckCircle2 aria-hidden="true" />Hinweise gelesen</Button
-      ></Card
+      <template v-if="row.can_acknowledge && row.lecturers.some((item) => item.id === actor)">
+        <Button
+          v-if="row.lecturers.some((item) => item.id === actor && !item.acknowledged)"
+          shape="pill"
+          class="justify-self-start"
+          @click="change({ kind: 'instructions', confirmed: true })"
+          ><CheckCircle2 aria-hidden="true" />Hinweise gelesen</Button
+        >
+        <Button
+          v-else
+          variant="outline"
+          size="sm"
+          shape="pill"
+          class="justify-self-start"
+          @click="change({ kind: 'instructions', confirmed: false })"
+          >Bestätigung zurücknehmen</Button
+        >
+      </template></Card
     >
     <Card v-if="row.lecturers.length" accent="pink" class="grid gap-3 rounded-2xl">
       <h3 class="font-display text-base font-bold tracking-tight">Zugewiesene Lehrkräfte</h3>
@@ -741,10 +780,12 @@ function formatDay(value: string) {
         class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-2 first-of-type:border-t-0 first-of-type:pt-0"
       >
         <Checkbox
-          v-if="actor === access.id && access.access_key"
+          v-if="(actor === access.id || row.can_manage) && access.access_key"
           :model-value="access.prepared"
           :disabled="busy"
-          @update:model-value="change({ kind: 'access' })"
+          @update:model-value="
+            (checked) => change({ kind: 'access', lecturerId: access.id, prepared: Boolean(checked) })
+          "
         >
           {{ access.display_name }} · Zugang geprüft &amp; vorhanden (z. B. Teams / Portal / Link)
         </Checkbox>
@@ -759,13 +800,17 @@ function formatDay(value: string) {
         class="flex flex-wrap items-center justify-between gap-2 border-t border-hairline/80 pt-2"
       >
         <Checkbox
-          v-if="actor === day.lecturer_id"
+          v-if="actor === day.lecturer_id || row.can_manage"
           :model-value="day.prepared"
-          :disabled="busy || day.prepared"
+          :disabled="busy"
           @update:model-value="
-            (checked) => {
-              if (checked && !day.prepared) change({ kind: 'day', day: day.day })
-            }
+            (checked) =>
+              change({
+                kind: 'day',
+                day: day.day,
+                lecturerId: day.lecturer_id,
+                prepared: Boolean(checked),
+              })
           "
         >
           {{ day.display_name }} · {{ formatDay(day.day) }} vorbereitet
@@ -885,9 +930,9 @@ function formatDay(value: string) {
             size="sm"
             shape="pill"
             :disabled="busy || taskBulkBusy || !bulkOpenTasks.length"
-            @click="bulkCompleteTasks(true)"
+            @click="bulkSetTaskStatus('prepared')"
           >
-            Erledigen ({{ bulkOpenTasks.length }})
+            Vorbereitet ({{ bulkOpenTasks.length }})
           </Button>
           <Button
             type="button"
@@ -895,9 +940,19 @@ function formatDay(value: string) {
             size="sm"
             shape="pill"
             :disabled="busy || taskBulkBusy || !bulkDoneTasks.length"
-            @click="bulkCompleteTasks(false)"
+            @click="bulkSetTaskStatus('open')"
           >
-            Wieder öffnen ({{ bulkDoneTasks.length }})
+            Nicht vorbereitet ({{ bulkDoneTasks.length }})
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            shape="pill"
+            :disabled="busy || taskBulkBusy || !bulkCancellableTasks.length"
+            @click="bulkSetTaskStatus('cancelled')"
+          >
+            Abgebrochen ({{ bulkCancellableTasks.length }})
           </Button>
           <template v-if="row.can_manage">
             <template v-if="taskBulkConfirmArchive && bulkArchivableTasks.length">
@@ -1000,9 +1055,11 @@ function formatDay(value: string) {
             />
             <div class="space-y-1">
               <div class="flex flex-wrap items-center gap-2">
-                <p>{{ task.title }}</p>
-                <Badge :variant="task.completed_at ? 'success' : 'warning'">
-                  {{ task.completed_at ? 'Erledigt' : 'Offen' }}
+                <p :class="taskStatus(task) === 'cancelled' ? 'text-muted-foreground line-through' : ''">
+                  {{ task.title }}
+                </p>
+                <Badge :variant="taskStatusMeta[taskStatus(task)].variant">
+                  {{ taskStatusMeta[taskStatus(task)].label }}
                 </Badge>
                 <Badge v-if="task.required" variant="outline">Erforderlich</Badge>
               </div>
@@ -1012,14 +1069,27 @@ function formatDay(value: string) {
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <Button
+            <div
               v-if="task.can_complete"
-              variant="tinted"
-              size="sm"
-              shape="pill"
-              @click="change({ kind: 'task', id: task.id })"
-              >{{ task.completed_at ? 'Wieder öffnen' : 'Erledigen' }}</Button
+              role="group"
+              :aria-label="`Status für ${task.title}`"
+              class="inline-flex flex-wrap items-center gap-1 rounded-full border border-hairline bg-surface-muted/40 p-0.5"
             >
+              <Button
+                v-for="opt in taskStatusOptions"
+                :key="opt.value"
+                type="button"
+                size="sm"
+                shape="pill"
+                :variant="taskStatus(task) === opt.value ? 'default' : 'ghost'"
+                class="min-h-8 px-2.5 text-xs"
+                :aria-pressed="taskStatus(task) === opt.value"
+                :disabled="busy || taskStatus(task) === opt.value"
+                @click="change({ kind: 'task', id: task.id, status: opt.value })"
+              >
+                {{ opt.label }}
+              </Button>
+            </div>
             <template v-if="row.can_manage">
               <Button variant="outline" size="sm" shape="pill" :disabled="busy" @click="startEditTask(task)">
                 Bearbeiten

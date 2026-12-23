@@ -1,9 +1,10 @@
 import { z } from 'zod'
+import { applyDocumentLocale, writeStoredLocale } from './i18n'
 import { scopedRpc, type RequestContext } from './scoped-rpc'
 import { assertCurrent } from './portal-setup'
 import { readProfileRoles } from './profile'
 import { cachedRead, invalidateQueryCache } from './query-cache'
-import { uiPreferencesSchema } from '../../shared/settings/ui-preferences-schema'
+import { uiPreferencesSchema, type UiPreferencesPatch } from '../../shared/settings/ui-preferences-schema'
 import { dashboardPreferencesSchema, type DashboardPreferences } from '../../shared/settings/personal-schema'
 import {
   academyAppearanceSchema,
@@ -25,12 +26,8 @@ export type Alerts = z.infer<typeof notificationPreferencesSchema>
 export type Channels = z.infer<typeof notificationChannelPreferencesSchema>
 
 function syncLanguage(language: Appearance['language']) {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.setItem('luminovia.language', language)
-  } catch {
-    /* Ignore storage quota or private-mode restrictions. */
-  }
+  writeStoredLocale(language)
+  applyDocumentLocale(language)
 }
 function write(ctx: SettingsContext) {
   ctx.signal.throwIfAborted()
@@ -74,6 +71,18 @@ export async function saveAppearance(ctx: SettingsContext, values: Appearance) {
   const saved = (ctx.academy ? academyAppearanceSchema : uiPreferencesSchema).parse(response)
   if (saved.theme !== patch.theme || saved.language !== patch.language) throw new Error('changed')
   syncLanguage(saved.language)
+  invalidateQueryCache('account-settings:appearance:')
+  return saved
+}
+export async function persistUiPreferencePatch(
+  ctx: SettingsContext,
+  patch: Pick<UiPreferencesPatch, 'theme' | 'language'>,
+) {
+  write(ctx)
+  const name = ctx.academy ? 'academy_save_appearance' : 'save_ui_preferences'
+  const response = await rpc(ctx, name, { p_patch: patch })
+  const saved = (ctx.academy ? academyAppearanceSchema : uiPreferencesSchema).parse(response)
+  if (patch.language !== undefined) syncLanguage(saved.language)
   invalidateQueryCache('account-settings:appearance:')
   return saved
 }

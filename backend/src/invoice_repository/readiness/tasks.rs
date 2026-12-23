@@ -25,6 +25,9 @@ pub(crate) struct Task {
     p_expected_version: i32,
     p_request_id: String,
 }
+fn default_true() -> bool {
+    true
+}
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts-bindings", ts(rename = "CompleteReadinessTaskInput"))]
@@ -34,6 +37,9 @@ pub(crate) struct Complete {
     p_completed: bool,
     p_expected_version: i32,
     p_request_id: String,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts-bindings", ts(optional))]
+    p_status: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -263,25 +269,94 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
     )
     .await
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TaskStatus {
+    Prepared,
+    Open,
+    Cancelled,
+}
+
+impl TaskStatus {
+    fn resolve(p_status: Option<&str>, p_completed: bool) -> Result<Self> {
+        match p_status {
+            None => Ok(if p_completed {
+                Self::Prepared
+            } else {
+                Self::Open
+            }),
+            Some("prepared") => Ok(Self::Prepared),
+            Some("open") => Ok(Self::Open),
+            Some("cancelled") => Ok(Self::Cancelled),
+            Some(_) => Err(BAD),
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Prepared => "prepared",
+            Self::Open => "open",
+            Self::Cancelled => "cancelled",
+        }
+    }
+
+    fn is_completed(self) -> bool {
+        matches!(self, Self::Prepared)
+    }
+}
+
 pub(super) async fn complete(db: &mut PgConnection, p: Complete) -> Result<Value> {
     account(db).await?;
     let key = id(&p.p_task_id)?;
+    let status = TaskStatus::resolve(p.p_status.as_deref(), p.p_completed)?;
     let run = dao::task_run(db, &key).await?.ok_or(DENIED)?;
-    let req=Request::begin(db,&run,&p.p_request_id,json!({"action":"task_completed","task":key,"completed":p.p_completed,"version":p.p_expected_version})).await?;
+    let payload = if p.p_status.is_some() {
+        json!({
+            "action": "task_completed",
+            "task": key,
+            "completed": status.is_completed(),
+            "status": status.as_str(),
+            "version": p.p_expected_version,
+        })
+    } else {
+        json!({
+            "action": "task_completed",
+            "task": key,
+            "completed": p.p_completed,
+            "version": p.p_expected_version,
+        })
+    };
+    let req = Request::begin(db, &run, &p.p_request_id, payload).await?;
     let (version, archived, previous) =
         dao::lock_completion(db, &key, &run).await?.ok_or(DENIED)?;
     if let Some(result) = req.prior(db).await? {
         return Ok(result);
     }
-    if archived || version != p.p_expected_version {
+    if version != p.p_expected_version {
         return Err(STALE);
     }
     let next = version.checked_add(1).ok_or(STALE)?;
-    let completed = p.p_completed.then(|| Timestamp::now().to_string());
-    if !dao::complete_task(db, &key, next, version, completed).await? {
+    let now = Timestamp::now().to_string();
+    let state = match status {
+        TaskStatus::Prepared => dao::CompletionState::Prepared(now),
+        TaskStatus::Open => dao::CompletionState::Open,
+        TaskStatus::Cancelled => dao::CompletionState::Cancelled(now),
+    };
+    if !dao::complete_task(db, &key, next, version, state).await? {
         return Err(STALE);
     }
-    req.record(db,&key,"task_completed",json!({"task_id":key,"completed":p.p_completed,"previous_completed_at":previous.as_deref().map(instant).transpose()?})).await
+    req.record(
+        db,
+        &key,
+        "task_completed",
+        json!({
+            "task_id": key,
+            "completed": status.is_completed(),
+            "status": status.as_str(),
+            "previous_archived": archived,
+            "previous_completed_at": previous.as_deref().map(instant).transpose()?,
+        }),
+    )
+    .await
 }
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -294,6 +369,9 @@ pub(crate) struct Instructions {
     p_course_run_id: String,
     p_instruction_version: i32,
     p_request_id: String,
+    #[serde(default = "default_true")]
+    #[cfg_attr(feature = "ts-bindings", ts(as = "Option<bool>", optional))]
+    p_confirmed: bool,
 }
 pub(super) async fn acknowledge(db: &mut PgConnection, p: Instructions) -> Result<Value> {
     let who = account(db).await?;
@@ -302,11 +380,16 @@ pub(super) async fn acknowledge(db: &mut PgConnection, p: Instructions) -> Resul
     }
     let run = id(&p.p_course_run_id)?;
     let version = p.p_instruction_version;
+    let action = if p.p_confirmed {
+        "instructions_acknowledged"
+    } else {
+        "instructions_reopened"
+    };
     let req = Request::begin(
         db,
         &run,
         &p.p_request_id,
-        json!({"action":"instructions_acknowledged","run":run,"version":version}),
+        json!({"action":action,"run":run,"version":version}),
     )
     .await?;
     if !dao::has_allocation(db, &run).await? {
@@ -318,21 +401,27 @@ pub(super) async fn acknowledge(db: &mut PgConnection, p: Instructions) -> Resul
     let instructions = dao::instructions(db, version)
         .await?
         .ok_or(ReadError::Conflict)?;
-    if instructions.trim().is_empty() {
-        return Err(ReadError::Conflict);
-    }
-    let key = if let Some(row) = dao::ack_receipt(db, version).await? {
-        row
+    if p.p_confirmed {
+        if instructions.trim().is_empty() {
+            return Err(ReadError::Conflict);
+        }
+        let key = if let Some(row) = dao::ack_receipt(db, version).await? {
+            row
+        } else {
+            dao::insert_ack_receipt(db, &run, version).await?
+        };
+        req.record(db, &key, action, json!({"instruction_version":version}))
+            .await
     } else {
-        dao::insert_ack_receipt(db, &run, version).await?
-    };
-    req.record(
-        db,
-        &key,
-        "instructions_acknowledged",
-        json!({"instruction_version":version}),
-    )
-    .await
+        let key = if let Some(row) = dao::ack_receipt(db, version).await? {
+            dao::delete_ack_receipt(db, &row, version).await?;
+            row
+        } else {
+            run.clone()
+        };
+        req.record(db, &key, action, json!({"instruction_version":version}))
+            .await
+    }
 }
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
@@ -458,4 +547,54 @@ pub(super) async fn escalate(db: &mut PgConnection, p: Escalate) -> Result<Value
     let key = task["id"].as_str().ok_or(INVALID)?;
     dao::save_escalation(db, &run, &p.p_issue, &p.p_fingerprint, key).await?;
     escalated(db, &p).await?.ok_or(STALE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn task_status_resolves_legacy_bool_and_three_state_values() {
+        assert_eq!(
+            TaskStatus::resolve(None, true).unwrap(),
+            TaskStatus::Prepared
+        );
+        assert_eq!(TaskStatus::resolve(None, false).unwrap(), TaskStatus::Open);
+        assert_eq!(
+            TaskStatus::resolve(Some("prepared"), false).unwrap(),
+            TaskStatus::Prepared
+        );
+        assert_eq!(
+            TaskStatus::resolve(Some("open"), true).unwrap(),
+            TaskStatus::Open
+        );
+        assert_eq!(
+            TaskStatus::resolve(Some("cancelled"), false).unwrap(),
+            TaskStatus::Cancelled
+        );
+        assert!(matches!(
+            TaskStatus::resolve(Some("invalid"), true),
+            Err(BAD)
+        ));
+    }
+
+    #[test]
+    fn complete_and_instructions_keep_backward_compatible_defaults() {
+        let complete: Complete = serde_json::from_value(json!({
+            "p_task_id": "00000000-0000-0000-0000-000000000001",
+            "p_completed": true,
+            "p_expected_version": 1,
+            "p_request_id": "00000000-0000-0000-0000-000000000002",
+        }))
+        .unwrap();
+        assert!(complete.p_status.is_none());
+
+        let ack: Instructions = serde_json::from_value(json!({
+            "p_course_run_id": "00000000-0000-0000-0000-000000000001",
+            "p_instruction_version": 1,
+            "p_request_id": "00000000-0000-0000-0000-000000000002",
+        }))
+        .unwrap();
+        assert!(ack.p_confirmed);
+    }
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { AtSign, Paperclip, Send, X } from 'lucide-vue-next'
-import { ref } from 'vue'
+import { AtSign, Paperclip, Send, Smile, X } from 'lucide-vue-next'
+import { defineAsyncComponent, nextTick, ref, type ComponentPublicInstance } from 'vue'
+import { formatChatBodyPreview, type StickerId } from '~/components/molecules/ChatMessageRow.vue'
 import Button from '~/components/ui/Button.vue'
 import FilePicker from '~/components/ui/FilePicker.vue'
 import Textarea from '~/components/ui/Textarea.vue'
@@ -8,7 +9,11 @@ import type { ChatAttachment } from '~/lib/chat-actions'
 import type { ChatMention, ChatMessage } from '~/lib/chat-history'
 import { acceptedFiles } from '~/lib/document-upload'
 
-defineProps<{
+const ChatEmojiStickerPicker = defineAsyncComponent(
+  () => import('~/components/molecules/ChatEmojiStickerPicker.vue'),
+)
+
+const props = defineProps<{
   attachment?: ChatAttachment
   retryFile?: File
   mentions: ChatMention[]
@@ -20,21 +25,75 @@ defineProps<{
 
 const draft = defineModel<string>('draft', { required: true })
 
-defineEmits<{
+const emit = defineEmits<{
   send: []
   reply: [id?: string]
   remove: []
   upload: [file: File]
   mention: []
+  sticker: [id: StickerId]
 }>()
 
 const showPicker = ref(false)
+const emojiLoaded = ref(false)
+const emojiOpen = ref(false)
+const textareaRef = ref<ComponentPublicInstance | HTMLTextAreaElement>()
+
+function resolveTextarea(): HTMLTextAreaElement | null {
+  const target = textareaRef.value
+  if (!target) return null
+  if (target instanceof HTMLTextAreaElement) return target
+  return target.$el instanceof HTMLTextAreaElement ? target.$el : null
+}
+
+function openEmojiPicker() {
+  emojiLoaded.value = true
+  emojiOpen.value = true
+}
+
+async function insertEmoji(emoji: string) {
+  const el = resolveTextarea()
+  const current = draft.value
+  const start = el?.selectionStart ?? current.length
+  const end = el?.selectionEnd ?? current.length
+  const next = current.slice(0, start) + emoji + current.slice(end)
+  if (next.length > 8000) return
+  draft.value = next
+  await nextTick()
+  const after = start + emoji.length
+  const target = resolveTextarea()
+  if (target) {
+    target.focus()
+    target.setSelectionRange(after, after)
+  }
+}
+
+function onPaste(event: ClipboardEvent) {
+  if (props.attachment || props.busy || props.hasFailure || props.loading) return
+  const items = event.clipboardData?.items
+  if (!items) return
+  for (const item of items) {
+    if (item.kind !== 'file') continue
+    const raw = item.getAsFile()
+    if (!raw) continue
+    const hasName = Boolean(raw.name?.trim())
+    const extension = raw.type.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'bin'
+    const file = hasName
+      ? raw
+      : new File([raw], `zwischenablage-${Date.now()}.${extension}`, {
+          type: raw.type || 'application/octet-stream',
+        })
+    if (!event.clipboardData?.getData('text/plain')) event.preventDefault()
+    emit('upload', file)
+    return
+  }
+}
 </script>
 
 <template>
   <form class="space-y-2 border-t p-3" @submit.prevent="$emit('send')">
     <div v-if="reply" class="flex items-center justify-between gap-2 rounded-md bg-muted px-2 text-xs">
-      <p class="truncate">Antwort an {{ reply.sender_name }} · {{ reply.body || 'Anhang' }}</p>
+      <p class="truncate">Antwort an {{ reply.sender_name }} · {{ formatChatBodyPreview(reply.body) }}</p>
       <Button
         size="icon"
         variant="ghost"
@@ -92,14 +151,34 @@ const showPicker = ref(false)
         @click="showPicker = !showPicker"
         ><Paperclip aria-hidden="true"
       /></Button>
+      <ChatEmojiStickerPicker
+        v-if="emojiLoaded"
+        v-model:open="emojiOpen"
+        :disabled="busy || hasFailure || loading"
+        @select-emoji="insertEmoji"
+        @select-sticker="$emit('sticker', $event)"
+      />
+      <Button
+        v-else
+        variant="ghost"
+        size="icon"
+        aria-label="Emojis und Sticker"
+        title="Emojis und Sticker"
+        :disabled="busy || hasFailure || loading"
+        @click="openEmojiPicker"
+      >
+        <Smile aria-hidden="true" />
+      </Button>
       <Textarea
+        ref="textareaRef"
         v-model="draft"
         rows="2"
         class="min-h-16 max-h-40"
         aria-label="Nachricht"
-        placeholder="Nachricht schreiben"
+        placeholder="Nachricht schreiben (Dateien per Drag & Drop oder Strg+V)"
         maxlength="8000"
         :disabled="busy || hasFailure"
+        @paste="onPaste"
       />
       <Button
         type="submit"

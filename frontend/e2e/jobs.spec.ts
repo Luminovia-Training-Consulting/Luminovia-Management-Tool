@@ -120,6 +120,8 @@ test('lecturer reviews the offer, confirms once and opens the accepted terms, at
         ])
       case 'commercial_access':
         return reply({ can_manage_finance: false })
+      case 'job_related_navigation':
+        return reply({ course_id: null })
       case 'invoice_history_overview':
         return reply({ totals: [totals], months: [{ ...totals, month: '2035-03' }] })
       case 'invoice_history':

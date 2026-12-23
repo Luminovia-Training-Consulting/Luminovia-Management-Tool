@@ -10,7 +10,7 @@ import {
   type EnquiryContext,
 } from '~/lib/enquiry-desk'
 import type { commandFailure } from '~/lib/review-command'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import ReviewStatus from '~/components/molecules/ReviewStatus.vue'
 import FieldLabel from '~/components/atoms/FieldLabel.vue'
 import Button from '~/components/ui/Button.vue'
@@ -32,10 +32,11 @@ const locked = computed(
 )
 </script>
 <template>
-  <PanelDrawer
+  <Dialog
     open
     :title="choices[form.action]"
     :description="item.payload.company_name + ' · ' + item.payload.topic"
+    class="max-h-[92dvh] w-[min(40rem,calc(100%-2rem))]"
     @update:open="
       (open) => {
         if (!open && !busy) $emit('close')
@@ -93,17 +94,18 @@ const locked = computed(
       <ReviewStatus :failure="failure" :busy="busy" @reload="$emit('reload')" />
     </form>
     <template #footer
-      ><div class="flex flex-wrap gap-2">
-        <Button v-if="stale" :disabled="busy" @click="$emit('reload')">Aktualisieren</Button>
+      ><div class="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" shape="pill" :disabled="busy" @click="$emit('close')">Abbrechen</Button>
+        <Button v-if="stale" shape="pill" :disabled="busy" @click="$emit('reload')">Aktualisieren</Button>
         <Button
           v-else
           type="submit"
           form="enquiry-decision"
+          shape="pill"
           :disabled="!valid || busy || (locked && failure?.key !== 'uncertain')"
           >{{ failure?.key === 'uncertain' ? 'Erneut versuchen' : choices[form.action] }}</Button
         >
-        <Button variant="outline" :disabled="busy" @click="$emit('close')">Abbrechen</Button>
       </div></template
     >
-  </PanelDrawer>
+  </Dialog>
 </template>

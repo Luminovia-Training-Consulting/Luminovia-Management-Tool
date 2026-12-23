@@ -89,4 +89,81 @@ describe('lecturer navigation, readiness checkboxes, and optional ownership', ()
     expect(startPlanningSource).toContain('Management (Team)')
     expect(startPlanningSource).toContain('<Disclosure')
   })
+
+  it('supports 3-state task status, reversible instruction confirmation, and management day/access overrides', async () => {
+    const taskId = '00000000-0000-4000-8000-000000000030'
+    const lecturerId = '00000000-0000-4000-8000-000000000040'
+    const hexKey = 'a'.repeat(32)
+    const { calls, ctx } = mockContext(taskId)
+    const course = {
+      id: runId,
+      can_manage: true,
+      can_acknowledge: true,
+      settings: { version: 1, instructions: 'Bitte prüfen', instruction_version: 4 },
+      checks: [],
+      tasks: [
+        {
+          id: taskId,
+          title: 'Folien',
+          required: true,
+          responsible_user_id: lecturerId,
+          responsible_name: 'Dozent',
+          due_at: null,
+          completed_at: null,
+          archived_at: null,
+          status: 'open',
+          version: 2,
+          can_complete: true,
+        },
+      ],
+      lecturers: [{ id: actorId, display_name: 'Ich', acknowledged: true }],
+      access_checks: [{ id: lecturerId, display_name: 'Dozent', access_key: hexKey, prepared: true }],
+      prepared_days: [
+        {
+          lecturer_id: lecturerId,
+          display_name: 'Dozent',
+          day: '2040-01-02',
+          schedule_key: hexKey,
+          prepared: true,
+        },
+      ],
+      responsible_people: [],
+    } as unknown as CourseReadiness
+
+    await changeReadiness(ctx, course, { kind: 'task', id: taskId, status: 'cancelled' })
+    expect(calls.at(-1)?.name).toBe('complete_readiness_task')
+    expect(calls.at(-1)?.args).toMatchObject({
+      p_task_id: taskId,
+      p_completed: false,
+      p_status: 'cancelled',
+      p_expected_version: 2,
+    })
+
+    await changeReadiness(ctx, course, { kind: 'instructions', confirmed: false })
+    expect(calls.at(-1)?.name).toBe('acknowledge_course_instructions')
+    expect(calls.at(-1)?.args).toMatchObject({
+      p_course_run_id: runId,
+      p_instruction_version: 4,
+      p_confirmed: false,
+    })
+
+    await changeReadiness(ctx, course, { kind: 'access', lecturerId, prepared: false })
+    expect(calls.at(-1)?.name).toBe('set_course_access_prepared')
+    expect(calls.at(-1)?.args).toEqual({
+      p_run_id: runId,
+      p_access_key: hexKey,
+      p_prepared: false,
+      p_lecturer_id: lecturerId,
+    })
+
+    await changeReadiness(ctx, course, { kind: 'day', day: '2040-01-02', lecturerId, prepared: false })
+    expect(calls.at(-1)?.name).toBe('mark_course_day_prepared')
+    expect(calls.at(-1)?.args).toEqual({
+      p_run_id: runId,
+      p_day: '2040-01-02',
+      p_schedule_key: hexKey,
+      p_prepared: false,
+      p_lecturer_id: lecturerId,
+    })
+  })
 })

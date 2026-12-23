@@ -35,7 +35,7 @@ export function adminLinks(roles: readonly string[], permissions: readonly strin
   add('operations', '/templates', 'Kursvorlagen', courses)
   add('operations', '/topics', 'Themen', has('taxonomy.manage'))
   add('operations', '/workbench', 'Kursabschluss', courses)
-  add('platform', '/control-center', 'Leitstelle', jobs)
+  add('operations', '/control-center', 'Leitstelle', jobs)
   add('operations', '/enquiries', 'Anfragen', management && organisations)
   add('operations', '/changes', 'Änderungsanträge', management)
   add('directory', '/admin/accounts', 'Konten und Rollen', has('users.manage'))
@@ -49,7 +49,7 @@ export function adminLinks(roles: readonly string[], permissions: readonly strin
   add('files', '/admin/files', 'Dateibibliothek', jobs || courses)
   add('platform', '/admin/audit', 'Aktivitätsprotokoll', has('audit.read') || has('audit.activity.read'))
   add('platform', '/admin/mail', 'E-Mail und Zustellung', has('mail.settings.manage'))
-  add('platform', '/admin/assignment-customer', 'Kundendaten bei Aufträgen', has('jobs.manage'))
+  add('operations', '/admin/assignment-customer', 'Kundendaten bei Aufträgen', has('jobs.manage'))
   add('platform', '/admin/deletions', 'Löschvorgänge', admin && has('users.manage'))
   add(
     'platform',

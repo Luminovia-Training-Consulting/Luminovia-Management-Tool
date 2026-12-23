@@ -11,23 +11,32 @@ function installationState() {
   const capabilities = shallowRef<Installation | null>(null)
   const state = ref<'loading' | 'ready' | 'denied' | 'unavailable'>('loading')
   const retry = ref(0)
+  let activeUserId = ''
   watch(
-    [() => session.value?.access_token, authenticated, retry],
-    (_, __, cleanup) => {
-      capabilities.value = null
-      state.value = 'loading'
+    [() => session.value?.user.id, authenticated, retry],
+    ([userId, isAuthenticated], _, cleanup) => {
       const actor = session.value
-      if (!client || !authenticated.value || !actor) {
+      if (!client || !isAuthenticated || !actor || !userId) {
+        activeUserId = ''
+        capabilities.value = null
         state.value = 'denied'
         return
       }
+      const sameUser = capabilities.value !== null && activeUserId === userId
+      if (!sameUser) {
+        capabilities.value = null
+        state.value = 'loading'
+      }
+      activeUserId = userId
       const controller = new AbortController()
       const { signal } = controller
       let timer: ReturnType<typeof setTimeout> | undefined
       const refresh = async () => {
         try {
           if (!navigator.onLine) throw new Error('offline')
-          const flags = await readInstallation({ client, session: actor, signal }, config)
+          const current = session.value
+          if (!current || current.user.id !== userId) throw new Error('denied')
+          const flags = await readInstallation({ client, session: current, signal }, config)
           if (signal.aborted) return
           capabilities.value = flags
           state.value = 'ready'

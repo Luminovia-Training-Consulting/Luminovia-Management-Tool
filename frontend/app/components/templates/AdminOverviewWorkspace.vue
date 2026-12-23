@@ -16,7 +16,7 @@ import type { AcademyManagedAccount } from '~/lib/academy-schema'
 import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
 import PageHeader from '~/components/atoms/PageHeader.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import AdminOverviewNav from '~/components/molecules/AdminOverviewNav.vue'
 import AcademyCreate from '~/components/organisms/AcademyCreate.vue'
@@ -140,11 +140,12 @@ async function submit(entry?: Creation, key?: string) {
       "
       @open-account="modal = $event"
     />
-    <PanelDrawer
+    <Dialog
       v-if="modal"
       :open="true"
       :title="modal.title"
       :description="'row' in modal ? modal.row.display_name : 'Akademieverwaltung'"
+      class="max-h-[92dvh] w-[min(44rem,calc(100%-2rem))]"
       @update:open="!$event && !busy && (modal = undefined)"
     >
       <AcademyGrants
@@ -170,6 +171,6 @@ async function submit(entry?: Creation, key?: string) {
           >Stand aktualisieren</Button
         >
       </Alert>
-    </PanelDrawer>
+    </Dialog>
   </div>
 </template>

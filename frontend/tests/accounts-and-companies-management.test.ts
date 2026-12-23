@@ -99,6 +99,107 @@ describe('PeopleRow', () => {
     expect(wrapper.findAll('button').some((btn) => btn.text().trim() === 'Konto aktivieren')).toBe(true)
     wrapper.unmount()
   })
+
+  it('displays email confirmation, pending invite, failed mail, and sign-in metadata badges', () => {
+    const confirmed = mount(PeopleRow, {
+      props: {
+        person: {
+          ...blockedPerson,
+          account: {
+            id: blockedPerson.id,
+            luminovia_user_id: 'LUM-001',
+            display_name: 'Anna Dozentin',
+            active: true,
+            roles: ['lecturer'],
+            can_assign_roles: true,
+            can_resend_setup: false,
+            email: 'anna@example.invalid',
+            email_confirmed_at: '2026-12-01T10:00:00Z',
+            last_sign_in_at: '2026-12-10T12:30:00Z',
+            invite_status: 'sent',
+            invite_sent_at: '2026-11-30T09:00:00Z',
+          },
+        },
+        inspect: false,
+        allowed: false,
+        busy: false,
+        blocked: false,
+        details: false,
+        expanded: false,
+        activation: false,
+      },
+    })
+    expect(confirmed.text()).toContain('anna@example.invalid')
+    expect(confirmed.text()).toContain('E-Mail bestätigt')
+    expect(confirmed.text()).toContain('Zuletzt aktiv')
+    confirmed.unmount()
+
+    const pending = mount(PeopleRow, {
+      props: {
+        person: {
+          ...blockedPerson,
+          account: {
+            id: blockedPerson.id,
+            luminovia_user_id: 'LUM-002',
+            display_name: 'Bernd Neu',
+            active: true,
+            roles: ['client'],
+            can_assign_roles: true,
+            can_resend_setup: true,
+            email: 'bernd@example.invalid',
+            email_confirmed_at: null,
+            last_sign_in_at: null,
+            invite_status: 'sent',
+            invite_sent_at: '2026-12-20T08:00:00Z',
+          },
+        },
+        inspect: false,
+        allowed: true,
+        busy: false,
+        blocked: false,
+        details: false,
+        expanded: false,
+        activation: false,
+      },
+    })
+    expect(pending.text()).toContain('Einladungsmail gesendet · Bestätigung offen')
+    expect(pending.text()).toContain('Noch nicht angemeldet')
+    expect(
+      pending.findAll('button').some((btn) => btn.text().includes('Bestätigungsmail erneut senden')),
+    ).toBe(true)
+    pending.unmount()
+
+    const failed = mount(PeopleRow, {
+      props: {
+        person: {
+          ...blockedPerson,
+          account: {
+            id: blockedPerson.id,
+            luminovia_user_id: 'LUM-003',
+            display_name: 'Clara Fehler',
+            active: true,
+            roles: ['client'],
+            can_assign_roles: true,
+            can_resend_setup: true,
+            email: 'clara@example.invalid',
+            email_confirmed_at: null,
+            last_sign_in_at: null,
+            invite_status: 'failed',
+            invite_sent_at: null,
+          },
+        },
+        inspect: false,
+        allowed: true,
+        busy: false,
+        blocked: false,
+        details: false,
+        expanded: false,
+        activation: false,
+      },
+    })
+    expect(failed.text()).toContain('Mail-Zustellung fehlgeschlagen')
+    failed.unmount()
+  })
 })
 
 describe('PeopleRowActions', () => {

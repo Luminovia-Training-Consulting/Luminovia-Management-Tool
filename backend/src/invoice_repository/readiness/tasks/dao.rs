@@ -348,6 +348,24 @@ pub(super) async fn insert_ack_receipt(
     Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
 }
 
+pub(super) async fn delete_ack_receipt(
+    db: &mut PgConnection,
+    id: &str,
+    version: i32,
+) -> Result<bool> {
+    let (sql, args) = statement(
+        Query::delete()
+            .from_table(("private", "start_ack_receipts"))
+            .and_where(Expr::col("id").eq(uuid(id)))
+            .and_where(Expr::col("instruction_version").eq(version)),
+    );
+    Ok(sqlx::query_with(sql, args)
+        .execute(db)
+        .await?
+        .rows_affected()
+        != 0)
+}
+
 pub(super) async fn lock_check_run(db: &mut PgConnection) -> Result<()> {
     let (sql, args) = statement(
         Query::select()
@@ -604,17 +622,35 @@ pub(super) async fn create_task(
     Ok(sqlx::query_scalar_with(sql, args).fetch_one(db).await?)
 }
 
-fn completion_query(key: &str, next: i32, prior: i32, completed: Option<String>) -> WithQuery {
+pub(super) enum CompletionState {
+    Prepared(String),
+    Open,
+    Cancelled(String),
+}
+
+fn completion_query(key: &str, next: i32, prior: i32, state: CompletionState) -> WithQuery {
     let mut write = Query::update();
     write.table(("private", "start_done_tasks"));
-    if completed.is_some() {
-        write
-            .value("completed_at", timestamp(completed))
-            .value("completed_by", Func::cust("auth.uid"));
-    } else {
-        write
-            .value("completed_at", Expr::null())
-            .value("completed_by", Expr::null());
+    // Keep completed_at first in SET to match learning_remaining_dao's WHEN prefix.
+    match state {
+        CompletionState::Prepared(now) => {
+            write
+                .value("completed_at", timestamp(Some(now)))
+                .value("completed_by", Func::cust("auth.uid"))
+                .value("archived_at", Expr::null());
+        }
+        CompletionState::Open => {
+            write
+                .value("completed_at", Expr::null())
+                .value("completed_by", Expr::null())
+                .value("archived_at", Expr::null());
+        }
+        CompletionState::Cancelled(now) => {
+            write
+                .value("completed_at", Expr::null())
+                .value("completed_by", Expr::null())
+                .value("archived_at", timestamp(Some(now)));
+        }
     }
     write
         .value("version", next)
@@ -629,9 +665,9 @@ pub(super) async fn complete_task(
     key: &str,
     next: i32,
     prior: i32,
-    completed: Option<String>,
+    state: CompletionState,
 ) -> Result<bool> {
-    let (sql, args) = statement(&completion_query(key, next, prior, completed));
+    let (sql, args) = statement(&completion_query(key, next, prior, state));
     Ok(sqlx::query_with(sql, args)
         .execute(db)
         .await?
@@ -640,7 +676,7 @@ pub(super) async fn complete_task(
 }
 
 pub(in crate::invoice_repository) fn task_signatures() -> &'static [&'static str] {
-    static SQL: LazyLock<[String; 4]> = LazyLock::new(|| {
+    static SQL: LazyLock<[String; 5]> = LazyLock::new(|| {
         [
             wire(update_task_query(
                 "",
@@ -657,11 +693,22 @@ pub(in crate::invoice_repository) fn task_signatures() -> &'static [&'static str
                 0,
             )),
             wire(create_task_query("", "", "", false, None)),
-            wire(completion_query("", 0, 0, Some(String::new()))),
-            wire(completion_query("", 0, 0, None)),
+            wire(completion_query(
+                "",
+                0,
+                0,
+                CompletionState::Prepared(String::new()),
+            )),
+            wire(completion_query("", 0, 0, CompletionState::Open)),
+            wire(completion_query(
+                "",
+                0,
+                0,
+                CompletionState::Cancelled(String::new()),
+            )),
         ]
     });
-    static LIST: LazyLock<[&str; 4]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
+    static LIST: LazyLock<[&str; 5]> = LazyLock::new(|| SQL.each_ref().map(String::as_str));
     &*LIST
 }
 

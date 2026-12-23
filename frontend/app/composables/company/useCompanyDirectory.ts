@@ -16,8 +16,10 @@ import {
   type CompanyEmployee,
   type CompanySetup,
 } from '~/lib/company-directory'
+import { deletionAccess } from '~/lib/entity-removal'
 import { freshFields, saveCompanyFields } from '~/lib/company-edits'
 import { deCollator } from '~/lib/format-cache'
+import { readAccounts, type AccountStatusMeta } from '~/lib/people-directory'
 
 function pager<T>() {
   const rows = shallowRef<T[]>([])
@@ -78,7 +80,10 @@ export function useCompanyDirectory() {
   const bulkBusy = ref(false)
   const canView = computed(() => !!client && !!session.value && companyAccess(permissions.value))
   const canViewMembers = computed(() => canView.value && rosterAccess(permissions.value))
+  const canDeleteCompanies = ref(false)
   const states = ref<Record<string, CompanySetup>>({})
+  const memberMeta = ref<Record<string, AccountStatusMeta>>({})
+  const memberMetaLoading = ref(false)
   const busy = ref('')
   const directory = shallowRef<CompanyContext>()
   const detail = shallowRef<CompanyContext>()
@@ -103,10 +108,10 @@ export function useCompanyDirectory() {
     create.value = edit.value = false
     contact.value = undefined
   }
-  async function saved() {
+  async function saved(_id?: string, customNotice?: string) {
     const person = contact.value !== undefined
     closeEdit()
-    notice.value = person ? 'Kontakt gespeichert.' : 'Unternehmen gespeichert.'
+    notice.value = customNotice || (person ? 'Kontakt gespeichert.' : 'Unternehmen gespeichert.')
     if (person) {
       contacts.clear()
       loadContacts()
@@ -163,11 +168,52 @@ export function useCompanyDirectory() {
     const ctx = detail.value
     const id = selected.value?.id
     if (!ctx || !id || !canViewMembers.value) return
-    if (reset) members.clear()
-    void members.load(ctx, () => readCompanyEmployees(ctx, id, members.rows.value))
+    if (reset) {
+      members.clear()
+      memberMeta.value = {}
+    }
+    void members
+      .load(ctx, () => readCompanyEmployees(ctx, id, members.rows.value))
+      .then(() => loadMemberMeta(false))
   }
   function refreshMembers() {
     loadMembers(true)
+  }
+
+  async function loadMemberMeta(force = false) {
+    const ctx = detail.value
+    if (!ctx || !canViewMembers.value || memberMetaLoading.value) return
+    const targets = members.rows.value.filter((row) => force || !memberMeta.value[row.id])
+    if (!targets.length) return
+    memberMetaLoading.value = true
+    const next: Record<string, AccountStatusMeta> = { ...memberMeta.value }
+    let index = 0
+    const worker = async () => {
+      while (index < targets.length && !ctx.signal.aborted) {
+        const current = targets[index++]!
+        try {
+          const result = await readAccounts(ctx.client, ctx.session, current.id, 0, ctx.signal)
+          const match = result.rows.find((row) => row.id === current.id)?.account
+          if (match && !ctx.signal.aborted) {
+            next[current.id] = {
+              email: match.email,
+              email_confirmed_at: match.email_confirmed_at,
+              last_sign_in_at: match.last_sign_in_at,
+              invite_status: match.invite_status,
+              invite_sent_at: match.invite_sent_at,
+            }
+          }
+        } catch {
+          // Keep existing display if individual status lookup fails or is unauthorized.
+        }
+      }
+    }
+    try {
+      await Promise.all(Array.from({ length: Math.min(4, targets.length) }, () => worker()))
+      if (!ctx.signal.aborted) memberMeta.value = next
+    } finally {
+      if (!ctx.signal.aborted) memberMetaLoading.value = false
+    }
   }
 
   async function toggleCompanyBlock(company: Company) {
@@ -251,6 +297,7 @@ export function useCompanyDirectory() {
       selected.value = undefined
       selectedIds.value = []
       directory.value = undefined
+      canDeleteCompanies.value = false
       closeEdit()
       notice.value = ''
       blockError.value = ''
@@ -262,13 +309,21 @@ export function useCompanyDirectory() {
       if (!client || !session.value || !canView.value) return
       const controller = new AbortController()
       cleanup(() => controller.abort())
-      directory.value = {
+      const nextDirectory: CompanyContext = {
         client,
         session: session.value,
         permissions: permissions.value,
         signal: controller.signal,
       }
+      directory.value = nextDirectory
       void loadCompanies()
+      void deletionAccess(nextDirectory)
+        .then((access) => {
+          if (!controller.signal.aborted) canDeleteCompanies.value = access.kinds.includes('organisation')
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) canDeleteCompanies.value = false
+        })
     },
     { immediate: true, flush: 'sync' },
   )
@@ -283,6 +338,8 @@ export function useCompanyDirectory() {
       contacts.clear()
       members.clear()
       states.value = {}
+      memberMeta.value = {}
+      memberMetaLoading.value = false
       busy.value = ''
       detail.value = undefined
       if (!row || !directory.value) return
@@ -303,7 +360,10 @@ export function useCompanyDirectory() {
     const action = states.value[member.id] === 'eligible' ? 'send' : 'check'
     try {
       const result = await companySetup(ctx, row, member, action)
-      if (!ctx.signal.aborted) states.value[member.id] = result
+      if (!ctx.signal.aborted) {
+        states.value[member.id] = result
+        void loadMemberMeta(true)
+      }
     } catch (error) {
       if (!ctx.signal.aborted) states.value[member.id] = companyFailure(error)
     } finally {
@@ -328,7 +388,10 @@ export function useCompanyDirectory() {
     blockError,
     canView,
     canViewMembers,
+    canDeleteCompanies,
     states,
+    memberMeta,
+    memberMetaLoading,
     busy,
     directory,
     detail,
@@ -343,6 +406,7 @@ export function useCompanyDirectory() {
     loadCompanies,
     loadContacts,
     loadMembers,
+    loadMemberMeta,
     toggleCompanyBlock,
     bulkSetArchived,
     toggleSelect,

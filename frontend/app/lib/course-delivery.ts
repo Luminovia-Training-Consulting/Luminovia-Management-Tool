@@ -68,6 +68,7 @@ const viewSchema = z.object({
   organisation_id: uuid.nullable(),
   revision: z.int().nonnegative(),
   can_edit: z.boolean(),
+  can_admin_override: z.boolean().optional(),
   overrides_enabled: z.boolean(),
   defaults: config.nullable(),
   sessions: z.array(
@@ -81,6 +82,12 @@ const viewSchema = z.object({
   ),
 })
 export type DeliveryView = z.infer<typeof viewSchema>
+export function canEditDelivery(view: Pick<DeliveryView, 'can_edit' | 'can_admin_override'>) {
+  return view.can_edit || Boolean(view.can_admin_override)
+}
+export function isDeliveryAdminOverride(view: Pick<DeliveryView, 'can_edit' | 'can_admin_override'>) {
+  return !view.can_edit && Boolean(view.can_admin_override)
+}
 export type DeliveryDraft = {
   defaults: DeliveryConfig
   overrides_enabled: boolean
@@ -100,7 +107,10 @@ export function parseDelivery(data: unknown, run: Run) {
       throw new Error('changed')
     byId.delete(slot.id)
   }
-  if (byId.size || (view.can_edit && (!view.defaults || view.organisation_id !== run.organisation_id)))
+  if (
+    byId.size ||
+    (canEditDelivery(view) && (!view.defaults || view.organisation_id !== run.organisation_id))
+  )
     throw new Error('changed')
   return view
 }
@@ -108,7 +118,7 @@ export function locationLabel(location: CourseVenue['details']) {
   return [location.name, location.city, location.room].filter(Boolean).join(' · ')
 }
 export function deliveryDraft(view: DeliveryView): DeliveryDraft {
-  if (!view.can_edit || !view.defaults?.mode) throw new Error('denied')
+  if (!canEditDelivery(view) || !view.defaults?.mode) throw new Error('denied')
   return { defaults: { ...view.defaults }, overrides_enabled: view.overrides_enabled, overrides: {} }
 }
 const inputConfig = config.omit({ venue: true })
@@ -120,11 +130,12 @@ function input(value: DeliveryConfig) {
 }
 export function deliveryRequest(run: Run, view: DeliveryView, draft: DeliveryDraft) {
   const current = parseDelivery(view, run)
-  if (!current.can_edit || run.archived_at) throw new Error('denied')
+  if (!canEditDelivery(current) || run.archived_at) throw new Error('denied')
   mode.parse(draft.defaults.mode)
   const patches = Object.entries(draft.overrides)
   if (patches.length > 60 || patches.some(([id]) => !current.sessions.some((slot) => slot.id === id)))
     throw new Error('changed')
+  const override = isDeliveryAdminOverride(current)
   return {
     p_course_run_id: uuid.parse(run.id),
     p_expected_revision: current.revision,
@@ -135,17 +146,17 @@ export function deliveryRequest(run: Run, view: DeliveryView, draft: DeliveryDra
         patches.map(([key, value]) => [key, value === null ? null : input(value)]),
       ),
     },
+    ...(override ? { p_admin_override: true } : {}),
   }
 }
 type DeliveryRpcName = Extract<
   import('./scoped-rpc').NativeRpcName,
   'training_delivery_view' | 'save_training_delivery' | 'training_venue_directory' | 'save_training_venue'
 >
-async function rpc<K extends DeliveryRpcName>(
-  ctx: PlannerContext,
-  name: K,
-  args: import('./scoped-rpc').NativeRpcArgs<K>,
-) {
+type DeliveryRpcArgs<K extends DeliveryRpcName> = K extends 'save_training_delivery'
+  ? import('./scoped-rpc').NativeRpcArgs<K> & { p_admin_override?: boolean }
+  : import('./scoped-rpc').NativeRpcArgs<K>
+async function rpc<K extends DeliveryRpcName>(ctx: PlannerContext, name: K, args: DeliveryRpcArgs<K>) {
   if (name !== 'training_delivery_view' && name !== 'save_training_delivery' && !mayPlan(ctx.permissions))
     throw new Error('denied')
   const { client, session, signal } = ctx
@@ -173,7 +184,7 @@ export async function saveDelivery(ctx: PlannerContext, run: Run, view: Delivery
   return saved
 }
 export async function readVenues(ctx: PlannerContext, view: DeliveryView) {
-  if (!view.can_edit || !view.organisation_id) throw new Error('denied')
+  if (!canEditDelivery(view) || !view.organisation_id) throw new Error('denied')
   const orgId = uuid.parse(view.organisation_id)
   return cachedRead(
     { userId: ctx.session.user.id, key: 'venues:' + orgId, ttlMs: 30_000, signal: ctx.signal },
@@ -200,7 +211,7 @@ export function venueDraft(zone: string | null) {
 }
 export type VenueDraft = ReturnType<typeof venueDraft>
 export async function createVenue(ctx: PlannerContext, view: DeliveryView, draft: VenueDraft) {
-  if (!view.can_edit || !view.organisation_id) throw new Error('denied')
+  if (!canEditDelivery(view) || !view.organisation_id) throw new Error('denied')
   const data = details.parse(draft)
   const name = z.string().trim().min(1).max(160)
   const required = {

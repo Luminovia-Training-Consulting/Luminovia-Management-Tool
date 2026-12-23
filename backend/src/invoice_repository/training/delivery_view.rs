@@ -195,6 +195,14 @@ pub(super) async fn for_plan(
 ) -> Result<(Value, bool, bool), ReadError> {
     render(db, id, true).await
 }
+async fn is_admin_or_owner(db: &mut PgConnection) -> Result<bool, ReadError> {
+    let roles: Vec<String> = crate::invoice_repository::projection_dao::reader_roles()
+        .scalar_all(&mut *db)
+        .await?;
+    Ok(roles
+        .iter()
+        .any(|r| matches!(r.as_str(), "admin" | "owner")))
+}
 async fn render(
     db: &mut PgConnection,
     id: &str,
@@ -202,7 +210,8 @@ async fn render(
 ) -> Result<(Value, bool, bool), ReadError> {
     let r = dao::run(db, id).await?.ok_or(ReadError::Denied)?;
     let org_id = r.try_get::<Option<&str>, _>("organisation_id")?;
-    let manager = r.try_get::<bool, _>("manager")? || dao::is_company_manager(db, org_id).await?;
+    let courses_manager = r.try_get::<bool, _>("manager")?;
+    let manager = courses_manager || dao::is_company_manager(db, org_id).await?;
     if require_manager && !manager {
         return Err(ReadError::Denied);
     }
@@ -262,10 +271,15 @@ async fn render(
         .result()
         .or_else(|| base["mode"].as_str())
         .unwrap_or(delivery_type);
+    let can_admin_override = if courses_manager {
+        is_admin_or_owner(db).await?
+    } else {
+        false
+    };
     Ok((
         json!({"organisation_id":if manager{org_id}else{None},
  "revision":r.try_get::<Option<i32>,_>("revision")?.unwrap_or_default(),"mode":mode,"can_edit":manager&&!locked,
- "overrides_enabled":enabled,"defaults":manager.then_some(&base),"sessions":sessions}),
+ "can_admin_override":can_admin_override,"overrides_enabled":enabled,"defaults":manager.then_some(&base),"sessions":sessions}),
         published,
         company,
     ))

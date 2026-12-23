@@ -449,5 +449,28 @@ describe('Role-aware navigation and finance route resolution', () => {
     expect(activeFor('/people')).toEqual(['/admin'])
     expect(activeFor('/admin/contracts')).toEqual(['/admin'])
     expect(activeFor('/admin/audit')).toEqual(['/admin'])
+
+    const adminGroups = navigation(
+      internalLms,
+      [...grants, 'finance.manage'],
+      new Set([...fullPortal, '/admin/finance', '/client/finance']),
+      '/admin/finance',
+      false,
+      ['admin'],
+    )
+    expect(adminGroups.find((g) => g.label === 'Verwaltung')?.items.map((i) => i.to)).toContain(
+      '/admin/finance',
+    )
+    expect(adminGroups.find((g) => g.label === 'Aufträge und Konto')?.items.map((i) => i.to)).not.toContain(
+      '/admin/finance',
+    )
+    const lecturerGroups = navigation(internalLms, [], fullPortal, '/finance', false, ['lecturer'])
+    expect(lecturerGroups.find((g) => g.label === 'Aufträge und Konto')?.items.map((i) => i.to)).toContain(
+      '/finance',
+    )
+    const clientGroups = navigation(internalLms, [], fullPortal, '/client/finance', false, ['client'])
+    expect(clientGroups.find((g) => g.label === 'Aufträge und Konto')?.items.map((i) => i.to)).toContain(
+      '/client/finance',
+    )
   })
 })

@@ -113,7 +113,7 @@ it('refuses to proceed after a session change or cancellation', async () => {
   expect(await resendSetup(client, session, grants, person, '', AbortSignal.abort())).toBe('unavailable')
   expect(resetPasswordForEmail).not.toHaveBeenCalled()
 })
-it('reads additional account pages without caching email and supports company setup', async () => {
+it('reads additional account pages retaining email metadata and supports company setup', async () => {
   const { client, invoke, signal, resetPasswordForEmail } = fixture()
   const company = { ...target, roles: ['client'] }
   invoke
@@ -121,7 +121,7 @@ it('reads additional account pages without caching email and supports company se
     .mockResolvedValueOnce({ data: { items: [company] }, error: null })
   const page = await readAccounts(client, session, '', 25, signal)
   expect(page.total).toBe(26)
-  expect(JSON.stringify(page)).not.toContain(target.email)
+  expect(page.rows[0]?.account?.email).toBe(target.email)
   expect(invoke.mock.calls[0]?.[0]).toContain('&offset=25')
   expect(
     await resendSetup(client, session, ['users.roles.manage', 'users.manage'], page.rows[0]!, '', signal),

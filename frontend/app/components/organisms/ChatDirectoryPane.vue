@@ -62,6 +62,11 @@ const emit = defineEmits<{
 const selecting = ref(false)
 const picked = shallowRef<string[]>([])
 const pending = shallowRef<string[]>([])
+const sortedVisible = computed(() => {
+  const lounge = props.visible.filter((room) => room.kind === 'general')
+  if (!lounge.length) return props.visible
+  return [...lounge, ...props.visible.filter((room) => room.kind !== 'general')]
+})
 const archivablePicked = computed(() =>
   picked.value.filter((roomId) => {
     const item = props.rooms.find((room) => room.id === roomId)
@@ -77,7 +82,7 @@ function toggle(roomId: string) {
     : [...picked.value, roomId]
 }
 function selectAllVisible() {
-  picked.value = props.visible.map((room) => room.id)
+  picked.value = sortedVisible.value.map((room) => room.id)
 }
 function clearPicked() {
   picked.value = []
@@ -162,6 +167,28 @@ function pendingTitle() {
             /></Button>
           </div>
         </div>
+        <div
+          v-if="loungeAvailable"
+          class="space-y-1.5 rounded-2xl border p-2.5 surface-tone tone-blue shadow-2xs"
+          :class="loungeActive ? 'border-primary/50 ring-1 ring-primary/35' : 'border-tone/35'"
+        >
+          <div class="flex items-center justify-between gap-2 px-1">
+            <span class="text-[0.6875rem] font-semibold tracking-[0.1em] text-tone uppercase">
+              Angehefteter Teamraum
+            </span>
+            <Badge variant="tone" class="px-2 py-0.5 text-[0.625rem]">Team</Badge>
+          </div>
+          <Button
+            :variant="loungeActive ? 'default' : 'tinted'"
+            shape="pill"
+            class="w-full justify-start font-semibold"
+            :disabled="actionBusy"
+            :aria-pressed="loungeActive"
+            @click="$emit('open-lounge')"
+          >
+            <GraduationCap aria-hidden="true" /> Dozierenden-Lounge
+          </Button>
+        </div>
         <Button
           variant="tinted"
           shape="pill"
@@ -172,17 +199,6 @@ function pendingTitle() {
         >
           <UsersRound aria-hidden="true" /> Gruppen &amp; Einladungen
         </Button>
-        <Button
-          v-if="loungeAvailable"
-          :variant="loungeActive ? 'default' : 'tinted'"
-          shape="pill"
-          class="w-full justify-start"
-          :disabled="actionBusy"
-          :aria-pressed="loungeActive"
-          @click="$emit('open-lounge')"
-        >
-          <GraduationCap aria-hidden="true" /> Dozierenden-Lounge
-        </Button>
         <div v-if="selecting" class="grid gap-2" role="status">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-sm">{{ picked.length }} ausgewählt</span>
@@ -191,7 +207,7 @@ function pendingTitle() {
                 size="sm"
                 variant="outline"
                 shape="pill"
-                :disabled="!visible.length || actionBusy"
+                :disabled="!sortedVisible.length || actionBusy"
                 @click="selectAllVisible"
                 >Alle auswählen</Button
               >
@@ -290,9 +306,9 @@ function pendingTitle() {
       <div class="min-h-0 flex-1 overflow-y-auto">
         <AsyncState v-if="directoryError" :state="directoryError" @retry="$emit('refresh')" />
         <AsyncState v-else-if="directoryLoading && !rooms.length" state="loading" />
-        <AsyncState v-else-if="!visible.length" state="empty" message="Keine passenden Gespräche." />
+        <AsyncState v-else-if="!sortedVisible.length" state="empty" message="Keine passenden Gespräche." />
         <ul v-else class="divide-y divide-hairline/80">
-          <li v-for="room in visible" :key="room.id">
+          <li v-for="room in sortedVisible" :key="room.id">
             <ChatRoomRow
               :room="room"
               :selected="selectedId === room.id"

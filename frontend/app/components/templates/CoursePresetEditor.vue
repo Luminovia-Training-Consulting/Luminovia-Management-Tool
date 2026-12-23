@@ -11,7 +11,7 @@ import {
 import type { CompanyContact } from '~/lib/company-directory'
 import { modes, platforms, locationLabel } from '~/lib/course-delivery'
 import { useCourseQuery } from '~/composables/useCourseQuery'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 import CourseFeedback from '~/components/molecules/CourseFeedback.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import Input from '~/components/ui/Input.vue'
@@ -73,10 +73,13 @@ async function submit() {
 </script>
 <template>
   <Button variant="outline" @click="open = true">Firmenvorgaben für Kurse</Button>
-  <PanelDrawer
-    v-model:open="open"
+  <Dialog
+    v-if="open"
+    :open="open"
     title="Firmenvorgaben"
     description="Vorgaben lassen sich bei der Kursplanung übernehmen. Bereits geplante Kurse behalten ihre Einstellungen."
+    class="max-h-[92dvh] w-[min(46rem,calc(100%-2rem))]"
+    @update:open="open = $event"
   >
     <div class="grid gap-3 text-sm">
       <CourseFeedback :notice="notice" :warning="warning" @reload="reload" />
@@ -173,5 +176,5 @@ async function submit() {
         </fieldset>
       </form>
     </div>
-  </PanelDrawer>
+  </Dialog>
 </template>

@@ -1,15 +1,15 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import { assertCurrent } from './portal-setup'
 import {
+  BUSY_RETRY_DELAYS_MS,
   RPC_TIMEOUT_MS,
-  isBusyRpcError,
+  isAuthTokenError,
+  resolveCurrentSession,
+  shouldRetryBusyRpc,
   sleepAbortable,
   type NativeRpcArgs,
   type NativeRpcName,
   type ScopedRpc,
 } from './scoped-rpc'
-
-const BUSY_RETRY_DELAYS_MS = [250, 750] as const
 
 export type SessionRpcArgs<R extends string> = [R] extends [NativeRpcName]
   ? NativeRpcArgs<R>
@@ -24,25 +24,36 @@ export async function sessionRequestRaw(
   rowId?: string,
 ): Promise<unknown> {
   signal.throwIfAborted()
-  await assertCurrent(client, session)
+  let activeSession = (await resolveCurrentSession(client, session)).session
   signal.throwIfAborted()
-  for (let attempt = 0; ; attempt++) {
+  let tokenRetried = false
+  let busyAttempt = 0
+  for (;;) {
     const query = client.rpc(name, args)
     const { data, error, status } = await (rowId ? query.eq('id', rowId) : query)
-      .setHeader('Authorization', 'Bearer ' + session.access_token)
+      .setHeader('Authorization', 'Bearer ' + activeSession.access_token)
       .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(RPC_TIMEOUT_MS)]))
     signal.throwIfAborted()
     if (!error) {
-      await assertCurrent(client, session)
+      await resolveCurrentSession(client, activeSession)
       signal.throwIfAborted()
       return data
     }
-    const delay = BUSY_RETRY_DELAYS_MS[attempt]
-    if (delay === undefined || !isBusyRpcError(error, status)) {
+    if (!tokenRetried && isAuthTokenError(error, status)) {
+      const resolved = await resolveCurrentSession(client, activeSession)
+      signal.throwIfAborted()
+      if (resolved.rotated) {
+        activeSession = resolved.session
+        tokenRetried = true
+        continue
+      }
+    }
+    const delay = BUSY_RETRY_DELAYS_MS[busyAttempt++]
+    if (delay === undefined || !shouldRetryBusyRpc(error, status, args)) {
       throw Object.assign(new Error('request_failed'), { code: error.code, status })
     }
     await sleepAbortable(delay, signal)
-    await assertCurrent(client, session)
+    activeSession = (await resolveCurrentSession(client, activeSession)).session
     signal.throwIfAborted()
   }
 }

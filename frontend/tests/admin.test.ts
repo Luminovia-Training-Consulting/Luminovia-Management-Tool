@@ -107,6 +107,9 @@ it('exposes independent directory, activity, and platform authority without enab
     '/admin/platform/lms',
   )
   expect(adminLinks(['admin'], []).map((item) => item.to)).not.toContain('/admin/reset')
+  const jobLinks = adminLinks(['management'], ['jobs.manage'])
+  expect(jobLinks.find((item) => item.to === '/control-center')?.area).toBe('operations')
+  expect(jobLinks.find((item) => item.to === '/admin/assignment-customer')?.area).toBe('operations')
 })
 it('uses half-open local dates, preserving the DST transition and rejecting wide or reversed windows', () => {
   const range = auditRange(filter)

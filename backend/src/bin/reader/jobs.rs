@@ -2,7 +2,7 @@
 use super::{
     Projection,
     commands::{Commands, scalar_field, uid},
-    reader_scope::{grant, teaching_role},
+    reader_scope::{any_role, grant, teaching_role},
 };
 use sea_query::{
     Expr, ExprTrait,
@@ -201,12 +201,18 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
         )],
     )?;
     let actor = || Expr::col("actor_id").eq(uid());
-    let draft = Expr::exists(
+    let matching_editable = Expr::exists(
         Query::select()
             .expr(Expr::val(1))
             .from_as(("public", "jobs"), "j")
             .and_where(Expr::col(("j", "id")).equals(("job_matching_requirements", "job_id")))
-            .and_where(Expr::col(("j", "status")).eq("draft"))
+            .and_where(
+                Expr::col(("j", "status"))
+                    .eq("draft")
+                    .or(Expr::col(("j", "status"))
+                        .is_in(["published", "filled"])
+                        .and(any_role(&["admin", "owner"]))),
+            )
             .take(),
     );
     let audit = actor().and(Expr::col("action").is_in([
@@ -266,7 +272,9 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
                 "jobs",
                 "id,lifecycle_version,capacity",
                 "public.jobs",
-                Expr::col("status").eq("draft"),
+                Expr::col("status").eq("draft").or(Expr::col("status")
+                    .is_in(["published", "filled"])
+                    .and(any_role(&["admin", "owner"]))),
                 "select,update(capacity,lifecycle_version)",
             ),
             (
@@ -274,7 +282,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
                 "job_id,qualification_topics,teaching_languages,\
                 document_evidence_required",
                 "private.job_matching_requirements",
-                draft,
+                matching_editable,
                 "select,insert,update(qualification_topics,teaching_languages,\
                 document_evidence_required)",
             ),

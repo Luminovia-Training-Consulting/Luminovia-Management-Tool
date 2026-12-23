@@ -129,4 +129,11 @@ describe('structured delivery setup', () => {
     abortSignal.mockResolvedValueOnce({ data: [item, { ...item, id: org, archived_at: slot.starts_at }] })
     expect(await readVenues(ctx, view)).toEqual([item])
   })
+  it('supports admin override only when can_edit is false and can_admin_override is true', () => {
+    const overrideView = parseDelivery({ ...view, can_edit: false, can_admin_override: true }, run)
+    const draft = deliveryDraft(overrideView)
+    expect(deliveryRequest(run, overrideView, draft)).toMatchObject({ p_admin_override: true })
+    const normalDraft = deliveryDraft(view)
+    expect(deliveryRequest(run, view, normalDraft)).not.toHaveProperty('p_admin_override')
+  })
 })

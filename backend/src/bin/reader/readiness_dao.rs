@@ -78,6 +78,7 @@ pub(super) fn start_tasks() -> SelectStatement {
             .columns([
                 ("t", "due_at"),
                 ("t", "completed_at"),
+                ("t", "archived_at"),
                 ("t", "version"),
                 ("t", "created_at"),
             ])
@@ -90,7 +91,6 @@ pub(super) fn start_tasks() -> SelectStatement {
         "p",
         Expr::col(("p", "id")).equals(("t", "responsible_user_id")),
     )
-    .and_where(Expr::col(("t", "archived_at")).is_null())
     .take()
 }
 

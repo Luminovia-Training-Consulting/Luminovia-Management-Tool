@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { ref, shallowRef, computed, defineAsyncComponent, watch } from 'vue'
+import { ref, shallowRef, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from '#app'
 import { CalendarClock } from 'lucide-vue-next'
 import { z } from 'zod'
 import { DateTime } from 'luxon'
 import { getDateTimeFormatter } from '~/lib/format-cache'
-import { cachedRead, invalidateQueryCache } from '~/lib/query-cache'
+import {
+  cachedRead,
+  invalidateQueryCache,
+  invalidateQueryCacheForUser,
+  peekCached,
+  scopedCacheKey,
+  swrRead,
+} from '~/lib/query-cache'
 import { agendaRange } from '~/lib/agenda-tools'
 import { globalEventCalendarFile } from '../../../shared/calendar/ical'
 import { saveBlob } from '~/lib/document-download'
@@ -16,6 +23,7 @@ import { usePortalAuth } from '~/composables/usePortalAuth'
 import {
   calendarDate,
   dayKey,
+  deduplicateAgendaRows,
   filterAgenda,
   localDay,
   windowRows,
@@ -32,12 +40,13 @@ import AgendaSearchBar from '~/components/molecules/AgendaSearchBar.vue'
 import AgendaCompactHeader from '~/components/molecules/AgendaCompactHeader.vue'
 import AgendaResults from '~/components/organisms/AgendaResults.vue'
 import AgendaDetailPanel from '~/components/organisms/AgendaDetailPanel.vue'
-import { monthDays, monthlyAppointments, readColors } from '~/lib/agenda-display'
-import { useCourseQuery } from '~/composables/useCourseQuery'
+import { monthDays, monthlyAppointments, readColors, type Palette } from '~/lib/agenda-display'
 
 const AppointmentEditor = defineAsyncComponent(() => import('~/components/templates/AppointmentEditor.vue'))
 const AgendaTools = defineAsyncComponent(() => import('./AgendaTools.vue'))
 const AgendaAvailability = defineAsyncComponent(() => import('./AgendaAvailability.vue'))
+
+const COLOR_PREFS_TTL_MS = 5 * 60_000
 
 const props = defineProps<{ compact?: boolean }>()
 const availabilityOpen = ref(false)
@@ -46,6 +55,16 @@ const { session, authenticated, permissions } = usePortalAuth()
 const route = useRoute()
 const router = useRouter()
 const today = dayKey(new Date())
+const desktopQuery = typeof window === 'undefined' ? undefined : window.matchMedia('(min-width: 80rem)')
+const isDesktop = ref(Boolean(desktopQuery?.matches))
+function onViewportResize() {
+  isDesktop.value = Boolean(desktopQuery?.matches)
+}
+onMounted(() => {
+  onViewportResize()
+  desktopQuery?.addEventListener('change', onViewportResize)
+})
+onUnmounted(() => desktopQuery?.removeEventListener('change', onViewportResize))
 const day = computed(() =>
   !props.compact && calendarDate(route.query.day) ? String(route.query.day) : today,
 )
@@ -69,7 +88,45 @@ const range = computed(() =>
     ? agendaRange(days.value[0]!, days.value.at(-1)!, zone.value)
     : agendaRange(day.value, dayKey(localDay(first.value, 6)), zone.value),
 )
-const { value: palette } = useCourseQuery(() => (props.compact ? '' : 'colors'), readColors)
+const palette = shallowRef<Palette>()
+watch(
+  [() => (authenticated.value ? session.value?.user.id : undefined), () => props.compact],
+  ([actor, isCompact], _, cleanup) => {
+    if (!actor || !client || !session.value || isCompact) {
+      palette.value = undefined
+      return
+    }
+    const controller = new AbortController()
+    cleanup(() => controller.abort())
+    const key = scopedCacheKey(actor, 'agenda-colors')
+    const cached = peekCached<Palette>(key)
+    if (cached !== undefined) palette.value = cached
+    void swrRead(
+      key,
+      COLOR_PREFS_TTL_MS,
+      (signal) => {
+        const latest = session.value
+        if (!latest || latest.user.id !== actor) return Promise.reject(new Error('denied'))
+        return readColors({ client, session: latest, signal })
+      },
+      (fresh) => {
+        if (!controller.signal.aborted) palette.value = fresh
+      },
+    )
+      .then((result) => {
+        if (!controller.signal.aborted) palette.value = result
+      })
+      .catch(() => {
+        // Optional colour preference falls back to default tones.
+      })
+  },
+  { immediate: true },
+)
+function onColorsSaved(next: Palette) {
+  palette.value = next
+  const actor = session.value?.user.id
+  if (actor) invalidateQueryCacheForUser(actor, 'agenda-colors')
+}
 function toggleView() {
   void router.replace({
     query: { ...route.query, day: day.value, view: monthly.value ? 'week' : undefined },
@@ -107,7 +164,7 @@ const message = ref<string>()
 const selected = shallowRef<Appointment>()
 const meeting = computed(() => meetingHref(selected.value?.personal?.meeting ?? ''))
 const items = shallowRef<Appointment[]>([])
-const visible = computed(() => filterAgenda(items.value, search.value, run.value))
+const visible = computed(() => deduplicateAgendaRows(filterAgenda(items.value, search.value, run.value)))
 const monthRows = computed(() => monthlyAppointments(days.value, zone.value, visible.value))
 const weekRows = computed(() =>
   monthly.value ? undefined : monthlyAppointments(weekDays.value, zone.value, visible.value),
@@ -138,9 +195,18 @@ const hasMonthRows = computed(() => {
   for (const list of monthRows.value.values()) if (list.length) return true
   return false
 })
+const selectedDayItems = computed(() => (monthly.value ? (monthRows.value.get(day.value) ?? []) : []))
+const dayPanelOpen = computed(() => monthly.value && isDesktop.value && !props.compact)
+const dayLabelFormatter = getDateTimeFormatter('de-DE', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+})
+const selectedDayLabel = computed(() => dayLabelFormatter.format(first.value))
 const display = computed(() => {
   if (!monthly.value) return visible.value
-  const dayItems = monthRows.value.get(day.value) ?? []
+  const dayItems = selectedDayItems.value
   if (dayItems.length || hasMonthRows.value) return dayItems
   return visible.value
 })
@@ -283,7 +349,7 @@ watch(
             :day="day"
             :from="range.start"
             :to="range.end"
-            @colors="palette = $event"
+            @colors="onColorsSaved"
             @changed="toolsChanged"
           />
         </AgendaSearchBar>
@@ -295,6 +361,7 @@ watch(
         :message="message"
         :monthly="monthly"
         :compact="props.compact"
+        :hide-list="dayPanelOpen"
         :day="day"
         :days="days"
         :week-days="weekDays"
@@ -304,6 +371,7 @@ watch(
         :week-rows="weekRows"
         :items="items"
         :display="display"
+        :selected="selected"
         @retry="refresh++"
         @navigate="selectDay"
         @select="selected = $event"
@@ -312,10 +380,16 @@ watch(
     </section>
     <AgendaDetailPanel
       :selected="selected"
+      :day-items="display"
+      :day-label="selectedDayLabel"
+      :day-panel-open="dayPanelOpen"
+      :zone="zone"
+      :palette="palette"
       :range-label="selectedRange"
       :meeting="meeting"
       :compact="compact"
       @close="selected = undefined"
+      @select="selected = $event"
       @save-event="saveEvent"
       @edit="edit"
     />

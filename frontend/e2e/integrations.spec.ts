@@ -319,17 +319,17 @@ test('admin and management inspect company-set lecturer blocks, filter, lift and
   await signIn(page, ['organisations.manage'])
   await page.goto('/admin/lecturer-blocks')
   await expect(page.getByRole('heading', { name: 'Dozentensperren' }).first()).toBeVisible()
-  await expect(page.getByText('Gesperrt: 1')).toBeVisible()
-  await page.getByRole('button', { name: 'Nur gesperrte' }).click()
+  await expect(page.getByRole('button', { name: 'Gesperrt (1)' })).toBeVisible()
+  await page.getByRole('button', { name: 'Gesperrt (1)' }).click()
   await expect(page.getByText(/Clara Beispiel/)).toBeVisible()
   await expect(page.getByText(/Ben Beispiel/)).toHaveCount(0)
   await page.getByRole('button', { name: 'Freigeben' }).click()
   await page.getByRole('button', { name: 'Freigabe bestätigen' }).click()
-  await expect(page.getByText('Gesperrt: 0')).toBeVisible()
-  await page.getByRole('button', { name: 'Nur gesperrte' }).click()
+  await expect(page.getByRole('button', { name: 'Gesperrt (0)' })).toBeVisible()
+  await page.getByRole('button', { name: 'Alle (2)' }).click()
   await page.getByRole('button', { name: 'Sperren', exact: true }).first().click()
   await page.getByRole('button', { name: 'Sperre bestätigen' }).click()
-  await expect(page.getByText('Gesperrt: 1')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Gesperrt (1)' })).toBeVisible()
   expect(mutations).toEqual([
     { p_organisation_id: orgId, p_lecturer_id: blockedId, p_blocked: false, p_expected_version: 2 },
     { p_organisation_id: orgId, p_lecturer_id: blockedId, p_blocked: true, p_expected_version: 3 },

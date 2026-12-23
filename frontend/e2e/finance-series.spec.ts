@@ -42,6 +42,10 @@ test('staff series approvals, scoped forecast and local metadata fill', async ({
         return reply(version)
       case 'analytics_access':
         return reply(companyAccess)
+      case 'commission_access':
+        return reply({ can_manage_gross: true })
+      case 'commission_report_snapshot':
+        return reply([])
       case 'analytics_report':
         return reply({ ...analytics, can_model_pipeline: true })
       case 'finance_forecast': {

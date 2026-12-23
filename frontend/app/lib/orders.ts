@@ -34,7 +34,12 @@ const document = z.object({
 })
 const upcoming = z.array(z.object({ job_id: id, jobs: z.object({ title: z.string() }) })).max(100)
 const titles = z.array(z.object({ id, title: z.string() })).max(1000)
-export type Order = { id: string; title: string }
+export type Order = {
+  id: string
+  title: string
+  course_run_id?: string | null
+  assigned_lecturers?: ReadonlyArray<{ id: string; name: string }>
+}
 export type Allocation = z.infer<typeof claim>
 export type OrderFile = z.infer<typeof document>
 

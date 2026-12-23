@@ -49,8 +49,25 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
           version: 0,
         },
       })
+    if (path === 'ui_preferences')
+      return route.fulfill({
+        json: { theme: 'system', language: 'de', sidebar_collapsed: false, version: 0 },
+      })
     if (path === 'session_directory' && route.request().postDataJSON().p_lookup === 'roles')
       return route.fulfill({ json: [] })
+    if (path === 'session_directory' && route.request().postDataJSON().p_lookup === 'profile')
+      return route.fulfill({
+        json: {
+          id,
+          active: true,
+          display_name: 'Test',
+          luminovia_user_id: null,
+          bio_de: null,
+          bio_en: null,
+          phone: null,
+          time_zone: 'Europe/Berlin',
+        },
+      })
     if (path === 'calendar_course_runs')
       return route.fulfill({
         json: {
@@ -120,7 +137,7 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
   }
   await page.getByRole('link', { name: 'Kalender', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.getByRole('button', { name: /Privat Wochenplanung/ }).click()
+  await page.getByRole('button', { name: /Privat.*Wochenplanung/ }).click()
   await expect(page.getByText('Testtermin')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: info.outputPath('calendar.png') })
@@ -136,6 +153,6 @@ test('sign in, navigation, scoped appointments and inspector', async ({ page }, 
   await expect(page.getByText('Weitere Termine werden geladen …')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Wochenplanung/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Meine Termine' }).click()
-  await expect(page.getByRole('button', { name: /Privat Wochenplanung/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Privat.*Wochenplanung/ })).toBeVisible()
   expect(errors).toEqual([])
 })

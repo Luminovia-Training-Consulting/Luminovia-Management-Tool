@@ -1,21 +1,64 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
-import { editFields, freshFields, saveCompanyFields, type CompanyDraft } from '~/lib/company-edits'
-import type { CompanyContext, Company, CompanyContact } from '~/lib/company-directory'
-import Input from '~/components/ui/Input.vue'
+import { RefreshCw } from 'lucide-vue-next'
+import { computed, ref, shallowRef, watch } from 'vue'
+import Alert from '~/components/ui/Alert.vue'
 import Button from '~/components/ui/Button.vue'
+import Checkbox from '~/components/ui/Checkbox.vue'
+import Input from '~/components/ui/Input.vue'
 import Select from '~/components/ui/Select.vue'
 import Textarea from '~/components/ui/Textarea.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
+import { editFields, freshFields, saveCompanyFields, type CompanyDraft } from '~/lib/company-edits'
+import type { CompanyContext, Company, CompanyContact } from '~/lib/company-directory'
+import type { PeopleContext } from '~/lib/people-details'
+import {
+  canEditRoles,
+  createAccountDirect,
+  generateTemporaryPassword,
+  invitePerson,
+  isValidDirectPassword,
+} from '~/lib/people-management'
+import { readProfileRoles } from '~/lib/profile'
+
 const props = defineProps<{ ctx: CompanyContext; company?: Company; person?: CompanyContact | null }>()
-const emit = defineEmits<{ cancel: []; saved: [id: string] }>()
+const emit = defineEmits<{ cancel: []; saved: [id: string, note?: string] }>()
 const original = shallowRef<CompanyDraft>()
 const draft = ref(editFields())
 const failed = ref(false)
 const busy = ref(false)
 const error = ref('')
 const retry = ref(0)
+const callerRoles = shallowRef<readonly string[]>([])
+const inviteAccount = ref(false)
+const accountMode = ref<'invite' | 'create'>('invite')
+const accountEmail = ref('')
+const accountName = ref('')
+const accountPassword = ref('')
+const createdCompanyId = ref('')
+const inviteError = ref('')
+const keys = new Map<string, string>()
 let context: CompanyContext | undefined
+
+const isCreatingCompany = computed(() => props.person === undefined && !props.company)
+const peopleCtx = computed<PeopleContext | undefined>(() =>
+  context
+    ? {
+        client: context.client,
+        session: context.session,
+        permissions: context.permissions,
+        roles: callerRoles.value,
+        signal: context.signal,
+      }
+    : undefined,
+)
+const canProvisionAccount = computed(() =>
+  Boolean(isCreatingCompany.value && peopleCtx.value && canEditRoles(peopleCtx.value)),
+)
+
+watch(accountMode, (mode) => {
+  if (mode === 'create' && !accountPassword.value) accountPassword.value = generateTemporaryPassword()
+})
+
 watch(
   [() => props.ctx, () => props.company, () => props.person, retry],
   async (_, __, cleanup) => {
@@ -27,32 +70,120 @@ watch(
     failed.value = false
     busy.value = false
     error.value = ''
+    inviteError.value = ''
+    createdCompanyId.value = ''
     try {
-      const snapshot =
-        props.person === null ? editFields() : await freshFields(ctx, props.company, props.person)
+      const [snapshot, roles] = await Promise.all([
+        props.person === null ? Promise.resolve(editFields()) : freshFields(ctx, props.company, props.person),
+        isCreatingCompany.value && ctx.permissions.includes('users.manage')
+          ? readProfileRoles(ctx.client, ctx.session, ctx.signal).catch(() => [])
+          : Promise.resolve([]),
+      ])
       if (ctx.signal.aborted) return
       original.value = snapshot
       draft.value = { ...snapshot }
+      callerRoles.value = roles
     } catch {
       if (!ctx.signal.aborted) failed.value = true
     }
   },
   { immediate: true },
 )
+
+function regeneratePassword() {
+  accountPassword.value = generateTemporaryPassword()
+}
+
+const inviteInvalid = computed(() => {
+  if (!inviteAccount.value || !canProvisionAccount.value) return false
+  if (!accountEmail.value.trim()) return true
+  if (accountMode.value === 'create') {
+    return !accountName.value.trim() || !isValidDirectPassword(accountPassword.value)
+  }
+  return false
+})
+
 async function submit() {
   const ctx = context
-  if (!ctx || ctx.signal.aborted || busy.value || !original.value) return
+  if (!ctx || ctx.signal.aborted || busy.value || !original.value || inviteInvalid.value) return
   busy.value = true
   error.value = ''
+  inviteError.value = ''
   try {
-    const saved = await saveCompanyFields(ctx, draft.value, original.value, props.company, props.person)
-    if (!ctx.signal.aborted) emit('saved', saved)
+    let companyId = createdCompanyId.value
+    if (!companyId) {
+      companyId = await saveCompanyFields(ctx, draft.value, original.value, props.company, props.person)
+      if (ctx.signal.aborted) return
+      if (isCreatingCompany.value && inviteAccount.value && canProvisionAccount.value) {
+        createdCompanyId.value = companyId
+      }
+    }
+    if (isCreatingCompany.value && inviteAccount.value && canProvisionAccount.value && peopleCtx.value) {
+      const email = accountEmail.value.trim().toLowerCase()
+      const name = accountName.value.trim()
+      const mode = accountMode.value
+      const opKey = JSON.stringify([mode, companyId, email, name])
+      const idemKey = keys.get(opKey) ?? crypto.randomUUID()
+      keys.set(opKey, idemKey)
+      if (mode === 'invite') {
+        const result = await invitePerson(
+          peopleCtx.value,
+          { email, name, role: 'client', organisation: companyId },
+          idemKey,
+        )
+        if (ctx.signal.aborted) return
+        if (result === 'sent' || result === 'already_sent') {
+          emit(
+            'saved',
+            companyId,
+            result === 'sent'
+              ? 'Unternehmen angelegt · Einladungsmail gesendet.'
+              : 'Unternehmen angelegt · Einladungsmail bereits versendet.',
+          )
+          return
+        }
+        inviteError.value =
+          result === 'throttled'
+            ? 'Zu viele Anfragen. Bitte versuche es später erneut.'
+            : 'Die Einladungsmail konnte nicht versendet werden. Das Unternehmen wurde bereits angelegt.'
+        return
+      } else {
+        const result = await createAccountDirect(
+          peopleCtx.value,
+          { email, name, role: 'client', organisation: companyId, password: accountPassword.value },
+          idemKey,
+        )
+        if (ctx.signal.aborted) return
+        if (result.status === 'created') {
+          emit(
+            'saved',
+            companyId,
+            result.access_email === 'failed'
+              ? 'Unternehmen & Firmenkonto angelegt, aber die Zugangsmail konnte nicht angefordert werden. Bitte unter Benutzerkonten erneut senden.'
+              : 'Unternehmen angelegt · Firmenkonto erstellt & Zugangsmail versendet.',
+          )
+          return
+        }
+        inviteError.value =
+          result.status === 'throttled'
+            ? 'Zu viele Anfragen. Bitte versuche es später erneut.'
+            : 'Das Firmenkonto konnte nicht direkt erstellt werden. Das Unternehmen wurde bereits angelegt.'
+        return
+      }
+    }
+    emit('saved', companyId)
   } catch (cause) {
-    if (!ctx.signal.aborted)
-      error.value =
-        cause instanceof Error && cause.message === 'changed'
-          ? 'Daten wurden geändert. Schließe das Formular und prüfe den aktuellen Stand.'
-          : 'Speichern nicht bestätigt. Bitte prüfe die Eingaben und den aktuellen Stand.'
+    if (!ctx.signal.aborted) {
+      if (createdCompanyId.value) {
+        inviteError.value =
+          'Das Unternehmen wurde bereits angelegt, aber die Konto-Einladung konnte nicht bestätigt werden. Bitte prüfe die Eingaben oder fahre ohne Mail fort.'
+      } else {
+        error.value =
+          cause instanceof Error && cause.message === 'changed'
+            ? 'Daten wurden geändert. Schließe das Formular und prüfe den aktuellen Stand.'
+            : 'Speichern nicht bestätigt. Bitte prüfe die Eingaben und den aktuellen Stand.'
+      }
+    }
   } finally {
     if (!ctx.signal.aborted) busy.value = false
   }
@@ -60,30 +191,46 @@ async function submit() {
 </script>
 <template>
   <form class="grid min-w-0 gap-3 text-sm" @submit.prevent="submit">
-    <h3 class="font-semibold">
+    <h3 v-if="!isCreatingCompany" class="font-semibold">
       {{ person !== undefined ? 'Ansprechperson' : 'Unternehmen' }}
       {{ person || (person === undefined && company) ? 'bearbeiten' : 'anlegen' }}
     </h3>
     <AsyncState v-if="failed" state="unavailable" @retry="retry++" />
     <AsyncState v-else-if="!original" state="loading" />
-    <fieldset v-else class="grid min-w-0 gap-3" :disabled="busy">
-      <label>Name<Input v-model="draft.name" :maxlength="person === undefined ? 200 : 120" required /></label>
+    <fieldset v-else class="grid min-w-0 gap-3" :disabled="busy || !!createdCompanyId">
+      <label class="grid gap-1 font-medium"
+        >Name<Input v-model="draft.name" :maxlength="person === undefined ? 200 : 120" required
+      /></label>
       <template v-if="person !== undefined">
-        <label>Position<Input v-model="draft.position" maxlength="120" /></label>
-        <label>E-Mail-Adresse<Input v-model="draft.email" type="email" maxlength="254" /></label>
-        <label>Telefon<Input v-model="draft.phone" type="tel" maxlength="50" /></label>
+        <label class="grid gap-1 font-medium"
+          >Position<Input v-model="draft.position" maxlength="120"
+        /></label>
+        <label class="grid gap-1 font-medium"
+          >E-Mail-Adresse<Input v-model="draft.email" type="email" maxlength="254"
+        /></label>
+        <label class="grid gap-1 font-medium"
+          >Telefon<Input v-model="draft.phone" type="tel" maxlength="50"
+        /></label>
       </template>
       <template v-else>
-        <label>Ort<Input v-model="draft.city" maxlength="120" /></label>
-        <label>Land<Input v-model="draft.country" maxlength="100" /></label>
-        <label>Branche<Input v-model="draft.industry" maxlength="120" /></label>
-        <label>Zeitzone<Input v-model="draft.time_zone" required /></label>
-        <label>Schlagwörter, mit Komma getrennt<Input v-model="draft.tags" maxlength="1200" /></label>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="grid gap-1 font-medium">Ort<Input v-model="draft.city" maxlength="120" /></label>
+          <label class="grid gap-1 font-medium">Land<Input v-model="draft.country" maxlength="100" /></label>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="grid gap-1 font-medium"
+            >Branche<Input v-model="draft.industry" maxlength="120"
+          /></label>
+          <label class="grid gap-1 font-medium">Zeitzone<Input v-model="draft.time_zone" required /></label>
+        </div>
+        <label class="grid gap-1 font-medium"
+          >Schlagwörter, mit Komma getrennt<Input v-model="draft.tags" maxlength="1200"
+        /></label>
       </template>
-      <label
+      <label class="grid gap-1 font-medium"
         >Interne Notizen<Textarea v-model="draft.notes" :maxlength="person === undefined ? 8000 : 4000"
       /></label>
-      <label
+      <label class="grid gap-1 font-medium"
         >Status<Select
           :model-value="draft.archived ? 'archived' : 'active'"
           @update:model-value="draft.archived = $event === 'archived'"
@@ -92,10 +239,93 @@ async function submit() {
         ></label
       >
     </fieldset>
-    <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
-    <div class="flex flex-wrap gap-2">
-      <Button type="submit" :disabled="busy || !original">Speichern</Button
-      ><Button variant="outline" :disabled="busy" @click="emit('cancel')">Abbrechen</Button>
+
+    <section
+      v-if="original && canProvisionAccount && !draft.archived"
+      class="grid gap-3 rounded-xl border border-hairline bg-surface-muted/35 p-4"
+      aria-label="Direkt Firmenkonto anlegen und Mail senden"
+    >
+      <Checkbox v-model="inviteAccount" :disabled="busy || !!createdCompanyId">
+        Direkt Firmenkonto anlegen &amp; Mail senden
+      </Checkbox>
+      <fieldset v-if="inviteAccount" class="grid min-w-0 gap-3" :disabled="busy">
+        <label class="grid gap-1 font-medium">
+          Zugangsart
+          <Select v-model="accountMode">
+            <option value="invite">Einladungslink per E-Mail</option>
+            <option value="create">Konto direkt erstellen &amp; Zugangsmail senden</option>
+          </Select>
+        </label>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="grid gap-1 font-medium">
+            E-Mail-Adresse (Firmenkonto)
+            <Input v-model="accountEmail" type="email" maxlength="254" required />
+          </label>
+          <label class="grid gap-1 font-medium">
+            Anzeigename{{ accountMode === 'create' ? '' : ' (optional)' }}
+            <Input v-model="accountName" maxlength="120" :required="accountMode === 'create'" />
+          </label>
+        </div>
+        <div v-if="accountMode === 'create'" class="grid gap-1.5">
+          <label class="grid gap-1 font-medium">
+            Temporäres Startpasswort
+            <div class="flex items-center gap-2">
+              <Input
+                v-model="accountPassword"
+                type="password"
+                autocomplete="new-password"
+                maxlength="128"
+                required
+                class="min-w-0 flex-1"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                shape="pill"
+                :disabled="busy"
+                @click="regeneratePassword"
+              >
+                <RefreshCw class="size-3.5" aria-hidden="true" />
+                Neu erzeugen
+              </Button>
+            </div>
+          </label>
+          <p class="text-xs text-muted-foreground">
+            Mind. 8 Zeichen mit Groß-/Kleinbuchstaben, Ziffer und Sonderzeichen. Der Link zur Passwortvergabe
+            wird automatisch per E-Mail gesendet.
+          </p>
+        </div>
+      </fieldset>
+    </section>
+
+    <Alert v-if="error" tone="destructive">{{ error }}</Alert>
+    <Alert v-if="inviteError" tone="warning">{{ inviteError }}</Alert>
+    <div class="flex flex-wrap justify-end gap-2">
+      <Button
+        v-if="createdCompanyId"
+        type="button"
+        variant="outline"
+        shape="pill"
+        :disabled="busy"
+        @click="emit('saved', createdCompanyId, 'Unternehmen angelegt (ohne bestätigte E-Mail).')"
+      >
+        Ohne Mail fortfahren
+      </Button>
+      <Button v-else type="button" variant="outline" shape="pill" :disabled="busy" @click="emit('cancel')">
+        Abbrechen
+      </Button>
+      <Button type="submit" shape="pill" :disabled="busy || !original || inviteInvalid">
+        {{
+          createdCompanyId
+            ? 'Mail erneut versuchen'
+            : inviteAccount && canProvisionAccount && !draft.archived
+              ? accountMode === 'create'
+                ? 'Unternehmen & Konto erstellen'
+                : 'Unternehmen anlegen & einladen'
+              : 'Speichern'
+        }}
+      </Button>
     </div>
   </form>
 </template>

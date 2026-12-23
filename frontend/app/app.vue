@@ -1,21 +1,27 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useHead, useRoute, useRuntimeConfig, useRouter, useState } from '#app'
 import { RouterLink } from 'vue-router'
 import { Bell } from 'lucide-vue-next'
 import { useAcademyAuthority } from '~/composables/useAcademyAuthority'
 import { useInstallation } from '~/composables/useInstallation'
+import { useLocale } from '~/composables/useLocale'
+import { usePortal } from '~/composables/usePortal'
 import { usePortalBrand } from '~/composables/usePortalBrand'
 import { useSessionRoles } from '~/composables/useSessionRoles'
+import { readAppearance } from '~/lib/account-settings'
+import { shellMessages } from '~/lib/i18n'
 import { navigation, editionAllows, routeTitle } from '~/lib/navigation'
 import AnnouncementBanners from '~/components/templates/AnnouncementBanners.vue'
 import AppShell from '~/components/organisms/AppShell.vue'
 import Button from '~/components/ui/Button.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import UserAccountMenu from '~/components/molecules/UserAccountMenu.vue'
-import { useTheme } from '~/composables/useTheme'
+import { hydrateTheme, resetThemeOverride, useTheme } from '~/composables/useTheme'
 import { usePortalAuth } from '~/composables/usePortalAuth'
 const theme = useTheme()
+const { locale, hydrateLocale, resetLocaleOverride } = useLocale()
+const client = usePortal()
 const { authenticated, session, ready, signOut, busy, permissions } = usePortalAuth()
 const route = useRoute()
 const mobile = ref(false)
@@ -65,12 +71,51 @@ const accessible = computed(() => capabilities.value && editionAllows(capabiliti
 const portalSearch = computed(() => Boolean(capabilities.value && !capabilities.value.academy))
 const pendingSearch = useState<string>('portal-header-search', () => '')
 const unreadNotifications = useState<number>('luminovia-unread-notifications', () => 0)
-watch(authenticated, (ok) => {
-  if (!ok) {
-    pendingSearch.value = ''
-    unreadNotifications.value = 0
-  }
-})
+const labels = computed(() => shellMessages[locale.value])
+const notificationLabel = computed(() =>
+  unreadNotifications.value > 0
+    ? labels.value.notificationsUnread(unreadNotifications.value)
+    : labels.value.notifications,
+)
+let hydratedUserId = ''
+let prefController: AbortController | undefined
+watch(
+  [authenticated, () => session.value?.user.id, () => capabilities.value?.academy],
+  ([ok, userId, academy]) => {
+    if (!ok || !userId) {
+      prefController?.abort()
+      hydratedUserId = ''
+      pendingSearch.value = ''
+      unreadNotifications.value = 0
+      resetThemeOverride()
+      resetLocaleOverride()
+      return
+    }
+    if (!client || !session.value || academy === undefined || hydratedUserId === userId) return
+    hydratedUserId = userId
+    prefController?.abort()
+    const ctrl = new AbortController()
+    prefController = ctrl
+    void readAppearance({
+      client,
+      session: session.value,
+      permissions: permissions.value,
+      signal: ctrl.signal,
+      academy,
+      writable: true,
+    })
+      .then((result) => {
+        if (ctrl.signal.aborted || session.value?.user.id !== userId) return
+        hydrateTheme(result.appearance.theme)
+        hydrateLocale(result.appearance.language)
+      })
+      .catch(() => {
+        /* Best effort: keep localStorage preferences when server read fails. */
+      })
+  },
+  { immediate: true },
+)
+onScopeDispose(() => prefController?.abort())
 function search(term: string) {
   pendingSearch.value = term
   void router.push('/search')
@@ -97,19 +142,7 @@ function search(term: string) {
   >
     <template #user>
       <Button as-child variant="tinted" size="icon" class="relative rounded-xl [&_svg]:size-5">
-        <RouterLink
-          to="/notifications"
-          :aria-label="
-            unreadNotifications > 0
-              ? `Benachrichtigungen (${unreadNotifications} ungelesen)`
-              : 'Benachrichtigungen'
-          "
-          :title="
-            unreadNotifications > 0
-              ? `Benachrichtigungen (${unreadNotifications} ungelesen)`
-              : 'Benachrichtigungen'
-          "
-        >
+        <RouterLink to="/notifications" :aria-label="notificationLabel" :title="notificationLabel">
           <Bell aria-hidden="true" />
           <span
             v-if="unreadNotifications > 0"
@@ -123,6 +156,7 @@ function search(term: string) {
       <UserAccountMenu
         :logo="brandLogo"
         :theme="theme"
+        :locale="locale"
         :portal="portalSearch"
         :busy="busy"
         @update:theme="theme = $event"

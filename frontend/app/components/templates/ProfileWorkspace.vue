@@ -7,11 +7,13 @@ import {
   FileJson,
   FolderOpen,
   History,
+  Palette,
   SlidersHorizontal,
 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { z } from 'zod'
 import PageHeader from '~/components/atoms/PageHeader.vue'
+import ThemePicker from '~/components/atoms/ThemePicker.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
 import ProfileEditor from '~/components/organisms/ProfileEditor.vue'
 import ProfileDetailsCard from '~/components/templates/ProfileDetailsCard.vue'
@@ -23,10 +25,13 @@ import Dialog from '~/components/ui/Dialog.vue'
 import Select from '~/components/ui/Select.vue'
 import Tabs from '~/components/ui/Tabs.vue'
 import { useInstallation } from '~/composables/useInstallation'
+import { useLocale } from '~/composables/useLocale'
 import { usePortal } from '~/composables/usePortal'
 import { usePortalAuth } from '~/composables/usePortalAuth'
+import { useThemePreference, type ThemeChoice } from '~/composables/useTheme'
 import { saveBlob } from '~/lib/document-download'
 import { formatDateDe, formatDateTimeDe } from '~/lib/format-cache'
+import type { AppLocale } from '~/lib/i18n'
 import {
   hasProfileDocuments,
   readProfile,
@@ -118,6 +123,31 @@ const passportStatusLabels: Record<'verified' | 'expired' | 'unverified', string
 const client = usePortal()
 const { session, permissions } = usePortalAuth()
 const { capabilities } = useInstallation()
+const { locale, setLocale, word } = useLocale()
+const theme = useThemePreference()
+const appearanceNotice = ref('')
+const appearanceSaving = ref(false)
+function chooseProfileTheme(value: ThemeChoice) {
+  theme.value = value
+  appearanceNotice.value = word('Farbschema aktualisiert.', 'Colour scheme updated.')
+}
+async function chooseProfileLocale(raw: string | undefined) {
+  if (raw !== 'de' && raw !== 'en') return
+  const next: AppLocale = raw
+  appearanceSaving.value = true
+  appearanceNotice.value = ''
+  try {
+    const saved = await setLocale(next)
+    appearanceNotice.value = saved
+      ? word('Standardsprache gespeichert.', 'Default language saved.')
+      : word(
+          'Sprache lokal geändert (Synchronisierung derzeit nicht verfügbar).',
+          'Language updated locally (sync currently unavailable).',
+        )
+  } finally {
+    appearanceSaving.value = false
+  }
+}
 const roles = shallowRef<string[]>()
 const rolesFailed = ref(false)
 const profile = shallowRef<Profile>()
@@ -233,13 +263,11 @@ async function openPassport() {
   passportError.value = undefined
   passportData.value = undefined
   try {
-    const locale =
-      typeof document !== 'undefined' && document.documentElement.lang.startsWith('en') ? 'en' : 'de'
     const raw = await scopedRpc(
       { client, session: session.value, permissions: permissions.value, signal },
       'own_qualification_passport',
       {
-        p_locale: locale,
+        p_locale: locale.value,
         p_as_of: new Date().toISOString(),
       },
     )
@@ -378,12 +406,12 @@ const completeness = computed(() => {
 })
 const activeTab = ref('profile')
 const tabItems = computed(() => [
-  { value: 'profile', label: 'Profil' },
-  ...(capabilities.value?.edition === 'internal' ? [{ value: 'contracts', label: 'Meine Verträge' }] : []),
+  { value: 'profile', label: word('Profil', 'Profile') },
+  ...(capabilities.value?.edition === 'internal'
+    ? [{ value: 'contracts', label: word('Meine Verträge', 'My contracts') }]
+    : []),
 ])
-const showRightColumn = computed(
-  () => showPreferences.value || rolesFailed.value || !roles.value || hasProfileDocuments(roles.value),
-)
+const showRightColumn = computed(() => true)
 </script>
 
 <template>
@@ -393,46 +421,66 @@ const showRightColumn = computed(
     <PageHeader
       accent="blue"
       :level="2"
-      eyebrow="Mein Profil"
-      title="Profil & Qualifikationen"
-      description="Pflege deine persönlichen Angaben, Qualifikationen und Nachweise."
+      :eyebrow="word('Mein Profil', 'My profile')"
+      :title="word('Profil & Qualifikationen', 'Profile & qualifications')"
+      :description="
+        word(
+          'Pflege deine persönlichen Angaben, Qualifikationen und Nachweise.',
+          'Manage your personal details, qualifications and evidence.',
+        )
+      "
     >
       <template #actions>
         <Button v-if="hasTeachingRole" variant="outline" shape="pill" @click="openPassport">
-          <FileJson aria-hidden="true" />Qualifikationspass
+          <FileJson aria-hidden="true" />{{ word('Qualifikationspass', 'Qualification passport') }}
         </Button>
         <Button v-if="hasTeachingRole" variant="outline" shape="pill" @click="openHistory">
-          <History aria-hidden="true" />Verlauf
+          <History aria-hidden="true" />{{ word('Verlauf', 'History') }}
         </Button>
         <Button v-if="showPreferences" variant="outline" shape="pill" as-child>
-          <NuxtLink to="/calendar"><CalendarDays aria-hidden="true" />Verfügbarkeiten</NuxtLink>
+          <NuxtLink to="/calendar"
+            ><CalendarDays aria-hidden="true" />{{ word('Verfügbarkeiten', 'Availability') }}</NuxtLink
+          >
         </Button>
         <Button variant="tinted" shape="pill" as-child>
-          <NuxtLink to="/settings"><SlidersHorizontal aria-hidden="true" />Einstellungen</NuxtLink>
+          <NuxtLink to="/settings"
+            ><SlidersHorizontal aria-hidden="true" />{{ word('Einstellungen', 'Settings') }}</NuxtLink
+          >
         </Button>
         <Button variant="outline" shape="pill" as-child>
-          <NuxtLink to="/files"><FolderOpen aria-hidden="true" />Meine Dateien</NuxtLink>
+          <NuxtLink to="/files"
+            ><FolderOpen aria-hidden="true" />{{ word('Meine Dateien', 'My files') }}</NuxtLink
+          >
         </Button>
       </template>
     </PageHeader>
-    <Tabs v-model="activeTab" :items="tabItems" label="Profilbereiche" content-class="pt-2">
+    <Tabs
+      v-model="activeTab"
+      :items="tabItems"
+      :label="word('Profilbereiche', 'Profile sections')"
+      content-class="pt-2"
+    >
       <template #profile>
         <div class="grid min-w-0 gap-5">
           <Card
             :accent="completeness.percent === 100 ? 'mint' : 'blue'"
             surface="tinted"
             class="flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3"
-            aria-label="Profil-Vollständigkeit"
+            :aria-label="word('Profil-Vollständigkeit', 'Profile completeness')"
           >
             <div class="flex min-w-0 flex-wrap items-center gap-2.5">
-              <span class="text-sm font-semibold">Profil-Vollständigkeit</span>
+              <span class="text-sm font-semibold">{{
+                word('Profil-Vollständigkeit', 'Profile completeness')
+              }}</span>
               <Badge :variant="completeness.percent === 100 ? 'success' : 'tone'" class="tabular-nums">
                 {{ completeness.percent }} %
               </Badge>
               <span v-if="completeness.missing.length" class="text-xs text-muted-foreground">
-                Noch offen: {{ completeness.missing.join(', ') }}
+                {{ word('Noch offen:', 'Still open:') }} {{ completeness.missing.join(', ') }}
               </span>
-              <span v-else class="text-xs text-muted-foreground">Alle Basisangaben hinterlegt.</span>
+              <span v-else class="text-xs text-muted-foreground">{{
+                word('Alle Basisangaben hinterlegt.', 'All basic details completed.')
+              }}</span>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
               <Badge
@@ -480,6 +528,44 @@ const showRightColumn = computed(
               />
             </div>
             <div v-if="showRightColumn" class="grid min-w-0 content-start gap-5">
+              <Card accent="lilac" class="grid gap-4 rounded-2xl p-5">
+                <div class="flex items-start gap-3">
+                  <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-tone/15 text-tone">
+                    <Palette class="size-5" aria-hidden="true" />
+                  </span>
+                  <div class="grid gap-0.5">
+                    <h3 class="font-display text-base font-semibold tracking-tight">
+                      {{ word('Darstellung & Standardsprache', 'Appearance & default language') }}
+                    </h3>
+                    <p class="text-xs text-muted-foreground">
+                      {{
+                        word(
+                          'Wähle Farbschema und Standardsprache für Portal, Hilfe und Dokumente.',
+                          'Choose the colour scheme and default language for the portal, help and documents.',
+                        )
+                      }}
+                    </p>
+                  </div>
+                </div>
+                <div class="grid gap-2">
+                  <span class="text-sm font-medium">{{ word('Farbschema', 'Colour scheme') }}</span>
+                  <ThemePicker :model-value="theme" @update:model-value="chooseProfileTheme" />
+                </div>
+                <label class="grid gap-1.5 text-sm font-medium">
+                  {{ word('Standardsprache der Website', 'Website default language') }}
+                  <Select
+                    :model-value="locale"
+                    :disabled="appearanceSaving"
+                    @update:model-value="chooseProfileLocale"
+                  >
+                    <option value="de">Deutsch</option>
+                    <option value="en">English</option>
+                  </Select>
+                </label>
+                <p v-if="appearanceNotice" role="status" class="text-xs text-muted-foreground">
+                  {{ appearanceNotice }}
+                </p>
+              </Card>
               <JobPreferences v-if="showPreferences" />
               <AsyncState v-if="rolesFailed" state="unavailable" @retry="load" />
               <AsyncState v-else-if="!roles" state="loading" />

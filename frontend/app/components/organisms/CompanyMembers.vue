@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Mail, ShieldCheck } from 'lucide-vue-next'
+import { Mail, RefreshCw, ShieldCheck } from 'lucide-vue-next'
 import { ref } from 'vue'
 import InfiniteSentinel from '~/components/atoms/InfiniteSentinel.vue'
 import AsyncState from '~/components/molecules/AsyncState.vue'
@@ -12,8 +12,10 @@ import {
   type CompanyEmployee,
   type CompanySetup,
 } from '~/lib/company-directory'
+import { formatDateTimeDe } from '~/lib/format-cache'
+import type { AccountStatusMeta } from '~/lib/people-directory'
 
-defineProps<{
+const props = defineProps<{
   actor: string
   company: Company
   rows: CompanyEmployee[]
@@ -21,12 +23,15 @@ defineProps<{
   more: boolean
   busy: string
   states: Record<string, CompanySetup>
+  memberMeta?: Record<string, AccountStatusMeta>
+  memberMetaLoading?: boolean
   failure?: 'unavailable' | 'denied'
   canDelete?: boolean
   canUnlink?: boolean
 }>()
 const emit = defineEmits<{
   load: []
+  'refresh-meta': []
   setup: [member: CompanyEmployee]
   remove: [member: CompanyEmployee]
   unlink: [member: CompanyEmployee]
@@ -40,16 +45,32 @@ function confirmUnlink() {
 const labels: Record<CompanySetup, string> = {
   eligible: 'Ersteinrichtung offen',
   restricted: 'Für dieses Konto ist kein Einrichtungslink verfügbar.',
-  requested: 'Einrichtungslink angefordert. Bitte auch den Spamordner prüfen.',
+  requested: 'Bestätigungsmail angefordert. Bitte auch den Spamordner prüfen.',
   denied: 'Keine Berechtigung für dieses Konto.',
   changed: 'Die Zuordnung hat sich geändert. Öffne das Unternehmen erneut.',
   unavailable: 'Anfrage fehlgeschlagen. Prüfe den Kontostatus erneut.',
+}
+function metaFor(id: string) {
+  return props.memberMeta?.[id]
 }
 </script>
 
 <template>
   <section class="space-y-3 border-t border-hairline pt-4" aria-label="Mitarbeitendenkonten">
-    <h3 class="font-semibold">Mitarbeitendenkonten</h3>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-semibold">Mitarbeitendenkonten</h3>
+      <Button
+        v-if="rows.length"
+        variant="outline"
+        size="sm"
+        shape="pill"
+        :disabled="!!memberMetaLoading || loading"
+        @click="$emit('refresh-meta')"
+      >
+        <RefreshCw class="size-3.5" :class="memberMetaLoading && 'animate-spin'" aria-hidden="true" />
+        Kontostatus prüfen
+      </Button>
+    </div>
     <ul class="divide-y divide-hairline text-sm">
       <li v-for="member in rows" :key="member.id" class="space-y-2 py-3">
         <div class="flex flex-wrap items-center gap-2">
@@ -57,7 +78,32 @@ const labels: Record<CompanySetup, string> = {
           <Badge :variant="member.active ? 'success' : 'secondary'">{{
             member.active ? 'Aktiv' : 'Deaktiviert'
           }}</Badge>
+          <Badge v-if="metaFor(member.id)?.email_confirmed_at" variant="success">
+            E-Mail bestätigt · {{ formatDateTimeDe(metaFor(member.id)!.email_confirmed_at!) }}
+          </Badge>
+          <Badge v-else-if="metaFor(member.id)?.invite_status === 'failed'" variant="destructive">
+            Mail-Zustellung fehlgeschlagen
+          </Badge>
+          <Badge v-else-if="metaFor(member.id)?.invite_status === 'sent'" variant="warning">
+            Einladungsmail gesendet · Bestätigung offen
+            <template v-if="metaFor(member.id)?.invite_sent_at">
+              · {{ formatDateTimeDe(metaFor(member.id)!.invite_sent_at!) }}
+            </template>
+          </Badge>
         </div>
+        <p v-if="metaFor(member.id)?.email" class="text-xs text-muted-foreground wrap-anywhere">
+          {{ metaFor(member.id)!.email }}
+        </p>
+        <p
+          v-if="metaFor(member.id) && metaFor(member.id)!.last_sign_in_at !== undefined"
+          class="text-xs text-muted-foreground tabular-nums"
+        >
+          {{
+            metaFor(member.id)!.last_sign_in_at
+              ? 'Zuletzt aktiv ' + formatDateTimeDe(metaFor(member.id)!.last_sign_in_at!)
+              : 'Noch nicht angemeldet'
+          }}
+        </p>
         <p v-if="states[member.id]" role="status" class="text-xs text-muted-foreground">
           {{ labels[states[member.id]!] }}
         </p>
@@ -76,7 +122,7 @@ const labels: Record<CompanySetup, string> = {
             busy === member.id
               ? 'Anfrage läuft …'
               : states[member.id] === 'eligible'
-                ? 'Einrichtungslink erneut senden'
+                ? 'Bestätigungsmail erneut senden'
                 : 'Einrichtung prüfen'
           }}
           <span class="sr-only"> für {{ member.display_name || 'Firmenkonto' }}</span>

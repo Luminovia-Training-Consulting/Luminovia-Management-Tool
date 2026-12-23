@@ -64,6 +64,10 @@ pub(super) async fn directory(
             "created_at",
             "email",
             "setup_pending",
+            "email_confirmed_at",
+            "last_sign_in_at",
+            "invite_status",
+            "invite_sent_at",
         ])
         .from(("private", "staff_accounts_people"))
         .and_where(predicate)
@@ -83,8 +87,21 @@ pub(super) async fn directory(
                 "time_zone",
                 "email",
                 "setup_pending",
+                "invite_status",
             ])
-            .expr_as(Expr::col("created_at").cast_as("text"), "created_at")
+            .expr_as(Expr::col(("p", "created_at")).cast_as("text"), "created_at")
+            .expr_as(
+                Expr::col(("p", "email_confirmed_at")).cast_as("text"),
+                "email_confirmed_at",
+            )
+            .expr_as(
+                Expr::col(("p", "last_sign_in_at")).cast_as("text"),
+                "last_sign_in_at",
+            )
+            .expr_as(
+                Expr::col(("p", "invite_sent_at")).cast_as("text"),
+                "invite_sent_at",
+            )
             .expr_as(Expr::col(("r", "role")).cast_as("text"), "role")
             .from_subquery(page, "p")
             .join_as(

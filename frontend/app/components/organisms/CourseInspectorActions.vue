@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Copy, Trash2 } from 'lucide-vue-next'
+import { Copy, Pencil, Trash2 } from 'lucide-vue-next'
 import { courseTitle, type CourseDetail } from '~/lib/course-library'
 import type { RunPlan } from '~/lib/template-removal'
 import TemplateReview from '~/components/organisms/TemplateReview.vue'
@@ -26,6 +26,7 @@ const confirmation = defineModel<string>('confirmation', { required: true })
 
 defineEmits<{
   edit: [run: CourseDetail]
+  adminEdit: [run: CourseDetail]
   duplicate: [run: CourseDetail]
   cancel: []
   confirm: []
@@ -34,7 +35,7 @@ defineEmits<{
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-3">
+  <div class="flex flex-wrap items-center gap-2.5 border-b border-hairline/70 pb-4">
     <p v-if="failure" role="alert" class="text-sm text-danger xl:hidden">{{ failure }}</p>
     <p v-if="saving" role="status" class="text-sm xl:hidden">Löschvorgang wird geprüft …</p>
     <TemplateReview
@@ -51,7 +52,18 @@ defineEmits<{
       @retry="$emit('review')"
     />
     <Button
-      v-else-if="canPlan && course?.template_id && !course.jobs.length"
+      v-if="!reviewing && canPlan && course"
+      variant="brand"
+      size="sm"
+      shape="pill"
+      :disabled="saving || hasAttempt || hasPendingSelected"
+      @click="$emit('adminEdit', course)"
+    >
+      <Pencil class="size-4" aria-hidden="true" />
+      Kurs &amp; Auftrag bearbeiten
+    </Button>
+    <Button
+      v-if="!reviewing && canPlan && course?.template_id && !course.jobs.length"
       :disabled="saving || hasAttempt || hasPendingSelected"
       variant="outline"
       @click="$emit('edit', course)"
@@ -59,6 +71,7 @@ defineEmits<{
     >
     <Button
       v-else-if="
+        !reviewing &&
         manageOrders &&
         course &&
         !course.archived_at &&
@@ -70,7 +83,7 @@ defineEmits<{
       @click="$emit('edit', course)"
       >Kurstermine ändern</Button
     >
-    <p v-else-if="canPlan && course?.jobs.length" class="text-sm text-muted-foreground">
+    <p v-else-if="!reviewing && canPlan && course?.jobs.length" class="text-sm text-muted-foreground">
       Änderungen an verknüpften Durchführungen erfordern eine Prüfung der Aufträge.
     </p>
     <Button

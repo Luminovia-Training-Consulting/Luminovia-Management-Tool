@@ -27,11 +27,29 @@ export async function signIn(
     const path = new URL(route.request().url()).pathname.split('/').pop()
     const reply = (json: unknown) => route.fulfill({ json })
     switch (path) {
+      case 'ui_preferences':
+        return reply({ theme: 'system', language: 'de', sidebar_collapsed: false, version: 0 })
       case 'dashboard_preferences':
       case 'session_directory':
+      case 'get_my_calendar_color_preferences':
         if (customOverview || new URL(page.url()).pathname !== '/') return route.fallback()
-        if (path === 'session_directory')
-          return route.request().postDataJSON().p_lookup === 'roles' ? reply([]) : route.fallback()
+        if (path === 'session_directory') {
+          const lookup = route.request().postDataJSON()?.p_lookup
+          if (lookup === 'roles') return reply([])
+          if (lookup === 'profile')
+            return reply({
+              id,
+              active: true,
+              display_name: 'Test',
+              luminovia_user_id: null,
+              bio_de: null,
+              bio_en: null,
+              phone: null,
+              time_zone: 'Europe/Berlin',
+            })
+          return route.fallback()
+        }
+        if (path === 'get_my_calendar_color_preferences') return reply(null)
         return reply({
           widget_order: ['teaching_day', 'activity', 'contracts', 'files', 'followups'],
           hidden_widgets: [],

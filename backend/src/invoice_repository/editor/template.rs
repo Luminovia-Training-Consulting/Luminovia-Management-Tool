@@ -30,6 +30,16 @@ struct Template {
     owner_organisation_id: Value,
     #[serde(default)]
     planning_budget: Value,
+    #[serde(default)]
+    p_admin_override: bool,
+}
+pub(super) async fn is_admin_or_owner(db: &mut PgConnection) -> Result<bool> {
+    let roles: Vec<String> = crate::invoice_repository::projection_dao::reader_roles()
+        .scalar_all(&mut *db)
+        .await?;
+    Ok(roles
+        .iter()
+        .any(|r| matches!(r.as_str(), "admin" | "owner")))
 }
 async fn budget(db: &mut PgConnection, template: &str, raw: &Value) -> Result<()> {
     if raw.is_null() {
@@ -94,6 +104,15 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         (None, None)
     };
     let staff = manager(db, owner.as_deref()).await?;
+    let admin_override = if input.p_admin_override {
+        if staff && is_admin_or_owner(db).await? {
+            true
+        } else {
+            return Err(DENIED);
+        }
+    } else {
+        false
+    };
     let topics = input
         .topic_ids
         .iter()
@@ -125,16 +144,16 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
                 .await?,
         )?;
         for link in links {
-            if (owner.is_some()
-                && link.try_get::<Option<&str>, _>("organisation_id")? != owner.as_deref())
-                || (!staff
-                    && link.try_get::<bool, _>("published")?
-                    && link.try_get::<bool, _>("active")?)
-                || matches!(
-                    link.try_get::<Option<&str>, _>("status")?,
-                    Some("published" | "filled")
-                )
-            {
+            let org_mismatch = owner.is_some()
+                && link.try_get::<Option<&str>, _>("organisation_id")? != owner.as_deref();
+            let company_live = !staff
+                && link.try_get::<bool, _>("published")?
+                && link.try_get::<bool, _>("active")?;
+            let job_live = matches!(
+                link.try_get::<Option<&str>, _>("status")?,
+                Some("published" | "filled")
+            );
+            if org_mismatch || company_live || (job_live && !admin_override) {
                 return Err(EditError::Locked);
             }
         }
@@ -205,12 +224,31 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     if set_budget {
         budget(db, &template, &input.planning_budget).await?;
     }
-    audit(
-        db,
-        "course.template.saved",
-        &template,
-        json!({"created":creating}),
-    )
-    .await?;
+    let details = if admin_override {
+        json!({"created":creating,"admin_override":true})
+    } else {
+        json!({"created":creating})
+    };
+    audit(db, "course.template.saved", &template, details).await?;
     Ok(json!(template))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn template_admin_override_defaults_false_and_accepts_true() {
+        let default_input: Template = serde_json::from_value(json!({
+            "title": "Course"
+        }))
+        .unwrap();
+        assert!(!default_input.p_admin_override);
+        let override_input: Template = serde_json::from_value(json!({
+            "title": "Course",
+            "p_admin_override": true
+        }))
+        .unwrap();
+        assert!(override_input.p_admin_override);
+    }
 }

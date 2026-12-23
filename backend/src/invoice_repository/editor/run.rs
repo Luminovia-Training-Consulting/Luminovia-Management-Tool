@@ -27,6 +27,8 @@ pub(super) struct Run {
     pub(super) archived: bool,
     pub(super) sessions: Value,
     pub(super) expected_revision: Option<String>,
+    #[serde(default)]
+    pub(super) p_admin_override: bool,
 }
 fn iso(us: i64) -> Result<String> {
     Ok(utc(Timestamp::from_microsecond(us).map_err(|_| BAD)?))
@@ -73,6 +75,15 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     let template = id(&input.template_id)?;
     let org = optional(&input.organisation_id)?;
     let staff = manager(db, org.as_deref()).await?;
+    let admin_override = if input.p_admin_override {
+        if staff && super::template::is_admin_or_owner(db).await? {
+            true
+        } else {
+            return Err(DENIED);
+        }
+    } else {
+        false
+    };
     if !staff && (input.published || (key.is_none() && input.archived)) {
         return Err(DENIED);
     }
@@ -103,7 +114,9 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         return Err(DENIED);
     }
     if staff && let Some(current) = key.as_deref() {
-        if super::linked::save_if_linked(db, current, &input, &slots, set_language).await? {
+        if super::linked::save_if_linked(db, current, &input, &slots, set_language, admin_override)
+            .await?
+        {
             return Ok(json!(current));
         }
     } else if input.job_request_id.is_some() || input.expected_job_version.is_some() {
@@ -224,12 +237,33 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         let notice = webhooks::visibility(false, input.archived, true, input.archived);
         webhooks::finish_one(db, &run, notice).await?;
     }
-    audit(
-        db,
-        "course.run.saved",
-        &run,
-        json!({"created":creating,"session_count":slots.len()}),
-    )
-    .await?;
+    let details = if admin_override {
+        json!({"created":creating,"session_count":slots.len(),"admin_override":true})
+    } else {
+        json!({"created":creating,"session_count":slots.len()})
+    };
+    audit(db, "course.run.saved", &run, details).await?;
     Ok(json!(run))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn run_admin_override_defaults_false_and_accepts_true() {
+        let base = json!({
+            "template_id": "00000000-0000-0000-0000-000000000001",
+            "organisation_id": null,
+            "time_zone": "Europe/Berlin",
+            "delivery_type": "online",
+            "sessions": []
+        });
+        let default_input: Run = serde_json::from_value(base.clone()).unwrap();
+        assert!(!default_input.p_admin_override);
+        let mut with_override = base;
+        with_override["p_admin_override"] = json!(true);
+        let override_input: Run = serde_json::from_value(with_override).unwrap();
+        assert!(override_input.p_admin_override);
+    }
 }

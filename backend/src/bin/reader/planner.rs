@@ -76,6 +76,8 @@ mod facts {
                 ("c", "job_id"),
                 ("s", "claim_id"),
             ])
+            .expr_as(Expr::col(("m", "title")), "job_title")
+            .column(("m", "course_run_id"))
             .from_as(("private", "planner_access"), "a")
             .join_as(
                 JoinType::InnerJoin,
@@ -183,7 +185,7 @@ mod facts {
 mod scope {
     use crate::commands::{path, scalar_field, uid};
     use crate::reader_scope::{grant, operational, role};
-    use sea_query::{Expr, ExprTrait, JoinType, Query, SelectStatement, UnionType};
+    use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement, UnionType};
 
     pub(super) fn company_job(job_id: Expr) -> Expr {
         role("client").and(Expr::exists(
@@ -411,7 +413,8 @@ mod scope {
                 .and_where(Expr::col(("c", "status")).eq("confirmed"))
                 .take(),
         );
-        let staff = crate::reader_scope::teaching_role().or(role("admin")
+        let manager_role = role("admin").or(role("owner")).or(role("management"));
+        let staff = crate::reader_scope::teaching_role().or(manager_role
             .and(grant("jobs.manage"))
             .and(Expr::exists(
                 Query::select()
@@ -435,8 +438,18 @@ mod scope {
                     .is_null()
                     .or(Expr::col(("r", "archived_at")).is_null()),
             );
+        let same_org = Expr::col(("ct", "owner_organisation_id")).equals(("r", "organisation_id"));
+        let same_template = Expr::col(("ct", "owner_organisation_id"))
+            .is_null()
+            .or(access.clone().and(same_org));
+        let trimmed_template = Func::cust("pg_catalog.btrim").arg(Expr::col(("ct", "title")));
+        let title = Func::coalesce([
+            Expr::from(Func::cust("nullif").arg(trimmed_template).arg("")),
+            Expr::col(("j", "title")),
+        ]);
         Query::select()
-            .columns([("j", "id"), ("j", "title")])
+            .column(("j", "id"))
+            .expr_as(title, "title")
             .expr_as(
                 Expr::case(course_run, Expr::col(("r", "id"))),
                 "course_run_id",
@@ -474,6 +487,14 @@ mod scope {
                 ("private", "reader_customer_jobs"),
                 "access",
                 Expr::col(("access", "id")).equals(("j", "id")),
+            )
+            .join_as(
+                JoinType::LeftJoin,
+                ("public", "course_templates"),
+                "ct",
+                Expr::col(("ct", "id"))
+                    .equals(("r", "template_id"))
+                    .and(grant("courses.manage").or(same_template)),
             )
             .and_where(lecturer_access.or(company_access))
             .take()
@@ -638,6 +659,22 @@ fn calendar_metadata_uses_optional_customer_scope() {
     let metadata = scope::planner_metadata().to_string(PostgresQueryBuilder);
     assert!(metadata.contains(r#"LEFT JOIN "private"."reader_customer_jobs" AS "access""#));
     assert!(metadata.contains(r#"CASE WHEN ("access"."id" IS NOT NULL)"#));
+    assert!(metadata.contains(r#"LEFT JOIN "public"."course_templates" AS "ct""#));
+    assert!(
+        metadata.contains(
+            r#"COALESCE(nullif(pg_catalog.btrim("ct"."title"), ''), "j"."title") AS "title""#
+        ),
+        "{metadata}"
+    );
+    for role_name in ["'admin'", "'owner'", "'management'"] {
+        assert!(
+            metadata.contains(role_name),
+            "{role_name} missing from {metadata}"
+        );
+    }
+    let slots = facts::planner_slots().to_string(PostgresQueryBuilder);
+    assert!(slots.contains(r#""m"."title" AS "job_title""#), "{slots}");
+    assert!(slots.contains(r#""m"."course_run_id""#), "{slots}");
     assert!(
         !access::planner_links()
             .to_string(PostgresQueryBuilder)

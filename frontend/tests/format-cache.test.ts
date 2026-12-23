@@ -199,7 +199,7 @@ describe('format-cache', () => {
     expect(getCollator('de-DE', colOptions[0]!)).not.toBe(firstCol)
   })
 
-  it('sorts courses immutably using German collation while preserving order for date', () => {
+  it('sorts courses immutably using German collation with ascending date tie-breaking', () => {
     const makeEntry = (
       id: string,
       title: string,
@@ -227,7 +227,7 @@ describe('format-cache', () => {
 
     const byDate = sortCourses(entries, 'date')
     expect(byDate).not.toBe(entries)
-    expect(byDate.map((entry) => entry.row.id)).toEqual(['1', '2', '3'])
+    expect(byDate.map((entry) => entry.row.id)).toEqual(['2', '3', '1'])
 
     expect(sortCourses(entries, 'title').map((entry) => entry.row.id)).toEqual(['2', '3', '1'])
     expect(sortCourses(entries, 'company').map((entry) => entry.row.id)).toEqual(['2', '3', '1'])

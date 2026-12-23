@@ -7,7 +7,7 @@ import type { Palette } from '~/lib/agenda-display'
 const AgendaColors = defineAsyncComponent(() => import('./AgendaColors.vue'))
 import Button from '~/components/ui/Button.vue'
 import Select from '~/components/ui/Select.vue'
-import PanelDrawer from '~/components/molecules/PanelDrawer.vue'
+import Dialog from '~/components/ui/Dialog.vue'
 const AgendaTransfer = defineAsyncComponent(() => import('./AgendaTransfer.vue'))
 const AgendaFeeds = defineAsyncComponent(() => import('./AgendaFeeds.vue'))
 const AgendaEvents = defineAsyncComponent(() => import('./AgendaEvents.vue'))
@@ -54,8 +54,9 @@ const zones = [
 </script>
 <template>
   <Button variant="outline" @click="panel = 'home'">Kalenderoptionen</Button>
-  <PanelDrawer
+  <Dialog
     :open="!!panel"
+    class="max-h-[92dvh] w-[min(48rem,calc(100%-2rem))]"
     :title="!panel || panel === 'home' ? 'Kalenderoptionen' : labels[panel]"
     description="Ansicht, Veranstaltungen und persönliche Termine"
     @update:open="!$event && close()"
@@ -100,5 +101,5 @@ const zones = [
     />
     <AgendaFeeds v-else-if="panel === 'feeds'" />
     <AgendaColors v-else-if="panel === 'colors'" @saved="$emit('colors', $event)" />
-  </PanelDrawer>
+  </Dialog>
 </template>

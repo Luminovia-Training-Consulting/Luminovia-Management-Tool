@@ -94,7 +94,9 @@ for (const role of ['management', 'client']) {
     await signIn(page, role === 'management' ? permissions : [])
     await page.goto('/people')
     const setup = page.getByRole('button', { name: 'Kontoeinrichtung prüfen' })
-    const resend = page.getByRole('button', { name: 'Einrichtungslink erneut senden' })
+    const resend = page.getByRole('button', {
+      name: /Einrichtungslink erneut senden|Bestätigungsmail erneut senden/,
+    })
     if (role === 'client') {
       await page.getByRole('button', { name: 'Testlehrkraft' }).click()
       await expect(page.getByText('4 / 5')).toBeVisible()

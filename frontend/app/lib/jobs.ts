@@ -43,6 +43,11 @@ const page = z.object({
   has_more: z.boolean(),
   next_cursor: cursor.nullable(),
 })
+const assignedLecturerRef = z.object({
+  id,
+  name: z.string().optional(),
+  display_name: z.string().optional(),
+})
 const detail = job.extend({
   terms_version: z.int().positive().optional(),
   amount: z.number().nonnegative().nullish(),
@@ -53,6 +58,9 @@ const detail = job.extend({
   claim_deadline: instant.nullable(),
   requires_contract: z.boolean(),
   terms: z.string(),
+  course_run_id: id.nullish(),
+  assigned_lecturers: z.array(assignedLecturerRef).optional(),
+  confirmed_lecturers: z.array(assignedLecturerRef).optional(),
   job_sessions: z.array(z.object({ id, job_id: id, starts_at: instant, ends_at: instant })),
 })
 
@@ -90,7 +98,7 @@ export function jobError(error: unknown): JobError {
   return (error instanceof Error && error.message === 'session_changed') ||
     (error &&
       typeof error === 'object' &&
-      (('code' in error && ['42501', 'PT403', 'PT401'].includes(String(error.code))) ||
+      (('code' in error && ['42501', 'PT403', 'PT401', 'PGRST301'].includes(String(error.code))) ||
         ('status' in error && [401, 403].includes(Number(error.status)))))
     ? 'denied'
     : 'unavailable'

@@ -1,11 +1,113 @@
-<script setup lang="ts">
-import { Paperclip, Reply, Link2, Ellipsis } from 'lucide-vue-next'
-import Button from '~/components/ui/Button.vue'
-import Badge from '~/components/ui/Badge.vue'
-import { chatTime, type ChatMessage } from '~/lib/chat-history'
+<script lang="ts">
+import {
+  BookOpen,
+  CalendarCheck2,
+  CheckCircle2,
+  Coffee,
+  Heart,
+  HelpCircle,
+  Lightbulb,
+  PartyPopper,
+  Rocket,
+  Sparkles,
+  ThumbsUp,
+} from 'lucide-vue-next'
+import type { Component } from 'vue'
 
-defineProps<{ message: ChatMessage; mine: boolean; busy: boolean; anchor?: string }>()
-defineEmits<{ options: [id: string]; context: [id: string]; reply: [id: string]; download: [id: string] }>()
+export const STICKER_IDS = [
+  'celebrate',
+  'thumbsup',
+  'rocket',
+  'coffee',
+  'check',
+  'thanks',
+  'question',
+  'idea',
+  'book',
+  'calendar',
+  'heart',
+  'sparkles',
+] as const
+
+export type StickerId = (typeof STICKER_IDS)[number]
+
+export interface StickerDefinition {
+  id: StickerId
+  label: string
+  tone: string
+  icon: Component
+}
+
+export const STICKER_DEFS: readonly StickerDefinition[] = [
+  { id: 'celebrate', label: 'Geschafft!', tone: 'tone-pink', icon: PartyPopper },
+  { id: 'thumbsup', label: 'Super!', tone: 'tone-blue', icon: ThumbsUp },
+  { id: 'rocket', label: 'Los geht’s', tone: 'tone-lilac', icon: Rocket },
+  { id: 'coffee', label: 'Kaffeepause', tone: 'tone-peach', icon: Coffee },
+  { id: 'check', label: 'Erledigt', tone: 'tone-mint', icon: CheckCircle2 },
+  { id: 'thanks', label: 'Danke!', tone: 'tone-pink', icon: Heart },
+  { id: 'question', label: 'Kurze Frage', tone: 'tone-yellow', icon: HelpCircle },
+  { id: 'idea', label: 'Gute Idee', tone: 'tone-yellow', icon: Lightbulb },
+  { id: 'book', label: 'Lernstoff', tone: 'tone-blue', icon: BookOpen },
+  { id: 'calendar', label: 'Termin steht', tone: 'tone-mint', icon: CalendarCheck2 },
+  { id: 'heart', label: 'Klasse Team', tone: 'tone-peach', icon: Heart },
+  { id: 'sparkles', label: 'Highlight', tone: 'tone-lilac', icon: Sparkles },
+]
+
+export const STICKER_MAP: ReadonlyMap<StickerId, StickerDefinition> = new Map(
+  STICKER_DEFS.map((item) => [item.id, item]),
+)
+
+const STICKER_BODY_PATTERN = /^\[\[sticker:([a-z]+)\]\]$/
+
+export function parseStickerId(body: string | null | undefined): StickerId | null {
+  if (!body) return null
+  const match = STICKER_BODY_PATTERN.exec(body.trim())
+  if (!match) return null
+  const candidate = match[1] as StickerId
+  return STICKER_MAP.has(candidate) ? candidate : null
+}
+
+export function formatChatBodyPreview(body: string | null | undefined): string {
+  const sticker = parseStickerId(body)
+  if (sticker) return `[Sticker: ${STICKER_MAP.get(sticker)!.label}]`
+  return body || 'Anhang'
+}
+</script>
+
+<script setup lang="ts">
+import { Ellipsis, Link2, Paperclip, Reply, SmilePlus, Trash2 } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
+import Button from '~/components/ui/Button.vue'
+import Popover from '~/components/ui/Popover.vue'
+import { chatTime, type ChatMessage } from '~/lib/chat-history'
+import { quickReactions } from '~/lib/chat-management'
+
+const props = defineProps<{ message: ChatMessage; mine: boolean; busy: boolean; anchor?: string }>()
+const emit = defineEmits<{
+  options: [id: string]
+  context: [id: string]
+  reply: [id: string]
+  download: [id: string]
+  react: [id: string, emoji: string]
+  remove: [id: string, mode: 'remove' | 'hide']
+}>()
+
+const reactOpen = ref(false)
+const deleteOpen = ref(false)
+const sticker = computed(() => {
+  const id = parseStickerId(props.message.body)
+  return id ? STICKER_MAP.get(id) : undefined
+})
+const canDeleteAll = computed(() => props.mine || Boolean(props.message.can_moderate))
+
+function pickReaction(emoji: string) {
+  reactOpen.value = false
+  emit('react', props.message.id, emoji)
+}
+function confirmRemove(mode: 'remove' | 'hide') {
+  deleteOpen.value = false
+  emit('remove', props.message.id, mode)
+}
 </script>
 
 <template>
@@ -35,14 +137,40 @@ defineEmits<{ options: [id: string]; context: [id: string]; reply: [id: string];
           <span class="min-w-0"
             ><span class="sr-only">Ursprüngliche Nachricht öffnen · </span>
             <strong>{{ message.reply.sender_name }}</strong>
-            <span class="line-clamp-2">{{ message.reply.body || 'Anhang' }}</span></span
+            <span class="line-clamp-2">{{ formatChatBodyPreview(message.reply.body) }}</span></span
           >
         </Button>
         <p v-if="message.mentions?.length" class="text-xs font-medium text-primary">
           {{ message.mentions.map((m) => '@' + m.display_name).join(' ') }}
         </p>
-        <p v-if="message.body" class="whitespace-pre-wrap">{{ message.body }}</p>
-        <div class="flex flex-wrap gap-1">
+        <div
+          v-if="sticker"
+          role="img"
+          :aria-label="'Sticker: ' + sticker.label"
+          :class="sticker.tone"
+          class="relative inline-flex w-36 flex-col items-center gap-2 overflow-hidden rounded-2xl border border-tone/40 surface-tone px-4 py-4 shadow-xs"
+        >
+          <svg
+            viewBox="0 0 120 40"
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-x-0 top-1 h-8 w-full text-tone/35"
+          >
+            <circle cx="18" cy="14" r="3" fill="currentColor" />
+            <circle cx="102" cy="10" r="2.5" fill="currentColor" />
+            <path d="M28 6l1.5 3.5L33 11l-3.5 1.5L28 16l-1.5-3.5L23 11l3.5-1.5Z" fill="currentColor" />
+            <path d="M92 20l1.2 2.8L96 24l-2.8 1.2L92 28l-1.2-2.8L88 24l2.8-1.2Z" fill="currentColor" />
+          </svg>
+          <span
+            class="relative grid size-14 place-items-center rounded-2xl bg-card/80 text-tone shadow-2xs ring-1 ring-tone/30"
+          >
+            <component :is="sticker.icon" class="size-8" aria-hidden="true" />
+          </span>
+          <span class="relative text-xs font-semibold tracking-tight text-foreground">{{
+            sticker.label
+          }}</span>
+        </div>
+        <p v-else-if="message.body" class="whitespace-pre-wrap">{{ message.body }}</p>
+        <div class="flex flex-wrap items-center gap-1">
           <Button
             v-if="message.document_id"
             variant="outline"
@@ -61,10 +189,87 @@ defineEmits<{ options: [id: string]; context: [id: string]; reply: [id: string];
           >
             <Reply aria-hidden="true" />Antworten
           </Button>
+          <Popover v-if="anchor === undefined" v-model:open="reactOpen" align="start" class="w-auto p-1.5">
+            <template #trigger>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                shape="pill"
+                aria-label="Reaktion hinzufügen"
+                title="Reaktion hinzufügen"
+                :disabled="busy"
+              >
+                <SmilePlus aria-hidden="true" />
+              </Button>
+            </template>
+            <div class="flex items-center gap-1" role="group" aria-label="Schnellreaktionen">
+              <Button
+                v-for="emoji in quickReactions"
+                :key="emoji"
+                :variant="message.reactions.some((r) => r.emoji === emoji && r.mine) ? 'tinted' : 'ghost'"
+                size="icon-sm"
+                shape="pill"
+                :aria-label="'Reaktion ' + emoji"
+                :aria-pressed="message.reactions.some((r) => r.emoji === emoji && r.mine)"
+                :disabled="busy"
+                @click="pickReaction(emoji)"
+              >
+                {{ emoji }}
+              </Button>
+            </div>
+          </Popover>
+          <Popover
+            v-if="anchor === undefined"
+            v-model:open="deleteOpen"
+            align="end"
+            class="grid w-60 gap-2 p-3"
+          >
+            <template #trigger>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                shape="pill"
+                class="text-muted-foreground hover:text-destructive"
+                aria-label="Nachricht löschen"
+                title="Nachricht löschen"
+                :disabled="busy"
+              >
+                <Trash2 aria-hidden="true" />
+              </Button>
+            </template>
+            <p class="text-xs text-muted-foreground">
+              {{
+                canDeleteAll
+                  ? 'Diese Nachricht für alle löschen oder nur für dich ausblenden?'
+                  : 'Diese Nachricht für dich ausblenden?'
+              }}
+            </p>
+            <div class="flex flex-wrap justify-end gap-1.5">
+              <Button variant="outline" size="sm" @click="deleteOpen = false">Abbrechen</Button>
+              <Button
+                v-if="canDeleteAll"
+                variant="outline"
+                size="sm"
+                :disabled="busy"
+                @click="confirmRemove('hide')"
+              >
+                Ausblenden
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                :disabled="busy"
+                @click="confirmRemove(canDeleteAll ? 'remove' : 'hide')"
+              >
+                {{ canDeleteAll ? 'Löschen' : 'Ausblenden' }}
+              </Button>
+            </div>
+          </Popover>
           <Button
             v-if="anchor === undefined"
             variant="ghost"
-            size="icon"
+            size="icon-sm"
+            shape="pill"
             :disabled="busy"
             aria-label="Nachricht im Kontext öffnen"
             @click="$emit('context', message.id)"
@@ -74,7 +279,8 @@ defineEmits<{ options: [id: string]; context: [id: string]; reply: [id: string];
           <Button
             v-if="anchor === undefined"
             variant="ghost"
-            size="icon"
+            size="icon-sm"
+            shape="pill"
             aria-label="Nachrichtenaktionen"
             :disabled="busy"
             @click="$emit('options', message.id)"
@@ -83,7 +289,19 @@ defineEmits<{ options: [id: string]; context: [id: string]; reply: [id: string];
         </div>
         <ul v-if="message.reactions.length" class="flex flex-wrap gap-1" aria-label="Reaktionen">
           <li v-for="reaction in message.reactions" :key="reaction.emoji">
-            <Badge variant="secondary">{{ reaction.emoji }} {{ reaction.count }}</Badge>
+            <Button
+              size="sm"
+              shape="pill"
+              :variant="reaction.mine ? 'tinted' : 'outline'"
+              class="min-h-7 px-2.5 py-0.5 text-xs tabular-nums"
+              :aria-pressed="Boolean(reaction.mine)"
+              :aria-label="`Reaktion ${reaction.emoji} (${reaction.count})`"
+              :disabled="busy || anchor !== undefined"
+              @click="emit('react', message.id, reaction.emoji)"
+            >
+              <span>{{ reaction.emoji }}</span>
+              <span>{{ reaction.count }}</span>
+            </Button>
           </li>
         </ul>
       </template>
